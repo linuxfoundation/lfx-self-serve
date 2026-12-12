@@ -596,7 +596,12 @@
                     }
                     @if (surveyHeroLocked()) {
                       <p class="text-xs text-gray-700" data-testid="campaigns-email-hero-locked">
-                        The image is fixed while this series has drafts, so every send carries the same one. Write the emails again to change it.
+                        @if (emailStaging() === 'staging' || sequenceStagingState() === 'staging') {
+                          The image is fixed while the draft is being created in HubSpot.
+                        } @else {
+                          The image is fixed once this survey has a draft in HubSpot, so the draft keeps the image it was staged with. Choose Start the series
+                          over to change it.
+                        }
                       </p>
                     }
                   </div>

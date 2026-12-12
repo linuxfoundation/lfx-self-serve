@@ -3153,8 +3153,19 @@ export class CampaignsComponent {
     }
     // `autoSelectSurveyTemplate` never takes one of this page's own staged drafts, so a listing of nothing else leaves
     // the selection empty: said here, or the line would read "Finding a template" for good.
-    if (templates !== null && templates.length > 0 && templates.every((template) => isAppStagedEmailDraft(template))) {
-      return 'Every marketing email in this HubSpot portal is a draft this page staged earlier, and those are never used as a template. Add a finished email in HubSpot, then try again.';
+    // Only for the portal's own listing: `autoSelectSurveyTemplate` ignores a list narrowed by an earlier email search,
+    // and such a search can return exactly the staged drafts while a finished template is merely filtered out.
+    if (
+      this.emailTemplateSubmittedQuery() === '' &&
+      templates !== null &&
+      templates.length > 0 &&
+      templates.every((template) => isAppStagedEmailDraft(template))
+    ) {
+      // A capped listing shows only the most recent emails, so an older finished one may exist beyond it: say what was
+      // seen rather than claiming the whole portal holds none.
+      return this.emailTemplatesTruncated()
+        ? 'The most recent marketing emails in this HubSpot portal are all drafts this page staged earlier, and those are never used as a template. Update a finished email in HubSpot so it is among the most recent, or add one, then try again.'
+        : 'Every marketing email in this HubSpot portal is a draft this page staged earlier, and those are never used as a template. Add a finished email in HubSpot, then try again.';
     }
     return '';
   });
@@ -3173,9 +3184,14 @@ export class CampaignsComponent {
   /**
    * Whether the hero image is fixed for the series on screen: while its drafts are being created, and once any of them
    * exists. Every send of a series carries the same hero; changing it between a failed send and its retry would stage the
-   * remaining drafts with a different banner from the ones already created. Starting the series over releases it.
+   * remaining drafts with a different banner from the ones already created. Starting the series over (`onStartSeriesOver`)
+   * releases it; writing the emails again cannot, since a rewrite is refused once a send is staged.
    */
-  protected readonly surveyHeroLocked = computed(() => this.sequenceStagingState() === 'staging' || this.sequenceStagedBriefIds().length > 0);
+  //
+  // A single send too: once it is staging, staged, held or restored, staging again reuses its draft rather than applying a
+  // replacement, so a changed image would only change the preview. `surveySeriesStarted` is the one statement of "this
+  // survey has a draft", and its Start the series over is what releases the lock.
+  protected readonly surveyHeroLocked = computed(() => this.surveySeriesStarted() || this.emailStaging() === 'staging');
 
   /** The survey surface's template line: its problem, or that the search is still running. */
   protected readonly surveyTemplateHint = computed<string>(() => this.surveyTemplateProblem() || 'Finding a template in this portal to clone.');

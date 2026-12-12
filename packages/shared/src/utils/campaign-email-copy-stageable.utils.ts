@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { EmailBriefCopy } from '../interfaces/campaign.interface';
-import { hasVisibleHtmlText } from './html-utils';
+import { hasVisibleHtmlText, sanitizeDisplayText } from './html-utils';
 
 /**
  * Whether this copy can be staged -- whether it carries words of its own.
@@ -36,5 +36,7 @@ export function isStageableEmailCopy(copy: EmailBriefCopy | null | undefined, st
   if (copy === null || copy === undefined) {
     return false;
   }
-  return (copy.subject ?? '').trim() !== '' && hasVisibleHtmlText(stagedBodyHtml);
+  // The subject as the controller sends it (`sanitizeDisplayText`): one of only invisible characters or markup is
+  // dropped there, so it is blank here too, or the draft would keep the template's subject behind a passing guard.
+  return sanitizeDisplayText((copy.subject ?? '').trim()) !== '' && hasVisibleHtmlText(stagedBodyHtml);
 }

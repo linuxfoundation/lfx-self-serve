@@ -32,6 +32,11 @@ describe('isStageableEmailCopy', () => {
     expect(stageable(undefined)).toBe(false);
   });
 
+  it('refuses a subject the controller sanitizes to nothing: invisible characters or bare markup', () => {
+    expect(stageable(copy({ subject: '\u200B' }))).toBe(false);
+    expect(stageable(copy({ subject: '<>' }))).toBe(false);
+  });
+
   it('refuses a blank subject, which would leave the template subject line in place', () => {
     expect(stageable(copy({ subject: '' }))).toBe(false);
     expect(stageable(copy({ subject: '   ' }))).toBe(false);
