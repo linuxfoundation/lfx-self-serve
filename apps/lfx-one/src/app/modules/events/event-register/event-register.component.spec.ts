@@ -6,6 +6,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { FormGroup } from '@angular/forms';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 import { EventServiceFormQuestion, EventServiceRegistrationForm } from '@lfx-one/shared/interfaces';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -41,6 +42,8 @@ interface Page {
   fieldErrors: () => Set<string>;
   errorMessage: () => string | null;
   fallbackUrl: () => string | null;
+  slug: () => string;
+  form: () => EventServiceRegistrationForm | null;
   locked: () => boolean;
   submit: () => Promise<void>;
   clearChoice: (index: number) => void;
@@ -55,16 +58,25 @@ async function settle(): Promise<void> {
 describe('EventRegisterComponent', () => {
   let http: HttpTestingController;
 
-  async function open(form: EventServiceRegistrationForm): Promise<Page> {
+  /** The route's `:slug`, as the router publishes it; emitting a new value is a navigation that reuses the component. */
+  let slug$: BehaviorSubject<{ get: (key: string) => string | null }>;
+  const params = (slug: string) => ({ get: (key: string) => (key === 'slug' ? slug : null) });
+
+  function create(): Page {
+    slug$ = new BehaviorSubject(params('summit'));
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: new Map([['slug', 'summit']]), queryParamMap: { keys: [], get: () => null } } } },
+        { provide: ActivatedRoute, useValue: { paramMap: slug$, snapshot: { queryParamMap: { keys: [], get: () => null } } } },
       ],
     });
     http = TestBed.inject(HttpTestingController);
-    const component = TestBed.createComponent(EventRegisterComponent).componentInstance as unknown as Page;
+    return TestBed.createComponent(EventRegisterComponent).componentInstance as unknown as Page;
+  }
+
+  async function open(form: EventServiceRegistrationForm): Promise<Page> {
+    const component = create();
     http.expectOne(SETUP).flush({ kind: 'form', form });
     await settle();
     return component;
@@ -435,6 +447,67 @@ describe('EventRegisterComponent', () => {
       expect(page.contactGroup.disabled).toBe(true);
       await page.submit();
       http.expectNone(SUBMIT);
+    });
+  });
+
+  describe('a reused component (the route param changes)', () => {
+    const OTHER_SETUP = '/api/events/other/register/setup';
+    const OTHER_SUBMIT = '/api/events/other/register';
+
+    it('reloads for the new event and drops everything from the previous one', async () => {
+      const page = await open(baseForm({ questions: [text('q-old')] }));
+      page.answersGroup.controls['q0'].setValue('typed for the first event');
+      expect(page.slug()).toBe('summit');
+
+      slug$.next(params('other'));
+      expect(page.slug()).toBe('other');
+      expect(page.view()).toBe('loading');
+      expect(page.form()).toBeNull();
+      http.expectOne(OTHER_SETUP).flush({ kind: 'form', form: baseForm({ form_revision: 'rev-other', questions: [text('q-new')] }) });
+      await settle();
+
+      expect(page.view()).toBe('form');
+      expect(page.form()?.form_revision).toBe('rev-other');
+      expect(page.answersGroup.controls['q0'].value).toBe(''); // the first event's answer did not carry over
+
+      const submit = page.submit();
+      await settle();
+      http.expectOne(OTHER_SUBMIT).flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await submit;
+    });
+
+    it('ignores a setup answer for the previous event that arrives late', async () => {
+      const page = create();
+      const first = http.expectOne(SETUP);
+
+      slug$.next(params('other'));
+      http.expectOne(OTHER_SETUP).flush({ kind: 'form', form: baseForm({ form_revision: 'rev-other' }) });
+      await settle();
+      first.flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-OLD' });
+      await settle();
+
+      expect(page.view()).toBe('form');
+      expect(page.form()?.form_revision).toBe('rev-other');
+    });
+
+    it('stops polling the previous event', async () => {
+      const page = await open(baseForm());
+      vi.useFakeTimers();
+
+      const submit = page.submit();
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(page.view()).toBe('confirming');
+
+      slug$.next(params('other'));
+      http.expectOne(OTHER_SETUP).flush({ kind: 'form', form: baseForm() });
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(2000);
+      await submit;
+
+      http.expectNone('/api/events/summit/register/status/r1');
+      expect(page.view()).toBe('form');
     });
   });
 });

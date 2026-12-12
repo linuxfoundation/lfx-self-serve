@@ -26,15 +26,14 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   EventRegisterPageState,
+  EventRegisterPageView,
   EventServiceAnswer,
   EventServiceFormQuestion,
   EventServiceFormTicket,
   EventServiceRegistrationForm,
   EventServiceRegistrationStatus,
 } from '@lfx-one/shared/interfaces';
-import { firstValueFrom } from 'rxjs';
-
-type PageView = 'loading' | 'form' | 'submitting' | 'confirming' | 'confirmed' | 'registered' | 'unavailable' | 'error';
+import { distinctUntilChanged, firstValueFrom, map } from 'rxjs';
 
 /**
  * Native registration page. Everything goes through the BFF to lfx-v2-event-service: setup (settings, "already registered", form),
@@ -52,8 +51,9 @@ export class EventRegisterComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly destroyed = signal(false);
 
-  protected readonly slug = this.route.snapshot.paramMap.get('slug') ?? '';
-  protected readonly view = signal<PageView>('loading');
+  /** The event the page is for. Follows the route: Angular reuses this component when only `:slug` changes. */
+  protected readonly slug = signal('');
+  protected readonly view = signal<EventRegisterPageView>('loading');
   protected readonly form = signal<EventServiceRegistrationForm | null>(null);
   /** Bumped whenever the answer controls are rebuilt, so wrappers bound to the removed controls are recreated rather than reused. */
   protected readonly formVersion = signal(0);
@@ -131,6 +131,8 @@ export class EventRegisterComponent {
   /** One per attempt: reused when the same submission is retried, replaced when the person edits or the service rejected the attempt. */
   private idempotencyKey: string | null = null;
   private contactSeeded = false;
+  /** Bumped each time the page opens an event; a response or poll that belongs to an earlier one is dropped. */
+  private generation = 0;
 
   public constructor() {
     const destroyRef = inject(DestroyRef);
@@ -144,7 +146,14 @@ export class EventRegisterComponent {
       this.selectedTicketId.set(this.ticketGroup.controls.ticket.value);
       this.idempotencyKey = null;
     });
-    void this.load();
+    // Re-read the slug from the route params so a reused component (`/events/a/register` -> `/events/b/register`) loads the new event.
+    this.route.paramMap
+      .pipe(
+        map((params) => params.get('slug') ?? ''),
+        distinctUntilChanged(),
+        takeUntilDestroyed(destroyRef)
+      )
+      .subscribe((slug) => this.openEvent(slug));
   }
 
   /** The service keys a ticket by the registration type AND admission item pair; an admission item alone is not unique. */
@@ -192,11 +201,12 @@ export class EventRegisterComponent {
       contact['country_code'] = 'US';
     }
     const attribution = this.attribution;
+    const generation = this.generation;
 
     try {
       const result = await firstValueFrom(
         this.http.post<EventServiceRegistrationStatus>(
-          `/api/events/${encodeURIComponent(this.slug)}/register`,
+          `/api/events/${encodeURIComponent(this.slug())}/register`,
           {
             registrationTypeId: ticket.registration_type_id,
             admissionItemId: ticket.admission_item_id,
@@ -208,9 +218,14 @@ export class EventRegisterComponent {
           { headers: { 'Idempotency-Key': this.idempotencyKey } }
         )
       );
+      if (generation !== this.generation) {
+        return; // the page moved to another event while this was on the wire
+      }
       await this.follow(result);
     } catch (error) {
-      this.handleSubmitError(error);
+      if (generation === this.generation) {
+        this.handleSubmitError(error);
+      }
     }
   }
 
@@ -224,7 +239,7 @@ export class EventRegisterComponent {
   }
 
   /** Enabling or disabling the whole form is what blocks edits while a submit is in flight. */
-  private setView(view: PageView): void {
+  private setView(view: EventRegisterPageView): void {
     this.view.set(view);
     if (view === 'submitting') {
       this.registration.disable({ emitEvent: false });
@@ -235,13 +250,35 @@ export class EventRegisterComponent {
     }
   }
 
-  private async load(): Promise<void> {
+  /** Starts over for an event: nothing from the previous one (form, answers, errors, a registration, a pending poll) may show on this one. */
+  private openEvent(slug: string): void {
+    this.generation += 1;
+    this.slug.set(slug);
+    this.form.set(null);
+    this.selectedTicketId.set('');
+    this.cooldown.set(false);
+    this.locked.set(false);
+    this.fieldErrors.set(new Set());
+    this.errorMessage.set(null);
+    this.fallbackUrl.set(null);
+    this.confirmationNumber.set(null);
+    this.registeredTicketName.set(null);
+    this.idempotencyKey = null;
+    this.setView('loading');
+    void this.load(this.generation);
+  }
+
+  private async load(generation: number): Promise<void> {
     try {
-      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug)}/register/setup`));
-      this.applyState(state);
+      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug())}/register/setup`));
+      if (generation === this.generation) {
+        this.applyState(state);
+      }
     } catch (error) {
-      this.errorMessage.set(this.messageFor(error));
-      this.setView('error');
+      if (generation === this.generation) {
+        this.errorMessage.set(this.messageFor(error));
+        this.setView('error');
+      }
     }
   }
 
@@ -323,8 +360,11 @@ export class EventRegisterComponent {
   private async follow(initial: EventServiceRegistrationStatus): Promise<void> {
     let status = initial;
     const started = Date.now();
+    // The poll belongs to the event it started on: it stops, silently, as soon as the page opens another.
+    const generation = this.generation;
+    const slug = this.slug();
     this.setView(this.isFinal(status) ? 'confirmed' : 'confirming');
-    while (!this.destroyed()) {
+    while (!this.destroyed() && generation === this.generation) {
       // confirmed with next_action check_status means a cancellation is still pending, and the POST response can omit confirmation_number
       // (a confirmed idempotent retry too): keep polling until the status carries it.
       if (this.isFinal(status)) {
@@ -349,13 +389,19 @@ export class EventRegisterComponent {
       await new Promise((resolve) =>
         setTimeout(resolve, elapsed < EVENT_REGISTER_POLL_FAST_WINDOW_MS ? EVENT_REGISTER_POLL_FAST_MS : EVENT_REGISTER_POLL_SLOW_MS)
       );
+      if (generation !== this.generation) {
+        return; // the page moved to another event while this waited: do not poll the old one
+      }
       try {
         status = await firstValueFrom(
           this.http.get<EventServiceRegistrationStatus>(
-            `/api/events/${encodeURIComponent(this.slug)}/register/status/${encodeURIComponent(initial.registration_uid)}`
+            `/api/events/${encodeURIComponent(slug)}/register/status/${encodeURIComponent(initial.registration_uid)}`
           )
         );
       } catch (error) {
+        if (generation !== this.generation) {
+          return;
+        }
         // 401/403/404 will not get better by waiting (expired session, not this person's attempt): stop and say so.
         // Anything else is transient: keep waiting on the same schedule.
         if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
@@ -476,9 +522,16 @@ export class EventRegisterComponent {
   }
 
   private async reloadFormKeepingAnswers(): Promise<void> {
+    const generation = this.generation;
     try {
-      this.applyState(await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug)}/register/setup`)));
+      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug())}/register/setup`));
+      if (generation === this.generation) {
+        this.applyState(state);
+      }
     } catch (error) {
+      if (generation !== this.generation) {
+        return;
+      }
       // Keep the filled form and the old revision: the person can submit again, which re-reads the form server-side.
       this.errorMessage.set(this.messageFor(error));
       this.setView('form');

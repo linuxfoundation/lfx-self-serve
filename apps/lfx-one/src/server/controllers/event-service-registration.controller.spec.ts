@@ -20,8 +20,9 @@ import { EventServiceRegistrationController } from './event-service-registration
 
 const KEY = '0b9f6a1e-4c1d-4e0a-9d7e-111111111111';
 
-function call(overrides: { params?: Record<string, string>; headers?: Record<string, string>; body?: unknown } = {}) {
+function call(overrides: { params?: Record<string, string>; headers?: Record<string, string>; body?: unknown; impersonating?: boolean } = {}) {
   const req = {
+    ...(overrides.impersonating ? { impersonationActive: true } : {}),
     oidc: { user: { sub: 'auth0|u' } },
     params: { slug: 'summit', ...(overrides.params ?? {}) },
     body: overrides.body ?? { registrationTypeId: 't', admissionItemId: 'a', formRevision: 'r', answers: [] },
@@ -75,5 +76,39 @@ describe('EventServiceRegistrationController', () => {
     await controller.getStatus(c.req, c.res as never, c.next);
     expect(service.getStatus).not.toHaveBeenCalled();
     expect(c.next).toHaveBeenCalled();
+  });
+
+  describe('while impersonating', () => {
+    it('setup never carries the confirmation number of an already-registered target', async () => {
+      service.getPageState.mockResolvedValueOnce({ kind: 'registered', eventName: 'Summit', ticketName: 'General', confirmationNumber: 'CONF-1' });
+      const c = call({ impersonating: true });
+      await controller.getSetup(c.req, c.res as never, c.next);
+      const sent = c.res.json.mock.calls[0][0];
+      expect(sent).toMatchObject({ kind: 'registered', eventName: 'Summit' });
+      expect(sent.confirmationNumber).toBe('');
+      expect(JSON.stringify(sent)).not.toContain('CONF-1');
+    });
+
+    it('status never carries the confirmation number', async () => {
+      service.getStatus.mockResolvedValueOnce({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
+      const c = call({ impersonating: true, params: { registrationUid: 'r1' } });
+      await controller.getStatus(c.req, c.res as never, c.next);
+      const sent = c.res.json.mock.calls[0][0];
+      expect(sent).toMatchObject({ registration_uid: 'r1', status: 'confirmed' });
+      expect(JSON.stringify(sent)).not.toContain('CONF-1');
+    });
+
+    it('leaves a form (nothing personal to hide) and a normal session untouched', async () => {
+      const form = { kind: 'form', form: { event_uid: 'e', form_revision: 'r', tickets: [], questions: [] } };
+      service.getPageState.mockResolvedValueOnce(form);
+      let c = call({ impersonating: true });
+      await controller.getSetup(c.req, c.res as never, c.next);
+      expect(c.res.json).toHaveBeenCalledWith(form);
+
+      service.getStatus.mockResolvedValueOnce({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
+      c = call({ params: { registrationUid: 'r1' } });
+      await controller.getStatus(c.req, c.res as never, c.next);
+      expect(c.res.json.mock.calls[0][0].confirmation_number).toBe('CONF-1');
+    });
   });
 });

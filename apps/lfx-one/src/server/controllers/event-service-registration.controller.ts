@@ -9,12 +9,13 @@ import {
   EVENT_REGISTER_REGISTRATION_UID_PATTERN,
   SHARE_KIT_SLUG_PATTERN,
 } from '@lfx-one/shared/constants';
-import { EventRegisterSubmitRequest } from '@lfx-one/shared/interfaces';
+import { EventRegisterPageState, EventRegisterSubmitRequest, EventServiceRegistrationStatus } from '@lfx-one/shared/interfaces';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
 import { logger } from '../services/logger.service';
 import { EventServiceRegistrationService } from '../services/event-service-registration.service';
+import { isImpersonating } from '../utils/auth-helper';
 
 /**
  * Native registration endpoints of the register page. Thin: validate the shape, forward to the event service with the user's token, and hand
@@ -29,7 +30,7 @@ export class EventServiceRegistrationController {
     this.noStore(res);
     try {
       const slug = this.slug(req, 'event_register_setup');
-      res.json(await this.service.getPageState(req, slug));
+      res.json(this.forViewer(req, await this.service.getPageState(req, slug)));
       logger.success(req, 'event_register_setup', startTime, {});
     } catch (error) {
       this.fail(req, res, next, error, 'event_register_setup', startTime);
@@ -69,12 +70,29 @@ export class EventServiceRegistrationController {
       if (!EVENT_REGISTER_REGISTRATION_UID_PATTERN.test(uid)) {
         throw ServiceValidationError.forField('registrationUid', 'Invalid registration id', { operation: 'event_register_status' });
       }
-      const status = await this.service.getStatus(req, uid);
+      const status = this.forViewer(req, await this.service.getStatus(req, uid));
       res.json(status);
       logger.success(req, 'event_register_status', startTime, { status: status.status });
     } catch (error) {
       this.fail(req, res, next, error, 'event_register_status', startTime);
     }
+  }
+
+  /**
+   * Backstop behind `blockDuringImpersonation` on the routes: a confirmation number is a check-in credential, so an impersonated response never carries
+   * one (nor the QR data the page derives from it), even if a route were ever left unguarded.
+   */
+  private forViewer(req: Request, body: EventRegisterPageState): EventRegisterPageState;
+  private forViewer(req: Request, body: EventServiceRegistrationStatus): EventServiceRegistrationStatus;
+  private forViewer(req: Request, body: EventRegisterPageState | EventServiceRegistrationStatus): EventRegisterPageState | EventServiceRegistrationStatus {
+    if (!isImpersonating(req)) {
+      return body;
+    }
+    if ('kind' in body) {
+      return body.kind === 'registered' ? { ...body, confirmationNumber: '' } : body;
+    }
+    const { confirmation_number: _omitted, ...rest } = body;
+    return rest;
   }
 
   /** The proxy drops the service's Cache-Control: no-store; these bodies carry prefill or a check-in credential. */

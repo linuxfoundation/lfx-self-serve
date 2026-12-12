@@ -26,6 +26,11 @@ export const EVENT_REGISTER_ERROR_MESSAGES: Record<number, string> = {
 };
 export const EVENT_REGISTER_DEFAULT_ERROR_MESSAGE = 'Registration is temporarily unavailable. Please try again.';
 
+/** Long enough for the register deep link's redirect to reach the page's setup call, short enough that a stale answer never outlives the visit. */
+export const EVENT_REGISTER_HANDOFF_TTL_MS = 30_000;
+/** Bound on registrations held for that handoff (per pod); at the limit new entries are dropped, never old ones served. */
+export const EVENT_REGISTER_HANDOFF_MAX_ENTRIES = 1000;
+
 /** Marketing keys the page forwards as `attribution` (the service drops anything else). */
 export const EVENT_REGISTER_TRACKING_KEY = /^(utm_[a-z0-9_]+|ref|gclid|fbclid|msclkid|li_fat_id|twclid|ttclid|dclid)$/i;
 

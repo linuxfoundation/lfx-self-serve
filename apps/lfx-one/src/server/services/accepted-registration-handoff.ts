@@ -1,14 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { EVENT_REGISTER_HANDOFF_MAX_ENTRIES, EVENT_REGISTER_HANDOFF_TTL_MS } from '@lfx-one/shared/constants';
 import { EventServiceRegistrationResponse } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { isImpersonating } from '../utils/auth-helper';
-
-/** Long enough for the register deep link's redirect to reach the page's setup call, short enough that a stale answer never outlives the visit. */
-const HANDOFF_TTL_MS = 30_000;
-const HANDOFF_MAX_ENTRIES = 1000;
 
 const entries = new Map<string, { expiresAt: number; registration: EventServiceRegistrationResponse }>();
 
@@ -31,17 +28,17 @@ export const putAcceptedRegistration = (req: Request, eventUid: string, registra
     return;
   }
   const now = Date.now();
-  if (entries.size >= HANDOFF_MAX_ENTRIES) {
+  if (entries.size >= EVENT_REGISTER_HANDOFF_MAX_ENTRIES) {
     for (const [k, v] of entries) {
       if (v.expiresAt <= now) {
         entries.delete(k);
       }
     }
-    if (entries.size >= HANDOFF_MAX_ENTRIES) {
+    if (entries.size >= EVENT_REGISTER_HANDOFF_MAX_ENTRIES) {
       return;
     }
   }
-  entries.set(key, { expiresAt: now + HANDOFF_TTL_MS, registration });
+  entries.set(key, { expiresAt: now + EVENT_REGISTER_HANDOFF_TTL_MS, registration });
 };
 
 /** Single use: the entry is removed on read, so a later visit always re-reads the registration. */

@@ -90,6 +90,9 @@ export interface EventServiceRegistrationStatus {
   confirmation_number?: string;
 }
 
+/** What the register page is showing: the whole page switches on it. */
+export type EventRegisterPageView = 'loading' | 'form' | 'submitting' | 'confirming' | 'confirmed' | 'registered' | 'unavailable' | 'error';
+
 /** What the BFF tells the register page about an event: one of these, never a Cvent shape. */
 export type EventRegisterPageState =
   | { kind: 'form'; form: EventServiceRegistrationForm }

@@ -32,9 +32,10 @@ router.get('/search-organizations', (req, res, next) => eventsController.searchO
 router.get('/certificate', (req, res, next) => eventsController.getCertificate(req, res, next));
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
 // Native registration through lfx-v2-event-service; the service enforces its own per-person rate limits and refuses impersonated sessions.
-router.get('/:slug/register/setup', (req, res, next) => registrationController.getSetup(req, res, next));
+// The setup and status reads are blocked too (`blockDuringImpersonation` refuses every method): they carry the target's confirmation number, a check-in credential.
+router.get('/:slug/register/setup', blockDuringImpersonation, (req, res, next) => registrationController.getSetup(req, res, next));
 router.post('/:slug/register', blockDuringImpersonation, (req, res, next) => registrationController.register(req, res, next));
-router.get('/:slug/register/status/:registrationUid', (req, res, next) => registrationController.getStatus(req, res, next));
+router.get('/:slug/register/status/:registrationUid', blockDuringImpersonation, (req, res, next) => registrationController.getStatus(req, res, next));
 // Stripe test-mode checkout (#7025), flag `event-payments-stripe`. Charging someone else's card on their behalf is not a thing under impersonation.
 router.get('/payments/reconciliation', (req, res, next) => eventPaymentsController.getReconciliation(req, res, next));
 router.post('/:slug/checkout', blockDuringImpersonation, (req, res, next) => eventPaymentsController.createCheckout(req, res, next));
