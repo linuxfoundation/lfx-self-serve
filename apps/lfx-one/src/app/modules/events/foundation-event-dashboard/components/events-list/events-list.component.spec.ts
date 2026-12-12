@@ -88,10 +88,6 @@ describe('EventsListComponent workspace availability', () => {
 @Component({ selector: 'lfx-foundation-events-list-state', template: '' })
 class StateOnlyEventsListComponent extends EventsListComponent {}
 
-/** State is asserted on a template-free subclass; the template is not under test here. */
-@Component({ selector: 'lfx-test-state-only-events-list', template: '' })
-class StateOnlyEventsListComponent extends EventsListComponent {}
-
 describe('EventsListComponent stat counts across a refetch', () => {
   type Page = typeof EMPTY_EVENTS_RESPONSE;
   const page = (total: number): Page => ({ ...EMPTY_EVENTS_RESPONSE, total });
