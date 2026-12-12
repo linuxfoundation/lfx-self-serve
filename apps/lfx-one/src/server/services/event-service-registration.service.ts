@@ -14,6 +14,7 @@ import {
 import { Request } from 'express';
 
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
+import { takeAcceptedRegistration } from './accepted-registration-handoff';
 import { EventUidResolver } from './event-uid-resolver.service';
 import type { EventsService } from './events.service';
 import { logger } from './logger.service';
@@ -57,7 +58,8 @@ export class EventServiceRegistrationService {
 
     // The two settings are independent: a person can hold an accepted registration (and need its QR) while native registration is off.
     if (settings.registration_lookup === true) {
-      const existing = await this.orNull(this.call<EventServiceRegistrationResponse>(req, `${base}/registration`, 'GET'));
+      const existing =
+        takeAcceptedRegistration(req, eventUid) ?? (await this.orNull(this.call<EventServiceRegistrationResponse>(req, `${base}/registration`, 'GET')));
       if (existing?.status === 'Accepted' && existing.confirmation_number) {
         return {
           kind: 'registered',

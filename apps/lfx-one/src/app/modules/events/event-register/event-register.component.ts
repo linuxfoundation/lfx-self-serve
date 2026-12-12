@@ -179,11 +179,18 @@ export class EventRegisterComponent {
       .map((q, i) => ({ question_id: q.id, values: this.answerValues(q, i) }))
       .filter((a) => a.values.length > 0);
     // Every contact field is on screen and prefilled. The service uses a submitted contact as is (it does not merge the profile back in), so a field the person cleared stays cleared.
-    const contact = Object.fromEntries(
+    // The service requires literal uppercase codes, and a state without a country means the US default, so both are normalized here.
+    const contact: Record<string, string> = Object.fromEntries(
       EVENT_REGISTER_CONTACT_FIELDS.filter((f) => f.key !== 'region_code' || this.isUs())
-        .map((f) => [f.key, (this.contactGroup.controls[f.key].value ?? '').trim()] as const)
+        .map((f) => {
+          const value = (this.contactGroup.controls[f.key].value ?? '').trim();
+          return [f.key, f.key === 'region_code' || f.key === 'country_code' ? value.toUpperCase() : value] as const;
+        })
         .filter(([, value]) => value !== '')
     );
+    if (contact['region_code'] && !contact['country_code']) {
+      contact['country_code'] = 'US';
+    }
     const attribution = this.attribution;
 
     try {

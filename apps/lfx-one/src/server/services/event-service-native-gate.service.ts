@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EventServiceSettingsResponse } from '@lfx-one/shared/interfaces';
+import { EventServiceRegistrationResponse, EventServiceSettingsResponse } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
+import { putAcceptedRegistration } from './accepted-registration-handoff';
 import { EventUidResolver } from './event-uid-resolver.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
@@ -37,13 +38,18 @@ export class EventServiceNativeGate {
       }
       if (settings?.registration_lookup === true) {
         // Registration lookup is independent of native_registration: an already-registered person still gets the Done page.
-        const registration = await this.proxy.proxyRequest<{ status?: string }>(
+        const registration = await this.proxy.proxyRequest<EventServiceRegistrationResponse>(
           req,
           'LFX_V2_EVENT_SERVICE',
           `/events/${encodeURIComponent(resolved.eventUid)}/registration`,
           'GET'
         );
-        return registration?.status === 'Accepted';
+        if (registration?.status === 'Accepted') {
+          // Setup runs next and needs this same read; hand it over rather than spending a second burst token on it.
+          putAcceptedRegistration(req, resolved.eventUid, registration);
+          return true;
+        }
+        return false;
       }
       return false;
     } catch (error) {

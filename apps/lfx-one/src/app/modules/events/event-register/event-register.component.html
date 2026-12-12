@@ -113,7 +113,13 @@
                     [maxlength]="field.max"
                     [required]="!!field.required"
                     [invalid]="fieldErrors().has(field.key)"
+                    [describedBy]="fieldErrors().has(field.key) ? 'contact-error-' + field.key : null"
                     [dataTest]="'event-register-contact-' + field.key" />
+                  @if (fieldErrors().has(field.key)) {
+                    <p class="text-xs text-red-700" [id]="'contact-error-' + field.key" role="alert">
+                      {{ field.required ? field.label + ' is required or too long.' : field.label + ' is not valid (max ' + field.max + ' characters).' }}
+                    </p>
+                  }
                 </div>
               }
             </fieldset>

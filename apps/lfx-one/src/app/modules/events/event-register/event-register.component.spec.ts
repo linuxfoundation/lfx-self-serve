@@ -196,6 +196,26 @@ describe('EventRegisterComponent', () => {
     await submit;
   });
 
+  it('sends uppercase codes and defaults the country to US when only a state is given', async () => {
+    const page = await open(baseForm());
+    page.contactGroup.controls['region_code'].setValue('tx');
+    const submit = page.submit();
+    await settle();
+    const request = http.expectOne(SUBMIT);
+    expect(request.request.body.contact.region_code).toBe('TX');
+    expect(request.request.body.contact.country_code).toBe('US');
+    request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+  });
+
+  it('shows an inline error and links it to the field when a required contact field is cleared', async () => {
+    const page = await open(baseForm());
+    page.contactGroup.controls['first_name'].setValue('');
+    await page.submit();
+    http.expectNone(SUBMIT);
+    expect(page.fieldErrors().has('first_name')).toBe(true);
+  });
+
   it('treats a whitespace-only answer as no answer, so a required question is flagged and nothing is sent', async () => {
     const page = await open(baseForm({ questions: [text('q-required', true)] }));
 
