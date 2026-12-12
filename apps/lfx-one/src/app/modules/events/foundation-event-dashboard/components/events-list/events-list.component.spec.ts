@@ -185,6 +185,20 @@ describe('EventsListComponent counts across hydration', () => {
     expect(transferState.get(keyFor('past'), null)).toBeNull();
   });
 
+  it('raises loading again when a filter changes before the first client response', async () => {
+    configure(vi.fn().mockReturnValue(new Subject<EventsResponse>()));
+    TestBed.inject(TransferState).set(keyFor('past'), page(276));
+
+    const fixture = TestBed.createComponent(StateOnlyEventsListComponent);
+    await settle(fixture);
+    expect(fixture.componentInstance.countLoading().past).toBe(false);
+
+    fixture.componentRef.setInput('searchQuery', 'kubecon');
+    await settle(fixture);
+
+    expect(fixture.componentInstance.countLoading().past).toBe(true);
+  });
+
   it('shows a dash until the first count lands when the server rendered nothing', async () => {
     const reads = new Subject<EventsResponse>();
     configure(vi.fn().mockReturnValue(reads));

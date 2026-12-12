@@ -184,8 +184,12 @@ export class EventsListComponent {
     const stateKey = makeStateKey<EventsResponse>(`foundation-events-${tab}`);
     const seeded = this.transferState.get(stateKey, null);
     this.transferState.remove(stateKey);
-    // While the seed is still on screen the refetch runs without raising loading; the first response replaces it.
+    // While the seed is still on screen the refetch runs without raising loading; the first response replaces it. The
+    // seed only stands for the criteria it was rendered for: once the user changes a filter, search, sort or page it
+    // no longer matches, so the next request raises loading as normal. (The foundation slug resolving during hydration
+    // is context, not a user choice, and keeps the seed.)
     let seedShown = seeded !== null;
+    let seedCriteria: string | null = null;
     if (seedShown) {
       loadingSignal.set(false);
     }
@@ -209,6 +213,11 @@ export class EventsListComponent {
         debounceTime(0),
         switchMap(({ offset, pageSize, foundation, searchQuery, status, category, foundationSlug, sortField, sortOrder }) =>
           defer(() => {
+            const criteria = JSON.stringify([offset, pageSize, foundation, searchQuery, status, category, sortField, sortOrder]);
+            seedCriteria ??= criteria;
+            if (criteria !== seedCriteria) {
+              seedShown = false;
+            }
             if (!seedShown) {
               loadingSignal.set(true);
             }
