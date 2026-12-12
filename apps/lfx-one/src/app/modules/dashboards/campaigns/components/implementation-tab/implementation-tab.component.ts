@@ -13055,8 +13055,9 @@ export class ImplementationTabComponent implements OnInit {
     let latest: CampaignIndexDoc | null = null;
     for (const campaign of this.briefCampaigns() ?? []) {
       if (!this.inSlot(campaign, platform, variant)) continue;
-      // A campaign removed in Google Ads is gone like a deleted one: campaign-service retires it at the next create (#7107).
-      if (campaign.status === CAMPAIGN_STATUS_DELETED || this.upstreamRemovedIds().has(campaign.id)) {
+      // A campaign removed in Google Ads still counts: campaign-service checks the expectation against its
+      // LFX row before it looks upstream, so expecting an older version would hand the removed one back (#7107).
+      if (campaign.status === CAMPAIGN_STATUS_DELETED) {
         if ((campaign.slot_version ?? 1) === seen) seen = 0;
         continue;
       }
