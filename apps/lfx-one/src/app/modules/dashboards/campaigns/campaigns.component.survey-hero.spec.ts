@@ -564,17 +564,21 @@ describe('CampaignsComponent — survey and report hero image', () => {
         of({ campaigns: [], errors: [], platformResults: [{ platform: 'hubspot', ok: true, campaignId: 'em-1' }] }) as never
       );
       const answer = new Subject<{ jobId: string }>();
-      vi.spyOn(service, 'createCampaign').mockReturnValue(answer.asObservable() as never);
+      const create = vi.spyOn(service, 'createCampaign').mockReturnValue(answer.asObservable() as never);
       expect(hero().surveyHeroLocked()).toBe(false);
 
       const staging = hero().onStageEmailSend();
-      await Promise.resolve();
+      // Answered only once the create has subscribed: the brief id is resolved first, over several awaits, and an answer
+      // emitted before that would be lost and leave the send unresolved rather than staged.
+      await vi.waitFor(() => expect(create).toHaveBeenCalled());
       expect(hero().emailStaging()).toBe('staging');
       expect(hero().surveyHeroLocked(), 'locked while the create is in flight').toBe(true);
 
       answer.next({ jobId: 'job-1' });
       answer.complete();
       await staging;
+      // A real, successful stage -- not an unresolved one, which would also lock.
+      expect(hero().emailStaging()).toBe('done');
       expect(hero().surveyHeroLocked(), 'locked once the draft exists').toBe(true);
 
       uploadEmailHeroImage.mockClear();
