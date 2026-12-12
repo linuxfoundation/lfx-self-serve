@@ -11,9 +11,9 @@ import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Router-level coverage for the task file upload and delete. The impersonation gate, the `express.raw()` type and size
- * limit, and the 413 conversion all live on the route registration, not in the controller, so a controller unit test
- * would keep passing if that wiring were dropped.
+ * Router-level coverage for the task file upload and delete, and the completion letter send. The impersonation gate,
+ * the `express.raw()` type and size limit, and the 413 conversion all live on the route registration, not in the
+ * controller, so a controller unit test would keep passing if that wiring were dropped.
  */
 
 // Records what the raw parser left on `req.body`, which is what the real controller's 415 and empty-body checks read.
@@ -25,10 +25,15 @@ const deleteHandler = vi.fn((_req: express.Request, res: express.Response) => {
   res.status(204).end();
 });
 
+const completionLetterHandler = vi.fn((_req: express.Request, res: express.Response) => {
+  res.status(204).end();
+});
+
 vi.mock('../controllers/mentorship-mentee.controller', () => ({
   MentorshipMenteeController: class {
     public uploadMenteeTaskFile = uploadHandler;
     public deleteMenteeTaskFile = deleteHandler;
+    public sendMenteeCompletionLetter = completionLetterHandler;
   },
 }));
 let impersonatingStub = false;
@@ -139,5 +144,25 @@ describe('mentorship mentee router — DELETE /tasks/:taskId/file', () => {
 
     expect(res.status).toBe(204);
     expect(deleteHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('mentorship mentee router — POST /applications/:applicationId/completion-letter', () => {
+  const letterUrl = (): string => `${baseUrl}/api/mentorship/mentee/applications/6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f/completion-letter`;
+
+  it('refuses the send with 403 while impersonating and never reaches the controller', async () => {
+    impersonatingStub = true;
+
+    const res = await fetch(letterUrl(), { method: 'POST' });
+
+    expect(res.status).toBe(403);
+    expect(completionLetterHandler).not.toHaveBeenCalled();
+  });
+
+  it('admits the send when not impersonating', async () => {
+    const res = await fetch(letterUrl(), { method: 'POST' });
+
+    expect(res.status).toBe(204);
+    expect(completionLetterHandler).toHaveBeenCalledTimes(1);
   });
 });

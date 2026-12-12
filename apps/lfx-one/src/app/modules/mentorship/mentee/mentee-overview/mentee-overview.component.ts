@@ -18,6 +18,7 @@ import {
   MENTORSHIP_MENTEE_APPLICANT_BANNER_TITLE_SUFFIX_PLURAL,
   MENTORSHIP_MENTEE_APPLICANT_BANNER_TITLE_SUFFIX_SINGULAR,
   MENTORSHIP_MENTEE_APPLICATION_LIMIT,
+  MENTORSHIP_MENTEE_COMPLETION_LETTER_LABEL,
   MENTORSHIP_MENTEE_EMPTY_SUBTITLE,
   MENTORSHIP_MENTEE_EMPTY_TITLE,
   MENTORSHIP_MENTEE_FIND_PROGRAM_LABEL,
@@ -30,6 +31,7 @@ import {
 import { MentorshipMenteeOverview } from '@lfx-one/shared/interfaces';
 import { buildMentorshipMenteeOverview, buildMentorshipProgramsUrl } from '@lfx-one/shared/utils';
 import { MenteeApplicationWithdrawService } from '@modules/mentorship/services/mentee-application-withdraw.service';
+import { MenteeCompletionLetterService } from '@modules/mentorship/services/mentee-completion-letter.service';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -42,17 +44,19 @@ import { ProgramLinkComponent } from '../../components/program-link/program-link
  * link to browse programs; otherwise a banner counting the pending applications, one card
  * per pending, accepted or graduated application, and a Past Applications table for the rest.
  * A pending card's Withdraw confirms first; a successful withdraw re-reads the applications.
+ * A graduated card emails the mentee their completion letter again, once per page visit.
  */
 @Component({
   selector: 'lfx-mentorship-mentee-overview',
   imports: [AvatarComponent, EmptyStateComponent, RouteLoadingComponent, NgClass, TableComponent, DatePipe, ConfirmDialogModule, ProgramLinkComponent],
-  providers: [ConfirmationService, MenteeApplicationWithdrawService],
+  providers: [ConfirmationService, MenteeApplicationWithdrawService, MenteeCompletionLetterService],
   templateUrl: './mentee-overview.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MenteeOverviewComponent {
   private readonly menteeService = inject(MentorshipMenteeService);
   private readonly withdrawService = inject(MenteeApplicationWithdrawService);
+  private readonly completionLetterService = inject(MenteeCompletionLetterService);
   private readonly router = inject(Router);
 
   protected readonly emptyTitle = MENTORSHIP_MENTEE_EMPTY_TITLE;
@@ -61,11 +65,14 @@ export class MenteeOverviewComponent {
   protected readonly findProgramUrl = buildMentorshipProgramsUrl(environment.urls.mentorship);
   protected readonly viewTasksLabel = MENTORSHIP_MENTEE_VIEW_TASKS_LABEL;
   protected readonly withdrawLabel = MENTORSHIP_MENTEE_WITHDRAW_LABEL;
+  protected readonly completionLetterLabel = MENTORSHIP_MENTEE_COMPLETION_LETTER_LABEL;
   protected readonly pastApplicationsTitle = MENTORSHIP_MENTEE_PAST_APPLICATIONS_TITLE;
 
   protected readonly hasLoaded = signal(false);
   protected readonly loadError = signal<string | null>(null);
   protected readonly withdrawingId = this.withdrawService.withdrawingId;
+  protected readonly sendingLetterId = this.completionLetterService.sendingId;
+  protected readonly sentLetterIds = this.completionLetterService.sentIds;
 
   protected readonly overview: Signal<MentorshipMenteeOverview | null> = this.initOverview();
 
@@ -89,6 +96,10 @@ export class MenteeOverviewComponent {
 
   protected onWithdraw(applicationId: string): void {
     this.withdrawService.confirmWithdraw(applicationId);
+  }
+
+  protected onSendCompletionLetter(applicationId: string): void {
+    this.completionLetterService.send(applicationId);
   }
 
   protected retry(): void {

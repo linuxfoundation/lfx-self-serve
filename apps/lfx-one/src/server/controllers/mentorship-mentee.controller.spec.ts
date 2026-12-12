@@ -204,6 +204,60 @@ describe('MentorshipMenteeController', () => {
     });
   });
 
+  describe('sendMenteeCompletionLetter', () => {
+    const applicationId = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+    const buildLetterReq = (params: Record<string, unknown>): Request => ({ params, query: {} }) as unknown as Request;
+
+    beforeEach(() => {
+      res = { json: vi.fn(), status: vi.fn(), send: vi.fn() } as unknown as Response;
+      vi.mocked(res.status).mockReturnValue(res);
+    });
+
+    it('sends the letter for the trimmed application id and answers 204 with no body', async () => {
+      const send = vi.spyOn(MentorshipMenteeService.prototype, 'sendMenteeCompletionLetter').mockResolvedValue(undefined);
+
+      await controller.sendMenteeCompletionLetter(buildLetterReq({ applicationId: ` ${applicationId} ` }), res, next);
+
+      expect(send).toHaveBeenCalledWith(expect.anything(), applicationId);
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(res.send).toHaveBeenCalledWith();
+      expect(res.json).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it.each([{}, { applicationId: '' }, { applicationId: 'app-1' }, { applicationId: [applicationId] }])(
+      'rejects the params %j before calling the service',
+      async (params) => {
+        const send = vi.spyOn(MentorshipMenteeService.prototype, 'sendMenteeCompletionLetter');
+
+        await controller.sendMenteeCompletionLetter(buildLetterReq(params), res, next);
+
+        expect(send).not.toHaveBeenCalled();
+        expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+      }
+    );
+
+    it('passes an upstream failure to the error handler', async () => {
+      const error = new Error('upstream unavailable');
+      vi.spyOn(MentorshipMenteeService.prototype, 'sendMenteeCompletionLetter').mockRejectedValue(error);
+
+      await controller.sendMenteeCompletionLetter(buildLetterReq({ applicationId }), res, next);
+
+      expect(res.status).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(error);
+    });
+
+    it('requires an authenticated user', async () => {
+      vi.mocked(getUsernameFromAuth).mockResolvedValueOnce(null as unknown as string);
+      const send = vi.spyOn(MentorshipMenteeService.prototype, 'sendMenteeCompletionLetter');
+
+      await controller.sendMenteeCompletionLetter(buildLetterReq({ applicationId }), res, next);
+
+      expect(send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(AuthenticationError));
+    });
+  });
+
   describe('updateMenteeTaskStatus', () => {
     const taskId = '7a9b1c3d-5e6f-4a8b-9c0d-1e2f3a4b5c6d';
     const buildTaskReq = (params: Record<string, unknown>, body?: unknown): Request => ({ params, body, query: {} }) as unknown as Request;

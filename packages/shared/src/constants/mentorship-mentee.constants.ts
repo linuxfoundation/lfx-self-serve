@@ -341,6 +341,23 @@ export const MENTORSHIP_MENTEE_WITHDRAW_STALE_ERROR_MESSAGES: Readonly<Record<nu
   404: 'This application no longer exists. Your applications have been refreshed.',
   409: 'This application is no longer pending, so it cannot be withdrawn. Your applications have been refreshed.',
 };
+export const MENTORSHIP_MENTEE_COMPLETION_LETTER_LABEL = 'Email me my completion letter';
+export const MENTORSHIP_MENTEE_COMPLETION_LETTER_SUCCESS_SUMMARY = 'Completion letter sent';
+export const MENTORSHIP_MENTEE_COMPLETION_LETTER_SUCCESS_DETAIL = 'We sent your completion letter to the email address on your account.';
+export const MENTORSHIP_MENTEE_COMPLETION_LETTER_ERROR_SUMMARY = 'Could not send the completion letter';
+export const MENTORSHIP_MENTEE_COMPLETION_LETTER_ERROR_FALLBACK = 'Something went wrong. Please try again.';
+export const MENTORSHIP_MENTEE_COMPLETION_LETTER_TOAST_LIFE = 5000;
+
+/**
+ * Completion letter failures that mean the mentee's view of the application is out of date, keyed
+ * by status: 404 is an application that is no longer theirs or no longer exists, and 409 is
+ * upstream refusing an application that is no longer graduated. The page shows this copy and
+ * re-reads the applications; any other status shows the fallback and keeps them.
+ */
+export const MENTORSHIP_MENTEE_COMPLETION_LETTER_STALE_ERROR_MESSAGES: Readonly<Record<number, string>> = {
+  404: 'This application no longer exists. Your applications have been refreshed.',
+  409: 'This application is no longer graduated, so it has no completion letter. Your applications have been refreshed.',
+};
 export const MENTORSHIP_MENTEE_VIEW_TASKS_LABEL = 'View Tasks';
 export const MENTORSHIP_MENTEE_PAST_APPLICATIONS_TITLE = 'Past Applications';
 

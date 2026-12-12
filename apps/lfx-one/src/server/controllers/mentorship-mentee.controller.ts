@@ -105,6 +105,32 @@ export class MentorshipMenteeController {
     }
   }
 
+  // POST /api/mentorship/mentee/applications/:applicationId/completion-letter  (no body) -> 204
+  // Auth: logged-in user required (401 otherwise). Upstream sends the letter only for the caller's own
+  // graduated mentee application (404 / 409 otherwise) and answers 503 when the send fails; all pass through.
+  public async sendMenteeCompletionLetter(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'send_mentorship_mentee_completion_letter');
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation: 'send_mentorship_mentee_completion_letter' });
+      }
+
+      const applicationId = parseTrimmedString(req.params['applicationId']);
+      if (!applicationId || !isUuid(applicationId)) {
+        throw ServiceValidationError.forField('applicationId', 'applicationId must be an application UUID', {
+          operation: 'send_mentorship_mentee_completion_letter',
+        });
+      }
+
+      await this.menteeService.sendMenteeCompletionLetter(req, applicationId);
+      logger.success(req, 'send_mentorship_mentee_completion_letter', startTime, { applicationId });
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
   // PATCH /api/mentorship/mentee/tasks/:taskId  { status: 'in_progress' | 'submitted' } -> 204
   // Auth: logged-in user required (401 otherwise). A mentee can only start a task or submit one; the
   // reviewer statuses are refused here. Any other body key, notably `file`, is ignored and never
