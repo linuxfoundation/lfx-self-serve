@@ -100,7 +100,11 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-display-audiences.utils';
 import { googleExcludedPlacementsRefusal } from '@lfx-one/shared/utils/campaign-google-placements.utils';
 import { googleDemandGenVideoCreativeRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-video.utils';
-import { googleCampaignAudienceSegmentFault, googleCampaignAudienceSegmentsRefusal } from '@lfx-one/shared/utils/campaign-google-user-lists.utils';
+import {
+  googleCampaignAudienceSegmentFault,
+  googleCampaignAudienceSegmentsRefusal,
+  googleSearchExcludedUserListsRefusal,
+} from '@lfx-one/shared/utils/campaign-google-user-lists.utils';
 import {
   compactMetaAudienceTargeting,
   metaAudienceTargetingRefusal,
@@ -1079,7 +1083,10 @@ export class CampaignController {
       const carriesList = (raw: unknown): boolean => raw !== undefined && raw !== null && !(Array.isArray(raw) && raw.length === 0);
       const carriesAdGroupSegments = carriesList(body?.audienceSegments as unknown);
       const carriesCampaignSegments = carriesList(body?.campaignAudienceSegments as unknown);
-      const carriesSegments = carriesAdGroupSegments || carriesCampaignSegments;
+      // The Search campaign's excluded user lists (#7134), which campaign-service gates on the same relation
+      // (lfx-v2-campaign-service#765).
+      const carriesSearchExclusions = carriesList(body?.searchExcludedAudienceSegments as unknown);
+      const carriesSegments = carriesAdGroupSegments || carriesCampaignSegments || carriesSearchExclusions;
       if (googleImplied && carriesSegments) {
         const access = await this.googleMarketingOpsAccess(req, projectSlug, 'check_google_audience_segments_access', 'audience segments');
         if (access !== 'granted') {
@@ -2531,6 +2538,21 @@ export class CampaignController {
         const refusal = this.googleCampaignAudienceSegmentsRefusal(body, rawCampaignSegments, googleChannel);
         if (refusal !== null) {
           next(ServiceValidationError.forField('campaignAudienceSegments', refusal, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The Search campaign's excluded user lists (#7134): Search only, each entry a user list resource name,
+      // and none the campaign also observes (`googleSearchExcludedUserListsRefusal`). The account match is upstream's.
+      const rawSearchExclusions = body?.searchExcludedAudienceSegments as unknown;
+      if (cutoverOn && platforms.includes('google-ads') && rawSearchExclusions !== undefined && rawSearchExclusions !== null) {
+        const offSearch =
+          typeof googleChannel === 'string' && googleChannel !== 'search' && Array.isArray(rawSearchExclusions) && rawSearchExclusions.length > 0;
+        const refusal = offSearch
+          ? 'Google Ads excludes user lists from this form on Search campaigns only. Remove the excluded user lists or pick Search, then create again.'
+          : googleSearchExcludedUserListsRefusal(rawSearchExclusions, this.googleAudienceSegmentList(body?.campaignAudienceSegments));
+        if (refusal !== null) {
+          next(ServiceValidationError.forField('searchExcludedAudienceSegments', refusal, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -8871,6 +8893,8 @@ export class CampaignController {
     const audienceSegments = this.googleAudienceSegments(body);
     // Normalized only, likewise — `createCampaign` names every campaign-level list refusal first.
     const campaignAudienceSegments = this.googleCampaignAudienceSegments(body);
+    // Normalized only, likewise: `createCampaign` names every excluded user list refusal first (#7134).
+    const searchExclusions = this.googleSearchExcludedUserLists(body);
     // Normalized only, as the two above are — `createCampaign` names every snippet refusal first.
     const structuredSnippets = this.googleStructuredSnippets(body, 'search');
     // Normalized only, as the three above are — `createCampaign` names every call, promotion and
@@ -8929,6 +8953,7 @@ export class CampaignController {
       ...searchLanguages,
       ...audienceSegments,
       ...campaignAudienceSegments,
+      ...searchExclusions,
       // Normalized only — `createCampaign` names every shared negative keyword list refusal first.
       ...googleSharedNegativeKeywordListsPayload('search', Array.isArray(body?.sharedNegativeKeywordLists) ? body.sharedNegativeKeywordLists : []),
       ...callouts,
@@ -9322,6 +9347,16 @@ export class CampaignController {
   private googleCampaignAudienceSegments(body: CampaignCreateRequest): { campaignAudienceSegments?: string[] } {
     const clean = this.googleAudienceSegmentList(body?.campaignAudienceSegments);
     return clean.length > 0 ? { campaignAudienceSegments: clean } : {};
+  }
+
+  /**
+   * The Search campaign's excluded user lists (#7134), spread-ready as upstream's `excludedAudienceSegments`
+   * (lfx-v2-campaign-service#765), or `{}` when the request names none. Search only: only the Search branch
+   * calls it, and `createCampaign` refuses the field on any other channel. Trimmed as the observed lists are.
+   */
+  private googleSearchExcludedUserLists(body: CampaignCreateRequest): { excludedAudienceSegments?: string[] } {
+    const clean = this.googleAudienceSegmentList(body?.searchExcludedAudienceSegments);
+    return clean.length > 0 ? { excludedAudienceSegments: clean } : {};
   }
 
   /**

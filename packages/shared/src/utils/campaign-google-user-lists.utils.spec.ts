@@ -16,6 +16,7 @@ import {
   googleUserListTypeFilterOptions,
   googleUserListTypeFilterView,
   googleUserListTypeGroup,
+  googleSearchExcludedUserListsRefusal,
 } from './campaign-google-user-lists.utils';
 
 const list = (overrides: Partial<GoogleAdsUserListOption> = {}): GoogleAdsUserListOption => ({
@@ -265,5 +266,23 @@ describe('displayPickerChoicesAfterGroupRemoved', () => {
     ],
   ])('%s', (_name, removed, want) => {
     expect(displayPickerChoicesAfterGroupRemoved(choices, removed)).toEqual(want);
+  });
+});
+
+describe('googleSearchExcludedUserListsRefusal (#7134)', () => {
+  const list = 'customers/1234567890/userLists/42';
+  it.each([
+    ['a valid list', [list], [], null],
+    ['a list padded with spaces', [` ${list} `], [], null],
+    ['nothing', [], [list], null],
+    ['not a list', 'x', [], 'Google Ads excluded user lists must be a list of user list resource names.'],
+    ['a non-string entry', [42], [], 'Google Ads excluded user lists must be a list of user list resource names.'],
+    ['a custom audience', ['customers/1234567890/customAudiences/7'], [], /^Excluded user list 1 is not a user list/],
+    ['a leading-zero id', [list, 'customers/1234567890/userLists/042'], [], /^Excluded user list 2 is not a user list/],
+    ['a list the campaign observes', [list], [` ${list}`], /^Excluded user list 1 is also an audience segment/],
+  ] as const)('%s', (_label, raw, observed, expected) => {
+    const refusal = googleSearchExcludedUserListsRefusal(raw, observed);
+    if (expected === null || typeof expected === 'string') expect(refusal).toBe(expected);
+    else expect(refusal).toMatch(expected);
   });
 });

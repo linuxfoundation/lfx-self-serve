@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  googleAdsTrimSpace,
   GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS,
   GOOGLE_ADS_MAX_CAMPAIGN_AUDIENCE_SEGMENT_ENTRIES,
   GOOGLE_USER_LIST_TYPE_FILTER_ALL,
@@ -164,4 +165,28 @@ export function googleCampaignAudienceSegmentsRefusal(segments: readonly string[
   }
   const distinct = new Set(segments).size;
   return distinct > GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS ? { rule: 'lists', count: distinct } : null;
+}
+
+/**
+ * Why the Search campaign's excluded user lists (#7134) would be refused, or `null`. Sent as the Search
+ * campaign's `excludedAudienceSegments`, campaign-level negative user lists (lfx-v2-campaign-service#765),
+ * so Search spend skips people on a list such as the event's registrant list. Upstream refuses a list
+ * that is not a list of strings, an entry that is not a canonical user list resource name, and a list
+ * the campaign also observes; each is named here by position. The account match is upstream's.
+ */
+export function googleSearchExcludedUserListsRefusal(raw: unknown, observed: readonly string[]): string | null {
+  if (!Array.isArray(raw) || raw.some((entry) => typeof entry !== 'string')) {
+    return 'Google Ads excluded user lists must be a list of user list resource names.';
+  }
+  const watched = new Set(observed.map((entry) => googleAdsTrimSpace(entry)));
+  for (const [index, entry] of (raw as string[]).entries()) {
+    const trimmed = googleAdsTrimSpace(entry);
+    if (googleCampaignAudienceSegmentFault(trimmed) !== null) {
+      return `Excluded user list ${index + 1} is not a user list's resource name, like customers/1234567890/userLists/987654321.`;
+    }
+    if (watched.has(trimmed)) {
+      return `Excluded user list ${index + 1} is also an audience segment the campaign observes; remove it from one of the two.`;
+    }
+  }
+  return null;
 }
