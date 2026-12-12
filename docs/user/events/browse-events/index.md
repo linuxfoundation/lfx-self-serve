@@ -4,7 +4,7 @@ description: How to find and view LFX events in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, browse, attendance]
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 intercom_collection: Events
 ---
 
@@ -47,13 +47,13 @@ The **Foundation** and **Role** filters aren't shown on the **Visa Letters** and
 
 ## Recommended for you
 
-Above the list, the card shows up to three upcoming events from projects you contribute to that you have not registered for. Each event shows **Register on Cvent**, **Register** or **View event**. **Discover events** opens the Events page in the Foundation lens if you can open that lens, and otherwise opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab.
+Above the list, the card shows up to three upcoming events from projects you contribute to that you have not registered for. Each event shows **Register in LFX**, **Register on Cvent**, **Register** or **View event**, depending on where the event takes registrations. **Discover events** opens the Events page in the Foundation lens if you can open that lens, and otherwise opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab.
 
 If the card cannot load, it says **Recommendations are unavailable right now.** Reload the page to try again; **Discover events** still works.
 
 ## Register for an event
 
-On the **Recommended for you** card, select **Register on Cvent** to register on the event's own site in a new tab. **View event** opens the event's registration page on its own site in a new tab. **Register** opens the event's registration page in a new tab. An event with none of these buttons has no online registration yet.
+On the **Recommended for you** card, select **Register in LFX** to register in the app. Select **Register on Cvent** to register on the event's own site in a new tab. **View event** opens the event's registration page on its own site in a new tab. **Register** opens the event's registration page in a new tab (shown when only a registration link is known). An event with none of these buttons has no online registration yet.
 
 For events where registration in LFX is turned on, **Register** opens a registration page in LFX instead:
 

@@ -23,9 +23,9 @@ const base = {
 
 const REGISTERED = { ...base, id: 'evt-registered', name: 'Registered Summit 2027', role: 'Attendee', status: 'Registered', isRegistered: true };
 
-// Pinned test event first, then affiliated-project events, each with the action the #6530 resolver chose.
+// Affiliated-project events, each with the action the #6530 resolver chose.
 const RECOMMENDED = [
-  { ...base, id: 'evt-test', name: 'Test Event 2027', registration: { mode: 'native', url: '/events/test-event-2027/register' } },
+  { ...base, id: 'evt-native', name: 'Native Event 2027', registration: { mode: 'native', url: '/events/native-event-2027/register' } },
   { ...base, id: 'evt-cvent', name: 'Cvent Conference 2027', registration: { mode: 'cvent', url: 'https://cvent.me/synthetic' } },
   { ...base, id: 'evt-other', name: 'Community Day 2027', registration: { mode: 'other', url: 'https://events.example.org/community-day' } },
 ];
@@ -54,9 +54,9 @@ for (const viewport of [
     await expect(card).toBeVisible();
     await expect(page.getByTestId('recommended-events-list').locator('li')).toHaveCount(3);
 
-    // Pinned event first; each action is named from the resolved mode.
-    await expect(page.getByTestId('recommended-events-list').locator('li').first()).toContainText('Test Event 2027');
-    await expect(page.getByTestId('recommended-event-action-evt-test')).toContainText('Register in LFX');
+    // Rows keep the server's order; each action is named from the resolved mode.
+    await expect(page.getByTestId('recommended-events-list').locator('li').first()).toContainText('Native Event 2027');
+    await expect(page.getByTestId('recommended-event-action-evt-native')).toContainText('Register in LFX');
     await expect(page.getByTestId('recommended-event-action-evt-cvent')).toContainText('Register on Cvent');
     await expect(page.getByTestId('recommended-event-action-evt-other')).toContainText('View event');
 
@@ -69,7 +69,7 @@ for (const viewport of [
     const tableBox = await page.getByTestId('events-main-card').boundingBox();
     expect(cardBox && tableBox && cardBox.y < tableBox.y).toBe(true);
     await expect(page.getByTestId('events-upcoming-view-pills')).toHaveCount(0);
-    await expect(page.getByTestId('events-main-card')).not.toContainText('Test Event 2027');
+    await expect(page.getByTestId('events-main-card')).not.toContainText('Native Event 2027');
     expect(tableRequests.length).toBeGreaterThan(0);
     expect(tableRequests.filter((url) => url.includes('isPast=false') && !url.includes('registeredOnly=true'))).toEqual([]);
 

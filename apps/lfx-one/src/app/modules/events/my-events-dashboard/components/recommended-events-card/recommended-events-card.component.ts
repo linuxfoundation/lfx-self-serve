@@ -14,7 +14,7 @@ import { catchError, of } from 'rxjs';
 import { resolveRegisterTarget } from '@lfx-one/shared/utils';
 
 /**
- * "Recommended for you" (#6536): at most three upcoming events, pinned config events first, then events of projects the user contributes to.
+ * "Recommended for you" (#6536): at most three upcoming events of projects the user contributes to.
  * The server resolves how each event registers (#6530); the card only names that action.
  */
 @Component({

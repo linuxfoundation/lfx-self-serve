@@ -161,7 +161,7 @@ export class EventsController {
       // An affiliation lookup failure propagates like a warehouse failure, so the card says "unavailable" instead of claiming there is nothing to recommend.
       const [registrant, affiliatedProjectSlugs] = await Promise.all([
         resolveEventRegistrant(req, this.userService, userEmail),
-        this.personaDetectionService.getAffiliatedProjectSlugs(req),
+        this.personaDetectionService.getAffiliatedProjectSlugsOrThrow(req),
       ]);
 
       const response = await this.eventsService.getRecommendedEvents(req, registrant, affiliatedProjectSlugs);

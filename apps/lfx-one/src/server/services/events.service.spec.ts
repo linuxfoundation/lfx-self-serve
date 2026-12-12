@@ -1970,15 +1970,18 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
   });
 
-  it('collapses Gatewaze/warehouse twins and excludes an event the user registered for through either twin', async () => {
+  it('collapses Gatewaze/warehouse twins after the scope filter and excludes an event registered through either twin', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [] });
 
     await service.getRecommendedEvents({} as never, ID_REGISTRANT, ['example']);
 
     const sql = sqlOf();
-    // The Gatewaze row is dropped when a live warehouse twin (same project, dates and city) exists.
-    expect(sql).toContain("W.EVENT_ID NOT LIKE 'gatewaze!_%' ESCAPE '!'");
-    expect(sql).toContain('LOWER(W.EVENT_CITY) = LOWER(D.EVENT_CITY)');
+    // The collapse runs in QUALIFY over the rows that already passed the scope filter, so a twin that is out of scope never hides an in-scope row.
+    const whereEnd = sql.indexOf('QUALIFY');
+    expect(whereEnd).toBeGreaterThan(sql.indexOf('D.PROJECT_ID IN ('));
+    expect(sql.slice(whereEnd)).toContain('PARTITION BY D.PROJECT_NAME, D.EVENT_START_DATE, D.EVENT_END_DATE, LOWER(D.EVENT_CITY)');
+    expect(sql.slice(whereEnd)).toContain("D.EVENT_ID LIKE 'gatewaze!_%' ESCAPE '!'");
+    expect(sql.slice(0, whereEnd)).not.toContain('W.EVENT_ID');
     // A registration on either twin excludes the event.
     expect(sql).toContain('JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID');
     expect(sql).toContain('(T.EVENT_ID = D.EVENT_ID OR (');

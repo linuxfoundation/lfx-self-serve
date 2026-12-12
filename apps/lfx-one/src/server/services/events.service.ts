@@ -125,8 +125,9 @@ export class EventsService {
           ]
         : []),
     ];
-    // Gatewaze/warehouse twins (same project, dates and city, one Gatewaze id and one not) are one event, as in getEvents: the Gatewaze row is
-    // dropped when a live warehouse twin exists, and a registration on either twin excludes the event.
+    // Gatewaze/warehouse twins (same project, dates and city, one Gatewaze id and one not) are one event, as in getEvents. A registration on either
+    // twin excludes the event (below); the collapse itself runs in QUALIFY, after the scope filter, so a Gatewaze row is dropped only when its
+    // warehouse twin is itself a candidate and not when the twin is out of scope.
     const twinMatch = (alias: string): string => `(
       ((${alias}.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!') <> (D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'))
       AND ${alias}.PROJECT_NAME = D.PROJECT_NAME
@@ -167,16 +168,6 @@ export class EventsService {
       WHERE D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
         AND D.EVENT_IS_PAST = FALSE
         AND (${sources.join(' OR ')})
-        AND NOT (
-          D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
-          AND EXISTS (
-            SELECT 1 FROM ANALYTICS.SILVER_DIM.EVENTS W
-            WHERE W.EVENT_ID NOT LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
-              AND ${twinMatch('W')}
-              AND W.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
-              AND W.EVENT_IS_PAST = FALSE
-          )
-        )
         AND NOT EXISTS (
           SELECT 1 FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS R
           JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID
@@ -184,6 +175,12 @@ export class EventsService {
             AND (COALESCE(R.IS_COLOCATED_EVENT, FALSE) OR (${registrantFilter.sql} AND R.REGISTRATION_STATUS = 'Accepted'))
         )
       QUALIFY ROW_NUMBER() OVER (PARTITION BY D.EVENT_ID ORDER BY D.EVENT_START_DATE) = 1
+        AND NOT (
+          D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+          AND SUM(IFF(D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!', 0, 1)) OVER (
+            PARTITION BY D.PROJECT_NAME, D.EVENT_START_DATE, D.EVENT_END_DATE, LOWER(D.EVENT_CITY)
+          ) > 0
+        )
       ORDER BY D.EVENT_START_DATE ASC, D.EVENT_ID ASC
       LIMIT ${RECOMMENDED_EVENTS_LIMIT}
     `;

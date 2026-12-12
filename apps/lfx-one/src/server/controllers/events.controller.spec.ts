@@ -22,6 +22,7 @@ const {
   getTravelFundRequests,
   getEventOrganizations,
   getAffiliatedProjectSlugs,
+  getAffiliatedProjectSlugsOrThrow,
   generateVisaLetter,
   resolveEventRegistrant,
   listWorkspaceEventIds,
@@ -45,6 +46,7 @@ const {
   getTravelFundRequests: vi.fn(),
   getEventOrganizations: vi.fn(),
   getAffiliatedProjectSlugs: vi.fn(),
+  getAffiliatedProjectSlugsOrThrow: vi.fn(),
   generateVisaLetter: vi.fn(),
   resolveEventRegistrant: vi.fn(async (_req: unknown, _userService: unknown, email: string) => ({ email, userId: 'sfid-1' })),
   listWorkspaceEventIds: vi.fn(),
@@ -88,6 +90,7 @@ vi.mock('../services/visa-letter.service', () => ({
 vi.mock('../services/persona-detection.service', () => ({
   PersonaDetectionService: class {
     public getAffiliatedProjectSlugs = getAffiliatedProjectSlugs;
+    public getAffiliatedProjectSlugsOrThrow = getAffiliatedProjectSlugsOrThrow;
     public getPersonas = getPersonas;
   },
 }));
@@ -725,7 +728,7 @@ describe('EventsController recommended events affiliation failure', () => {
 
   it('passes a failed affiliation lookup to the error handler instead of answering with an empty list', async () => {
     const failure = new Error('Affiliations unavailable');
-    getAffiliatedProjectSlugs.mockReset().mockRejectedValueOnce(failure);
+    getAffiliatedProjectSlugsOrThrow.mockReset().mockRejectedValueOnce(failure);
     const res = buildRes();
     const next = vi.fn();
 
