@@ -9,7 +9,7 @@ import { ProjectContextService } from '@app/shared/services/project-context.serv
 import { DEFAULT_EVENTS_PAGE_SIZE, EMPTY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
 import { EventStatusFilter, EventsResponse, EventTab, EventTabId, EventTypeFilter, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
-import { catchError, combineLatest, debounceTime, finalize, of, skip, switchMap, tap } from 'rxjs';
+import { catchError, combineLatest, debounceTime, defer, finalize, of, skip, switchMap } from 'rxjs';
 import { EventsTableComponent } from '../events-table/events-table.component';
 
 @Component({
@@ -175,6 +175,9 @@ export class EventsListComponent {
     sortOrderSignal: WritableSignal<'ASC' | 'DESC'>,
     forcedStatus?: EventStatusFilter
   ): Signal<EventsResponse> {
+    // Raise loading inside the switchMap, not in a tap() ahead of it: switchMap unsubscribes the superseded request
+    // (running its finalize) before it calls this project function, so a tap() let the old request's finalize clear
+    // the flag for the request that replaced it and the stat cards read a count that was still in flight.
     return toSignal(
       toObservable(
         computed(() => ({
@@ -189,32 +192,35 @@ export class EventsListComponent {
         }))
       ).pipe(
         debounceTime(0),
-        tap(() => loadingSignal.set(true)),
         switchMap(({ offset, pageSize, foundation, searchQuery, status, category, foundationSlug, sortField, sortOrder }) =>
-          this.eventsService
-            .getEvents({
-              isPast,
-              offset,
-              pageSize,
-              projectNames: foundation ? [foundation] : undefined,
-              searchQuery,
-              status,
-              category,
-              foundationSlug,
-              sortField,
-              sortOrder,
-            })
-            .pipe(
-              catchError(() => {
-                this.messageService.add({
-                  severity: 'error',
-                  summary: 'Error',
-                  detail: 'Failed to load events. Please try again.',
-                });
-                return of(EMPTY_EVENTS_RESPONSE);
-              }),
-              finalize(() => loadingSignal.set(false))
-            )
+          defer(() => {
+            loadingSignal.set(true);
+            return this.eventsService
+              .getEvents({
+                isPast,
+                offset,
+                pageSize,
+                projectNames: foundation ? [foundation] : undefined,
+                searchQuery,
+                status,
+                category,
+                foundationSlug,
+                sortField,
+                sortOrder,
+              })
+              .pipe(
+                catchError((error: unknown) => {
+                  console.error('Failed to load events', error);
+                  this.messageService.add({
+                    severity: 'error',
+                    summary: 'Error',
+                    detail: 'Failed to load events. Please try again.',
+                  });
+                  return of(EMPTY_EVENTS_RESPONSE);
+                }),
+                finalize(() => loadingSignal.set(false))
+              );
+          })
         )
       ),
       { initialValue: EMPTY_EVENTS_RESPONSE }
