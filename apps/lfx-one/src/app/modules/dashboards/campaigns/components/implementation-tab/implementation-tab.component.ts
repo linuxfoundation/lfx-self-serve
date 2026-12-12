@@ -358,6 +358,7 @@ import type {
   CreativeSlotAssignment,
   GoogleAdsAgeRange,
   GoogleAdsConversionActionOption,
+  GoogleConversionGoalNote,
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
   GoogleAdsGeoTargetType,
@@ -516,6 +517,7 @@ import {
   googleChannelTakesDeviceExclusionsOnly,
   googleConversionActionLabel,
   googleConversionActionsTextWithPicked,
+  googleConversionGoalNote,
   googleCreateNegativeKeywords,
   googleCreateNegativeKeywordsRefusal,
   googleCreativeFieldWidth,
@@ -6189,6 +6191,12 @@ export class ImplementationTabComponent implements OnInit {
    * for a switch back and not sent. One string feeds the visible notice and the live region.
    */
   protected readonly googleConversionActionsWithheldMessage: Signal<string> = this.initGoogleConversionActionsWithheldMessage();
+  /** Which conversion goal the conversion-action pick uses, an account goal or a custom goal (#7140), or null. */
+  protected readonly googleConversionGoalNote: Signal<GoogleConversionGoalNote | null> = computed(() => {
+    void this.campaignFormRevision();
+    const picker = this.googleConversionActionPicker();
+    return picker.status === 'loaded' ? googleConversionGoalNote(this.campaignForm.getRawValue().googleConversionActions, picker.actions) : null;
+  });
   /** The listed actions the free-text value names, which the picker shows as picked. */
   protected readonly googlePickedConversionActions: Signal<string[]> = this.initGooglePickedConversionActions();
   protected readonly googleBiddingError: Signal<string | null> = this.initGoogleBiddingError();
@@ -15115,7 +15123,8 @@ export class ImplementationTabComponent implements OnInit {
       if (picker.status === 'loading') return GOOGLE_CONVERSION_ACTION_PICKER_LOADING;
       if (picker.status === 'unavailable') return picker.reason ?? '';
       if (picker.status === 'loaded' && picker.actions.length === 0) return GOOGLE_CONVERSION_ACTION_PICKER_EMPTY;
-      return '';
+      // The goal note changes with the pick, so it is announced here too (#7140).
+      return this.googleConversionGoalNote()?.message ?? '';
     });
   }
 
