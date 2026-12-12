@@ -24,6 +24,7 @@ vi.mock('../services/registration-lookup.service', () => ({ getRegistrationLooku
 vi.mock('../services/cvent.service', () => ({ CventService: class {} }));
 vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: vi.fn() } }));
 
+import { EventServiceRegistrationLookup } from '../services/event-service-registration-lookup.service';
 import { WalletPassController } from './wallet-pass.controller';
 
 const JANE = 'jane@acme.example';
@@ -261,6 +262,73 @@ describe('WalletPassController', () => {
         expect(replay.next).toHaveBeenCalledWith(expect.objectContaining({ name: expect.stringMatching(/NotFound/i) }));
       }
       expect(passes.buildApplePass).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('slug and eventId together (real event-service lookup)', () => {
+    /** The slug resolves to `slugEventUid`; the event service answers an Accepted registration for whatever event_uid it is asked about. */
+    function buildReal(slugEventUid: string | null) {
+      const proxyRequest = vi.fn(async (_req: unknown, _service: string, path: string) =>
+        path.endsWith('/settings')
+          ? { registration_lookup: true }
+          : { ...registration, status: 'Accepted', confirmation_number: 'CONF-12345', event_name: 'Test Summit 2027', start_date: registration.startDate }
+      );
+      const resolve = vi.fn(async () => (slugEventUid ? { eventUid: slugEventUid } : null));
+      const lookup = new EventServiceRegistrationLookup({ proxyRequest } as never, { resolve } as never);
+      const passes = {
+        isAppleConfigured: vi.fn(() => true),
+        isGoogleConfigured: vi.fn(() => true),
+        buildGoogleSaveUrl: vi.fn(async () => 'https://pay.google.com/gp/v/save/jwt'),
+        buildApplePass: vi.fn(() => Buffer.from('PKPASS')),
+      } as unknown as WalletPassService;
+      const flags = { isFlagEnabled: vi.fn(async () => true) } as never;
+      return { controller: new WalletPassController(lookup, passes, flags), proxyRequest, passes };
+    }
+    const tokenFor = (eventUid: string) => signWalletPassToken(JANE, `${SLUG}:${eventUid}`);
+
+    it('match: the pass is served and the Google class is written', async () => {
+      const { controller, passes } = buildReal('evt_A');
+      const { res, next } = await run(controller.getGooglePass.bind(controller), { token: tokenFor('evt_A'), eventId: 'evt_A' });
+      expect(next).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith({ url: 'https://pay.google.com/gp/v/save/jwt' });
+      expect(passes.buildGoogleSaveUrl).toHaveBeenCalledTimes(1);
+    });
+
+    it('mismatch: 404 with no pass, and the Google event class is never written or updated', async () => {
+      const { controller, passes, proxyRequest } = buildReal('evt_A');
+      for (const handler of [controller.getMyPass, controller.getApplePass, controller.getGooglePass]) {
+        const { res, next } = await run(handler.bind(controller), { token: tokenFor('evt_B'), eventId: 'evt_B' });
+        expect(next).toHaveBeenCalledWith(expect.objectContaining({ name: expect.stringMatching(/NotFound/i) }));
+        expect(res.json).not.toHaveBeenCalled();
+        expect(res.send).not.toHaveBeenCalled();
+      }
+      expect(passes.buildGoogleSaveUrl).not.toHaveBeenCalled();
+      expect(passes.buildApplePass).not.toHaveBeenCalled();
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it('mismatch: a slug that resolves to no event is a 404 too', async () => {
+      const { controller, passes } = buildReal(null);
+      const { next } = await run(controller.getGooglePass.bind(controller), { token: tokenFor('evt_B'), eventId: 'evt_B' });
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ name: expect.stringMatching(/NotFound/i) }));
+      expect(passes.buildGoogleSaveUrl).not.toHaveBeenCalled();
+    });
+
+    it('eventId only: the lookup uses the id without a slug (no resolver, nothing to disagree with)', async () => {
+      const proxyRequest = vi.fn(async (_req: unknown, _service: string, path: string) =>
+        path.endsWith('/settings')
+          ? { registration_lookup: true }
+          : { status: 'Accepted', confirmation_number: 'C1', event_name: 'E', start_date: '2027-03-01T09:00:00.000Z' }
+      );
+      const resolve = vi.fn();
+      const lookup = new EventServiceRegistrationLookup({ proxyRequest } as never, { resolve } as never);
+
+      expect(await lookup.canServe('', { req: {} as never, eventUid: 'evt_A' })).toBe(true);
+      expect(await lookup.findAcceptedRegistration('', JANE, { username: null, req: {} as never, eventUid: 'evt_A' })).toMatchObject({
+        confirmationNumber: 'C1',
+      });
+      expect(resolve).not.toHaveBeenCalled();
+      expect(proxyRequest).toHaveBeenCalledWith(expect.anything(), 'LFX_V2_EVENT_SERVICE', '/events/evt_A/registration', 'GET');
     });
   });
 

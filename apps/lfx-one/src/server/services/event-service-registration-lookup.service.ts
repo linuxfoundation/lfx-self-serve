@@ -140,10 +140,22 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
     return { ...registration };
   }
 
-  /** The registration row's id when the event service keys on it; otherwise the slug goes to the resolver. Null means no event_uid. */
+  /**
+   * The registration row's id when the event service keys on it; otherwise the slug goes to the resolver. Null means no event_uid.
+   * When a request carries both, the slug is resolved and must map to that same event_uid: the pass is then built from the slug's event (Apple serial,
+   * Google event class), so a row id for event A with the slug of event B must never reach it. A mismatch, or a slug that resolves to nothing, is no pass.
+   * An id without a slug is used as it is.
+   */
   private async eventUidFor(req: Request, slug: string, rowEventUid: string | undefined): Promise<ResolvedEventUid | null> {
     const fromRow = usableEventUid(rowEventUid);
-    return fromRow ? { eventUid: fromRow } : this.resolver.resolve(req, slug);
+    if (!fromRow) {
+      return this.resolver.resolve(req, slug);
+    }
+    if (!slug) {
+      return { eventUid: fromRow };
+    }
+    const fromSlug = await this.resolver.resolve(req, slug);
+    return fromSlug?.eventUid === fromRow ? { eventUid: fromRow } : null;
   }
 
   /** null: not an Accepted registration with a confirmation number. 'malformed': Accepted, but without what the pass cannot do without. */
