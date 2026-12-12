@@ -2147,14 +2147,16 @@ export class AudienceBuilderTabComponent {
       )
       .subscribe((query) => this.onExcludeSearch(query));
 
+    // Deduplicated per run, not per query alone: a reset (a foundation switch) clears the results, and the same house-list
+    // spelling drafted again for the next foundation must search that portal rather than be dropped as a repeat.
     this.existingSearchControl.valueChanges
       .pipe(
-        map((value) => value.trim()),
+        map((value) => ({ query: value.trim(), run: this.runGeneration })),
         debounceTime(AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS),
-        distinctUntilChanged(),
+        distinctUntilChanged((a, b) => a.query === b.query && a.run === b.run),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((query) => this.onExistingSearch(query));
+      .subscribe(({ query }) => this.onExistingSearch(query));
 
     // The last NON-empty event key (see `eventKey`); used by the reset below. Declared here
     // because a project switch must clear it too: carried over, project A's last event made a
@@ -4820,7 +4822,10 @@ export class AudienceBuilderTabComponent {
     this.existingSearchControl.setValue(firstTerm);
     // A report promotion goes to that one list unchanged, so it has nothing to compose and no
     // audience to describe. A survey adds the newsletter base to it, which is a list to build.
-    if (stage !== 'Report Promo') {
+    //
+    // Unless a partner runs its own send: the report then needs that partner's subscribers suppressed, which the plain list
+    // cannot carry, so the plan (the list plus the carve-out) goes to the builder as a survey's does.
+    if (stage !== 'Report Promo' || plan.partnerLabel !== '') {
       this.customPreset.set({ version: ++this.customPresetVersion, request: plan.request });
     } else if (redraft) {
       // A confirmed redraft to a REPORT must still replace what the builder holds -- the survey's newsletter-OR-research
