@@ -3708,6 +3708,8 @@ describe('CampaignProxyService generated copy and keywords', () => {
       const copyPrompt = systemPrompts.find((p) => p.includes('GOOGLE DEMAND GEN')) ?? '';
       expect(copyPrompt).toContain('headlines: 5 variations, each ≤ 30 characters (STRICT — the Demand Gen image ad takes 30)');
       expect(copyPrompt).toContain('at least ONE description must be ≤ 60 characters');
+      // #7143: with Demand Gen planned, it carries the short line and Search keeps four full-length descriptions.
+      expect(copyPrompt.split('GOOGLE DEMAND GEN')[0]).not.toContain('at least ONE description must be');
       expect(copyPrompt).toContain('5. Demand Gen headlines are 30 chars max');
       expect(copyPrompt).not.toContain('40');
 

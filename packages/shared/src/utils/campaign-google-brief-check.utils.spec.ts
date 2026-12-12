@@ -191,6 +191,12 @@ describe('googleShortDescriptionCut (#6850)', () => {
       { list: 'search', index: 2, text: 'Meet the maintainers in Barcelona.' },
     ],
     ['nothing with no lines', [], [], null],
+    [
+      'a Demand Gen line first when both ads have a sentence that fits (#7143)',
+      [sentenceThenMore],
+      ['Join us in Barcelona. Hands-on labs, talks and the hallway track.'],
+      { list: 'demandGen', index: 0, text: 'Join us in Barcelona.' },
+    ],
   ] as const)('%s', (_label, search, demandGen, expected) => {
     expect(googleShortDescriptionCut(search, demandGen, 60)).toEqual(expected);
   });
