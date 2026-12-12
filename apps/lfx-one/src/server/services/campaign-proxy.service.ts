@@ -92,6 +92,7 @@ import { campaignNameEvent, campaignNameRegion } from '@lfx-one/shared/utils/cam
 import {
   googleDemandGenEventCopyJobsPrompt,
   googleDescriptionLengthPrompt,
+  googleShortDescriptionAd,
   googleSearchEventCopyJobsPrompt,
 } from '@lfx-one/shared/utils/campaign-google-copy-jobs.utils';
 import {
@@ -671,12 +672,15 @@ function getCopySystemPromptBase(programType?: CampaignProgramType): string {
   return programType === 'education' ? COPY_SYSTEM_PROMPT_EDUCATION : COPY_SYSTEM_PROMPT_EVENTS;
 }
 
-const COPY_GOOGLE_SEARCH_SECTION = `
+/** The Search half of the Google copy spec. `shortWidth` only when Search also carries Performance Max's short line (#7143). */
+function copyGoogleSearchSection(shortWidth?: number): string {
+  return `
 GOOGLE SEARCH (RSA):
 - Headlines: 15 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchHeadline} characters (STRICT — Google rejects longer)
-- Descriptions: 4 total, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.searchDescription, GENERATED_GOOGLE_COPY_WIDTHS.shortDescription)}
+- Descriptions: 4 total, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.searchDescription, shortWidth)}
 - Tone: direct, benefit-led, include CTA (e.g. "Register Now", "Enroll Now", "Learn More")
 `;
+}
 
 /**
  * The Google targeting spec (#6560), asked for in the block {@link googleBriefTargetingKey} names: the Search block,
@@ -695,16 +699,22 @@ GOOGLE TARGETING:
 `;
 }
 
-/** The Demand Gen half of the Google copy spec, sent only when Demand Gen is planned (#6828). */
-const COPY_GOOGLE_DEMAND_GEN_SECTION = `
+/**
+ * The Demand Gen half of the Google copy spec, sent only when Demand Gen is planned (#6828). `shortWidth` only when
+ * Demand Gen carries Performance Max's short line ({@link googleShortDescriptionAd}, #7143), so Search keeps four
+ * full-length lines.
+ */
+function copyGoogleDemandGenSection(shortWidth?: number): string {
+  return `
 GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, Display):
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
 - Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18"). At least ONE headline must name the event itself (e.g. "KubeCon Europe 2027"), since people who do not know it see nothing else; one that is only a place and a date is removed.
-- descriptions: 5 variations, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription)}
+- descriptions: 5 variations, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription, shortWidth)}
 - long_headlines: ${GOOGLE_BRIEF_LONG_HEADLINE_COUNT} variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline} characters (STRICT; used as Performance Max's long headlines and the Display ad's one long headline): each one complete sentence that names the event and gives a different reason to attend. Never a count of attendees, speakers or sessions.
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
 - call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad). For an event, a registration button: ${GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.map((option) => `"${option}"`).join(' or ')}, never "Learn More"
 `;
+}
 
 const COPY_GOOGLE_RULES_SECTION = `
 GOOGLE COPY RULES:
@@ -823,8 +833,11 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
 
   // An event brief's Google copy is built by job (#7002, the paid-media reviewer's doc, A6); a course keeps its own prompt.
   const eventCopy = programType !== 'education';
-  if (includeSearch) prompt += COPY_GOOGLE_SEARCH_SECTION + (eventCopy ? googleSearchEventCopyJobsPrompt() + '\n' : '');
-  if (includeDemandGen) prompt += COPY_GOOGLE_DEMAND_GEN_SECTION + (eventCopy ? googleDemandGenEventCopyJobsPrompt() + '\n' : '');
+  // One decider for which ad is asked for Performance Max's short line (#7143).
+  const shortAd = googleShortDescriptionAd(googleTypes);
+  const shortWidthFor = (ad: GoogleBriefCampaignType): number | undefined => (shortAd === ad ? GENERATED_GOOGLE_COPY_WIDTHS.shortDescription : undefined);
+  if (includeSearch) prompt += copyGoogleSearchSection(shortWidthFor('search')) + (eventCopy ? googleSearchEventCopyJobsPrompt() + '\n' : '');
+  if (includeDemandGen) prompt += copyGoogleDemandGenSection(shortWidthFor('demand-gen')) + (eventCopy ? googleDemandGenEventCopyJobsPrompt() + '\n' : '');
   if (includeGoogle) prompt += copyGoogleTargetingSection(googleBriefTargetingKey(googleTypes));
   if (includeGoogle) prompt += COPY_GOOGLE_RULES_SECTION;
   if (includeGoogle && programType !== 'education') prompt += COPY_GOOGLE_EVENT_RULES_SECTION;
@@ -3517,7 +3530,7 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
  * one to pick for Google's short slot.
  *
  * The prompt asks for one; this is the net for when the model does not write it. {@link googleShortDescriptionCut} picks
- * the line, Search first, and the cut back to its last whole sentence replaces it in place, so neither list grows past the
+ * the line, Demand Gen first (#7143), and the cut back to its last whole sentence replaces it in place, so neither list grows past the
  * count its ad accepts. When no line has a whole sentence that fits, nothing changes: a word cut would also reach the
  * Search or Demand Gen ad, and the Implement tab's Performance Max check asks for a short line instead.
  */

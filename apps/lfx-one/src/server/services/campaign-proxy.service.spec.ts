@@ -1332,6 +1332,7 @@ describe('CampaignProxyService Google extensions', () => {
       .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
     expect(copyCall).toContain('Keys: \\"google_search\\".');
     expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
+    // With no Demand Gen, Search is the only ad left to carry Performance Max's short line (#7143).
     expect(copyCall).toContain(googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.searchDescription, GENERATED_GOOGLE_COPY_WIDTHS.shortDescription));
     expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
   });
@@ -3567,7 +3568,7 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(search.descriptions).toEqual([over(1), 'Meet the maintainers in Barcelona.']);
     });
 
-    it('cuts a Demand Gen line when no Search line has a sentence that fits', () => {
+    it('cuts a Demand Gen line, which is tried first (#7143)', () => {
       const search = { descriptions: [over(1)] };
       const demandGen = { descriptions: [sentenced] };
 
@@ -3708,6 +3709,8 @@ describe('CampaignProxyService generated copy and keywords', () => {
       const copyPrompt = systemPrompts.find((p) => p.includes('GOOGLE DEMAND GEN')) ?? '';
       expect(copyPrompt).toContain('headlines: 5 variations, each ≤ 30 characters (STRICT — the Demand Gen image ad takes 30)');
       expect(copyPrompt).toContain('at least ONE description must be ≤ 60 characters');
+      // #7143: with Demand Gen planned, it carries the short line and Search keeps four full-length descriptions.
+      expect(copyPrompt.split('GOOGLE DEMAND GEN')[0]).not.toContain('at least ONE description must be');
       expect(copyPrompt).toContain('5. Demand Gen headlines are 30 chars max');
       expect(copyPrompt).not.toContain('40');
 
