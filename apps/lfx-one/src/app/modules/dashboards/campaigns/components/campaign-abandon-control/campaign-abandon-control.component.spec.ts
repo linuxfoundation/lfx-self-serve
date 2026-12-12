@@ -13,7 +13,7 @@ import { CampaignAbandonControlComponent } from './campaign-abandon-control.comp
 describe('CampaignAbandonControlComponent (#7148)', () => {
   let fixture: ComponentFixture<CampaignAbandonControlComponent>;
   let abandonCampaign: ReturnType<typeof vi.fn>;
-  let abandoned: ReturnType<typeof vi.fn<() => void>>;
+  let abandoned: ReturnType<typeof vi.fn<(id: string) => void>>;
 
   beforeEach(async () => {
     abandonCampaign = vi.fn(() => of(undefined));
@@ -27,8 +27,8 @@ describe('CampaignAbandonControlComponent (#7148)', () => {
     fixture.componentRef.setInput('campaignId', 'c-1');
     fixture.componentRef.setInput('etag', '"4"');
     fixture.componentRef.setInput('platformLabel', 'Google Ads');
-    abandoned = vi.fn<() => void>();
-    fixture.componentInstance.abandoned.subscribe(() => abandoned());
+    abandoned = vi.fn<(id: string) => void>();
+    fixture.componentInstance.abandoned.subscribe((id) => abandoned(id));
     fixture.detectChanges();
   });
 
@@ -46,7 +46,7 @@ describe('CampaignAbandonControlComponent (#7148)', () => {
     click('implementation-abandon-confirm-c-1');
 
     expect(abandonCampaign).toHaveBeenCalledWith('cncf', 'b-1', 'c-1', '"4"');
-    expect(abandoned).toHaveBeenCalledTimes(1);
+    expect(abandoned).toHaveBeenCalledWith('c-1');
   });
 
   it('shows the refusal on the row and does not tell the parent', () => {

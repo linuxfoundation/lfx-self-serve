@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CAMPAIGN_ABANDON_CONFLICT_FALLBACK, CAMPAIGN_ABANDON_ERRORS, CAMPAIGN_ABANDON_FALLBACK } from '../constants/campaign-optimize.constants';
-import { campaignAbandonEtag, campaignAbandonErrorMessage } from './campaign-abandon.utils';
+import { campaignAbandonErrorMessage, campaignAbandonEtag, campaignAbandonSaved } from './campaign-abandon.utils';
 
 describe('campaignAbandonEtag (#7148)', () => {
   it.each([
@@ -38,5 +38,18 @@ describe('campaignAbandonErrorMessage (#7148)', () => {
     [0, undefined, CAMPAIGN_ABANDON_FALLBACK],
   ])('%s (relayed %s) → %s', (status, relayed, expected) => {
     expect(campaignAbandonErrorMessage(status, relayed)).toBe(expected);
+  });
+});
+
+describe('campaignAbandonSaved (#7148)', () => {
+  it.each([
+    [502, true],
+    [504, true],
+    [409, false],
+    [503, false],
+    [500, false],
+    [0, false],
+  ])('%s → %s', (status, expected) => {
+    expect(campaignAbandonSaved(status)).toBe(expected);
   });
 });

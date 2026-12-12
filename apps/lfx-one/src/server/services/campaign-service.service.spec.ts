@@ -8180,7 +8180,7 @@ describe('CampaignServiceClient.abandonCampaign (#7148)', () => {
     vi.clearAllMocks();
   });
 
-  it('POSTs the encoded abandon path with If-Match and no body', async () => {
+  it('POSTs the encoded abandon path with If-Match, X-Sync and no body', async () => {
     proxyRequest.mockResolvedValue(null);
 
     await new CampaignServiceClient().abandonCampaign(req, { projectSlug: 'a b', briefId: 'b/1', campaignId: 'c?1', etag: '"7"' });
@@ -8194,6 +8194,7 @@ describe('CampaignServiceClient.abandonCampaign (#7148)', () => {
       undefined,
       {
         'If-Match': '"7"',
+        'X-Sync': 'true',
       }
     );
   });

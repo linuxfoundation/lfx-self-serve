@@ -3846,7 +3846,9 @@ export class CampaignServiceClient {
    * campaign-service answers 403 unless the caller is global_marketing_ops, 503 when it cannot
    * check, and 409 for a row that is not unresolved or whose create is still running. They are
    * thrown, not mapped, so the error middleware relays campaign-service's own status and sentence.
-   * A 204 has no body to return.
+   * A 204 has no body to return. `X-Sync` makes campaign-service wait for the search index to drop
+   * the row, so the list the caller reads next no longer shows it; when the index does not confirm in
+   * time the abandon is still saved, and campaign-service answers 502 or 504 saying so.
    */
   public async abandonCampaign(req: Request, params: { projectSlug: string; briefId: string; campaignId: string; etag: string }): Promise<void> {
     // Refused rather than sent: an empty segment makes a different route, and an empty If-Match is a 428.
@@ -3868,8 +3870,11 @@ export class CampaignServiceClient {
       `/briefs/${encodePathSegment(params.briefId)}` +
       `/campaigns/${encodePathSegment(params.campaignId)}/abandon`;
     logger.debug(req, 'campaign_abandon', 'Abandoning an unresolved campaign', { brief_id: params.briefId, campaign_id: params.campaignId });
-    // `query` is the FIFTH argument and `data` the SIXTH; the header is the SEVENTH.
-    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'POST', undefined, undefined, { 'If-Match': params.etag });
+    // `query` is the FIFTH argument and `data` the SIXTH; the headers are the SEVENTH.
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'POST', undefined, undefined, {
+      'If-Match': params.etag,
+      'X-Sync': 'true',
+    });
   }
 
   /**

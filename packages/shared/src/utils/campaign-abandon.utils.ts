@@ -22,6 +22,15 @@ export function campaignAbandonEtag(campaign: { status: string; brief_id?: strin
 }
 
 /**
+ * Whether a failed abandon was in fact SAVED (#7148): with `X-Sync`, campaign-service answers 502
+ * (the index rejected the update) or 504 (the index did not confirm it in time) after the row is
+ * already abandoned. The caller treats these as abandoned and stops listing the row itself.
+ */
+export function campaignAbandonSaved(status: number): boolean {
+  return status === 502 || status === 504;
+}
+
+/**
  * What the Abandon control says when abandon fails. A 409 keeps campaign-service's own sentence when
  * there is one (`relayed`); a 404 that is campaign-service's own (the row is gone) keeps it too.
  * Every other status maps to a fixed sentence.

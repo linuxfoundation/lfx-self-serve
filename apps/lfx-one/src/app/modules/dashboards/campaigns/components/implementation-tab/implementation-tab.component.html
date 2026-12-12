@@ -456,7 +456,7 @@
                       [etag]="campaign.abandonEtag"
                       [campaignName]="campaign.name"
                       [platformLabel]="campaign.platformLabel"
-                      (abandoned)="campaignAbandoned.emit()" />
+                      (abandoned)="onCampaignAbandoned($event)" />
                   </td>
                 </tr>
               }

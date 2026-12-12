@@ -1966,6 +1966,12 @@ export class ImplementationTabComponent implements OnInit {
   private readonly upstreamRemovedIds = signal<ReadonlySet<string>>(new Set());
 
   /**
+   * Campaigns abandoned from this tab (#7148). Kept out of the panel even if the list read after the
+   * abandon still has them, because the search index had not dropped them yet.
+   */
+  private readonly abandonedIds = signal<ReadonlySet<string>>(new Set());
+
+  /**
    * What Create Another would really do on a platform that already has a campaign (#4983), until a
    * deliberate second campaign ships. Without `new_version` campaign-service treats a repeat create of
    * the same campaign (same platform, and for Google the same campaign type) as a retry and returns the
@@ -6877,6 +6883,12 @@ export class ImplementationTabComponent implements OnInit {
   // No `Validators.required` on the pushed control, matching the array declaration: an added box
   // the user has not reached yet must not invalidate the form, and "at least one filled" is
   // decided once on the array by `searchCopyRequired`.
+  /** A row was abandoned (#7148): stop listing it and ask the parent to read the list again. */
+  protected onCampaignAbandoned(campaignId: string): void {
+    this.abandonedIds.update((ids) => new Set([...ids, campaignId]));
+    this.campaignAbandoned.emit();
+  }
+
   protected addHeadline(): void {
     (this.campaignForm.controls.headlines as FormArray).push(this.fb.control('', [Validators.maxLength(CAMPAIGN_CHAR_LIMITS.searchHeadline)]));
   }
@@ -13323,7 +13335,7 @@ export class ImplementationTabComponent implements OnInit {
   private initExistingCampaigns(): Signal<CampaignExistingRow[]> {
     return computed(() =>
       (this.briefCampaigns() ?? [])
-        .filter((campaign) => campaign.status !== CAMPAIGN_STATUS_DELETED)
+        .filter((campaign) => campaign.status !== CAMPAIGN_STATUS_DELETED && !this.abandonedIds().has(campaign.id))
         .map((campaign) => ({
           id: campaign.id,
           platform: campaign.platform,
