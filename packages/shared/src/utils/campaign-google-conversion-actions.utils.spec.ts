@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import type { GoogleAdsConversionActionOption } from '../interfaces/campaign.interface';
 import { GOOGLE_CUSTOM_CONVERSION_GOAL_NOTE } from '../constants/campaign.constants';
 import {
-  googleAccountGoalSeedIds,
   googleConversionActionLabel,
   googleConversionGoalNote,
   googleConversionActionsTextWithPicked,
@@ -68,23 +67,6 @@ const GOALS = [
   action('5', { origin: 'WEBSITE', primaryForGoal: true }),
 ];
 
-describe('googleAccountGoalSeedIds', () => {
-  it.each([
-    ['widens a primary seed to every primary action of its category and origin', '1', GOALS, ['1', '2']],
-    ['keeps a secondary seed alone', '3', GOALS, ['3']],
-    [
-      'keeps the seed alone when the list carries no origin',
-      '1',
-      [action('1', { category: 'PURCHASE', primaryForGoal: true }), action('2', { category: 'PURCHASE', primaryForGoal: true })],
-      ['1'],
-    ],
-    ['keeps the seed alone when a primary action has no origin', '1', [...GOALS, purchase('6', { origin: '' })], ['1']],
-    ['keeps an id the list does not hold', '9', GOALS, ['9']],
-  ])('%s', (_label, seed, actions, expected) => {
-    expect(googleAccountGoalSeedIds(seed, actions)).toEqual(expected);
-  });
-});
-
 describe('googleConversionGoalNote', () => {
   it.each([
     ['nothing picked', '', GOALS, null],
@@ -100,7 +82,7 @@ describe('googleConversionGoalNote', () => {
 
   it('names the goal, and says what a custom goal means', () => {
     expect(googleConversionGoalNote('1\n2', GOALS)?.message).toBe(
-      "This pick is the account's Purchase (Website) goal: the campaign bids toward it and no new conversion goal is created."
+      "This pick is the account's Purchase (Website) goal: the campaign bids toward it and no new conversion goal is created. The goal counts every foundation's primary actions of that kind on the shared account."
     );
     expect(googleConversionGoalNote('1', GOALS)?.message).toBe(GOOGLE_CUSTOM_CONVERSION_GOAL_NOTE);
   });

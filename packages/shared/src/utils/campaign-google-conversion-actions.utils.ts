@@ -58,16 +58,6 @@ function accountGoalActionIds(action: GoogleAdsConversionActionOption, actions: 
 }
 
 /**
- * The ids an events brief seeds (#7140): every primary action of the account goal the seeded
- * action belongs to, so the campaign bids toward that goal and no custom goal is created. Just the
- * seeded action when it belongs to no account goal, or the list carries no origin.
- */
-export function googleAccountGoalSeedIds(seedId: string, actions: readonly GoogleAdsConversionActionOption[]): string[] {
-  const seed = actions.find((a) => a.id === seedId);
-  return (seed && accountGoalActionIds(seed, actions)) ?? [seedId];
-}
-
-/**
  * What the pick in `text` bids toward (#7140), or null when nothing is picked or the list carries
  * no origin, so the answer would be a guess. An id the list does not hold makes it a custom goal.
  */
@@ -81,7 +71,7 @@ export function googleConversionGoalNote(text: string, actions: readonly GoogleA
   if (goal === null || goal.length !== picked.length || !picked.every((a) => goal.includes(a.id))) return custom;
   return {
     kind: 'account-goal',
-    message: `This pick is the account's ${enumWords(picked[0].category)} (${enumWords(picked[0].origin ?? '')}) goal: the campaign bids toward it and no new conversion goal is created.`,
+    message: `This pick is the account's ${enumWords(picked[0].category)} (${enumWords(picked[0].origin ?? '')}) goal: the campaign bids toward it and no new conversion goal is created. The goal counts every foundation's primary actions of that kind on the shared account.`,
   };
 }
 

@@ -525,7 +525,7 @@ describe('ImplementationTabComponent google conversion action picker', () => {
       { id: '333', resourceName: 'customers/1234567890/conversionActions/333', name: 'Events - Purchase', category: 'PURCHASE', primaryForGoal: true },
     ],
   };
-  // #7140: with origins, the seed widens to the account's whole PURCHASE / WEBSITE goal.
+  // #7140: with origins, so the picker can say the seed is part of the PURCHASE / WEBSITE goal.
   const WITH_PURCHASE_GOAL: GoogleAdsConversionActionsResult = {
     ...ACTIONS,
     actions: [
@@ -558,17 +558,17 @@ describe('ImplementationTabComponent google conversion action picker', () => {
     expect(c['campaignForm'].controls.includeSearch.value).toBe(true);
   }
 
-  it('seeds an events brief with Maximize Conversions and the account purchase goal, also after a leave while loading', STATE_ONLY, async () => {
+  it('seeds an events brief with Maximize Conversions and the Events - Purchase action, also after a leave while loading', STATE_ONLY, async () => {
     await setup(() => of(WITH_PURCHASE_GOAL));
     const c = seedChannel(fixture, {});
     // The box saved empty while the list was still loading: the seed still waits.
     mountEventsBrief(c, { googleConversionActions: '', googleEventConversionSeedPending: true });
 
     expect(c['campaignForm'].controls.googleBiddingStrategy.value).toBe('maximize-conversions');
-    // #7140: Events - Purchase widens to every primary action of its PURCHASE / WEBSITE goal.
-    expect(c['campaignForm'].controls.googleConversionActions.value).toBe('333\n444');
-    expect(c['googleBiddingPayload']()).toEqual(expect.objectContaining({ biddingStrategy: 'maximize-conversions', conversionActions: ['333', '444'] }));
-    expect(c['googleConversionGoalNote']()?.kind).toBe('account-goal');
+    expect(c['campaignForm'].controls.googleConversionActions.value).toBe('333');
+    expect(c['googleBiddingPayload']()).toEqual(expect.objectContaining({ biddingStrategy: 'maximize-conversions', conversionActions: ['333'] }));
+    // #7140: part of the PURCHASE / WEBSITE goal, so the note says a custom goal is created.
+    expect(c['googleConversionGoalNote']()?.kind).toBe('custom-goal');
   });
 
   it('keeps a saved draft over the events seed, an empty conversion box included', STATE_ONLY, async () => {
