@@ -141,6 +141,16 @@ export const CAMPAIGN_PLATFORMS: readonly CampaignPlatformOption[] = [
 export const CAMPAIGN_STATUS_DELETED = 'deleted';
 
 /**
+ * The platforms whose campaigns the Implement tab's "Already created for this event" panel checks for removal on the
+ * platform itself (#7107). Google Ads only: campaign-service frees a removed Google campaign's slot at the next create
+ * (lfx-v2-campaign-service#739), so a removed one is not "already created". Other platforms still reuse the row.
+ */
+export const CAMPAIGN_UPSTREAM_REMOVAL_PLATFORMS: readonly string[] = ['google-ads'];
+
+/** The status Google Ads reports, in the live settings read, for a campaign removed in Google Ads. */
+export const GOOGLE_ADS_CAMPAIGN_STATUS_REMOVED = 'REMOVED';
+
+/**
  * The platforms campaign-service accepts `new_version` and the funnel-stage/tactic labels for: cs
  * `ProviderNamesByStage` and `ProviderSupportsSlotVersions`, pinned together upstream (Microsoft in
  * lfx-v2-campaign-service#453, Google in #456, Reddit and Meta in #465, LinkedIn and X in #467). A
@@ -3272,8 +3282,9 @@ export const GOOGLE_ADS_SEARCH_AD_PATH_REFUSED_CHARACTERS = '/?#&=';
 
 /**
  * The theme label of the one ad group a Search campaign with several responsive search ads is sent
- * as. campaign-service requires a name on every `adGroups` entry and APPENDS it to the composed ad
- * group name ("LFX | Ad Group | <project> | <event> | <suffix> | Main"); a campaign with one ad is
+ * as. campaign-service requires a name on every `adGroups` entry; on a campaign sent with its convention
+ * name the group is named by it alone ("Main", lfx-v2-campaign-service#767), otherwise it is appended to the
+ * composed ad group name ("LFX | Ad Group | <project> | <event> | <suffix> | Main"); a campaign with one ad is
  * sent without `adGroups` and keeps the name it has always had.
  */
 export const GOOGLE_SEARCH_AD_GROUP_NAME = 'Main';
@@ -7775,7 +7786,9 @@ export const GOOGLE_ADS_MAX_AD_GROUP_NAME_RUNES = 255;
 
 /**
  * What campaign-service appends to the event name to name a Demand Gen ad group (`demandGenAdGroupName`
- * in `demandgen.go`). A named group's full name is `<event name> - Display | <its name>`.
+ * in `demandgen.go`). Since lfx-v2-campaign-service#767 a named group of a convention-named campaign is called
+ * by its name alone; this tab still holds `<event name> - Display | <its name>` to Google's limit, the stricter
+ * bound, which also covers a campaign sent without a convention name.
  */
 export const GOOGLE_DEMAND_GEN_AD_GROUP_NAME_SUFFIX = ' - Display';
 
@@ -7859,7 +7872,9 @@ export const GOOGLE_DISPLAY_AD_GROUPS_EMPTY = 'Add at least one ad group, or tur
 
 /**
  * What campaign-service appends to the event name to name a Display ad group (`displayAdGroupName` in
- * `display_creative.go`). A named group's full name is `<event name> - Display Network | <its name>`.
+ * `display_creative.go`). Since lfx-v2-campaign-service#767 a named group of a convention-named campaign is
+ * called by its name alone; this tab still holds `<event name> - Display Network | <its name>` to Google's
+ * limit, the stricter bound.
  */
 export const GOOGLE_DISPLAY_AD_GROUP_NAME_SUFFIX = ' - Display Network';
 
@@ -8096,8 +8111,15 @@ export const GOOGLE_COPY_URGENCY_PATTERNS: readonly RegExp[] = [
   /\bdeadline\s+(?:approaching|nears?|is\s+near)\b/i,
 ];
 
-/** The most tokens the one call that rewrites Google lines breaking the ad copy rules may answer with (#7096). */
+/** The most tokens each call that rewrites Google lines breaking the ad copy rules may answer with (#7096). */
 export const GOOGLE_COPY_RULE_REWRITE_MAX_TOKENS = 1024;
+
+/**
+ * The most calls that rewrite Google lines breaking the ad copy rules one brief makes (#7145): the paid-media reviewer's
+ * rules send a failing line back up to three times before it is dropped. Each later call carries only the lines
+ * that still break a rule.
+ */
+export const GOOGLE_COPY_RULE_REWRITE_ATTEMPTS = 3;
 
 /**
  * Quantifiers before a 20xx that make it a count, not a year (#6995): "Over 2025 attendees", "Nearly 2030 sessions".
@@ -8479,6 +8501,10 @@ export const GOOGLE_EVENT_BIDDING_STRATEGY = 'maximize-conversions' satisfies (t
  * account, not to this code.
  */
 export const GOOGLE_EVENT_CONVERSION_ACTION_NAME = 'Events - Purchase';
+
+/** Under the conversion-action picker when the pick creates a campaign-specific goal (#7140). */
+export const GOOGLE_CUSTOM_CONVERSION_GOAL_NOTE =
+  'This pick is not one of the account goals, so LFX creates a conversion goal in Google Ads for this campaign. To use an account goal instead, pick every primary action of one category and source.';
 
 /**
  * The strategies that carry a target CPA, and the ones that carry a target ROAS.

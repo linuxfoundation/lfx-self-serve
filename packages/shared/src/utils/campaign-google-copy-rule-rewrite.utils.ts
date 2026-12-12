@@ -10,8 +10,8 @@ import { endsGoogleSentence } from './campaign-google-description-rewrite.utils'
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 
 /**
- * The brief's Google lines that break the paid-media reviewer's ad copy rules (#6995, A6) are sent back to the model once
- * to be rewritten (#7096, the rules doc's "regenerate failing assets"), instead of only being dropped by `truncateAdCopy`.
+ * The brief's Google lines that break the paid-media reviewer's ad copy rules (#6995, A6) are sent back to the model, up to
+ * `GOOGLE_COPY_RULE_REWRITE_ATTEMPTS` times (#7145), to be rewritten (#7096, the rules doc's "regenerate failing assets"), instead of only being dropped by `truncateAdCopy`.
  * These helpers find the lines, build the prompt and decide which rewrites are kept. Pure, so the proxy uses them and they
  * are tested without it.
  */
@@ -71,7 +71,7 @@ export function googleCopyRuleRewriteTargets(blocks: GoogleCopyRuleRewriteBlocks
   return targets;
 }
 
-/** The prompt for the one call that rewrites every target, numbered in order, with the rule each breaks. */
+/** The prompt for one round's call, which rewrites every target of that round, numbered in order, with the rule each breaks. */
 export function googleCopyRuleRewritePrompt(
   targets: readonly GoogleCopyRuleRewriteTarget[],
   event: Partial<GoogleBriefEventFacts>

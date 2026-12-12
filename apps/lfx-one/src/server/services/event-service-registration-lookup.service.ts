@@ -8,13 +8,13 @@ import {
   WALLET_PASS_REGISTRATION_CACHE_MAX_ENTRIES,
   WALLET_PASS_REGISTRATION_CACHE_TTL_MS,
   WALLET_PASS_SETTINGS_CACHE_TTL_MS,
-  WALLET_PASS_SETTINGS_TIMEOUT_MS,
 } from '@lfx-one/shared/constants';
 import {
   EventServiceRegistrationResponse,
   EventServiceSettingsResponse,
   RegistrationLookup,
   RegistrationLookupContext,
+  ResolvedEventUid,
   WalletPassRegistration,
 } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
@@ -29,9 +29,8 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
 /**
  * The real registration source: lfx-v2-event-service, called with the signed-in person's token through the shared microservice proxy.
  *
- * The event_uid is the `EVENT_ID` of the person's registration row (`context.eventUid`) when that is an id the event service keys on (never a `gatewaze_`
- * one). Only when the caller has none does the slug go to `EventUidResolver`, which reads the event-registration-config entry's `lfxEventId`. No id from
- * either place means no pass (null / false), never a guess.
+ * The event_uid is the `EVENT_ID` of the person's My Events registration row (`context.eventUid`) when that is an id the event service keys on (never a
+ * `gatewaze_` one). Only when the caller has none does the slug go to `EventUidResolver`. No id from either place means no pass, never a guess.
  *
  * - `canServe` reads `/settings` (no personal data, never calls Cvent) and is true only when `registration_lookup` is true. Any failure or an
  *   unknown event is "no pass" (fail closed).
@@ -69,11 +68,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
         req,
         'LFX_V2_EVENT_SERVICE',
         `/events/${encodeURIComponent(resolved.eventUid)}/settings`,
-        'GET',
-        undefined,
-        undefined,
-        undefined,
-        { timeoutMs: WALLET_PASS_SETTINGS_TIMEOUT_MS }
+        'GET'
       );
       const serves = settings?.registration_lookup === true;
       // Only an answer the service gave is kept (it says nothing about the caller); a 404 or an error is asked again next time.
@@ -101,10 +96,16 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       return null;
     }
 
-    const key = createHash('sha256')
-      .update(`${context?.username?.trim() ?? ''}\u0000${verifiedEmail.trim().toLowerCase()}\u0000${resolved.eventUid}`)
-      .digest('hex');
-    const cached = this.cache.get(key);
+    // The key is scoped to the authenticated subject: two sessions that share a verified email (and may lack the username claim) must never be
+    // handed each other's registration and check-in credential. Without a subject there is nothing to scope to, so nothing is read from or kept in the cache.
+    const sub = req.oidc?.user?.['sub'];
+    const key =
+      typeof sub === 'string' && sub !== ''
+        ? createHash('sha256')
+            .update(`${sub}\u0000${context?.username?.trim() ?? ''}\u0000${verifiedEmail.trim().toLowerCase()}\u0000${resolved.eventUid}`)
+            .digest('hex')
+        : null;
+    const cached = key ? this.cache.get(key) : undefined;
     if (cached && cached.expires > this.now()) {
       return { ...cached.value };
     }
@@ -131,29 +132,43 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       throw unavailableError();
     }
 
-    const parsed = this.toRegistration(body);
-    const registration = parsed && parsed !== 'malformed' ? { ...parsed, eventUid: resolved.eventUid } : parsed;
-    if (registration === 'malformed') {
+    const parsed = this.toRegistration(body, resolved.foundation);
+    if (parsed === 'malformed') {
       logger.warning(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Event service answered without the fields a pass needs', {});
       throw unavailableError();
     }
-    if (!registration) {
+    if (!parsed) {
       logger.info(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Registration is not an accepted one with a confirmation number', {});
       return null;
     }
 
-    this.remember(key, registration);
+    const registration: WalletPassRegistration = { ...parsed, eventUid: resolved.eventUid };
+    if (key) {
+      this.remember(key, registration);
+    }
     return { ...registration };
   }
 
-  /** The registration row's id when the event service keys on it; otherwise the config entry for the slug. Null means no event_uid. */
-  private async eventUidFor(req: Request, slug: string, rowEventUid: string | undefined): Promise<{ eventUid: string } | null> {
+  /**
+   * The registration row's id when the event service keys on it; otherwise the slug goes to the resolver. Null means no event_uid.
+   * When a request carries both, the slug is resolved and must map to that same event_uid: the pass is then built from the slug's event (Apple serial,
+   * Google event class), so a row id for event A with the slug of event B must never reach it. A mismatch, or a slug that resolves to nothing, is no pass.
+   * An id without a slug is used as it is.
+   */
+  private async eventUidFor(req: Request, slug: string, rowEventUid: string | undefined): Promise<ResolvedEventUid | null> {
     const fromRow = usableEventUid(rowEventUid);
-    return fromRow ? { eventUid: fromRow } : this.resolver.resolve(req, slug);
+    if (!fromRow) {
+      return this.resolver.resolve(req, slug);
+    }
+    if (!slug) {
+      return { eventUid: fromRow };
+    }
+    const fromSlug = await this.resolver.resolve(req, slug);
+    return fromSlug?.eventUid === fromRow ? { eventUid: fromRow } : null;
   }
 
   /** null: not an Accepted registration with a confirmation number. 'malformed': Accepted, but without what the pass cannot do without. */
-  private toRegistration(body: EventServiceRegistrationResponse | null | undefined): WalletPassRegistration | 'malformed' | null {
+  private toRegistration(body: EventServiceRegistrationResponse | null | undefined, foundation?: string): WalletPassRegistration | 'malformed' | null {
     if (typeof body !== 'object' || body === null || typeof body.status !== 'string') {
       // An empty body, `{}` or `[]` is not an answer the service gives; it is never "not registered".
       return 'malformed';
@@ -177,6 +192,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       ...(nonBlank(body.venue_city) ? { venueCity: nonBlank(body.venue_city) } : {}),
       ...(nonBlank(body.venue_address) ? { venueAddress: nonBlank(body.venue_address) } : {}),
       ...(timezone ? { timezone } : {}),
+      ...(foundation ? { foundation } : {}),
     };
   }
 

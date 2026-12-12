@@ -6,15 +6,19 @@ import { describe, expect, it } from 'vitest';
 import { usableEventUid } from './wallet-pass-event-uid.util';
 
 describe('usableEventUid', () => {
-  it.each(['lfpl7ZCH2OcerPMbRR', 'evt_9', 'a-b_c'])('accepts the event service key %s unchanged', (id) => {
-    expect(usableEventUid(id)).toBe(id);
+  it('accepts a well-formed opaque id', () => {
+    expect(usableEventUid('abc123')).toBe('abc123');
+    expect(usableEventUid('evt_1-A')).toBe('evt_1-A');
   });
 
-  it.each(['gatewaze_f5e7a4b6-7bc2-491e-a837-8f1276584c1b', 'GATEWAZE_abc', 'Gatewaze_x'])('never accepts the Gatewaze id %s', (id) => {
-    expect(usableEventUid(id)).toBeNull();
+  it('rejects a Gatewaze id, in any case', () => {
+    expect(usableEventUid('gatewaze_42')).toBeNull();
+    expect(usableEventUid('GATEWAZE_42')).toBeNull();
   });
 
-  it.each([undefined, null, 42, {}, '', '../etc', 'has space', 'a'.repeat(65)])('rejects %j', (value) => {
-    expect(usableEventUid(value)).toBeNull();
+  it('rejects anything that is not a plain id', () => {
+    for (const value of [undefined, null, 42, ['abc'], '', 'a/b', '../x', 'a b', 'x'.repeat(65)]) {
+      expect(usableEventUid(value)).toBeNull();
+    }
   });
 });

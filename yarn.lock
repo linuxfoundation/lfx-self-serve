@@ -15593,6 +15593,7 @@ __metadata:
     husky: "npm:^9.1.7"
     lint-staged: "npm:^16.2.7"
     prettier: "npm:^3.7.4"
+    stripe: "npm:^23.3.0"
     tslib: "npm:^2.8.1"
     turbo: "npm:^2.6.3"
     typescript: "npm:5.8.3"
@@ -20937,6 +20938,18 @@ __metadata:
   version: 5.0.3
   resolution: "strip-json-comments@npm:5.0.3"
   checksum: 10c0/daaf20b29f69fb51112698f4a9a662490dbb78d5baf6127c75a0a83c2ac6c078a8c0f74b389ad5e0519d6fc359c4a57cb9971b1ae201aef62ce45a13247791e0
+  languageName: node
+  linkType: hard
+
+"stripe@npm:^23.3.0":
+  version: 23.3.0
+  resolution: "stripe@npm:23.3.0"
+  peerDependencies:
+    "@types/node": ">=20"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
+  checksum: 10c0/a1a0da15d53e6a3f4f3edb60bc5dd7f49bd486a50fef4e461874d0d063431736d143f8b142d12a0af57d9eb6635223430b3934fa079714946068394ad148b35b
   languageName: node
   linkType: hard
 

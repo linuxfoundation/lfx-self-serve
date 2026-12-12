@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CDP_COMPANY_SECTION_KEYS } from '@lfx-one/shared/constants';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { withCache, execute } = vi.hoisted(() => ({ withCache: vi.fn(), execute: vi.fn() }));
 
@@ -170,7 +171,7 @@ describe('CdpCompanyService.getOverviewCompany', () => {
   });
 });
 
-describe('CdpCompanyService Meetings and Groups follow their flag', () => {
+describe('CdpCompanyService Meetings and Groups', () => {
   const service = new CdpCompanyService();
   const searchable = {
     kind: 'profile',
@@ -190,20 +191,13 @@ describe('CdpCompanyService Meetings and Groups follow their flag', () => {
     [`${CDP_ID}:meetings`]: [{ PROJECT_NAME: 'Proj', MEETING_TYPE: 'TSC', ATTENDANCE: 12 }],
     [`${CDP_ID}:groups`]: [{ COMMITTEE_NAME: 'TSC', PROJECT_NAME: 'Proj', ACTIVE_SEATS: 5 }],
   };
-  const sectionReads = () => withCache.mock.calls.map((call) => call[0]).filter((key) => key !== `${CDP_ID}:profile`);
 
   beforeEach(() => {
     withCache.mockReset();
     withCache.mockImplementation(async (key: string) => rowsByKey[key]);
   });
 
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('serves the rows, flag on', async () => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'true');
-
+  it('serves the rows', async () => {
     const meetings = await service.getSection(req, CDP_ID, 'meetings');
     const groups = await service.getSection(req, CDP_ID, 'groups');
 
@@ -211,38 +205,11 @@ describe('CdpCompanyService Meetings and Groups follow their flag', () => {
     expect(groups).toMatchObject({ ok: true, value: { rows: [{ committeeName: 'TSC', projectName: 'Proj', activeSeats: 5 }] } });
   });
 
-  it('refuses with SECTION_OFF_BY_DESIGN and reads no section data, flag off', async () => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'false');
-
-    const results = [await service.getSection(req, CDP_ID, 'meetings'), await service.getSection(req, CDP_ID, 'groups')];
-
-    for (const result of results) {
-      expect(result).toEqual({ ok: false, status: 403, code: 'SECTION_OFF_BY_DESIGN', outcome: 'off_by_design' });
-    }
-    expect(sectionReads()).toEqual([]);
-  });
-
-  it('lists every other page as on, and the Overview, Projects, Meetings and Groups by their flags', async () => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'false');
-    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
-    vi.stubEnv('LFX_ORG_LENS_CDP_PROJECTS', 'true');
-
+  it('lists every CDP section on, with no environment setting', async () => {
     const result = await service.getPage(req, CDP_ID);
 
     const sections = result.ok && 'sections' in result.value ? result.value.sections : [];
-    expect(sections.find((section) => section.key === 'overview')?.state).toBe('on');
-    expect(sections.find((section) => section.key === 'projects')?.state).toBe('on');
-    expect(sections.find((section) => section.key === 'contributions')?.state).toBe('on');
-    expect(sections.find((section) => section.key === 'meetings')?.state).toBe('off-by-design');
-  });
-
-  it('reports the Overview and Projects off by design while their flags are unset', async () => {
-    const result = await service.getPage(req, CDP_ID);
-
-    const sections = result.ok && 'sections' in result.value ? result.value.sections : [];
-    expect(sections.find((section) => section.key === 'overview')?.state).toBe('off-by-design');
-    expect(sections.find((section) => section.key === 'projects')?.state).toBe('off-by-design');
-    expect(sections.find((section) => section.key === 'contributions')?.state).toBe('on');
+    expect(sections).toEqual(CDP_COMPANY_SECTION_KEYS.map((key) => ({ key, state: 'on' })));
   });
 });
 

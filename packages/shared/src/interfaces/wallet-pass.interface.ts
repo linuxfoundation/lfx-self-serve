@@ -60,18 +60,16 @@ export interface RegistrationLookup {
   canServe?(slug: string, context?: Pick<RegistrationLookupContext, 'req' | 'eventUid'>): Promise<boolean>;
 }
 
-/**
- * What else the session knows about the person, for sources that can match on more than the email. Every field comes from the session except `eventUid`,
- * which the client sends from its own registration row and the server filters (`usableEventUid`) before it gets here.
- */
+/** What else the session knows about the person, for sources that can match on more than the email. Never from the client. */
 export interface RegistrationLookupContext {
   /** The IdP-asserted LFID username, or null when the session has none. */
   username: string | null;
   /** The Express request, opaque here, for logging and flag evaluation. */
   req?: unknown;
   /**
-   * The event service's key for the event, taken from the `EVENT_ID` of the person's own registration row (My Events), already checked to be one
-   * the event service keys on. Absent means the source may look the slug up itself (the event-registration-config entry).
+   * The event service's key for the event, taken from the `EVENT_ID` of the person's own registration row (My Events), already checked to be one the
+   * event service keys on (`usableEventUid`). Absent means the source may look the slug up itself. The event service reads only the caller's own
+   * registration with their token, so a tampered id can at most miss.
    */
   eventUid?: string;
 }
@@ -151,10 +149,17 @@ export interface WalletPassFlags {
   isFlagEnabled(req: unknown, flagKey: string, defaultValue?: boolean): Promise<boolean>;
 }
 
-/** The event service's key for an event. */
+/**
+ * The event service's key for an event. `foundation` is optional and currently never set by `EventUidResolver` (the events table has no project
+ * slug column), so wallet passes use the default brand until a real source for it exists.
+ */
 export interface ResolvedEventUid {
   eventUid: string;
+  foundation?: string;
 }
+
+/** What the warehouse says about a slug: `none` (no event has it; the config may name it) or `ambiguous` (more than one does, so nothing may). */
+export type WarehouseEventUidAnswer = { kind: 'found'; value: ResolvedEventUid } | { kind: 'none' } | { kind: 'ambiguous' };
 
 /** `GET /events/{event_uid}/settings` of lfx-v2-event-service. */
 export interface EventServiceSettingsResponse {

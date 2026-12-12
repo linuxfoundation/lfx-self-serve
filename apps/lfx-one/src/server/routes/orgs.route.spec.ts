@@ -7,7 +7,7 @@ import '@angular/compiler';
 
 import express from 'express';
 import type { Server } from 'node:http';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Router-level coverage for the Org Lens read gate.
@@ -473,14 +473,6 @@ describe('orgs router — the Overview key resolver runs first on every Overview
       (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
     );
 
-  beforeEach(() => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it.each(OVERVIEW_PATHS)('%s answers first through the resolver', (path) => {
     const first = getRoutes.find((route) => route?.path === path);
 
@@ -528,14 +520,6 @@ describe('orgs router — the Projects list takes a CDP id; the rest of Projects
     checkAccessStrict.mock.calls.some(([, resources]) =>
       (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
     );
-
-  beforeEach(() => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_PROJECTS', 'true');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
 
   it('answers the Projects list first through the resolver', () => {
     const first = getRoutes.find((route) => route?.path === '/:orgUid/lens/projects');

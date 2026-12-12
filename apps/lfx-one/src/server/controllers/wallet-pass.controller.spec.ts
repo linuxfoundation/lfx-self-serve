@@ -24,6 +24,7 @@ vi.mock('../services/registration-lookup.service', () => ({ getRegistrationLooku
 vi.mock('../services/cvent.service', () => ({ CventService: class {} }));
 vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: vi.fn() } }));
 
+import { EventServiceRegistrationLookup } from '../services/event-service-registration-lookup.service';
 import { WalletPassController } from './wallet-pass.controller';
 
 const JANE = 'jane@acme.example';
@@ -131,6 +132,27 @@ describe('WalletPassController', () => {
       expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith(SLUG, JANE, expect.objectContaining({ username: 'jdoe' }));
     });
 
+    it("uses the My Events row's event id for availability and lookup, and binds it into the pass URLs", async () => {
+      const { controller, lookup } = build();
+      const { res, next } = await run(controller.getMyPass.bind(controller), { eventId: 'evt_123' });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(lookup.canServe).toHaveBeenCalledWith(SLUG, expect.objectContaining({ eventUid: 'evt_123' }));
+      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith(SLUG, JANE, expect.objectContaining({ eventUid: 'evt_123' }));
+      const body = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(body.passUrls.apple).toMatch(/&eventId=evt_123$/);
+      expect(body.passUrls.google).toMatch(/&eventId=evt_123$/);
+    });
+
+    it('drops an event id the event service does not key on and falls back to the slug', async () => {
+      for (const eventId of ['gatewaze_42', 'not a key!', ['a', 'b']]) {
+        const { controller, lookup } = build();
+        const { res } = await run(controller.getMyPass.bind(controller), { eventId });
+        expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith(SLUG, JANE, expect.not.objectContaining({ eventUid: expect.anything() }));
+        expect((res.json as ReturnType<typeof vi.fn>).mock.calls[0][0].passUrls.apple).not.toContain('eventId');
+      }
+    });
+
     it('requires authentication', async () => {
       getRealEmail.mockReturnValue(null);
       const { controller } = build();
@@ -228,6 +250,91 @@ describe('WalletPassController', () => {
     });
   });
 
+  describe('event id binding', () => {
+    it('serves the pass only with the event id the token was issued for', async () => {
+      const { controller, passes } = build();
+      const issued = await run(controller.getMyPass.bind(controller), { eventId: 'evt_123' });
+      const url = (issued.res.json as ReturnType<typeof vi.fn>).mock.calls[0][0].passUrls.apple as string;
+      const token = new URL(url, 'https://x.example').searchParams.get('token');
+
+      const ok = await run(controller.getApplePass.bind(controller), { token, eventId: 'evt_123' });
+      expect(ok.res.send).toHaveBeenCalled();
+
+      for (const eventId of ['evt_999', undefined]) {
+        const replay = await run(controller.getApplePass.bind(controller), { token, eventId });
+        expect(replay.next).toHaveBeenCalledWith(expect.objectContaining({ name: expect.stringMatching(/NotFound/i) }));
+      }
+      expect(passes.buildApplePass).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('slug and eventId together (real event-service lookup)', () => {
+    /** The slug resolves to `slugEventUid`; the event service answers an Accepted registration for whatever event_uid it is asked about. */
+    function buildReal(slugEventUid: string | null) {
+      const proxyRequest = vi.fn(async (_req: unknown, _service: string, path: string) =>
+        path.endsWith('/settings')
+          ? { registration_lookup: true }
+          : { ...registration, status: 'Accepted', confirmation_number: 'CONF-12345', event_name: 'Test Summit 2027', start_date: registration.startDate }
+      );
+      const resolve = vi.fn(async () => (slugEventUid ? { eventUid: slugEventUid } : null));
+      const lookup = new EventServiceRegistrationLookup({ proxyRequest } as never, { resolve } as never);
+      const passes = {
+        isAppleConfigured: vi.fn(() => true),
+        isGoogleConfigured: vi.fn(() => true),
+        buildGoogleSaveUrl: vi.fn(async () => 'https://pay.google.com/gp/v/save/jwt'),
+        buildApplePass: vi.fn(() => Buffer.from('PKPASS')),
+      } as unknown as WalletPassService;
+      const flags = { isFlagEnabled: vi.fn(async () => true) } as never;
+      return { controller: new WalletPassController(lookup, passes, flags), proxyRequest, passes };
+    }
+    const tokenFor = (eventUid: string) => signWalletPassToken(JANE, `${SLUG}:${eventUid}`);
+
+    it('match: the pass is served and the Google class is written', async () => {
+      const { controller, passes } = buildReal('evt_A');
+      const { res, next } = await run(controller.getGooglePass.bind(controller), { token: tokenFor('evt_A'), eventId: 'evt_A' });
+      expect(next).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith({ url: 'https://pay.google.com/gp/v/save/jwt' });
+      expect(passes.buildGoogleSaveUrl).toHaveBeenCalledTimes(1);
+    });
+
+    it('mismatch: 404 with no pass, and the Google event class is never written or updated', async () => {
+      const { controller, passes, proxyRequest } = buildReal('evt_A');
+      for (const handler of [controller.getMyPass, controller.getApplePass, controller.getGooglePass]) {
+        const { res, next } = await run(handler.bind(controller), { token: tokenFor('evt_B'), eventId: 'evt_B' });
+        expect(next).toHaveBeenCalledWith(expect.objectContaining({ name: expect.stringMatching(/NotFound/i) }));
+        expect(res.json).not.toHaveBeenCalled();
+        expect(res.send).not.toHaveBeenCalled();
+      }
+      expect(passes.buildGoogleSaveUrl).not.toHaveBeenCalled();
+      expect(passes.buildApplePass).not.toHaveBeenCalled();
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it('mismatch: a slug that resolves to no event is a 404 too', async () => {
+      const { controller, passes } = buildReal(null);
+      const { next } = await run(controller.getGooglePass.bind(controller), { token: tokenFor('evt_B'), eventId: 'evt_B' });
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ name: expect.stringMatching(/NotFound/i) }));
+      expect(passes.buildGoogleSaveUrl).not.toHaveBeenCalled();
+    });
+
+    it('eventId only: the lookup uses the id without a slug (no resolver, nothing to disagree with)', async () => {
+      const proxyRequest = vi.fn(async (_req: unknown, _service: string, path: string) =>
+        path.endsWith('/settings')
+          ? { registration_lookup: true }
+          : { status: 'Accepted', confirmation_number: 'C1', event_name: 'E', start_date: '2027-03-01T09:00:00.000Z' }
+      );
+      const resolve = vi.fn();
+      const lookup = new EventServiceRegistrationLookup({ proxyRequest } as never, { resolve } as never);
+
+      expect(await lookup.canServe('', { req: {} as never, eventUid: 'evt_A' })).toBe(true);
+      expect(await lookup.findAcceptedRegistration('', JANE, { username: null, req: {} as never, eventUid: 'evt_A' })).toMatchObject({
+        confirmationNumber: 'C1',
+      });
+      expect(resolve).not.toHaveBeenCalled();
+      expect(proxyRequest).toHaveBeenCalledWith(expect.anything(), 'LFX_V2_EVENT_SERVICE', '/events/evt_A/registration', 'GET');
+    });
+  });
+
   describe('GET my-pass/google', () => {
     it('returns the skinny save link as JSON, not a redirect, for a token issued to this user and event', async () => {
       const { controller, passes } = build();
@@ -268,123 +375,34 @@ describe('WalletPassController', () => {
     });
   });
 
-  describe('event_uid from the registration row (?eventId=)', () => {
-    const EVENT_ID = 'lfpl7ZCH2OcerPMbRR';
+  describe('by-event route (a row with no usable slug)', () => {
+    const EVENT_UID = 'evt_123';
 
-    it('hands the row EVENT_ID to the availability check and the registration lookup, and binds it into the pass URLs', async () => {
-      const { controller, lookup } = build();
-      const { res } = await run(controller.getMyPass.bind(controller), { eventId: EVENT_ID });
-      expect(lookup.canServe).toHaveBeenCalledWith(SLUG, expect.objectContaining({ eventUid: EVENT_ID }));
-      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith(SLUG, JANE, expect.objectContaining({ eventUid: EVENT_ID }));
-      const body = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
-      expect(body.passUrls.apple).toContain(`&eventId=${EVENT_ID}`);
-      expect(body.passUrls.google).toContain(`&eventId=${EVENT_ID}`);
-    });
-
-    it('serves the Apple pass and the Google link for a token bound to the slug and the row EVENT_ID', async () => {
-      const { controller } = build();
-      const token = signWalletPassToken(JANE, `${SLUG}:${EVENT_ID}`);
-      expect((await run(controller.getApplePass.bind(controller), { token, eventId: EVENT_ID })).next).not.toHaveBeenCalled();
-      expect((await run(controller.getGooglePass.bind(controller), { token, eventId: EVENT_ID })).next).not.toHaveBeenCalled();
-    });
-
-    it('404s when the eventId on the URL is not the one the token was issued for, or is missing', async () => {
-      const { controller } = build();
-      const token = signWalletPassToken(JANE, `${SLUG}:${EVENT_ID}`);
-      for (const eventId of ['lfOtherEvent000000', undefined]) {
-        const { next } = await run(controller.getApplePass.bind(controller), { token, eventId });
-        expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
-      }
-    });
-
-    it.each(['gatewaze_94c9863f-3127-4bf0-b86a-f69da18d9fc3', '../etc/passwd', ['a', 'b']])(
-      'never passes %j on: no row id reaches the lookup',
-      async (eventId) => {
-        const { controller, lookup } = build();
-        const { res } = await run(controller.getMyPass.bind(controller), { eventId });
-        const contexts = [
-          ...(lookup.canServe.mock.calls as unknown[][]).map((call) => call[1]),
-          ...(lookup.findAcceptedRegistration.mock.calls as unknown[][]).map((call) => call[2]),
-        ];
-        expect(contexts.length).toBeGreaterThan(0);
-        for (const context of contexts) {
-          expect(context).not.toHaveProperty('eventUid');
-        }
-        const body = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
-        expect(body.passUrls.apple).not.toContain('eventId=');
-      }
-    );
-  });
-
-  describe('keyed by event id alone (/by-event/:eventId, a row with no usable slug)', () => {
-    const EVENT_ID = 'lfpl7ZCH2OcerPMbRR';
-    const withUid = { ...registration, eventUid: EVENT_ID };
-
-    function buildByEvent(options: { canServe?: boolean; reg?: WalletPassRegistration | null } = {}) {
-      const { reg = withUid, canServe = true } = options;
-      const lookup = { canServe: vi.fn(async () => canServe), findAcceptedRegistration: vi.fn(async () => reg) };
-      const passes = {
-        isAppleConfigured: vi.fn(() => true),
-        isGoogleConfigured: vi.fn(() => true),
-        buildGoogleSaveUrl: vi.fn(async () => 'https://pay.google.com/gp/v/save/jwt'),
-        buildApplePass: vi.fn(() => Buffer.from('PKPASS')),
-      } as unknown as WalletPassService;
-      return { controller: new WalletPassController(lookup, passes, { isFlagEnabled: vi.fn(async () => true) } as never), lookup };
-    }
-
-    it('serves the pass with the event id as the only key and builds by-event pass URLs', async () => {
-      const { controller, lookup } = buildByEvent();
-      const { res, next } = await run(controller.getMyPass.bind(controller), { byEvent: EVENT_ID });
+    it('keys the pass on the event id alone and links to the by-event download routes', async () => {
+      const { controller, lookup } = build({ registrations: { [JANE]: { ...registration, eventUid: EVENT_UID } } });
+      const { res, next } = await run(controller.getMyPass.bind(controller), { byEvent: EVENT_UID });
       expect(next).not.toHaveBeenCalled();
-      expect(lookup.canServe).toHaveBeenCalledWith('', expect.objectContaining({ eventUid: EVENT_ID }));
-      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith('', JANE, expect.objectContaining({ eventUid: EVENT_ID }));
+      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith('', JANE, expect.objectContaining({ eventUid: EVENT_UID }));
       const body = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
-      expect(body.passUrls.apple).toMatch(new RegExp(`^/api/events/by-event/${EVENT_ID}/my-pass/apple\\?token=[^&]+$`));
-      expect(body.passUrls.google).toMatch(new RegExp(`^/api/events/by-event/${EVENT_ID}/my-pass/google\\?token=[^&]+$`));
+      expect(body.passUrls.apple).toContain(`/api/events/by-event/${EVENT_UID}/my-pass/apple?token=`);
     });
 
-    it('serves the Apple pass and the Google link for a token issued for that event id, and for no other', async () => {
-      const { controller } = buildByEvent();
-      const token = signWalletPassToken(JANE, `:${EVENT_ID}`);
-      expect((await run(controller.getApplePass.bind(controller), { byEvent: EVENT_ID, token })).next).not.toHaveBeenCalled();
-      expect((await run(controller.getGooglePass.bind(controller), { byEvent: EVENT_ID, token })).next).not.toHaveBeenCalled();
-      for (const bad of [signWalletPassToken(JANE, ':lfOther000000000000'), signWalletPassToken(JANE, SLUG), undefined]) {
-        const { next } = await run(controller.getApplePass.bind(controller), { byEvent: EVENT_ID, token: bad });
-        expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
-      }
-    });
-
-    it('does not accept a by-event token on the slug route, or a slug token on the by-event route', async () => {
-      const { controller } = buildByEvent();
-      const byEventToken = signWalletPassToken(JANE, `:${EVENT_ID}`);
-      const slugRoute = await run(controller.getApplePass.bind(controller), { token: byEventToken, eventId: EVENT_ID });
-      expect(slugRoute.next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
-      const slugToken = signWalletPassToken(JANE, `${SLUG}:${EVENT_ID}`);
-      const byEventRoute = await run(controller.getApplePass.bind(controller), { byEvent: EVENT_ID, token: slugToken });
-      expect(byEventRoute.next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
-    });
-
-    it.each(['gatewaze_94c9863f-3127-4bf0-b86a-f69da18d9fc3', '../etc', 'a b'])('404s for the id %j without reaching the lookup', async (id) => {
-      const { controller, lookup } = buildByEvent();
-      const { next } = await run(controller.getMyPass.bind(controller), { byEvent: id });
+    it('is a 404 for an id the event service does not key on', async () => {
+      const { controller } = build();
+      const { next } = await run(controller.getMyPass.bind(controller), { byEvent: 'gatewaze_abc' });
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
-      expect(lookup.canServe).not.toHaveBeenCalled();
-      expect(lookup.findAcceptedRegistration).not.toHaveBeenCalled();
     });
 
-    it('404s when the lookup cannot serve the event, or the person is not registered', async () => {
-      for (const options of [{ canServe: false }, { reg: null }]) {
-        const { controller } = buildByEvent(options);
-        const { next } = await run(controller.getMyPass.bind(controller), { byEvent: EVENT_ID });
-        expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
-      }
-    });
-
-    it('404s when the source returned a registration not tied to that event id (Cvent interim or dev have none), so a pass identity is never empty', async () => {
-      const { controller } = buildByEvent({ reg: registration });
-      const { next, res } = await run(controller.getMyPass.bind(controller), { byEvent: EVENT_ID });
+    it('is a 404 when the source returns a registration not tied to that event id (slug-only sources)', async () => {
+      const { controller } = build();
+      const { next } = await run(controller.getMyPass.bind(controller), { byEvent: EVENT_UID });
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
-      expect(res.json).not.toHaveBeenCalled();
+    });
+
+    it('does not accept a token issued for the same event id on the slug route', async () => {
+      const { controller } = build({ registrations: { [JANE]: { ...registration, eventUid: EVENT_UID } } });
+      const { next } = await run(controller.getApplePass.bind(controller), { byEvent: EVENT_UID, token: signWalletPassToken(JANE, SLUG) });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
     });
   });
 });

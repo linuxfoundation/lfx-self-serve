@@ -66,8 +66,6 @@ export function classifyCdpPageError(error: unknown): CdpCompanyShellState {
 /** A failed section read, by the refusal's stated `code`, never by status alone. */
 export function classifyCdpSectionError(error: unknown): CdpCompanySectionViewState {
   switch (errorCode(error)) {
-    case CDP_COMPANY_ERROR_CODES.SECTION_OFF_BY_DESIGN:
-      return 'off-by-design';
     case CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY:
     case CDP_COMPANY_ERROR_CODES.ROLE_GRANTS_UNAVAILABLE:
       return 'could-not-verify';
@@ -83,7 +81,7 @@ export function isCdpSectionEmpty(data: CdpCompanySectionPayloads[CdpDataSection
 
 /** The shared Company Lens empty state a shell state renders; null for `loading` and `ok`. */
 export function cdpCompanyShellEmptyState(state: CdpCompanyShellState, routedSectionOff = false): OrgLensEmptyStateName | null {
-  // A routed page the server reports off (the Overview or Projects behind its flag) renders "off by design" in its place.
+  // A routed page (the Overview or Projects) the page does not mark on renders "off by design" in its place.
   if (state === 'ok' && routedSectionOff) return 'off-by-design';
   switch (state) {
     case 'no-company':

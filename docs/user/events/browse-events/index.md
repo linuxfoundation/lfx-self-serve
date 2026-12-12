@@ -4,7 +4,7 @@ description: How to find and view LFX events in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, browse, attendance]
-last_updated: 2026-12-05
+last_updated: 2026-12-11
 intercom_collection: Events
 ---
 
@@ -54,7 +54,15 @@ The **Foundation** and **Role** filters aren't shown on the **Visa Letters** and
 
 On the **Upcoming** tab, select **Register** on an event you aren't registered for. The event's registration page opens in a new tab, and you register there. **Register** appears only when the event has an online registration page. If it's missing, select the event to open its page in a new tab and look for registration details there.
 
-A new registration can take 24 to 48 hours to appear in your list. To find events beyond your projects, select **Discover Events** at the top of the page, which opens [events.linuxfoundation.org](https://events.linuxfoundation.org/).
+For events where registration in LFX is turned on, **Register** opens a registration page in LFX instead:
+
+1. Choose a ticket if there is more than one. Free tickets show **Free**; paid tickets show their price.
+2. Check **Your details**, which are filled in from your LFX profile, and answer the event's questions. Required questions are marked with an asterisk.
+3. Select **Register**. When the registration is confirmed you see a confirmation number and a QR code to use at check-in. If confirmation takes a moment, keep the page open or come back to it later.
+
+For a paid ticket the page shows the price and **Continue to registration and payment**, which opens the event's registration site in a new tab; you pay and finish there. If you're already registered, the page shows your confirmation number instead of the form.
+
+A new registration made on the event's own site can take 24 to 48 hours to appear in your list. To find events beyond your projects, select **Discover Events** at the top of the page, which opens [events.linuxfoundation.org](https://events.linuxfoundation.org/).
 
 ## Empty states
 

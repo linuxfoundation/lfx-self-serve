@@ -525,6 +525,30 @@ describe('ImplementationTabComponent google conversion action picker', () => {
       { id: '333', resourceName: 'customers/1234567890/conversionActions/333', name: 'Events - Purchase', category: 'PURCHASE', primaryForGoal: true },
     ],
   };
+  // #7140: with origins, so the picker can say the seed is part of the PURCHASE / WEBSITE goal.
+  const WITH_PURCHASE_GOAL: GoogleAdsConversionActionsResult = {
+    ...ACTIONS,
+    actions: [
+      { ...ACTIONS.actions[0], origin: 'WEBSITE' },
+      { ...ACTIONS.actions[1], origin: 'WEBSITE' },
+      {
+        id: '333',
+        resourceName: 'customers/1234567890/conversionActions/333',
+        name: 'Events - Purchase',
+        category: 'PURCHASE',
+        origin: 'WEBSITE',
+        primaryForGoal: true,
+      },
+      {
+        id: '444',
+        resourceName: 'customers/1234567890/conversionActions/444',
+        name: 'Shop - Purchase',
+        category: 'PURCHASE',
+        origin: 'WEBSITE',
+        primaryForGoal: true,
+      },
+    ],
+  };
 
   function mountEventsBrief(c: Record<string, any>, draft: Record<string, unknown>): void {
     fixture.componentRef.setInput('googleConversionActionsEnabled', true);
@@ -535,7 +559,7 @@ describe('ImplementationTabComponent google conversion action picker', () => {
   }
 
   it('seeds an events brief with Maximize Conversions and the Events - Purchase action, also after a leave while loading', STATE_ONLY, async () => {
-    await setup(() => of(WITH_PURCHASE));
+    await setup(() => of(WITH_PURCHASE_GOAL));
     const c = seedChannel(fixture, {});
     // The box saved empty while the list was still loading: the seed still waits.
     mountEventsBrief(c, { googleConversionActions: '', googleEventConversionSeedPending: true });
@@ -543,6 +567,9 @@ describe('ImplementationTabComponent google conversion action picker', () => {
     expect(c['campaignForm'].controls.googleBiddingStrategy.value).toBe('maximize-conversions');
     expect(c['campaignForm'].controls.googleConversionActions.value).toBe('333');
     expect(c['googleBiddingPayload']()).toEqual(expect.objectContaining({ biddingStrategy: 'maximize-conversions', conversionActions: ['333'] }));
+    // #7140: part of the PURCHASE / WEBSITE goal, so the note says a custom goal is created.
+    expect(c['googleConversionGoalNote']()?.kind).toBe('custom-goal');
+    expect(c['googleConversionActionPickerAnnouncement']()).toBe(c['googleConversionGoalNote']()?.message);
   });
 
   it('keeps a saved draft over the events seed, an empty conversion box included', STATE_ONLY, async () => {

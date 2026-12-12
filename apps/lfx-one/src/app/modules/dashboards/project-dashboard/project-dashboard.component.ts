@@ -1,13 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, Signal } from '@angular/core';
+import { afterNextRender, Component, computed, inject, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { FORMATION_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import type { ProjectApplicationAccessState } from '@lfx-one/shared/interfaces';
 import { PendingActionItem } from '@lfx-one/shared/interfaces';
 import { formatAnnouncementDateLabel, isFormationBlockStage } from '@lfx-one/shared/utils';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectService } from '@services/project.service';
@@ -41,7 +39,6 @@ import { RecentProgressComponent } from '../components/recent-progress/recent-pr
   styleUrl: './project-dashboard.component.scss',
 })
 export class ProjectDashboardComponent {
-  private readonly featureFlagService = inject(FeatureFlagService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectService = inject(ProjectService);
   private readonly projectApplicationService = inject(ProjectApplicationService);
@@ -51,14 +48,18 @@ export class ProjectDashboardComponent {
   public readonly selectedProject = computed(() => this.projectContextService.activeContext());
   protected readonly staffHeading = 'Project Staff';
 
-  /** GH-1955 — see `FORMATION_ENABLED_FLAG`'s doc comment for what this does and doesn't gate. */
-  protected readonly formationFlagEnabled = this.featureFlagService.getBooleanFlag(FORMATION_ENABLED_FLAG, false);
+  /**
+   * True once the browser has hydrated. The formation surfaces read the project record, which the server and the browser's first pass do not
+   * resolve at the same moment, so they render from here on: server and first client render agree (Recent Progress, no badge) and the
+   * block follows right after hydration, with no NG0500 (#7121). The flag no longer gates them; see `FORMATION_ENABLED_FLAG`.
+   */
+  protected readonly hydrated = signal(false);
   protected readonly isFormation = this.projectContextService.isActiveProjectInFormation;
   protected readonly formationSubStage = this.projectContextService.activeProjectFormationSubStage;
+  /** The header badge and subtitle for a project in Draft or any Formation stage. */
+  protected readonly showFormationBadge = computed(() => this.hydrated() && this.isFormation());
   /** The status block shows for Draft, Exploratory, Engaged, On hold and Confidential (#7083), not Disengaged; Recent Progress is hidden for the same stages. */
-  protected readonly showFormationBlock = computed(
-    () => this.formationFlagEnabled() && isFormationBlockStage(this.projectContextService.activeProject()?.stage)
-  );
+  protected readonly showFormationBlock = computed(() => this.hydrated() && isFormationBlockStage(this.projectContextService.activeProject()?.stage));
   /** Formation-team membership and LF staff, one shared read; everyone else sees the block without the team-only parts. */
   private readonly access: Signal<ProjectApplicationAccessState | null> = toSignal(this.projectApplicationService.getAccessState(), { initialValue: null });
   protected readonly isFormationTeam = computed(() => this.access()?.isFormationTeam === true);
@@ -79,6 +80,7 @@ export class ProjectDashboardComponent {
 
   public constructor() {
     this.pendingActions = this.initPendingActions();
+    afterNextRender(() => this.hydrated.set(true));
     bindLfxDocumentTitle(computed(() => this.selectedProject()?.name));
   }
 
