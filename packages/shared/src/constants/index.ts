@@ -208,6 +208,7 @@ export * from './cdp-company.constants';
 export * from './cdp-company-view.constants';
 export * from './share-kit.constants';
 export * from './event-registration.constants';
+export * from './event-payments.constants';
 export * from './utm-log.constants';
 export * from './wallet-pass.constants';
 export * from './formation-companies.constants';
