@@ -58,11 +58,14 @@ function build(options: { enabled?: boolean; canServe?: boolean; registrations?:
   return { controller: new WalletPassController(lookup, passes, flags), lookup, passes };
 }
 
-function run(handler: (req: Request, res: Response, next: NextFunction) => Promise<void>, params: { slug?: string; token?: unknown; eventId?: unknown }) {
+function run(
+  handler: (req: Request, res: Response, next: NextFunction) => Promise<void>,
+  params: { slug?: string; token?: unknown; eventId?: unknown; byEvent?: string }
+) {
   const res = { setHeader: vi.fn(), json: vi.fn(), send: vi.fn(), redirect: vi.fn() } as unknown as Response;
   const next = vi.fn();
   const req = {
-    params: { slug: params.slug ?? SLUG },
+    params: params.byEvent === undefined ? { slug: params.slug ?? SLUG } : { eventId: params.byEvent },
     query: { ...(params.token === undefined ? {} : { token: params.token }), ...(params.eventId === undefined ? {} : { eventId: params.eventId }) },
     path: '/x',
   } as unknown as Request;
@@ -368,6 +371,37 @@ describe('WalletPassController', () => {
       const { controller, passes } = build();
       (passes.buildGoogleSaveUrl as ReturnType<typeof vi.fn>).mockResolvedValue(null);
       const { next } = await run(controller.getGooglePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    });
+  });
+
+  describe('by-event route (a row with no usable slug)', () => {
+    const EVENT_UID = 'evt_123';
+
+    it('keys the pass on the event id alone and links to the by-event download routes', async () => {
+      const { controller, lookup } = build({ registrations: { [JANE]: { ...registration, eventUid: EVENT_UID } } });
+      const { res, next } = await run(controller.getMyPass.bind(controller), { byEvent: EVENT_UID });
+      expect(next).not.toHaveBeenCalled();
+      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith('', JANE, expect.objectContaining({ eventUid: EVENT_UID }));
+      const body = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(body.passUrls.apple).toContain(`/api/events/by-event/${EVENT_UID}/my-pass/apple?token=`);
+    });
+
+    it('is a 404 for an id the event service does not key on', async () => {
+      const { controller } = build();
+      const { next } = await run(controller.getMyPass.bind(controller), { byEvent: 'gatewaze_abc' });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    });
+
+    it('is a 404 when the source returns a registration not tied to that event id (slug-only sources)', async () => {
+      const { controller } = build();
+      const { next } = await run(controller.getMyPass.bind(controller), { byEvent: EVENT_UID });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    });
+
+    it('does not accept a token issued for the same event id on the slug route', async () => {
+      const { controller } = build({ registrations: { [JANE]: { ...registration, eventUid: EVENT_UID } } });
+      const { next } = await run(controller.getApplePass.bind(controller), { byEvent: EVENT_UID, token: signWalletPassToken(JANE, SLUG) });
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
     });
   });
