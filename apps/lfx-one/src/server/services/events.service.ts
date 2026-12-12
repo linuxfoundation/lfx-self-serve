@@ -135,6 +135,15 @@ export class EventsService {
           ]
         : []),
     ];
+    // Gatewaze/warehouse twins (same project, dates and city, one Gatewaze id and one not) are one event, as in getEvents: the Gatewaze row is
+    // dropped when a live warehouse twin exists, and a registration on either twin excludes the event.
+    const twinMatch = (alias: string): string => `(
+      ((${alias}.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!') <> (D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'))
+      AND ${alias}.PROJECT_NAME = D.PROJECT_NAME
+      AND ${alias}.EVENT_START_DATE = D.EVENT_START_DATE
+      AND ${alias}.EVENT_END_DATE = D.EVENT_END_DATE
+      AND LOWER(${alias}.EVENT_CITY) = LOWER(D.EVENT_CITY)
+    )`;
     const sql = `
       SELECT
         D.EVENT_ID,
@@ -168,9 +177,21 @@ export class EventsService {
       WHERE D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
         AND D.EVENT_IS_PAST = FALSE
         AND (${sources.join(' OR ')})
+        AND NOT (
+          D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+          AND EXISTS (
+            SELECT 1 FROM ANALYTICS.SILVER_DIM.EVENTS W
+            WHERE W.EVENT_ID NOT LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+              AND ${twinMatch('W')}
+              AND W.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
+              AND W.EVENT_IS_PAST = FALSE
+          )
+        )
         AND NOT EXISTS (
           SELECT 1 FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS R
-          WHERE R.EVENT_ID = D.EVENT_ID AND (COALESCE(R.IS_COLOCATED_EVENT, FALSE) OR (${registrantFilter.sql} AND R.REGISTRATION_STATUS = 'Accepted'))
+          JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID
+          WHERE (T.EVENT_ID = D.EVENT_ID OR ${twinMatch('T')})
+            AND (COALESCE(R.IS_COLOCATED_EVENT, FALSE) OR (${registrantFilter.sql} AND R.REGISTRATION_STATUS = 'Accepted'))
         )
       QUALIFY ROW_NUMBER() OVER (PARTITION BY D.EVENT_ID ORDER BY D.EVENT_START_DATE) = 1
       ORDER BY ${pinnedIds.length > 0 ? `IFF(D.EVENT_ID IN (${pinnedList}), 0, 1),` : ''} D.EVENT_START_DATE ASC, D.EVENT_ID ASC

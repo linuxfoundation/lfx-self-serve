@@ -79,9 +79,9 @@ export class RecommendedEventsCardComponent {
       }
       return { label, icon: 'fa-light fa-ticket', target };
     }
-    // `other` and `none` modes have no Register target; a row with its own event page offers "View event" instead.
-    return event.registration && event.url
-      ? { label: 'View event', icon: 'fa-light fa-arrow-up-right-from-square', target: { href: event.url, internal: false } }
+    // Only `other` mode offers "View event", and it opens the resolved registration URL; `none` (and a bare `other` without a URL) show no action.
+    return event.registration?.mode === 'other' && event.registration.url
+      ? { label: 'View event', icon: 'fa-light fa-arrow-up-right-from-square', target: { href: event.registration.url, internal: false } }
       : null;
   }
 }

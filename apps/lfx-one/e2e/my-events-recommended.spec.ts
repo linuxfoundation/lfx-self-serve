@@ -61,7 +61,8 @@ for (const viewport of [
     await expect(page.getByTestId('recommended-event-action-evt-other')).toContainText('View event');
 
     // Discover events opens the Foundation lens Events page, or the public events site when the persona cannot open that lens.
-    await expect(page.getByTestId('recommended-events-discover')).toHaveAttribute('href', /\/foundation\/events|events\.linuxfoundation\.org/);
+    // The testid is on the lfx-button host; the href lives on its inner anchor.
+    await expect(page.getByTestId('recommended-events-discover').locator('a')).toHaveAttribute('href', /\/foundation\/events|events\.linuxfoundation\.org/);
 
     // The card is above the table; the table lists registrations only and never asks for discovery rows.
     const cardBox = await card.boundingBox();

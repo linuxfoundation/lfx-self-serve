@@ -67,6 +67,22 @@ describe('RecommendedEventsCardComponent (#6536)', () => {
     expect(label('other')).toContain('View event');
   });
 
+  it('offers View event only for other mode and opens the resolved registration URL', async () => {
+    const { root } = await render(
+      response([
+        event({ id: 'other', url: 'https://events.example.org/own-page', registration: { mode: 'other', url: 'https://lu.ma/e' } }),
+        event({ id: 'none', url: 'https://events.example.org/none', registration: { mode: 'none', url: null } }),
+      ])
+    );
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+
+    (root.querySelector('[data-testid="recommended-event-action-other"] button, button[data-testid="recommended-event-action-other"]') as HTMLElement).click();
+
+    expect(open).toHaveBeenCalledWith('https://lu.ma/e', '_blank', 'noopener,noreferrer');
+    expect(root.querySelector('[data-testid="recommended-event-none"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="recommended-event-action-none"]')).toBeNull();
+  });
+
   it('labels a legacy registration URL without a resolved mode as a plain Register', async () => {
     const { root } = await render(response([event({ id: 'legacy', registrationUrl: 'https://register.example.org/x' })]));
 

@@ -158,13 +158,10 @@ export class EventsController {
         });
       }
 
+      // An affiliation lookup failure propagates like a warehouse failure, so the card says "unavailable" instead of claiming there is nothing to recommend.
       const [registrant, affiliatedProjectSlugs] = await Promise.all([
         resolveEventRegistrant(req, this.userService, userEmail),
-        this.personaDetectionService.getAffiliatedProjectSlugs(req).catch((error: unknown) => {
-          // Affiliations are one of two sources; pinned events still show without them.
-          logger.warning(req, 'get_recommended_events', 'Affiliated project lookup failed', { error: error instanceof Error ? error.message : String(error) });
-          return [] as string[];
-        }),
+        this.personaDetectionService.getAffiliatedProjectSlugs(req),
       ]);
 
       const response = await this.eventsService.getRecommendedEvents(req, registrant, affiliatedProjectSlugs);
