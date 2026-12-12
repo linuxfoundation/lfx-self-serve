@@ -105,11 +105,11 @@ export interface WalletPassSigningConfig {
 }
 
 /**
- * What the wallet pass drawer is opened with (`UiDrawerService` `data`): the event slug to read the pass for, the `EVENT_ID` of the registration row
- * (the server decides whether it is usable) and the event name for the subtitle.
+ * What the wallet pass drawer is opened with (`UiDrawerService` `data`): the event slug to read the pass for (null when the row has no usable slug, then the
+ * event id is the only key), the `EVENT_ID` of the registration row (the server decides whether it is usable) and the event name for the subtitle.
  */
 export interface WalletPassDrawerData {
-  slug: string;
+  slug: string | null;
   eventId: string;
   eventName: string;
 }

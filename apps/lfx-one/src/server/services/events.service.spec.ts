@@ -238,6 +238,59 @@ describe('EventsService.getMyEvents registration', () => {
     ]);
   });
 
+  it('offers the pass for a registered row that has an event id but no URL (no slug), asking with the row event id', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ EVENT_ID: 'lfpl7ZCH2OcerPMbRR', EVENT_URL: null, IS_REGISTERED: true })] });
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
+    availableFor.mockImplementation(async (_req: unknown, events: { eventId: string }[]) => events.map((event) => event.eventId === 'lfpl7ZCH2OcerPMbRR'));
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0, isPast: false } as never);
+
+    expect(result.data[0].walletPassAvailable).toBe(true);
+    expect(availableFor).toHaveBeenCalledWith(expect.anything(), [{ slug: null, eventId: 'lfpl7ZCH2OcerPMbRR' }]);
+  });
+
+  it('never offers the pass in visa mode, where ids are Salesforce ids, and never asks about them', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [buildRow({ EVENT_ID: 'a0P5e00000AbCdEFGH', PLATFORM_EVENT_ID: 'lfpl7ZCH2OcerPMbRR', IS_REGISTERED: true })],
+    });
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
+    availableFor.mockResolvedValue([true]);
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, {
+      pageSize: 10,
+      offset: 0,
+      isPast: false,
+      registeredOnly: true,
+      isVisaRequestAccepted: true,
+    } as never);
+
+    expect(result.data[0].walletPassAvailable).toBeUndefined();
+    expect(availableFor).not.toHaveBeenCalled();
+  });
+
+  it('never asks about a row whose id was swapped for a Salesforce id (platformEventId set), even outside visa mode', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [buildRow({ EVENT_ID: 'a0P5e00000AbCdEFGH', PLATFORM_EVENT_ID: 'lfpl7ZCH2OcerPMbRR', IS_REGISTERED: true })],
+    });
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
+    availableFor.mockResolvedValue([true]);
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0, isPast: false } as never);
+
+    expect(result.data[0].walletPassAvailable).toBeUndefined();
+    expect(availableFor).not.toHaveBeenCalled();
+  });
+
+  it('never offers the pass on past rows, and never asks about them', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: true })] });
+    availableFor.mockResolvedValue([true]);
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0, isPast: true } as never);
+
+    expect(result.data[0].walletPassAvailable).toBeUndefined();
+    expect(availableFor).not.toHaveBeenCalled();
+  });
+
   it('hides the wallet pass everywhere when the flags cannot be evaluated', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: true })] });
     resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));

@@ -57,11 +57,14 @@ function build(options: { enabled?: boolean; canServe?: boolean; registrations?:
   return { controller: new WalletPassController(lookup, passes, flags), lookup, passes };
 }
 
-function run(handler: (req: Request, res: Response, next: NextFunction) => Promise<void>, params: { slug?: string; token?: unknown; eventId?: unknown }) {
+function run(
+  handler: (req: Request, res: Response, next: NextFunction) => Promise<void>,
+  params: { slug?: string; token?: unknown; eventId?: unknown; byEvent?: string }
+) {
   const res = { setHeader: vi.fn(), json: vi.fn(), send: vi.fn(), redirect: vi.fn() } as unknown as Response;
   const next = vi.fn();
   const req = {
-    params: { slug: params.slug ?? SLUG },
+    params: params.byEvent === undefined ? { slug: params.slug ?? SLUG } : { eventId: params.byEvent },
     query: { ...(params.token === undefined ? {} : { token: params.token }), ...(params.eventId === undefined ? {} : { eventId: params.eventId }) },
     path: '/x',
   } as unknown as Request;
@@ -311,5 +314,67 @@ describe('WalletPassController', () => {
         expect(body.passUrls.apple).not.toContain('eventId=');
       }
     );
+  });
+
+  describe('keyed by event id alone (/by-event/:eventId, a row with no usable slug)', () => {
+    const EVENT_ID = 'lfpl7ZCH2OcerPMbRR';
+    const withUid = { ...registration, eventUid: EVENT_ID };
+
+    function buildByEvent(options: { canServe?: boolean; reg?: WalletPassRegistration | null } = {}) {
+      const { reg = withUid, canServe = true } = options;
+      const lookup = { canServe: vi.fn(async () => canServe), findAcceptedRegistration: vi.fn(async () => reg) };
+      const passes = {
+        isAppleConfigured: vi.fn(() => true),
+        isGoogleConfigured: vi.fn(() => true),
+        buildGoogleSaveUrl: vi.fn(async () => 'https://pay.google.com/gp/v/save/jwt'),
+        buildApplePass: vi.fn(() => Buffer.from('PKPASS')),
+      } as unknown as WalletPassService;
+      return { controller: new WalletPassController(lookup, passes, { isFlagEnabled: vi.fn(async () => true) } as never), lookup };
+    }
+
+    it('serves the pass with the event id as the only key and builds by-event pass URLs', async () => {
+      const { controller, lookup } = buildByEvent();
+      const { res, next } = await run(controller.getMyPass.bind(controller), { byEvent: EVENT_ID });
+      expect(next).not.toHaveBeenCalled();
+      expect(lookup.canServe).toHaveBeenCalledWith('', expect.objectContaining({ eventUid: EVENT_ID }));
+      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith('', JANE, expect.objectContaining({ eventUid: EVENT_ID }));
+      const body = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(body.passUrls.apple).toMatch(new RegExp(`^/api/events/by-event/${EVENT_ID}/my-pass/apple\\?token=[^&]+$`));
+      expect(body.passUrls.google).toMatch(new RegExp(`^/api/events/by-event/${EVENT_ID}/my-pass/google\\?token=[^&]+$`));
+    });
+
+    it('serves the Apple pass and the Google link for a token issued for that event id, and for no other', async () => {
+      const { controller } = buildByEvent();
+      const token = signWalletPassToken(JANE, `:${EVENT_ID}`);
+      expect((await run(controller.getApplePass.bind(controller), { byEvent: EVENT_ID, token })).next).not.toHaveBeenCalled();
+      expect((await run(controller.getGooglePass.bind(controller), { byEvent: EVENT_ID, token })).next).not.toHaveBeenCalled();
+      for (const bad of [signWalletPassToken(JANE, ':lfOther000000000000'), signWalletPassToken(JANE, SLUG), undefined]) {
+        const { next } = await run(controller.getApplePass.bind(controller), { byEvent: EVENT_ID, token: bad });
+        expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      }
+    });
+
+    it.each(['gatewaze_94c9863f-3127-4bf0-b86a-f69da18d9fc3', '../etc', 'a b'])('404s for the id %j without reaching the lookup', async (id) => {
+      const { controller, lookup } = buildByEvent();
+      const { next } = await run(controller.getMyPass.bind(controller), { byEvent: id });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      expect(lookup.canServe).not.toHaveBeenCalled();
+      expect(lookup.findAcceptedRegistration).not.toHaveBeenCalled();
+    });
+
+    it('404s when the lookup cannot serve the event, or the person is not registered', async () => {
+      for (const options of [{ canServe: false }, { reg: null }]) {
+        const { controller } = buildByEvent(options);
+        const { next } = await run(controller.getMyPass.bind(controller), { byEvent: EVENT_ID });
+        expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      }
+    });
+
+    it('404s when the source returned a registration not tied to that event id (Cvent interim or dev have none), so a pass identity is never empty', async () => {
+      const { controller } = buildByEvent({ reg: registration });
+      const { next, res } = await run(controller.getMyPass.bind(controller), { byEvent: EVENT_ID });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      expect(res.json).not.toHaveBeenCalled();
+    });
   });
 });

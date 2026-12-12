@@ -407,7 +407,9 @@ export class EventsService {
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
     const mapped = result.rows.map((row) => this.mapRowToEvent(row));
     // Past events never show Register, so they skip the (possibly Cvent-backed) resolution.
-    const data = isPast === true ? mapped : await this.withWalletPass(req, await this.withRegistration(req, mapped));
+    // The pass is only for the registered rows of the plain upcoming list: not past rows, and not the visa picker (isVisaRequestAccepted), whose ids are
+    // Salesforce ids. Travel funding has its own endpoint and never reaches this path.
+    const data = isPast === true ? mapped : await this.withWalletPass(req, await this.withRegistration(req, mapped), isVisaRequestAccepted === true);
 
     logger.debug(req, 'get_my_events', 'Fetched events', { count: data.length, total });
 
@@ -1472,13 +1474,17 @@ export class EventsService {
     };
   }
 
-  /** Marks the registered events that offer a wallet pass: the one flag is on and the registration lookup can serve the event. Evaluated on the server; any failure hides the action. */
-  private async withWalletPass(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
-    if (!events.some((event) => event.isRegistered)) {
+  /**
+   * Marks the registered events that offer a wallet pass: the one flag is on and the registration lookup can serve the event. Evaluated on the server; any
+   * failure hides the action. Only registration rows qualify: never in visa mode, never a row keyed by a Salesforce id (`platformEventId` is set when the
+   * row's id was swapped for one), and never a discovery row.
+   */
+  private async withWalletPass(req: Request, events: MyEvent[], visaMode: boolean): Promise<MyEvent[]> {
+    const registered = visaMode ? [] : events.filter((event) => event.isRegistered && !event.platformEventId);
+    if (registered.length === 0) {
       return events;
     }
     try {
-      const registered = events.filter((event) => event.isRegistered);
       // The event_uid is the EVENT_ID of the person's own registration row; the slug is only the route key and the config fallback.
       const available = await new WalletPassAvailability().availableFor(
         req,

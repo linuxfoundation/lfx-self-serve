@@ -96,4 +96,27 @@ describe('WalletPassAvailability', () => {
     expect(await availability.isAvailable(req, 'agntcon-mcpcon-north-america', eventId)).toBe(true);
     expect(canServe).toHaveBeenCalledWith('agntcon-mcpcon-north-america', { req });
   });
+
+  it('offers a row with no usable slug when it has a usable event id, keyed by the event id alone', async () => {
+    const { availability, canServe } = build(true, ['']);
+    expect(
+      await availability.availableFor(req, [
+        { slug: null, eventId: 'lfpl7ZCH2OcerPMbRR' },
+        { slug: '../x', eventId: 'lfpl7ZCH2OcerPMbRR' },
+      ])
+    ).toEqual([true, true]);
+    expect(canServe).toHaveBeenCalledWith('', { req, eventUid: 'lfpl7ZCH2OcerPMbRR' });
+    expect(await availability.isAvailable(req, undefined, 'lfpl7ZCH2OcerPMbRR')).toBe(true);
+  });
+
+  it.each([
+    [null, null],
+    [undefined, 'gatewaze_94c9863f-3127-4bf0-b86a-f69da18d9fc3'],
+    ['', '../x'],
+  ])('offers nothing for a row with neither a usable slug nor a usable event id (%j, %j), without asking the lookup', async (slug, eventId) => {
+    const { availability, canServe } = build(true, ['', 'a']);
+    expect(await availability.availableFor(req, [{ slug, eventId }])).toEqual([false]);
+    expect(await availability.isAvailable(req, slug, eventId)).toBe(false);
+    expect(canServe).not.toHaveBeenCalled();
+  });
 });

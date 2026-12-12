@@ -82,8 +82,8 @@ export class EventsTableComponent {
   });
 
   protected openPass(event: MyEvent): void {
-    const slug = this.passSlugs().get(event.id);
-    if (!slug) return;
+    // A row with no usable slug is keyed by its event id alone; the server only marks the row available when it has a usable key.
+    const slug = this.passSlugs().get(event.id) ?? null;
     this.drawerService.open<void, WalletPassDrawerData>(WalletPassDrawerComponent, {
       width: 480,
       describedBy: true,

@@ -27,6 +27,10 @@ router.post('/travel-fund-applications', blockDuringImpersonation, (req, res, ne
 router.get('/search-organizations', (req, res, next) => eventsController.searchOrganizations(req, res, next));
 router.get('/certificate', (req, res, next) => eventsController.getCertificate(req, res, next));
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
+// A registered event whose row has no usable slug is keyed by its event id alone.
+router.get('/by-event/:eventId/my-pass', (req, res, next) => walletPassController.getMyPass(req, res, next));
+router.get('/by-event/:eventId/my-pass/apple', (req, res, next) => walletPassController.getApplePass(req, res, next));
+router.get('/by-event/:eventId/my-pass/google', (req, res, next) => walletPassController.getGooglePass(req, res, next));
 router.get('/:slug/my-pass', (req, res, next) => walletPassController.getMyPass(req, res, next));
 router.get('/:slug/my-pass/apple', (req, res, next) => walletPassController.getApplePass(req, res, next));
 router.get('/:slug/my-pass/google', (req, res, next) => walletPassController.getGooglePass(req, res, next));

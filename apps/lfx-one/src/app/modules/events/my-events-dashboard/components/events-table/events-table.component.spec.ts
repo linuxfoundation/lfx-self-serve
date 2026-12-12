@@ -81,10 +81,22 @@ describe('EventsTableComponent "Your pass" action', () => {
     expect(open.mock.calls[0][1]).toMatchObject({ data: { slug: 'test-summit', eventId: 'e1', eventName: 'Test Summit' } });
   });
 
-  it('is hidden for an unregistered event, an event without a slug, and past events', async () => {
-    await render([event({ id: 'u1', isRegistered: false, status: 'Not Registered' }), event({ id: 'n1', url: '' })]);
+  it('shows for a registered event whose row has no URL (no slug) when the server marked it available, and opens it keyed by the event id alone', async () => {
+    const { open } = await render([event({ id: 'lfpl7ZCH2OcerPMbRR', url: '' })]);
+    expect(passButton('lfpl7ZCH2OcerPMbRR')).not.toBeNull();
+    (passButton('lfpl7ZCH2OcerPMbRR') as HTMLElement).querySelector('button')?.click();
+    expect(open.mock.calls[0][1]).toMatchObject({ data: { slug: null, eventId: 'lfpl7ZCH2OcerPMbRR', eventName: 'Test Summit' } });
+  });
+
+  it('is hidden for an unregistered event, a row the server did not mark available (with or without a slug), and past events', async () => {
+    await render([
+      event({ id: 'u1', isRegistered: false, status: 'Not Registered' }),
+      event({ id: 'n1', url: '', walletPassAvailable: false }),
+      event({ id: 'n2', url: '', walletPassAvailable: undefined }),
+    ]);
     expect(passButton('u1')).toBeNull();
     expect(passButton('n1')).toBeNull();
+    expect(passButton('n2')).toBeNull();
     TestBed.resetTestingModule();
     await render([event({})], { past: true });
     expect(passButton('e1')).toBeNull();
