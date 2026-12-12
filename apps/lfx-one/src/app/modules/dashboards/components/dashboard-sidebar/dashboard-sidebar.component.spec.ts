@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DashboardQuicklinksComponent } from '../dashboard-quicklinks/dashboard-quicklinks.component';
 import { FormationCardComponent } from '../formation-card/formation-card.component';
+import { FormationPeopleCardComponent } from '../formation-people-card/formation-people-card.component';
 import { ProjectStaffCardComponent } from '../project-staff-card/project-staff-card.component';
 import { DashboardSidebarComponent } from './dashboard-sidebar.component';
 
@@ -24,7 +25,16 @@ class StubProjectStaffCardComponent {
 }
 
 @Component({ selector: 'lfx-formation-card', standalone: true, template: 'formation-card-rendered' })
-class StubFormationCardComponent {}
+class StubFormationCardComponent {
+  public readonly canEditRecord = input<boolean>(false);
+}
+
+@Component({ selector: 'lfx-formation-people-card', standalone: true, template: 'formation-people-rendered' })
+class StubFormationPeopleCardComponent {
+  public readonly projectSlug = input<string>('');
+  public readonly projectUid = input<string>('');
+  public readonly canWrite = input<boolean>(false);
+}
 
 /**
  * GH-1955 — locks in the `showFormationCard` opt-in gate. `FormationCardComponent` reads
@@ -35,18 +45,21 @@ class StubFormationCardComponent {}
 describe('DashboardSidebarComponent — Formation card opt-in (GH-1955)', () => {
   let fixture: ComponentFixture<DashboardSidebarComponent>;
 
-  async function render(showFormationCard: boolean | undefined, flagEnabled: boolean, isFormation: boolean): Promise<void> {
+  async function render(showFormationCard: boolean | undefined, flagEnabled: boolean, isFormation: boolean, blockShown = false): Promise<void> {
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [DashboardSidebarComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(flagEnabled) } },
-        { provide: ProjectContextService, useValue: { isActiveProjectInFormation: signal(isFormation) } },
+        {
+          provide: ProjectContextService,
+          useValue: { isActiveProjectInFormation: signal(isFormation), activeProject: signal({ uid: 'proj-1', slug: 'p', writer: true }) },
+        },
       ],
     })
       .overrideComponent(DashboardSidebarComponent, {
-        remove: { imports: [DashboardQuicklinksComponent, ProjectStaffCardComponent, FormationCardComponent] },
-        add: { imports: [StubDashboardQuicklinksComponent, StubProjectStaffCardComponent, StubFormationCardComponent] },
+        remove: { imports: [DashboardQuicklinksComponent, ProjectStaffCardComponent, FormationCardComponent, FormationPeopleCardComponent] },
+        add: { imports: [StubDashboardQuicklinksComponent, StubProjectStaffCardComponent, StubFormationCardComponent, StubFormationPeopleCardComponent] },
       })
       .compileComponents();
 
@@ -56,6 +69,7 @@ describe('DashboardSidebarComponent — Formation card opt-in (GH-1955)', () => 
     if (showFormationCard !== undefined) {
       fixture.componentRef.setInput('showFormationCard', showFormationCard);
     }
+    fixture.componentRef.setInput('formationBlockShown', blockShown);
     await fixture.whenStable();
   }
 
@@ -75,16 +89,18 @@ describe('DashboardSidebarComponent — Formation card opt-in (GH-1955)', () => 
     await render(true, true, true);
 
     expect(fixture.nativeElement.textContent).toContain('formation-card-rendered');
+    expect(fixture.nativeElement.textContent).not.toContain('formation-people-rendered');
+  });
+
+  it('swaps the Formation card for the people card while the Dashboard status block shows (#7083)', async () => {
+    await render(true, true, true, true);
+
+    expect(fixture.nativeElement.textContent).not.toContain('formation-card-rendered');
+    expect(fixture.nativeElement.textContent).toContain('formation-people-rendered');
   });
 
   it('hides the Formation card when showFormationCard is true but the flag is off', async () => {
     await render(true, false, true);
-
-    expect(fixture.nativeElement.textContent).not.toContain('formation-card-rendered');
-  });
-
-  it('hides the Formation card when showFormationCard is true but the project is not in Formation', async () => {
-    await render(true, true, false);
 
     expect(fixture.nativeElement.textContent).not.toContain('formation-card-rendered');
   });

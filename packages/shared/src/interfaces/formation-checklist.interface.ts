@@ -95,18 +95,6 @@ export interface FormationProgressSegment {
 }
 
 /**
- * `FormationChecklistSectionComponent`'s top-level view state. `no-checklist` is a not-found read: the BFF masks 403 and 404 alike
- * (a project with no formation record, or one the caller cannot read), so it is neutral and has no Retry; `error` is every other failure.
- */
-export type FormationChecklistPageState = 'loading' | 'error' | 'no-checklist' | 'no-template' | 'no-items' | 'ready';
-
-/** One template section plus the checklist items bucketed under it — `FormationChecklistSectionComponent`'s render unit, built by `groupFormationItemsBySection`. */
-export interface FormationRenderedSection {
-  section: FormationTemplateSection;
-  items: FormationItem[];
-}
-
-/**
  * `FormationChecklistRowComponent`'s `#gatedAction` `<ng-template>` context — one entry per
  * `provisionable`/`request` action kind. `testidPrefix` carries the full `data-testid` prefix (not
  * a bare suffix) so it stays greppable from the value that produces it, per GH-1958 review.
@@ -204,18 +192,6 @@ export interface FormationTableRow extends FormationQueueRow {
   announcementDetail: string | null;
   /** `FORMATION_ANNOUNCEMENT_TIMING_CLASS[announcementTiming]` — the second line's text-colour class. */
   announcementDetailClass: string;
-}
-
-/**
- * `FormationDetailComponent`'s project-load state (LFXV2-3386). `error` is a transient failure
- * (gateway 5xx, network) with a Retry affordance; a 400/404 lands as `{ error: false,
- * project: null }` — the permanent not-found branch — following `newsletter-reader.component.ts`'s
- * classification so an outage never masquerades as a missing project.
- */
-export interface FormationDetailPageState {
-  loading: boolean;
-  error: boolean;
-  project: Project | null;
 }
 
 /**

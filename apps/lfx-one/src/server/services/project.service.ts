@@ -195,6 +195,7 @@ import type {
 import {
   computeIsFoundation,
   getDefaultMarketingImpactMonth,
+  getMailingListDisplayName,
   isPastMeetingArtifactDeleted,
   isPubliclyDiscoverableProject,
   keywordHistoryCampaignNamePattern,
@@ -7863,7 +7864,7 @@ export class ProjectService {
 
     // Resolve mailing list titles for groupsio artifacts. Query by project_uid, then
     // match on the numeric group_id field (groupsio_mailing_list_uid tags hold the
-    // mailing list's UUID uid, not the numeric group_id).
+    // mailing list's uid, which is a UUID or, for lists synced from v1, the numeric group_id).
     const mailingListByGroupId = new Map<number, { title: string; uid: string }>();
     if (groupsioArtifacts && groupsioArtifacts.length > 0) {
       const mlResults = await fetchAllQueryResources<GroupsIOMailingList>(
@@ -7883,8 +7884,9 @@ export class ProjectService {
         return [] as GroupsIOMailingList[];
       });
       for (const ml of mlResults) {
-        if (ml.group_id != null && ml.title) {
-          mailingListByGroupId.set(ml.group_id, { title: ml.title, uid: ml.uid });
+        const mailingListName = getMailingListDisplayName(ml);
+        if (ml.group_id != null && mailingListName) {
+          mailingListByGroupId.set(ml.group_id, { title: mailingListName, uid: ml.uid });
         }
       }
     }
