@@ -173,7 +173,7 @@ describe('googleShortDescriptionCut (#6850)', () => {
     ['nothing when every line could only be cut at a word', [oneSentence], [oneSentence], null],
     ['nothing when Demand Gen already holds a short line', [sentenceThenMore], ['Register today.'], null],
     [
-      'a Demand Gen line when no Search line has a sentence that fits',
+      'a Demand Gen line when only Demand Gen has a sentence that fits',
       [oneSentence],
       ['Join us in Barcelona. Hands-on labs, talks and the hallway track.'],
       { list: 'demandGen', index: 0, text: 'Join us in Barcelona.' },

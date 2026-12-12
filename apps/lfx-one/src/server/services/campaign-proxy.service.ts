@@ -700,18 +700,21 @@ GOOGLE TARGETING:
 }
 
 /**
- * The Demand Gen half of the Google copy spec, sent only when Demand Gen is planned (#6828). It carries Performance
- * Max's short description whenever it is sent (#7143), so Search keeps four full-length lines.
+ * The Demand Gen half of the Google copy spec, sent only when Demand Gen is planned (#6828). `shortWidth` only when
+ * Demand Gen carries Performance Max's short line ({@link googleShortDescriptionAd}, #7143), so Search keeps four
+ * full-length lines.
  */
-const COPY_GOOGLE_DEMAND_GEN_SECTION = `
+function copyGoogleDemandGenSection(shortWidth?: number): string {
+  return `
 GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, Display):
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
 - Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18"). At least ONE headline must name the event itself (e.g. "KubeCon Europe 2027"), since people who do not know it see nothing else; one that is only a place and a date is removed.
-- descriptions: 5 variations, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription, GENERATED_GOOGLE_COPY_WIDTHS.shortDescription)}
+- descriptions: 5 variations, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription, shortWidth)}
 - long_headlines: ${GOOGLE_BRIEF_LONG_HEADLINE_COUNT} variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline} characters (STRICT; used as Performance Max's long headlines and the Display ad's one long headline): each one complete sentence that names the event and gives a different reason to attend. Never a count of attendees, speakers or sessions.
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
 - call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad). For an event, a registration button: ${GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.map((option) => `"${option}"`).join(' or ')}, never "Learn More"
 `;
+}
 
 const COPY_GOOGLE_RULES_SECTION = `
 GOOGLE COPY RULES:
@@ -830,12 +833,11 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
 
   // An event brief's Google copy is built by job (#7002, the paid-media reviewer's doc, A6); a course keeps its own prompt.
   const eventCopy = programType !== 'education';
-  const shortOnSearch = includeGoogle && googleShortDescriptionAd(googleTypes) === 'search';
-  if (includeSearch)
-    prompt +=
-      copyGoogleSearchSection(shortOnSearch ? GENERATED_GOOGLE_COPY_WIDTHS.shortDescription : undefined) +
-      (eventCopy ? googleSearchEventCopyJobsPrompt() + '\n' : '');
-  if (includeDemandGen) prompt += COPY_GOOGLE_DEMAND_GEN_SECTION + (eventCopy ? googleDemandGenEventCopyJobsPrompt() + '\n' : '');
+  // One decider for which ad is asked for Performance Max's short line (#7143).
+  const shortAd = googleShortDescriptionAd(googleTypes);
+  const shortWidthFor = (ad: GoogleBriefCampaignType): number | undefined => (shortAd === ad ? GENERATED_GOOGLE_COPY_WIDTHS.shortDescription : undefined);
+  if (includeSearch) prompt += copyGoogleSearchSection(shortWidthFor('search')) + (eventCopy ? googleSearchEventCopyJobsPrompt() + '\n' : '');
+  if (includeDemandGen) prompt += copyGoogleDemandGenSection(shortWidthFor('demand-gen')) + (eventCopy ? googleDemandGenEventCopyJobsPrompt() + '\n' : '');
   if (includeGoogle) prompt += copyGoogleTargetingSection(googleBriefTargetingKey(googleTypes));
   if (includeGoogle) prompt += COPY_GOOGLE_RULES_SECTION;
   if (includeGoogle && programType !== 'education') prompt += COPY_GOOGLE_EVENT_RULES_SECTION;
