@@ -15,6 +15,7 @@ import { Request } from 'express';
 
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import { EventUidResolver } from './event-uid-resolver.service';
+import type { EventsService } from './events.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 
@@ -26,7 +27,8 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
 export class EventServiceRegistrationService {
   public constructor(
     private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
-    private readonly resolver: Pick<EventUidResolver, 'resolve'> = new EventUidResolver()
+    private readonly resolver: Pick<EventUidResolver, 'resolve'> = new EventUidResolver(),
+    private readonly events?: Pick<EventsService, 'getEventLinksBySlug'>
   ) {}
 
   /**
@@ -35,12 +37,22 @@ export class EventServiceRegistrationService {
    * now" (impersonation, rate limit, outage) propagate so the page never says "not registered" for a read that did not happen.
    */
   public async getPageState(req: Request, slug: string): Promise<EventRegisterPageState> {
-    const eventUid = await this.eventUid(req, slug);
+    let eventUid: string;
+    try {
+      eventUid = await this.eventUid(req, slug);
+    } catch (error) {
+      // The event service has no key for this slug (not in the warehouse, no lfxEventId in the config): it is not open in LFX, which is an
+      // answer. A warehouse or service failure is not, and keeps propagating (the page says "temporarily unavailable" for those only).
+      if (error instanceof ResourceNotFoundError) {
+        return this.unavailable(req, slug, undefined, error);
+      }
+      throw error;
+    }
     const base = `/events/${encodeURIComponent(eventUid)}`;
 
     const settings = await this.orNull(this.call<EventServiceSettingsResponse>(req, `${base}/settings`, 'GET'));
     if (!settings) {
-      return { kind: 'unavailable' };
+      return this.unavailable(req, slug);
     }
 
     // The two settings are independent: a person can hold an accepted registration (and need its QR) while native registration is off.
@@ -57,7 +69,7 @@ export class EventServiceRegistrationService {
     }
 
     if (settings.native_registration !== true) {
-      return { kind: 'unavailable' };
+      return this.unavailable(req, slug);
     }
 
     try {
@@ -67,11 +79,11 @@ export class EventServiceRegistrationService {
       // 404: the event does not offer native registration (anymore). 409 registration_unavailable: closed or no eligible ticket;
       // `fallback_url` (the event's Cvent page, supplied by the service) is passed through when present.
       if (statusOf(error) === 404) {
-        return { kind: 'unavailable' };
+        return this.unavailable(req, slug);
       }
       if (statusOf(error) === 409) {
         const fallbackUrl = (error as MicroserviceError).errorBody?.fallback_url;
-        return { kind: 'unavailable', ...(typeof fallbackUrl === 'string' ? { fallbackUrl } : {}) };
+        return this.unavailable(req, slug, typeof fallbackUrl === 'string' ? fallbackUrl : undefined);
       }
       throw error;
     }
@@ -94,6 +106,28 @@ export class EventServiceRegistrationService {
 
   public async getStatus(req: Request, registrationUid: string): Promise<EventServiceRegistrationStatus> {
     return this.call<EventServiceRegistrationStatus>(req, `/registrations/${encodeURIComponent(registrationUid)}/status`, 'GET');
+  }
+
+  /**
+   * "Not open in LFX". The link is the service's `fallback_url` when it sent one, else the event's own registration (Cvent) page from the
+   * warehouse. Best effort: with no link the page still says it is not open. With nothing to show for an unknown event (`notFound`), the 404 stands.
+   */
+  private async unavailable(req: Request, slug: string, fallbackUrl?: string, notFound?: Error): Promise<EventRegisterPageState> {
+    let url = fallbackUrl;
+    if (!url) {
+      try {
+        // Loaded on first use: only this "not open" path needs the warehouse-backed events service.
+        const events = this.events ?? new (await import('./events.service')).EventsService();
+        const links = await events.getEventLinksBySlug(req, slug);
+        url = links?.registrationUrl ?? links?.eventUrl ?? undefined;
+      } catch {
+        url = undefined;
+      }
+    }
+    if (!url && notFound) {
+      throw notFound;
+    }
+    return { kind: 'unavailable', ...(url ? { fallbackUrl: url } : {}) };
   }
 
   /** A 404 is an answer ("not configured" / "not registered"); every other failure propagates. */

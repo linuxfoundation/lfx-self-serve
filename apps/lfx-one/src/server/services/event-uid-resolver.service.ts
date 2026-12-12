@@ -57,15 +57,15 @@ export class EventUidResolver {
   private async fromWarehouse(req: Request | undefined, slug: string): Promise<WarehouseEventUidAnswer> {
     // The slug holds only [a-z0-9-], so LIKE wildcards cannot occur in it.
     const sql = `
-      SELECT EVENT_ID, EVENT_URL, PROJECT_SLUG
+      SELECT EVENT_ID, EVENT_URL
       FROM ANALYTICS.SILVER_DIM.EVENTS
       WHERE EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
         AND RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
       ORDER BY EVENT_START_DATE DESC
     `;
-    let rows: { EVENT_ID: string | null; EVENT_URL: string | null; PROJECT_SLUG: string | null }[];
+    let rows: { EVENT_ID: string | null; EVENT_URL: string | null }[];
     try {
-      rows = (await this.warehouse.execute<{ EVENT_ID: string | null; EVENT_URL: string | null; PROJECT_SLUG: string | null }>(sql, [`%/${slug}`])).rows;
+      rows = (await this.warehouse.execute<{ EVENT_ID: string | null; EVENT_URL: string | null }>(sql, [`%/${slug}`])).rows;
     } catch (error) {
       logger.warning(req, WALLET_PASS_EVENT_UID_RESOLVE_OPERATION, 'Warehouse lookup failed', { err: error });
       throw error;
@@ -84,8 +84,8 @@ export class EventUidResolver {
       });
       return { kind: 'ambiguous' };
     }
-    const foundation = matches.find((row) => row.PROJECT_SLUG)?.PROJECT_SLUG?.toLowerCase();
-    return { kind: 'found', value: { eventUid: [...ids][0], ...(foundation && SHARE_KIT_SLUG_PATTERN.test(foundation) ? { foundation } : {}) } };
+    // ANALYTICS.SILVER_DIM.EVENTS has no project slug column (PROJECT_SLUG made this query fail and the page say "unavailable"), so no foundation here.
+    return { kind: 'found', value: { eventUid: [...ids][0] } };
   }
 
   /** Same entry lookup registration setup uses: the flag key is the slug, or the entry names its `slug`. */

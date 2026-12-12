@@ -12,7 +12,6 @@ import { EventUidResolver } from './event-uid-resolver.service';
 interface Row {
   EVENT_ID: string | null;
   EVENT_URL: string | null;
-  PROJECT_SLUG: string | null;
 }
 
 function setup(rows: Row[] | Error, config: unknown = {}) {
@@ -26,14 +25,15 @@ function setup(rows: Row[] | Error, config: unknown = {}) {
   return { resolver, execute, getJsonFlag, advance: (ms: number) => (clock += ms) };
 }
 
-const row = (id: string, url: string, project: string | null = 'aaif'): Row => ({ EVENT_ID: id, EVENT_URL: url, PROJECT_SLUG: project });
+const row = (id: string, url: string): Row => ({ EVENT_ID: id, EVENT_URL: url });
 
 describe('EventUidResolver', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('uses the warehouse EVENT_ID, never the slug, and carries the project slug as foundation', async () => {
-    const { resolver, getJsonFlag } = setup([row('abc123', 'https://events.linuxfoundation.org/agntcon/')]);
-    expect(await resolver.resolve(undefined, 'agntcon')).toEqual({ eventUid: 'abc123', foundation: 'aaif' });
+  it('uses the warehouse EVENT_ID, never the slug, and never selects a column the table lacks', async () => {
+    const { resolver, getJsonFlag, execute } = setup([row('abc123', 'https://events.linuxfoundation.org/agntcon/')]);
+    expect(await resolver.resolve(undefined, 'agntcon')).toEqual({ eventUid: 'abc123' });
+    expect((execute.mock.calls[0] as unknown[])[0]).not.toContain('PROJECT_SLUG');
     expect(getJsonFlag).not.toHaveBeenCalled();
   });
 
