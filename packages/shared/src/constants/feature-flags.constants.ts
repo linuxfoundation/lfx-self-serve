@@ -131,28 +131,14 @@ export const FEATURE_FLAG_OVERRIDE_STORAGE_KEY = 'lfx-feature-flag-overrides';
 export const FEATURE_FLAG_READY_TIMEOUT_MS = 10_000;
 
 /**
- * The shorter readiness budget for a guard whose route renders correctly without the flag and only
- * *redirects* when it is on (`formationOverviewRedirectGuard`, #2754). The page under it is already
- * settled and interactive while the guard waits, so a slow provider must not be allowed to yank it
- * from under the user ten seconds in: past this budget the guard fails open and the page stays.
- * `waitForReady` still answers immediately when the provider is already ready or in ERROR, so this
- * only bounds the tail.
- */
-export const FEATURE_FLAG_REDIRECT_READY_TIMEOUT_MS = 3_000;
-
-/**
- * Gates the Formation Checklist Epic 1 surfaces (GH-1955/1958/1959/1962) — the project dashboard's
- * Formation badge/subtitle/sidebar card, the project selector's Formation tag, the Formation
- * checklist section, and the Formations queue (epic #1965). It also gates the project lens's
- * formation-stage sidebar (Formation, Meetings, Mailing Lists, Groups — #3059) and the
- * `/project/overview` → `/project/formation` landing redirect for a project in a Formation stage
- * (#2754; `SidebarNavService` and `formationOverviewRedirectGuard`, both on `isFormationStageGate`),
- * and "Propose a project" (#3037): the My Formations CTA, the `/formations/propose` intake page, the
+ * Gates the Formation surfaces (GH-1955/1958/1959/1962) — the project dashboard's Formation
+ * badge/subtitle, the project selector's Formation tag, the formation page and the Formations queue
+ * (epic #1965). It also gates the project lens's formation-stage sidebar (Dashboard, Meetings,
+ * Mailing Lists, Groups — #3059, `SidebarNavService` on `isFormationStageGate`), and "Propose a
+ * project" (#3037): the My Formations CTA, the `/formations/propose` intake page, the
  * Submitted proposals tab, and the foundation queue's Project proposals tab. Staged targeting (named
  * users, then LF Staff, then all), same rule as MARKETING_OPS_FGA_ENABLED_FLAG — never "all users"
- * in one step. Default false so an unflagged evaluation renders the pre-Formation UI. The checklist
- * and queue now read the real `lfx-v2-formation-service` backend; this flag is the sole rollout gate
- * for the UI.
+ * in one step. Default false so an unflagged evaluation renders the pre-Formation UI.
  *
  * **UI-only** — evaluated through `FeatureFlagService.getBooleanFlag`. Does not gate the BFF or any
  * endpoint: the underlying `stage`/formation fields on `/api/projects/:slugOrUid` are already
@@ -197,6 +183,15 @@ export const MEETINGS_REDESIGN_FLAG = 'meetings-redesign';
  * state and the browser picks the page. It gates no endpoint.
  */
 export const GROUPS_REDESIGN_FLAG = 'groups-redesign';
+/**
+ * Dark-launch gate for the redesigned Votes page shell (#6219): sticky header and status tabs with counts (#7005 adds the toolbar and filter chips).
+ * Default false: a missing LaunchDarkly flag keeps everyone on the existing votes dashboard. It covers the flat `/votes` route in
+ * the Me lens and the `/project/votes` and `/foundation/votes` lists; the org lens stays on the existing page.
+ *
+ * **UI-only** — gates no endpoint. The server evaluates it for the lens lists (`resolveSsrFlags`), like {@link GROUPS_REDESIGN_FLAG};
+ * the flat `/votes` decides in the browser.
+ */
+export const VOTES_REDESIGN_FLAG = 'votes-redesign';
 /**
  * Dark-launch gate for the LFX Insights API Tokens group in Developer Settings (IN-1233). Default
  * false: the group stays hidden until LaunchDarkly targeting turns it on.

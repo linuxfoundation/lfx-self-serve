@@ -407,6 +407,8 @@
           [briefEventDates]="emailBriefOutput()?.eventDetails?.dates ?? ''"
           [newsletterBrand]="isNewsletter() ? (emailBriefOutput()?.eventDetails?.newsletterBrand ?? '') : ''"
           [emailStage]="audienceQaStage()"
+          [surveyStage]="audienceSurveyStage()"
+          [surveySourceText]="emailBriefOutput()?.eventDetails?.sourceText ?? ''"
           [eventKey]="emailEventKey()"
           [audienceReadFailed]="emailAudienceReadFailed()"
           [audienceReadPending]="emailAudienceReadPending() || emailBriefResolving()"
@@ -442,6 +444,18 @@
             channel not connected, search failed, searched-and-empty, and results.
           -->
             <div class="flex flex-col gap-4" data-testid="campaigns-email-implementation">
+              <!--
+                A NEWSLETTER's waits, named: the recipients attach and the draft run on arrival, the
+                HubSpot draft on Stage, each a portal read of tens of seconds (product feedback,
+                2026-12-03). Shown only while one of them runs.
+              -->
+              @if (newsletterImplementProgress(); as steps) {
+                <lfx-newsletter-progress
+                  [steps]="steps"
+                  [startedAt]="newsletterImplementProgressStartedAt()"
+                  heading="Preparing this issue"
+                  data-testid="campaigns-newsletter-implement-progress" />
+              }
               <!--
                 Email content generation — LFXV2-3198. Sits ABOVE the template picker because it
                 is the first thing an operator does: write the email, then choose what to clone it
@@ -540,6 +554,76 @@
               }
 
               <!--
+                The hero image of a survey or report email, uploaded by the operator.
+
+                A survey scrapes no event page, so this is its only banner. Outside the single-send condition above on
+                purpose: a series stages the same uploaded image at the top of every draft, so one control serves both.
+                The preview is the file picked on THIS machine (an object URL), never the hosted copy, so no request
+                leaves the browser to show it.
+              -->
+              @if (isSurvey()) {
+                <div class="flex flex-col gap-2" data-testid="campaigns-email-hero">
+                  <div class="flex flex-col gap-1">
+                    <label class="text-base font-semibold text-gray-900" for="campaigns-email-hero-file">Hero image (optional)</label>
+                    <p id="campaigns-email-hero-hint" class="text-sm text-gray-500">
+                      {{ surveyHeroFormatHint }} It goes at the top of the email, under the LF Research logo, and links to the survey or report link. Without
+                      one the email has no banner.
+                    </p>
+                  </div>
+                  <!--
+                    A plain file input, a deliberate exception to frontend-checklist §14.1 (lfx-* wrappers), as the Implement tab's
+                    per-platform pickers already are: lfx-file-upload wraps PrimeNG FileUpload, which owns its own file list, upload
+                    trigger and progress UI, while this picker needs one file whose upload, status, error and Remove are driven by the
+                    page's own signals (the stage guards wait on them). Wrapping it would mean fighting that component's state.
+                  -->
+                  <input
+                    id="campaigns-email-hero-file"
+                    type="file"
+                    [attr.accept]="surveyHeroAccept"
+                    (change)="onSurveyHeroFileSelected($event)"
+                    [disabled]="surveyHeroLocked()"
+                    aria-describedby="campaigns-email-hero-hint campaigns-email-hero-status"
+                    [attr.aria-invalid]="surveyHeroError() ? 'true' : null"
+                    class="text-sm text-gray-900 file:mr-3 file:rounded-md file:border file:border-gray-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:text-gray-700 hover:file:bg-gray-50"
+                    data-testid="campaigns-email-hero-file" />
+                  <div id="campaigns-email-hero-status" aria-live="polite">
+                    @if (surveyHeroUploading()) {
+                      <p class="text-xs text-gray-700" data-testid="campaigns-email-hero-uploading">Uploading the image to HubSpot...</p>
+                    } @else if (surveyHeroImage(); as hero) {
+                      <p class="text-xs text-gray-700" data-testid="campaigns-email-hero-uploaded">
+                        Uploaded, {{ hero.width }} &times; {{ hero.height }} px. It is the hero of the drafts you stage next.
+                      </p>
+                    }
+                    @if (surveyHeroLocked()) {
+                      <p class="text-xs text-gray-700" data-testid="campaigns-email-hero-locked">
+                        The image is fixed while this series has drafts, so every send carries the same one. Write the emails again to change it.
+                      </p>
+                    }
+                  </div>
+                  @if (surveyHeroPreviewUrl(); as heroSrc) {
+                    <div class="flex items-center gap-3" data-testid="campaigns-email-hero-preview">
+                      <img
+                        [src]="heroSrc"
+                        alt="The hero image you uploaded"
+                        class="h-16 w-32 rounded border border-gray-200 bg-gray-50 object-cover"
+                        data-testid="campaigns-email-hero-thumbnail" />
+                      <lfx-button
+                        label="Remove image"
+                        size="small"
+                        severity="secondary"
+                        [text]="true"
+                        [disabled]="surveyHeroLocked()"
+                        (onClick)="onRemoveSurveyHero()"
+                        data-testid="campaigns-email-hero-remove" />
+                    </div>
+                  }
+                  @if (surveyHeroError(); as message) {
+                    <p class="text-xs text-red-600" role="alert" data-testid="campaigns-email-hero-error">{{ message }}</p>
+                  }
+                </div>
+              }
+
+              <!--
                 The template is CHOSEN FOR the survey surface, not by it.
 
                 Every survey send clones the same portal template, so browsing a list to pick it
@@ -566,6 +650,53 @@
                     </p>
                   }
                 </div>
+                @if (newsletterImagesEditable()) {
+                  <!--
+                    Drawn once per image scope: when the issue's image choices are discarded (a new
+                    hand-over, a foundation switch) the scope changes and these controls are replaced
+                    by fresh ones, so a control still on screen cannot keep the discarded choices.
+                  -->
+                  @for (scope of newsletterImageScopes(); track scope) {
+                    <!--
+                      The header image (product feedback, 2026-12-03): kept from the previous issue unless
+                      the operator uploads a file or pastes a link (a Google Drive share link included).
+                      The brief id is the email brief's, saved on arrival at Implement; an upload needs it.
+                    -->
+                    <div class="flex flex-col gap-1 border-t border-gray-200 pt-4">
+                      <lfx-newsletter-header-image
+                        [previous]="newsletterPreviousHeader()"
+                        [projectSlug]="activeFoundationSlug()"
+                        [briefId]="emailBriefId()"
+                        [available]="newsletterHeaderUploadAvailable()"
+                        [restore]="newsletterHeaderRestore()"
+                        (choiceChange)="onNewsletterHeaderChoice($event)" />
+                    </div>
+                    <!--
+                      The image slots (Dec 5 / Dec 7): the previous issue's content images are kept where
+                      they were, each marked in the copy as [Image N], and an image link in the notes, an
+                      upload or a pasted link fills a slot instead.
+                    -->
+                    <div class="flex flex-col gap-1 border-t border-gray-200 pt-4">
+                      <lfx-newsletter-body-images
+                        [previous]="newsletterPreviousBodyImages()"
+                        [noteLinks]="newsletterNoteImageLinks()"
+                        [projectSlug]="activeFoundationSlug()"
+                        [briefId]="emailBriefId()"
+                        [available]="newsletterHeaderUploadAvailable()"
+                        [restore]="newsletterBodyImagesRestore()"
+                        (choicesChange)="onNewsletterBodyImageChoices($event)" />
+                    </div>
+                  }
+                } @else {
+                  <!--
+                    Cloned from an older newsletter: campaign-service reads the header and content images
+                    of the latest issue only, so there is nothing to show or replace, and the draft keeps
+                    that issue's images where they were.
+                  -->
+                  <p class="border-t border-gray-200 pt-4 text-sm text-gray-500" data-testid="campaigns-newsletter-images-latest-only">
+                    {{ newsletterImagesLatestOnlyNote() }}
+                  </p>
+                }
               } @else if (isSurvey()) {
                 <div class="flex flex-col gap-1" data-testid="campaigns-email-template-auto">
                   <h2 class="text-base font-semibold text-gray-900">Template</h2>
@@ -915,8 +1046,9 @@
                   <div class="flex flex-col gap-2" data-testid="campaigns-newsletter-audience">
                     @switch (newsletterAudienceState()) {
                       @case ('loading') {
-                        <p class="text-sm text-gray-500" role="status" data-testid="campaigns-newsletter-audience-loading">
-                          Reusing the previous issue&apos;s recipients. Reading them can take up to a minute.
+                        <!-- No status role here: the progress panel at the top of the step is the live region. -->
+                        <p class="text-sm text-gray-500" data-testid="campaigns-newsletter-audience-loading">
+                          Reusing the previous issue&apos;s recipients. The progress panel above says where that stands.
                         </p>
                       }
                       @case ('attached') {
@@ -1189,7 +1321,44 @@
                       hero → body → button → sponsors order `RebuildEmailContent` builds them in, so
                       the operator sees what the draft will actually contain.
                     -->
-                    @if (emailHeroImageUrl()) {
+                    <!--
+                      A NEWSLETTER opens with its header image, which is the header control's choice
+                      (kept, uploaded or linked), not the brief's hero. Shown here so the operator sees
+                      the issue open the way the draft will, with `Change image` taking them to the
+                      control; the picture is LOADED only when the control vouches a URL for it
+                      (`previewUrl`: a HubSpot host, a local `blob:` of the picked file, a trusted
+                      link host), and NAMED otherwise, for the reason `heroBannerNote` gives. It sits
+                      outside the body frame, whose policy loads nothing, on purpose.
+                    -->
+                    @if (isNewsletter()) {
+                      @if (newsletterHeaderChoice().previewUrl; as headerSrc) {
+                        <img
+                          [src]="headerSrc"
+                          [alt]="newsletterHeaderChoice().alt || 'Header image'"
+                          referrerpolicy="no-referrer"
+                          loading="lazy"
+                          class="block max-h-48 w-full border-b border-gray-100 bg-gray-50 object-contain"
+                          data-testid="campaigns-email-preview-newsletter-header-image" />
+                      }
+                      <div
+                        class="flex items-center justify-between gap-3 border-b border-gray-100 bg-gray-50 px-4 py-2 text-xs text-gray-600"
+                        data-testid="campaigns-email-preview-newsletter-header">
+                        <span class="flex items-center gap-2">
+                          <i class="fa-light fa-image text-gray-400" aria-hidden="true"></i>
+                          <span data-testid="campaigns-email-preview-newsletter-header-caption">{{ newsletterHeaderPreviewCaption() }}</span>
+                        </span>
+                        @if (newsletterImagesEditable()) {
+                          <lfx-button
+                            label="Change image"
+                            icon="fa-light fa-pen-to-square"
+                            size="small"
+                            severity="secondary"
+                            [text]="true"
+                            (click)="onChangeNewsletterHeader()"
+                            data-testid="campaigns-email-preview-newsletter-header-change" />
+                        }
+                      </div>
+                    } @else if (emailHeroImageUrl()) {
                       <ng-container *ngTemplateOutlet="heroBannerNote"></ng-container>
                     }
                     <!-- `body` is model-generated and reaches a sandboxed iframe, which cannot
@@ -1205,6 +1374,56 @@
                          bind their own `...ForSend()` body -- `emailBodyHtmlForSend()` for A,
                          `abTestBodyHtmlBForSend()` for B -- so they show exactly what the draft carries. -->
                     <lfx-email-body-preview [html]="emailBodyHtmlPreview()" [heightPx]="480" testId="campaigns-email-preview-body" />
+                    <!--
+                      A NEWSLETTER's content images, one per image slot, as the draft will carry them at
+                      the body's [Image N] lines. The body frame loads nothing, so those lines are text
+                      in it; each slot's picture is shown HERE instead, outside the frame, and only from
+                      the URL the slot control vouches for (`previewUrl`), named otherwise, for the reason
+                      `heroBannerNote` gives. Drawn only once a slot exists: an empty strip would say nothing.
+                    -->
+                    @if (isNewsletter() && newsletterBodyImagePreviews().length > 0) {
+                      <div class="flex flex-col gap-2 border-t border-gray-100 bg-gray-50 px-4 py-3" data-testid="campaigns-email-preview-newsletter-images">
+                        <div class="flex items-center justify-between gap-3 text-xs text-gray-600">
+                          <span class="flex items-center gap-2">
+                            <i class="fa-light fa-images text-gray-400" aria-hidden="true"></i>
+                            <span>Content images, each at its [Image N] line</span>
+                          </span>
+                          <lfx-button
+                            label="Change images"
+                            icon="fa-light fa-pen-to-square"
+                            size="small"
+                            severity="secondary"
+                            [text]="true"
+                            (click)="onChangeNewsletterBodyImages()"
+                            data-testid="campaigns-email-preview-newsletter-images-change" />
+                        </div>
+                        <div class="flex flex-wrap gap-3">
+                          @for (image of newsletterBodyImagePreviews(); track image.slot) {
+                            <figure
+                              class="flex w-44 flex-col gap-1 overflow-hidden rounded-md border border-gray-200 bg-white"
+                              [attr.data-testid]="'campaigns-email-preview-newsletter-image-' + image.slot">
+                              @if (image.src) {
+                                <img
+                                  [src]="image.src"
+                                  [alt]="image.alt"
+                                  referrerpolicy="no-referrer"
+                                  loading="lazy"
+                                  class="block h-24 w-full bg-gray-50 object-contain"
+                                  [attr.data-testid]="'campaigns-email-preview-newsletter-image-' + image.slot + '-picture'" />
+                              } @else {
+                                <div class="flex h-24 w-full items-center justify-center bg-gray-50 text-gray-400" aria-hidden="true">
+                                  <i class="fa-light fa-image text-2xl"></i>
+                                </div>
+                              }
+                              <figcaption class="flex flex-col gap-0.5 px-2 pb-2 text-xs text-gray-600">
+                                <span class="font-semibold text-gray-900">[Image {{ image.slot }}]</span>
+                                <span [attr.data-testid]="'campaigns-email-preview-newsletter-image-' + image.slot + '-caption'">{{ image.caption }}</span>
+                              </figcaption>
+                            </figure>
+                          }
+                        </div>
+                      </div>
+                    }
                     @if (emailCtaLabel(); as ctaLabel) {
                       <div class="px-4 pb-4">
                         <span class="inline-block rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white" data-testid="campaigns-email-preview-cta">
@@ -1255,7 +1474,8 @@
                   @if (isNewsletter()) {
                     <p class="text-xs text-gray-500" data-testid="campaigns-email-preview-note">
                       Staging clones the previous issue and replaces its content with what you see here, one block per item. The previous issue&apos;s header,
-                      footer, social links, fonts and colours are kept; its images and buttons are not carried over. Check the draft in HubSpot before sending.
+                      footer, social links, fonts and colours are kept, and its header image unless you replace it. Its content images are kept too, each at its
+                      [Image N] line, unless you fill that slot; its buttons are not carried over. Check the draft in HubSpot before sending.
                     </p>
                   } @else {
                     <p class="text-xs text-gray-500" data-testid="campaigns-email-preview-note">
@@ -1276,12 +1496,14 @@
                 variant A first, then opts into a second variant to compare it against.
               -->
               <!--
-                A/B testing is an EVENT-surface tool. A survey send goes to a list once and is
-                measured by responses, not opens, and the research team does not split-test them --
-                so offering a variant here is a control whose result nobody reads. Nor on a
-                newsletter: each issue goes once to the brand's subscribers.
+                A/B testing is an EVENT-surface tool, and a SUBJECT-LINE one for a newsletter. A
+                survey send goes to a list once and is measured by responses, not opens, and the
+                research team does not split-test them -- so offering a variant there is a control
+                whose result nobody reads. A newsletter issue keeps one body (the previous issue's
+                header and footer around it); what the brands test is the subject line, so the
+                newsletter form offers variant B's subject and preheader and no body editor.
               -->
-              @if (!isSurvey() && !isNewsletter()) {
+              @if (!isSurvey()) {
                 <div class="flex flex-col gap-3 border-t border-gray-200 pt-4" data-testid="campaigns-email-abtest">
                   <lfx-checkbox
                     [form]="abTestForm"
@@ -1289,9 +1511,15 @@
                     label="Run an A/B test"
                     inputId="abtest-enabled"
                     data-testid="campaigns-email-abtest-toggle" />
-                  <p class="text-sm text-gray-500">
-                    HubSpot sends variant A (the template above) against a second variant B you draft here, and picks a winner by opens.
-                  </p>
+                  @if (isNewsletter()) {
+                    <p class="text-sm text-gray-500" data-testid="campaigns-email-abtest-newsletter-note">
+                      HubSpot sends subject A (above) and subject B to a sample of the list and the winner to the rest. The issue's content is the same in both.
+                    </p>
+                  } @else {
+                    <p class="text-sm text-gray-500">
+                      HubSpot sends variant A (the template above) against a second variant B you draft here, and picks a winner by opens.
+                    </p>
+                  }
 
                   @if (abTestEnabled()) {
                     <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4" data-testid="campaigns-email-abtest-config">
@@ -1333,16 +1561,19 @@
                           dataTest="campaigns-email-abtest-preheader-b" />
                       </div>
 
-                      <div class="flex flex-col gap-1">
-                        <label class="text-xs font-medium text-gray-700" id="abtest-body-b-label">Variant B body</label>
-                        <lfx-rich-editor
-                          [form]="abTestForm"
-                          control="bodyHtmlB"
-                          ariaLabelledBy="abtest-body-b-label"
-                          placeholder="Write or generate the body for variant B"
-                          [editorStyle]="{ minHeight: '160px' }"
-                          dataTest="campaigns-email-abtest-body-b" />
-                      </div>
+                      <!-- No body for a newsletter: both halves of its test carry the issue's content. -->
+                      @if (!isNewsletter()) {
+                        <div class="flex flex-col gap-1">
+                          <label class="text-xs font-medium text-gray-700" id="abtest-body-b-label">Variant B body</label>
+                          <lfx-rich-editor
+                            [form]="abTestForm"
+                            control="bodyHtmlB"
+                            ariaLabelledBy="abtest-body-b-label"
+                            placeholder="Write or generate the body for variant B"
+                            [editorStyle]="{ minHeight: '160px' }"
+                            dataTest="campaigns-email-abtest-body-b" />
+                        </div>
+                      }
 
                       <!--
                       Negated from the STAGING predicate, not from "both empty": staging needs
@@ -1352,7 +1583,11 @@
                     -->
                       @if (!abTestIsStageable()) {
                         <p class="text-xs text-amber-700" data-testid="campaigns-email-abtest-empty-warning">
-                          Variant B needs both a subject and a body — staging now will send a single-variant email without a test.
+                          @if (isNewsletter()) {
+                            Variant B needs a subject — staging now will send a single email without a test.
+                          } @else {
+                            Variant B needs both a subject and a body — staging now will send a single-variant email without a test.
+                          }
                         </p>
                       }
                     </div>
@@ -1362,7 +1597,28 @@
                     the "Preview" block above shows variant A alone, so the operator compares what
                     HubSpot will actually test rather than imagining the difference.
                   -->
-                    @if (abTestIsStageable()) {
+                    @if (abTestIsStageable() && isNewsletter()) {
+                      <!-- The two subject lines side by side: the only thing a newsletter's test varies. -->
+                      <div class="grid grid-cols-1 gap-3 md:grid-cols-2" data-testid="campaigns-email-abtest-subjects">
+                        <div class="flex flex-col gap-1 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+                          <span class="font-mono text-xs uppercase tracking-wide text-gray-400">Subject A</span>
+                          <p class="text-sm font-semibold text-gray-900" data-testid="campaigns-email-abtest-subjects-a">
+                            {{ emailCopy()?.subject || '(template subject)' }}
+                          </p>
+                          <p class="text-xs text-gray-500" data-testid="campaigns-email-abtest-subjects-preheader-a">
+                            {{ emailPreheaderPreview() || '(template preheader)' }}
+                          </p>
+                        </div>
+                        <div class="flex flex-col gap-1 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+                          <span class="font-mono text-xs uppercase tracking-wide text-gray-400">Subject B</span>
+                          <p class="text-sm font-semibold text-gray-900" data-testid="campaigns-email-abtest-subjects-b">{{ abTestSubjectB() }}</p>
+                          <p class="text-xs text-gray-500" data-testid="campaigns-email-abtest-subjects-preheader-b">
+                            {{ abTestPreheaderBPreview() || '(template preheader)' }}
+                          </p>
+                        </div>
+                      </div>
+                    }
+                    @if (abTestIsStageable() && !isNewsletter()) {
                       <div class="grid grid-cols-1 gap-3 md:grid-cols-2" data-testid="campaigns-email-abtest-preview">
                         <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
                           <div class="flex flex-col gap-1 border-b border-gray-200 bg-gray-50 px-4 py-3">
@@ -1454,63 +1710,10 @@
                       (onClick)="onStageEmailSend()"
                       data-testid="campaigns-email-stage-btn" />
                     @if (!canStageEmail() && emailStaging() !== 'staging') {
-                      <span class="text-sm text-gray-500" data-testid="campaigns-email-stage-hint">
-                        @if (emailBriefOutput() === null) {
-                          {{ briefRequiredHint }}
-                        } @else if (selectedEmailTemplateId() === '') {
-                          <!-- Branches on the SURFACE, because the survey one hides the picker: "choose
-                             a template" would send the operator looking for a control that is not
-                             there, when what is actually happening is the portal listing loading. -->
-                          @if (isSurvey()) {
-                            {{ surveyTemplateHint() }}
-                          } @else if (isNewsletter()) {
-                            Tick a previous newsletter on the Plan tab: it is the template this issue is cloned from.
-                          } @else {
-                            Choose a template to clone.
-                          }
-                        } @else if (activeFoundationSlug() === '') {
-                          Select a foundation to stage this send under.
-                        } @else if (emailStagingUnresolved()) {
-                          <!-- Must not depend on `emailStagingMessage`: `cancelStagingPoll` clears that
-                             while the unresolved hold stays, which left Stage disabled with no reason. -->
-                          The last stage ended without an answer — check HubSpot, then confirm below.
-                        } @else if (emailAudienceWriteInFlight()) {
-                          <!-- Before the audience-state branches: on a first compose the audience is still
-                             null, and "compose it first" told the operator to do what was running. A
-                             newsletter's write is the page attaching the previous issue's lists, and the
-                             surface has no Audience tab to point at. -->
-                          @if (isNewsletter()) {
-                            The recipients are being attached. See Send audience above; staging is available once that finishes.
-                          } @else {
-                            An audience write is still running on the Audience tab (possibly started for another email or project) — wait for it to finish
-                            before staging.
-                          }
-                        } @else if (emailAudience() === null) {
-                          <!-- A newsletter has no Audience tab: its recipients are set in the Send audience
-                               block above, which says where that stands. -->
-                          @if (isNewsletter()) {
-                            The recipients are not set yet. See Send audience above.
-                          } @else {
-                            Compose the send audience on the Audience tab first.
-                          }
-                        } @else if (emailAudience()?.status === 'building') {
-                          The audience is unconfirmed — reconcile the lists it created before staging.
-                        } @else if (emailAudience()?.status !== 'built') {
-                          @if (isNewsletter()) {
-                            The recipients could not be attached. See Send audience above to set them again.
-                          } @else {
-                            The audience failed — compose it again on the Audience tab before staging.
-                          }
-                        } @else if (emailCopyState() === 'generating' || abTestCopyState() === 'generating') {
-                          Wait for the copy to finish generating before staging.
-                        } @else if (sequenceLocksSingleSend()) {
-                          The email series below is staging or has an unconfirmed draft for this campaign &mdash; finish it first.
-                        } @else if (isSurvey() && emailCopy() === null) {
-                          Generate the email content first. A survey email is written from its source text.
-                        } @else if (isNewsletter() && emailCopy() === null) {
-                          Generate the newsletter content first, or the draft keeps the previous issue&apos;s content.
-                        }
-                      </span>
+                      <!-- One sentence, from `emailStageBlockedReason`: the same ladder as `canStageEmail`. Shown as
+                           text beside the button, not as a hover tooltip: a disabled button takes no focus, so a
+                           tooltip on it or its wrapper never reaches a keyboard or screen-reader user. -->
+                      <span class="text-sm text-gray-500" data-testid="campaigns-email-stage-hint">{{ emailStageBlockedReason() }}</span>
                     }
                   </div>
                   @if (emailStagingMessage(); as message) {
@@ -1755,8 +1958,13 @@
                               Wait for every email to be written.
                             } @else if (!surveySequenceComplete()) {
                               Write every email first &mdash; the last write did not finish.
+                            } @else if (!sequenceSendsHaveCopy()) {
+                              Write the emails first. A send with no subject or body is staged as the template email&apos;s own words, under this
+                              campaign&apos;s name.
                             } @else if (emailAudienceWriteInFlight()) {
                               Wait for the audience to finish updating.
+                            } @else if (surveyHeroUploading()) {
+                              Wait for the hero image to finish uploading.
                             } @else if (emailStagingHeld() && !surveySeriesRestarted()) {
                               Wait for the single-email draft above to finish, or confirm it in HubSpot.
                             } @else if (sequenceHasHeldSend()) {
@@ -2070,23 +2278,32 @@
                     <div class="flex flex-col gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3" data-testid="campaigns-email-metrics-pending">
                       <div class="flex items-center gap-2">
                         <i class="fa-light fa-paper-plane text-blue-600" aria-hidden="true"></i>
-                        <h3 class="text-sm font-semibold text-blue-900">
-                          {{ emailMetricsPendingRows().length }} {{ emailMetricsPendingRows().length === 1 ? 'email is' : 'emails are' }} not reporting numbers
-                          yet
+                        <h3 class="text-sm font-semibold text-blue-900" data-testid="campaigns-email-metrics-pending-title">
+                          {{ emailMetricsPendingTitle() }}
                         </h3>
                       </div>
                       <!--
-                        Deliberately hedged. `not_ready` covers three states the upstream response
-                        cannot tell apart -- never sent, sent OUTSIDE the window that selected which
-                        emails were in scope, or no platform campaign id yet -- so "these drafts exist
-                        in HubSpot" and "was never sent" are both claims this read does not license.
-                        campaign-service's own `reason` hedges for the same reason, so it is rendered
-                        per row rather than paraphrased into a certainty here.
+                        Plain words for the ordinary case (product feedback, 2026-12-03: the hedged
+                        heading and reason read as an error). `not_ready` still covers three states
+                        the upstream response cannot tell apart -- never sent, sent OUTSIDE the
+                        window that selected which emails were in scope, or no platform campaign id
+                        yet -- so the body leads with the one that is almost always true and then
+                        explains the second. The window is campaign-service's default of 30 days;
+                        this page passes none and offers no control for it (see `loadEmailMetrics`),
+                        so the copy states the number rather than pointing at a selector.
+                        campaign-service's own `reason` is rendered per row, after the campaign's
+                        name, rather than paraphrased into a certainty here.
                       -->
-                      <p class="text-sm text-blue-900">A staged draft reports nothing until someone sends it in HubSpot.</p>
+                      <p class="text-sm text-blue-900">
+                        Opens and clicks appear here after someone sends the draft in HubSpot. If it was already sent, that was more than 30 days ago, which is
+                        as far back as this tab reads.
+                      </p>
                       <ul class="flex flex-col gap-1">
-                        @for (row of emailMetricsPendingRows(); track row.campaign_id) {
-                          <li class="text-sm text-blue-900">{{ row.reason || 'No detail was reported for this campaign.' }}</li>
+                        @for (item of emailMetricsPendingItems(); track item.id) {
+                          <li class="flex flex-col gap-0.5 text-sm text-blue-900" data-testid="campaigns-email-metrics-pending-row">
+                            <span class="font-medium">{{ item.label }}</span>
+                            <span>{{ item.reason }}</span>
+                          </li>
                         }
                       </ul>
                     </div>
@@ -2340,20 +2557,36 @@
      EMAIL_HERO_PREVIEW_HOSTS host (`emailHeroPreviewUrl`): binding any other scraped URL into an <img [src]> would make
      the OPERATOR'S browser fetch it, before campaign-service's dial-time guard runs.
      Defined once and used from each preview panel, so the three cannot drift apart. -->
+<!-- A survey or report is the exception: its hero is the file the operator uploaded, shown from THEIR machine (an object URL,
+     `surveyHeroPreviewUrl`), so nothing is fetched to render it and the host rule above has nothing to guard. -->
 <ng-template #heroBannerNote>
-  @if (emailHeroPreviewUrl(); as heroSrc) {
-    <img
-      [src]="heroSrc"
-      alt="Event banner that will be attached"
-      referrerpolicy="no-referrer"
-      loading="lazy"
-      class="block max-h-48 w-full border-b border-gray-100 bg-gray-50 object-cover"
-      data-testid="campaigns-email-preview-hero-image" />
+  @if (isSurvey()) {
+    @if (surveyHeroPreviewUrl(); as uploadedSrc) {
+      <img
+        [src]="uploadedSrc"
+        alt="The hero image you uploaded"
+        class="block max-h-48 w-full border-b border-gray-100 bg-gray-50 object-cover"
+        data-testid="campaigns-email-preview-hero-image" />
+    }
+    <div class="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-4 py-3 text-xs text-gray-600" data-testid="campaigns-email-preview-hero">
+      <i class="fa-light fa-image text-gray-400" aria-hidden="true"></i>
+      <span>Your uploaded image will be attached at the top of the email, under the LF Research logo</span>
+    </div>
+  } @else {
+    @if (emailHeroPreviewUrl(); as heroSrc) {
+      <img
+        [src]="heroSrc"
+        alt="Event banner that will be attached"
+        referrerpolicy="no-referrer"
+        loading="lazy"
+        class="block max-h-48 w-full border-b border-gray-100 bg-gray-50 object-cover"
+        data-testid="campaigns-email-preview-hero-image" />
+    }
+    <div class="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-4 py-3 text-xs text-gray-600" data-testid="campaigns-email-preview-hero">
+      <i class="fa-light fa-image text-gray-400" aria-hidden="true"></i>
+      <span
+        >Event banner from <span class="font-medium">{{ emailHeroImageHost() }}</span> will be attached</span
+      >
+    </div>
   }
-  <div class="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-4 py-3 text-xs text-gray-600" data-testid="campaigns-email-preview-hero">
-    <i class="fa-light fa-image text-gray-400" aria-hidden="true"></i>
-    <span
-      >Event banner from <span class="font-medium">{{ emailHeroImageHost() }}</span> will be attached</span
-    >
-  </div>
 </ng-template>

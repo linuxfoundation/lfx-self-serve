@@ -7,6 +7,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { SelectComponent } from '@components/select/select.component';
 import { UserService } from '@app/shared/services/user.service';
+import { ORG_SEARCH_COMPANY_INFO_TOOLTIP } from '@lfx-one/shared/constants';
 import { TravelFundAboutMe, TravelFundEmails, TravelFundGithubConnectOutcome, TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { Observable, of, Subject, throwError } from 'rxjs';
@@ -748,6 +749,9 @@ describe('AboutMeFormComponent (render)', () => {
 
     expect(companyField().componentInstance).toBe(before);
     expect((companyField().nativeElement as HTMLElement).querySelector('label')?.textContent).toContain('Student / Independent');
+    expect((companyField().nativeElement as HTMLElement).querySelector('[data-testid="org-search-company-info"]')?.getAttribute('aria-label')).toBe(
+      ORG_SEARCH_COMPANY_INFO_TOOLTIP
+    );
   });
 
   it('links the new questions to their labels for screen readers', async () => {

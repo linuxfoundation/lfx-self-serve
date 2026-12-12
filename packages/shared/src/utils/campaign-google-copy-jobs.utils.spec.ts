@@ -46,22 +46,22 @@ describe('google event copy jobs (#7002)', () => {
   });
 });
 
-describe('googleDescriptionLengthPrompt (#7031)', () => {
+describe('googleDescriptionLengthPrompt (#7031, #7088)', () => {
   it.each([
-    [90, 80, 12],
-    [60, 50, 7],
-  ])('asks for one sentence under a %i limit: at most %i characters, %i words or fewer', (limit, target, words) => {
+    [90, 80, 88, 12, 13],
+    [60, 50, 58, 7, 8],
+  ])('asks for one sentence under a %i limit: %i to %i characters, %i to %i words', (limit, floor, ceiling, floorWords, ceilingWords) => {
     const prompt = googleDescriptionLengthPrompt(limit);
     expect(prompt).toContain(`each ≤ ${limit} characters (STRICT)`);
-    expect(prompt).toContain(`ONE complete sentence of at most ${target} characters (${words} words or fewer)`);
-    expect(prompt).toContain(`rewrite any over ${target}`);
+    expect(prompt).toContain(`ONE complete sentence of ${floor} to ${ceiling} characters (${floorWords} to ${ceilingWords} words)`);
+    expect(prompt).toContain(`rewrite any under ${floor} or over ${ceiling}`);
     expect(prompt).not.toContain('one or two');
     expect(prompt).not.toContain('Performance Max');
   });
 
   it('asks outright for one short line for Performance Max when given its width', () => {
     expect(googleDescriptionLengthPrompt(90, 60)).toContain(
-      'At least ONE description must be ≤ 60 characters (9 words or fewer): Performance Max needs one for its short slot.'
+      'The one exception: at least ONE description must be ≤ 60 characters (9 words or fewer): Performance Max needs one for its short slot.'
     );
   });
 });

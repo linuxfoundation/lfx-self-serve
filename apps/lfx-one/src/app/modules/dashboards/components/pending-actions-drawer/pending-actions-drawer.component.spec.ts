@@ -21,95 +21,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PendingActionsDrawerComponent } from './pending-actions-drawer.component';
 
-// #2732: the "View all" drawer's FormationItem branch — title over a meta line, a status chip, one
-// View item link and no Dismiss — mirroring the dashboard list's own spec. The RSVP, vote and
-// invitation branches predate this spec and are not covered here.
-
-const formationRow = (overrides: Partial<PendingActionItem> = {}): PendingActionItem => ({
-  type: 'FormationItem',
-  badge: 'Acme Project',
-  text: 'Complete legal review',
-  icon: 'fa-light fa-diagram-project',
-  severity: 'accent',
-  buttonText: 'View item',
-  date: '2026-08-31',
-  formationProjectUid: 'project-1',
-  formationProjectSlug: 'acme-project',
-  formationItemKey: 'legal-review',
-  formationItemUid: 'item-1',
-  formationItemStatus: 'in_progress',
-  formationIsGating: true,
-  ...overrides,
-});
-
-describe('PendingActionsDrawerComponent — FormationItem row (#2732)', () => {
-  let fixture: ComponentFixture<PendingActionsDrawerComponent>;
-
-  // p-drawer is a PrimeNG overlay: it renders into document.body, not into the fixture host, so
-  // every assertion here queries the global document — same pattern as formation-item-drawer's spec.
-  afterEach(() => {
-    fixture?.destroy();
-    document.body.innerHTML = '';
-  });
-
-  const render = async (actions: PendingActionItem[]): Promise<void> => {
-    TestBed.resetTestingModule();
-    await TestBed.configureTestingModule({
-      imports: [PendingActionsDrawerComponent],
-      providers: [
-        provideRouter([]),
-        provideNoopAnimations(),
-        { provide: HiddenActionsService, useValue: { isActionHidden: () => false } },
-        { provide: InvitationService, useValue: { resolvedInviteUids: signal(new Set<string>()) } },
-        { provide: MeetingService, useValue: {} },
-        MessageService,
-      ],
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(PendingActionsDrawerComponent);
-    fixture.componentRef.setInput('pendingActions', actions);
-    fixture.detectChanges();
-    fixture.componentInstance.visible.set(true);
-    await fixture.whenStable();
-    fixture.detectChanges();
-  };
-
-  const byTestId = (id: string): HTMLElement | null => document.body.querySelector(`[data-testid="${id}"]`);
-
-  it('renders the title, the project · due · required-for-Active meta line and the status chip', async () => {
-    await render([formationRow()]);
-
-    const row = byTestId('pending-actions-drawer-item-FormationItem');
-    expect(row).not.toBeNull();
-    expect(row?.querySelector('lfx-tag')?.textContent).toContain('Formation item');
-    // Scoped to the row: the drawer header carries the same `pending-actions-drawer-title` id.
-    expect(row?.querySelector('[data-testid="pending-actions-drawer-title"]')?.textContent).toContain('Complete legal review');
-    expect(byTestId('pending-actions-drawer-formation-project')?.textContent).toContain('Acme Project');
-    expect(byTestId('pending-actions-drawer-formation-due')?.textContent).toContain('due Aug 31');
-    expect(byTestId('pending-actions-drawer-formation-gating')?.textContent).toContain('required for Active');
-    expect(byTestId('pending-actions-drawer-formation-status')?.textContent).toContain('In progress');
-  });
-
-  it('links View item to the checklist item and offers no Dismiss', async () => {
-    await render([formationRow()]);
-
-    const anchor = byTestId('pending-actions-drawer-formation-view')?.querySelector('a');
-    expect(anchor?.getAttribute('href')).toBe('/project/formation?project=acme-project&item=legal-review');
-    expect(anchor?.getAttribute('aria-label')).toBe('View Complete legal review on the formation checklist');
-    expect(document.body.querySelector('[data-testid^="pending-actions-drawer-dismiss"]')).toBeNull();
-    expect(byTestId('pending-actions-drawer-formation-open')).toBeNull();
-  });
-
-  it('omits the due and required-for-Active segments and the status chip when the row carries none', async () => {
-    await render([formationRow({ date: undefined, formationIsGating: false, formationItemStatus: undefined })]);
-
-    expect(byTestId('pending-actions-drawer-formation-project')).not.toBeNull();
-    expect(byTestId('pending-actions-drawer-formation-due')).toBeNull();
-    expect(byTestId('pending-actions-drawer-formation-gating')).toBeNull();
-    expect(byTestId('pending-actions-drawer-formation-status')).toBeNull();
-  });
-});
-
 // GH-2987: same contract as the dashboard list — a Survey click opens an external SurveyMonkey tab and
 // must not write the 24h hide cookie; the row stays until the server drops it (`response_datetime`).
 describe('PendingActionsDrawerComponent — Survey row click (GH-2987)', () => {
@@ -138,7 +49,7 @@ describe('PendingActionsDrawerComponent — Survey row click (GH-2987)', () => {
     date: 'Mon, Oct 6, 10:00 AM',
   });
 
-  // p-drawer renders into document.body — query the global document like the formation block above.
+  // p-drawer renders into document.body — query the global document.
   afterEach(() => {
     fixture?.destroy();
     document.body.innerHTML = '';
@@ -204,7 +115,7 @@ describe('PendingActionsDrawerComponent — section grouping', () => {
   // visibleRows decoration spreads each wire row into a fresh object on every recompute.
   const hiddenKeys = new Set<string>();
   const keyOf = (item: PendingActionItem): string =>
-    [item.type, item.meetingUid, item.voteUid, item.briefActionUid, item.formationItemUid, item.badge, item.text, item.buttonLink].filter(Boolean).join('|');
+    [item.type, item.meetingUid, item.voteUid, item.briefActionUid, item.badge, item.text, item.buttonLink].filter(Boolean).join('|');
   const hiddenActions = {
     isActionHidden: (item: PendingActionItem) => hiddenKeys.has(keyOf(item)),
     hideAction: vi.fn((item: PendingActionItem) => void hiddenKeys.add(keyOf(item))),
@@ -295,9 +206,8 @@ describe('PendingActionsDrawerComponent — section grouping', () => {
       expect(el?.getAttribute('aria-label')).toBe(label);
       expect(el?.querySelector('div.border-t[aria-hidden="true"]')).not.toBeNull();
     }
-    // No Invitation/FormationItem rows fed — their sections stay out of the DOM entirely.
+    // No Invitation rows fed — that section stays out of the DOM entirely.
     expect(byTestId('pending-actions-drawer-section-invitations')).toBeNull();
-    expect(byTestId('pending-actions-drawer-section-formation')).toBeNull();
     // The drawer title keeps the grand total across sections.
     expect(byTestId('pending-actions-drawer-count')?.textContent).toContain('(4)');
   });
@@ -365,13 +275,12 @@ describe('PendingActionsDrawerComponent — section grouping', () => {
   });
 
   it('maps the remaining types to their sections', async () => {
-    await render([row('Invitation', 'Invite A'), row('FormationItem', 'Formation A'), row('Submitted', 'Submitted A'), row('BriefAction', 'Brief A')]);
+    await render([row('Invitation', 'Invite A'), row('Submitted', 'Submitted A'), row('BriefAction', 'Brief A')]);
 
     // Surveys leads: 'Submitted' (completed-survey acknowledgement) joins the surveys section ahead of invitations.
     expect(sectionIds()).toEqual([
       'pending-actions-drawer-section-surveys',
       'pending-actions-drawer-section-invitations',
-      'pending-actions-drawer-section-formation',
       'pending-actions-drawer-section-other',
     ]);
     expect(byTestId('pending-actions-drawer-section-other')?.querySelectorAll('[data-testid="pending-actions-drawer-item-BriefAction"]').length).toBe(1);
@@ -387,16 +296,12 @@ describe('PendingActionsDrawerComponent — section grouping', () => {
       ...overrides,
     });
 
-  it('places independent same-email applications after invitations and before formation, linking only to the group (never a buttonLink), each with a Dismiss control', async () => {
+  it('places independent same-email applications after invitations, linking only to the group (never a buttonLink), each with a Dismiss control', async () => {
     const first = applicationRow({ buttonLink: '/must-not-navigate' });
     const second = applicationRow({ committeeUid: 'group-beta', badge: 'Group Beta', applicationApplicantName: undefined });
-    await render([formationRow(), second, row('Invitation', 'Invite A'), first]);
+    await render([second, row('Invitation', 'Invite A'), first]);
 
-    expect(sectionIds()).toEqual([
-      'pending-actions-drawer-section-invitations',
-      'pending-actions-drawer-section-applications',
-      'pending-actions-drawer-section-formation',
-    ]);
+    expect(sectionIds()).toEqual(['pending-actions-drawer-section-invitations', 'pending-actions-drawer-section-applications']);
     const applications = byTestId('pending-actions-drawer-section-applications');
     const rows = applications?.querySelectorAll('[data-testid="pending-actions-drawer-item-JoinApplication"]');
     expect(rows?.length).toBe(2);
@@ -413,15 +318,15 @@ describe('PendingActionsDrawerComponent — section grouping', () => {
     expect(anchors.some((a) => a.getAttribute('href')?.includes('must-not-navigate'))).toBe(false);
     expect(applications?.querySelectorAll('[data-testid="pending-actions-drawer-dismiss-JoinApplication"]')).toHaveLength(2);
     expect(byTestId('pending-actions-drawer-section-count-applications')?.textContent?.trim()).toBe('2');
-    expect(byTestId('pending-actions-drawer-count')?.textContent).toContain('(4)');
+    expect(byTestId('pending-actions-drawer-count')?.textContent).toContain('(3)');
 
-    fixture.componentRef.setInput('pendingActions', [formationRow(), first, row('Invitation', 'Invite A')]);
+    fixture.componentRef.setInput('pendingActions', [first, row('Invitation', 'Invite A')]);
     fixture.detectChanges();
     expect(applications?.querySelectorAll('[data-testid="pending-actions-drawer-item-JoinApplication"]').length).toBe(1);
     expect(applications?.textContent).toContain('Group Alpha');
     expect(applications?.textContent).not.toContain('Group Beta');
     expect(byTestId('pending-actions-drawer-section-count-applications')?.textContent?.trim()).toBe('1');
-    expect(byTestId('pending-actions-drawer-count')?.textContent).toContain('(3)');
+    expect(byTestId('pending-actions-drawer-count')?.textContent).toContain('(2)');
     expect(hiddenActions.hideAction).not.toHaveBeenCalled();
     expect(hiddenActions.dismissAction).not.toHaveBeenCalled();
   });
@@ -673,18 +578,16 @@ describe('PendingActionsDrawerComponent — section grouping', () => {
   describe('Dismiss all', () => {
     const dismissAllId = (section: string): string => `pending-actions-drawer-dismiss-all-${section}`;
 
-    it('offers Dismiss all on dismissible sections only, never on invitations, applications or formation', async () => {
+    it('offers Dismiss all on dismissible sections only, never on invitations or applications', async () => {
       await render([
         row('Vote', 'Vote A', { voteUid: 'vote-1' }),
         row('Survey', 'Survey A'),
         row('Invitation', 'Invite A', { inviteUid: 'inv-1', committeeUid: 'c-1' }),
-        formationRow({ formationItemUid: 'item-9' }),
       ]);
 
       expect(byTestId(dismissAllId('votes'))).not.toBeNull();
       expect(byTestId(dismissAllId('surveys'))).not.toBeNull();
       expect(byTestId(dismissAllId('invitations'))).toBeNull();
-      expect(byTestId(dismissAllId('formation'))).toBeNull();
     });
 
     it('asks for confirmation, then dismisses every row in that section only', async () => {

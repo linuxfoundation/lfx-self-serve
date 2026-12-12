@@ -46,6 +46,8 @@ export * from './api.interface';
 
 // Campaign interfaces
 export * from './campaign.interface';
+export * from './campaign-email-hero-image.interface';
+export * from './campaign-survey-audience.interface';
 export * from './campaign-optimize.interface';
 export * from './campaign-keyword-history.interface';
 
@@ -477,6 +479,7 @@ export * from './uikit.interface';
 export * from './social-share.interface';
 export * from './org-training-view.interface';
 export * from './formation-pipeline.interface';
+export * from './my-formations.interface';
 export * from './share-kit.interface';
 
 // Company Lens — CDP companies (lfx-self-serve#2092)

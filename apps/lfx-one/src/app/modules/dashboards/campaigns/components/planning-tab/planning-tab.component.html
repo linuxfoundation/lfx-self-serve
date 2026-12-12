@@ -96,9 +96,15 @@
             </div>
             @switch (newsletterBrandsState()) {
               @case ('loading') {
-                <p class="text-xs text-gray-500" role="status" data-testid="planning-newsletter-brands-loading">
-                  Loading the brands that have sent a newsletter. The first load reads the portal and can take up to a minute.
-                </p>
+                <!-- The first load walks the portal (tens of seconds): the panel names the step and counts
+                     the seconds, in place of one line of text (product feedback, 2026-12-03). -->
+                @if (newsletterPlanProgress(); as steps) {
+                  <lfx-newsletter-progress
+                    [steps]="steps"
+                    [startedAt]="newsletterPlanProgressStartedAt()"
+                    heading="Reading the portal"
+                    data-testid="planning-newsletter-brands-loading" />
+                }
               }
               @case ('failed') {
                 <p class="text-xs text-red-700" role="alert" data-testid="planning-newsletter-brands-failed">
@@ -114,9 +120,14 @@
               <span class="text-xs font-medium text-gray-700">Previous newsletters</span>
               @switch (newsletterReferencesState()) {
                 @case ('loading') {
-                  <p class="text-xs text-gray-500" role="status" data-testid="planning-newsletter-references-loading">
-                    Finding the brand&apos;s previous newsletters. This reads the portal&apos;s sent emails and can take up to a minute.
-                  </p>
+                  <!-- One panel at a time: while the brands walk runs, the panel above already lists this step. -->
+                  @if (newsletterBrandsState() !== 'loading' && newsletterPlanProgress(); as steps) {
+                    <lfx-newsletter-progress
+                      [steps]="steps"
+                      [startedAt]="newsletterPlanProgressStartedAt()"
+                      heading="Reading the portal"
+                      data-testid="planning-newsletter-references-loading" />
+                  }
                 }
                 @case ('failed') {
                   <p class="text-xs text-amber-700" role="alert" data-testid="planning-newsletter-references-failed">

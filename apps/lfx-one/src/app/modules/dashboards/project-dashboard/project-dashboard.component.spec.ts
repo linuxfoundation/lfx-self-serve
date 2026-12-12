@@ -7,13 +7,15 @@ import { FORMATION_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { PendingActionItem, ProjectContext, ProjectSettings } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectService } from '@services/project.service';
 import { catchError, map, Observable, of, Subject, tap, throwError } from 'rxjs';
+import { By } from '@angular/platform-browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DashboardCastDrawerHostComponent } from '../components/dashboard-cast-drawer-host/dashboard-cast-drawer-host.component';
+import { FormationStatusBlockComponent } from '../components/formation-status-block/formation-status-block.component';
 import { DashboardSidebarComponent } from '../components/dashboard-sidebar/dashboard-sidebar.component';
-import { FormationEntryCardComponent } from '../components/formation-entry-card/formation-entry-card.component';
 import { MyMeetingsComponent } from '../components/my-meetings/my-meetings.component';
 import { PendingActionsComponent } from '../components/pending-actions/pending-actions.component';
 import { RecentProgressComponent } from '../components/recent-progress/recent-progress.component';
@@ -24,6 +26,15 @@ class StubDashboardSidebarComponent {
   public readonly projectUid = input<string>('');
   public readonly staffHeading = input<string>('');
   public readonly showFormationCard = input<boolean>(false);
+  public readonly formationBlockShown = input<boolean>(false);
+  public readonly canEditFormation = input<boolean>(false);
+}
+
+@Component({ selector: 'lfx-formation-status-block', standalone: true, template: '<div data-testid="stub-status-block"></div>' })
+class StubFormationStatusBlockComponent {
+  public readonly isFormationTeam = input<boolean>(false);
+  public readonly canReadSummary = input<boolean>(false);
+  public readonly canEdit = input<boolean>(false);
 }
 
 @Component({ selector: 'lfx-dashboard-cast-drawer-host', standalone: true, template: '' })
@@ -34,9 +45,6 @@ class StubDashboardCastDrawerHostComponent {
     // no-op: exercised only by real vote-casting flows, not these specs
   }
 }
-
-@Component({ selector: 'lfx-formation-entry-card', standalone: true, template: '<div data-testid="stub-formation-entry-card"></div>' })
-class StubFormationEntryCardComponent {}
 
 // The `@defer (on idle)` children below are stubbed out too — `await fixture.whenStable()`
 // (unlike a bare `detectChanges()`) waits for the idle callback that resolves those blocks, so
@@ -76,7 +84,8 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
     isFormation: boolean,
     settingsResult: Observable<ProjectSettings> = of(settings('2026-09-01')),
     subStage = 'Engaged',
-    readable = true
+    readable = true,
+    stage = 'Formation - Disengaged'
   ): Promise<void> {
     flagEnabled = signal(true);
     TestBed.resetTestingModule();
@@ -106,6 +115,7 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => flagEnabled } },
         { provide: ProjectService, useValue: { getPendingActions: () => of([]) } },
+        { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
         {
           provide: ProjectContextService,
           useValue: {
@@ -113,6 +123,8 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
             // Not under test here — kept false so the formation entry card (GH-1958) never renders
             // and these badge/subtitle assertions stay about the header only.
             activeProjectStage: signal<string | null>(null),
+            canWrite: signal(false),
+            activeProject: signal({ stage: isFormation ? stage : 'Active' }),
             isActiveProjectInFormation: signal(isFormation),
             activeProjectFormationSubStage: signal(isFormation ? subStage : null),
             isActiveProjectConfidential: signal(isFormation && subStage === 'Confidential'),
@@ -132,7 +144,7 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
             RecentProgressComponent,
             MyMeetingsComponent,
             PendingActionsComponent,
-            FormationEntryCardComponent,
+            FormationStatusBlockComponent,
           ],
         },
         add: {
@@ -142,7 +154,7 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
             StubRecentProgressComponent,
             StubMyMeetingsComponent,
             StubPendingActionsComponent,
-            StubFormationEntryCardComponent,
+            StubFormationStatusBlockComponent,
           ],
         },
       })
@@ -176,6 +188,13 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
 
     expect(text()).toContain('FORMATION · Engaged');
     expect(fixture.nativeElement.querySelector('[data-testid="project-dashboard-formation-subtitle"]')).not.toBeNull();
+  });
+
+  it('drops the subtitle, and keeps the header badge, while the status block shows (#7083)', async () => {
+    await render(true, of(settings('2026-09-01')), 'Engaged', true, 'Formation - Engaged');
+
+    expect(text()).toContain('FORMATION · Engaged');
+    expect(fixture.nativeElement.querySelector('[data-testid="project-dashboard-formation-subtitle"]')).toBeNull();
   });
 
   it('shows an em dash placeholder, not "Not set", until the settings fetch resolves', async () => {
@@ -254,6 +273,8 @@ describe('ProjectDashboardComponent — formation entry card', () => {
           useValue: {
             activeContext,
             activeProjectStage,
+            canWrite: signal(false),
+            activeProject: signal({ stage: 'Active' }),
             // Not under test here — kept false/null so the GH-1955 header badge never renders and
             // these entry-card assertions stay about the teaser card only.
             isActiveProjectInFormation: signal(false),
@@ -266,6 +287,7 @@ describe('ProjectDashboardComponent — formation entry card', () => {
           },
         },
         { provide: ProjectService, useValue: { getPendingActions: vi.fn(() => of([])) } },
+        { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: (key: string) => (key === FORMATION_ENABLED_FLAG ? formationEnabled : signal(false)) } },
       ],
     })
@@ -277,7 +299,7 @@ describe('ProjectDashboardComponent — formation entry card', () => {
             PendingActionsComponent,
             DashboardSidebarComponent,
             DashboardCastDrawerHostComponent,
-            FormationEntryCardComponent,
+            FormationStatusBlockComponent,
           ],
         },
         add: {
@@ -287,7 +309,7 @@ describe('ProjectDashboardComponent — formation entry card', () => {
             StubPendingActionsComponent,
             StubDashboardSidebarComponent,
             StubDashboardCastDrawerHostComponent,
-            StubFormationEntryCardComponent,
+            StubFormationStatusBlockComponent,
           ],
         },
       })
@@ -302,42 +324,159 @@ describe('ProjectDashboardComponent — formation entry card', () => {
     fixture.detectChanges();
   };
 
-  const entryCard = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="stub-formation-entry-card"]');
-
   beforeEach(() => {
     activeContext.set({ uid: 'proj-1', name: 'Test Project', slug: 'test-project' });
     activeProjectStage.set(null);
     formationEnabled.set(false);
   });
 
-  it('never renders the formation checklist section — it moved to its own route', async () => {
-    formationEnabled.set(true);
-    activeProjectStage.set('Formation - Exploratory');
+  it.each([
+    ['the flag is off', false, 'Formation - Exploratory'],
+    ['the flag is on and the project is in a Formation stage', true, 'Formation - Exploratory'],
+    ['the flag is on and the project is Active', true, 'Active'],
+  ])('renders no formation checklist section or entry card when %s', async (_case, flag, stage) => {
+    formationEnabled.set(flag);
+    activeProjectStage.set(stage);
     await render();
 
     expect(fixture.nativeElement.querySelector('lfx-formation-checklist-section')).toBeNull();
+    expect(fixture.nativeElement.querySelector('lfx-formation-entry-card')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toMatch(/checklist|\d+ of \d+/i);
+  });
+});
+
+/** #7083: the status block, the team-only parts and Recent Progress, by who is looking and the project's stage. */
+describe('ProjectDashboardComponent — formation status block (#7083)', () => {
+  let fixture: ComponentFixture<ProjectDashboardComponent>;
+
+  async function render(opts: { stage: string; access: { isFormationTeam: boolean; isLfStaff: boolean }; writer?: boolean }): Promise<void> {
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ProjectDashboardComponent],
+      providers: [
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(true) } },
+        { provide: ProjectService, useValue: { getPendingActions: () => of([]) } },
+        { provide: ProjectApplicationService, useValue: { getAccessState: () => of(opts.access) } },
+        {
+          provide: ProjectContextService,
+          useValue: {
+            activeContext: signal<ProjectContext | null>({ uid: 'proj-1', name: 'Project One', slug: 'project-one' }),
+            canWrite: signal(opts.writer === true),
+            activeProject: signal({ stage: opts.stage }),
+            isActiveProjectInFormation: signal(opts.stage.startsWith('Formation')),
+            activeProjectFormationSubStage: signal(opts.stage.startsWith('Formation') ? 'Engaged' : null),
+            isActiveProjectConfidential: signal(false),
+            activeProjectAnnouncementDate: signal(null),
+            activeProjectAnnouncementDateLoading: signal(false),
+            activeProjectAnnouncementDateHasError: signal(false),
+            activeProjectAnnouncementDateReadable: signal(false),
+          },
+        },
+      ],
+    })
+      .overrideComponent(ProjectDashboardComponent, {
+        remove: {
+          imports: [
+            RecentProgressComponent,
+            MyMeetingsComponent,
+            PendingActionsComponent,
+            DashboardSidebarComponent,
+            DashboardCastDrawerHostComponent,
+            FormationStatusBlockComponent,
+          ],
+        },
+        add: {
+          imports: [
+            StubRecentProgressComponent,
+            StubMyMeetingsComponent,
+            StubPendingActionsComponent,
+            StubDashboardSidebarComponent,
+            StubDashboardCastDrawerHostComponent,
+            StubFormationStatusBlockComponent,
+          ],
+        },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(ProjectDashboardComponent);
+    fixture.detectChanges();
+    const deferBlocks = await fixture.getDeferBlocks();
+    await Promise.all(deferBlocks.map((block) => block.render(DeferBlockState.Complete)));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  const el = (selector: string): Element | null => (fixture.nativeElement as HTMLElement).querySelector(selector);
+  const block = (): StubFormationStatusBlockComponent => fixture.debugElement.query(By.directive(StubFormationStatusBlockComponent)).componentInstance;
+  const sidebar = (): StubDashboardSidebarComponent => fixture.debugElement.query(By.directive(StubDashboardSidebarComponent)).componentInstance;
+
+  it('formation team: the block with the team parts, the edit button, and no Recent Progress', async () => {
+    await render({ stage: 'Formation - Engaged', access: { isFormationTeam: true, isLfStaff: false }, writer: true });
+
+    expect(el('lfx-formation-status-block')).not.toBeNull();
+    expect(block().isFormationTeam()).toBe(true);
+    expect(block().canReadSummary()).toBe(true);
+    expect(block().canEdit()).toBe(true);
+    expect(el('lfx-recent-progress')).toBeNull();
   });
 
-  it('hides the formation entry card when the flag is off, even in a Formation stage', async () => {
-    activeProjectStage.set('Formation - Exploratory');
-    await render();
+  it('formation team without writer access cannot edit', async () => {
+    await render({ stage: 'Formation - Engaged', access: { isFormationTeam: true, isLfStaff: false }, writer: false });
 
-    expect(entryCard()).toBeNull();
+    expect(block().canEdit()).toBe(false);
   });
 
-  it('hides the formation entry card when the flag is on but the project is not in a Formation stage', async () => {
-    formationEnabled.set(true);
-    activeProjectStage.set('Active');
-    await render();
+  it('LF staff: the block and the summary read, but no companies and no edit', async () => {
+    await render({ stage: 'Formation - Engaged', access: { isFormationTeam: false, isLfStaff: true }, writer: true });
 
-    expect(entryCard()).toBeNull();
+    expect(el('lfx-formation-status-block')).not.toBeNull();
+    expect(block().isFormationTeam()).toBe(false);
+    expect(block().canReadSummary()).toBe(true);
+    expect(block().canEdit()).toBe(false);
   });
 
-  it('renders the formation entry card when the flag is on and the project is in a Formation stage', async () => {
-    formationEnabled.set(true);
-    activeProjectStage.set('Formation - Exploratory');
-    await render();
+  it('ED, PM or invited person: the block only', async () => {
+    await render({ stage: 'Formation - Engaged', access: { isFormationTeam: false, isLfStaff: false }, writer: true });
 
-    expect(entryCard()).not.toBeNull();
+    expect(el('lfx-formation-status-block')).not.toBeNull();
+    expect(block().isFormationTeam()).toBe(false);
+    expect(block().canReadSummary()).toBe(false);
+    expect(block().canEdit()).toBe(false);
+  });
+
+  it.each(['Prospect', 'Formation - Exploratory', 'Formation - On Hold', 'Formation - Confidential'])(
+    '%s: the block shows and Recent Progress is hidden',
+    async (stage) => {
+      await render({ stage, access: { isFormationTeam: false, isLfStaff: false } });
+
+      expect(el('lfx-formation-status-block')).not.toBeNull();
+      expect(el('lfx-recent-progress')).toBeNull();
+    }
+  );
+
+  it('Disengaged project: no block, and Recent Progress shows', async () => {
+    await render({ stage: 'Formation - Disengaged', access: { isFormationTeam: true, isLfStaff: false }, writer: true });
+
+    expect(el('lfx-formation-status-block')).toBeNull();
+    expect(el('lfx-recent-progress')).not.toBeNull();
+    expect(sidebar().formationBlockShown()).toBe(false);
+    expect(sidebar().showFormationCard()).toBe(true);
+    // The status block is not shown, so the rail card carries the edit for the formation team (writer).
+    expect(sidebar().canEditFormation()).toBe(true);
+    expect(el('[data-testid="project-dashboard-formation-subtitle"]')).not.toBeNull();
+  });
+
+  it('a block stage: the sidebar is told the block shows, and the subtitle is gone', async () => {
+    await render({ stage: 'Formation - Engaged', access: { isFormationTeam: true, isLfStaff: false }, writer: true });
+
+    expect(sidebar().formationBlockShown()).toBe(true);
+    expect(el('[data-testid="project-dashboard-formation-subtitle"]')).toBeNull();
+  });
+
+  it('Active project: no block, and Recent Progress is back', async () => {
+    await render({ stage: 'Active', access: { isFormationTeam: true, isLfStaff: false }, writer: true });
+
+    expect(el('lfx-formation-status-block')).toBeNull();
+    expect(el('lfx-recent-progress')).not.toBeNull();
   });
 });

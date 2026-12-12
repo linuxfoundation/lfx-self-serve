@@ -8,7 +8,11 @@ import {
   CAMPAIGN_DELIVERY_TYPES,
   COMPETITOR_KEYWORD_PATTERN,
   GENERATED_GOOGLE_COPY_WIDTHS,
+  GOOGLE_COPY_RULE_REWRITE_MAX_TOKENS,
+  GOOGLE_BRIEF_LONG_HEADLINE_COUNT,
   GOOGLE_ADS_GEO_TARGET_MAP,
+  GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS,
+  GOOGLE_SITELINK_DESCRIPTION_MAX_TOKENS,
   GOOGLE_DEMAND_GEN_IMAGE_AD_LINES,
   GOOGLE_SEARCH_AD_MIN_LINES,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
@@ -59,6 +63,11 @@ import {
   googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
+import {
+  acceptedGoogleCopyRuleRewrites,
+  googleCopyRuleRewritePrompt,
+  googleCopyRuleRewriteTargets,
+} from '@lfx-one/shared/utils/campaign-google-copy-rule-rewrite.utils';
 import { googleEventCallToAction, holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
 import { campaignRegistrationUrlOrPage } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { campaignBriefHubSpotToken } from '@lfx-one/shared/utils/campaign-hubspot-utm.utils';
@@ -85,6 +94,12 @@ import {
   googleDescriptionLengthPrompt,
   googleSearchEventCopyJobsPrompt,
 } from '@lfx-one/shared/utils/campaign-google-copy-jobs.utils';
+import {
+  acceptedGoogleDescriptionRewrites,
+  googleDescriptionRewritePrompt,
+  googleDescriptionsToRewrite,
+} from '@lfx-one/shared/utils/campaign-google-description-rewrite.utils';
+import { describedGoogleSitelinks, googleSitelinkDescriptionPrompt } from '@lfx-one/shared/utils/campaign-google-sitelink-descriptions.utils';
 import {
   keywordHistoryLowPerformers,
   keywordHistoryPromptBlock,
@@ -122,6 +137,7 @@ import type {
   CampaignNewsletterSuggestionsResult,
   GoogleBriefCampaignType,
   GoogleBriefEventFacts,
+  GoogleDescriptionRewriteList,
   SocialAdCopyField,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -685,7 +701,7 @@ GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, D
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
 - Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18"). At least ONE headline must name the event itself (e.g. "KubeCon Europe 2027"), since people who do not know it see nothing else; one that is only a place and a date is removed.
 - descriptions: 5 variations, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription)}
-- long_headlines: 2 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline} characters (STRICT; the Display ad's one long headline): one complete sentence that names the event and gives a reason to attend. Never a count of attendees, speakers or sessions.
+- long_headlines: ${GOOGLE_BRIEF_LONG_HEADLINE_COUNT} variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline} characters (STRICT; used as Performance Max's long headlines and the Display ad's one long headline): each one complete sentence that names the event and gives a different reason to attend. Never a count of attendees, speakers or sessions.
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
 - call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad). For an event, a registration button: ${GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.map((option) => `"${option}"`).join(' or ')}, never "Learn More"
 `;
@@ -2220,6 +2236,8 @@ export class CampaignProxyService {
           const structured = JSON.parse(text) as Record<string, unknown>;
 
           withoutUnplannedGoogleCopy(structured, googleTypes);
+          await rewriteGoogleDescriptions(req, structured, signal);
+          await rewriteGoogleCopyRuleBreaks(req, structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined, body.programType, signal);
           truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined, body.programType);
           // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
           // Without the event's details (this route's own refine mode skips extraction) the host is unknown, and the
@@ -2357,14 +2375,15 @@ export class CampaignProxyService {
     // Callouts are excluded on the matching rule rather than a different one: a refinement that
     // regenerated them would discard the operator's edits the same way.
     if (!isEmailLike && !isRefinement && selectedPlatforms.includes('google-ads')) {
-      // Deterministic and free — no model call, so no try/catch and no status line of its own.
-      // An empty result is the honest answer for a page that carries none of these links.
+      // The links are deterministic and free; their description lines take one model call (#7093), whose failure keeps
+      // the links without descriptions. An empty result is the honest answer for a page that carries none of these links.
       // The ad's own destination, so no sitelink repeats it (#6512): an event's fees are often on its
       // registration page.
       const registrationUrl = eventDetails ? resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl) : '';
       const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl, pageUrl);
       if (sitelinks.length > 0) {
-        yield { type: 'sitelinks', data: sitelinks };
+        yield { type: 'status', data: 'Writing sitelink descriptions...' };
+        yield { type: 'sitelinks', data: await describeSitelinks(req, sitelinks, eventDetails, body.programType, signal) };
       }
 
       yield { type: 'status', data: 'Generating callout extensions...' };
@@ -2495,6 +2514,14 @@ export class CampaignProxyService {
           const text = stripJsonFences(fullCopy);
           const structured = JSON.parse(text) as Record<string, unknown>;
           withoutUnplannedGoogleCopy(structured, googleTypes);
+          await rewriteGoogleDescriptions(req, structured, signal);
+          await rewriteGoogleCopyRuleBreaks(
+            req,
+            structured,
+            body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined,
+            body.programType,
+            signal
+          );
           truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined, body.programType);
           if (body.programType !== 'education' && body.eventDetails) {
             holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(body.eventDetails).countryCode);
@@ -3161,6 +3188,168 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
 }
 
 /**
+ * The first copy block under one of `keys`, top-level before the older nesting under `platforms`, the order the
+ * Implement tab's seed reads them in. `undefined` when none is an object.
+ */
+function firstCopyBlock(obj: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> | undefined {
+  const nested = obj['platforms'] as Record<string, unknown> | undefined;
+  for (const source of [obj, nested]) {
+    for (const key of keys) {
+      const found = source?.[key];
+      if (found !== null && typeof found === 'object' && !Array.isArray(found)) return found as Record<string, unknown>;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Send the generated Google lines that break the paid-media reviewer's ad copy rules (#6995, A6) back to the model once,
+ * in one call, to be rewritten (#7096), instead of only being dropped by {@link truncateAdCopy}'s rule check. Runs after
+ * {@link rewriteGoogleDescriptions}, so a shortened description is checked too, and before the fitting.
+ *
+ * Event briefs only, as the rule check is: a course's copy may offer a bundle discount. Only the blocks the Implement tab
+ * seeds from are read: the Search block, and the Demand Gen block (`google_display`, or the older `demand_gen`). A rewrite
+ * is kept only when {@link acceptedGoogleCopyRuleRewrites} keeps it; any other line is dropped by the rule check as
+ * before. When nothing breaks a rule no call is made; when the call fails or its answer cannot be read, the copy stays as
+ * it was.
+ */
+async function rewriteGoogleCopyRuleBreaks(
+  req: Request,
+  structured: Record<string, unknown>,
+  event: GoogleBriefEventFacts | undefined,
+  programType: CampaignProgramType | undefined,
+  signal: AbortSignal
+): Promise<void> {
+  if (programType === 'education') return;
+  const facts = event ?? {};
+  // The model's own blocks, so an accepted rewrite lands in the copy the brief returns.
+  const blocks = { search: firstCopyBlock(structured, ['google_search']), demandGen: firstCopyBlock(structured, ['google_display', 'demand_gen']) };
+  const targets = googleCopyRuleRewriteTargets(blocks, facts);
+  if (targets.length === 0) return;
+
+  let reply: string;
+  try {
+    const { system, user } = googleCopyRuleRewritePrompt(targets, facts);
+    reply = await aiChat(system, user, signal, GOOGLE_COPY_RULE_REWRITE_MAX_TOKENS);
+  } catch (error) {
+    if (signal.aborted) return;
+    logger.warning(req, 'campaign_brief_copy_rule_rewrite', 'Google copy rule rewrite failed, leaving the rule check to drop the lines', {
+      err: error,
+      lines: targets.length,
+    });
+    return;
+  }
+  // Parsed apart from the call, and logged without the error: a JSON.parse error quotes part of the answer, which is copy.
+  let answer: unknown;
+  try {
+    answer = JSON.parse(stripJsonFences(reply));
+  } catch {
+    logger.warning(req, 'campaign_brief_copy_rule_rewrite', 'Google copy rule rewrite answer was not JSON, leaving the rule check to drop the lines', {
+      lines: targets.length,
+    });
+    return;
+  }
+  for (const rewrite of acceptedGoogleCopyRuleRewrites(targets, answer, blocks, facts)) {
+    const lines = blocks[rewrite.list]?.[rewrite.field];
+    if (Array.isArray(lines)) lines[rewrite.index] = rewrite.text;
+  }
+}
+
+/**
+ * Send the generated Google descriptions that run past their limit back to the model once, in one call, to be rewritten
+ * as one sentence of 80 to 88 characters (#7088, the paid-media reviewer's span).
+ * Runs before {@link truncateAdCopy}, so a rewrite is fitted and held to the copy rules like any other line.
+ *
+ * Only the blocks the Implement tab seeds from are read: the Search block, and the Demand Gen block (`google_display`,
+ * or the older `demand_gen`). A rewrite is kept only when it fits the limit and ends as a full sentence
+ * ({@link acceptedGoogleDescriptionRewrites}). When nothing needs it no call is made; when the call fails or its answer
+ * cannot be read, the generated lines stay as they are and the fitting handles them as before.
+ */
+async function rewriteGoogleDescriptions(req: Request, structured: Record<string, unknown>, signal: AbortSignal): Promise<void> {
+  const widths = GENERATED_GOOGLE_COPY_WIDTHS;
+  // The model's own arrays, so an accepted rewrite lands in the copy the brief returns.
+  const linesOf = (block: Record<string, unknown> | undefined): unknown[] | undefined => {
+    const lines = block?.['descriptions'];
+    return Array.isArray(lines) ? lines : undefined;
+  };
+  const lines = {
+    search: linesOf(firstCopyBlock(structured, ['google_search'])),
+    demandGen: linesOf(firstCopyBlock(structured, ['google_display', 'demand_gen'])),
+  };
+  const list = (found: unknown[] | undefined, maxWidth: number): GoogleDescriptionRewriteList | undefined => (found ? { lines: found, maxWidth } : undefined);
+  const targets = googleDescriptionsToRewrite(
+    { search: list(lines.search, widths.searchDescription), demandGen: list(lines.demandGen, widths.demandGenDescription) },
+    widths.shortDescription
+  );
+  if (targets.length === 0) return;
+
+  let reply: string;
+  try {
+    const { system, user } = googleDescriptionRewritePrompt(targets);
+    reply = await aiChat(system, user, signal, GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS);
+  } catch (error) {
+    if (signal.aborted) return;
+    logger.warning(req, 'campaign_brief_description_rewrite', 'Google description rewrite failed, keeping the generated lines', {
+      err: error,
+      lines: targets.length,
+    });
+    return;
+  }
+  // Parsed apart from the call, and logged without the error: a JSON.parse error quotes part of the answer, which is copy.
+  let answer: unknown;
+  try {
+    answer = JSON.parse(stripJsonFences(reply));
+  } catch {
+    logger.warning(req, 'campaign_brief_description_rewrite', 'Google description rewrite answer was not JSON, keeping the generated lines', {
+      lines: targets.length,
+    });
+    return;
+  }
+  for (const rewrite of acceptedGoogleDescriptionRewrites(targets, answer)) {
+    const found = lines[rewrite.list];
+    if (found) found[rewrite.index] = rewrite.text;
+  }
+}
+
+/**
+ * The drafted sitelinks with two description lines each (#7093), written in one model call from each sitelink's label
+ * and page path and the event's name, city and dates. The paid-media reviewer's ad copy rules (#6995, A6) give every sitelink two lines of up to 35.
+ * A sitelink keeps a pair only when both lines pass {@link describedGoogleSitelinks}; when the call fails or its answer
+ * cannot be read, the sitelinks are returned without descriptions, as they were drafted.
+ */
+async function describeSitelinks(
+  req: Request,
+  sitelinks: CampaignSitelink[],
+  eventDetails: Record<string, unknown> | null,
+  programType: CampaignProgramType | undefined,
+  signal: AbortSignal
+): Promise<CampaignSitelink[]> {
+  const event = googleBriefEventFacts(eventDetails);
+  let reply: string;
+  try {
+    const { system, user } = googleSitelinkDescriptionPrompt(sitelinks, event, programType);
+    reply = await aiChat(system, user, signal, GOOGLE_SITELINK_DESCRIPTION_MAX_TOKENS);
+  } catch (error) {
+    if (!signal.aborted) {
+      logger.warning(req, 'campaign_brief_sitelink_descriptions', 'Sitelink description generation failed, keeping the sitelinks without', {
+        err: error,
+        sitelinks: sitelinks.length,
+      });
+    }
+    return sitelinks;
+  }
+  // Parsed apart from the call, and logged without the error: a JSON.parse error quotes part of the answer, which is copy.
+  try {
+    return describedGoogleSitelinks(sitelinks, JSON.parse(stripJsonFences(reply)), event);
+  } catch {
+    logger.warning(req, 'campaign_brief_sitelink_descriptions', 'Sitelink description answer was not JSON, keeping the sitelinks without', {
+      sitelinks: sitelinks.length,
+    });
+    return sitelinks;
+  }
+}
+
+/**
  * Hold the model's ad copy to each platform's limits, in place, on the generate and refine paths.
  *
  * Every line over its limit is cut at the last whole word that fits, never mid-word, and loses any
@@ -3211,15 +3400,7 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   };
 
   const nested = obj['platforms'] as Record<string, unknown> | undefined;
-  const pick = (...keys: string[]): Record<string, unknown> | undefined => {
-    for (const source of [obj, nested]) {
-      for (const key of keys) {
-        const found = source?.[key];
-        if (found !== null && typeof found === 'object' && !Array.isArray(found)) return found as Record<string, unknown>;
-      }
-    }
-    return undefined;
-  };
+  const pick = (...keys: string[]): Record<string, unknown> | undefined => firstCopyBlock(obj, keys);
   // Every copy object the brief can hold, top-level and nested alike; a brief holds one shape, and
   // the seed reads the same keys in the same order (`generatedCopy` in the Implement tab).
   const all = (...keys: string[]): Record<string, unknown>[] =>
@@ -3264,9 +3445,12 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     if (Array.isArray(gd['descriptions']))
       gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription, GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);
     fitField(gd, 'business_name', widths.businessName, googleWidth);
-    // The display ad's long headline candidates (#7041). None is required: for a brief with other generated copy the Implement tab falls back to the event's facts.
+    // The brief's long headlines (#7041, #7086): they seed Performance Max's long headlines, and the display ad takes the
+    // first. None is required: Performance Max falls back to the Demand Gen headlines, the display ad to the event's facts.
+    // Capped after the date check, so a line it drops leaves room for the next.
     if (Array.isArray(gd['long_headlines'])) gd['long_headlines'] = fitLines(gd['long_headlines'], widths.displayLongHeadline, googleWidth);
     onEventDates(gd, 'long_headlines', 0);
+    if (Array.isArray(gd['long_headlines'])) gd['long_headlines'] = gd['long_headlines'].slice(0, GOOGLE_BRIEF_LONG_HEADLINE_COUNT);
     onEventDates(gd, 'headlines', GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minHeadlines);
     if (event && Array.isArray(gd['headlines'])) {
       gd['headlines'] = checkDemandGenHeadlines(gd['headlines'] as string[], searchHeadlines, event, {
@@ -3524,9 +3708,8 @@ function sitelinkDestinationKey(url: string): string {
  * pointing at a composed `/schedule/` that 404s — the failure the extraction prompt's URL rule
  * already exists to prevent, reproduced here rather than re-earned.
  *
- * No descriptions. The pair is all-or-nothing upstream and both lines would have to be WRITTEN —
- * nothing on the page supplies them — so every sitelink would carry two sentences asserting what
- * is behind a link this code has not read. An operator who wants them has the editor.
+ * No descriptions here: nothing on the page supplies them. {@link describeSitelinks} writes them afterwards in one
+ * model call (#7093), held to the label, the page path and the event's own facts.
  *
  * The list stops at {@link GOOGLE_BRIEF_SITELINK_COUNT} (#6736, B7), the six Google wants for a good
  * ad strength, well under the editor's twenty (`GOOGLE_ADS_MAX_SITELINKS`); the operator can add more

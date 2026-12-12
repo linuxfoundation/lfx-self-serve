@@ -201,6 +201,13 @@ export const TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH = 1000;
 /** Max length of the underrepresented group "Other" description */
 export const TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH = 255;
 
+/**
+ * Explains the Company search on the visa letter and travel fund forms: unlike the profile's Company
+ * list (`ORGANIZATION_INFO_TOOLTIP`), it searches organization-service, and only a match can be chosen.
+ */
+export const ORG_SEARCH_COMPANY_INFO_TOOLTIP =
+  "Search for your company by name and choose it from the list. The list comes from the Linux Foundation's records, so you can't add a new company here.";
+
 export const TRAVEL_FUND_STEP_ORDER: TravelFundStep[] = ['select-event', 'terms', 'about-me', 'expenses'];
 export const VIS_REQUEST_STEP_ORDER: VisaRequestStep[] = ['select-event', 'terms', 'apply'];
 

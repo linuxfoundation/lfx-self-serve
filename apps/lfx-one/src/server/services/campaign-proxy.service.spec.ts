@@ -875,7 +875,8 @@ describe('CampaignProxyService Google extensions', () => {
    * keyword call as well and the negative catch would never be the thing under test. The user
    * prompt's opening line is unique to this one call.
    *
-   * `copy` is what the streamed copy call answers, `{}` when not given.
+   * `copy` is what the streamed copy call answers, `{}` when not given. `rewrite` is what the Google description rewrite
+   * call answers (#7088); without it that call gets `payload`, which is not a list of rewrites, so every line is kept.
    */
   function stubStream(
     overrides: {
@@ -886,6 +887,10 @@ describe('CampaignProxyService Google extensions', () => {
       failNegatives?: boolean;
       failSnippets?: boolean;
       copy?: string;
+      ruleRewrite?: string;
+      rewrite?: string;
+      sitelinkDescriptions?: string;
+      failSitelinkDescriptions?: boolean;
     } = {}
   ): void {
     const body = overrides.payload ?? payload;
@@ -916,8 +921,26 @@ describe('CampaignProxyService Google extensions', () => {
         if (overrides.failSnippets && String(init?.body ?? '').includes('Google Ads structured snippets for this')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
         }
+        if (overrides.ruleRewrite !== undefined && String(init?.body ?? '').includes('You rewrite Google Ads lines for an event')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: overrides.ruleRewrite } }] }), body: null };
+        }
         if (overrides.failNegatives && String(init?.body ?? '').includes('negative keywords for a paid search campaign')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        const sitelinkCall = String(init?.body ?? '').includes('You write the two description lines of Google Ads sitelinks');
+        if (overrides.failSitelinkDescriptions && sitelinkCall) {
+          return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        if (overrides.sitelinkDescriptions !== undefined && sitelinkCall) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ choices: [{ message: { content: overrides.sitelinkDescriptions } }] }),
+            body: null,
+          };
+        }
+        if (overrides.rewrite !== undefined && String(init?.body ?? '').includes('You shorten Google Ads descriptions')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: overrides.rewrite } }] }), body: null };
         }
         return {
           ok: true,
@@ -949,8 +972,53 @@ describe('CampaignProxyService Google extensions', () => {
       }>
     );
 
-    // The fixed labels, in `SITELINK_SOURCES_EVENTS` order, with no descriptions: the pair is
-    // all-or-nothing upstream and nothing on the page supplies either line.
+    // The fixed labels, in `SITELINK_SOURCES_EVENTS` order. The stub's default answer to the description call is not
+    // one pair per sitelink, so none gets descriptions (#7093).
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+    ]);
+  });
+
+  it('adds the description lines the one sitelink call writes, keeping a sitelink whose pair is refused without (#7093)', async () => {
+    stubStream({
+      sitelinkDescriptions: JSON.stringify([
+        ['Every talk and workshop by day', 'Plan your days at the event'],
+        ['Meet the people behind the talks', 'Meet the people behind the talks'],
+      ]),
+    });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL, description1: 'Every talk and workshop by day', description2: 'Plan your days at the event' },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+    ]);
+  });
+
+  it('still emits the sitelinks, without descriptions, when the description call fails (#7093)', async () => {
+    stubStream({ failSitelinkDescriptions: true });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
     expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
       { text: 'View the Agenda', finalUrl: AGENDA_URL },
       { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
@@ -1292,6 +1360,73 @@ describe('CampaignProxyService Google extensions', () => {
     const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
     expect(Object.keys(copy)).toEqual(['google_display']);
     expect(copy['google_display']['recommended_geos']).toEqual(['ES']);
+  });
+
+  // A description past 90 is sent back once to be rewritten (#7088); a rewrite that fits replaces it, and one that does not
+  // leaves the line to the fitting, as before.
+  describe('rewriting over-long Google descriptions (#7088)', () => {
+    const over = 'Learn to build, secure and scale cloud native platforms from the maintainers who run them every day in production.';
+    const rewritten = 'Learn to build, secure and scale cloud native platforms from the maintainers who run them.';
+    const descriptions = [
+      over,
+      'Built for platform engineers and teams running Kubernetes and cloud native systems.',
+      'Bring your team to compare notes with peers who solve the same platform problems you do.',
+      'Two days of talks in Amsterdam.',
+    ];
+    const brief = async (rewrite: string): Promise<string[]> => {
+      stubStream({ copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'], descriptions } }), rewrite });
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['search'] },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+      const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
+      return copy['google_search']['descriptions'] as string[];
+    };
+    const rewriteCall = (): string | undefined =>
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+        .find((body) => body.includes('You shorten Google Ads descriptions'));
+
+    it('sends only the over-long line and keeps a rewrite that fits', async () => {
+      const kept = await brief(JSON.stringify([rewritten]));
+      expect(rewriteCall()).toContain(JSON.stringify(`1. (80 to 88 characters) ${JSON.stringify(over)}`).slice(1, -1));
+      expect(kept).toEqual([rewritten, ...descriptions.slice(1)]);
+    });
+
+    it('leaves the line to the fitting when the answer cannot be read', async () => {
+      const kept = await brief('not a list');
+      expect(rewriteCall()).toBeDefined();
+      // One long sentence has no whole sentence to cut back to, so the fitting drops it: the ad keeps its minimum without it.
+      expect(kept).toEqual(descriptions.slice(1));
+    });
+  });
+
+  describe('rewriting Google lines that break the ad copy rules (#7096)', () => {
+    const headlines = ['KubeCon EU 2026', 'Early Bird Pricing Ends Soon', 'Meet the Maintainers'];
+    const brief = async (ruleRewrite: string): Promise<string[]> => {
+      stubStream({ copy: JSON.stringify({ google_search: { headlines } }), ruleRewrite });
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['search'] },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+      const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
+      return copy['google_search']['headlines'] as string[];
+    };
+
+    it('keeps a rewrite of the line that breaks a rule, in its place', async () => {
+      expect(await brief(JSON.stringify(['Learn From the Maintainers']))).toEqual(['KubeCon EU 2026', 'Learn From the Maintainers', 'Meet the Maintainers']);
+    });
+
+    it('leaves the line to the rule check, which drops it, when the answer cannot be read', async () => {
+      expect(await brief('not a list')).toEqual(['KubeCon EU 2026', 'Meet the Maintainers']);
+    });
   });
 
   // A refinement through streamBrief keeps the types of the copy it revises, as the dedicated refine endpoint does.
@@ -3187,6 +3322,16 @@ describe('CampaignProxyService generated copy and keywords', () => {
       ]);
     });
 
+    it('keeps at most five long headlines, the most Performance Max takes (#7086)', () => {
+      const copy: Record<string, unknown> = {
+        google_display: { long_headlines: Array.from({ length: 7 }, (_, i) => `Meet the maintainers, session ${i + 1}.`) },
+      };
+
+      truncateAdCopy(copy);
+
+      expect((copy['google_display'] as { long_headlines: string[] }).long_headlines).toHaveLength(5);
+    });
+
     it('cuts Google descriptions over 90 back to their last whole sentence, never mid-word (#5378, #6679 B2)', () => {
       const line = 'Two days of GitOps talks and labs with the people who build it. Learn Argo CD, Rollouts & Events';
       // A short line already present, so the #5494 net below leaves the long ones as fitted.
@@ -3561,7 +3706,7 @@ describe('CampaignProxyService generated copy and keywords', () => {
 
       const copyPrompt = systemPrompts.find((p) => p.includes('GOOGLE DEMAND GEN')) ?? '';
       expect(copyPrompt).toContain('headlines: 5 variations, each ≤ 30 characters (STRICT — the Demand Gen image ad takes 30)');
-      expect(copyPrompt).toContain('At least ONE description must be ≤ 60 characters');
+      expect(copyPrompt).toContain('at least ONE description must be ≤ 60 characters');
       expect(copyPrompt).toContain('5. Demand Gen headlines are 30 chars max');
       expect(copyPrompt).not.toContain('40');
 

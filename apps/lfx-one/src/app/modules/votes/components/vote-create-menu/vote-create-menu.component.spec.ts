@@ -129,6 +129,20 @@ describe('VoteCreateMenuComponent', () => {
       fixture.componentInstance['onHide']();
       expect(fixture.componentInstance.isOpen()).toBe(false);
     });
+
+    it('recognises nodes in the panel it showed, still after it closes, and nothing else', async () => {
+      await mount();
+      const panel = stubPanel();
+      const row = panel.appendChild(document.createElement('li'));
+      expect(fixture.componentInstance.contains(row)).toBe(false);
+
+      showAgainst(triggerAt(700, 100), panel);
+      fixture.componentInstance['onHide']();
+
+      expect(fixture.componentInstance.contains(row)).toBe(true);
+      expect(fixture.componentInstance.contains(document.createElement('li'))).toBe(false);
+      expect(fixture.componentInstance.contains(null)).toBe(false);
+    });
   });
 
   describe('panel alignment', () => {

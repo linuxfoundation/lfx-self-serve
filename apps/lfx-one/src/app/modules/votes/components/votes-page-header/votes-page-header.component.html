@@ -1,0 +1,40 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values (14px root). The negative margins cancel the page's padding so the sticky header spans the page and covers rows scrolling under it. -->
+<header
+  class="sticky z-[8] -mx-[20px] -mt-[28px] flex flex-col gap-[18px] bg-white px-[20px] pt-[28px] min-[641px]:-mx-[40px] min-[641px]:px-[40px]"
+  [style.top.px]="stickyTop()"
+  data-testid="votes-page-header">
+  <div class="flex items-end gap-[16px]">
+    <div class="flex min-w-0 flex-1 flex-col gap-[4px]">
+      <h1 class="font-display text-[24px] font-light leading-[1.2] text-gray-900" data-testid="votes-page-title">{{ title }}</h1>
+      <p class="text-[12px] leading-[16px] text-gray-500" data-testid="votes-page-description">{{ description() }}</p>
+    </div>
+    @if (canCreate()) {
+      <div class="flex flex-none items-center">
+        <!-- One button, not a split: creating a vote always starts by picking its voting method. -->
+        <lfx-ui-button
+          #createButton
+          icon="fa-light fa-plus"
+          trailingIcon="fa-light fa-chevron-down"
+          ariaHaspopup="menu"
+          [ariaExpanded]="createMenu.isOpen()"
+          (click)="createMenu.toggle($event)"
+          data-testid="votes-page-create">
+          {{ createLabel }}
+        </lfx-ui-button>
+        <lfx-vote-create-menu #createMenu (methodSelected)="createMethod.emit($event)" />
+      </div>
+    }
+  </div>
+  <!-- Collapses to a select when the tabs do not fit, so a phone never scrolls sideways. -->
+  <lfx-ui-tabs
+    [tabs]="tabs()"
+    [ariaLabel]="title + ' views'"
+    [idPrefix]="idPrefix()"
+    [value]="tab()"
+    (valueChange)="tabChange.emit($event)"
+    collapseToSelect
+    data-testid="votes-page-tabs" />
+</header>

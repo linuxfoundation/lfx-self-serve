@@ -14,7 +14,6 @@ import { ButtonComponent } from '@components/button/button.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
 import {
-  FORMATION_ENABLED_FLAG,
   PENDING_ACTION_BUTTON_ICON,
   PENDING_ACTION_EMPTY_GRACE_MS,
   PENDING_ACTION_FADE_OUT_MS,
@@ -22,18 +21,11 @@ import {
   PENDING_ACTION_SKELETON_HOLD_MS,
   VOTE_INLINE_BALLOT_MAX_COMMENT_PROMPTS,
 } from '@lfx-one/shared/constants';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { VoteService } from '@services/vote.service';
 import { HiddenActionsService } from '@shared/services/hidden-actions.service';
-import {
-  buildFormationPendingActionView,
-  getEntityCommands,
-  invitationRequiresOrganization,
-  isRankedPollType,
-  isReviewableJoinApplication,
-} from '@lfx-one/shared/utils';
+import { getEntityCommands, invitationRequiresOrganization, isRankedPollType, isReviewableJoinApplication } from '@lfx-one/shared/utils';
 import { InvitationAcceptFlowService } from '@shared/services/invitation-accept-flow.service';
 import { InvitationService } from '@shared/services/invitation.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -82,17 +74,12 @@ export class PendingActionsComponent {
   private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
-  private readonly featureFlagService = inject(FeatureFlagService);
   private readonly committeeService = inject(CommitteeService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly dialogService = inject(DialogService);
 
   protected readonly buttonIcons = PENDING_ACTION_BUTTON_ICON;
   protected readonly typeLabels = PENDING_ACTION_LABEL;
-  /** GH-1956 — mirrors the flag gate on the "In formation" tile (and the My Formations route, #2753) so a
-   *  user with the flag off never sees FormationItem rows here either, even though the server
-   *  aggregator itself is unflagged (see `FORMATION_ENABLED_FLAG`'s doc comment). */
-  protected readonly formationFlagEnabled = this.featureFlagService.getBooleanFlag(FORMATION_ENABLED_FLAG, false);
 
   public readonly pendingActions = input.required<PendingActionItem[]>();
   public readonly displayLimit = input<number>(2);
@@ -612,9 +599,6 @@ export class PendingActionsComponent {
     if (item.briefActionUid) {
       return `${item.type}-${item.briefActionUid}`;
     }
-    if (item.formationItemUid) {
-      return `${item.type}-${item.formationItemUid}`;
-    }
     const base = `${item.type}-${item.badge}-${item.text}`;
     return item.buttonLink ? `${base}|${item.buttonLink}` : base;
   }
@@ -650,12 +634,8 @@ export class PendingActionsComponent {
       const pinned = new Set<string>();
       this.completingRowKeys().forEach((k) => pinned.add(k));
       this.swappingRowKeys().forEach((k) => pinned.add(k));
-      const formationEnabled = this.formationFlagEnabled();
       return this.pendingActions().filter((item) => {
         if (item.type === 'JoinApplication') return !resolvedApplications.has(this.getRowKey(item)) && !this.hiddenActionsService.isActionHidden(item);
-        if (item.type === 'FormationItem' && !formationEnabled) {
-          return false;
-        }
         if (item.type === 'Invitation' && !!item.inviteUid && resolvedInvites.has(item.inviteUid)) {
           return false;
         }
@@ -713,8 +693,6 @@ export class PendingActionsComponent {
           voteUsesDrawer: voteUsesDrawerVal,
           isInvitation,
           isReviewableApplication: item.type === 'JoinApplication' && isReviewableJoinApplication(item),
-          // Formation rows (#2732): link, status chip and due label — shared with the "View all" drawer.
-          ...buildFormationPendingActionView(item),
           acceptAriaLabel: `Accept invite to ${inviteGroupName}`,
           declineAriaLabel: `Decline invite to ${inviteGroupName}`,
           inviteViewCommands,

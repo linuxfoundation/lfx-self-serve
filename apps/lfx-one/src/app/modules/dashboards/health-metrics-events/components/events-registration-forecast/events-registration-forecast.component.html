@@ -64,6 +64,7 @@
           <th scope="col" class="w-[240px] min-w-[200px]" [attr.aria-sort]="sorting.headers().registrations.ariaSort">
             <lfx-health-metrics-th
               label="Registrations"
+              tip="The registration goal and attendance numbers are visible only to LF staff."
               [sort]="sorting.headers().registrations.state"
               (sorted)="sorting.toggle('registrations')"
               data-testid="events-registration-forecast-sort-registrations" />

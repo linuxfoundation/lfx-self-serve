@@ -10,6 +10,7 @@ import {
   fitGoogleDescriptions,
   googleBriefEventFacts,
   googleDisplayLongHeadlineFallbacks,
+  googlePerformanceMaxLongHeadlineSource,
   googleEventNameHeadline,
   googleHeadlineNamesEvent,
   googleImageAdHeadlineSource,
@@ -441,6 +442,16 @@ describe('event name in Demand Gen headlines (B3)', () => {
   it('adds no second copy of a shortened name headline already in the list', () => {
     const headlines = ['Open Source Summit', 'Learn Linux from maintainers'];
     expect(checkDemandGenHeadlines(headlines, [], { name: 'Open Source Summit North America 2026' }, limits)).toEqual(headlines);
+  });
+});
+
+describe('googlePerformanceMaxLongHeadlineSource', () => {
+  it.each<[string, unknown[], unknown[], unknown[]]>([
+    ["puts the brief's own long headlines first", ['Long one.', 'Long two.'], ['Short'], ['Long one.', 'Long two.', 'Short']],
+    ['falls back to the Demand Gen headlines for a brief saved before #7086', [], ['Short one', 'Short two'], ['Short one', 'Short two']],
+    ['is empty when the brief has neither', [], [], []],
+  ])('%s', (_label, longHeadlines, demandGen, expected) => {
+    expect(googlePerformanceMaxLongHeadlineSource(longHeadlines, demandGen)).toEqual(expected);
   });
 });
 

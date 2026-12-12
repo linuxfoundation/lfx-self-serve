@@ -40,6 +40,7 @@ import {
   KEYWORD_HISTORY_MAX_ROWS,
   KEYWORD_HISTORY_MIN_CLICKS,
   KEYWORD_HISTORY_MIN_IMPRESSIONS,
+  MAILING_LIST_ARTIFACT_UID_PREFIX,
 } from '@lfx-one/shared/constants';
 import { NatsSubjects, ProjectStage } from '@lfx-one/shared/enums';
 import {
@@ -194,6 +195,7 @@ import type {
 import {
   computeIsFoundation,
   getDefaultMarketingImpactMonth,
+  getMailingListDisplayName,
   isPastMeetingArtifactDeleted,
   isPubliclyDiscoverableProject,
   keywordHistoryCampaignNamePattern,
@@ -221,6 +223,7 @@ import {
 import { buildDocumentUpdateBody } from '../helpers/document-update.helper';
 import { assertMergedRecordValid, mergeFormationRecord, validateFormationRecordBody } from '../helpers/formation-record.helper';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
+import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
 import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
@@ -7861,7 +7864,7 @@ export class ProjectService {
 
     // Resolve mailing list titles for groupsio artifacts. Query by project_uid, then
     // match on the numeric group_id field (groupsio_mailing_list_uid tags hold the
-    // mailing list's UUID uid, not the numeric group_id).
+    // mailing list's uid, which is a UUID or, for lists synced from v1, the numeric group_id).
     const mailingListByGroupId = new Map<number, { title: string; uid: string }>();
     if (groupsioArtifacts && groupsioArtifacts.length > 0) {
       const mlResults = await fetchAllQueryResources<GroupsIOMailingList>(
@@ -7881,26 +7884,40 @@ export class ProjectService {
         return [] as GroupsIOMailingList[];
       });
       for (const ml of mlResults) {
-        if (ml.group_id != null && ml.title) {
-          mailingListByGroupId.set(ml.group_id, { title: ml.title, uid: ml.uid });
+        const mailingListName = getMailingListDisplayName(ml);
+        if (ml.group_id != null && mailingListName) {
+          mailingListByGroupId.set(ml.group_id, { title: mailingListName, uid: ml.uid });
         }
       }
     }
 
-    const groupsioDocs: ProjectDocument[] = (groupsioArtifacts || []).map((a) => {
+    // Soft-deleted artifacts stay indexed (so history is kept); the list just doesn't show them.
+    const liveGroupsioArtifacts = (groupsioArtifacts || []).filter((a) => !isArtifactDeleted(a));
+    const writableMailingListUids =
+      liveGroupsioArtifacts.length > 0
+        ? await getWritableMailingListUids(
+            req,
+            this.accessCheckService,
+            [...mailingListByGroupId.values()].map((ml) => ml.uid)
+          )
+        : new Set<string>();
+
+    const groupsioDocs: ProjectDocument[] = liveGroupsioArtifacts.map((a) => {
       const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
       const mailingListTitle = mailingList?.title;
       return {
-        uid: `groupsio_artifact:${a.artifact_id}`,
+        uid: `${MAILING_LIST_ARTIFACT_UID_PREFIX}${a.artifact_id}`,
         type: 'link' as const,
-        name: a.filename || a.link_url || mailingListTitle || a.artifact_id,
+        name: getArtifactDisplayName(a, mailingListTitle || a.artifact_id),
         url: a.type === 'link' ? a.link_url : (a.download_url ?? a.link_url),
         mime_type: a.media_type,
         created_at: a.last_posted_at || a.created_at,
+        updated_at: a.updated_at,
         project_uid: a.project_uid,
         document_source: 'mailing_list' as const,
         document_source_name: mailingListTitle ?? '',
         mailing_list_uid: mailingList?.uid,
+        mailing_list_writable: mailingList ? writableMailingListUids.has(mailingList.uid) : false,
         document_kind: a.type === 'link' ? ('link' as const) : ('file' as const),
       };
     });
