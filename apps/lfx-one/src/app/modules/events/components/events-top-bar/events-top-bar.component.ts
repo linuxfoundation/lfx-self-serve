@@ -22,6 +22,8 @@ export class EventsTopBarComponent {
   public readonly isFoundationFilter = input<boolean>(false);
   public readonly showRoleFilter = input<boolean>(true);
   public readonly showStatusFilter = input<boolean>(true);
+  public readonly showTypeFilter = input<boolean>(false);
+  public readonly typeOptions = input<FilterOption[]>([]);
   public readonly projectName = input<string | undefined>(undefined);
   /** When true, foundation options are scoped to the user's registered past events */
   public readonly isPast = input<boolean>(false);
@@ -36,11 +38,13 @@ export class EventsTopBarComponent {
     foundation: new FormControl<string | null>(null),
     role: new FormControl<string | null>(null),
     status: new FormControl<string | null>(null),
+    type: new FormControl<string | null>(null),
   });
 
   public readonly foundationChange = outputFromObservable<string | null>(this.searchForm.get('foundation')!.valueChanges);
   public readonly roleChange = outputFromObservable<string | null>(this.searchForm.get('role')!.valueChanges);
   public readonly statusChange = outputFromObservable<string | null>(this.searchForm.get('status')!.valueChanges);
+  public readonly typeChange = outputFromObservable<string | null>(this.searchForm.get('type')!.valueChanges);
 
   protected readonly roleOptions = signal<FilterOption[]>(EVENT_ROLE_OPTIONS);
 

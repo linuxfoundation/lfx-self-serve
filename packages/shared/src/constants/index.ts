@@ -167,6 +167,7 @@ export * from './formation-people.constants';
 export * from './project-application.constants';
 export * from './github-url.constants';
 export * from './health-metrics-engagement.constants';
+export * from './event-workspace.constants';
 export * from './health-metrics-events.constants';
 export * from './health-metrics-l2.constants';
 export * from './health-metrics-bar-chart.constants';
