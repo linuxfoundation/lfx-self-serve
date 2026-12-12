@@ -40,6 +40,7 @@ import {
   VoteMailingListReminderDialogData,
   VoteSortMenuRow,
   VoteStatusCounts,
+  VotesTableChrome,
   VoteTableRow,
 } from '@lfx-one/shared/interfaces';
 import {
@@ -178,6 +179,10 @@ export class VotesTableComponent {
   // A null `statusCounts` (loading or failed) and a confirmed zero both render the plain tab (#3936).
   public readonly showStatusCounts = input<boolean>(false);
   public readonly statusCounts = input<VoteStatusCounts | null>(null);
+  /** `rows` (#6219 redesign) renders only the rows: the host renders the tabs, loading and empty states and owns the filters. Committees and the existing page keep `full`. */
+  public readonly chrome = input<VotesTableChrome>('full');
+  /** In `rows` chrome, the filters the host owns (search, Group, Voting Type, sort); they replace the table's own form. */
+  public readonly externalFilters = input<VoteFilterState | null>(null);
 
   // === Outputs ===
   public readonly viewVote = output<string>();
@@ -258,6 +263,11 @@ export class VotesTableComponent {
   private readonly extendedDeadlines = signal<Map<string, Pick<Vote, 'end_time' | 'end_time_timezone'>>>(new Map());
 
   // === Computed Signals ===
+  protected readonly rowsChrome: Signal<boolean> = computed(() => this.chrome() === 'rows');
+  /** The filters the rows follow: the host's in `rows` chrome, else the table's own form. */
+  private readonly effectiveFilters: Signal<VoteFilterState> = computed(() => (this.rowsChrome() ? this.externalFilters() : null) ?? this.filterState());
+  /** The order the rows follow: the host's sort in `rows` chrome, else the table's Sort menu. */
+  private readonly effectiveSort: Signal<VoteSort> = computed(() => (this.rowsChrome() ? this.externalFilters()?.sort : undefined) ?? this.sort());
   protected readonly sortLabel: Signal<string> = computed(() => this.sortOptionLabel(this.sort()));
   protected readonly sortMenuItems: Signal<(MenuItem & VoteSortMenuRow)[]> = this.initSortMenuItems();
   protected readonly statusTabOptions: Signal<FilterPillOption[]> = this.initStatusTabOptions();
@@ -270,12 +280,12 @@ export class VotesTableComponent {
   protected readonly moreButtonClass: Signal<string> = computed(() => (this.isMobile() ? 'min-w-[44px] min-h-[44px]' : ''));
   protected readonly isFiltered = computed(() => {
     if (this.lazy()) return this.serverFiltersActive();
-    const f = this.filterState();
+    const f = this.effectiveFilters();
     return this.statusTab() !== 'all' || !!f.search.trim() || !!f.group || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   // Filters beyond the status tab. When any applies, an empty result can't claim the status itself has no votes.
   protected readonly hasAdditionalFilters = computed(() => {
-    const f = this.filterState();
+    const f = this.effectiveFilters();
     return !!f.search || !!f.group || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   protected readonly emptyStateCopy: Signal<{ title: string; subtitle: string }> = this.initEmptyStateCopy();
@@ -778,7 +788,7 @@ export class VotesTableComponent {
         // A confirmed extension or close can move a row's closing-sort position before the index catches up (#6568).
         // Re-sort only this page with the BFF's comparator so Due/Status match the selected order; membership and cursors stay put.
         if (!hasPageOverlay) return allVotes.map((vote) => this.toVoteTableRow(vote));
-        const sort = this.sort();
+        const sort = this.effectiveSort();
         const cutoff = this.sortNowMs();
         // Older responses without a cutoff cannot safely be re-ranked using the browser's clock.
         if (sort === VoteSort.RECENTLY_CLOSED && cutoff === null) return allVotes.map((vote) => this.toVoteTableRow(vote));
@@ -786,7 +796,7 @@ export class VotesTableComponent {
       }
 
       // For client-side mode (Me lens), apply all filters locally
-      const filters = this.filterState();
+      const filters = this.effectiveFilters();
       let filtered = allVotes;
 
       const tab = this.statusTab();
@@ -818,7 +828,7 @@ export class VotesTableComponent {
       }
 
       // Same comparator as the BFF's paged list, so local and server-paged lists agree (#6568). Copy first: `filtered` may still be the input array.
-      const sort = this.sort();
+      const sort = this.effectiveSort();
       return sortVotesBySort(filtered, sort, nowMs).map((vote) => this.toVoteTableRow(vote));
     });
   }

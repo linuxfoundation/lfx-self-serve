@@ -11,8 +11,6 @@ apps/lfx-one/
 │   ├── marketing-dashboard.spec.ts                  # content-based
 │   ├── profile-identities-verify.spec.ts            # content-based
 │   ├── profile-identities-verify-robust.spec.ts     # structural
-│   ├── formation-detail.spec.ts                     # content-based — foundation-lens formation page (#7028)
-│   ├── formation-detail-robust.spec.ts              # structural
 │   ├── formation-sidebar.spec.ts                    # content-based — formation-stage project sidebar and the /project/formation redirect (#3059, #7028)
 │   ├── formation-sidebar-robust.spec.ts             # structural
 │   ├── my-formations.spec.ts                        # content-based — Me-lens My Formations page (#2753, #7028)

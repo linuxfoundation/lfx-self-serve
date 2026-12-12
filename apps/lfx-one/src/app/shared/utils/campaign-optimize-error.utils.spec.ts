@@ -187,7 +187,8 @@ describe('campaignLiveMetricsFailureState', () => {
 
   // The 409 reasons (no platform id yet, no data in the window, another account) differ only in upstream's sentence.
   it("keeps campaign-service's sentence from a BFF envelope 409, and falls back without one", () => {
-    const message = 'the platform reported no data for this campaign in the requested window';
+    const message =
+      'HubSpot has no send statistics for this email yet. It is still an unsent draft, was sent outside the selected window, or was deleted in HubSpot.';
     expect(campaignLiveMetricsFailureState(httpError(409, { error: message, code: 'CONFLICT' })).message).toBe(message);
     expect(campaignLiveMetricsFailureState(httpError(409, 'Conflict')).message).toBe(CAMPAIGN_LIVE_METRICS_READ_CONFLICT_FALLBACK);
   });

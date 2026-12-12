@@ -587,6 +587,14 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/meetings/meetings.routes').then((m) => m.MEETING_ROUTES),
       },
       {
+        // Foundation lens event workspace (#6720). Declared ahead of `foundation/events`, whose lazy children own only the list.
+        path: 'foundation/events/:eventId',
+        title: 'Event Workspace',
+        data: { lens: 'foundation' },
+        canActivate: [dashboardAccessGuard, projectQueryParamGuard],
+        loadComponent: () => import('./modules/events/foundation-event-workspace/event-workspace-page.component').then((m) => m.EventWorkspacePageComponent),
+      },
+      {
         path: 'foundation/events',
         title: 'Foundation Events',
         data: { lens: 'foundation' },
@@ -658,19 +666,15 @@ export const routes: Routes = [
         canActivate: [formationsQueueAuditorGuard, formationsPipelineAccessGuard, projectQueryParamGuard],
         loadComponent: () => import('./modules/formations/formations-queue/formations-queue.component').then((m) => m.FormationsQueueComponent),
       },
-      // Per-formation drill-down (LFXV2-3386) — a queue row's formation page, viewed WITHOUT leaving the
-      // foundation context: the child project rides the `:projectSlug` path param while `?project=`
-      // keeps naming the foundation, so projectQueryParamGuard re-seeds the parent's selection and
-      // the sidebar stays on the foundation. Same dark-launch + auditor gates as the queue.
-      // Deliberately NOT a `?project=` slug guard — that slug is the foundation, which is never itself
-      // formation-stage; the child's stage is handled in-page (not-in-formation / not-found states).
+      // The per-formation page is retired (#7083): a project in formation uses its own Dashboard. The old path keeps working for
+      // bookmarks and lands there with `?project=` set to the project. A function with an absolute tree (a relative target resolved
+      // to /project/project/overview, #7056); other query params are carried over. No guard: Angular refuses `redirectTo` with `canMatch`, and the
+      // Dashboard it lands on applies its own.
       {
         path: 'foundation/formations/:projectSlug',
-        title: 'Formation',
-        data: { lens: 'foundation' },
-        canMatch: [formationEnabledGuard],
-        canActivate: [formationsQueueAuditorGuard, projectQueryParamGuard],
-        loadComponent: () => import('./modules/formations/formation-detail/formation-detail.component').then((m) => m.FormationDetailComponent),
+        pathMatch: 'full',
+        redirectTo: ({ params, queryParams }) =>
+          inject(Router).createUrlTree(['/project/overview'], { queryParams: { ...queryParams, project: params['projectSlug'] } }),
       },
       // Marketing OS agents — dark-launched behind `mktg-os-agents-enabled` (CanMatch); invisible when the flag is off.
       {

@@ -9,7 +9,8 @@ import { writerGuard } from '@shared/guards/writer.guard';
 export const VOTE_ROUTES: Routes = [
   {
     path: '',
-    loadComponent: () => import('./votes-dashboard/votes-dashboard.component').then((m) => m.VotesDashboardComponent),
+    // Picks the existing or the redesigned votes shell (VOTES_REDESIGN_FLAG, #6219); both render VotesDashboardComponent.
+    loadComponent: () => import('./votes-entry/votes-entry.component').then((m) => m.VotesEntryComponent),
     canActivate: [authGuard],
     data: { preload: true, preloadDelay: 1500 },
   },

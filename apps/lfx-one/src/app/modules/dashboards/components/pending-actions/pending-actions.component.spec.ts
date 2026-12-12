@@ -8,7 +8,6 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { PollStatus, PollType } from '@lfx-one/shared/enums';
 import type { Meeting, PendingActionItem, Vote } from '@lfx-one/shared/interfaces';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { LensService } from '@services/lens.service';
@@ -23,43 +22,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PendingActionsComponent } from './pending-actions.component';
 
-// #2732: the FormationItem row's rendering contract — the Me-lens design's badge, meta line, status
-// chip and one navigation to the checklist item. The RSVP/vote/invitation rows have no spec here;
-// this one is scoped to the formation row so it stays light.
-
-const formationRow = (overrides: Partial<PendingActionItem> = {}): PendingActionItem => ({
-  type: 'FormationItem',
-  badge: 'Acme Project',
-  text: 'Complete legal review',
-  icon: 'fa-light fa-diagram-project',
-  severity: 'accent',
-  buttonText: 'View item',
-  date: '2026-08-31',
-  formationProjectUid: 'project-1',
-  formationProjectSlug: 'acme-project',
-  formationItemKey: 'legal-review',
-  formationItemUid: 'item-1',
-  formationItemStatus: 'in_progress',
-  formationIsGating: true,
-  ...overrides,
-});
-
 // Spyable hide/dismiss mock: the Survey click contract (GH-2987) asserts no hide cookie is written.
 const hiddenActions = { isActionHidden: () => false, hideAction: vi.fn(), dismissAction: vi.fn() };
 const reviewClient = { approveApplication: vi.fn(), rejectApplication: vi.fn() };
 const meetingClient = { getMeeting: vi.fn(), getMeetingRsvpForCurrentUser: vi.fn(() => of(null)) };
 
-async function render(
-  actions: PendingActionItem[],
-  flagEnabled = true,
-  voteServiceOverrides: Record<string, unknown> = {}
-): Promise<ComponentFixture<PendingActionsComponent>> {
+async function render(actions: PendingActionItem[], voteServiceOverrides: Record<string, unknown> = {}): Promise<ComponentFixture<PendingActionsComponent>> {
   await TestBed.configureTestingModule({
     imports: [PendingActionsComponent],
     providers: [
       provideRouter([]),
       provideNoopAnimations(),
-      { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(flagEnabled) } },
       { provide: HiddenActionsService, useValue: hiddenActions },
       { provide: InvitationService, useValue: { resolvedInviteUids: signal(new Set<string>()) } },
       { provide: InvitationAcceptFlowService, useValue: {} },
@@ -94,52 +67,6 @@ async function render(
 
 const byTestId = (fixture: ComponentFixture<PendingActionsComponent>, id: string): HTMLElement | null =>
   fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
-
-describe('PendingActionsComponent — FormationItem row (#2732)', () => {
-  it('renders the violet "Formation item" badge, the bold title and the project · due · required-for-Active meta line', async () => {
-    const fixture = await render([formationRow()]);
-
-    const row = byTestId(fixture, 'dashboard-pending-actions-item-FormationItem');
-    expect(row).not.toBeNull();
-    const badge = row?.querySelector('lfx-tag');
-    expect(badge?.textContent).toContain('Formation item');
-
-    expect(byTestId(fixture, 'dashboard-pending-actions-title')?.textContent).toContain('Complete legal review');
-    expect(byTestId(fixture, 'dashboard-pending-actions-formation-project')?.textContent).toContain('Acme Project');
-    expect(byTestId(fixture, 'dashboard-pending-actions-formation-due')?.textContent).toContain('due Aug 31');
-    expect(byTestId(fixture, 'dashboard-pending-actions-formation-gating')?.textContent).toContain('required for Active');
-  });
-
-  it('renders the status chip from the item status', async () => {
-    const fixture = await render([formationRow({ formationItemStatus: 'blocked' })]);
-
-    expect(byTestId(fixture, 'dashboard-pending-actions-formation-status')?.textContent).toContain('Blocked');
-  });
-
-  it('links View item to the checklist with the item deep link, and offers no Dismiss', async () => {
-    const fixture = await render([formationRow()]);
-
-    const anchor = byTestId(fixture, 'dashboard-pending-actions-formation-view')?.querySelector('a');
-    expect(anchor?.getAttribute('href')).toBe('/project/formation?project=acme-project&item=legal-review');
-    expect(anchor?.textContent).toContain('View item');
-    expect(anchor?.getAttribute('aria-label')).toBe('View Complete legal review on the formation checklist');
-    expect(byTestId(fixture, 'dashboard-pending-actions-dismiss-FormationItem')).toBeNull();
-    expect(byTestId(fixture, 'dashboard-pending-actions-formation-open')).toBeNull();
-  });
-
-  it('omits the due segment when the row carries no date', async () => {
-    const fixture = await render([formationRow({ date: undefined })]);
-
-    expect(byTestId(fixture, 'dashboard-pending-actions-formation-project')).not.toBeNull();
-    expect(byTestId(fixture, 'dashboard-pending-actions-formation-due')).toBeNull();
-  });
-
-  it('renders no formation row while formation-enabled is off', async () => {
-    const fixture = await render([formationRow()], false);
-
-    expect(byTestId(fixture, 'dashboard-pending-actions-item-FormationItem')).toBeNull();
-  });
-});
 
 // GH-2987: a Survey row opens an external SurveyMonkey tab — a click is not a completion the app can
 // observe, so it must not write the 24h hide cookie; the row stays until the server drops it
@@ -214,7 +141,7 @@ describe('PendingActionsComponent — saved-only application review', () => {
     applicationApplicantEmail: 'applicant@example.com',
     ...overrides,
   });
-  const applications = () => [application('Group A'), application('Group B'), application('Group C'), formationRow()];
+  const applications = () => [application('Group A'), application('Group B'), application('Group C')];
   const surfaces = ['dashboard', 'drawer'] as const;
   const decisions = ['approve', 'reject'] as const;
   const cases = surfaces.flatMap((surface) => decisions.map((decision) => ({ surface, decision })));
@@ -316,7 +243,7 @@ describe('PendingActionsComponent — saved-only application review', () => {
       expect(reviewClient.rejectApplication).not.toHaveBeenCalled();
       await finishOverlay(decision, false, '  review notes  ');
       if (surface === 'dashboard') await openDrawer();
-      expect(document.body.querySelector('[data-testid="pending-actions-drawer-count"]')?.textContent).toContain('(4)');
+      expect(document.body.querySelector('[data-testid="pending-actions-drawer-count"]')?.textContent).toContain('(3)');
       expect(fixture.nativeElement.querySelectorAll('[data-testid="dashboard-pending-actions-item-JoinApplication"]')).toHaveLength(2);
       const controls = document.body.querySelectorAll<HTMLButtonElement>(
         '[data-testid*="application-approve"] button, [data-testid*="application-reject"] button'
@@ -329,7 +256,7 @@ describe('PendingActionsComponent — saved-only application review', () => {
       save.complete();
       await stabilize();
       expect(refresh).toHaveBeenCalledOnce();
-      expect(document.body.querySelector('[data-testid="pending-actions-drawer-count"]')?.textContent).toContain('(3)');
+      expect(document.body.querySelector('[data-testid="pending-actions-drawer-count"]')?.textContent).toContain('(2)');
       expect([...document.body.querySelectorAll('[data-testid="pending-actions-drawer-item-JoinApplication"]')].map((row) => row.textContent)).toEqual([
         expect.stringContaining('Group B'),
         expect.stringContaining('Group C'),
@@ -343,7 +270,7 @@ describe('PendingActionsComponent — saved-only application review', () => {
       expect(hiddenActions.dismissAction).not.toHaveBeenCalled();
       fixture.componentRef.setInput('pendingActions', applications());
       await stabilize();
-      expect(document.body.querySelector('[data-testid="pending-actions-drawer-count"]')?.textContent).toContain('(4)');
+      expect(document.body.querySelector('[data-testid="pending-actions-drawer-count"]')?.textContent).toContain('(3)');
       // A replacement feed can legitimately reinstate the same UID; it is reviewable again.
       await begin('drawer', 'approve');
       await finishOverlay('approve');
@@ -352,7 +279,7 @@ describe('PendingActionsComponent — saved-only application review', () => {
   );
 
   it.each(decisions)('keeps the drawer open when the final %s saves, through empty refresh and explicit close', async (decision) => {
-    fixture = await render(applications().slice(0, 3));
+    fixture = await render(applications());
     await openDrawer();
     const section = byTestId(fixture, 'dashboard-pending-actions-section');
     expect(section).not.toBeNull();
@@ -569,7 +496,7 @@ describe('PendingActionsComponent — vote dispatch by poll_type (#4076 review)'
 
   it('renders the compact inline ballot for a majority vote', async () => {
     const getVote = vi.fn().mockReturnValue(of(singleQuestionVote({ poll_type: PollType.MAJORITY })));
-    const fixture = await render([voteRow('vote-1')], true, { getVote });
+    const fixture = await render([voteRow('vote-1')], { getVote });
 
     clickVoteButton(fixture);
     await fixture.whenStable();
@@ -583,7 +510,7 @@ describe('PendingActionsComponent — vote dispatch by poll_type (#4076 review)'
     hiddenActions.dismissAction.mockClear();
     const getVote = vi.fn().mockReturnValue(of(singleQuestionVote({ poll_type: PollType.MAJORITY })));
     const submitMyResponse = vi.fn();
-    const fixture = await render([voteRow('vote-1')], true, { getVote, submitMyResponse });
+    const fixture = await render([voteRow('vote-1')], { getVote, submitMyResponse });
     TestBed.inject(UserService).impersonating.set(true);
 
     clickVoteButton(fixture);
@@ -605,7 +532,7 @@ describe('PendingActionsComponent — vote dispatch by poll_type (#4076 review)'
 
   it('falls back to the cast drawer for a ranked-choice vote', async () => {
     const getVote = vi.fn().mockReturnValue(of(singleQuestionVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE })));
-    const fixture = await render([voteRow('vote-1')], true, { getVote });
+    const fixture = await render([voteRow('vote-1')], { getVote });
     const castVoteRequested = vi.fn();
     fixture.componentInstance.castVoteRequested.subscribe(castVoteRequested);
 
@@ -622,7 +549,7 @@ describe('PendingActionsComponent — vote dispatch by poll_type (#4076 review)'
   // or Submit). The expanded row lifts the cap; a collapsed row and a drawer-bound vote keep it.
   it('lifts the row height cap only while the inline ballot is expanded', async () => {
     const getVote = vi.fn().mockReturnValue(of(singleQuestionVote({ poll_type: PollType.MAJORITY })));
-    const fixture = await render([voteRow('vote-1')], true, { getVote });
+    const fixture = await render([voteRow('vote-1')], { getVote });
     const row = (): HTMLElement => fixture.nativeElement.querySelector('[data-testid="dashboard-pending-actions-item-Vote"]');
 
     expect(row().classList).not.toContain('is-vote-expanded');
@@ -637,7 +564,7 @@ describe('PendingActionsComponent — vote dispatch by poll_type (#4076 review)'
 
   it('does not lift the cap for a drawer-bound vote', async () => {
     const getVote = vi.fn().mockReturnValue(of(singleQuestionVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE })));
-    const fixture = await render([voteRow('vote-1')], true, { getVote });
+    const fixture = await render([voteRow('vote-1')], { getVote });
 
     clickVoteButton(fixture);
     await fixture.whenStable();
@@ -652,7 +579,7 @@ describe('PendingActionsComponent — vote dispatch by poll_type (#4076 review)'
     hiddenActions.hideAction.mockClear();
     hiddenActions.dismissAction.mockClear();
     const getVote = vi.fn().mockReturnValue(of(singleQuestionVote({ poll_type: PollType.MAJORITY })));
-    const fixture = await render([voteRow('vote-1')], true, { getVote });
+    const fixture = await render([voteRow('vote-1')], { getVote });
     const row = (): HTMLElement => byTestId(fixture, 'dashboard-pending-actions-item-Vote')!;
 
     clickVoteButton(fixture);

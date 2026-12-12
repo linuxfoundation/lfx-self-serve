@@ -23,17 +23,11 @@ export interface CdpOverviewCompany {
   name: string;
 }
 
-/**
- * What the CDP key resolver serves a CDP id on a route an account shares: the section its view is logged as, and the
- * server flag that switches it on (`ServerFeatureFlag`, a server-only enum, hence the parameter).
- */
-export interface CdpKeyResolverSection<TFlag extends string = string> {
-  section: Extract<CdpSectionKey, 'overview' | 'projects'>;
-  flag: TFlag;
-}
+/** A CDP page served by an account endpoint the CDP key resolver answers for a CDP id; its view is logged as this section. */
+export type CdpAccountPageKey = Extract<CdpSectionKey, 'overview' | 'projects'>;
 
 /** The `outcome` of one `cdp_company_view` log event. */
-export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'off_by_design' | 'could_not_verify' | 'could_not_load' | 'error';
+export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'could_not_verify' | 'could_not_load' | 'error';
 
 /** What a CDP company service read answers: the value, or the refusal the controller sends as `{ code }`. */
 export type CdpCompanyServiceResult<T> =
@@ -79,11 +73,13 @@ export interface CdpCompanyRedirectRow {
 /**
  * One `CDP_PROJECTS` row (lfx-self-serve#6610): the columns of an `ORG_LENS_PROJECTS` row, keyed by the CDP id instead
  * of the account, plus the company's contributor and participant counts per project. Counts and labels only: the table
- * has no person column. The slug keys the per-row `project#viewer` check.
+ * has no person column. The slug keys the per-row `project#viewer` check. `IS_LF_PROJECT` is false for a project outside
+ * the LF, which has no v2 project to check.
  */
 export interface CdpProjectsRow extends OrgLensProjectRowColumns {
   CONTRIBUTORS_COUNT: number | null;
   PARTICIPANTS_COUNT: number | null;
+  IS_LF_PROJECT: boolean | null;
 }
 
 /** One `CDP_COMPANY_CONTRIBUTIONS` row. Counts and labels only: no member id. */

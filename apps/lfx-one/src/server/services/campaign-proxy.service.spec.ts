@@ -61,6 +61,7 @@ import { enums } from 'google-ads-api';
 
 import { fetchSafeUrl } from '../helpers/url-validation';
 import {
+  buildCampaignName,
   buildFinalUrl,
   CampaignProxyService,
   ensureShortGoogleDescription,
@@ -887,7 +888,10 @@ describe('CampaignProxyService Google extensions', () => {
       failNegatives?: boolean;
       failSnippets?: boolean;
       copy?: string;
+      ruleRewrite?: string;
       rewrite?: string;
+      sitelinkDescriptions?: string;
+      failSitelinkDescriptions?: boolean;
     } = {}
   ): void {
     const body = overrides.payload ?? payload;
@@ -918,8 +922,23 @@ describe('CampaignProxyService Google extensions', () => {
         if (overrides.failSnippets && String(init?.body ?? '').includes('Google Ads structured snippets for this')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
         }
+        if (overrides.ruleRewrite !== undefined && String(init?.body ?? '').includes('You rewrite Google Ads lines for an event')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: overrides.ruleRewrite } }] }), body: null };
+        }
         if (overrides.failNegatives && String(init?.body ?? '').includes('negative keywords for a paid search campaign')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        const sitelinkCall = String(init?.body ?? '').includes('You write the two description lines of Google Ads sitelinks');
+        if (overrides.failSitelinkDescriptions && sitelinkCall) {
+          return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        if (overrides.sitelinkDescriptions !== undefined && sitelinkCall) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ choices: [{ message: { content: overrides.sitelinkDescriptions } }] }),
+            body: null,
+          };
         }
         if (overrides.rewrite !== undefined && String(init?.body ?? '').includes('You shorten Google Ads descriptions')) {
           return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: overrides.rewrite } }] }), body: null };
@@ -954,8 +973,53 @@ describe('CampaignProxyService Google extensions', () => {
       }>
     );
 
-    // The fixed labels, in `SITELINK_SOURCES_EVENTS` order, with no descriptions: the pair is
-    // all-or-nothing upstream and nothing on the page supplies either line.
+    // The fixed labels, in `SITELINK_SOURCES_EVENTS` order. The stub's default answer to the description call is not
+    // one pair per sitelink, so none gets descriptions (#7093).
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+    ]);
+  });
+
+  it('adds the description lines the one sitelink call writes, keeping a sitelink whose pair is refused without (#7093)', async () => {
+    stubStream({
+      sitelinkDescriptions: JSON.stringify([
+        ['Every talk and workshop by day', 'Plan your days at the event'],
+        ['Meet the people behind the talks', 'Meet the people behind the talks'],
+      ]),
+    });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL, description1: 'Every talk and workshop by day', description2: 'Plan your days at the event' },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+    ]);
+  });
+
+  it('still emits the sitelinks, without descriptions, when the description call fails (#7093)', async () => {
+    stubStream({ failSitelinkDescriptions: true });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
     expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
       { text: 'View the Agenda', finalUrl: AGENDA_URL },
       { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
@@ -1339,6 +1403,30 @@ describe('CampaignProxyService Google extensions', () => {
       expect(rewriteCall()).toBeDefined();
       // One long sentence has no whole sentence to cut back to, so the fitting drops it: the ad keeps its minimum without it.
       expect(kept).toEqual(descriptions.slice(1));
+    });
+  });
+
+  describe('rewriting Google lines that break the ad copy rules (#7096)', () => {
+    const headlines = ['KubeCon EU 2026', 'Early Bird Pricing Ends Soon', 'Meet the Maintainers'];
+    const brief = async (ruleRewrite: string): Promise<string[]> => {
+      stubStream({ copy: JSON.stringify({ google_search: { headlines } }), ruleRewrite });
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['search'] },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+      const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
+      return copy['google_search']['headlines'] as string[];
+    };
+
+    it('keeps a rewrite of the line that breaks a rule, in its place', async () => {
+      expect(await brief(JSON.stringify(['Learn From the Maintainers']))).toEqual(['KubeCon EU 2026', 'Learn From the Maintainers', 'Meet the Maintainers']);
+    });
+
+    it('leaves the line to the rule check, which drops it, when the answer cannot be read', async () => {
+      expect(await brief('not a list')).toEqual(['KubeCon EU 2026', 'Meet the Maintainers']);
     });
   });
 
@@ -4122,5 +4210,22 @@ describe('CampaignProxyService legacy Google creators', () => {
 
     await expect(service[method](body)).rejects.toThrow('stop after the campaign payload');
     expect(gadsCampaignsCreate.mock.calls.at(-1)?.[0][0].geo_target_type_setting).toEqual({ positive_geo_target_type: enums.PositiveGeoTargetType.PRESENCE });
+  });
+});
+
+describe('buildCampaignName (#7126)', () => {
+  it.each([
+    ['KubeCon EU', '2027', 'Events | KubeCon EU 2027 | EMEA |'],
+    ['KubeCon EU 2027', '2027', 'Events | KubeCon EU 2027 | EMEA |'],
+    ['KubeCon EU', undefined, 'Events | KubeCon EU | EMEA |'],
+    ['KubeCon EU ', '2027', 'Events | KubeCon EU 2027 | EMEA |'],
+  ] as const)('the legacy name for %s with year %s starts %s', (eventName, eventYear, prefix) => {
+    const body = { eventName, eventYear, countryCode: 'ES', startDate: '2027-01-05' } as unknown as Parameters<typeof buildCampaignName>[0];
+    expect(buildCampaignName(body, 'Search').startsWith(prefix)).toBe(true);
+  });
+
+  it('still refuses a missing event name when a year is sent', () => {
+    const body = { eventYear: '2027', countryCode: 'ES' } as unknown as Parameters<typeof buildCampaignName>[0];
+    expect(() => buildCampaignName(body, 'Search')).toThrow();
   });
 });

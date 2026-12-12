@@ -1169,14 +1169,13 @@ export enum ServerFeatureFlag {
    * Asks campaign-service's account monitors for EVERY campaign on the shared ad account (#6209), not only
    * the ones recorded for the project, with each row saying which project recorded it or that it was
    * created outside LFX (linuxfoundation/lfx-v2-campaign-service#672, `scope=account`). Google Ads,
-   * LinkedIn, Meta, Reddit and X; Microsoft is account-wide already. Only meaningful with
-   * `LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR` on, since only that arm reads campaign-service.
+   * LinkedIn, Meta, Reddit, X and Microsoft (whose monitor reads account-wide anyway until campaign-service#755 adds
+   * `scope`). Only meaningful with `LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR` on, since only that arm reads campaign-service.
    *
-   * Sent only for a caller holding `global_marketing_ops` on the project (the LF marketing team), the
-   * relation campaign-service admits it on; everyone else, and a check that cannot be made, keeps the
-   * project-scoped read. Turn it on only once campaign-service has ACCOUNT_MONITOR_ACCOUNT_SCOPE_ENABLED
+   * Sent for every campaign manager whose request opts in (`accountWide=true`, from the Monitor and Optimize tabs):
+   * campaign-service admits it on `campaign_manager` since #749 (#7076). Turn it on only once campaign-service has ACCOUNT_MONITOR_ACCOUNT_SCOPE_ENABLED
    * on in the same environment: until then campaign-service answers `scope=account` with a 400 and the
-   * panel shows an error. That flag stays off until the #897 scope change is agreed. A read, so turning
+   * panel shows an error. Both are on in staging and prod since the 10–11 Dec decision (#7076). A read, so turning
    * it back off strands nothing. Same accepted values as the flags above.
    */
   CampaignServiceMonitorAccountScope = 'LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR_ACCOUNT_SCOPE',
@@ -1241,36 +1240,6 @@ export enum ServerFeatureFlag {
    * Removing the knob is part of that same step.
    */
   OrgEasyclaReturnInPath = 'ORG_EASYCLA_RETURN_IN_PATH',
-
-  /**
-   * Serves the CDP company Meetings and Groups sections to the CDP audience (LF staff only). OFF reports both sections `off-by-design` in the page payload and
-   * refuses their data with 403 `SECTION_OFF_BY_DESIGN`, so the browser needs no flag of its own.
-   *
-   * Unset in code means OFF; the chart default is ON since the parity check passed (2026-12-02), and setting it to
-   * `false` greys both sections again. The flag is a rollout switch, not the audience gate: the CDP audience
-   * gate in front of every CDP route already limits these sections to LF staff. It does not cover the Overview's meeting
-   * and governance figures, which read the invitation credits (DR-065). Rolling-update overlap is harmless: a page loaded
-   * from a flag-on pod whose section read lands on a flag-off pod shows the off state.
-   */
-  OrgLensCdpMeetingsGroups = 'LFX_ORG_LENS_CDP_MEETINGS_GROUPS',
-
-  /**
-   * Serves the Company Lens Overview of a CDP company (lfx-self-serve#6608). OFF reports the `overview` section
-   * `off-by-design` in the page payload, so the page renders "off by design" in its place and the navigation greys it,
-   * and every Overview data request made with a CDP id is refused with 403 `SECTION_OFF_BY_DESIGN` after the audience
-   * check. Requests made with an account id never read it. Unset in code means OFF. The chart default is "auto": on for
-   * the main dev release (NODE_ENV=development in namespace ui), off elsewhere; set "true" or "false" per environment.
-   */
-  OrgLensCdpOverview = 'LFX_ORG_LENS_CDP_OVERVIEW',
-
-  /**
-   * Serves the Company Lens Projects page of a CDP company (lfx-self-serve#6610). OFF reports the `projects` section
-   * `off-by-design` in the page payload, and `GET /api/orgs/{CDP id}/lens/projects` is refused with 403
-   * `SECTION_OFF_BY_DESIGN` after the audience check. Requests made with an account id never read it. Unset in code
-   * means OFF. The chart default is "false" until the warehouse tables are built in production; the chart also accepts
-   * "auto" (on for the main dev release only) and "true" or "false" per environment.
-   */
-  OrgLensCdpProjects = 'LFX_ORG_LENS_CDP_PROJECTS',
 
   /**
    * Opens the Company Lens "all employee view" (epic #5845): the `employee-view` qualification of

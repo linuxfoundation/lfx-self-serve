@@ -1407,6 +1407,22 @@ describe('VoteService', () => {
       expect(getProjectsByIds).not.toHaveBeenCalled();
     });
 
+    it.each(['active', 'ENDED', 'unrecognized'])('returns indexed status evidence without altering totals (%s)', async (status) => {
+      drainPages();
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status } }] });
+      const counts = await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, undefined, [], undefined, ['closed-a', 'outside-scope']);
+
+      expect(counts.all).toBe(1);
+      expect(counts.active).toBe(status === 'active' ? 1 : 0);
+      expect(counts.ended).toBe(status === 'ENDED' ? 1 : 0);
+      expect(counts.indexed_statuses).toEqual({
+        'closed-a': status === 'unrecognized' ? null : status.toLowerCase(),
+        'outside-scope': null,
+      });
+      expect(proxyRequest).toHaveBeenCalledTimes(1);
+      expect(proxyRequest.mock.calls[0][4]).not.toHaveProperty('closed_vote_uid');
+    });
+
     it('omits unset status-count narrowing and rejects a failed later status-counts page', async () => {
       drainPages();
       proxyRequest.mockResolvedValueOnce({ resources: [] });

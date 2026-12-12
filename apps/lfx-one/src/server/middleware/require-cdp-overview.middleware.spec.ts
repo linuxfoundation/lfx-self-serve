@@ -6,7 +6,7 @@ import '@angular/compiler';
 
 import { CDP_OVERVIEW_COMPANY_LOCALS_KEY, CDP_VIEW_OUTCOME_LOCALS_KEY } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const resolveCdpAudience = vi.fn();
 const getOverviewCompany = vi.fn();
@@ -62,48 +62,6 @@ describe('the Overview key resolver', () => {
     resolveCdpAudience.mockReset();
     getOverviewCompany.mockReset();
     logView.mockReset();
-    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  describe('while the CDP Overview flag is off', () => {
-    beforeEach(() => {
-      vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'false');
-    });
-
-    it('refuses a staff caller a CDP id with SECTION_OFF_BY_DESIGN, before any id lookup', async () => {
-      resolveCdpAudience.mockResolvedValue({ status: 'in' });
-
-      const { handler, res, next } = await runByAccountId(CDP_ID);
-
-      expect(res.statusCode).toBe(403);
-      expect(res.body).toEqual({ code: 'SECTION_OFF_BY_DESIGN' });
-      expect(res.locals[CDP_VIEW_OUTCOME_LOCALS_KEY]).toBe('off_by_design');
-      expect(handler).not.toHaveBeenCalled();
-      expect(next).not.toHaveBeenCalled();
-      expect(getOverviewCompany).not.toHaveBeenCalled();
-    });
-
-    it('still answers a non-staff caller as an unknown address', async () => {
-      resolveCdpAudience.mockResolvedValue({ status: 'out' });
-
-      const { res } = await runByAccountId(CDP_ID);
-
-      expect(res.statusCode).toBe(404);
-      expect(res.body).toEqual({ code: 'NOT_FOUND' });
-    });
-
-    it('leaves an account id to the account Overview, untouched', async () => {
-      const { handler, res, next } = await runByAccountId(ACCOUNT_ID);
-
-      expect(next).toHaveBeenCalledWith();
-      expect(handler).not.toHaveBeenCalled();
-      expect(resolveCdpAudience).not.toHaveBeenCalled();
-      expect(res.status).not.toHaveBeenCalled();
-    });
   });
 
   it('passes an account id on to the old check untouched, asking nothing of the CDP audience', async () => {
@@ -225,27 +183,7 @@ describe('the Projects key resolver', () => {
     getOverviewCompany.mockResolvedValue({ ok: true, value: { cdpId: CDP_ID, name: 'Acme' }, outcome: 'ok' });
   });
 
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('follows its own flag, not the Overview flag: off refuses a staff caller with SECTION_OFF_BY_DESIGN, logged as a Projects view', async () => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
-    vi.stubEnv('LFX_ORG_LENS_CDP_PROJECTS', 'false');
-
-    const { handler, res } = await runByOrgUid(CDP_ID);
-
-    expect(res.statusCode).toBe(403);
-    expect(res.body).toEqual({ code: 'SECTION_OFF_BY_DESIGN' });
-    expect(handler).not.toHaveBeenCalled();
-    expect(getOverviewCompany).not.toHaveBeenCalled();
-    expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, 'projects');
-  });
-
-  it('hands a listed company to the CDP handler while its flag is on, even with the Overview flag off', async () => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'false');
-    vi.stubEnv('LFX_ORG_LENS_CDP_PROJECTS', 'true');
-
+  it('hands a listed company to the CDP handler, logged as a Projects view', async () => {
     const { handler, res, next } = await runByOrgUid(CDP_ID);
 
     expect(handler).toHaveBeenCalledTimes(1);

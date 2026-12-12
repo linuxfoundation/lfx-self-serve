@@ -6,7 +6,7 @@ import '@angular/compiler';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { withCache, execute, viewableProjectSlugs } = vi.hoisted(() => ({ withCache: vi.fn(), execute: vi.fn(), viewableProjectSlugs: vi.fn() }));
+const { withCache, execute, projectViewAccess } = vi.hoisted(() => ({ withCache: vi.fn(), execute: vi.fn(), projectViewAccess: vi.fn() }));
 
 vi.mock('./snowflake.service', () => ({
   SnowflakeService: class {
@@ -17,7 +17,7 @@ vi.mock('./snowflake.service', () => ({
 }));
 vi.mock('./cdp-company.service', () => ({
   CdpCompanyService: class {
-    public viewableProjectSlugs = (...args: unknown[]) => viewableProjectSlugs(...args);
+    public projectViewAccess = (...args: unknown[]) => projectViewAccess(...args);
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -102,6 +102,7 @@ function row(overrides: Partial<CdpProjectsRow> = {}): CdpProjectsRow {
     DESCRIPTION: 'Container orchestration.',
     CONTRIBUTORS_COUNT: 3,
     PARTICIPANTS_COUNT: 2,
+    IS_LF_PROJECT: true,
     ...overrides,
   };
 }
@@ -126,13 +127,13 @@ describe('CdpProjectsService', () => {
   beforeEach(() => {
     withCache.mockReset();
     execute.mockReset();
-    viewableProjectSlugs.mockReset();
+    projectViewAccess.mockReset();
     withCache.mockImplementation(async (_key: string, _ttl: number, fetcher: () => Promise<unknown>) => fetcher());
   });
 
   it('reads the CDP rows by CDP id in rank order, cached in the CDP namespace, with no person column', async () => {
     execute.mockResolvedValue({ rows: [row()] });
-    viewableProjectSlugs.mockResolvedValue(new Set(['kubernetes']));
+    projectViewAccess.mockResolvedValue({ viewable: new Set(['kubernetes']), unresolved: new Set() });
 
     await service.getProjects(req, COMPANY);
 
@@ -140,13 +141,13 @@ describe('CdpProjectsService', () => {
     expect(sql).toMatch(/FROM \S+\.CDP_PROJECTS\s+WHERE CDP_ID = \?\s+ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC\s+LIMIT 50\s*$/);
     expect(sql).not.toMatch(/\b(ACCOUNT_ID|MEMBER_ID|PARTICIPANT_(ID|NAME|AVATAR_URL)|MAINTAINER_(NAME|AVATAR_URL))\b/);
     expect(binds).toEqual([CDP_ID]);
-    expect(options).toEqual({ expectMissingObject: 'CDP_PROJECTS' });
-    expect(withCache.mock.calls[0][0]).toBe(`cdp-company:v1:${CDP_ID}:projects:v1`);
+    expect(options).toEqual({ expectMissingObject: 'CDP_PROJECTS', expectInvalidIdentifier: 'IS_LF_PROJECT' });
+    expect(withCache.mock.calls[0][0]).toBe(`cdp-company:v1:${CDP_ID}:projects:v2`);
   });
 
   it('maps a row exactly as the account page does, with counts as anonymous people and no maintainers', async () => {
     execute.mockResolvedValue({ rows: [row()] });
-    viewableProjectSlugs.mockResolvedValue(new Set(['kubernetes']));
+    projectViewAccess.mockResolvedValue({ viewable: new Set(['kubernetes']), unresolved: new Set() });
 
     const result = await service.getProjects(req, COMPANY);
 
@@ -200,21 +201,51 @@ describe('CdpProjectsService', () => {
     execute.mockResolvedValue({
       rows: [row(), row({ PROJECT_SLUG: 'envoy', PROJECT_NAME: 'Envoy', DBT_RUN_AT: '2026-12-02T06:00:00.000Z', CONTRIBUTORS_COUNT: 9 })],
     });
-    viewableProjectSlugs.mockResolvedValue(new Set(['kubernetes']));
+    projectViewAccess.mockResolvedValue({ viewable: new Set(['kubernetes']), unresolved: new Set() });
 
     const result = await service.getProjects(req, COMPANY);
 
-    expect(viewableProjectSlugs).toHaveBeenCalledTimes(1);
-    expect(viewableProjectSlugs).toHaveBeenCalledWith(req, ['kubernetes', 'envoy']);
+    expect(projectViewAccess).toHaveBeenCalledTimes(1);
+    expect(projectViewAccess).toHaveBeenCalledWith(req, ['kubernetes', 'envoy']);
     expect(result.ok && result.value.projects.map((project) => project.slug)).toEqual(['kubernetes']);
     // The build time of the rows the caller sees, never of a hidden one.
     expect(result.ok && result.value.dataUpdatedAt).toBe('2026-12-01T06:00:00.000Z');
     if (result.ok) expectOnlyAllowedKeys(result.value);
   });
 
+  it('keeps a project outside the LF that no v2 project has the slug of, without a viewer check on it', async () => {
+    execute.mockResolvedValue({
+      rows: [
+        row(),
+        row({ PROJECT_SLUG: 'posthog', PROJECT_NAME: 'PostHog', FOUNDATION_ID: '__outside_lf__', FOUNDATION_SLUG: '__outside_lf__', IS_LF_PROJECT: false }),
+      ],
+    });
+    projectViewAccess.mockResolvedValue({ viewable: new Set(['kubernetes']), unresolved: new Set(['posthog']) });
+
+    const result = await service.getProjects(req, COMPANY);
+
+    expect(result.ok && result.value.projects.map((project) => [project.slug, project.foundation.slug])).toEqual([
+      ['kubernetes', 'cncf'],
+      ['posthog', 'outside-lf'],
+    ]);
+  });
+
+  it.each([
+    ['a project outside the LF that a v2 project has the slug of, which the caller cannot view', { IS_LF_PROJECT: false }, new Set<string>()],
+    ['an LF project no v2 project has the slug of', { IS_LF_PROJECT: true }, new Set(['envoy'])],
+    ['a project with an unknown LF flag no v2 project has the slug of', { IS_LF_PROJECT: null }, new Set(['envoy'])],
+  ])('hides %s', async (_label, overrides, unresolved) => {
+    execute.mockResolvedValue({ rows: [row({ PROJECT_SLUG: 'envoy', PROJECT_NAME: 'Envoy', ...overrides })] });
+    projectViewAccess.mockResolvedValue({ viewable: new Set(), unresolved });
+
+    const result = await service.getProjects(req, COMPANY);
+
+    expect(result.ok && result.value.projects).toEqual([]);
+  });
+
   it('answers SECTION_COULD_NOT_VERIFY when the viewer check fails', async () => {
     execute.mockResolvedValue({ rows: [row()] });
-    viewableProjectSlugs.mockRejectedValue(new Error('authorizer unavailable'));
+    projectViewAccess.mockRejectedValue(new Error('authorizer unavailable'));
 
     const result = await service.getProjects(req, COMPANY);
 
@@ -227,10 +258,45 @@ describe('CdpProjectsService', () => {
     const result = await service.getProjects(req, COMPANY);
 
     expect(result).toEqual({ ok: false, status: 503, code: 'SECTION_COULD_NOT_LOAD', outcome: 'could_not_load' });
-    expect(viewableProjectSlugs).not.toHaveBeenCalled();
+    expect(projectViewAccess).not.toHaveBeenCalled();
     const storable = withCache.mock.calls[0][4] as (value: { rows: unknown }) => boolean;
     expect(storable({ rows: null })).toBe(false);
     expect(storable({ rows: [] })).toBe(true);
+  });
+
+  describe('before the warehouse build adds IS_LF_PROJECT', () => {
+    const missingFlag = new Error("Snowflake query execution failed: SQL compilation error: error line 5 at position 8\ninvalid identifier 'IS_LF_PROJECT'");
+
+    it('reads the LF projects without the flag, each behind project#viewer, and never stores them', async () => {
+      const fetched: unknown[] = [];
+      withCache.mockImplementation(async (_key: string, _ttl: number, fetcher: () => Promise<unknown>) => {
+        const value = await fetcher();
+        fetched.push(value);
+        return value;
+      });
+      execute
+        .mockRejectedValueOnce(missingFlag)
+        .mockResolvedValueOnce({ rows: [row({ IS_LF_PROJECT: null }), row({ PROJECT_SLUG: 'envoy', PROJECT_NAME: 'Envoy', IS_LF_PROJECT: null })] });
+      projectViewAccess.mockResolvedValue({ viewable: new Set(['kubernetes']), unresolved: new Set(['envoy']) });
+
+      const result = await service.getProjects(req, COMPANY);
+
+      expect(result.ok && result.value.projects.map((project) => project.slug)).toEqual(['kubernetes']);
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(execute.mock.calls[1][0]).toMatch(/,\s*NULL AS IS_LF_PROJECT\s+FROM \S+\.CDP_PROJECTS\s+WHERE CDP_ID = \?/);
+      const storable = withCache.mock.calls[0][4] as (value: unknown) => boolean;
+      expect(fetched).toHaveLength(1);
+      expect(storable(fetched[0])).toBe(false);
+    });
+
+    it('still fails closed when another column is missing', async () => {
+      execute.mockRejectedValue(new Error("SQL compilation error: invalid identifier 'PROJECT_RANK'"));
+
+      const result = await service.getProjects(req, COMPANY);
+
+      expect(result).toEqual({ ok: false, status: 503, code: 'SECTION_COULD_NOT_LOAD', outcome: 'could_not_load' });
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('answers SECTION_COULD_NOT_LOAD when the read fails', async () => {
@@ -249,7 +315,7 @@ describe('CdpProjectsService', () => {
     ['null', null, 0],
   ])('builds placeholders from %s as a finite non-negative integer', async (_label, count, expected) => {
     execute.mockResolvedValue({ rows: [row({ CONTRIBUTORS_COUNT: count, PARTICIPANTS_COUNT: count })] });
-    viewableProjectSlugs.mockResolvedValue(new Set(['kubernetes']));
+    projectViewAccess.mockResolvedValue({ viewable: new Set(['kubernetes']), unresolved: new Set() });
 
     const result = await service.getProjects(req, COMPANY);
 
@@ -260,7 +326,7 @@ describe('CdpProjectsService', () => {
 
   it('answers an empty list for a company with no listed project', async () => {
     execute.mockResolvedValue({ rows: [] });
-    viewableProjectSlugs.mockResolvedValue(new Set());
+    projectViewAccess.mockResolvedValue({ viewable: new Set(), unresolved: new Set() });
 
     const result = await service.getProjects(req, COMPANY);
 

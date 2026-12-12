@@ -12,6 +12,8 @@ import {
   UpdateGroupsIOServiceRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
+import { MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH } from '@lfx-one/shared/constants';
+import { isMailingListId, isUuid } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
@@ -887,6 +889,106 @@ export class MailingListController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * PUT /mailing-lists/:id/artifacts/:artifactId
+   * Body: `{ name }`. Sets the display name of a document shared on the list; the Groups.io filename or link is never changed.
+   */
+  public async updateArtifact(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id, artifactId } = req.params;
+    const startTime = logger.startOperation(req, 'update_mailing_list_artifact', { mailing_list_id: id, artifact_id: artifactId });
+
+    try {
+      if (!this.validateArtifactIds(req, next, 'update_mailing_list_artifact')) {
+        return;
+      }
+
+      const body: unknown = req.body;
+      const name = typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>)['name'] : undefined;
+      const unknownKeys = typeof body === 'object' && body !== null ? Object.keys(body).filter((key) => key !== 'name') : [];
+      if (typeof name !== 'string' || !name.trim()) {
+        next(
+          ServiceValidationError.forField('name', 'Name is required', {
+            operation: 'update_mailing_list_artifact',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+      if (unknownKeys.length > 0) {
+        next(
+          ServiceValidationError.forField(unknownKeys[0], 'This field cannot be edited', {
+            operation: 'update_mailing_list_artifact',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+      if (name.trim().length > MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH) {
+        next(
+          ServiceValidationError.forField('name', `Name must be ${MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH} characters or fewer`, {
+            operation: 'update_mailing_list_artifact',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      const updated = await this.mailingListService.updateArtifactName(req, id, artifactId, { name: name.trim() });
+
+      logger.success(req, 'update_mailing_list_artifact', startTime, { mailing_list_id: id, artifact_id: artifactId });
+
+      res.status(200).json(updated);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * DELETE /mailing-lists/:id/artifacts/:artifactId
+   * Removes a document shared on the list from LFX. The message in Groups.io is untouched.
+   */
+  public async deleteArtifact(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id, artifactId } = req.params;
+    const startTime = logger.startOperation(req, 'delete_mailing_list_artifact', { mailing_list_id: id, artifact_id: artifactId });
+
+    try {
+      if (!this.validateArtifactIds(req, next, 'delete_mailing_list_artifact')) {
+        return;
+      }
+
+      await this.mailingListService.deleteArtifact(req, id, artifactId);
+
+      logger.success(req, 'delete_mailing_list_artifact', startTime, { mailing_list_id: id, artifact_id: artifactId });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Both ids are interpolated directly into the upstream request path, so anything that isn't an id is refused before it
+   * reaches the proxy layer. The artifact id is a UUID; the mailing list id is a UUID or, for a list synced from v1, the numeric
+   * group id. Calls `next(validationError)` and returns `false` when one is not.
+   */
+  private validateArtifactIds(req: Request, next: NextFunction, operation: string): boolean {
+    const { id, artifactId } = req.params;
+    const fields: [string, string, string, (value: string) => boolean][] = [
+      ['id', id, 'Mailing List ID must be a UUID or a numeric group id', isMailingListId],
+      ['artifactId', artifactId, 'Artifact ID must be a valid UUID', isUuid],
+    ];
+    for (const [field, value, message, isValid] of fields) {
+      if (!value || !isValid(value)) {
+        next(ServiceValidationError.forField(field, message, { operation, service: 'mailing_list_controller', path: req.path }));
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

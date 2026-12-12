@@ -55,9 +55,26 @@
     <tr [attr.data-row-index]="rowIndex" [attr.data-testid]="'event-row-' + event.id">
       <!-- Event Name -->
       <td>
-        <a [href]="event.url" target="_blank" rel="noopener noreferrer" class="lfx-table-name-link text-sm" [attr.data-testid]="'event-name-' + event.id">
-          {{ event.name }}
-        </a>
+        @if (showWorkspaceLink() && event.hasWorkspace) {
+          <a
+            [routerLink]="['/foundation/events', event.id]"
+            [queryParams]="workspaceQueryParams()"
+            class="lfx-table-name-link text-sm"
+            [attr.data-testid]="'event-name-' + event.id">
+            {{ event.name }}
+          </a>
+        } @else {
+          <a
+            [href]="event.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="lfx-table-name-link inline-flex items-baseline gap-1 text-sm"
+            [attr.data-testid]="'event-name-' + event.id">
+            {{ event.name }}
+            <i class="fa-light fa-arrow-up-right-from-square text-xs" aria-hidden="true"></i>
+            <span class="sr-only">(opens the event page in a new tab)</span>
+          </a>
+        }
       </td>
 
       <!-- Type -->
@@ -102,16 +119,55 @@
 
       <!-- Action -->
       <td>
-        <lfx-button
-          [label]="event.actionLabel"
-          severity="primary"
-          [outlined]="event.isOutlined"
-          [href]="event.url"
-          target="_blank"
-          rel="noopener noreferrer"
-          size="small"
-          styleClass="whitespace-nowrap"
-          [attr.data-testid]="'event-action-button-' + event.id" />
+        <div class="flex flex-wrap items-center gap-2">
+          @if (showWorkspaceLink() && event.hasWorkspace) {
+            <!-- The way into the workspace is a labelled button, not a cue on the name. -->
+            <lfx-button
+              [label]="isPastEvents() ? 'View Recap' : 'Workspace'"
+              severity="primary"
+              [routerLink]="['/foundation/events', event.id]"
+              [queryParams]="workspaceQueryParams()"
+              size="small"
+              styleClass="whitespace-nowrap"
+              [attr.data-testid]="'event-workspace-button-' + event.id" />
+            <lfx-button
+              label="Event page"
+              icon="fa-light fa-arrow-up-right-from-square"
+              iconPos="right"
+              severity="primary"
+              [outlined]="true"
+              [href]="event.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="small"
+              styleClass="whitespace-nowrap"
+              [attr.data-testid]="'event-action-button-' + event.id" />
+          } @else if (isPastEvents()) {
+            <lfx-button
+              [label]="event.actionLabel"
+              severity="primary"
+              [outlined]="event.isOutlined"
+              [href]="event.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="small"
+              styleClass="whitespace-nowrap"
+              [attr.data-testid]="'event-action-button-' + event.id" />
+          } @else {
+            <lfx-button
+              label="View event"
+              icon="fa-light fa-arrow-up-right-from-square"
+              iconPos="right"
+              severity="primary"
+              [outlined]="event.isOutlined"
+              [href]="event.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="small"
+              styleClass="whitespace-nowrap"
+              [attr.data-testid]="'event-action-button-' + event.id" />
+          }
+        </div>
       </td>
     </tr>
   </ng-template>

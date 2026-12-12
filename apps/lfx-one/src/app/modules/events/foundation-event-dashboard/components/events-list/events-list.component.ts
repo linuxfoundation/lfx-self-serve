@@ -5,10 +5,11 @@ import { NgClass } from '@angular/common';
 import { Component, computed, inject, input, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
+import { ProjectContextService } from '@app/shared/services/project-context.service';
 import { DEFAULT_EVENTS_PAGE_SIZE, EMPTY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
-import { EventStatusFilter, EventsResponse, EventTab, EventTabId, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
+import { EventStatusFilter, EventsResponse, EventTab, EventTabId, EventTypeFilter, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
-import { catchError, combineLatest, debounceTime, finalize, of, skip, switchMap, tap } from 'rxjs';
+import { catchError, combineLatest, debounceTime, defer, finalize, of, skip, switchMap } from 'rxjs';
 import { EventsTableComponent } from '../events-table/events-table.component';
 
 @Component({
@@ -19,10 +20,13 @@ import { EventsTableComponent } from '../events-table/events-table.component';
 export class EventsListComponent {
   private readonly eventsService = inject(EventsService);
   private readonly messageService = inject(MessageService);
+  private readonly projectContextService = inject(ProjectContextService);
 
   public readonly foundation = input<string | null>(null);
   public readonly searchQuery = input<string>('');
   public readonly status = input<string | null>(null);
+  /** Raw EVENT_CATEGORY to narrow to (the Type filter); null shows every type. */
+  public readonly category = input<string | null>(null);
 
   public readonly activeTab = signal<EventTabId>('upcoming');
 
@@ -82,6 +86,15 @@ export class EventsListComponent {
       .pipe(skip(1), takeUntilDestroyed())
       .subscribe(() => {
         this.upcomingEventsPage.set({ offset: 0, pageSize: this.upcomingEventsPage().pageSize });
+        this.pastEventsPage.set({ offset: 0, pageSize: this.pastEventsPage().pageSize });
+      });
+
+    // The Type filter narrows every tab, so every tab goes back to page 1.
+    toObservable(this.category)
+      .pipe(skip(1), takeUntilDestroyed())
+      .subscribe(() => {
+        this.upcomingEventsPage.set({ offset: 0, pageSize: this.upcomingEventsPage().pageSize });
+        this.registrationOpenEventsPage.set({ offset: 0, pageSize: this.registrationOpenEventsPage().pageSize });
         this.pastEventsPage.set({ offset: 0, pageSize: this.pastEventsPage().pageSize });
       });
   }
@@ -162,6 +175,9 @@ export class EventsListComponent {
     sortOrderSignal: WritableSignal<'ASC' | 'DESC'>,
     forcedStatus?: EventStatusFilter
   ): Signal<EventsResponse> {
+    // Raise loading inside the switchMap, not in a tap() ahead of it: switchMap unsubscribes the superseded request
+    // (running its finalize) before it calls this project function, so a tap() let the old request's finalize clear
+    // the flag for the request that replaced it and the stat cards read a count that was still in flight.
     return toSignal(
       toObservable(
         computed(() => ({
@@ -169,35 +185,42 @@ export class EventsListComponent {
           foundation: this.foundation(),
           searchQuery: this.searchQuery() || undefined,
           status: forcedStatus ?? ((this.status() ?? undefined) as EventStatusFilter | undefined),
+          category: (this.category() ?? undefined) as EventTypeFilter | undefined,
+          foundationSlug: this.projectContextService.selectedFoundation()?.slug,
           sortField: sortFieldSignal(),
           sortOrder: sortOrderSignal(),
         }))
       ).pipe(
         debounceTime(0),
-        tap(() => loadingSignal.set(true)),
-        switchMap(({ offset, pageSize, foundation, searchQuery, status, sortField, sortOrder }) =>
-          this.eventsService
-            .getEvents({
-              isPast,
-              offset,
-              pageSize,
-              projectNames: foundation ? [foundation] : undefined,
-              searchQuery,
-              status,
-              sortField,
-              sortOrder,
-            })
-            .pipe(
-              catchError(() => {
-                this.messageService.add({
-                  severity: 'error',
-                  summary: 'Error',
-                  detail: 'Failed to load events. Please try again.',
-                });
-                return of(EMPTY_EVENTS_RESPONSE);
-              }),
-              finalize(() => loadingSignal.set(false))
-            )
+        switchMap(({ offset, pageSize, foundation, searchQuery, status, category, foundationSlug, sortField, sortOrder }) =>
+          defer(() => {
+            loadingSignal.set(true);
+            return this.eventsService
+              .getEvents({
+                isPast,
+                offset,
+                pageSize,
+                projectNames: foundation ? [foundation] : undefined,
+                searchQuery,
+                status,
+                category,
+                foundationSlug,
+                sortField,
+                sortOrder,
+              })
+              .pipe(
+                catchError((error: unknown) => {
+                  console.error('Failed to load events', error);
+                  this.messageService.add({
+                    severity: 'error',
+                    summary: 'Error',
+                    detail: 'Failed to load events. Please try again.',
+                  });
+                  return of(EMPTY_EVENTS_RESPONSE);
+                }),
+                finalize(() => loadingSignal.set(false))
+              );
+          })
         )
       ),
       { initialValue: EMPTY_EVENTS_RESPONSE }

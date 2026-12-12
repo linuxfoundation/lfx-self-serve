@@ -26,6 +26,18 @@ export const COMMITTEE_DOCUMENT_NAME_MAX_LENGTH: Record<ProjectDocumentType, num
 /** Longest name the project service accepts when a project file, link or folder is updated. */
 export const PROJECT_DOCUMENT_NAME_MAX_LENGTH = 255;
 
+/** Tag the indexer puts on a soft-deleted mailing list artifact. The query service has no negative filter, so the tag is how they are counted. */
+export const DELETED_ARTIFACT_TAG = 'deleted:true';
+
+/** Prefix of the uid a mailing list document row carries: `groupsio_artifact:<artifact id>`. */
+export const MAILING_LIST_ARTIFACT_UID_PREFIX = 'groupsio_artifact:';
+
+/** Message returned when a caller without writer access on a mailing list tries to rename or delete one of its documents. */
+export const MAILING_LIST_ARTIFACT_WRITE_DENIED_MESSAGE = 'You do not have permission to manage documents on this mailing list';
+
+/** Longest display name a mailing list artifact accepts when renamed; a longer one is refused with a 400. */
+export const MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH = 255;
+
 /** Upstream path segment each group/project document type lives under (`/committees/{id}/folders/{uid}`, `/projects/{id}/documents/{uid}`). */
 export const DOCUMENT_UPSTREAM_PATH_SEGMENTS: Record<ProjectDocumentType, string> = {
   folder: 'folders',

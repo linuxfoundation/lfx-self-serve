@@ -5,6 +5,7 @@
 
 import {
   COMING_SOON_SENTINEL,
+  GATEWAZE_EVENT_ID_LIKE,
   DEFAULT_EVENT_SORT_FIELD,
   DEFAULT_VISA_REQUEST_SORT_FIELD,
   EVENT_REQUEST_SOURCE_TABLES,
@@ -511,7 +512,7 @@ export class EventsService {
   }
 
   public async getEvents(req: Request, options: GetEventsOptions): Promise<EventsResponse> {
-    const { isPast, eventId, projectNames, searchQuery, status, sortField: rawSortField, pageSize, offset, sortOrder } = options;
+    const { isPast, eventId, projectNames, searchQuery, status, category, sortField: rawSortField, pageSize, offset, sortOrder } = options;
     const sortField = rawSortField && VALID_EVENT_SORT_FIELDS.has(rawSortField) ? rawSortField : DEFAULT_EVENT_SORT_FIELD;
     const normalizedSortOrder: EventSortOrder = sortOrder === 'DESC' ? 'DESC' : 'ASC';
     const normalizedPageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : 10;
@@ -532,6 +533,36 @@ export class EventsService {
     const eventIdFilter = eventId ? 'AND EVENT_ID = ?' : '';
     const projectNamesFilter = projectNames && projectNames.length > 0 ? `AND PROJECT_NAME IN (${projectNames.map(() => '?').join(', ')})` : '';
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
+    const categoryFilter = category ? 'AND EVENT_CATEGORY = ?' : '';
+    // One row per event: a Gatewaze row that repeats a warehouse row (same project, dates and city) is dropped here, in the
+    // query, so page size and total stay right. The warehouse row is the one that can have a workspace, so the Gatewaze row
+    // is dropped only when its twin passes the same list filters (search, status, type, past/upcoming); otherwise the
+    // twin would not be shown and the event would vanish. Names are not compared, since the two sources title the same
+    // event differently. A Gatewaze row with no twin stays.
+    let twinStatusFilter = '';
+    if (status === COMING_SOON_SENTINEL) {
+      twinStatusFilter = "AND D.EVENT_STATUS IN ('Pending', 'Planned')";
+    } else if (status) {
+      twinStatusFilter = 'AND D.EVENT_STATUS = ?';
+    }
+    const duplicateFilter = eventId
+      ? ''
+      : `AND NOT (
+          E.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+          AND EXISTS (
+            SELECT 1 FROM ANALYTICS.SILVER_DIM.EVENTS D
+            WHERE D.EVENT_ID NOT LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+              AND D.PROJECT_NAME = E.PROJECT_NAME
+              AND D.EVENT_START_DATE = E.EVENT_START_DATE
+              AND D.EVENT_END_DATE = E.EVENT_END_DATE
+              AND LOWER(D.EVENT_CITY) = LOWER(E.EVENT_CITY)
+              AND D.EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+              ${isPast !== undefined ? `AND D.EVENT_IS_PAST = ${isPast ? 'TRUE' : 'FALSE'}` : ''}
+              ${searchQuery ? 'AND D.EVENT_NAME ILIKE ?' : ''}
+              ${twinStatusFilter}
+              ${category ? 'AND D.EVENT_CATEGORY = ?' : ''}
+          )
+        )`;
     let statusFilter = '';
     if (status === COMING_SOON_SENTINEL) {
       statusFilter = "AND EVENT_STATUS IN ('Pending', 'Planned')";
@@ -565,6 +596,8 @@ export class EventsService {
         ${projectNamesFilter}
         ${searchQueryFilter}
         ${statusFilter}
+        ${categoryFilter}
+        ${duplicateFilter}
       GROUP BY
         E.EVENT_ID,
         EVENT_NAME,
@@ -585,6 +618,13 @@ export class EventsService {
     if (projectNames && projectNames.length > 0) binds.push(...projectNames);
     if (searchQuery) binds.push(`%${searchQuery}%`);
     if (status && status !== COMING_SOON_SENTINEL) binds.push(status);
+    if (category) binds.push(category);
+    if (!eventId) {
+      // The twin check repeats the list filters, in the order the duplicate predicate lists them.
+      if (searchQuery) binds.push(`%${searchQuery}%`);
+      if (status && status !== COMING_SOON_SENTINEL) binds.push(status);
+      if (category) binds.push(category);
+    }
 
     logger.debug(req, 'get_events', 'Executing events query', { bind_count: binds.length });
 
@@ -1469,6 +1509,8 @@ export class EventsService {
       status: row.EVENT_STATUS ?? null,
       isPast: row.IS_PAST_EVENT,
       attendees: row.ATTENDEES ?? null,
+      // Marked later by the controller, which alone knows the caller and the foundation.
+      hasWorkspace: false,
     };
   }
 

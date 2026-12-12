@@ -231,6 +231,8 @@ export interface ProjectDocument {
   committee_uid?: string;
   /** Mailing list UID — set on mailing list rows whose list resolved, so the UI can open the list's details page (the numeric groups.io id is not what that page opens by) */
   mailing_list_uid?: string;
+  /** Whether the viewer has writer access on the mailing list a mailing list artifact belongs to. */
+  mailing_list_writable?: boolean;
   /** Past meeting id (`meeting_and_occurrence_id`) — set on recording, transcript and summary rows so the UI can open the past meeting details */
   past_meeting_id?: string;
   /** Summary UID — set on past_meeting_summary rows for the preview dialog */

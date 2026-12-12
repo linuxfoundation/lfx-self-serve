@@ -46,6 +46,8 @@ export * from './api.interface';
 
 // Campaign interfaces
 export * from './campaign.interface';
+export * from './campaign-email-hero-image.interface';
+export * from './campaign-survey-audience.interface';
 export * from './campaign-optimize.interface';
 export * from './campaign-keyword-history.interface';
 
@@ -212,6 +214,9 @@ export * from './health-metrics.interface';
 
 // Health Metrics Engagement page (LFXV2-3366) interfaces
 export * from './health-metrics-engagement.interface';
+
+// Foundation lens event workspace (#6720) interfaces
+export * from './event-workspace.interface';
 
 // Health Metrics Events page interfaces
 export * from './health-metrics-events.interface';

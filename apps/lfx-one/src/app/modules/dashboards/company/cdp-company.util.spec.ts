@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { cdpCompanyShellEmptyState } from './cdp-company.util';
 
 describe('cdpCompanyShellEmptyState', () => {
-  it('renders "off by design" in place of a routed page the server reports off (the Overview behind its flag)', () => {
+  it('renders "off by design" in place of a routed page the page does not mark on', () => {
     expect(cdpCompanyShellEmptyState('ok', true)).toBe('off-by-design');
   });
 
