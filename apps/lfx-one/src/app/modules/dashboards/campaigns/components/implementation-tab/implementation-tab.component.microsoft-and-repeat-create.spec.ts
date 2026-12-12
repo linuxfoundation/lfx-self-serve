@@ -955,6 +955,17 @@ describe('ImplementationTabComponent already created for this event', () => {
 
     expect(settled).toHaveBeenCalledTimes(1);
   });
+
+  // #7148, wiring only: which rows qualify is campaignAbandonEtag's (campaign-abandon.utils.spec.ts).
+  it('offers Abandon only on an unresolved row, with its etag', () => {
+    setList([
+      { ...doc('stuck', 'google-ads', 'pending', 2), etag: '"5"' },
+      { ...doc('live', 'google-ads', 'active', 1), etag: '"2"' },
+    ]);
+
+    expect(q('implementation-abandon-ask-stuck')).not.toBeNull();
+    expect(q('implementation-existing-abandon-row-live')).toBeNull();
+  });
 });
 
 /**

@@ -9606,6 +9606,11 @@ export interface CampaignExistingRow {
    * can be read (#7137). Absent (false) on a just-created row until the index lists it.
    */
   adStrengthReadable?: boolean;
+  /**
+   * The `If-Match` for abandoning this row (#7148): set only on a row whose create was left
+   * unresolved and that carries its brief and etag, which is when the Abandon control is shown.
+   */
+  abandonEtag?: string;
 }
 
 /**
@@ -11743,6 +11748,15 @@ export interface AdStrengthSummary {
 }
 
 /** The Ad Strength panel's state on one "Already created" row. */
+/**
+ * The Abandon control on an "Already created" row (#7148): idle, asking the operator to confirm,
+ * sending, or showing why abandon failed (`message`).
+ */
+export interface CampaignAbandonControlState {
+  status: 'idle' | 'confirming' | 'working' | 'error';
+  message: string;
+}
+
 export interface CampaignAdStrengthPanelState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   summary: AdStrengthSummary | null;

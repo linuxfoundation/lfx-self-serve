@@ -866,6 +866,7 @@ import {
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
+import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { isAdStrengthReadable } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
 import {
   campaignExistingPlatformNotices,
@@ -873,6 +874,7 @@ import {
   campaignsToCheckForUpstreamRemoval,
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
 
+import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
 import { CampaignAdStrengthPanelComponent } from '../campaign-ad-strength-panel/campaign-ad-strength-panel.component';
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
 import { CampaignBudgetOverviewComponent } from '../campaign-budget-overview/campaign-budget-overview.component';
@@ -972,6 +974,7 @@ let linkedInVariantKeySequence = 0;
   selector: 'lfx-implementation-tab',
   imports: [
     ReactiveFormsModule,
+    CampaignAbandonControlComponent,
     CampaignAdStrengthPanelComponent,
     ButtonComponent,
     FileUploadComponent,
@@ -1838,6 +1841,9 @@ export class ImplementationTabComponent implements OnInit {
 
   /** Asks the parent to read the campaign list again after a failed read. */
   public readonly retryBriefCampaigns = output<void>();
+
+  /** Asks the parent to read the campaign list again after a row was abandoned (#7148). */
+  public readonly campaignAbandoned = output<void>();
 
   /**
    * A create job reached a terminal state, so the campaigns already created for this event may have
@@ -13330,6 +13336,7 @@ export class ImplementationTabComponent implements OnInit {
           labels: campaignLabelColumns(campaign, this.labelTimeZone),
           briefId: campaign.brief_id,
           adStrengthReadable: isAdStrengthReadable(campaign, this.upstreamRemovedIds()),
+          abandonEtag: campaignAbandonEtag(campaign),
         }))
     );
   }

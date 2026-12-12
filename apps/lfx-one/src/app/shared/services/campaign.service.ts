@@ -1284,6 +1284,20 @@ export class CampaignService {
   }
 
   /**
+   * Abandons ONE campaign whose create was left unresolved (#7148), so its slot can be created
+   * again. campaign-service touches nothing on the ad platform. `etag` is the row's `If-Match`. The
+   * error is logged and rethrown; the caller decides what the row shows.
+   */
+  public abandonCampaign(projectSlug: string, briefId: string, campaignId: string, etag: string): Observable<void> {
+    return this.http.post<void>(`/api/campaigns/${encodeURIComponent(campaignId)}/abandon`, { project: projectSlug, briefId, etag }).pipe(
+      catchError((error) => {
+        console.error('Failed to abandon campaign', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
    * Reads Google's Ad Strength for ONE Google Ads campaign on a brief (#7137). Every read reaches
    * Google, so the Implement tab calls it per row, only when the operator asks. The error is logged
    * and rethrown; the caller decides what the row shows.

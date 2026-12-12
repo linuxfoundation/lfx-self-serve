@@ -473,6 +473,7 @@ import {
   CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
   NEWSLETTER_BODY_IMAGE_LIMIT,
+  CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 
@@ -4136,6 +4137,78 @@ export class CampaignController {
       logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, window: result.window });
       res.json(result);
     } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Abandon ONE campaign whose create was left unresolved (#7148), so its slot can be created again.
+   * Body: `{ project, briefId, etag }`. Gated like `getCampaignAdStrength`: behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS` (404 while off), the campaign and `briefId` checked as
+   * UUIDs, `project` and `etag` required. campaign-service decides who may abandon
+   * (global_marketing_ops) and which rows qualify; its refusals are relayed as they come, except a
+   * 404 with no campaign-service body, which is the route not being there: "not served here".
+   */
+  public async abandonCampaign(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_abandon';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code: CAMPAIGN_ABANDON_NOT_SERVED_CODE })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const body: Record<string, unknown> = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const briefId = typeof body['briefId'] === 'string' ? body['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', 'the brief UUID is required to abandon a campaign', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    const projectSlug = typeof body['project'] === 'string' ? body['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    const etag = typeof body['etag'] === 'string' ? body['etag'].trim() : '';
+    if (etag.length === 0) {
+      next(
+        ServiceValidationError.forField('etag', "the campaign's etag is required to abandon it", { operation, service: 'campaign_controller', path: req.path })
+      );
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug });
+    try {
+      await this.campaignServiceClient.abandonCampaign(req, { projectSlug, briefId, campaignId, etag });
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug });
+      res.status(204).end();
+    } catch (error) {
+      const errorBody: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
+      const fromCampaignService = !!errorBody && typeof errorBody === 'object' && typeof (errorBody as { message?: unknown }).message === 'string';
+      if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
+        next(
+          new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code: CAMPAIGN_ABANDON_NOT_SERVED_CODE })
+        );
+        return;
+      }
       next(error);
     }
   }

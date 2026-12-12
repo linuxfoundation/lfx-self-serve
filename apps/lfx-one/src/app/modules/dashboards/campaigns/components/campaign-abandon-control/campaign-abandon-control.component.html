@@ -1,0 +1,54 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-1" [attr.data-testid]="'implementation-abandon-' + campaignId()">
+  @switch (state().status) {
+    @case ('confirming') {
+      <p class="text-xs text-gray-700" [attr.data-testid]="'implementation-abandon-confirm-text-' + campaignId()">
+        Abandon this record? LFX stops tracking it, so this slot can be created again. The campaign on {{ platformLabel() }} is not changed: remove it there if
+        you don't want it.
+      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          (click)="confirm()"
+          [attr.aria-label]="'Abandon the record for ' + campaignName()"
+          class="rounded-md border border-red-300 bg-white px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+          [attr.data-testid]="'implementation-abandon-confirm-' + campaignId()">
+          Abandon record
+        </button>
+        <button
+          type="button"
+          (click)="cancel()"
+          class="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+          [attr.data-testid]="'implementation-abandon-cancel-' + campaignId()">
+          Cancel
+        </button>
+      </div>
+    }
+    @default {
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          (click)="ask()"
+          [disabled]="state().status === 'working'"
+          [attr.aria-busy]="state().status === 'working' ? 'true' : null"
+          [attr.aria-label]="'Abandon the unresolved record for ' + campaignName()"
+          class="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          [attr.data-testid]="'implementation-abandon-ask-' + campaignId()">
+          @if (state().status === 'working') {
+            <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+          }
+          Abandon
+        </button>
+        <span class="text-xs text-gray-600">The create for this campaign did not finish.</span>
+      </div>
+    }
+  }
+  <!-- Always rendered so the polite region exists before the text it announces. -->
+  <span class="text-xs" role="status" aria-live="polite">
+    @if (state().status === 'error') {
+      <span class="text-red-600" [attr.data-testid]="'implementation-abandon-error-' + campaignId()">{{ state().message }}</span>
+    }
+  </span>
+</div>

@@ -2526,6 +2526,7 @@
               [briefCampaignsLoading]="briefCampaignsLoading()"
               [multiCampaignPlatforms]="briefCampaignsMultiCampaignPlatforms()"
               (retryBriefCampaigns)="refreshImplementCampaigns()"
+              (campaignAbandoned)="refreshImplementCampaigns()"
               (createJobSettled)="refreshImplementCampaigns()"
               (openSavedBriefRequested)="onOpenSavedBriefFromImplement()"
               (editBriefRequested)="onEditBriefFromImplement()"
