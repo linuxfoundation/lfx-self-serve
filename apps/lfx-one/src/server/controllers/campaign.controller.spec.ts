@@ -54,6 +54,7 @@ import {
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
   TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS,
+  CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput } from '@lfx-one/shared/interfaces';
 
@@ -81,6 +82,7 @@ const {
   listBriefCampaigns,
   getBriefMetrics,
   getCampaignMetrics,
+  getCampaignAdStrength,
   svcListAudiences,
   svcGetKeywords,
   svcResolveCampaign,
@@ -129,6 +131,7 @@ const {
   listBriefCampaigns: vi.fn(),
   getBriefMetrics: vi.fn(),
   getCampaignMetrics: vi.fn(),
+  getCampaignAdStrength: vi.fn(),
   svcListAudiences: vi.fn(),
   svcGetKeywords: vi.fn(),
   svcResolveCampaign: vi.fn(),
@@ -174,6 +177,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public listBriefCampaigns = listBriefCampaigns;
       public getBriefMetrics = getBriefMetrics;
       public getCampaignMetrics = getCampaignMetrics;
+      public getCampaignAdStrength = getCampaignAdStrength;
       public listAudiences = svcListAudiences;
       public getGoogleAdsKeywords = svcGetKeywords;
       public resolveGoogleAdsCampaign = svcResolveCampaign;
@@ -15525,5 +15529,61 @@ describe('CampaignController.uploadEmailHeroImage', () => {
     expect(error.statusCode).toBe(415);
     expect(error.message).toBe(CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE);
     expect(res.status).not.toHaveBeenCalled();
+  });
+});
+
+// #7137: campaign-service's own 404 sentence is relayed; a 404 with no campaign-service error body
+// (the route not there, as before its release) is "not served here", with its own code.
+describe('CampaignController.getCampaignAdStrength 404s', () => {
+  const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+  const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+  const req = {
+    query: { project: 'cncf', briefId: BRIEF_ID },
+    params: { campaignId: CAMPAIGN_ID },
+    path: `/api/campaigns/${CAMPAIGN_ID}/ad-strength`,
+  } as unknown as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isServerFeatureEnabled.mockImplementation((flag: ServerFeatureFlag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+  });
+  afterEach(() => {
+    isServerFeatureEnabled.mockReset();
+  });
+
+  it.each([
+    ['a campaign-service 404 keeps its error', { message: 'Google holds no live campaign with this id' }, 'NOT_FOUND'],
+    ['a 404 with no error body is not served here', null, CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE],
+  ])('%s', async (_label, errorBody, code) => {
+    getCampaignAdStrength.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(404, 'Not Found', errorBody, 'campaign-service', '/x'));
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignAdStrength(req, buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code }));
+  });
+
+  it('answers 404 with the not-served code and no upstream call while campaign-service briefs are off', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignAdStrength(req, buildRes(), next);
+
+    expect(getCampaignAdStrength).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE }));
+  });
+
+  it.each([
+    ['a campaign id that is not a UUID', { project: 'cncf', briefId: BRIEF_ID }, 'c-1'],
+    ['a briefId that is not a UUID', { project: 'cncf', briefId: 'b-1' }, CAMPAIGN_ID],
+    ['no project', { briefId: BRIEF_ID }, CAMPAIGN_ID],
+  ])('refuses a request with %s before any upstream call', async (_label, query, campaignId) => {
+    const next = vi.fn() as unknown as NextFunction;
+    const bad = { query, params: { campaignId }, path: `/api/campaigns/${campaignId}/ad-strength` } as unknown as Request;
+
+    await new CampaignController().getCampaignAdStrength(bad, buildRes(), next);
+
+    expect(getCampaignAdStrength).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
   });
 });

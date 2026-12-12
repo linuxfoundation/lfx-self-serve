@@ -473,6 +473,7 @@ import {
   CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
   NEWSLETTER_BODY_IMAGE_LIMIT,
+  CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
@@ -4135,6 +4136,79 @@ export class CampaignController {
       logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, window: result.window });
       res.json(result);
     } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Read Google's Ad Strength for ONE Google Ads campaign on a brief (#7137): the Implement tab's
+   * "Already created" panel asks for it per row, on demand, because every read reaches Google.
+   *
+   * Gated and validated exactly as `getCampaignMetrics`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required. Upstream's
+   * refusals are relayed as they come.
+   */
+  public async getCampaignAdStrength(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_ad_strength_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's ad strength", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug });
+    try {
+      const result = await this.campaignServiceClient.getCampaignAdStrength(req, projectSlug, briefId, campaignId);
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, ads: result.ads.length, asset_groups: result.asset_groups.length });
+      res.json(result);
+    } catch (error) {
+      // campaign-service answers its own 404s (no connection, campaign gone from Google) with a JSON
+      // error body. A 404 without one is the route not being there at all, such as a campaign-service
+      // that predates the read: that is "not served here", not a sentence to relay.
+      const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
+      const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
+      if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
+        next(
+          new ResourceNotFoundError('Route', undefined, {
+            operation,
+            service: 'campaign_controller',
+            path: req.path,
+            code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
+          })
+        );
+        return;
+      }
       next(error);
     }
   }

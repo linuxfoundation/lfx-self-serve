@@ -864,12 +864,14 @@ import {
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
+import { isAdStrengthReadable } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
 import {
   campaignExistingPlatformNotices,
   campaignRemovedUpstream,
   campaignsToCheckForUpstreamRemoval,
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
 
+import { CampaignAdStrengthPanelComponent } from '../campaign-ad-strength-panel/campaign-ad-strength-panel.component';
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
 import { CampaignBudgetOverviewComponent } from '../campaign-budget-overview/campaign-budget-overview.component';
 import { CampaignCreateAnotherDialogComponent } from '../campaign-create-another-dialog/campaign-create-another-dialog.component';
@@ -968,6 +970,7 @@ let linkedInVariantKeySequence = 0;
   selector: 'lfx-implementation-tab',
   imports: [
     ReactiveFormsModule,
+    CampaignAdStrengthPanelComponent,
     ButtonComponent,
     FileUploadComponent,
     AutocompleteComponent,
@@ -13317,6 +13320,8 @@ export class ImplementationTabComponent implements OnInit {
             : campaign.status.replace(/_/g, ' '),
           slot: typeof campaign.slot_version === 'number' ? String(campaign.slot_version) : CAMPAIGN_LABEL_ABSENT,
           labels: campaignLabelColumns(campaign, this.labelTimeZone),
+          briefId: campaign.brief_id,
+          adStrengthReadable: isAdStrengthReadable(campaign, this.upstreamRemovedIds()),
         }))
     );
   }

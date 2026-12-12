@@ -326,6 +326,10 @@ router.post('/:campaignId/negative-keywords', (req, res, next) => campaignContro
 // Order is safe because the only fixed `/<segment>/metrics` GET, `/brief/metrics`, is registered ABOVE
 // and so matches first; no fixed `/x/metrics` GET is registered after this one for it to shadow.
 router.get('/:campaignId/metrics', (req, res, next) => campaignController.getCampaignMetrics(req, res, next));
+// One Google campaign's Ad Strength (`get-campaign-ad-strength`, #7137): the Implement tab's per-row
+// check. Takes `?project=&briefId=`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off.
+// No fixed `/<segment>/ad-strength` route exists for this one to shadow.
+router.get('/:campaignId/ad-strength', (req, res, next) => campaignController.getCampaignAdStrength(req, res, next));
 
 // --- Optimize: campaign-service reads and levers ------------------------------
 //
