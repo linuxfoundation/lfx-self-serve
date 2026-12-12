@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { NgClass } from '@angular/common';
-import { Component, computed, inject, input, Signal, signal, WritableSignal } from '@angular/core';
+import { isPlatformServer, NgClass } from '@angular/common';
+import { Component, computed, inject, input, PLATFORM_ID, Signal, signal, TransferState, WritableSignal, makeStateKey } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
 import { ProjectContextService } from '@app/shared/services/project-context.service';
@@ -11,6 +11,8 @@ import { EventStatusFilter, EventsResponse, EventTab, EventTabId, EventTypeFilte
 import { MessageService } from 'primeng/api';
 import { catchError, combineLatest, debounceTime, finalize, of, skip, switchMap, tap } from 'rxjs';
 import { EventsTableComponent } from '../events-table/events-table.component';
+
+type CountKey = 'upcoming' | 'registrationOpen' | 'past';
 
 @Component({
   selector: 'lfx-foundation-events-list',
@@ -21,6 +23,8 @@ export class EventsListComponent {
   private readonly eventsService = inject(EventsService);
   private readonly messageService = inject(MessageService);
   private readonly projectContextService = inject(ProjectContextService);
+  private readonly transferState = inject(TransferState);
+  private readonly isServer = isPlatformServer(inject(PLATFORM_ID));
 
   public readonly foundation = input<string | null>(null);
   public readonly searchQuery = input<string>('');
@@ -33,6 +37,11 @@ export class EventsListComponent {
   public readonly upcomingEventsLoading = signal(true);
   public readonly registrationOpenEventsLoading = signal(true);
   public readonly pastEventsLoading = signal(true);
+
+  // A tab's count is "ready" once a response has landed (or the server rendered one into the
+  // transfer state). Until then the stat cards show a dash; after that a refetch keeps the last
+  // count on screen instead of flipping back to a dash while the new read is in flight.
+  private readonly countReady: Record<CountKey, WritableSignal<boolean>> = { upcoming: signal(false), registrationOpen: signal(false), past: signal(false) };
 
   protected readonly upcomingEventsPage = signal<PageChangeEvent>({ offset: 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE });
   protected readonly registrationOpenEventsPage = signal<PageChangeEvent>({ offset: 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE });
@@ -64,9 +73,9 @@ export class EventsListComponent {
   // Per-count loading so each tab/stat reveals its number as soon as its own
   // request finishes — a slow tab no longer blocks the others.
   public readonly countLoading = computed(() => ({
-    upcoming: this.upcomingEventsLoading(),
-    registrationOpen: this.registrationOpenEventsLoading(),
-    past: this.pastEventsLoading(),
+    upcoming: this.upcomingEventsLoading() && !this.countReady.upcoming(),
+    registrationOpen: this.registrationOpenEventsLoading() && !this.countReady.registrationOpen(),
+    past: this.pastEventsLoading() && !this.countReady.past(),
   }));
 
   public constructor() {
@@ -149,11 +158,12 @@ export class EventsListComponent {
   }
 
   private initializeUpcomingEvents(): Signal<EventsResponse> {
-    return this.initializeEvents(false, this.upcomingEventsPage, this.upcomingEventsLoading, this.upcomingSortField, this.upcomingSortOrder);
+    return this.initializeEvents('upcoming', false, this.upcomingEventsPage, this.upcomingEventsLoading, this.upcomingSortField, this.upcomingSortOrder);
   }
 
   private initializeRegistrationOpenEvents(): Signal<EventsResponse> {
     return this.initializeEvents(
+      'registrationOpen',
       false,
       this.registrationOpenEventsPage,
       this.registrationOpenEventsLoading,
@@ -164,10 +174,11 @@ export class EventsListComponent {
   }
 
   private initializePastEvents(): Signal<EventsResponse> {
-    return this.initializeEvents(true, this.pastEventsPage, this.pastEventsLoading, this.pastSortField, this.pastSortOrder);
+    return this.initializeEvents('past', true, this.pastEventsPage, this.pastEventsLoading, this.pastSortField, this.pastSortOrder);
   }
 
   private initializeEvents(
+    countKey: CountKey,
     isPast: boolean,
     pageSignal: WritableSignal<PageChangeEvent>,
     loadingSignal: WritableSignal<boolean>,
@@ -175,6 +186,15 @@ export class EventsListComponent {
     sortOrderSignal: WritableSignal<'ASC' | 'DESC'>,
     forcedStatus?: EventStatusFilter
   ): Signal<EventsResponse> {
+    // The server renders the first read for the URL's own filters; the client starts from it so the
+    // counts survive hydration instead of resetting to empty until the refetch lands.
+    const stateKey = makeStateKey<EventsResponse>(`foundation-events-${countKey}`);
+    const seeded = this.transferState.get(stateKey, null);
+    if (seeded) {
+      this.transferState.remove(stateKey);
+      this.countReady[countKey].set(true);
+    }
+
     return toSignal(
       toObservable(
         computed(() => ({
@@ -205,6 +225,10 @@ export class EventsListComponent {
               sortOrder,
             })
             .pipe(
+              tap((response) => {
+                this.countReady[countKey].set(true);
+                if (this.isServer) this.transferState.set(stateKey, response);
+              }),
               catchError(() => {
                 this.messageService.add({
                   severity: 'error',
@@ -217,7 +241,7 @@ export class EventsListComponent {
             )
         )
       ),
-      { initialValue: EMPTY_EVENTS_RESPONSE }
+      { initialValue: seeded ?? EMPTY_EVENTS_RESPONSE }
     );
   }
 }

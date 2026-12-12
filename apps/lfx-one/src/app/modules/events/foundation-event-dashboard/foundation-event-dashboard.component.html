@@ -25,7 +25,7 @@
               <i class="fa-light fa-ticket text-xl"></i>
             </div>
             <div class="flex flex-col gap-0.5">
-              @if (eventsList.upcomingEventsLoading() || eventsList.pastEventsLoading()) {
+              @if (eventsList.countLoading().upcoming || eventsList.countLoading().past) {
                 <p class="text-xl font-medium text-gray-400">&mdash;</p>
               } @else {
                 <p class="text-xl font-medium text-gray-900">{{ eventsList.tabCounts().upcoming + eventsList.tabCounts().past }}</p>
@@ -38,7 +38,7 @@
               <i class="fa-light fa-calendar-plus text-xl"></i>
             </div>
             <div class="flex flex-col gap-0.5">
-              @if (eventsList.upcomingEventsLoading()) {
+              @if (eventsList.countLoading().upcoming) {
                 <p class="text-xl font-medium text-gray-400">&mdash;</p>
               } @else {
                 <p class="text-xl font-medium text-gray-900">{{ eventsList.tabCounts().upcoming }}</p>
@@ -51,7 +51,7 @@
               <i class="fa-light fa-ticket text-xl"></i>
             </div>
             <div class="flex flex-col gap-0.5">
-              @if (eventsList.registrationOpenEventsLoading()) {
+              @if (eventsList.countLoading().registrationOpen) {
                 <p class="text-xl font-medium text-gray-400">&mdash;</p>
               } @else {
                 <p class="text-xl font-medium text-gray-900">{{ eventsList.tabCounts().registrationOpen }}</p>
@@ -64,7 +64,7 @@
               <i class="fa-light fa-calendar-check text-xl"></i>
             </div>
             <div class="flex flex-col gap-0.5">
-              @if (eventsList.pastEventsLoading()) {
+              @if (eventsList.countLoading().past) {
                 <p class="text-xl font-medium text-gray-400">&mdash;</p>
               } @else {
                 <p class="text-xl font-medium text-gray-900">{{ eventsList.tabCounts().past }}</p>
