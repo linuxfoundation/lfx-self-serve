@@ -68,3 +68,22 @@ export const WALLET_PASS_CVENT_LOOKUP_OPERATION = 'wallet_pass_cvent_lookup';
 
 /** Contacts that share an email are rare; this bounds the attendee reads a single pass request triggers. Past it the lookup reports unavailable, never "not registered". */
 export const WALLET_PASS_MAX_CONTACTS_CHECKED = 5;
+
+/** Log operation name of the event-service registration lookup. */
+export const WALLET_PASS_EVENT_SERVICE_OPERATION = 'wallet_pass_event_service_lookup';
+
+/** How long an Accepted registration is kept in server memory per person and event (the event service rate-limits this read per person). */
+export const WALLET_PASS_REGISTRATION_CACHE_TTL_MS = 5 * 60 * 1000;
+/** Upper bound on cached registrations; the oldest entries go first. */
+export const WALLET_PASS_REGISTRATION_CACHE_MAX_ENTRIES = 1000;
+/** Event service event_uid: an opaque key; the warehouse EVENT_ID and the config id both fit this. */
+export const WALLET_PASS_EVENT_UID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/**
+ * Warehouse EVENT_IDs with this prefix come from Gatewaze (events that are not in Cvent). The event service does not key on them, so such an id is
+ * never sent to it, whatever its source (the registration row or the config).
+ */
+export const WALLET_PASS_UNSUPPORTED_EVENT_UID_PREFIX = 'gatewaze_';
+/** How long an event's `/settings` answer is remembered; the events list asks once per registered event on every load. */
+export const WALLET_PASS_SETTINGS_CACHE_TTL_MS = 60 * 1000;
+/** Longest the `/settings` check may take. The events list awaits it for every registered event, so a stalled upstream must not hold My Events for the API client's 30s default; a timeout means no pass. */
+export const WALLET_PASS_SETTINGS_TIMEOUT_MS = 3000;

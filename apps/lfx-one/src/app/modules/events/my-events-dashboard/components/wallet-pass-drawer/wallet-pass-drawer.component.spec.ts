@@ -31,7 +31,7 @@ async function open(
     providers: [
       provideNoopAnimations(),
       { provide: EventsService, useValue: { getMyPass, getGoogleSaveUrl } },
-      { provide: DIALOG_DATA, useValue: { slug: 'test-summit', eventName: 'Test Summit 2027' } },
+      { provide: DIALOG_DATA, useValue: { slug: 'test-summit', eventId: 'lfpl7ZCH2OcerPMbRR', eventName: 'Test Summit 2027' } },
     ],
   }).compileComponents();
 
@@ -58,7 +58,7 @@ describe('WalletPassDrawerComponent', () => {
       providers: [
         provideNoopAnimations(),
         { provide: EventsService, useValue: { getMyPass: () => new Subject<MyPassResponse>() } },
-        { provide: DIALOG_DATA, useValue: { slug: 'test-summit', eventName: 'Test Summit 2027' } },
+        { provide: DIALOG_DATA, useValue: { slug: 'test-summit', eventId: 'lfpl7ZCH2OcerPMbRR', eventName: 'Test Summit 2027' } },
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(WalletPassDrawerComponent);
@@ -71,7 +71,7 @@ describe('WalletPassDrawerComponent', () => {
     await open(getMyPass);
 
     expect(getMyPass).toHaveBeenCalledOnce();
-    expect(getMyPass).toHaveBeenCalledWith('test-summit');
+    expect(getMyPass).toHaveBeenCalledWith('test-summit', 'lfpl7ZCH2OcerPMbRR');
     expect(q('wallet-pass-confirmation')?.textContent?.trim()).toBe('CONF-12345');
     expect(document.body.querySelector('lfx-qr-code')).not.toBeNull();
   });

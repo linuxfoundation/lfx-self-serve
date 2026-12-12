@@ -280,6 +280,14 @@ describe('redactWalletPassToken', () => {
       '/api/events/test-summit/my-pass/other?token=keep'
     );
     expect(redactWalletPassToken('/api/events/test-summit/my-pass?token=keep', 'http://localhost')).toBe('/api/events/test-summit/my-pass?token=keep');
+    // The by-event family (a row with no usable slug) carries the same token.
+    expect(redactWalletPassToken('/api/events/by-event/lfpl7ZCH2OcerPMbRR/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/by-event/lfpl7ZCH2OcerPMbRR/my-pass/apple?token=redacted'
+    );
+    expect(redactWalletPassToken('/api/events/by-event/lfpl7ZCH2OcerPMbRR/my-pass/google/?x=1&token=SECRET', 'http://localhost')).not.toContain('SECRET');
+    expect(redactWalletPassToken('/api/events/by-event/lfpl7ZCH2OcerPMbRR/my-pass?token=keep', 'http://localhost')).toBe(
+      '/api/events/by-event/lfpl7ZCH2OcerPMbRR/my-pass?token=keep'
+    );
     expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple', 'http://localhost')).toBe('/api/events/test-summit/my-pass/apple');
   });
 

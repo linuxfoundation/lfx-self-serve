@@ -112,7 +112,7 @@ export class WalletPassService {
         organizationName: brand.issuerName,
         description: `${registration.eventName} · ${registration.ticketName}`,
         logoText: registration.eventShortName ?? registration.eventName,
-        serialNumber: passSerial(slug, registration.confirmationNumber),
+        serialNumber: passSerial(passEventKey(registration, slug), registration.confirmationNumber),
         backgroundColor: toRgbString(brand.backgroundColor),
         foregroundColor: toRgbString(brand.valueColor),
         labelColor: toRgbString(brand.labelColor),
@@ -176,8 +176,9 @@ export class WalletPassService {
     }
 
     const brand = resolveWalletPassBrand(registration.foundation);
-    const classId = `${google.issuerId}.${createHash('sha256').update(slug).digest('hex').slice(0, 24)}`;
-    const objectId = `${google.issuerId}.${passSerial(slug, registration.confirmationNumber)}`;
+    const eventKey = passEventKey(registration, slug);
+    const classId = `${google.issuerId}.${createHash('sha256').update(eventKey).digest('hex').slice(0, 24)}`;
+    const objectId = `${google.issuerId}.${passSerial(eventKey, registration.confirmationNumber)}`;
 
     try {
       const token = await this.getGoogleAccessToken(google, now);
@@ -409,8 +410,13 @@ function toRgbString(hex: string): string {
 }
 
 /** Stable, opaque pass serial: derived from the event and confirmation, so the number itself never appears in it. */
-function passSerial(slug: string, confirmationNumber: string): string {
-  return createHash('sha256').update(`${slug}:${confirmationNumber}`).digest('hex').slice(0, 32);
+/** What identifies the event in pass ids: the event_uid the registration was read for, else the slug (sources that have no event_uid). */
+function passEventKey(registration: WalletPassRegistration, slug: string): string {
+  return registration.eventUid ?? slug;
+}
+
+function passSerial(eventKey: string, confirmationNumber: string): string {
+  return createHash('sha256').update(`${eventKey}:${confirmationNumber}`).digest('hex').slice(0, 32);
 }
 
 function signJwtRs256(claims: Record<string, unknown>, privateKeyPem: string): string {

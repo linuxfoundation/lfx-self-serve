@@ -5,10 +5,11 @@ import { RegistrationLookup, WalletPassRegistration } from '@lfx-one/shared/inte
 
 import { MicroserviceError } from '../errors';
 import { CventRegistrationLookup } from './cvent-registration-lookup.service';
+import { EventServiceRegistrationLookup } from './event-service-registration-lookup.service';
 
 /**
- * Production default until the real source exists (events-service endpoint or the platform Postgres; owner: Nirav). It never fabricates a
- * registration: every call fails as unavailable (#6561 D6).
+ * Used when no registration source is configured (`LFX_V2_EVENT_SERVICE` unset). It never fabricates a registration: every call fails as
+ * unavailable (#6561 D6).
  */
 export class UnconfiguredRegistrationLookup implements RegistrationLookup {
   /** Serves nothing, so no event offers a pass. */
@@ -25,12 +26,7 @@ export class UnconfiguredRegistrationLookup implements RegistrationLookup {
   }
 }
 
-/**
- * The real source: the lfx-v2-event-service registration endpoint. Not wired yet, so it serves nothing and never fabricates a registration.
- * TODO: implement against lfx-v2-event-service #13 and #17 (https://github.com/linuxfoundation/lfx-v2-event-service/issues/13,
- * https://github.com/linuxfoundation/lfx-v2-event-service/issues/17), then make it the deployed default in `getRegistrationLookup`.
- */
-export class EventServiceRegistrationLookup extends UnconfiguredRegistrationLookup {}
+export { EventServiceRegistrationLookup };
 
 /** Fixed registration for local development. Only `getRegistrationLookup` selects it, and never in production. */
 export class DevRegistrationLookup implements RegistrationLookup {
@@ -38,8 +34,9 @@ export class DevRegistrationLookup implements RegistrationLookup {
     return true;
   }
 
-  public async findAcceptedRegistration(slug: string): Promise<WalletPassRegistration | null> {
+  public async findAcceptedRegistration(slug: string, _verifiedEmail?: string, context?: { eventUid?: string }): Promise<WalletPassRegistration | null> {
     return {
+      ...(context?.eventUid ? { eventUid: context.eventUid } : {}),
       confirmationNumber: 'DEV000TEST',
       attendeeName: 'Test Attendee',
       ticketName: 'General Admission',
@@ -53,24 +50,31 @@ export class DevRegistrationLookup implements RegistrationLookup {
 }
 
 let interimInstance: RegistrationLookup | null = null;
+let eventServiceInstance: EventServiceRegistrationLookup | null = null;
 
 /**
- * Deployed default: `UnconfiguredRegistrationLookup` (no Cvent calls, no pass offered). Outside production only:
+ * Selection:
+ * - `LFX_V2_EVENT_SERVICE` set (no fallback URL): the event-service lookup. Kept as one instance so its short in-memory cache survives requests.
+ * - otherwise `UnconfiguredRegistrationLookup` (no Cvent calls, no pass offered).
+ * Outside production only, and only when set, these local switches take precedence:
  * - `WALLET_PASS_DEV_LOOKUP=1` selects the fixed dev double;
  * - `WALLET_PASS_CVENT_INTERIM=1` selects the INTERIM Cvent lookup (test event only, behind the testers flag; it reads Cvent with the write
  *   credential pair, so it must never be reachable in a deployed environment).
  * In production neither variable has any effect.
  */
 export function getRegistrationLookup(env: NodeJS.ProcessEnv = process.env): RegistrationLookup {
-  if (env['NODE_ENV'] === 'production') {
-    return new UnconfiguredRegistrationLookup();
+  if (env['NODE_ENV'] !== 'production') {
+    if (env['WALLET_PASS_DEV_LOOKUP'] === '1') {
+      return new DevRegistrationLookup();
+    }
+    if (env['WALLET_PASS_CVENT_INTERIM'] === '1') {
+      interimInstance ??= new CventRegistrationLookup(new UnconfiguredRegistrationLookup());
+      return interimInstance;
+    }
   }
-  if (env['WALLET_PASS_DEV_LOOKUP'] === '1') {
-    return new DevRegistrationLookup();
-  }
-  if (env['WALLET_PASS_CVENT_INTERIM'] === '1') {
-    interimInstance ??= new CventRegistrationLookup(new UnconfiguredRegistrationLookup());
-    return interimInstance;
+  if ((env['LFX_V2_EVENT_SERVICE'] ?? '').trim() !== '') {
+    eventServiceInstance ??= new EventServiceRegistrationLookup();
+    return eventServiceInstance;
   }
   return new UnconfiguredRegistrationLookup();
 }

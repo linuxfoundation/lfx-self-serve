@@ -11,6 +11,7 @@ import { getRegistrationLookup } from '../services/registration-lookup.service';
 import { WalletPassAvailability } from '../services/wallet-pass-availability.service';
 import { WalletPassService } from '../services/wallet-pass.service';
 import { getRealEmail, getRealUsername, isImpersonating } from '../utils/auth-helper';
+import { usableEventUid } from '../utils/wallet-pass-event-uid.util';
 import { signWalletPassToken, verifyWalletPassToken } from '../utils/wallet-pass-token.util';
 
 /**
@@ -33,27 +34,30 @@ export class WalletPassController {
     this.availability = new WalletPassAvailability(flags, () => this.resolveLookup());
   }
 
-  /** GET /api/events/:slug/my-pass */
+  /** GET /api/events/:slug/my-pass, or /api/events/by-event/:eventId/my-pass for an event whose row has no usable slug */
   public async getMyPass(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'get_my_pass';
     const startTime = logger.startOperation(req, operation, {});
 
     try {
-      const { email, slug } = await this.authorize(req, operation);
-      const registration = await this.requireRegistration(req, slug, email, operation);
+      const { email, slug, eventUid } = await this.authorize(req, operation);
+      const registration = await this.requireRegistration(req, slug, email, eventUid, operation);
 
-      const token = signWalletPassToken(email, slug);
+      const token = signWalletPassToken(email, tokenSubject(slug, eventUid));
+      // Keyed by slug when there is one (the row id rides along); otherwise by the event id alone.
+      const base = slug ? `/api/events/${slug}/my-pass` : `/api/events/by-event/${encodeURIComponent(eventUid ?? '')}/my-pass`;
+      const eventQuery = slug && eventUid ? `&eventId=${encodeURIComponent(eventUid)}` : '';
       const body: MyPassResponse = {
         status: registration.status,
         confirmationNumber: registration.confirmationNumber,
         eventName: registration.eventName,
         startDate: registration.startDate,
         endDate: registration.endDate,
-        venue: registration.venue,
+        venue: registration.venue ?? '',
         ticketName: registration.ticketName,
         passUrls: {
-          apple: this.passes.isAppleConfigured() ? `/api/events/${slug}/my-pass/apple?token=${token}` : null,
-          google: this.passes.isGoogleConfigured() ? `/api/events/${slug}/my-pass/google?token=${token}` : null,
+          apple: this.passes.isAppleConfigured() ? `${base}/apple?token=${token}${eventQuery}` : null,
+          google: this.passes.isGoogleConfigured() ? `${base}/google?token=${token}${eventQuery}` : null,
         },
       };
 
@@ -65,21 +69,21 @@ export class WalletPassController {
     }
   }
 
-  /** GET /api/events/:slug/my-pass/apple?token=... */
+  /** GET /api/events/:slug/my-pass/apple?token=... (or /api/events/by-event/:eventId/my-pass/apple?token=...) */
   public async getApplePass(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'get_my_pass_apple';
     const startTime = logger.startOperation(req, operation, {});
 
     try {
-      const { email, slug } = await this.authorize(req, operation);
-      if (!verifyWalletPassToken(req.query['token'], email, slug)) {
-        throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+      const { email, slug, eventUid } = await this.authorize(req, operation);
+      if (!verifyWalletPassToken(req.query['token'], email, tokenSubject(slug, eventUid))) {
+        throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
       }
 
-      const registration = await this.requireRegistration(req, slug, email, operation);
+      const registration = await this.requireRegistration(req, slug, email, eventUid, operation);
       const pass = this.passes.buildApplePass(registration, slug);
       if (!pass) {
-        throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+        throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
       }
 
       logger.success(req, operation, startTime, {});
@@ -94,7 +98,7 @@ export class WalletPassController {
   }
 
   /**
-   * GET /api/events/:slug/my-pass/google?token=...
+   * GET /api/events/:slug/my-pass/google?token=... (or /api/events/by-event/:eventId/my-pass/google?token=...)
    * Creates the attendee's Google Wallet object on tap (not when the drawer opens), then returns the skinny Save to Google Wallet link as `{ url }`.
    * JSON rather than a redirect: the client calls it with XHR and navigates only on success, so a Google outage surfaces as an error the drawer
    * handles instead of raw 503 JSON replacing the app.
@@ -104,15 +108,15 @@ export class WalletPassController {
     const startTime = logger.startOperation(req, operation, {});
 
     try {
-      const { email, slug } = await this.authorize(req, operation);
-      if (!verifyWalletPassToken(req.query['token'], email, slug)) {
-        throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+      const { email, slug, eventUid } = await this.authorize(req, operation);
+      if (!verifyWalletPassToken(req.query['token'], email, tokenSubject(slug, eventUid))) {
+        throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
       }
 
-      const registration = await this.requireRegistration(req, slug, email, operation);
+      const registration = await this.requireRegistration(req, slug, email, eventUid, operation);
       const saveUrl = await this.passes.buildGoogleSaveUrl(req, registration, slug);
       if (!saveUrl) {
-        throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+        throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
       }
 
       logger.success(req, operation, startTime, {});
@@ -128,7 +132,7 @@ export class WalletPassController {
     return this.lookup ?? getRegistrationLookup();
   }
 
-  private async authorize(req: Request, operation: string): Promise<{ email: string; slug: string }> {
+  private async authorize(req: Request, operation: string): Promise<{ email: string; slug: string; eventUid: string | undefined }> {
     // The real session identity, not the impersonation target: a pass is a check-in credential, so staff impersonating someone cannot mint theirs.
     const email = getRealEmail(req);
     if (!email) {
@@ -140,23 +144,55 @@ export class WalletPassController {
       throw new ResourceNotFoundError('Pass', undefined, { operation, service: 'wallet_pass', path: req.path });
     }
 
-    const slug = (req.params['slug'] ?? '').toLowerCase();
-    if (!SHARE_KIT_SLUG_PATTERN.test(slug)) {
+    // Two route families: `/:slug/...` (the row id may ride along as ?eventId=) and `/by-event/:eventId/...` for an event whose row has no usable
+    // slug, where the event id is the only key and `slug` stays ''.
+    const byEvent = req.params['eventId'] !== undefined;
+    const slug = byEvent ? '' : (req.params['slug'] ?? '').toLowerCase();
+    if (!byEvent && !SHARE_KIT_SLUG_PATTERN.test(slug)) {
       throw new ResourceNotFoundError('Pass', undefined, { operation, service: 'wallet_pass', path: req.path });
     }
 
-    if (!(await this.availability.isAvailable(req, slug))) {
-      throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+    // The `EVENT_ID` of the person's registration row, sent by the client. The event service answers only with the caller's own registration, so a
+    // tampered id can at most miss. On the slug route an id it does not key on (`gatewaze_`, malformed) is dropped and the lookup falls back to the config entry; on the by-event route it is a 404.
+    const eventUid = usableEventUid(byEvent ? req.params['eventId'] : req.query['eventId']) ?? undefined;
+    if (byEvent && !eventUid) {
+      throw new ResourceNotFoundError('Pass', undefined, { operation, service: 'wallet_pass', path: req.path });
     }
 
-    return { email, slug };
+    if (!(await this.availability.isAvailable(req, slug || undefined, eventUid))) {
+      throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
+    }
+
+    return { email, slug, eventUid };
   }
 
-  private async requireRegistration(req: Request, slug: string, email: string, operation: string): Promise<WalletPassRegistration> {
-    const registration = await this.resolveLookup().findAcceptedRegistration(slug, email, { username: getRealUsername(req), req });
+  private async requireRegistration(
+    req: Request,
+    slug: string,
+    email: string,
+    eventUid: string | undefined,
+    operation: string
+  ): Promise<WalletPassRegistration> {
+    const registration = await this.resolveLookup().findAcceptedRegistration(slug, email, {
+      username: getRealUsername(req),
+      req,
+      ...(eventUid ? { eventUid } : {}),
+    });
     if (!registration || registration.status !== 'Accepted') {
-      throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+      throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
+    }
+    // Keyed by event id alone, the pass identity must be that event id: a source that read the registration some other way (Cvent interim, dev) has none.
+    if (!slug && registration.eventUid !== eventUid) {
+      throw new ResourceNotFoundError('Pass', eventUid, { operation, service: 'wallet_pass', path: req.path });
     }
     return registration;
   }
+}
+
+/** What the pass token is bound to: the slug, and the registration row's event id when there is one, so a URL cannot be replayed for another event id. */
+function tokenSubject(slug: string, eventUid: string | undefined): string {
+  if (!slug) {
+    return `:${eventUid ?? ''}`;
+  }
+  return eventUid ? `${slug}:${eventUid}` : slug;
 }

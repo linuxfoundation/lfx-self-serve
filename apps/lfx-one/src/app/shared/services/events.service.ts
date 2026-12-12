@@ -43,8 +43,14 @@ export class EventsService {
   private readonly http = inject(HttpClient);
 
   /** The signed-in user's wallet pass for one event; 404 when the pass is not offered or they are not registered (#6561). */
-  public getMyPass(slug: string): Observable<MyPassResponse> {
-    return this.http.get<MyPassResponse>(`/api/events/${encodeURIComponent(slug)}/my-pass`);
+  public getMyPass(slug: string | null, eventId?: string): Observable<MyPassResponse> {
+    // `eventId` is the EVENT_ID of the registration row; the server decides whether it is usable and otherwise falls back to the event's config entry.
+    // A row with no slug is keyed by its event id alone.
+    if (!slug) {
+      return this.http.get<MyPassResponse>(`/api/events/by-event/${encodeURIComponent(eventId ?? '')}/my-pass`);
+    }
+    const params = eventId ? new HttpParams().set('eventId', eventId) : undefined;
+    return this.http.get<MyPassResponse>(`/api/events/${encodeURIComponent(slug)}/my-pass`, { params });
   }
 
   /**
