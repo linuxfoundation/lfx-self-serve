@@ -57,6 +57,19 @@ describe('googleSearchKeywordGroups', () => {
     expect(groups).toEqual({ event: ['open source summit 2027', 'opensourcesummit'], topics: ['open source conference', 'summit open source'] });
   });
 
+  /** #7125: the reviewer found these variations of KubeCon Europe's name filed as topics. */
+  it('matches a name written with spaces, but not a longer word that starts like it', () => {
+    const groups = googleSearchKeywordGroups(
+      ['kube con europe', 'cloud native con 2027', 'cloud native conference', 'kubernetes conference europe', 'kube native'],
+      text,
+      'KubeCon + CloudNativeCon Europe 2027'
+    );
+    expect(groups).toEqual({
+      event: ['kube con europe', 'cloud native con 2027'],
+      topics: ['cloud native conference', 'kubernetes conference europe', 'kube native'],
+    });
+  });
+
   it('reads each keyword through the accessor', () => {
     const groups = googleSearchKeywordGroups(
       [

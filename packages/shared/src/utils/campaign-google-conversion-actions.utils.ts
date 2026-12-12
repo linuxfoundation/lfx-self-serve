@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { GoogleAdsConversionActionOption } from '../interfaces/campaign.interface';
+import { GOOGLE_CUSTOM_CONVERSION_GOAL_NOTE } from '../constants/campaign.constants';
+import type { GoogleAdsConversionActionOption, GoogleConversionGoalNote } from '../interfaces/campaign.interface';
 
 /**
  * The Implement tab's conversion-action picker (#4991) over the free-text `googleConversionActions`
@@ -35,11 +36,51 @@ export function googleConversionActionsTextWithPicked(text: string, pickedIds: r
   return [...listed, ...lines.filter((line) => !isListed(line))].join('\n');
 }
 
-/** What the picker shows for one action: its name, its category in words, and whether it is primary. */
+/**
+ * What the picker shows for one action: its name, its category and source (origin) in words when known, and whether
+ * it is primary. The source tells apart two account goals of one category (#7140), such as website and app purchases.
+ */
 export function googleConversionActionLabel(action: GoogleAdsConversionActionOption): string {
-  const category = action.category.toLowerCase().replace(/_/g, ' ');
-  const words = category === '' ? '' : ` · ${category.charAt(0).toUpperCase()}${category.slice(1)}`;
-  return `${action.name}${words}${action.primaryForGoal ? ' · Primary' : ''}`;
+  const category = action.category === '' ? '' : ` · ${enumWords(action.category)}`;
+  const origin = action.origin ? ` · ${enumWords(action.origin)}` : '';
+  return `${action.name}${category}${origin}${action.primaryForGoal ? ' · Primary' : ''}`;
+}
+
+/**
+ * The account goal `action` belongs to, as the ids of its actions in list order (#7140), or null.
+ * Mirrors campaign-service's match (lfx-v2-campaign-service#764): an account goal is a category and
+ * origin pair, and a pick uses it as the campaign's goal only when it is exactly that pair's enabled primary
+ * actions. The list holds enabled actions only. Null when `action` is not primary or has no
+ * category or origin, or when any primary action lacks either, since it could be one of the goal's
+ * actions; campaign-service then takes the custom-goal path whatever the pick is.
+ */
+function accountGoalActionIds(action: GoogleAdsConversionActionOption, actions: readonly GoogleAdsConversionActionOption[]): string[] | null {
+  if (!action.primaryForGoal || !action.category || !action.origin) return null;
+  if (actions.some((a) => a.primaryForGoal && (!a.category || !a.origin))) return null;
+  return actions.filter((a) => a.primaryForGoal && a.category === action.category && a.origin === action.origin).map((a) => a.id);
+}
+
+/**
+ * Which conversion goal the pick in `text` makes the campaign use (#7140), or null when nothing is picked or the list carries
+ * no origin, so the answer would be a guess. An id the list does not hold makes it a custom goal.
+ */
+export function googleConversionGoalNote(text: string, actions: readonly GoogleAdsConversionActionOption[]): GoogleConversionGoalNote | null {
+  const lines = conversionActionLines(text);
+  if (lines.length === 0 || !actions.some((a) => a.origin)) return null;
+  const custom: GoogleConversionGoalNote = { kind: 'custom-goal', message: GOOGLE_CUSTOM_CONVERSION_GOAL_NOTE };
+  const picked = actions.filter((a) => lines.includes(a.id) || lines.includes(a.resourceName));
+  if (!lines.every((line) => picked.some((a) => line === a.id || line === a.resourceName))) return custom;
+  const goal = accountGoalActionIds(picked[0], actions);
+  if (goal === null || goal.length !== picked.length || !picked.every((a) => goal.includes(a.id))) return custom;
+  return {
+    kind: 'account-goal',
+    message: `This pick matches the account's ${enumWords(picked[0].category)} (${enumWords(picked[0].origin ?? '')}) goal, so the campaign uses that goal rather than a new one, unless the campaign has no row for it in Google Ads. The goal counts every foundation's primary actions of that kind on the shared account.`,
+  };
+}
+
+function enumWords(value: string): string {
+  const words = value.toLowerCase().replace(/_/g, ' ');
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 function conversionActionLines(text: string): string[] {

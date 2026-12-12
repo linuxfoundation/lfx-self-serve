@@ -8150,3 +8150,27 @@ describe('creativeAssetUploadBody', () => {
     expect(JSON.parse(creativeAssetUploadBody('image/png', Buffer.from([1, 2, 3]), role as CreativeAssetRole).toString('utf8'))).toEqual(expected);
   });
 });
+
+describe('CampaignServiceClient.getCampaignAdStrength (#7137)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('GETs the encoded per-campaign path with no query or body', async () => {
+    proxyRequest.mockResolvedValue({ campaign_id: 'c?1', ads: [], asset_groups: [], truncated: false });
+
+    await new CampaignServiceClient().getCampaignAdStrength(req, 'a b', 'b/1', 'c?1');
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/ad-strength', 'GET');
+  });
+
+  it.each([
+    ['no project', '', 'b-1', 'c-1'],
+    ['no brief id', 'cncf', '', 'c-1'],
+    ['no campaign id', 'cncf', 'b-1', ''],
+  ])('refuses a request with %s without calling the proxy', async (_label, slug, brief, campaign) => {
+    await expect(new CampaignServiceClient().getCampaignAdStrength(req, slug, brief, campaign)).rejects.toBeInstanceOf(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});

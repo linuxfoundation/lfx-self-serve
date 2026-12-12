@@ -490,6 +490,7 @@ export * from './cdp-company.interface';
 export * from './cdp-company.internal.interface';
 export * from './cdp-company-view.interface';
 export * from './event-registration.interface';
+export * from './event-payments.interface';
 export * from './rate-limiter.interface';
 export * from './event-service-registration.interface';
 export * from './wallet-pass.interface';

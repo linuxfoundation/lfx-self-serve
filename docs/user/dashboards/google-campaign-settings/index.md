@@ -42,7 +42,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 intercom_collection: Dashboards
 ---
 
@@ -192,9 +192,9 @@ On Search, Display and Demand Gen campaigns, the bidding settings include **Conv
 
 Performance Max campaigns do not offer **Conversion Actions** here, and use the account's own conversion goals.
 
-For an Events Campaigns brief, the bidding strategy starts at **Maximize Conversions** on every campaign type, instead of the channel default. Once the list loads, **Conversion Actions** starts with the account's **Events - Purchase** action. You can change either one. Settings you saved earlier for the brief are kept. If the account has no action named Events - Purchase, or you can't see the list, the box starts empty. Education Campaigns briefs keep the channel default.
+For an Events Campaigns brief, the bidding strategy starts at **Maximize Conversions** on every campaign type, instead of the channel default. Once the list loads, **Conversion Actions** starts with the account's **Events - Purchase** action. A line under the picker says whether the current pick is one of the account goals or makes LFX create a conversion goal in Google Ads for this campaign. An account goal is every primary action of one category and source, such as purchases on the website. Picking exactly those makes the campaign use the account goal rather than a new one (unless the campaign has no entry for that goal in Google Ads), but the goal counts every foundation's actions of that kind, because all foundations share one Google Ads account. You can change either one. Settings you saved earlier for the brief are kept. If the account has no action named Events - Purchase, or you can't see the list, the box starts empty. Education Campaigns briefs keep the channel default.
 
-- **Pick conversion actions** lists the account's enabled conversion actions, each with its category. **Primary** marks one that counts toward the account's conversions by default. Picking one adds its id to the **Conversion Actions** box.
+- **Pick conversion actions** lists the account's enabled conversion actions, each with its category and, when known, its source (such as Website or App). **Primary** marks one that counts toward the account's conversions by default. Picking one adds its id to the **Conversion Actions** box.
 - Only the LF marketing team sees the list. Every foundation shares one Google Ads account, so the list names every foundation's conversion actions. Everyone else types ids into the box.
 - You can still type ids into the box, one per line, as an id such as 987654321 or a full `customers/<id>/conversionActions/<id>` name. Picking keeps the ids you typed.
 - If the list cannot be shown, a note above the **Conversion Actions** box says why: your account cannot read it, it is not available here yet, or it could not be read for this project's Google Ads account. Type the ids instead.
@@ -214,6 +214,8 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - A list id must be written as Google Ads shows it, a positive number with no leading zeros. If a saved brief holds a list written another way, a message in the section names it and **Create Campaign** stays unavailable until you remove it.
 - You can add up to 20 lists. Each must belong to the campaign's own Google Ads account. A list from another account is refused when you create the campaign, and the Google Ads campaign is not created.
 
+**Excluded user lists**, at the bottom of the same section, keeps people on a list from seeing the Search ads at all, for example the event's current registrant list, so the budget goes to people who have not registered yet. **Exclude a user list** offers the same lists as the picker above. A list is either observed or excluded, never both, so a list added to one is not offered in the other. Nothing is excluded until you pick a list.
+
 ## Networks, display path, more ads and negative keywords (Search only)
 
 **Networks**: a Search campaign always shows on Google Search. Tick **Include Google search partners** to also show it on Google's search partner sites. It is off by default.
@@ -232,7 +234,7 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - If a headline or description on ad 1 is too wide, a message appears under **Search ad headlines** or **Search ad descriptions**. Google Ads uses only the first 15 different headlines and 4 different descriptions of an ad, so lines after those are not checked and are not sent.
 - **Remove ad** deletes an ad.
 
-**Keyword ad groups.** When some of the brief's keywords name the event, such as "kubecon japan", and others are about its topics, such as "kubernetes ai conference japan", the Search campaign is created with two ad groups: **Event**, with the keywords that name the event, and **Topics**, with the rest. Each ad group gets every ad, so the copy and the bid are the same in both. Each theme is reported separately in Google Ads, where you can also bid on each separately. Before you select **Create Campaign**, a line under the campaign types says how the keywords will be split. A keyword names the event when it contains the event's name without its year or region, such as "kubecon", "cloudnativecon" or "open source summit". When every keyword names the event, or none does, the campaign has one ad group, as before.
+**Keyword ad groups.** When some of the brief's keywords name the event, such as "kubecon japan", and others are about its topics, such as "kubernetes ai conference japan", the Search campaign is created with two ad groups: **Event**, with the keywords that name the event, and **Topics**, with the rest. Each ad group gets every ad, so the copy and the bid are the same in both. Each theme is reported separately in Google Ads, where you can also bid on each separately. Before you select **Create Campaign**, a line under the campaign types says how the keywords will be split. A keyword names the event when it contains the event's name without its year or region, such as "kubecon", "cloudnativecon" or "open source summit", including when it spells the name with spaces, such as "kube con" or "cloud native con". When every keyword names the event, or none does, the campaign has one ad group, as before.
 
 **Negative keywords** are searches the campaign never pays for. They are added when the campaign is created.
 
@@ -307,7 +309,7 @@ When the brief is generated, its Google copy is also checked in two more ways. A
 
 For an event brief, the Google copy is asked for by job, because Google can show any two headlines side by side. Each of the 15 Search headlines does one job: the event name, a register call to action, the date, the venue or city, the format, the speakers, the topics, what sets the event apart, what it is, its community and its host. Only the event-name and register headlines name the event. The four Search descriptions give four different reasons, in order: who it is for, what you will learn and from whom, the date and place with a call to action, and the value for your team and community. The Demand Gen headlines also take one job each, with the event named in one of them. This shapes what the brief writes; nothing removes a headline for doing the same job as another.
 
-For an event brief, before those checks, every Google headline and description, and the business name, is held to the Linux Foundation's ad copy rules for events. A course brief is not, so its copy can still offer a bundle discount. A headline, long headline or description that breaks one of these rules is first sent back once to be rewritten, and a rewrite that keeps to the rules and fits takes its place. A line is removed, even if that leaves fewer lines than Google Ads needs, when it, or its rewrite, has:
+For an event brief, before those checks, every Google headline and description, and the business name, is held to the Linux Foundation's ad copy rules for events. A course brief is not, so its copy can still offer a bundle discount. A headline, long headline or description that breaks one of these rules is first sent back to be rewritten, up to three times, and a rewrite that keeps to the rules and fits takes its place. A line is removed, even if that leaves fewer lines than Google Ads needs, when it, or its last rewrite, still has:
 
 - early bird, discount, urgency or scarcity wording, such as "register early", "save $200", "last chance" or "seats limited";
 - scholarships or financial aid, such as "financial aid" or "fee waiver";
@@ -354,7 +356,7 @@ For Google Ads, **Image slot coverage** lists the image slots of each ticked cam
 
 Google Ads shows a short description on small placements, so a Performance Max campaign needs at least one description of **60 characters or fewer**. Chinese, Japanese, Korean and full-width characters count double.
 
-A newly generated brief usually includes a description that short, and the **Performance Max Creative** section is filled in with it. When the brief's descriptions are all longer, one is shortened back to the complete sentences that fit within 60 characters, if it has any; a description is never cut mid-sentence for this, because the same line is also used in your Search or Demand Gen ad. So a brief, new or old, may have none. If none of yours is short enough, a message appears under **Descriptions** and **Create Campaign** stays unavailable. Shorten one description, or add a short one, to continue.
+A newly generated brief usually includes a description that short, and the **Performance Max Creative** section is filled in with it. When the brief plans Demand Gen, the short description is one of its Demand Gen descriptions, so all four Search descriptions stay full length; a brief that plans only Search gets it among its Search descriptions. When the brief's descriptions are all longer, one is shortened back to the complete sentences that fit within 60 characters, if it has any; a description is never cut mid-sentence for this, because the same line is also used in your Search or Demand Gen ad. So a brief, new or old, may have none. If none of yours is short enough, a message appears under **Descriptions** and **Create Campaign** stays unavailable. Shorten one description, or add a short one, to continue.
 
 ## Performance Max search themes
 
@@ -408,7 +410,7 @@ A Demand Gen campaign can be split into named ad groups, such as Retargeting and
 
 For each ad group:
 
-- **Name**: required. Google Ads names the ad group after the event, then " - Display | " and this name, such as "KubeCon NA - Display | Retargeting". That full name can be up to 255 characters, or 244 for an ad group with a single video ad, because Google Ads names that video ad after the ad group plus " - Video ad". With several ads, each video ad is named after the ad group plus " - " and the ad's name instead (see below). Each ad group needs a different name, and names that differ only in capitals count as the same.
+- **Name**: required. Google Ads names the ad group by this name, such as "Retargeting". Together with the event name and " - Display | ", it can be up to 255 characters, or 244 for an ad group with a single video ad, because Google Ads names that video ad after the ad group plus " - Video ad". With several ads, each video ad is named after the ad group plus " - " and the ad's name instead (see below). Each ad group needs a different name, and names that differ only in capitals count as the same.
 - **Image ad** or **Video ad (YouTube)**: choose one. The ad group shows that ad's fields, with the same rules as the campaign's single ad above. Paste image links; the brief's image library is not offered for ad groups.
 
 Every ad group needs a complete ad. Until every ad group has a name and a complete ad, a message under the ad groups explains what to fix and **Create Campaign** stays unavailable. The same happens if you remove every ad group while the checkbox is ticked: add one, or untick the checkbox.
@@ -464,7 +466,7 @@ A Display campaign can be split into named ad groups, such as Retargeting and Pr
 
 For each ad group:
 
-- **Name**: required. Google Ads names the ad group after the event, then " - Display Network | " and this name, such as "KubeCon NA - Display Network | Retargeting". That full name can be up to 255 characters. Each ad group needs a different name, and names that differ only in capitals count as the same.
+- **Name**: required. Google Ads names the ad group by this name, such as "Retargeting". Together with the event name and " - Display Network | ", it can be up to 255 characters. Each ad group needs a different name, and names that differ only in capitals count as the same.
 - **The ad**: the same fields and rules as the campaign's single Display ad. Paste image links; the brief's image library is not offered for ad groups.
 
 Every ad group needs a complete ad. Until every ad group has a name and a complete ad, a message under the ad groups explains what to fix and **Create Campaign** stays unavailable. The same happens if you remove every ad group while the checkbox is ticked: add one, or untick the checkbox.
