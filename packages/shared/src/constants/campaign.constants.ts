@@ -8497,7 +8497,7 @@ export const GOOGLE_EVENT_CONVERSION_ACTION_NAME = 'Events - Purchase';
 
 /** Under the conversion-action picker when the pick creates a campaign-specific goal (#7140). */
 export const GOOGLE_CUSTOM_CONVERSION_GOAL_NOTE =
-  'This pick is not one of the account goals, so LFX creates a conversion goal in Google Ads for this campaign. To bid toward an account goal instead, pick every primary action of one category and source.';
+  'This pick is not one of the account goals, so LFX creates a conversion goal in Google Ads for this campaign. To use an account goal instead, pick every primary action of one category and source.';
 
 /**
  * The strategies that carry a target CPA, and the ones that carry a target ROAS.

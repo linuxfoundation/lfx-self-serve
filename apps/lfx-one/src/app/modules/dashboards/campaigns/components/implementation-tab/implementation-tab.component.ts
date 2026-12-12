@@ -6188,7 +6188,7 @@ export class ImplementationTabComponent implements OnInit {
    * for a switch back and not sent. One string feeds the visible notice and the live region.
    */
   protected readonly googleConversionActionsWithheldMessage: Signal<string> = this.initGoogleConversionActionsWithheldMessage();
-  /** What the conversion-action pick bids toward, an account goal or a custom goal (#7140), or null. */
+  /** Which conversion goal the conversion-action pick uses, an account goal or a custom goal (#7140), or null. */
   protected readonly googleConversionGoalNote: Signal<GoogleConversionGoalNote | null> = computed(() => {
     void this.campaignFormRevision();
     const picker = this.googleConversionActionPicker();

@@ -46,7 +46,7 @@ export function googleConversionActionLabel(action: GoogleAdsConversionActionOpt
 /**
  * The account goal `action` belongs to, as the ids of its actions in list order (#7140), or null.
  * Mirrors campaign-service's match (lfx-v2-campaign-service#764): an account goal is a category and
- * origin pair, and a pick bids toward it only when it is exactly that pair's enabled primary
+ * origin pair, and a pick uses it as the campaign's goal only when it is exactly that pair's enabled primary
  * actions. The list holds enabled actions only. Null when `action` is not primary or has no
  * category or origin, or when any primary action lacks either, since it could be one of the goal's
  * actions; campaign-service then takes the custom-goal path whatever the pick is.
@@ -58,7 +58,7 @@ function accountGoalActionIds(action: GoogleAdsConversionActionOption, actions: 
 }
 
 /**
- * What the pick in `text` bids toward (#7140), or null when nothing is picked or the list carries
+ * Which conversion goal the pick in `text` makes the campaign use (#7140), or null when nothing is picked or the list carries
  * no origin, so the answer would be a guess. An id the list does not hold makes it a custom goal.
  */
 export function googleConversionGoalNote(text: string, actions: readonly GoogleAdsConversionActionOption[]): GoogleConversionGoalNote | null {
@@ -71,7 +71,7 @@ export function googleConversionGoalNote(text: string, actions: readonly GoogleA
   if (goal === null || goal.length !== picked.length || !picked.every((a) => goal.includes(a.id))) return custom;
   return {
     kind: 'account-goal',
-    message: `This pick is the account's ${enumWords(picked[0].category)} (${enumWords(picked[0].origin ?? '')}) goal: the campaign bids toward it and no new conversion goal is created. The goal counts every foundation's primary actions of that kind on the shared account.`,
+    message: `This pick is the account's ${enumWords(picked[0].category)} (${enumWords(picked[0].origin ?? '')}) goal: the campaign uses it as its conversion goal and no new conversion goal is created. The goal counts every foundation's primary actions of that kind on the shared account.`,
   };
 }
 

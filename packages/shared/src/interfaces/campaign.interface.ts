@@ -5686,7 +5686,7 @@ export interface GoogleAdsConversionActionOption {
 }
 
 /**
- * What a conversion-action pick bids toward (#7140): the account goal it is exactly, or a custom
+ * Which conversion goal a conversion-action pick makes the campaign use (#7140): the account goal it is exactly, or a custom
  * goal campaign-service creates for the campaign. Shown under the picker.
  */
 export interface GoogleConversionGoalNote {
