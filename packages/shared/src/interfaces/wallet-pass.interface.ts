@@ -124,10 +124,9 @@ export interface WalletPassFlags {
   isFlagEnabled(req: unknown, flagKey: string, defaultValue?: boolean): Promise<boolean>;
 }
 
-/** The event service's key for an event, and the foundation slug when LFX's event data names one. */
+/** The event service's key for an event. */
 export interface ResolvedEventUid {
   eventUid: string;
-  foundation?: string;
 }
 
 /** What the warehouse says about a slug: `none` (no event has it; the config may name it) or `ambiguous` (more than one does, so nothing may). */

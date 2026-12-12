@@ -121,7 +121,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       throw unavailableError();
     }
 
-    const registration = this.toRegistration(body, resolved.foundation);
+    const registration = this.toRegistration(body);
     if (registration === 'malformed') {
       logger.warning(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Event service answered without the fields a pass needs', {});
       throw unavailableError();
@@ -136,7 +136,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
   }
 
   /** null: not an Accepted registration with a confirmation number. 'malformed': Accepted, but without what the pass cannot do without. */
-  private toRegistration(body: EventServiceRegistrationResponse | null | undefined, foundation?: string): WalletPassRegistration | 'malformed' | null {
+  private toRegistration(body: EventServiceRegistrationResponse | null | undefined): WalletPassRegistration | 'malformed' | null {
     if (typeof body !== 'object' || body === null || typeof body.status !== 'string') {
       // An empty body, `{}` or `[]` is not an answer the service gives; it is never "not registered".
       return 'malformed';
@@ -160,7 +160,6 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       ...(nonBlank(body.venue_city) ? { venueCity: nonBlank(body.venue_city) } : {}),
       ...(nonBlank(body.venue_address) ? { venueAddress: nonBlank(body.venue_address) } : {}),
       ...(timezone ? { timezone } : {}),
-      ...(foundation ? { foundation } : {}),
     };
   }
 

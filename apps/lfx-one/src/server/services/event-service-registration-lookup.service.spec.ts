@@ -37,7 +37,7 @@ function upstreamError(statusCode: number): MicroserviceError {
   return new MicroserviceError('upstream', statusCode, 'X', { service: 'LFX_V2_EVENT_SERVICE' });
 }
 
-function setup(respond: (path: string) => unknown, resolved: { eventUid: string; foundation?: string } | null = { eventUid: 'evt_123' }) {
+function setup(respond: (path: string) => unknown, resolved: { eventUid: string } | null = { eventUid: 'evt_123' }) {
   const proxyRequest = vi.fn(async (_req: unknown, _service: string, path: string) => {
     const out = respond(path);
     if (out instanceof Error) throw out;
@@ -53,7 +53,7 @@ describe('EventServiceRegistrationLookup.findAcceptedRegistration', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('maps an Accepted registration and calls the event service with the event_uid, not the slug', async () => {
-    const { lookup, proxyRequest } = setup(() => accepted(), { eventUid: 'evt_123', foundation: 'aaif' });
+    const { lookup, proxyRequest } = setup(() => accepted(), { eventUid: 'evt_123' });
     const result = await lookup.findAcceptedRegistration('my-slug', 'jane@acme.example', context);
     expect(result).toEqual({
       confirmationNumber: CONFIRMATION,
@@ -67,7 +67,6 @@ describe('EventServiceRegistrationLookup.findAcceptedRegistration', () => {
       venueCity: 'Boston',
       venueAddress: '1 Main St',
       timezone: 'America/New_York',
-      foundation: 'aaif',
     });
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt_123/registration', 'GET');
   });
