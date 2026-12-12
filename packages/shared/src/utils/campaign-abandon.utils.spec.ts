@@ -42,14 +42,17 @@ describe('campaignAbandonErrorMessage (#7148)', () => {
 });
 
 describe('campaignAbandonSaved (#7148)', () => {
+  const saved = (code: string): unknown => ({ code, message: 'saved, but the index did not confirm the update in time; it will appear shortly' });
   it.each([
-    [502, true],
-    [504, true],
-    [409, false],
-    [503, false],
-    [500, false],
-    [0, false],
-  ])('%s → %s', (status, expected) => {
-    expect(campaignAbandonSaved(status)).toBe(expected);
+    ['campaign-service 504', 504, saved('504'), true],
+    ['campaign-service 502', 502, saved('502'), true],
+    ['gateway 504, no body', 504, null, false],
+    ['gateway 502, text body', 502, 'Bad Gateway', false],
+    ['504 with a mismatched code', 504, saved('502'), false],
+    ['504 with no message', 504, { code: '504' }, false],
+    ['409 with a body', 409, saved('409'), false],
+    ['500', 500, saved('500'), false],
+  ])('%s → %s', (_label, status, body, expected) => {
+    expect(campaignAbandonSaved(status as number, body)).toBe(expected);
   });
 });

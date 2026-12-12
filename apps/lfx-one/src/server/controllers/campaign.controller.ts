@@ -6,6 +6,7 @@
 // barrel in dies with "PlatformLocation needs to be compiled using the JIT compiler".
 // Verified by switching to the barrel and watching the suite fail.
 import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeDisplayText, stripResourceLoadingHtml } from '@lfx-one/shared/utils/html-utils';
+import { campaignAbandonSaved } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { normalizeDriveShareLink } from '@lfx-one/shared/utils/drive-link.utils';
 import { isUuid } from '@lfx-one/shared/utils/string.utils';
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
@@ -4202,6 +4203,12 @@ export class CampaignController {
       logger.success(req, operation, startTime, { campaignId, briefId, projectSlug });
       res.status(204).end();
     } catch (error) {
+      // campaign-service's own 502/504 after an X-Sync wait: the abandon is saved, only the index is behind.
+      if (error instanceof MicroserviceError && campaignAbandonSaved(error.statusCode, error.errorBody)) {
+        logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, index_confirmed: false });
+        res.status(204).end();
+        return;
+      }
       next(notServedOr(error, operation, req, CAMPAIGN_ABANDON_NOT_SERVED_CODE));
     }
   }

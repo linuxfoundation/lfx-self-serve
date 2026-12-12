@@ -1971,6 +1971,13 @@ export class ImplementationTabComponent implements OnInit {
    */
   private readonly abandonedIds = signal<ReadonlySet<string>>(new Set());
 
+  /** The brief's campaigns less those abandoned from this tab (#7148): what the panel, its notices and the slot lookup read. */
+  private readonly listedBriefCampaigns: Signal<CampaignIndexDoc[] | null> = computed(() => {
+    const campaigns = this.briefCampaigns();
+    const abandoned = this.abandonedIds();
+    return campaigns === null ? null : campaigns.filter((campaign) => !abandoned.has(campaign.id));
+  });
+
   /**
    * What Create Another would really do on a platform that already has a campaign (#4983), until a
    * deliberate second campaign ships. Without `new_version` campaign-service treats a repeat create of
@@ -13146,7 +13153,7 @@ export class ImplementationTabComponent implements OnInit {
     const variant = this.createVariant(platform);
     let seen = this.seenSlotVersions()[this.seenSlotKey(platform, variant)] ?? 0;
     let latest: CampaignIndexDoc | null = null;
-    for (const campaign of this.briefCampaigns() ?? []) {
+    for (const campaign of this.listedBriefCampaigns() ?? []) {
       if (!this.inSlot(campaign, platform, variant)) continue;
       // A campaign removed in Google Ads counts unless `skipRemoved` says otherwise (see above, #7107).
       if (campaign.status === CAMPAIGN_STATUS_DELETED || (skipRemoved && this.upstreamRemovedIds().has(campaign.id))) {
@@ -13334,8 +13341,8 @@ export class ImplementationTabComponent implements OnInit {
 
   private initExistingCampaigns(): Signal<CampaignExistingRow[]> {
     return computed(() =>
-      (this.briefCampaigns() ?? [])
-        .filter((campaign) => campaign.status !== CAMPAIGN_STATUS_DELETED && !this.abandonedIds().has(campaign.id))
+      (this.listedBriefCampaigns() ?? [])
+        .filter((campaign) => campaign.status !== CAMPAIGN_STATUS_DELETED)
         .map((campaign) => ({
           id: campaign.id,
           platform: campaign.platform,
@@ -13355,7 +13362,7 @@ export class ImplementationTabComponent implements OnInit {
 
   private initExistingPlatformNotices(): Signal<CampaignExistingPlatformNotice[]> {
     return computed(() =>
-      campaignExistingPlatformNotices(this.briefCampaigns() ?? [], this.upstreamRemovedIds(), (platform) => this.existingPlatformLabel(platform))
+      campaignExistingPlatformNotices(this.listedBriefCampaigns() ?? [], this.upstreamRemovedIds(), (platform) => this.existingPlatformLabel(platform))
     );
   }
 

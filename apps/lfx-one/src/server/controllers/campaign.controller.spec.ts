@@ -15642,6 +15642,25 @@ describe('CampaignController.abandonCampaign', () => {
     expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
   });
 
+  it.each([
+    ['campaign-service 504 after the X-Sync wait is saved: 204', { code: '504', message: 'saved, but the index did not confirm the update in time' }, true],
+    ['a gateway 504 with no body is a failure', null, false],
+  ])('%s', async (_label, errorBody, saved) => {
+    svcAbandonCampaign.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(504, 'Gateway Timeout', errorBody, 'campaign-service', '/x'));
+    const res = endRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().abandonCampaign(request({ project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }), res, next);
+
+    if (saved) {
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(next).not.toHaveBeenCalled();
+    } else {
+      expect(res.status).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 504 }));
+    }
+  });
+
   it('maps a 404 with no campaign-service body to the not-served code', async () => {
     svcAbandonCampaign.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(404, 'Not Found', null, 'campaign-service', '/x'));
     const next = vi.fn() as unknown as NextFunction;

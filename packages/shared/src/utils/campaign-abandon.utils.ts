@@ -22,12 +22,20 @@ export function campaignAbandonEtag(campaign: { status: string; brief_id?: strin
 }
 
 /**
- * Whether a failed abandon was in fact SAVED (#7148): with `X-Sync`, campaign-service answers 502
+ * Whether a failed abandon was in fact SAVED (#7148). With `X-Sync`, campaign-service answers 502
  * (the index rejected the update) or 504 (the index did not confirm it in time) after the row is
- * already abandoned. The caller treats these as abandoned and stops listing the row itself.
+ * already abandoned, with its own error body: `code` the status as text, and a `message`. A 502 or
+ * 504 without that body is a gateway's, sent before anything was saved, and is a failure.
  */
-export function campaignAbandonSaved(status: number): boolean {
-  return status === 502 || status === 504;
+export function campaignAbandonSaved(status: number, body: unknown): boolean {
+  if (status !== 502 && status !== 504) {
+    return false;
+  }
+  if (!body || typeof body !== 'object') {
+    return false;
+  }
+  const { code, message } = body as { code?: unknown; message?: unknown };
+  return code === String(status) && typeof message === 'string';
 }
 
 /**
