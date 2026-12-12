@@ -85,3 +85,5 @@ export const WALLET_PASS_EVENT_UID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const WALLET_PASS_UNSUPPORTED_EVENT_UID_PREFIX = 'gatewaze_';
 /** How long an event's `/settings` answer is remembered; the events list asks once per registered event on every load. */
 export const WALLET_PASS_SETTINGS_CACHE_TTL_MS = 60 * 1000;
+/** Longest the `/settings` check may take. The events list awaits it for every registered event, so a stalled upstream must not hold My Events for the API client's 30s default; a timeout means no pass. */
+export const WALLET_PASS_SETTINGS_TIMEOUT_MS = 3000;

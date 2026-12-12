@@ -187,7 +187,9 @@ describe('EventServiceRegistrationLookup.canServe', () => {
   it('is true only when /settings says registration_lookup is true', async () => {
     const { lookup, proxyRequest } = setup(() => ({ native_registration: false, registration_lookup: true }));
     expect(await lookup.canServe('s', { req })).toBe(true);
-    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt_123/settings', 'GET');
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt_123/settings', 'GET', undefined, undefined, undefined, {
+      timeoutMs: 3000,
+    });
     expect(await setup(() => ({ native_registration: true, registration_lookup: false })).lookup.canServe('s', { req })).toBe(false);
     expect(await setup(() => ({})).lookup.canServe('s', { req })).toBe(false);
   });
@@ -244,7 +246,9 @@ describe('EventServiceRegistrationLookup event_uid source', () => {
   it('uses the registration row EVENT_ID for the settings read too', async () => {
     const { lookup, proxyRequest, resolve } = setup(() => ({ registration_lookup: true }));
     expect(await lookup.canServe('sczbp3', { req, eventUid: 'lfpl7ZCH2OcerPMbRR' })).toBe(true);
-    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/lfpl7ZCH2OcerPMbRR/settings', 'GET');
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/lfpl7ZCH2OcerPMbRR/settings', 'GET', undefined, undefined, undefined, {
+      timeoutMs: 3000,
+    });
     expect(resolve).not.toHaveBeenCalled();
   });
 

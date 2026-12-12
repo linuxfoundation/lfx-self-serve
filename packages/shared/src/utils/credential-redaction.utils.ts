@@ -197,7 +197,8 @@ function redactMeetingPasswordAt(url: string, base: string | undefined, depth: n
   }
 }
 
-const WALLET_PASS_DOWNLOAD_PATH_PATTERN = /^\/api\/events\/[^/]+\/my-pass\/(?:apple|google)\/?$/i;
+// Both route families: `/api/events/:slug/my-pass/...` and `/api/events/by-event/:eventId/my-pass/...` (a row with no usable slug).
+const WALLET_PASS_DOWNLOAD_PATH_PATTERN = /^\/api\/events\/(?:by-event\/)?[^/]+\/my-pass\/(?:apple|google)\/?$/i;
 
 /**
  * Returns `url` with the wallet pass download `token` query param replaced by a marker, or unchanged when the path is not a pass download (Apple or Google)

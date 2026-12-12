@@ -8,6 +8,7 @@ import {
   WALLET_PASS_REGISTRATION_CACHE_MAX_ENTRIES,
   WALLET_PASS_REGISTRATION_CACHE_TTL_MS,
   WALLET_PASS_SETTINGS_CACHE_TTL_MS,
+  WALLET_PASS_SETTINGS_TIMEOUT_MS,
 } from '@lfx-one/shared/constants';
 import {
   EventServiceRegistrationResponse,
@@ -68,7 +69,11 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
         req,
         'LFX_V2_EVENT_SERVICE',
         `/events/${encodeURIComponent(resolved.eventUid)}/settings`,
-        'GET'
+        'GET',
+        undefined,
+        undefined,
+        undefined,
+        { timeoutMs: WALLET_PASS_SETTINGS_TIMEOUT_MS }
       );
       const serves = settings?.registration_lookup === true;
       // Only an answer the service gave is kept (it says nothing about the caller); a 404 or an error is asked again next time.
