@@ -42,7 +42,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 intercom_collection: Dashboards
 ---
 
@@ -356,7 +356,7 @@ For Google Ads, **Image slot coverage** lists the image slots of each ticked cam
 
 Google Ads shows a short description on small placements, so a Performance Max campaign needs at least one description of **60 characters or fewer**. Chinese, Japanese, Korean and full-width characters count double.
 
-A newly generated brief usually includes a description that short, and the **Performance Max Creative** section is filled in with it. When the brief's descriptions are all longer, one is shortened back to the complete sentences that fit within 60 characters, if it has any; a description is never cut mid-sentence for this, because the same line is also used in your Search or Demand Gen ad. So a brief, new or old, may have none. If none of yours is short enough, a message appears under **Descriptions** and **Create Campaign** stays unavailable. Shorten one description, or add a short one, to continue.
+A newly generated brief usually includes a description that short, and the **Performance Max Creative** section is filled in with it. When the brief plans Demand Gen, the short description is one of its Demand Gen descriptions, so all four Search descriptions stay full length; a brief that plans only Search gets it among its Search descriptions. When the brief's descriptions are all longer, one is shortened back to the complete sentences that fit within 60 characters, if it has any; a description is never cut mid-sentence for this, because the same line is also used in your Search or Demand Gen ad. So a brief, new or old, may have none. If none of yours is short enough, a message appears under **Descriptions** and **Create Campaign** stays unavailable. Shorten one description, or add a short one, to continue.
 
 ## Performance Max search themes
 
