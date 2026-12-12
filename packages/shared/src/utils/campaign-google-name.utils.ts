@@ -23,6 +23,21 @@ export function campaignNameFoundation(eventName: unknown): string {
   return /\b(kubecon|cloudnativecon|cncf)\b/i.test(text(eventName)) ? 'CNCF' : 'LF Events';
 }
 
+/** A year an event name already carries, such as the `2027` of `KubeCon + CloudNativeCon Europe 2027`. */
+const EVENT_NAME_YEAR = /\b(?:19|20)\d{2}\b/;
+/** A usable event year: four digits, from 2000 on. */
+const EVENT_YEAR = /^20\d{2}$/;
+
+/**
+ * The event segment (#7126): the event name with its year, so the paid-media reviewer can tell one
+ * year's campaigns from the next. The year is added only when the name has none, and only when it is
+ * a usable year; otherwise the name is kept as it is.
+ */
+export function campaignNameEvent(eventName: string, eventYear: unknown): string {
+  const year = text(eventYear).trim();
+  return EVENT_NAME_YEAR.test(eventName) || !EVENT_YEAR.test(year) ? eventName : `${eventName} ${year}`;
+}
+
 /**
  * A Google campaign's name in the marketing convention (#6508), with no date:
  * `Events | <event> | <region> | Conversions | <targeting> | <ad format> | <foundation> | <funnel>`.
@@ -31,15 +46,17 @@ export function campaignNameFoundation(eventName: unknown): string {
  * add a segment. campaign-service adds a short brief id to keep the name unique in the account
  * (linuxfoundation/lfx-v2-campaign-service#697). With no event name there is no name to give, so it
  * is `''`, and campaign-service keeps its own; a missing country is `Global`. A value that is not a
- * string counts as missing, since a request body is untrusted.
+ * string counts as missing, since a request body is untrusted. The event segment carries the event's
+ * year when the name has none ({@link campaignNameEvent}, #7126); the year is the event's, never the
+ * campaign's start, since a 2027 event's campaign can start in 2026.
  */
-export function googleCampaignConventionName(input: { eventName: unknown; countryCode: unknown; channel: GoogleCampaignChannel }): string {
+export function googleCampaignConventionName(input: { eventName: unknown; countryCode: unknown; channel: GoogleCampaignChannel; eventYear?: unknown }): string {
   const eventName = text(input.eventName).replace(/\|/g, '-').trim();
   if (eventName === '') return '';
   const search = input.channel === 'search';
   return [
     'Events',
-    eventName,
+    campaignNameEvent(eventName, input.eventYear),
     campaignNameRegion(input.countryCode),
     'Conversions',
     search ? 'Prospecting' : 'Intent',

@@ -7242,6 +7242,11 @@ export interface GoogleAdScheduleFreeSlot {
 export interface CampaignCreateRequest {
   eventName: string;
   eventSlug: string;
+  /**
+   * The event's year, `YYYY`, read from the brief's event dates (#7126). The BFF adds it to the Google
+   * campaign name's event segment when the event name has none. Absent when the dates name no year.
+   */
+  eventYear?: string;
   countryCode: string;
   registrationUrl: string;
   hsToken?: string;

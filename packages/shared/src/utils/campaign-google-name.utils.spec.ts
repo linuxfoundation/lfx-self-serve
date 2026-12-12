@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { campaignNameFoundation, campaignNameRegion, googleCampaignConventionName } from './campaign-google-name.utils';
+import { campaignNameEvent, campaignNameFoundation, campaignNameRegion, googleCampaignConventionName } from './campaign-google-name.utils';
 
 describe('googleCampaignConventionName', () => {
   it.each([
@@ -33,6 +33,28 @@ describe('googleCampaignConventionName', () => {
   it('reads a value that is not a string as missing instead of throwing', () => {
     expect(googleCampaignConventionName({ eventName: ['x'], countryCode: 'ES', channel: 'search' })).toBe('');
     expect(googleCampaignConventionName({ eventName: 'ArgoCon', countryCode: 123, channel: 'search' })).toContain('| Global |');
+  });
+});
+
+describe('campaignNameEvent (#7126)', () => {
+  it.each([
+    ['KubeCon + CloudNativeCon Europe', '2027', 'KubeCon + CloudNativeCon Europe 2027'],
+    ['KubeCon + CloudNativeCon Europe 2027', '2027', 'KubeCon + CloudNativeCon Europe 2027'],
+    ['Open Source Summit 2026 North America', '2027', 'Open Source Summit 2026 North America'],
+    ['ArgoCon', ' 2027 ', 'ArgoCon 2027'],
+    ['ArgoCon', '', 'ArgoCon'],
+    ['ArgoCon', '27', 'ArgoCon'],
+    ['ArgoCon', 2027, 'ArgoCon'],
+    ['ArgoCon', undefined, 'ArgoCon'],
+    ['Summit20278', '2027', 'Summit20278 2027'],
+  ] as const)('%s with %s is %s', (eventName, eventYear, expected) => {
+    expect(campaignNameEvent(eventName, eventYear)).toBe(expected);
+  });
+
+  it('puts the year in the event segment of the convention name', () => {
+    expect(googleCampaignConventionName({ eventName: 'KubeCon + CloudNativeCon Europe', countryCode: 'ES', channel: 'search', eventYear: '2027' })).toBe(
+      'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU'
+    );
   });
 });
 
