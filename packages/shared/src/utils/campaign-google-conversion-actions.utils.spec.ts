@@ -52,6 +52,10 @@ describe('googleConversionActionLabel', () => {
       'Event Registrations · Submit lead form · Primary'
     );
     expect(googleConversionActionLabel(action('2', { name: 'Upload', category: '' }))).toBe('Upload');
+    // #7140: the source, when campaign-service sends it, tells apart two goals of one category.
+    expect(googleConversionActionLabel(action('3', { name: 'Shop', category: 'PURCHASE', origin: 'WEBSITE', primaryForGoal: true }))).toBe(
+      'Shop · Purchase · Website · Primary'
+    );
   });
 });
 
@@ -82,7 +86,7 @@ describe('googleConversionGoalNote', () => {
 
   it('names the goal, and says what a custom goal means', () => {
     expect(googleConversionGoalNote('1\n2', GOALS)?.message).toBe(
-      "This pick is the account's Purchase (Website) goal: the campaign uses it as its conversion goal and no new conversion goal is created. The goal counts every foundation's primary actions of that kind on the shared account."
+      "This pick matches the account's Purchase (Website) goal, so the campaign uses that goal rather than a new one, unless the campaign has no row for it in Google Ads. The goal counts every foundation's primary actions of that kind on the shared account."
     );
     expect(googleConversionGoalNote('1', GOALS)?.message).toBe(GOOGLE_CUSTOM_CONVERSION_GOAL_NOTE);
   });

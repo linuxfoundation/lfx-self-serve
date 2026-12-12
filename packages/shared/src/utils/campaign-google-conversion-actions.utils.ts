@@ -36,11 +36,14 @@ export function googleConversionActionsTextWithPicked(text: string, pickedIds: r
   return [...listed, ...lines.filter((line) => !isListed(line))].join('\n');
 }
 
-/** What the picker shows for one action: its name, its category in words, and whether it is primary. */
+/**
+ * What the picker shows for one action: its name, its category and source (origin) in words when known, and whether
+ * it is primary. The source tells apart two account goals of one category (#7140), such as website and app purchases.
+ */
 export function googleConversionActionLabel(action: GoogleAdsConversionActionOption): string {
-  const category = action.category.toLowerCase().replace(/_/g, ' ');
-  const words = category === '' ? '' : ` · ${category.charAt(0).toUpperCase()}${category.slice(1)}`;
-  return `${action.name}${words}${action.primaryForGoal ? ' · Primary' : ''}`;
+  const category = action.category === '' ? '' : ` · ${enumWords(action.category)}`;
+  const origin = action.origin ? ` · ${enumWords(action.origin)}` : '';
+  return `${action.name}${category}${origin}${action.primaryForGoal ? ' · Primary' : ''}`;
 }
 
 /**
@@ -71,7 +74,7 @@ export function googleConversionGoalNote(text: string, actions: readonly GoogleA
   if (goal === null || goal.length !== picked.length || !picked.every((a) => goal.includes(a.id))) return custom;
   return {
     kind: 'account-goal',
-    message: `This pick is the account's ${enumWords(picked[0].category)} (${enumWords(picked[0].origin ?? '')}) goal: the campaign uses it as its conversion goal and no new conversion goal is created. The goal counts every foundation's primary actions of that kind on the shared account.`,
+    message: `This pick matches the account's ${enumWords(picked[0].category)} (${enumWords(picked[0].origin ?? '')}) goal, so the campaign uses that goal rather than a new one, unless the campaign has no row for it in Google Ads. The goal counts every foundation's primary actions of that kind on the shared account.`,
   };
 }
 

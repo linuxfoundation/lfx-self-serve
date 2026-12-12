@@ -15118,7 +15118,8 @@ export class ImplementationTabComponent implements OnInit {
       if (picker.status === 'loading') return GOOGLE_CONVERSION_ACTION_PICKER_LOADING;
       if (picker.status === 'unavailable') return picker.reason ?? '';
       if (picker.status === 'loaded' && picker.actions.length === 0) return GOOGLE_CONVERSION_ACTION_PICKER_EMPTY;
-      return '';
+      // The goal note changes with the pick, so it is announced here too (#7140).
+      return this.googleConversionGoalNote()?.message ?? '';
     });
   }
 

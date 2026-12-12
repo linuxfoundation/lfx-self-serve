@@ -569,6 +569,7 @@ describe('ImplementationTabComponent google conversion action picker', () => {
     expect(c['googleBiddingPayload']()).toEqual(expect.objectContaining({ biddingStrategy: 'maximize-conversions', conversionActions: ['333'] }));
     // #7140: part of the PURCHASE / WEBSITE goal, so the note says a custom goal is created.
     expect(c['googleConversionGoalNote']()?.kind).toBe('custom-goal');
+    expect(c['googleConversionActionPickerAnnouncement']()).toBe(c['googleConversionGoalNote']()?.message);
   });
 
   it('keeps a saved draft over the events seed, an empty conversion box included', STATE_ONLY, async () => {
