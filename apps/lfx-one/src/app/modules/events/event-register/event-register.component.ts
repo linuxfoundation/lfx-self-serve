@@ -12,6 +12,8 @@ import { QrCodeComponent } from '@app/shared/components/qr-code/qr-code.componen
 import { RadioButtonComponent } from '@app/shared/components/radio-button/radio-button.component';
 import { TextareaComponent } from '@app/shared/components/textarea/textarea.component';
 import {
+  COUNTRIES,
+  EVENT_REGISTER_ANSWER_MAX_LENGTH,
   EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES,
   EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH,
   EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH,
@@ -23,6 +25,7 @@ import {
   EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES,
   EVENT_REGISTER_TRACKING_KEY,
   EVENT_REGISTER_USE_FALLBACK_MESSAGES,
+  US_STATES,
 } from '@lfx-one/shared/constants';
 import {
   EventRegisterPageState,
@@ -62,6 +65,8 @@ export class EventRegisterComponent {
   /** Set when the service could not tell whether the registration went through (retry_later): the form stays visible but cannot be resubmitted. */
   protected readonly locked = signal(false);
   protected readonly fieldErrors = signal<Set<string>>(new Set());
+  /** What to tell the person about each highlighted field (contact key or question id), so the correction is specific to it. */
+  protected readonly fieldMessages = signal<Record<string, string>>({});
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly fallbackUrl = signal<string | null>(null);
   protected readonly confirmationNumber = signal<string | null>(null);
@@ -103,7 +108,7 @@ export class EventRegisterComponent {
       choices: question.choices.map((choice, j) => ({ text: choice.text, key: this.choiceKey(index, j) })),
       invalid: this.fieldErrors().has(question.id),
       errorId: `event-register-error-${index}`,
-      errorText: question.required ? 'This question is required.' : 'Please check this answer.',
+      errorText: this.fieldMessages()[question.id] ?? (question.required ? 'This question is required.' : 'Please check this answer.'),
       submitting: this.view() === 'submitting',
     }))
   );
@@ -174,9 +179,10 @@ export class EventRegisterComponent {
     if (this.view() !== 'form' || this.cooldown() || this.locked() || !form || !ticket || ticket.registration !== 'native') {
       return;
     }
-    const missing = this.validate(form);
-    this.fieldErrors.set(missing);
-    if (missing.size > 0) {
+    const problems = this.validate(form);
+    this.fieldErrors.set(new Set(Object.keys(problems)));
+    this.fieldMessages.set(problems);
+    if (Object.keys(problems).length > 0) {
       this.errorMessage.set('Please complete or shorten the highlighted fields.');
       return;
     }
@@ -259,6 +265,7 @@ export class EventRegisterComponent {
     this.cooldown.set(false);
     this.locked.set(false);
     this.fieldErrors.set(new Set());
+    this.fieldMessages.set({});
     this.errorMessage.set(null);
     this.fallbackUrl.set(null);
     this.confirmationNumber.set(null);
@@ -544,24 +551,40 @@ export class EventRegisterComponent {
     return country === '' || country === 'US';
   }
 
-  private validate(form: EventServiceRegistrationForm): Set<string> {
-    const missing = new Set<string>();
+  /**
+   * Checks what the event service would refuse, so the person gets a correction on the field instead of a generic 400: required names, the contact
+   * length limits, country and US-state codes against the accepted lists, and answers over the service's length limit. Returns a message per field.
+   */
+  private validate(form: EventServiceRegistrationForm): Record<string, string> {
+    const problems: Record<string, string> = {};
     for (const field of EVENT_REGISTER_CONTACT_FIELDS) {
       const value = this.contactGroup.controls[field.key].value ?? '';
-      // Limits are the event service's (first name 30, last name 50, company and job title 100).
-      const badCountry = field.key === 'country_code' && value !== '' && value.length !== 2;
-      // The service accepts a region only as a US state with country US; anything else would fail the whole submission.
-      const badRegion = field.key === 'region_code' && value.trim() !== '' && (!/^[A-Za-z]{2}$/.test(value.trim()) || !this.isUs());
-      if ((field.required && !value.trim()) || value.length > field.max || badCountry || badRegion) {
-        missing.add(field.key);
+      const code = value.trim().toUpperCase();
+      if (field.required && !value.trim()) {
+        problems[field.key] = `${field.label} is required.`;
+      } else if (value.trim().length > field.max) {
+        problems[field.key] = `${field.label} must be ${field.max} characters or fewer.`;
+      } else if (field.key === 'country_code' && code !== '' && !COUNTRIES.some((country) => country.value === code)) {
+        problems[field.key] = 'Use a valid 2-letter country code, such as US.';
+      } else if (field.key === 'region_code' && code !== '') {
+        // The service accepts a region only as a US state with country US; anything else would fail the whole submission.
+        if (!this.isUs()) {
+          problems[field.key] = 'A state is only accepted with country US. Clear it or set the country to US.';
+        } else if (!US_STATES.some((state) => state.value === code)) {
+          problems[field.key] = 'Use a valid US state code, such as TX.';
+        }
       }
     }
     form.questions.forEach((question, i) => {
-      if (question.required && this.answerValues(question, i).length === 0) {
-        missing.add(question.id);
+      const values = this.answerValues(question, i);
+      if (question.required && values.length === 0) {
+        problems[question.id] = 'This question is required.';
+      } else if (values.some((value) => Array.from(value).length > EVENT_REGISTER_ANSWER_MAX_LENGTH)) {
+        // The service counts Unicode code points, not UTF-16 units.
+        problems[question.id] = `Please shorten this answer to ${EVENT_REGISTER_ANSWER_MAX_LENGTH.toLocaleString('en-US')} characters or fewer.`;
       }
     });
-    return missing;
+    return problems;
   }
 
   private readAttribution(): Record<string, string> {

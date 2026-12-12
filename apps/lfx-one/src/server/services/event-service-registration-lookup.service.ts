@@ -96,10 +96,16 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       return null;
     }
 
-    const key = createHash('sha256')
-      .update(`${context?.username?.trim() ?? ''}\u0000${verifiedEmail.trim().toLowerCase()}\u0000${resolved.eventUid}`)
-      .digest('hex');
-    const cached = this.cache.get(key);
+    // The key is scoped to the authenticated subject: two sessions that share a verified email (and may lack the username claim) must never be
+    // handed each other's registration and check-in credential. Without a subject there is nothing to scope to, so nothing is read from or kept in the cache.
+    const sub = req.oidc?.user?.['sub'];
+    const key =
+      typeof sub === 'string' && sub !== ''
+        ? createHash('sha256')
+            .update(`${sub}\u0000${context?.username?.trim() ?? ''}\u0000${verifiedEmail.trim().toLowerCase()}\u0000${resolved.eventUid}`)
+            .digest('hex')
+        : null;
+    const cached = key ? this.cache.get(key) : undefined;
     if (cached && cached.expires > this.now()) {
       return { ...cached.value };
     }
@@ -136,7 +142,9 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       return null;
     }
 
-    this.remember(key, registration);
+    if (key) {
+      this.remember(key, registration);
+    }
     return { ...registration };
   }
 

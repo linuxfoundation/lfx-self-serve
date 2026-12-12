@@ -31,6 +31,9 @@ export const EVENT_REGISTER_HANDOFF_TTL_MS = 30_000;
 /** Bound on registrations held for that handoff (per pod); at the limit new entries are dropped, never old ones served. */
 export const EVENT_REGISTER_HANDOFF_MAX_ENTRIES = 1000;
 
+/** Longest answer value the event service accepts, in Unicode code points (its `maxAnswerValueLength`, Cvent's own limit). */
+export const EVENT_REGISTER_ANSWER_MAX_LENGTH = 2000;
+
 /** Marketing keys the page forwards as `attribution` (the service drops anything else). */
 export const EVENT_REGISTER_TRACKING_KEY = /^(utm_[a-z0-9_]+|ref|gclid|fbclid|msclkid|li_fat_id|twclid|ttclid|dclid)$/i;
 

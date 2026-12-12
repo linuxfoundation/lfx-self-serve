@@ -40,6 +40,7 @@ interface Page {
   answersGroup: FormGroup;
   ticketGroup: FormGroup;
   fieldErrors: () => Set<string>;
+  fieldMessages: () => Record<string, string>;
   errorMessage: () => string | null;
   fallbackUrl: () => string | null;
   slug: () => string;
@@ -447,6 +448,64 @@ describe('EventRegisterComponent', () => {
       expect(page.contactGroup.disabled).toBe(true);
       await page.submit();
       http.expectNone(SUBMIT);
+    });
+  });
+
+  describe('validation against what the event service accepts', () => {
+    it.each([
+      ['country_code', '12', 'valid 2-letter country code'],
+      ['country_code', 'ZZ', 'valid 2-letter country code'],
+    ])('flags %s %s with a field-specific message and sends nothing', async (field, value, message) => {
+      const page = await open(baseForm());
+      page.contactGroup.controls[field].setValue(value);
+      await page.submit();
+      http.expectNone(SUBMIT);
+      expect(page.fieldErrors().has(field)).toBe(true);
+      expect(page.fieldMessages()[field]).toContain(message);
+    });
+
+    it('flags an unknown US state, and a state with a non-US country', async () => {
+      const page = await open(baseForm());
+      page.contactGroup.controls['region_code'].setValue('XX');
+      await page.submit();
+      http.expectNone(SUBMIT);
+      expect(page.fieldMessages()['region_code']).toContain('valid US state code');
+
+      page.contactGroup.controls['region_code'].setValue('TX');
+      page.contactGroup.controls['country_code'].setValue('CA');
+      await page.submit();
+      http.expectNone(SUBMIT);
+      expect(page.fieldMessages()['region_code']).toContain('only accepted with country US');
+    });
+
+    it('accepts lowercase and surrounding spaces, and sends the normalized codes', async () => {
+      const page = await open(baseForm());
+      page.contactGroup.controls['country_code'].setValue(' us ');
+      page.contactGroup.controls['region_code'].setValue('tx');
+      const submit = page.submit();
+      await settle();
+      const request = http.expectOne(SUBMIT);
+      expect(request.request.body.contact).toMatchObject({ country_code: 'US', region_code: 'TX' });
+      request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await submit;
+    });
+
+    it('flags an answer over 2,000 Unicode code points with a length-specific message, and counts code points, not UTF-16 units', async () => {
+      const page = await open(baseForm({ questions: [text('q-long')] }));
+
+      page.answersGroup.controls['q0'].setValue('a'.repeat(2001));
+      await page.submit();
+      http.expectNone(SUBMIT);
+      expect(page.fieldErrors().has('q-long')).toBe(true);
+      expect(page.fieldMessages()['q-long']).toContain('2,000 characters or fewer');
+
+      // 2,000 emoji are 4,000 UTF-16 units but exactly the limit in code points.
+      page.answersGroup.controls['q0'].setValue('😀'.repeat(2000));
+      const submit = page.submit();
+      await settle();
+      const request = http.expectOne(SUBMIT);
+      request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await submit;
     });
   });
 

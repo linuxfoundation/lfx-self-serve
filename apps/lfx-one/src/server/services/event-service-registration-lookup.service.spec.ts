@@ -12,7 +12,8 @@ import { MicroserviceError } from '../errors';
 import { EventServiceRegistrationLookup } from './event-service-registration-lookup.service';
 
 const CONFIRMATION = 'CONF-SECRET-123';
-const req = {} as never;
+const asSubject = (sub?: string) => ({ oidc: { user: sub ? { sub } : undefined } }) as never;
+const req = asSubject('auth0|jane');
 const context = { username: 'jane', req };
 
 function accepted(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -175,6 +176,30 @@ describe('EventServiceRegistrationLookup.findAcceptedRegistration', () => {
     expect(proxyRequest).toHaveBeenCalledTimes(2);
     await lookup.findAcceptedRegistration('s', 'shared@b.example', { username: 'first', req });
     expect(proxyRequest).toHaveBeenCalledTimes(2);
+  });
+
+  describe('cache scope', () => {
+    it('never shares an Accepted registration between two subjects that share a verified email and have no username claim', async () => {
+      const { lookup, proxyRequest } = setup(() => accepted());
+      await lookup.findAcceptedRegistration('s', 'shared@b.example', { username: null, req: asSubject('auth0|first') });
+      await lookup.findAcceptedRegistration('s', 'shared@b.example', { username: null, req: asSubject('auth0|second') });
+      expect(proxyRequest).toHaveBeenCalledTimes(2); // the second subject's own token was checked, not the first's cached answer
+
+      await lookup.findAcceptedRegistration('s', 'shared@b.example', { username: null, req: asSubject('auth0|first') });
+      expect(proxyRequest).toHaveBeenCalledTimes(2); // the same subject still gets its own cached answer
+    });
+
+    it('bypasses the cache, for reads and writes, when the session has no subject', async () => {
+      const { lookup, proxyRequest } = setup(() => accepted());
+      for (const anonymous of [asSubject(), {} as never]) {
+        await lookup.findAcceptedRegistration('s', 'a@b.example', { username: 'jane', req: anonymous });
+        await lookup.findAcceptedRegistration('s', 'a@b.example', { username: 'jane', req: anonymous });
+      }
+      expect(proxyRequest).toHaveBeenCalledTimes(4);
+      // Nothing was kept for a later subject-scoped request to find either.
+      await lookup.findAcceptedRegistration('s', 'a@b.example', context);
+      expect(proxyRequest).toHaveBeenCalledTimes(5);
+    });
   });
 
   it('an Accepted answer without event name or start date is unavailable, not a half pass', async () => {
