@@ -28,7 +28,7 @@ function signature(email: string, body: string): string {
   return createHmac('sha256', signingKey()).update(`${WALLET_PASS_TOKEN_PURPOSE}.${email.toLowerCase()}.${body}`).digest('base64url');
 }
 
-/** Issues a token for `email` and `slug` valid for WALLET_PASS_TOKEN_TTL_MS. */
+/** Issues a token for `email` and an event valid for WALLET_PASS_TOKEN_TTL_MS. `slug` is the event key the caller binds (the slug, plus the event id when known). */
 export function signWalletPassToken(email: string, slug: string, now: number = Date.now()): string {
   const payload: WalletPassTokenPayload = { slug, exp: now + WALLET_PASS_TOKEN_TTL_MS };
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');

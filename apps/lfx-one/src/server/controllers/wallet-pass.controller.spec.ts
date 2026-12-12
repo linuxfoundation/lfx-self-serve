@@ -57,10 +57,14 @@ function build(options: { enabled?: boolean; canServe?: boolean; registrations?:
   return { controller: new WalletPassController(lookup, passes, flags), lookup, passes };
 }
 
-function run(handler: (req: Request, res: Response, next: NextFunction) => Promise<void>, params: { slug?: string; token?: unknown }) {
+function run(handler: (req: Request, res: Response, next: NextFunction) => Promise<void>, params: { slug?: string; token?: unknown; eventId?: unknown }) {
   const res = { setHeader: vi.fn(), json: vi.fn(), send: vi.fn(), redirect: vi.fn() } as unknown as Response;
   const next = vi.fn();
-  const req = { params: { slug: params.slug ?? SLUG }, query: params.token === undefined ? {} : { token: params.token }, path: '/x' } as unknown as Request;
+  const req = {
+    params: { slug: params.slug ?? SLUG },
+    query: { ...(params.token === undefined ? {} : { token: params.token }), ...(params.eventId === undefined ? {} : { eventId: params.eventId }) },
+    path: '/x',
+  } as unknown as Request;
   return handler(req, res, next).then(() => ({ res, next: next as ReturnType<typeof vi.fn> }));
 }
 
@@ -259,5 +263,53 @@ describe('WalletPassController', () => {
       const { next } = await run(controller.getGooglePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
     });
+  });
+
+  describe('event_uid from the registration row (?eventId=)', () => {
+    const EVENT_ID = 'lfpl7ZCH2OcerPMbRR';
+
+    it('hands the row EVENT_ID to the availability check and the registration lookup, and binds it into the pass URLs', async () => {
+      const { controller, lookup } = build();
+      const { res } = await run(controller.getMyPass.bind(controller), { eventId: EVENT_ID });
+      expect(lookup.canServe).toHaveBeenCalledWith(SLUG, expect.objectContaining({ eventUid: EVENT_ID }));
+      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith(SLUG, JANE, expect.objectContaining({ eventUid: EVENT_ID }));
+      const body = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(body.passUrls.apple).toContain(`&eventId=${EVENT_ID}`);
+      expect(body.passUrls.google).toContain(`&eventId=${EVENT_ID}`);
+    });
+
+    it('serves the Apple pass and the Google link for a token bound to the slug and the row EVENT_ID', async () => {
+      const { controller } = build();
+      const token = signWalletPassToken(JANE, `${SLUG}:${EVENT_ID}`);
+      expect((await run(controller.getApplePass.bind(controller), { token, eventId: EVENT_ID })).next).not.toHaveBeenCalled();
+      expect((await run(controller.getGooglePass.bind(controller), { token, eventId: EVENT_ID })).next).not.toHaveBeenCalled();
+    });
+
+    it('404s when the eventId on the URL is not the one the token was issued for, or is missing', async () => {
+      const { controller } = build();
+      const token = signWalletPassToken(JANE, `${SLUG}:${EVENT_ID}`);
+      for (const eventId of ['lfOtherEvent000000', undefined]) {
+        const { next } = await run(controller.getApplePass.bind(controller), { token, eventId });
+        expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      }
+    });
+
+    it.each(['gatewaze_94c9863f-3127-4bf0-b86a-f69da18d9fc3', '../etc/passwd', ['a', 'b']])(
+      'never passes %j on: no row id reaches the lookup',
+      async (eventId) => {
+        const { controller, lookup } = build();
+        const { res } = await run(controller.getMyPass.bind(controller), { eventId });
+        const contexts = [
+          ...(lookup.canServe.mock.calls as unknown[][]).map((call) => call[1]),
+          ...(lookup.findAcceptedRegistration.mock.calls as unknown[][]).map((call) => call[2]),
+        ];
+        expect(contexts.length).toBeGreaterThan(0);
+        for (const context of contexts) {
+          expect(context).not.toHaveProperty('eventUid');
+        }
+        const body = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+        expect(body.passUrls.apple).not.toContain('eventId=');
+      }
+    );
   });
 });

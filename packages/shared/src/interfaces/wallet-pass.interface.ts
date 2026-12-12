@@ -48,7 +48,7 @@ export interface RegistrationLookup {
    * Whether this source can serve the event at all (it is a Cvent event the source knows how to read). Decides whether "Your pass" is offered,
    * so no event shows a button that opens to "unavailable". Absent means false. It must not read anything personal.
    */
-  canServe?(slug: string, context?: Pick<RegistrationLookupContext, 'req'>): Promise<boolean>;
+  canServe?(slug: string, context?: Pick<RegistrationLookupContext, 'req' | 'eventUid'>): Promise<boolean>;
 }
 
 /** What else the session knows about the person, for sources that can match on more than the email. Never from the client. */
@@ -57,6 +57,11 @@ export interface RegistrationLookupContext {
   username: string | null;
   /** The Express request, opaque here, for logging and flag evaluation. */
   req?: unknown;
+  /**
+   * The event service's key for the event, taken from the `EVENT_ID` of the person's own registration row (My Events), already checked to be one
+   * the event service keys on. Absent means the source may look the slug up itself (the event-registration-config entry).
+   */
+  eventUid?: string;
 }
 
 /** `GET /api/events/:slug/my-pass` response. */
@@ -85,9 +90,13 @@ export interface WalletPassSigningConfig {
   google: { issuerId: string; serviceAccountEmail: string; privateKey: string } | null;
 }
 
-/** What the wallet pass drawer is opened with (`UiDrawerService` `data`): the event slug to read the pass for and its name for the subtitle. */
+/**
+ * What the wallet pass drawer is opened with (`UiDrawerService` `data`): the event slug to read the pass for, the `EVENT_ID` of the registration row
+ * (the server decides whether it is usable) and the event name for the subtitle.
+ */
 export interface WalletPassDrawerData {
   slug: string;
+  eventId: string;
   eventName: string;
 }
 
@@ -128,9 +137,6 @@ export interface WalletPassFlags {
 export interface ResolvedEventUid {
   eventUid: string;
 }
-
-/** What the warehouse says about a slug: `none` (no event has it; the config may name it) or `ambiguous` (more than one does, so nothing may). */
-export type WarehouseEventUidAnswer = { kind: 'found'; value: ResolvedEventUid } | { kind: 'none' } | { kind: 'ambiguous' };
 
 /** `GET /events/{event_uid}/settings` of lfx-v2-event-service. */
 export interface EventServiceSettingsResponse {

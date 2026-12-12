@@ -84,7 +84,11 @@ export class EventsTableComponent {
   protected openPass(event: MyEvent): void {
     const slug = this.passSlugs().get(event.id);
     if (!slug) return;
-    this.drawerService.open<void, WalletPassDrawerData>(WalletPassDrawerComponent, { width: 480, describedBy: true, data: { slug, eventName: event.name } });
+    this.drawerService.open<void, WalletPassDrawerData>(WalletPassDrawerComponent, {
+      width: 480,
+      describedBy: true,
+      data: { slug, eventId: event.id, eventName: event.name },
+    });
   }
 
   protected onPageChange(event: { first: number; rows: number }): void {

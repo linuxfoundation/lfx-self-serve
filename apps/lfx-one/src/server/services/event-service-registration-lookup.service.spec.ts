@@ -135,7 +135,7 @@ describe('EventServiceRegistrationLookup.findAcceptedRegistration', () => {
     const proxyRequest = vi.fn();
     const failing = new EventServiceRegistrationLookup(
       { proxyRequest } as never,
-      { resolve: async () => Promise.reject(new Error('warehouse down')) } as never
+      { resolve: async () => Promise.reject(new Error('config read failed')) } as never
     );
     await expect(failing.findAcceptedRegistration('s', 'a@b.example', context)).rejects.toMatchObject({ statusCode: 503 });
     const { lookup } = setup(() => accepted());
@@ -222,4 +222,44 @@ describe('EventServiceRegistrationLookup.canServe', () => {
     expect(await lookup.canServe('s')).toBe(false);
     expect(resolve).not.toHaveBeenCalled();
   });
+});
+
+describe('EventServiceRegistrationLookup event_uid source', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('uses the registration row EVENT_ID for the registration read, never the slug and without resolving it', async () => {
+    const { lookup, proxyRequest, resolve } = setup(() => accepted());
+    await lookup.findAcceptedRegistration('sczbp3', 'a@b.example', { ...context, eventUid: 'lfpl7ZCH2OcerPMbRR' });
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/lfpl7ZCH2OcerPMbRR/registration', 'GET');
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('uses the registration row EVENT_ID for the settings read too', async () => {
+    const { lookup, proxyRequest, resolve } = setup(() => ({ registration_lookup: true }));
+    expect(await lookup.canServe('sczbp3', { req, eventUid: 'lfpl7ZCH2OcerPMbRR' })).toBe(true);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/lfpl7ZCH2OcerPMbRR/settings', 'GET');
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the config entry for the slug (the resolver) when the caller has no row id', async () => {
+    const { lookup, proxyRequest, resolve } = setup(() => accepted(), { eventUid: 'from_config' });
+    await lookup.findAcceptedRegistration('my-slug', 'a@b.example', context);
+    expect(resolve).toHaveBeenCalledWith(req, 'my-slug');
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/from_config/registration', 'GET');
+  });
+
+  it.each(['gatewaze_94c9863f-3127-4bf0-b86a-f69da18d9fc3', 'GATEWAZE_abc', '../etc/passwd'])(
+    'never sends the row id %s to the event service; it falls back to the config entry, and with none there is no pass',
+    async (rowId) => {
+      const withConfig = setup(() => accepted(), { eventUid: 'from_config' });
+      await withConfig.lookup.findAcceptedRegistration('s', 'a@b.example', { ...context, eventUid: rowId });
+      expect(withConfig.proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/from_config/registration', 'GET');
+      expect(JSON.stringify(withConfig.proxyRequest.mock.calls)).not.toContain(rowId);
+
+      const none = setup(() => accepted(), null);
+      expect(await none.lookup.findAcceptedRegistration('s', 'a@b.example', { ...context, eventUid: rowId })).toBeNull();
+      expect(await none.lookup.canServe('s', { req, eventUid: rowId })).toBe(false);
+      expect(none.proxyRequest).not.toHaveBeenCalled();
+    }
+  );
 });

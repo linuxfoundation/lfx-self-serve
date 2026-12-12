@@ -19,6 +19,7 @@ import {
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
+import { usableEventUid } from '../utils/wallet-pass-event-uid.util';
 import { resolveEventTimeZone } from '../utils/wallet-pass-time.util';
 import { EventUidResolver } from './event-uid-resolver.service';
 import { logger } from './logger.service';
@@ -26,6 +27,10 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
 
 /**
  * The real registration source: lfx-v2-event-service, called with the signed-in person's token through the shared microservice proxy.
+ *
+ * The event_uid is the `EVENT_ID` of the person's registration row (`context.eventUid`) when that is an id the event service keys on (never a `gatewaze_`
+ * one). Only when the caller has none does the slug go to `EventUidResolver`, which reads the event-registration-config entry's `lfxEventId`. No id from
+ * either place means no pass (null / false), never a guess.
  *
  * - `canServe` reads `/settings` (no personal data, never calls Cvent) and is true only when `registration_lookup` is true. Any failure or an
  *   unknown event is "no pass" (fail closed).
@@ -45,13 +50,13 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
     private readonly now: () => number = Date.now
   ) {}
 
-  public async canServe(slug: string, context?: Pick<RegistrationLookupContext, 'req'>): Promise<boolean> {
+  public async canServe(slug: string, context?: Pick<RegistrationLookupContext, 'req' | 'eventUid'>): Promise<boolean> {
     const req = context?.req as Request | undefined;
     if (!req) {
       return false;
     }
     try {
-      const resolved = await this.resolver.resolve(req, slug);
+      const resolved = await this.eventUidFor(req, slug, context?.eventUid);
       if (!resolved) {
         return false;
       }
@@ -83,7 +88,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
 
     let resolved;
     try {
-      resolved = await this.resolver.resolve(req, slug);
+      resolved = await this.eventUidFor(req, slug, context?.eventUid);
     } catch {
       throw unavailableError();
     }
@@ -133,6 +138,12 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
 
     this.remember(key, registration);
     return { ...registration };
+  }
+
+  /** The registration row's id when the event service keys on it; otherwise the config entry for the slug. Null means no event_uid. */
+  private async eventUidFor(req: Request, slug: string, rowEventUid: string | undefined): Promise<{ eventUid: string } | null> {
+    const fromRow = usableEventUid(rowEventUid);
+    return fromRow ? { eventUid: fromRow } : this.resolver.resolve(req, slug);
   }
 
   /** null: not an Accepted registration with a confirmation number. 'malformed': Accepted, but without what the pass cannot do without. */

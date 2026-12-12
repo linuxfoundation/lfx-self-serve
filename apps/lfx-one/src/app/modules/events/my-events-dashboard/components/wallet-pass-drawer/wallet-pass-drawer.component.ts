@@ -46,7 +46,7 @@ export class WalletPassDrawerComponent {
 
   public constructor() {
     this.eventsService
-      .getMyPass(this.data.slug)
+      .getMyPass(this.data.slug, this.data.eventId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (pass) => {
@@ -71,7 +71,7 @@ export class WalletPassDrawerComponent {
     }
     // Cancelled with the component: a slow fresh-pass request must not redirect someone who has already navigated away.
     this.eventsService
-      .getMyPass(this.data.slug)
+      .getMyPass(this.data.slug, this.data.eventId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (fresh) => {
@@ -95,7 +95,7 @@ export class WalletPassDrawerComponent {
     this.googleFailed.set(false);
     this.googleBusy.set(true);
     this.eventsService
-      .getMyPass(this.data.slug)
+      .getMyPass(this.data.slug, this.data.eventId)
       .pipe(
         switchMap((fresh) => {
           const passUrl = fresh.passUrls.google;

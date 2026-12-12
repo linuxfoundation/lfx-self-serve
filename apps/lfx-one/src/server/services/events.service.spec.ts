@@ -93,10 +93,10 @@ vi.mock('../utils/auth-helper', () => ({ getEffectiveSub: auth0Mocks.getEffectiv
 const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
 vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
 // The flag and the lookup live elsewhere; the per-slug check is a controllable stub here and covered in wallet-pass-availability.service.spec.ts.
-const { availableSlugs } = vi.hoisted(() => ({ availableSlugs: vi.fn() }));
+const { availableFor } = vi.hoisted(() => ({ availableFor: vi.fn() }));
 vi.mock('./wallet-pass-availability.service', () => ({
   WalletPassAvailability: class {
-    public availableSlugs = availableSlugs;
+    public availableFor = availableFor;
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -222,7 +222,7 @@ describe('EventsService.getMyEvents registration', () => {
       ],
     });
     resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
-    availableSlugs.mockImplementation(async (_req: unknown, slugs: (string | null)[]) => new Set(slugs.filter((slug) => slug === 'in-list')));
+    availableFor.mockImplementation(async (_req: unknown, events: { slug: string | null }[]) => events.map((event) => event.slug === 'in-list'));
 
     const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
 
@@ -231,12 +231,17 @@ describe('EventsService.getMyEvents registration', () => {
       ['out', false],
       ['unreg', false],
     ]);
+    // The event_uid candidate is the EVENT_ID of the person's own registration row; unregistered rows are not asked about.
+    expect(availableFor).toHaveBeenCalledWith(expect.anything(), [
+      { slug: 'in-list', eventId: 'in' },
+      { slug: 'not-in-list', eventId: 'out' },
+    ]);
   });
 
   it('hides the wallet pass everywhere when the flags cannot be evaluated', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: true })] });
     resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
-    availableSlugs.mockRejectedValue(new Error('launchdarkly down'));
+    availableFor.mockRejectedValue(new Error('launchdarkly down'));
 
     const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
 

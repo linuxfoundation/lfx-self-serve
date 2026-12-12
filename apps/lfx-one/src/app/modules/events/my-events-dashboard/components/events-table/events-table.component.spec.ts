@@ -74,11 +74,11 @@ describe('EventsTableComponent "Your pass" action', () => {
     expect(passButton('unset')).toBeNull();
   });
 
-  it('opens the pass in a uikit drawer with the event slug and name', async () => {
+  it('opens the pass in a uikit drawer with the event slug, the registration row event id and the name', async () => {
     const { open } = await render([event({})]);
     (passButton('e1') as HTMLElement).querySelector('button')?.click();
     expect(open).toHaveBeenCalledOnce();
-    expect(open.mock.calls[0][1]).toMatchObject({ data: { slug: 'test-summit', eventName: 'Test Summit' } });
+    expect(open.mock.calls[0][1]).toMatchObject({ data: { slug: 'test-summit', eventId: 'e1', eventName: 'Test Summit' } });
   });
 
   it('is hidden for an unregistered event, an event without a slug, and past events', async () => {
