@@ -891,6 +891,7 @@ describe('CampaignProxyService Google extensions', () => {
       copy?: string;
       /** The copy rule rewrite answers, one per call; the last repeats (#7145). */
       ruleRewrite?: string | string[];
+      failRuleRewrite?: boolean;
       rewrite?: string;
       sitelinkDescriptions?: string;
       failSitelinkDescriptions?: boolean;
@@ -924,6 +925,9 @@ describe('CampaignProxyService Google extensions', () => {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
         }
         if (overrides.failSnippets && String(init?.body ?? '').includes('Google Ads structured snippets for this')) {
+          return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        if (overrides.failRuleRewrite && String(init?.body ?? '').includes('You rewrite Google Ads lines for an event')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
         }
         if (ruleRewrites && String(init?.body ?? '').includes('You rewrite Google Ads lines for an event')) {
@@ -1413,8 +1417,8 @@ describe('CampaignProxyService Google extensions', () => {
 
   describe('rewriting Google lines that break the ad copy rules (#7096)', () => {
     const headlines = ['KubeCon EU 2026', 'Early Bird Pricing Ends Soon', 'Meet the Maintainers'];
-    const brief = async (ruleRewrite: string | string[]): Promise<string[]> => {
-      stubStream({ copy: JSON.stringify({ google_search: { headlines } }), ruleRewrite });
+    const brief = async (ruleRewrite: string | string[] | undefined, failRuleRewrite = false): Promise<string[]> => {
+      stubStream({ copy: JSON.stringify({ google_search: { headlines } }), ruleRewrite, failRuleRewrite });
       const events = await drain(
         service.streamBrief(
           req,
@@ -1452,6 +1456,11 @@ describe('CampaignProxyService Google extensions', () => {
     it(`stops after ${GOOGLE_COPY_RULE_REWRITE_ATTEMPTS} calls and leaves the line to the rule check (#7145)`, async () => {
       expect(await brief(JSON.stringify(['Last Chance to Register']))).toEqual(['KubeCon EU 2026', 'Meet the Maintainers']);
       expect(ruleRewriteCalls()).toBe(GOOGLE_COPY_RULE_REWRITE_ATTEMPTS);
+    });
+
+    it('makes no further call after the rewrite call fails, and leaves the line to the rule check (#7145)', async () => {
+      expect(await brief(undefined, true)).toEqual(['KubeCon EU 2026', 'Meet the Maintainers']);
+      expect(ruleRewriteCalls()).toBe(1);
     });
   });
 
