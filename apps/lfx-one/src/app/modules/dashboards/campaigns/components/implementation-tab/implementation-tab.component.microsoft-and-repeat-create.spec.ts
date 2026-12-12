@@ -969,6 +969,17 @@ describe('ImplementationTabComponent already created for this event', () => {
     expect(q('implementation-abandon-ask-stuck')).not.toBeNull();
     expect(q('implementation-existing-abandon-row-live')).toBeNull();
   });
+
+  // #7148: a lagging index can still list a row just abandoned; the tab keeps it out.
+  it('stops listing a row abandoned from it even while the list still returns it', () => {
+    const rows = [doc('stuck', 'google-ads', 'pending', 2), doc('live', 'google-ads', 'active', 1)];
+    setList(rows);
+    (fixture.componentInstance as unknown as { onCampaignAbandoned(id: string): void }).onCampaignAbandoned('stuck');
+    setList([...rows]);
+
+    expect(q('implementation-existing-row-stuck')).toBeNull();
+    expect(q('implementation-existing-row-live')).not.toBeNull();
+  });
 });
 
 /**

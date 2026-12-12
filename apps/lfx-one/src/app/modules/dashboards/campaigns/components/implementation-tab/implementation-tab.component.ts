@@ -6887,15 +6887,15 @@ export class ImplementationTabComponent implements OnInit {
     return channels;
   }
 
-  // No `Validators.required` on the pushed control, matching the array declaration: an added box
-  // the user has not reached yet must not invalidate the form, and "at least one filled" is
-  // decided once on the array by `searchCopyRequired`.
   /** A row was abandoned (#7148): stop listing it and ask the parent to read the list again. */
   protected onCampaignAbandoned(campaignId: string): void {
     this.abandonedIds.update((ids) => new Set([...ids, campaignId]));
     this.campaignAbandoned.emit();
   }
 
+  // No `Validators.required` on the pushed control, matching the array declaration: an added box
+  // the user has not reached yet must not invalidate the form, and "at least one filled" is
+  // decided once on the array by `searchCopyRequired`.
   protected addHeadline(): void {
     (this.campaignForm.controls.headlines as FormArray).push(this.fb.control('', [Validators.maxLength(CAMPAIGN_CHAR_LIMITS.searchHeadline)]));
   }
