@@ -79,7 +79,8 @@ export function fitGoogleDescription(text: string, maxWidth: number, charWidth?:
  * The short description a brief offers a Performance Max creative (#5494), found without cutting a line mid-phrase (#6850).
  *
  * Performance Max needs one description of `maxWidth` or less, and the model does not always write one. The lines are tried
- * Search first, then Demand Gen, each list shortest first, and the first one whose last whole sentence within `maxWidth`
+ * Demand Gen first, then Search (#7143: the copy rules want all four Search lines full length, and Demand Gen has five), each
+ * list shortest first, and the first one whose last whole sentence within `maxWidth`
  * is not empty is cut back to that sentence. `null` when either list already holds a short line, or when no line has a
  * whole sentence that fits: a cut at a word ("…community in Barcelona, March") would also ship in the Search or Demand
  * Gen ad, so the copy stays as written and the Implement tab's Performance Max check asks for a short line instead.
@@ -93,8 +94,8 @@ export function googleShortDescriptionCut(
 ): GoogleShortDescriptionCut | null {
   const widthOf = (text: string): number => (charWidth ? Array.from(text).reduce((sum, char) => sum + charWidth(char), 0) : text.length);
   const lists = [
-    { list: 'search' as const, lines: search },
     { list: 'demandGen' as const, lines: demandGen },
+    { list: 'search' as const, lines: search },
   ].map(({ list, lines }) => ({
     list,
     lines: lines.map((line, index) => ({ index, text: typeof line === 'string' ? googleAdsTrimSpace(line) : '' })).filter((line) => line.text !== ''),

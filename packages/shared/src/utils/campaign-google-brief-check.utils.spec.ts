@@ -173,7 +173,7 @@ describe('googleShortDescriptionCut (#6850)', () => {
     ['nothing when every line could only be cut at a word', [oneSentence], [oneSentence], null],
     ['nothing when Demand Gen already holds a short line', [sentenceThenMore], ['Register today.'], null],
     [
-      'a Demand Gen line when no Search line has a sentence that fits',
+      'a Demand Gen line when only Demand Gen has a sentence that fits',
       [oneSentence],
       ['Join us in Barcelona. Hands-on labs, talks and the hallway track.'],
       { list: 'demandGen', index: 0, text: 'Join us in Barcelona.' },
@@ -191,6 +191,12 @@ describe('googleShortDescriptionCut (#6850)', () => {
       { list: 'search', index: 2, text: 'Meet the maintainers in Barcelona.' },
     ],
     ['nothing with no lines', [], [], null],
+    [
+      'a Demand Gen line first when both ads have a sentence that fits (#7143)',
+      [sentenceThenMore],
+      ['Join us in Barcelona. Hands-on labs, talks and the hallway track.'],
+      { list: 'demandGen', index: 0, text: 'Join us in Barcelona.' },
+    ],
   ] as const)('%s', (_label, search, demandGen, expected) => {
     expect(googleShortDescriptionCut(search, demandGen, 60)).toEqual(expected);
   });

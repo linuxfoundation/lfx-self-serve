@@ -55,6 +55,14 @@ If the card cannot load, it says **Recommendations are unavailable right now.** 
 
 On the **Recommended for you** card, select **Register on Cvent** to register on the event's own site in a new tab. **View event** opens the event's registration page on its own site in a new tab. **Register** opens the event's registration page in a new tab. An event with none of these buttons has no online registration yet.
 
+For events where registration in LFX is turned on, **Register** opens a registration page in LFX instead:
+
+1. Choose a ticket if there is more than one. Free tickets show **Free**; paid tickets show their price.
+2. Check **Your details**, which are filled in from your LFX profile, and answer the event's questions. Required questions are marked with an asterisk.
+3. Select **Register**. When the registration is confirmed you see a confirmation number and a QR code to use at check-in. If confirmation takes a moment, keep the page open or come back to it later.
+
+For a paid ticket the page shows the price and **Continue to registration and payment**, which opens the event's registration site in a new tab; you pay and finish there. If you're already registered, the page shows your confirmation number instead of the form.
+
 A new registration can take 24 to 48 hours to appear in your list. To find events beyond your projects, select **Discover events** on the **Recommended for you** card, which opens the Events page in the Foundation lens, or [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab if you cannot open that lens.
 
 ## Empty states

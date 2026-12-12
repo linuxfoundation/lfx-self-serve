@@ -100,7 +100,11 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-display-audiences.utils';
 import { googleExcludedPlacementsRefusal } from '@lfx-one/shared/utils/campaign-google-placements.utils';
 import { googleDemandGenVideoCreativeRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-video.utils';
-import { googleCampaignAudienceSegmentFault, googleCampaignAudienceSegmentsRefusal } from '@lfx-one/shared/utils/campaign-google-user-lists.utils';
+import {
+  googleCampaignAudienceSegmentFault,
+  googleCampaignAudienceSegmentsRefusal,
+  googleSearchExcludedUserListsRefusal,
+} from '@lfx-one/shared/utils/campaign-google-user-lists.utils';
 import {
   compactMetaAudienceTargeting,
   metaAudienceTargetingRefusal,
@@ -469,6 +473,7 @@ import {
   CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
   NEWSLETTER_BODY_IMAGE_LIMIT,
+  CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
@@ -1079,7 +1084,10 @@ export class CampaignController {
       const carriesList = (raw: unknown): boolean => raw !== undefined && raw !== null && !(Array.isArray(raw) && raw.length === 0);
       const carriesAdGroupSegments = carriesList(body?.audienceSegments as unknown);
       const carriesCampaignSegments = carriesList(body?.campaignAudienceSegments as unknown);
-      const carriesSegments = carriesAdGroupSegments || carriesCampaignSegments;
+      // The Search campaign's excluded user lists (#7134), which campaign-service gates on the same relation
+      // (lfx-v2-campaign-service#765).
+      const carriesSearchExclusions = carriesList(body?.searchExcludedAudienceSegments as unknown);
+      const carriesSegments = carriesAdGroupSegments || carriesCampaignSegments || carriesSearchExclusions;
       if (googleImplied && carriesSegments) {
         const access = await this.googleMarketingOpsAccess(req, projectSlug, 'check_google_audience_segments_access', 'audience segments');
         if (access !== 'granted') {
@@ -1280,7 +1288,10 @@ export class CampaignController {
       // form never sends them in that state (`googleAudienceSegmentsEnabled` is false there), but a
       // capability read and a create can land on pods with different flags mid-rollout.
       if (googleImplied && carriesSegments && !canCreateWithAudienceSegments()) {
-        const field = carriesAdGroupSegments ? 'audienceSegments' : 'campaignAudienceSegments';
+        // The field the caller actually sent, the observed ones first (#7134: exclusions alone name themselves).
+        let field = 'searchExcludedAudienceSegments';
+        if (carriesAdGroupSegments) field = 'audienceSegments';
+        else if (carriesCampaignSegments) field = 'campaignAudienceSegments';
         next(
           ServiceValidationError.forField(field, `Google audience segments are not enabled on this deployment; omit ${field}`, {
             operation: 'campaign_create',
@@ -2531,6 +2542,25 @@ export class CampaignController {
         const refusal = this.googleCampaignAudienceSegmentsRefusal(body, rawCampaignSegments, googleChannel);
         if (refusal !== null) {
           next(ServiceValidationError.forField('campaignAudienceSegments', refusal, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The Search campaign's excluded user lists (#7134): Search only, each entry a user list resource name,
+      // and none the campaign also observes on either observation field (`googleSearchExcludedUserListsRefusal`), as
+      // upstream's `search_audience_exclusions.go` refuses overlap with both. The account match is upstream's.
+      const rawSearchExclusions = body?.searchExcludedAudienceSegments as unknown;
+      if (cutoverOn && platforms.includes('google-ads') && rawSearchExclusions !== undefined && rawSearchExclusions !== null) {
+        const offSearch =
+          typeof googleChannel === 'string' && googleChannel !== 'search' && Array.isArray(rawSearchExclusions) && rawSearchExclusions.length > 0;
+        const refusal = offSearch
+          ? 'Google Ads excludes user lists from this form on Search campaigns only. Remove the excluded user lists or pick Search, then create again.'
+          : googleSearchExcludedUserListsRefusal(rawSearchExclusions, [
+              ...this.googleAudienceSegmentList(body?.campaignAudienceSegments),
+              ...this.googleAudienceSegmentList(body?.audienceSegments),
+            ]);
+        if (refusal !== null) {
+          next(ServiceValidationError.forField('searchExcludedAudienceSegments', refusal, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -4111,6 +4141,79 @@ export class CampaignController {
   }
 
   /**
+   * Read Google's Ad Strength for ONE Google Ads campaign on a brief (#7137): the Implement tab's
+   * "Already created" panel asks for it per row, on demand, because every read reaches Google.
+   *
+   * Gated and validated exactly as `getCampaignMetrics`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required. Upstream's
+   * refusals are relayed as they come.
+   */
+  public async getCampaignAdStrength(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_ad_strength_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's ad strength", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug });
+    try {
+      const result = await this.campaignServiceClient.getCampaignAdStrength(req, projectSlug, briefId, campaignId);
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, ads: result.ads.length, asset_groups: result.asset_groups.length });
+      res.json(result);
+    } catch (error) {
+      // campaign-service answers its own 404s (no connection, campaign gone from Google) with a JSON
+      // error body. A 404 without one is the route not being there at all, such as a campaign-service
+      // that predates the read: that is "not served here", not a sentence to relay.
+      const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
+      const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
+      if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
+        next(
+          new ResourceNotFoundError('Route', undefined, {
+            operation,
+            service: 'campaign_controller',
+            path: req.path,
+            code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
+          })
+        );
+        return;
+      }
+      next(error);
+    }
+  }
+
+  /**
    * Google Ads account monitor. The project is required, so a request naming none is a 400 for every
    * caller.
    *
@@ -5157,6 +5260,7 @@ export class CampaignController {
             resourceName: a.resource_name,
             name: typeof a.name === 'string' && a.name.trim() !== '' ? a.name : a.id,
             category: typeof a.category === 'string' ? a.category : '',
+            ...(typeof a.origin === 'string' ? { origin: a.origin } : {}),
             primaryForGoal: a.primary_for_goal === true,
           })),
       };
@@ -8871,6 +8975,8 @@ export class CampaignController {
     const audienceSegments = this.googleAudienceSegments(body);
     // Normalized only, likewise — `createCampaign` names every campaign-level list refusal first.
     const campaignAudienceSegments = this.googleCampaignAudienceSegments(body);
+    // Normalized only, likewise: `createCampaign` names every excluded user list refusal first (#7134).
+    const searchExclusions = this.googleSearchExcludedUserLists(body);
     // Normalized only, as the two above are — `createCampaign` names every snippet refusal first.
     const structuredSnippets = this.googleStructuredSnippets(body, 'search');
     // Normalized only, as the three above are — `createCampaign` names every call, promotion and
@@ -8929,6 +9035,7 @@ export class CampaignController {
       ...searchLanguages,
       ...audienceSegments,
       ...campaignAudienceSegments,
+      ...searchExclusions,
       // Normalized only — `createCampaign` names every shared negative keyword list refusal first.
       ...googleSharedNegativeKeywordListsPayload('search', Array.isArray(body?.sharedNegativeKeywordLists) ? body.sharedNegativeKeywordLists : []),
       ...callouts,
@@ -9322,6 +9429,16 @@ export class CampaignController {
   private googleCampaignAudienceSegments(body: CampaignCreateRequest): { campaignAudienceSegments?: string[] } {
     const clean = this.googleAudienceSegmentList(body?.campaignAudienceSegments);
     return clean.length > 0 ? { campaignAudienceSegments: clean } : {};
+  }
+
+  /**
+   * The Search campaign's excluded user lists (#7134), spread-ready as upstream's `excludedAudienceSegments`
+   * (lfx-v2-campaign-service#765), or `{}` when the request names none. Search only: only the Search branch
+   * calls it, and `createCampaign` refuses the field on any other channel. Trimmed as the observed lists are.
+   */
+  private googleSearchExcludedUserLists(body: CampaignCreateRequest): { excludedAudienceSegments?: string[] } {
+    const clean = this.googleAudienceSegmentList(body?.searchExcludedAudienceSegments);
+    return clean.length > 0 ? { excludedAudienceSegments: clean } : {};
   }
 
   /**

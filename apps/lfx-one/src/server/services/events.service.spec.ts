@@ -28,9 +28,6 @@ vi.mock('@lfx-one/shared/constants', async () => {
     GATEWAZE_EVENT_ID_LIKE: 'gatewaze!_%',
     DEFAULT_EVENT_SORT_FIELD: 'EVENT_START_DATE',
     DEFAULT_VISA_REQUEST_SORT_FIELD: 'APPLICATION_DATE',
-    EVENT_REGISTRATION_CONFIG_FLAG: 'event-registration-config',
-    LFX_EVENT_ID_PATTERN: /^[A-Za-z0-9_-]{1,64}$/,
-    SHARE_KIT_SLUG_PATTERN: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
     RECOMMENDED_EVENTS_LIMIT: 3,
     EVENT_REQUEST_SOURCE_TABLES,
     EVENT_SOURCE_BACKFILL: 'backfill',
@@ -104,8 +101,6 @@ vi.mock('./wallet-pass-availability.service', () => ({
     public availableSlugs = availableSlugs;
   },
 }));
-const { getJsonFlag } = vi.hoisted(() => ({ getJsonFlag: vi.fn() }));
-vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ getJsonFlag }) } }));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -1878,13 +1873,11 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resolveMany.mockReset();
-    getJsonFlag.mockReset();
-    getJsonFlag.mockResolvedValue({});
     resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/x' })));
     service = new EventsService();
   });
 
-  it('makes no warehouse call without pinned events or affiliated projects', async () => {
+  it('makes no warehouse call without affiliated projects', async () => {
     const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
 
     expect(result).toEqual({ data: [], total: 0, pageSize: 3, offset: 0 });
@@ -1933,78 +1926,6 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(sql).toContain('(T.EVENT_ID = D.EVENT_ID OR (');
     expect(sql).toContain('LOWER(T.EVENT_CITY) = LOWER(D.EVENT_CITY)');
     expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
-  });
-
-  it('pins enabled tester entries by lfxEventId ahead of the rest, ignoring malformed and non-tester entries', async () => {
-    getJsonFlag.mockResolvedValue({
-      'test-event-2027': { enabled: true, testersOnly: true, lfxEventId: 'lfmTestEvent01' },
-      'off-event': { enabled: false, testersOnly: true, lfxEventId: 'lfmOff' },
-      'everyone-event': { enabled: true, lfxEventId: 'lfmEveryone' },
-      'bad-id': { enabled: true, testersOnly: true, lfxEventId: '../etc' },
-      'no-id': { enabled: true },
-    });
-    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
-
-    await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
-
-    expect(sqlOf()).toContain('D.EVENT_ID IN (?)');
-    expect(sqlOf()).toContain('ORDER BY IFF(D.EVENT_ID IN (?), 0, 1)');
-    expect(bindsOf()).toEqual(['lfmTestEvent01', 'example', USER_EMAIL, 'lfmTestEvent01']);
-  });
-
-  it('builds a pinned tester event with no warehouse row from the entry display fields, ahead of warehouse rows', async () => {
-    const start = new Date(Date.now() + 30 * 86400000).toISOString();
-    getJsonFlag.mockResolvedValue({
-      'test-event-2027': { enabled: true, testersOnly: true, lfxEventId: 'lfmTestEvent01', name: 'Test Event 2027', startDate: start, location: 'Test City' },
-    });
-    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false })] });
-
-    const result = await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
-
-    expect(result.data).toHaveLength(2);
-    expect(result.data[0]).toMatchObject({ id: 'lfmTestEvent01', name: 'Test Event 2027', location: 'Test City', isRegistered: false });
-    expect(result.data[0].registration).toEqual({ mode: 'cvent', url: 'https://cvent.me/x' });
-    expect(resolveMany.mock.calls[0][1]).toEqual([{ slug: 'test-event-2027', eventUrl: null, registrationUrl: null }]);
-  });
-
-  it('does not rebuild a pinned event from config when its warehouse row exists but the main query filtered it out (registered, past)', async () => {
-    const start = new Date(Date.now() + 30 * 86400000).toISOString();
-    getJsonFlag.mockResolvedValue({
-      'test-event-2027': { enabled: true, testersOnly: true, lfxEventId: 'lfmTestEvent01', name: 'Test Event 2027', startDate: start },
-    });
-    snowflakeMocks.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ EVENT_ID: 'lfmTestEvent01' }] });
-
-    const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
-
-    expect(result.data).toEqual([]);
-    const existenceSql = snowflakeMocks.execute.mock.calls[1][0] as string;
-    expect(existenceSql).toContain('FROM ANALYTICS.SILVER_DIM.EVENTS D WHERE D.EVENT_ID IN (?)');
-    expect(existenceSql).toContain("R.REGISTRATION_STATUS = 'Accepted'");
-  });
-
-  it('prefers the warehouse row over the entry display fields and skips entries without a name, a valid start or a future date', async () => {
-    const start = new Date(Date.now() + 30 * 86400000).toISOString();
-    getJsonFlag.mockResolvedValue({
-      warehoused: { enabled: true, testersOnly: true, lfxEventId: 'EVT1', name: 'Config Name', startDate: start },
-      nameless: { enabled: true, testersOnly: true, lfxEventId: 'EVT2', startDate: start },
-      past: { enabled: true, testersOnly: true, lfxEventId: 'EVT3', name: 'Past', startDate: '2020-01-01T00:00:00Z' },
-      garbled: { enabled: true, testersOnly: true, lfxEventId: 'EVT4', name: 'Garbled', startDate: 'not a date' },
-    });
-    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ EVENT_ID: 'EVT1', EVENT_NAME: 'Warehouse Name', IS_REGISTERED: false })] });
-
-    const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
-
-    expect(result.data.map((e) => e.name)).toEqual(['Warehouse Name']);
-  });
-
-  it('reads the flag once and treats a non-object flag as no pins', async () => {
-    getJsonFlag.mockResolvedValue(['nope']);
-
-    const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
-
-    expect(getJsonFlag).toHaveBeenCalledTimes(1);
-    expect(result.data).toEqual([]);
-    expect(snowflakeMocks.execute).not.toHaveBeenCalled();
   });
 
   it('attaches the resolver registration to each row and never registers one itself', async () => {

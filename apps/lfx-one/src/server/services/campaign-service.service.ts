@@ -100,6 +100,7 @@ import type {
   CampaignServiceMonitorScope,
   CampaignServiceAudience,
   CampaignServiceCampaign,
+  CampaignServiceAdStrength,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceAccessibleAccounts,
@@ -3835,6 +3836,37 @@ export class CampaignServiceClient {
       `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/metrics`,
       'GET',
       window ? { window } : undefined
+    );
+  }
+
+  /**
+   * Google's Ad Strength for ONE Google Ads campaign on a brief (#7137, lfx-v2-campaign-service#768):
+   * the rating of every live ad, or Performance Max asset group, with Google's own suggestions. Read
+   * live on every call and never persisted. campaign-service answers 400 for any other platform, 409
+   * for an unprovisioned campaign or one under another account, 404 with no connection, and 5xx for
+   * a connection or platform failure. They are thrown, not mapped, so the error middleware relays
+   * campaign-service's own status and sentence.
+   */
+  public async getCampaignAdStrength(req: Request, projectSlug: string, briefId: string, campaignId: string): Promise<CampaignServiceAdStrength> {
+    // Refused rather than sent, as `getCampaignMetrics` refuses: an empty segment makes a different
+    // route that 404s at the gateway.
+    for (const [field, value] of [
+      ['project', projectSlug],
+      ['briefId', briefId],
+      ['campaignId', campaignId],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'An ad strength read requires the project, the brief and the campaign it is scoped to.', {
+          operation: 'campaign_ad_strength_read',
+          service: 'campaign_service',
+        });
+      }
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceAdStrength>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/ad-strength`,
+      'GET'
     );
   }
 

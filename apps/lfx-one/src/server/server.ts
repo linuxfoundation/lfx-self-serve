@@ -45,6 +45,7 @@ import companiesRouter from './routes/companies.route';
 import documentsRouter from './routes/documents.route';
 import enrollmentRouter from './routes/enrollment.route';
 import eventsRouter from './routes/events.route';
+import stripeWebhookRouter from './routes/stripe-webhook.route';
 import { createEventsRegisterHandler } from './routes/events-register.route';
 import formationPipelineRouter from './routes/formation-pipeline.route';
 import formationsRouter from './routes/formations.route';
@@ -457,8 +458,12 @@ app.use('/api/mktg-agents', mktgAgentsRouter);
 // Register deep link (#6530): after authMiddleware so sign-in returns to the full URL; cvent/other 302 here, native/mixed fall through to SSR.
 app.get('/events/:slug/register', apiRateLimiter, createEventsRegisterHandler());
 
+// Stripe payments webhook (#7025): public in auth.middleware, authenticated by its signature, raw body parsed on the route itself.
+app.use('/webhooks/stripe', apiRateLimiter, stripeWebhookRouter);
+
 app.use('/public/api/*', apiErrorHandler);
 app.use('/api/*', apiErrorHandler);
+app.use('/webhooks/*', apiErrorHandler);
 
 // Profile auth callback registered in Auth0 Profile Client. Sits outside the /api error-handler
 // mount, so its impersonation guard lives in-handler rather than via blockDuringImpersonation

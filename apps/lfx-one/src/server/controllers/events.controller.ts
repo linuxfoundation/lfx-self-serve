@@ -144,7 +144,7 @@ export class EventsController {
 
   /**
    * GET /api/events/recommended
-   * The Me lens "Recommended for you" card (#6536): at most three upcoming events, pinned config events first, then events of projects the user contributes to.
+   * The Me lens "Recommended for you" card (#6536): at most three upcoming events of projects the user contributes to.
    */
   public async getRecommendedEvents(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_recommended_events');

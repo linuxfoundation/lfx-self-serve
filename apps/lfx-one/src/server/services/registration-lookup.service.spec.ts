@@ -9,6 +9,7 @@ vi.mock('./launchdarkly-server.service', () => ({
   LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: async () => false, getJsonFlag: async () => ({}) }) },
 }));
 vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn() } }));
+vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => ({ execute: vi.fn() }) } }));
 
 import { MicroserviceError } from '../errors';
 import { CventRegistrationLookup } from './cvent-registration-lookup.service';
@@ -45,15 +46,43 @@ describe('getRegistrationLookup', () => {
     }
   });
 
-  it('the unconfigured lookup serves no event, the dev double serves any, the event-service stub serves none yet', async () => {
+  it('the unconfigured lookup serves no event and the dev double serves any', async () => {
     expect(await new UnconfiguredRegistrationLookup().canServe()).toBe(false);
     expect(await new DevRegistrationLookup().canServe()).toBe(true);
-    expect(await new EventServiceRegistrationLookup().canServe()).toBe(false);
   });
 
   it('the unconfigured lookup never fabricates a registration', async () => {
     await expect(new UnconfiguredRegistrationLookup().findAcceptedRegistration()).rejects.toMatchObject({ statusCode: 503 });
-    await expect(new EventServiceRegistrationLookup().findAcceptedRegistration()).rejects.toMatchObject({ statusCode: 503 });
+  });
+
+  it('selects the event-service lookup, in production too, only when LFX_V2_EVENT_SERVICE is set', () => {
+    expect(getRegistrationLookup({ LFX_V2_EVENT_SERVICE: 'https://lfx-api.dev.example' })).toBeInstanceOf(EventServiceRegistrationLookup);
+    expect(getRegistrationLookup({ LFX_V2_EVENT_SERVICE: 'https://lfx-api.dev.example', NODE_ENV: 'production' })).toBeInstanceOf(
+      EventServiceRegistrationLookup
+    );
+    expect(getRegistrationLookup({ LFX_V2_EVENT_SERVICE: '   ' })).toBeInstanceOf(UnconfiguredRegistrationLookup);
+    expect(getRegistrationLookup({ LFX_V2_EVENT_SERVICE: '', NODE_ENV: 'production' })).toBeInstanceOf(UnconfiguredRegistrationLookup);
+  });
+
+  it('keeps one event-service instance so its cache survives requests', () => {
+    const env = { LFX_V2_EVENT_SERVICE: 'https://lfx-api.dev.example' };
+    expect(getRegistrationLookup(env)).toBe(getRegistrationLookup(env));
+  });
+
+  it('the local switches win over the event service outside production only', () => {
+    const base = { LFX_V2_EVENT_SERVICE: 'https://lfx-api.dev.example' };
+    expect(getRegistrationLookup({ ...base, WALLET_PASS_DEV_LOOKUP: '1' })).toBeInstanceOf(DevRegistrationLookup);
+    expect(getRegistrationLookup({ ...base, WALLET_PASS_CVENT_INTERIM: '1' })).toBeInstanceOf(CventRegistrationLookup);
+    for (const extra of [
+      { WALLET_PASS_DEV_LOOKUP: '1' },
+      { WALLET_PASS_CVENT_INTERIM: '1' },
+      { WALLET_PASS_DEV_LOOKUP: '1', WALLET_PASS_CVENT_INTERIM: '1' },
+    ]) {
+      const lookup = getRegistrationLookup({ ...base, ...extra, NODE_ENV: 'production' });
+      expect(lookup).toBeInstanceOf(EventServiceRegistrationLookup);
+      expect(lookup).not.toBeInstanceOf(CventRegistrationLookup);
+      expect(lookup).not.toBeInstanceOf(DevRegistrationLookup);
+    }
   });
 
   it('uses the dev double only when asked and outside production', () => {

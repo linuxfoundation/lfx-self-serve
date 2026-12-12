@@ -148,6 +148,7 @@ import type {
   CampaignRecordResult,
   CampaignRefPlatform,
   CampaignServiceCampaign,
+  CampaignServiceAdStrength,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceKeywordTargeting,
@@ -1277,6 +1278,21 @@ export class CampaignService {
     return this.http.get<CampaignServiceCampaignMetrics>(`/api/campaigns/${encodeURIComponent(campaignId)}/metrics`, { params }).pipe(
       catchError((error) => {
         console.error('Failed to read campaign live metrics', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Reads Google's Ad Strength for ONE Google Ads campaign on a brief (#7137). Every read reaches
+   * Google, so the Implement tab calls it per row, only when the operator asks. The error is logged
+   * and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignAdStrength(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceAdStrength> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceAdStrength>(`/api/campaigns/${encodeURIComponent(campaignId)}/ad-strength`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign ad strength', error);
         return throwError(() => error);
       })
     );

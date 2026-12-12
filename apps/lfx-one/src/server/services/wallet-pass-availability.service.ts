@@ -5,6 +5,7 @@ import { SHARE_KIT_SLUG_PATTERN, WALLET_PASS_FLAG } from '@lfx-one/shared/consta
 import { RegistrationLookup, WalletPassFlags } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
+import { usableEventUid } from '../utils/wallet-pass-event-uid.util';
 import { isImpersonating } from '../utils/auth-helper';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { getRegistrationLookup } from './registration-lookup.service';
@@ -37,7 +38,19 @@ export class WalletPassAvailability {
     return new Set(unique.filter((_, index) => served[index]));
   }
 
-  public async isAvailable(req: Request, slug: string): Promise<boolean> {
-    return (await this.availableSlugs(req, [slug])).has(slug);
+  /** One event. `eventId` is the `EVENT_ID` of the person's registration row when the caller has it; an id the event service does not key on is dropped. */
+  public async isAvailable(req: Request, slug: string, eventId?: string | null): Promise<boolean> {
+    const eventUid = usableEventUid(eventId) ?? undefined;
+    if (!eventUid) {
+      return (await this.availableSlugs(req, [slug])).has(slug);
+    }
+    if (isImpersonating(req) || !(await this.flags.isFlagEnabled(req, WALLET_PASS_FLAG, false))) {
+      return false;
+    }
+    return (
+      (await this.resolveLookup()
+        .canServe?.(slug, { req, eventUid })
+        .catch(() => false)) ?? false
+    );
   }
 }

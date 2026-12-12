@@ -31,6 +31,22 @@ describe('WalletPassAvailability', () => {
     expect(await availability.isAvailable(req, 'oss-asia-2026')).toBe(false);
   });
 
+  it('passes a usable row event id to the lookup, drops an unusable one, and still honors the flag and impersonation', async () => {
+    const { availability, canServe, flags } = build(true, ['test-summit']);
+    expect(await availability.isAvailable(req, 'test-summit', 'evt_123')).toBe(true);
+    expect(canServe).toHaveBeenLastCalledWith('test-summit', { req, eventUid: 'evt_123' });
+    expect(await availability.isAvailable(req, 'test-summit', 'gatewaze_42')).toBe(true);
+    expect(canServe).toHaveBeenLastCalledWith('test-summit', { req });
+
+    flags.isFlagEnabled.mockResolvedValue(false);
+    canServe.mockClear();
+    expect(await availability.isAvailable(req, 'test-summit', 'evt_123')).toBe(false);
+    isImpersonating.mockReturnValue(true);
+    flags.isFlagEnabled.mockResolvedValue(true);
+    expect(await availability.isAvailable(req, 'test-summit', 'evt_123')).toBe(false);
+    expect(canServe).not.toHaveBeenCalled();
+  });
+
   it('is false for every slug while staff are impersonating, without evaluating the flag or asking the lookup', async () => {
     isImpersonating.mockReturnValue(true);
     const { availability, flags, canServe } = build(true, ['test-summit']);
