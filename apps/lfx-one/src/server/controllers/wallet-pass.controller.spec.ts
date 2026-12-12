@@ -354,6 +354,16 @@ describe('WalletPassController', () => {
       }
     });
 
+    it('does not accept a by-event token on the slug route, or a slug token on the by-event route', async () => {
+      const { controller } = buildByEvent();
+      const byEventToken = signWalletPassToken(JANE, `:${EVENT_ID}`);
+      const slugRoute = await run(controller.getApplePass.bind(controller), { token: byEventToken, eventId: EVENT_ID });
+      expect(slugRoute.next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      const slugToken = signWalletPassToken(JANE, `${SLUG}:${EVENT_ID}`);
+      const byEventRoute = await run(controller.getApplePass.bind(controller), { byEvent: EVENT_ID, token: slugToken });
+      expect(byEventRoute.next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    });
+
     it.each(['gatewaze_94c9863f-3127-4bf0-b86a-f69da18d9fc3', '../etc', 'a b'])('404s for the id %j without reaching the lookup', async (id) => {
       const { controller, lookup } = buildByEvent();
       const { next } = await run(controller.getMyPass.bind(controller), { byEvent: id });

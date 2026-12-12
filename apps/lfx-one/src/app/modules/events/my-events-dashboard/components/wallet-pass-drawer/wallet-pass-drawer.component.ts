@@ -15,7 +15,7 @@ import { switchMap, throwError } from 'rxjs';
 type PassLoadState = 'loading' | 'ready' | 'unavailable';
 
 /**
- * "Your pass" view for one registered event (#6561), opened with `UiDrawerService` and the slug and event name as `data`: the confirmation QR
+ * "Your pass" view for one registered event (#6561), opened with `UiDrawerService` and the slug (null for a row with none), the row's event id and the event name as `data`: the confirmation QR
  * in-app, plus Add to Apple Wallet / Google Wallet when the server returned a signing-backed URL for that platform. The QR carries the
  * confirmation number and nothing else. The pass is read once, when the drawer opens.
  */

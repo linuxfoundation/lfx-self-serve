@@ -34,8 +34,9 @@ export class DevRegistrationLookup implements RegistrationLookup {
     return true;
   }
 
-  public async findAcceptedRegistration(slug: string): Promise<WalletPassRegistration | null> {
+  public async findAcceptedRegistration(slug: string, _verifiedEmail?: string, context?: { eventUid?: string }): Promise<WalletPassRegistration | null> {
     return {
+      ...(context?.eventUid ? { eventUid: context.eventUid } : {}),
       confirmationNumber: 'DEV000TEST',
       attendeeName: 'Test Attendee',
       ticketName: 'General Admission',

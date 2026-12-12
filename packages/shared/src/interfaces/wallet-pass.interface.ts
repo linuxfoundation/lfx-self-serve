@@ -48,6 +48,10 @@ export interface WalletPassBrand {
  * registration for the event, and rejects when the source is unavailable.
  */
 export interface RegistrationLookup {
+  /**
+   * `slug` is '' when the event is keyed by its event id alone (a row with no usable slug); `context.eventUid` is then the only key, and a source that
+   * can only read by slug serves nothing. A source that reads by event id returns the registration with its `eventUid` set.
+   */
   findAcceptedRegistration(slug: string, verifiedEmail: string, context?: RegistrationLookupContext): Promise<WalletPassRegistration | null>;
   /**
    * Whether this source can serve the event at all (it is a Cvent event the source knows how to read). Decides whether "Your pass" is offered,

@@ -69,7 +69,7 @@ export class WalletPassController {
     }
   }
 
-  /** GET /api/events/:slug/my-pass/apple?token=... */
+  /** GET /api/events/:slug/my-pass/apple?token=... (or /api/events/by-event/:eventId/my-pass/apple?token=...) */
   public async getApplePass(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'get_my_pass_apple';
     const startTime = logger.startOperation(req, operation, {});
@@ -77,13 +77,13 @@ export class WalletPassController {
     try {
       const { email, slug, eventUid } = await this.authorize(req, operation);
       if (!verifyWalletPassToken(req.query['token'], email, tokenSubject(slug, eventUid))) {
-        throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+        throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
       }
 
       const registration = await this.requireRegistration(req, slug, email, eventUid, operation);
       const pass = this.passes.buildApplePass(registration, slug);
       if (!pass) {
-        throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+        throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
       }
 
       logger.success(req, operation, startTime, {});
@@ -98,7 +98,7 @@ export class WalletPassController {
   }
 
   /**
-   * GET /api/events/:slug/my-pass/google?token=...
+   * GET /api/events/:slug/my-pass/google?token=... (or /api/events/by-event/:eventId/my-pass/google?token=...)
    * Creates the attendee's Google Wallet object on tap (not when the drawer opens), then returns the skinny Save to Google Wallet link as `{ url }`.
    * JSON rather than a redirect: the client calls it with XHR and navigates only on success, so a Google outage surfaces as an error the drawer
    * handles instead of raw 503 JSON replacing the app.
@@ -110,13 +110,13 @@ export class WalletPassController {
     try {
       const { email, slug, eventUid } = await this.authorize(req, operation);
       if (!verifyWalletPassToken(req.query['token'], email, tokenSubject(slug, eventUid))) {
-        throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+        throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
       }
 
       const registration = await this.requireRegistration(req, slug, email, eventUid, operation);
       const saveUrl = await this.passes.buildGoogleSaveUrl(req, registration, slug);
       if (!saveUrl) {
-        throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+        throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
       }
 
       logger.success(req, operation, startTime, {});
@@ -153,7 +153,7 @@ export class WalletPassController {
     }
 
     // The `EVENT_ID` of the person's registration row, sent by the client. The event service answers only with the caller's own registration, so a
-    // tampered id can at most miss; an id it does not key on (`gatewaze_`, malformed) is dropped here and the lookup falls back to the config entry.
+    // tampered id can at most miss. On the slug route an id it does not key on (`gatewaze_`, malformed) is dropped and the lookup falls back to the config entry; on the by-event route it is a 404.
     const eventUid = usableEventUid(byEvent ? req.params['eventId'] : req.query['eventId']) ?? undefined;
     if (byEvent && !eventUid) {
       throw new ResourceNotFoundError('Pass', undefined, { operation, service: 'wallet_pass', path: req.path });
