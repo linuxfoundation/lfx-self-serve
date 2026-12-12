@@ -780,7 +780,7 @@ describe('ImplementationTabComponent already created for this event', () => {
     expect(status('g-absent'), 'a 404 is also the answer for an LFX row campaign-service cannot find').toBe('created');
     expect(status('g-unreadable'), 'a failed read must not claim the campaign is gone').toBe('created');
     expect(q('implementation-existing-notice-google-ads')?.textContent?.trim()).toBe(
-      'You already have 2 Google Ads campaigns for this event. 1 more was removed in Google Ads; a create on its channel makes a new campaign.'
+      'You already have 2 Google Ads campaigns for this event. 1 more was removed in Google Ads.'
     );
   });
 

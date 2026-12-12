@@ -7,17 +7,13 @@ import { CampaignServiceSettingsReadback } from '../interfaces/campaign-optimize
 import { CampaignIndexDoc } from '../interfaces/campaign.interface';
 import { campaignExistingPlatformNotices, campaignRemovedUpstream, campaignsToCheckForUpstreamRemoval } from './campaign-upstream-removal.utils';
 
-const doc = (id: string, platform: string, status = 'created', platformCampaignId: string | null = `pc-${id}`): CampaignIndexDoc =>
-  ({
-    id,
-    project_id: 'tlf',
-    brief_id: 'b-1',
-    platform,
-    campaign_name: id,
-    status,
-    version: 1,
-    ...(platformCampaignId === null ? {} : { platform_campaign_id: platformCampaignId }),
-  }) as CampaignIndexDoc;
+const doc = (id: string, platform: string, status = 'created', platformCampaignId: string | null = `pc-${id}`): CampaignIndexDoc => {
+  const campaign: CampaignIndexDoc = { id, project_id: 'tlf', brief_id: 'b-1', platform, campaign_name: id, status, version: 1 };
+  if (platformCampaignId !== null) {
+    campaign.platform_campaign_id = platformCampaignId;
+  }
+  return campaign;
+};
 
 const readback = (status?: string): CampaignServiceSettingsReadback => ({
   campaign_id: 'c-1',
@@ -78,13 +74,12 @@ describe('campaignExistingPlatformNotices (#7107)', () => {
     ]);
   });
 
-  it('leaves a removed campaign out of the count and says a create makes a new one', () => {
+  it('leaves a removed campaign out of the count, and promises nothing while another is still live', () => {
     const [notice] = campaignExistingPlatformNotices([doc('g1', 'google-ads'), doc('g2', 'google-ads')], new Set(['g2']), labelOf);
 
     expect(notice.count).toBe(1);
-    expect(notice.message).toBe(
-      'You already have 1 Google Ads campaign for this event. 1 more was removed in Google Ads; a create on its channel makes a new campaign.'
-    );
+    // campaign-service reuses a live campaign on the same channel, so "a create makes a new one" could be false here.
+    expect(notice.message).toBe('You already have 1 Google Ads campaign for this event. 1 more was removed in Google Ads.');
   });
 
   it('says so when every campaign on the platform was removed', () => {

@@ -35,7 +35,8 @@ export function campaignRemovedUpstream(readback: CampaignServiceSettingsReadbac
 
 /**
  * One line per platform with a campaign listed for this event. Campaigns removed on the platform are not counted as
- * already created, and the line says a create on that channel makes a new one, as campaign-service now does.
+ * already created. Only when none of the platform's campaigns is still live does the line say a create makes a new one:
+ * campaign-service retires a removed campaign at the next create, but reuses a live one on the same channel.
  */
 export function campaignExistingPlatformNotices(
   campaigns: readonly CampaignIndexDoc[],
@@ -59,10 +60,12 @@ export function campaignExistingPlatformNotices(
     if (live > 0) {
       parts.push(`You already have ${live} ${label} ${live === 1 ? 'campaign' : 'campaigns'} for this event.`);
     }
-    if (removed > 0) {
-      const lead = live > 0 ? `${removed} more` : `${removed} ${label} ${removed === 1 ? 'campaign' : 'campaigns'} for this event`;
+    if (removed > 0 && live > 0) {
+      parts.push(`${removed} more ${removed === 1 ? 'was' : 'were'} removed in ${label}.`);
+    } else if (removed > 0) {
+      const lead = `${removed} ${label} ${removed === 1 ? 'campaign' : 'campaigns'} for this event ${removed === 1 ? 'was' : 'were'} removed in ${label}`;
       const tail = removed === 1 ? 'a create on its channel makes a new campaign.' : 'a create on their channels makes new campaigns.';
-      parts.push(`${lead} ${removed === 1 ? 'was' : 'were'} removed in ${label}; ${tail}`);
+      parts.push(`${lead}; ${tail}`);
     }
     return { platform, label, count: live, message: parts.join(' ') };
   });

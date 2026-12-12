@@ -13055,7 +13055,8 @@ export class ImplementationTabComponent implements OnInit {
     let latest: CampaignIndexDoc | null = null;
     for (const campaign of this.briefCampaigns() ?? []) {
       if (!this.inSlot(campaign, platform, variant)) continue;
-      if (campaign.status === CAMPAIGN_STATUS_DELETED) {
+      // A campaign removed in Google Ads is gone like a deleted one: campaign-service retires it at the next create (#7107).
+      if (campaign.status === CAMPAIGN_STATUS_DELETED || this.upstreamRemovedIds().has(campaign.id)) {
         if ((campaign.slot_version ?? 1) === seen) seen = 0;
         continue;
       }
@@ -13274,8 +13275,12 @@ export class ImplementationTabComponent implements OnInit {
           platforms.add(campaign.platform);
         }
       }
+      // A result for a campaign since found removed in Google Ads is not one campaign-service returns either (#7107).
+      const removedPlatformIds = new Set(
+        (this.briefCampaigns() ?? []).filter((campaign) => this.upstreamRemovedIds().has(campaign.id)).map((campaign) => campaign.platform_campaign_id)
+      );
       for (const result of this.platformResults()) {
-        if (result.ok) {
+        if (result.ok && !(result.campaignId && removedPlatformIds.has(result.campaignId))) {
           platforms.add(result.platform);
         }
       }
