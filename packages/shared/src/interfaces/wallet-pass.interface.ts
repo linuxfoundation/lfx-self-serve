@@ -124,7 +124,10 @@ export interface WalletPassFlags {
   isFlagEnabled(req: unknown, flagKey: string, defaultValue?: boolean): Promise<boolean>;
 }
 
-/** The event service's key for an event, and the foundation slug when LFX's event data names one. */
+/**
+ * The event service's key for an event. `foundation` is optional and currently never set by `EventUidResolver` (the events table has no project
+ * slug column), so wallet passes use the default brand until a real source for it exists.
+ */
 export interface ResolvedEventUid {
   eventUid: string;
   foundation?: string;
