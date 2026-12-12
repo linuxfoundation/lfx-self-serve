@@ -1,15 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { NgClass } from '@angular/common';
-import { Component, computed, inject, input, Signal, signal, WritableSignal } from '@angular/core';
+import { isPlatformServer, NgClass } from '@angular/common';
+import { Component, computed, inject, input, makeStateKey, PLATFORM_ID, Signal, signal, TransferState, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
 import { ProjectContextService } from '@app/shared/services/project-context.service';
 import { DEFAULT_EVENTS_PAGE_SIZE, EMPTY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
 import { EventStatusFilter, EventsResponse, EventTab, EventTabId, EventTypeFilter, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
-import { catchError, combineLatest, debounceTime, defer, finalize, of, skip, switchMap } from 'rxjs';
+import { catchError, combineLatest, debounceTime, defer, finalize, of, skip, switchMap, tap } from 'rxjs';
 import { EventsTableComponent } from '../events-table/events-table.component';
 
 @Component({
@@ -21,6 +21,8 @@ export class EventsListComponent {
   private readonly eventsService = inject(EventsService);
   private readonly messageService = inject(MessageService);
   private readonly projectContextService = inject(ProjectContextService);
+  private readonly transferState = inject(TransferState);
+  private readonly isServer = isPlatformServer(inject(PLATFORM_ID));
 
   public readonly foundation = input<string | null>(null);
   public readonly searchQuery = input<string>('');
@@ -149,11 +151,12 @@ export class EventsListComponent {
   }
 
   private initializeUpcomingEvents(): Signal<EventsResponse> {
-    return this.initializeEvents(false, this.upcomingEventsPage, this.upcomingEventsLoading, this.upcomingSortField, this.upcomingSortOrder);
+    return this.initializeEvents('upcoming', false, this.upcomingEventsPage, this.upcomingEventsLoading, this.upcomingSortField, this.upcomingSortOrder);
   }
 
   private initializeRegistrationOpenEvents(): Signal<EventsResponse> {
     return this.initializeEvents(
+      'registrationOpen',
       false,
       this.registrationOpenEventsPage,
       this.registrationOpenEventsLoading,
@@ -164,10 +167,11 @@ export class EventsListComponent {
   }
 
   private initializePastEvents(): Signal<EventsResponse> {
-    return this.initializeEvents(true, this.pastEventsPage, this.pastEventsLoading, this.pastSortField, this.pastSortOrder);
+    return this.initializeEvents('past', true, this.pastEventsPage, this.pastEventsLoading, this.pastSortField, this.pastSortOrder);
   }
 
   private initializeEvents(
+    tab: NonNullable<EventTab['countKey']>,
     isPast: boolean,
     pageSignal: WritableSignal<PageChangeEvent>,
     loadingSignal: WritableSignal<boolean>,
@@ -175,6 +179,23 @@ export class EventsListComponent {
     sortOrderSignal: WritableSignal<'ASC' | 'DESC'>,
     forcedStatus?: EventStatusFilter
   ): Signal<EventsResponse> {
+    // The server rendered this tab's first read; start from it so the counts survive hydration instead of
+    // resetting to empty (a dash) until the client's own refetch lands. Written on the server, read and removed once here.
+    const stateKey = makeStateKey<EventsResponse>(`foundation-events-${tab}`);
+    const seeded = this.transferState.get(stateKey, null);
+    this.transferState.remove(stateKey);
+    // While the seed is still on screen the refetch runs without raising loading; the first response replaces it. The
+    // seed only stands for the criteria it was rendered for: once the user changes a filter, search, sort or page it
+    // no longer matches, so the next request raises loading as normal. The foundation (name and slug) resolving during
+    // hydration is context, not a user choice: it keeps the seed unless it moves from one foundation to another.
+    let seedShown = seeded !== null;
+    let seedCriteria: string | null = null;
+    let seedFoundation: string | undefined;
+    let seedSlug: string | undefined;
+    if (seedShown) {
+      loadingSignal.set(false);
+    }
+
     // Raise loading inside the switchMap, not in a tap() ahead of it: switchMap unsubscribes the superseded request
     // (running its finalize) before it calls this project function, so a tap() let the old request's finalize clear
     // the flag for the request that replaced it and the stat cards read a count that was still in flight.
@@ -194,7 +215,18 @@ export class EventsListComponent {
         debounceTime(0),
         switchMap(({ offset, pageSize, foundation, searchQuery, status, category, foundationSlug, sortField, sortOrder }) =>
           defer(() => {
-            loadingSignal.set(true);
+            const criteria = JSON.stringify([offset, pageSize, searchQuery, status, category, sortField, sortOrder]);
+            seedCriteria ??= criteria;
+            const switchedFoundation =
+              (!!foundation && !!seedFoundation && foundation !== seedFoundation) || (!!foundationSlug && !!seedSlug && foundationSlug !== seedSlug);
+            seedFoundation ||= foundation ?? undefined;
+            seedSlug ||= foundationSlug;
+            if (criteria !== seedCriteria || switchedFoundation) {
+              seedShown = false;
+            }
+            if (!seedShown) {
+              loadingSignal.set(true);
+            }
             return this.eventsService
               .getEvents({
                 isPast,
@@ -209,7 +241,14 @@ export class EventsListComponent {
                 sortOrder,
               })
               .pipe(
+                tap((response) => {
+                  seedShown = false;
+                  if (this.isServer) {
+                    this.transferState.set(stateKey, response);
+                  }
+                }),
                 catchError((error: unknown) => {
+                  seedShown = false;
                   console.error('Failed to load events', error);
                   this.messageService.add({
                     severity: 'error',
@@ -223,7 +262,7 @@ export class EventsListComponent {
           })
         )
       ),
-      { initialValue: EMPTY_EVENTS_RESPONSE }
+      { initialValue: seeded ?? EMPTY_EVENTS_RESPONSE }
     );
   }
 }
