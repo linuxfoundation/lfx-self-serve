@@ -13122,7 +13122,9 @@ export class ImplementationTabComponent implements OnInit {
    * reported that the index does not show yet, so a create made moments ago is never missing (#4983).
    */
   private confirmationCampaigns(platforms: readonly string[]): CampaignExistingRow[] {
-    const listed = this.existingCampaigns().filter((campaign) => platforms.includes(campaign.platform));
+    // A campaign removed in Google Ads is not one campaign-service returns, so it is not listed (#7107).
+    const removed = this.upstreamRemovedIds();
+    const listed = this.existingCampaigns().filter((campaign) => platforms.includes(campaign.platform) && !removed.has(campaign.id));
     const docs = this.briefCampaigns() ?? [];
     const prefix = `${this.briefPersistence().briefId ?? ''}|`;
     const pending = Object.entries(this.seenCampaigns())
@@ -13277,10 +13279,12 @@ export class ImplementationTabComponent implements OnInit {
       }
       // A result for a campaign since found removed in Google Ads is not one campaign-service returns either (#7107).
       const removedPlatformIds = new Set(
-        (this.briefCampaigns() ?? []).filter((campaign) => this.upstreamRemovedIds().has(campaign.id)).map((campaign) => campaign.platform_campaign_id)
+        (this.briefCampaigns() ?? [])
+          .filter((campaign) => this.upstreamRemovedIds().has(campaign.id))
+          .map((campaign) => `${campaign.platform}|${campaign.platform_campaign_id}`)
       );
       for (const result of this.platformResults()) {
-        if (result.ok && !(result.campaignId && removedPlatformIds.has(result.campaignId))) {
+        if (result.ok && !(result.campaignId && removedPlatformIds.has(`${result.platform}|${result.campaignId}`))) {
           platforms.add(result.platform);
         }
       }

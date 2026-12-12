@@ -908,6 +908,16 @@ describe('ImplementationTabComponent already created for this event', () => {
     fixture.detectChanges();
 
     expect(q('implementation-create-another-notice')).toBeNull();
+
+    // The removed campaign's id is Google's: another platform's result with the same id still counts.
+    (fixture.componentInstance as unknown as { platformResults: { set(v: unknown): void } }).platformResults.set([
+      { platform: 'google-ads', ok: true, campaignId: 'pc-g-removed' },
+      { platform: 'microsoft-ads', ok: true, campaignId: 'pc-g-removed' },
+    ]);
+    fixture.detectChanges();
+    const notice = q('implementation-create-another-notice')?.textContent ?? '';
+    expect(notice).toContain('Microsoft Ads');
+    expect(notice).not.toContain('Google Ads');
   });
 
   it('names the platforms the job just created, before the list has caught up', () => {
