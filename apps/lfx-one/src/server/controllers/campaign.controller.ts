@@ -1287,7 +1287,10 @@ export class CampaignController {
       // form never sends them in that state (`googleAudienceSegmentsEnabled` is false there), but a
       // capability read and a create can land on pods with different flags mid-rollout.
       if (googleImplied && carriesSegments && !canCreateWithAudienceSegments()) {
-        const field = carriesAdGroupSegments ? 'audienceSegments' : 'campaignAudienceSegments';
+        // The field the caller actually sent, the observed ones first (#7134: exclusions alone name themselves).
+        let field = 'searchExcludedAudienceSegments';
+        if (carriesAdGroupSegments) field = 'audienceSegments';
+        else if (carriesCampaignSegments) field = 'campaignAudienceSegments';
         next(
           ServiceValidationError.forField(field, `Google audience segments are not enabled on this deployment; omit ${field}`, {
             operation: 'campaign_create',
@@ -2543,14 +2546,18 @@ export class CampaignController {
       }
 
       // The Search campaign's excluded user lists (#7134): Search only, each entry a user list resource name,
-      // and none the campaign also observes (`googleSearchExcludedUserListsRefusal`). The account match is upstream's.
+      // and none the campaign also observes on either observation field (`googleSearchExcludedUserListsRefusal`), as
+      // upstream's `search_audience_exclusions.go` refuses overlap with both. The account match is upstream's.
       const rawSearchExclusions = body?.searchExcludedAudienceSegments as unknown;
       if (cutoverOn && platforms.includes('google-ads') && rawSearchExclusions !== undefined && rawSearchExclusions !== null) {
         const offSearch =
           typeof googleChannel === 'string' && googleChannel !== 'search' && Array.isArray(rawSearchExclusions) && rawSearchExclusions.length > 0;
         const refusal = offSearch
           ? 'Google Ads excludes user lists from this form on Search campaigns only. Remove the excluded user lists or pick Search, then create again.'
-          : googleSearchExcludedUserListsRefusal(rawSearchExclusions, this.googleAudienceSegmentList(body?.campaignAudienceSegments));
+          : googleSearchExcludedUserListsRefusal(rawSearchExclusions, [
+              ...this.googleAudienceSegmentList(body?.campaignAudienceSegments),
+              ...this.googleAudienceSegmentList(body?.audienceSegments),
+            ]);
         if (refusal !== null) {
           next(ServiceValidationError.forField('searchExcludedAudienceSegments', refusal, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;

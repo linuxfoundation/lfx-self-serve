@@ -4401,6 +4401,8 @@ export class ImplementationTabComponent implements OnInit {
   });
 
   protected readonly googleAudienceSegmentsFull = computed(() => this.googleAudienceSegments().length >= GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS);
+  /** The excluded picker's cap (#7134), upstream's same 20: at it the picker gives way to a note, as the observed one does. */
+  protected readonly googleSearchExclusionsFull = computed(() => this.googleSearchExcludedUserLists().length >= GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS);
 
   /** Rune length of the in-progress sitelink link text. Spread, not `.length` — as the callout. */
   protected readonly googleSitelinkTextLength = computed(() => [...googleAdsTrimSpace(this.googleSitelinkDraft().text)].length);
@@ -6157,6 +6159,8 @@ export class ImplementationTabComponent implements OnInit {
   /** Where focus goes when a pick hides the picker: the typed box below the cap, else the newest chip's Remove button. */
   private readonly googleAudienceSegmentAddInput = viewChild<ElementRef<HTMLInputElement>>('googleAudienceSegmentAddInput');
   private readonly googleAudienceSegmentRemoveButtons = viewChildren<ElementRef<HTMLButtonElement>>('googleAudienceSegmentRemove');
+  /** Where focus goes when an excluded pick hides the excluded picker: the newest excluded chip's Remove button. */
+  private readonly googleExcludedUserListRemoveButtons = viewChildren<ElementRef<HTMLButtonElement>>('googleExcludedUserListRemove');
   protected readonly userListPickerEmpty = GOOGLE_USER_LIST_PICKER_EMPTY;
   protected readonly userListPickerLoading = GOOGLE_USER_LIST_PICKER_LOADING;
   protected readonly userListPickerTruncated = GOOGLE_USER_LIST_PICKER_TRUNCATED;
@@ -8527,13 +8531,17 @@ export class ImplementationTabComponent implements OnInit {
     if (resourceName === null) return;
     const trimmed = googleAdsTrimSpace(resourceName);
     this.googleExcludedUserListCombobox()?.writeValue(null);
-    if (this.googleSearchExcludedUserLists().length >= GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS) return;
+    if (this.googleSearchExclusionsFull()) return;
     if (googleCampaignAudienceSegmentFault(trimmed) !== null) return;
     if (this.googleSearchExcludedUserLists().includes(trimmed) || this.googleAudienceSegments().includes(trimmed)) return;
     const name = this.googleUserListPicker().lists.find((list) => list.resourceName === trimmed)?.name;
     if (name !== undefined) this.googleAudienceSegmentAddedNames.update((names) => new Map(names).set(trimmed, name));
     this.googleSearchExcludedUserLists.update((lists) => [...lists, trimmed]);
     this.emitDraft();
+    // The pick that takes the last list on offer or reaches the cap removes the picker while it holds focus.
+    if (this.googleUserListPickerOptions().length === 0 || this.googleSearchExclusionsFull()) {
+      afterNextRender(() => this.googleExcludedUserListRemoveButtons().at(-1)?.nativeElement.focus(), { injector: this.injector });
+    }
   }
 
   protected removeGoogleSearchExcludedUserList(index: number): void {

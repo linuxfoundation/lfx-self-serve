@@ -8906,6 +8906,7 @@ describe('CampaignController.createCampaign cutover', () => {
     it.each([
       ['off Search', { campaignTypes: ['demand-gen'], searchExcludedAudienceSegments: [LIST_B] }, 'Search campaigns only'],
       ['a list the campaign observes', { campaignAudienceSegments: [LIST_B], searchExcludedAudienceSegments: [LIST_B] }, 'also an audience segment'],
+      ['a list the ad group observes', { audienceSegments: [LIST_B], searchExcludedAudienceSegments: [LIST_B] }, 'also an audience segment'],
     ])('refuses the lists %s', async (_label, overrides, message) => {
       await create(overrides);
 
