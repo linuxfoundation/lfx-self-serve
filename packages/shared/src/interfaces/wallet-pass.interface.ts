@@ -48,7 +48,7 @@ export interface RegistrationLookup {
    * Whether this source can serve the event at all (it is a Cvent event the source knows how to read). Decides whether "Your pass" is offered,
    * so no event shows a button that opens to "unavailable". Absent means false. It must not read anything personal.
    */
-  canServe?(slug: string, context?: Pick<RegistrationLookupContext, 'req'>): Promise<boolean>;
+  canServe?(slug: string, context?: Pick<RegistrationLookupContext, 'req' | 'eventUid'>): Promise<boolean>;
 }
 
 /** What else the session knows about the person, for sources that can match on more than the email. Never from the client. */
@@ -57,6 +57,12 @@ export interface RegistrationLookupContext {
   username: string | null;
   /** The Express request, opaque here, for logging and flag evaluation. */
   req?: unknown;
+  /**
+   * The event service's key for the event, taken from the `EVENT_ID` of the person's own registration row (My Events), already checked to be one the
+   * event service keys on (`usableEventUid`). Absent means the source may look the slug up itself. The event service reads only the caller's own
+   * registration with their token, so a tampered id can at most miss.
+   */
+  eventUid?: string;
 }
 
 /** `GET /api/events/:slug/my-pass` response. */

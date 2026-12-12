@@ -31,4 +31,16 @@ describe('accepted-registration-handoff', () => {
     putAcceptedRegistration(reqFor(), 'e1', registration);
     expect(takeAcceptedRegistration(reqFor(), 'e1')).toBeNull();
   });
+
+  it('keeps nothing for an impersonated request, and gives nothing to one', () => {
+    const impersonated = { impersonationActive: true, oidc: { user: { sub: 'u4' } } } as never;
+    putAcceptedRegistration(impersonated, 'e1', registration);
+    // Neither the impersonated request nor the real user afterwards sees an entry.
+    expect(takeAcceptedRegistration(impersonated, 'e1')).toBeNull();
+    expect(takeAcceptedRegistration(reqFor('u4'), 'e1')).toBeNull();
+
+    putAcceptedRegistration(reqFor('u5'), 'e1', registration);
+    expect(takeAcceptedRegistration({ impersonationActive: true, oidc: { user: { sub: 'u5' } } } as never, 'e1')).toBeNull();
+    expect(takeAcceptedRegistration(reqFor('u5'), 'e1')).toBe(registration);
+  });
 });

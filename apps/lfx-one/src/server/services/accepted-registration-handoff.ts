@@ -4,13 +4,19 @@
 import { EventServiceRegistrationResponse } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
+import { isImpersonating } from '../utils/auth-helper';
+
 /** Long enough for the register deep link's redirect to reach the page's setup call, short enough that a stale answer never outlives the visit. */
 const HANDOFF_TTL_MS = 30_000;
 const HANDOFF_MAX_ENTRIES = 1000;
 
 const entries = new Map<string, { expiresAt: number; registration: EventServiceRegistrationResponse }>();
 
+/** No key for an impersonated request: the registration read belongs to the target person, and must not be stashed under (or taken by) the real user's session. */
 const keyFor = (req: Request, eventUid: string): string | null => {
+  if (isImpersonating(req)) {
+    return null;
+  }
   const sub = req.oidc?.user?.['sub'];
   return typeof sub === 'string' && sub !== '' ? `${sub}|${eventUid}` : null;
 };

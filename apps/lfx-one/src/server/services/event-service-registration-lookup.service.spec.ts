@@ -72,6 +72,22 @@ describe('EventServiceRegistrationLookup.findAcceptedRegistration', () => {
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt_123/registration', 'GET');
   });
 
+  it("uses the My Events row's event id without asking the resolver", async () => {
+    const { lookup, proxyRequest, resolve } = setup(() => accepted());
+    await lookup.findAcceptedRegistration('my-slug', 'jane@acme.example', { ...context, eventUid: 'row_evt_9' });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/row_evt_9/registration', 'GET');
+  });
+
+  it('never sends a gatewaze_ or malformed row id: the slug goes to the resolver instead', async () => {
+    for (const eventUid of ['gatewaze_42', 'a/b']) {
+      const { lookup, proxyRequest, resolve } = setup(() => accepted());
+      await lookup.findAcceptedRegistration('my-slug', 'jane@acme.example', { ...context, eventUid });
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt_123/registration', 'GET');
+    }
+  });
+
   it('leaves the venue blank for a virtual event', async () => {
     const { lookup } = setup(() => accepted({ venue: undefined, venue_city: undefined, venue_address: undefined }));
     expect(await lookup.findAcceptedRegistration('s', 'a@b.example', context)).toMatchObject({ venue: '' });
@@ -190,6 +206,17 @@ describe('EventServiceRegistrationLookup.canServe', () => {
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt_123/settings', 'GET');
     expect(await setup(() => ({ native_registration: true, registration_lookup: false })).lookup.canServe('s', { req })).toBe(false);
     expect(await setup(() => ({})).lookup.canServe('s', { req })).toBe(false);
+  });
+
+  it("checks /settings for the row's event id, and for the resolved one when the row id is unusable", async () => {
+    const row = setup(() => ({ registration_lookup: true }));
+    expect(await row.lookup.canServe('s', { req, eventUid: 'row_evt_9' })).toBe(true);
+    expect(row.resolve).not.toHaveBeenCalled();
+    expect(row.proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/row_evt_9/settings', 'GET');
+
+    const gatewaze = setup(() => ({ registration_lookup: true }));
+    expect(await gatewaze.lookup.canServe('s', { req, eventUid: 'gatewaze_42' })).toBe(true);
+    expect(gatewaze.proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt_123/settings', 'GET');
   });
 
   it('fails closed on 404, 5xx, a timeout, an unresolved slug or no request', async () => {

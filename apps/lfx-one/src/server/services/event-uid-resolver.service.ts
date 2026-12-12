@@ -4,6 +4,7 @@
 import {
   EVENT_REGISTRATION_CONFIG_FLAG,
   SHARE_KIT_SLUG_PATTERN,
+  WALLET_PASS_EVENT_UID_CACHE_MAX_ENTRIES,
   WALLET_PASS_EVENT_UID_CACHE_TTL_MS,
   WALLET_PASS_EVENT_UID_RESOLVE_OPERATION,
   WALLET_PASS_EVENT_UID_PATTERN,
@@ -45,12 +46,31 @@ export class EventUidResolver {
       answer = cached.value;
     } else {
       answer = await this.fromWarehouse(req, slug);
-      this.cache.set(slug, { expires: this.now() + WALLET_PASS_EVENT_UID_CACHE_TTL_MS, value: answer });
+      this.remember(slug, answer);
     }
     if (answer.kind === 'found') {
       return answer.value;
     }
     return answer.kind === 'none' ? this.fromConfig(req, slug) : null;
+  }
+
+  /** Drops expired entries on every write, then the oldest while at the cap, so the map cannot grow with the number of distinct slugs asked about. */
+  private remember(slug: string, value: WarehouseEventUidAnswer): void {
+    const now = this.now();
+    for (const [existing, entry] of this.cache) {
+      if (entry.expires <= now) {
+        this.cache.delete(existing);
+      }
+    }
+    this.cache.delete(slug);
+    while (this.cache.size >= WALLET_PASS_EVENT_UID_CACHE_MAX_ENTRIES) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.cache.delete(oldest);
+    }
+    this.cache.set(slug, { expires: now + WALLET_PASS_EVENT_UID_CACHE_TTL_MS, value });
   }
 
   /** Same slug rule as the Register deep link: the last path segment of EVENT_URL. Two different pages sharing a slug is ambiguous, so none. */
