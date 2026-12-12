@@ -37,7 +37,7 @@ describe('adStrengthVerdict', () => {
     ['GOOD', 'Good', 'warn', true],
     ['AVERAGE', 'Average', 'warn', true],
     ['POOR', 'Poor', 'bad', true],
-    ['NO_ADS', 'No ads', 'bad', true],
+    ['NO_ADS', 'No ads to rate yet', 'neutral', false],
     ['PENDING', 'Pending (Google is still rating)', 'neutral', false],
     ['UNSPECIFIED', 'Not rated', 'neutral', false],
     ['UNKNOWN', 'Not rated', 'neutral', false],
@@ -57,8 +57,8 @@ describe('summariseAdStrength', () => {
     expect(s.items.map((i) => i.verdict.label)).toEqual(['Excellent', 'Poor', 'Good']);
   });
 
-  it('does not let an unrated or pending item drag a rated campaign down', () => {
-    const s = summariseAdStrength(read({ ads: [ad('1', 'EXCELLENT'), ad('2', undefined), ad('3', 'PENDING')] }));
+  it('does not let an unrated, pending or no-ads item drag a rated campaign down', () => {
+    const s = summariseAdStrength(read({ ads: [ad('1', 'EXCELLENT'), ad('2', undefined), ad('3', 'PENDING'), ad('4', 'NO_ADS')] }));
     expect(s.overall.label).toBe('Excellent');
     expect(s.needsWorkCount).toBe(0);
   });

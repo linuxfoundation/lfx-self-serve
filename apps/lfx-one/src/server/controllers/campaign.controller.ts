@@ -4193,6 +4193,22 @@ export class CampaignController {
       logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, ads: result.ads.length, asset_groups: result.asset_groups.length });
       res.json(result);
     } catch (error) {
+      // campaign-service answers its own 404s (no connection, campaign gone from Google) with a JSON
+      // error body. A 404 without one is the route not being there at all, such as a campaign-service
+      // that predates the read: that is "not served here", not a sentence to relay.
+      const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
+      const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
+      if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
+        next(
+          new ResourceNotFoundError('Route', undefined, {
+            operation,
+            service: 'campaign_controller',
+            path: req.path,
+            code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
+          })
+        );
+        return;
+      }
       next(error);
     }
   }

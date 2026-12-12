@@ -7,21 +7,21 @@ import type { AdStrengthSummary, AdStrengthSummaryItem, AdStrengthVerdict, Campa
  * Google Ad Strength rules (#7137, Jessica's ad copy rules, rule 7: "fix the ads until Ad Strength is
  * Excellent").
  *
- * A rated value below EXCELLENT needs work. NO_ADS needs work too: an ad group with no ad cannot
- * serve. PENDING (Google is still rating), UNSPECIFIED / UNKNOWN (types Google does not rate, or a
- * value it added) and an ABSENT rating are neutral: they are not a verdict on the copy, so they are
+ * A rated value below EXCELLENT needs work. PENDING (Google is still rating), NO_ADS (Google has
+ * nothing to rate yet), UNSPECIFIED / UNKNOWN (types Google does not rate, or a value it added) and
+ * an ABSENT rating are neutral (#7137): they are not a verdict on the copy, so they are
  * never shown as Poor and never counted as needing work.
  */
 const VERDICTS: Record<string, AdStrengthVerdict & { rank: number }> = {
-  NO_ADS: { label: 'No ads', tone: 'bad', needsWork: true, rank: 0 },
   POOR: { label: 'Poor', tone: 'bad', needsWork: true, rank: 1 },
   AVERAGE: { label: 'Average', tone: 'warn', needsWork: true, rank: 2 },
   GOOD: { label: 'Good', tone: 'warn', needsWork: true, rank: 3 },
   EXCELLENT: { label: 'Excellent', tone: 'good', needsWork: false, rank: 4 },
   PENDING: { label: 'Pending (Google is still rating)', tone: 'neutral', needsWork: false, rank: 5 },
+  NO_ADS: { label: 'No ads to rate yet', tone: 'neutral', needsWork: false, rank: 6 },
 };
 
-const NOT_RATED: AdStrengthVerdict & { rank: number } = { label: 'Not rated', tone: 'neutral', needsWork: false, rank: 6 };
+const NOT_RATED: AdStrengthVerdict & { rank: number } = { label: 'Not rated', tone: 'neutral', needsWork: false, rank: 7 };
 
 function rankedVerdict(strength: string | null | undefined): AdStrengthVerdict & { rank: number } {
   return (strength && Object.prototype.hasOwnProperty.call(VERDICTS, strength) ? VERDICTS[strength] : undefined) ?? NOT_RATED;

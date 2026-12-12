@@ -5,7 +5,7 @@ import { Component, computed, inject, input, linkedSignal, Signal } from '@angul
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { CAMPAIGN_AD_STRENGTH_PANEL_IDLE } from '@lfx-one/shared/constants';
 import type { CampaignAdStrengthPanelState } from '@lfx-one/shared/interfaces';
-import { summariseAdStrength } from '@lfx-one/shared/utils';
+import { summariseAdStrength } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
 import { CampaignService } from '@services/campaign.service';
 import { campaignAdStrengthReadErrorMessage } from '@shared/utils/campaign-optimize-error.utils';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';

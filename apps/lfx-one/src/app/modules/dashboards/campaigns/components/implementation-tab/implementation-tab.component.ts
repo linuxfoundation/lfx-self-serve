@@ -860,11 +860,11 @@ import {
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
-  isAdStrengthReadable,
 } from '@lfx-one/shared/utils';
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
+import { isAdStrengthReadable } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
 import {
   campaignExistingPlatformNotices,
   campaignRemovedUpstream,
