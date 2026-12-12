@@ -8,6 +8,7 @@ import {
   CAMPAIGN_DELIVERY_TYPES,
   COMPETITOR_KEYWORD_PATTERN,
   GENERATED_GOOGLE_COPY_WIDTHS,
+  GOOGLE_COPY_RULE_REWRITE_ATTEMPTS,
   GOOGLE_COPY_RULE_REWRITE_MAX_TOKENS,
   GOOGLE_BRIEF_LONG_HEADLINE_COUNT,
   GOOGLE_ADS_GEO_TARGET_MAP,
@@ -138,6 +139,8 @@ import type {
   CampaignNewsletterSuggestionsResult,
   GoogleBriefCampaignType,
   GoogleBriefEventFacts,
+  GoogleCopyRuleRewriteBlocks,
+  GoogleCopyRuleRewriteTarget,
   GoogleDescriptionRewriteList,
   SocialAdCopyField,
 } from '@lfx-one/shared/interfaces';
@@ -3219,9 +3222,13 @@ function firstCopyBlock(obj: Record<string, unknown>, keys: readonly string[]): 
 }
 
 /**
- * Send the generated Google lines that break the paid-media reviewer's ad copy rules (#6995, A6) back to the model once,
- * in one call, to be rewritten (#7096), instead of only being dropped by {@link truncateAdCopy}'s rule check. Runs after
+ * Send the generated Google lines that break the paid-media reviewer's ad copy rules (#6995, A6) back to the model to be
+ * rewritten (#7096), instead of only being dropped by {@link truncateAdCopy}'s rule check. Runs after
  * {@link rewriteGoogleDescriptions}, so a shortened description is checked too, and before the fitting.
+ *
+ * Up to {@link GOOGLE_COPY_RULE_REWRITE_ATTEMPTS} calls (#7145): an accepted rewrite lands between rounds, so each later
+ * call carries only the lines that still break a rule, and an answer that cannot be read is tried again. A call that
+ * fails, or an aborted request, ends the rounds.
  *
  * Event briefs only, as the rule check is: a course's copy may offer a bundle discount. Only the blocks the Implement tab
  * seeds from are read: the Search block, and the Demand Gen block (`google_display`, or the older `demand_gen`). A rewrite
@@ -3240,35 +3247,61 @@ async function rewriteGoogleCopyRuleBreaks(
   const facts = event ?? {};
   // The model's own blocks, so an accepted rewrite lands in the copy the brief returns.
   const blocks = { search: firstCopyBlock(structured, ['google_search']), demandGen: firstCopyBlock(structured, ['google_display', 'demand_gen']) };
-  const targets = googleCopyRuleRewriteTargets(blocks, facts);
-  if (targets.length === 0) return;
+  for (let attempt = 1; attempt <= GOOGLE_COPY_RULE_REWRITE_ATTEMPTS; attempt++) {
+    const targets = googleCopyRuleRewriteTargets(blocks, facts);
+    if (targets.length === 0 || signal.aborted) return;
+    if (!(await rewriteGoogleCopyRuleBreaksOnce(req, targets, blocks, facts, attempt, signal))) return;
+  }
+}
 
+/**
+ * One round of {@link rewriteGoogleCopyRuleBreaks}: one call for `targets`, with every accepted rewrite written into
+ * `blocks`. `false` when the call failed, so no further round is worth making; `true` otherwise, an unreadable answer
+ * included.
+ */
+async function rewriteGoogleCopyRuleBreaksOnce(
+  req: Request,
+  targets: GoogleCopyRuleRewriteTarget[],
+  blocks: GoogleCopyRuleRewriteBlocks,
+  facts: Partial<GoogleBriefEventFacts>,
+  attempt: number,
+  signal: AbortSignal
+): Promise<boolean> {
   let reply: string;
   try {
     const { system, user } = googleCopyRuleRewritePrompt(targets, facts);
     reply = await aiChat(system, user, signal, GOOGLE_COPY_RULE_REWRITE_MAX_TOKENS);
   } catch (error) {
-    if (signal.aborted) return;
-    logger.warning(req, 'campaign_brief_copy_rule_rewrite', 'Google copy rule rewrite failed, leaving the rule check to drop the lines', {
-      err: error,
-      lines: targets.length,
-    });
-    return;
+    if (!signal.aborted) {
+      logger.warning(req, 'campaign_brief_copy_rule_rewrite', 'Google copy rule rewrite failed, leaving the rule check to drop the lines', {
+        err: error,
+        lines: targets.length,
+        attempt,
+      });
+    }
+    return false;
   }
   // Parsed apart from the call, and logged without the error: a JSON.parse error quotes part of the answer, which is copy.
   let answer: unknown;
   try {
     answer = JSON.parse(stripJsonFences(reply));
   } catch {
-    logger.warning(req, 'campaign_brief_copy_rule_rewrite', 'Google copy rule rewrite answer was not JSON, leaving the rule check to drop the lines', {
-      lines: targets.length,
-    });
-    return;
+    logger.warning(
+      req,
+      'campaign_brief_copy_rule_rewrite',
+      'Google copy rule rewrite answer was not JSON; a line still breaking a rule is tried again or dropped by the rule check',
+      {
+        lines: targets.length,
+        attempt,
+      }
+    );
+    return true;
   }
   for (const rewrite of acceptedGoogleCopyRuleRewrites(targets, answer, blocks, facts)) {
     const lines = blocks[rewrite.list]?.[rewrite.field];
     if (Array.isArray(lines)) lines[rewrite.index] = rewrite.text;
   }
+  return true;
 }
 
 /**

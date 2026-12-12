@@ -374,7 +374,7 @@ export interface GoogleDescriptionRewriteTarget {
   maxWidth: number;
 }
 
-/** A line of the brief's Google copy that breaks an ad copy rule and is sent back once to be rewritten (#7096). */
+/** A line of the brief's Google copy that breaks an ad copy rule and is sent back to be rewritten, up to `GOOGLE_COPY_RULE_REWRITE_ATTEMPTS` times (#7096, #7145). */
 export interface GoogleCopyRuleRewriteTarget {
   /** The copy the line is in: the Search ad's or the Demand Gen ad's. */
   list: 'search' | 'demandGen';
