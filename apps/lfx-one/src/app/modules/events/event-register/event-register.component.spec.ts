@@ -412,7 +412,10 @@ describe('EventRegisterComponent', () => {
       await submit;
       expect(page.view()).toBe('error');
       expect(page.errorMessage()).toContain(message);
-      expect(page.fallbackUrl()).toBe('https://cvent.example/register');
+      // The service's link, with the LFX tracking defaults added.
+      const link = new URL(page.fallbackUrl() as string);
+      expect(link.origin + link.pathname).toBe('https://cvent.example/register');
+      expect(link.searchParams.get('utm_source')).toBeTruthy();
     });
 
     it('use_fallback without a fallback link (dev) shows the message and no link', async () => {
