@@ -16,11 +16,13 @@ const {
   getVisaRequestEventId,
   submitVisaRequestApplication,
   getMyEvents,
+  getRecommendedEvents,
   getEvents,
   getVisaRequests,
   getTravelFundRequests,
   getEventOrganizations,
   getAffiliatedProjectSlugs,
+  getAffiliatedProjectSlugsOrThrow,
   generateVisaLetter,
   resolveEventRegistrant,
   listWorkspaceEventIds,
@@ -38,11 +40,13 @@ const {
   getVisaRequestEventId: vi.fn(),
   submitVisaRequestApplication: vi.fn(),
   getMyEvents: vi.fn(),
+  getRecommendedEvents: vi.fn(),
   getEvents: vi.fn(),
   getVisaRequests: vi.fn(),
   getTravelFundRequests: vi.fn(),
   getEventOrganizations: vi.fn(),
   getAffiliatedProjectSlugs: vi.fn(),
+  getAffiliatedProjectSlugsOrThrow: vi.fn(),
   generateVisaLetter: vi.fn(),
   resolveEventRegistrant: vi.fn(async (_req: unknown, _userService: unknown, email: string) => ({ email, userId: 'sfid-1' })),
   listWorkspaceEventIds: vi.fn(),
@@ -64,6 +68,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
 vi.mock('../services/events.service', () => ({
   EventsService: class {
     public getMyEvents = getMyEvents;
+    public getRecommendedEvents = getRecommendedEvents;
     public getTravelFundEvents = getTravelFundEvents;
     public getTravelFundOnlinePresence = getTravelFundOnlinePresence;
     public getOpenTravelFundEvent = getOpenTravelFundEvent;
@@ -85,6 +90,7 @@ vi.mock('../services/visa-letter.service', () => ({
 vi.mock('../services/persona-detection.service', () => ({
   PersonaDetectionService: class {
     public getAffiliatedProjectSlugs = getAffiliatedProjectSlugs;
+    public getAffiliatedProjectSlugsOrThrow = getAffiliatedProjectSlugsOrThrow;
     public getPersonas = getPersonas;
   },
 }));
@@ -709,5 +715,27 @@ describe('EventsController registrant identity', () => {
 
     expect(resolveEventRegistrant).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401 }));
+  });
+});
+
+describe('EventsController recommended events affiliation failure', () => {
+  const controller = new EventsController();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getRecommendedEvents.mockResolvedValue({ data: [], total: 0 });
+  });
+
+  it('passes a failed affiliation lookup to the error handler instead of answering with an empty list', async () => {
+    const failure = new Error('Affiliations unavailable');
+    getAffiliatedProjectSlugsOrThrow.mockReset().mockRejectedValueOnce(failure);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getRecommendedEvents(buildReq({}), res, next);
+
+    expect(next).toHaveBeenCalledWith(failure);
+    expect(getRecommendedEvents).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
   });
 });
