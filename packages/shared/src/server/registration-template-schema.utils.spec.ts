@@ -268,14 +268,12 @@ describe('parseEventRegistrationConfigEntry', () => {
   it('accepts the documented entry', () => {
     const entry = parseEventRegistrationConfigEntry({
       enabled: true,
-      testersOnly: true,
       cventEventId: id,
       registrationTypes: ['Attendee'],
       questions: { 'd6a53bac-1f07-4fe2-b902-834952bd2670': 'dietary' },
     });
     expect(entry).toEqual({
       enabled: true,
-      testersOnly: true,
       cventEventId: id,
       registrationTypes: ['Attendee'],
       questions: { 'd6a53bac-1f07-4fe2-b902-834952bd2670': 'dietary' },

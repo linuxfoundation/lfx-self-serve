@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn() } }));
 
 import { ResourceNotFoundError } from '../errors';
-import { putAcceptedRegistration } from './accepted-registration-handoff';
 import { EventServiceRegistrationService } from './event-service-registration.service';
 
 const req = {} as never;
@@ -78,14 +77,6 @@ describe('EventServiceRegistrationService', () => {
     expect(await service.getPageState(req, 'summit')).toMatchObject({ kind: 'registered', confirmationNumber: 'ABC123' });
   });
 
-  it('uses the gate accepted registration instead of reading it again', async () => {
-    const { service, proxyRequest } = make({ '/events/uid-1/settings': { native_registration: false, registration_lookup: true } });
-    const signedIn = { oidc: { user: { sub: 'handoff-user' } } } as never;
-    putAcceptedRegistration(signedIn, 'uid-1', { status: 'Accepted', confirmation_number: 'ABC123' } as never);
-    expect(await service.getPageState(signedIn, 'summit')).toMatchObject({ kind: 'registered', confirmationNumber: 'ABC123' });
-    expect(proxyRequest.mock.calls.map((c) => c[2])).not.toContain('/events/uid-1/registration');
-  });
-
   it('passes the service fallback_url through on 409 registration_unavailable', async () => {
     const { service } = make({
       '/events/uid-1/settings': { native_registration: true },
@@ -123,13 +114,13 @@ describe('EventServiceRegistrationService', () => {
     );
   });
 
-  it('404s when the slug names no event and the warehouse has no link either, without calling the service', async () => {
+  it('is "not open in LFX", never an error, when the slug names no event and the warehouse has no link either; the service is not called', async () => {
     const { service, proxyRequest } = make({}, null);
-    await expect(service.getPageState(req, 'nope')).rejects.toMatchObject({ statusCode: 404 });
+    expect(await service.getPageState(req, 'nope')).toEqual({ kind: 'unavailable' });
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 
-  it('is "not open in LFX" with the Cvent link when the service has no key for the slug (dev config still keyed by slug)', async () => {
+  it('is "not open in LFX" with the Cvent link when the event has no event_uid (no warehouse row)', async () => {
     const { service, proxyRequest } = make({}, null, { eventUrl: 'https://events.example/e', registrationUrl: 'https://cvent.example/reg' });
     expect(await service.getPageState(req, 'test-one-page-form-2027')).toEqual({ kind: 'unavailable', fallbackUrl: 'https://cvent.example/reg' });
     expect(proxyRequest).not.toHaveBeenCalled();

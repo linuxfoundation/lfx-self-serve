@@ -186,7 +186,6 @@ export function validateRegistrationTemplate(raw: unknown): RegistrationTemplate
 const eventRegistrationConfigEntrySchema = z.object({
   slug: z.string().regex(SHARE_KIT_SLUG_PATTERN).optional(),
   enabled: z.boolean(),
-  testersOnly: z.boolean().optional(),
   cventEventId: z.string().regex(CVENT_ID_PATTERN).optional(),
   registrationTypes: z.array(z.string().trim().min(1)).default([]),
   questions: z.record(recordKey, z.string().trim().min(1)).default({}),

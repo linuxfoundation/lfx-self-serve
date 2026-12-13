@@ -77,3 +77,27 @@ test('shows the unavailable message when the pass cannot be read', async ({ page
   await page.getByTestId(`event-pass-button-${EVENT.id}`).click();
   await expect(page.getByTestId('wallet-pass-unavailable')).toBeVisible();
 });
+
+for (const width of [390, 1280]) {
+  test(`hides Your pass when the person is not flagged or the event is not served at ${width}px`, async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: LENS_COOKIE_KEY, value: DEFAULT_LENS, domain: baseURL ? new URL(baseURL).hostname : 'localhost', path: '/' }]);
+    await page.setViewportSize({ width, height: 844 });
+
+    // The server answers walletPassAvailable: false when the user flag is off or the event service has no Accepted registration (fail closed).
+    await page.route('**/api/events?**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: [{ ...EVENT, walletPassAvailable: false }], total: 1, offset: 0, pageSize: 10 }),
+      })
+    );
+
+    await page.goto('/events', { waitUntil: 'domcontentloaded' });
+    await expect(page).not.toHaveURL(/auth0\.com/);
+
+    await expect(page.getByText(EVENT.name).first()).toBeVisible();
+    await expect(page.getByTestId(`event-pass-button-${EVENT.id}`)).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: `test-results/wallet-pass-hidden-${width}.png`, fullPage: true });
+  });
+}

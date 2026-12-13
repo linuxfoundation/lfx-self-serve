@@ -11,8 +11,7 @@ vi.mock('@lfx-one/shared/constants', () => ({
 vi.mock('@lfx-one/shared/utils', async () => vi.importActual('../../../../../packages/shared/src/utils/event-registration-link.utils'));
 vi.mock('../services/logger.service', () => ({ logger: { warning: vi.fn() } }));
 vi.mock('../services/events.service', () => ({ EventsService: class {} }));
-vi.mock('../services/event-service-native-gate.service', () => ({ EventServiceNativeGate: class {} }));
-vi.mock('../services/registration-mode-source.service', () => ({ SetupBackedRegistrationModeSource: class {} }));
+vi.mock('../services/registration-mode-source.service', () => ({ FlagBackedRegistrationModeSource: class {} }));
 
 import type { NativeRegistrationStatus } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
@@ -25,49 +24,33 @@ const LINKS = { eventUrl: 'https://events.example.org/my-event/', registrationUr
 /** Runs the handler with the real resolver over a fake mode source and a fake warehouse lookup. */
 const run = async (
   status: NativeRegistrationStatus,
-  { links = LINKS as typeof LINKS | null, originalUrl = '/events/my-event/register?utm_source=x&ref=y', slug = 'my-event', eventServiceNative = false } = {}
+  { links = LINKS as typeof LINKS | null, originalUrl = '/events/my-event/register?utm_source=x&ref=y', slug = 'my-event' } = {}
 ) => {
   const getNativeStatus = vi.fn(async () => status);
   const getEventLinksBySlug = vi.fn(async () => links);
-  const isNative = vi.fn(async () => eventServiceNative);
   const handler = createEventsRegisterHandler({
     resolver: new RegistrationModeResolver({ getNativeStatus }),
     events: { getEventLinksBySlug },
-    nativeGate: { isNative },
   });
   const res = { redirect: vi.fn() } as unknown as Response;
   const next = vi.fn() as unknown as NextFunction;
   await handler({ params: { slug }, originalUrl } as unknown as Request, res, next);
-  return { res, next, getNativeStatus, getEventLinksBySlug, isNative };
+  return { res, next, getNativeStatus, getEventLinksBySlug };
 };
 
 describe('events register deep link', () => {
-  it('event service says native: opens the page without asking the legacy setup or the warehouse', async () => {
-    // Only LFX_V2_EVENT_SERVICE is configured: the legacy status would be unavailable, and it must not even be asked.
-    const { res, next, getNativeStatus, getEventLinksBySlug, isNative } = await run('unavailable', { eventServiceNative: true });
-    expect(isNative).toHaveBeenCalledWith(expect.anything(), 'my-event');
-    expect(next).toHaveBeenCalled();
-    expect(res.redirect).not.toHaveBeenCalled();
-    expect(getNativeStatus).not.toHaveBeenCalled();
-    expect(getEventLinksBySlug).not.toHaveBeenCalled();
-  });
-  it('event service says not native (or is unreachable): the existing redirect rules still apply', async () => {
-    const { res, next } = await run('off', { eventServiceNative: false });
-    expect(next).not.toHaveBeenCalled();
-    expect((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(302);
-  });
-  it('config hit, native: falls through to the register route without touching Snowflake', async () => {
+  it('flagged person (native): opens the register page without asking the warehouse; the page asks the event service', async () => {
     const { res, next, getEventLinksBySlug } = await run('native');
     expect(next).toHaveBeenCalled();
     expect(res.redirect).not.toHaveBeenCalled();
     expect(getEventLinksBySlug).not.toHaveBeenCalled();
   });
-  it('config hit, mixed: also falls through without touching Snowflake', async () => {
+  it('flagged person (mixed): also opens the register page', async () => {
     const { next, getEventLinksBySlug } = await run('mixed');
     expect(next).toHaveBeenCalled();
     expect(getEventLinksBySlug).not.toHaveBeenCalled();
   });
-  it('config hit with the switch off: 302s to the Cvent link with the incoming tracking kept', async () => {
+  it('not flagged: 302s to the Cvent link with the incoming tracking kept', async () => {
     const { res, next, getEventLinksBySlug } = await run('off');
     expect(next).not.toHaveBeenCalled();
     expect(getEventLinksBySlug).toHaveBeenCalledWith(expect.anything(), 'my-event');
@@ -77,16 +60,16 @@ describe('events register deep link', () => {
     expect(target.searchParams.getAll('utm_source')).toEqual(['x']);
     expect(target.searchParams.get('ref')).toBe('y');
   });
-  it('config miss: falls back to the Snowflake lookup and its Cvent link', async () => {
+  it('not flagged: uses the warehouse lookup and its Cvent link', async () => {
     const { res, getEventLinksBySlug } = await run('off');
     expect(getEventLinksBySlug).toHaveBeenCalledTimes(1);
     expect((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][1]).toContain('https://cvent.me/abc');
   });
-  it('config miss and no Snowflake match: sends the visitor to the events page', async () => {
+  it('not flagged and no warehouse match: sends the visitor to the events page', async () => {
     const { res } = await run('off', { links: null });
     expect(res.redirect).toHaveBeenCalledWith(302, '/events');
   });
-  it('switch on but setup unavailable: falls back to the Snowflake Cvent link', async () => {
+  it('flag could not be evaluated (unavailable): falls back to the warehouse Cvent link', async () => {
     const { res } = await run('unavailable');
     expect((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][1]).toContain('https://cvent.me/abc');
   });

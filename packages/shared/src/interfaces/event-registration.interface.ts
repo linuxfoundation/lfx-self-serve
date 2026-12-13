@@ -229,20 +229,16 @@ export interface RegistrationTemplateValidationResult {
 
 // ---- Per-event settings: the `event-registration-config` flag (#6526) ----
 
-/** One event's entry in the `event-registration-config` flag. Unknown keys (for example `memberCodes`, parked with #6555) are ignored. */
+/**
+ * One event's entry in the `event-registration-config` flag, read only by the Cvent-priced ticket setup behind Stripe checkout (#7136: nothing else
+ * reads it). Unknown keys (for example `memberCodes`, parked with #6555) are ignored.
+ */
 export interface EventRegistrationConfigEntry {
   /** The public event slug this entry answers for, when the entry's flag key is not itself the slug (for example `test-one-page-form-2027`). Optional. */
   slug?: string;
   enabled: boolean;
-  /** Informational: testers are targeted in LaunchDarkly, which serves everyone else the flag's default, an empty object. */
-  testersOnly?: boolean;
   /** Required for every native event: the warehouse carries no Cvent event id. */
   cventEventId?: string;
-  /**
-   * The event's LFX event ID (the key the event service uses) for an event that is not in the warehouse events table, such as a test event.
-   * Real events take it from `ANALYTICS.SILVER_DIM.EVENTS.EVENT_ID`; this is only the fallback. Optional.
-   */
-  lfxEventId?: string;
   /** Per-event exceptions: registration types offered even though the template does not list them as public, matched on Cvent `code` or `name`. */
   registrationTypes: string[];
   /** Per-event exceptions: Cvent question id -> template question key, tried before template matching. */

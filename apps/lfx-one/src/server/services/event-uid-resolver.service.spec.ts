@@ -3,7 +3,6 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ getJsonFlag: async () => ({}) }) } }));
 vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => ({ execute: vi.fn() }) } }));
 vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn() } }));
 
@@ -14,15 +13,14 @@ interface Row {
   EVENT_URL: string | null;
 }
 
-function setup(rows: Row[] | Error, config: unknown = {}) {
+function setup(rows: Row[] | Error) {
   const execute = vi.fn(async () => {
     if (rows instanceof Error) throw rows;
     return { rows };
   });
-  const getJsonFlag = vi.fn(async () => config);
   let clock = 0;
-  const resolver = new EventUidResolver({ getJsonFlag } as never, { execute } as never, () => clock);
-  return { resolver, execute, getJsonFlag, advance: (ms: number) => (clock += ms) };
+  const resolver = new EventUidResolver({ execute } as never, () => clock);
+  return { resolver, execute, advance: (ms: number) => (clock += ms) };
 }
 
 const row = (id: string, url: string): Row => ({ EVENT_ID: id, EVENT_URL: url });
@@ -31,26 +29,13 @@ describe('EventUidResolver', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('uses the warehouse EVENT_ID, never the slug, and never selects a column the table lacks', async () => {
-    const { resolver, getJsonFlag, execute } = setup([row('abc123', 'https://events.linuxfoundation.org/agntcon/')]);
+    const { resolver, execute } = setup([row('abc123', 'https://events.linuxfoundation.org/agntcon/')]);
     expect(await resolver.resolve(undefined, 'agntcon')).toEqual({ eventUid: 'abc123' });
     expect((execute.mock.calls[0] as unknown[])[0]).not.toContain('PROJECT_SLUG');
-    expect(getJsonFlag).not.toHaveBeenCalled();
   });
 
-  it('falls back to lfxEventId in the event-registration-config entry when the warehouse has no such event', async () => {
-    const { resolver } = setup([], { 'test-one-page-form-2027': { enabled: true, lfxEventId: 'lfmZSsBde09Nb7LMue' } });
-    expect(await resolver.resolve(undefined, 'test-one-page-form-2027')).toEqual({ eventUid: 'lfmZSsBde09Nb7LMue' });
-  });
-
-  it('finds the config entry by its `slug` field when the flag key is something else', async () => {
-    const { resolver } = setup([], { someKey: { slug: 'the-slug', lfxEventId: 'evt_9' } });
-    expect(await resolver.resolve(undefined, 'the-slug')).toEqual({ eventUid: 'evt_9' });
-  });
-
-  it('is null when neither source knows the event, and when the config id is malformed', async () => {
+  it('is null for an event with no warehouse row: nothing outside the warehouse supplies an event_uid', async () => {
     expect(await setup([]).resolver.resolve(undefined, 'nope')).toBeNull();
-    expect(await setup([], { x: { slug: 'x', lfxEventId: '../etc' } }).resolver.resolve(undefined, 'x')).toBeNull();
-    expect(await setup([], { x: { lfxEventId: 'ok' } }).resolver.resolve(undefined, 'y')).toBeNull();
   });
 
   it('is null when the slug is ambiguous: two pages, or two ids for one page', async () => {
@@ -58,20 +43,6 @@ describe('EventUidResolver', () => {
     expect(await twoPages.resolver.resolve(undefined, 'x')).toBeNull();
     const twoIds = setup([row('a', 'https://one.example/events/x'), row('b', 'https://one.example/events/x/')]);
     expect(await twoIds.resolver.resolve(undefined, 'x')).toBeNull();
-  });
-
-  it('does not consult the config when the warehouse slug is ambiguous', async () => {
-    const { resolver } = setup([row('a', 'https://one.example/events/x'), row('b', 'https://two.example/events/x')], { x: { lfxEventId: 'from_config' } });
-    expect(await resolver.resolve(undefined, 'x')).toBeNull();
-  });
-
-  it('reads the config on every call (it is targeted per user) and caches only the warehouse answer, hit or miss', async () => {
-    const { resolver, execute, getJsonFlag } = setup([], { x: { lfxEventId: 'from_config' } });
-    expect(await resolver.resolve(undefined, 'x')).toEqual({ eventUid: 'from_config' });
-    getJsonFlag.mockResolvedValueOnce({});
-    expect(await resolver.resolve(undefined, 'x')).toBeNull();
-    expect(execute).toHaveBeenCalledTimes(1);
-    expect(getJsonFlag).toHaveBeenCalledTimes(2);
   });
 
   it('throws when the warehouse cannot be read, so "no such event" and "could not look" differ', async () => {

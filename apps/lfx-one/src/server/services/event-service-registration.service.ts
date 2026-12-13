@@ -14,7 +14,6 @@ import {
 import { Request } from 'express';
 
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
-import { takeAcceptedRegistration } from './accepted-registration-handoff';
 import { EventUidResolver } from './event-uid-resolver.service';
 import type { EventsService } from './events.service';
 import { logger } from './logger.service';
@@ -42,10 +41,10 @@ export class EventServiceRegistrationService {
     try {
       eventUid = await this.eventUid(req, slug);
     } catch (error) {
-      // The event service has no key for this slug (not in the warehouse, no lfxEventId in the config): it is not open in LFX, which is an
-      // answer. A warehouse or service failure is not, and keeps propagating (the page says "temporarily unavailable" for those only).
+      // The event service has no key for this slug (no warehouse row): it is not open in LFX, which is an answer, never an error state. A
+      // warehouse or service failure is not, and keeps propagating (the page says "temporarily unavailable" for those only).
       if (error instanceof ResourceNotFoundError) {
-        return this.unavailable(req, slug, undefined, error);
+        return this.unavailable(req, slug);
       }
       throw error;
     }
@@ -58,8 +57,7 @@ export class EventServiceRegistrationService {
 
     // The two settings are independent: a person can hold an accepted registration (and need its QR) while native registration is off.
     if (settings.registration_lookup === true) {
-      const existing =
-        takeAcceptedRegistration(req, eventUid) ?? (await this.orNull(this.call<EventServiceRegistrationResponse>(req, `${base}/registration`, 'GET')));
+      const existing = await this.orNull(this.call<EventServiceRegistrationResponse>(req, `${base}/registration`, 'GET'));
       if (existing?.status === 'Accepted' && existing.confirmation_number) {
         return {
           kind: 'registered',
@@ -112,9 +110,9 @@ export class EventServiceRegistrationService {
 
   /**
    * "Not open in LFX". The link is the service's `fallback_url` when it sent one, else the event's own registration (Cvent) page from the
-   * warehouse. Best effort: with no link the page still says it is not open. With nothing to show for an unknown event (`notFound`), the 404 stands.
+   * warehouse. Best effort: with no link the page still says it is not open. Never throws for an event the service does not know.
    */
-  private async unavailable(req: Request, slug: string, fallbackUrl?: string, notFound?: Error): Promise<EventRegisterPageState> {
+  private async unavailable(req: Request, slug: string, fallbackUrl?: string): Promise<EventRegisterPageState> {
     let url = fallbackUrl;
     if (!url) {
       try {
@@ -125,9 +123,6 @@ export class EventServiceRegistrationService {
       } catch {
         url = undefined;
       }
-    }
-    if (!url && notFound) {
-      throw notFound;
     }
     return { kind: 'unavailable', ...(url ? { fallbackUrl: url } : {}) };
   }

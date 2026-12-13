@@ -87,7 +87,8 @@ export function loadRegistrationTemplate(contentDir: string = resolveRegistratio
 /**
  * Registration setup for one event (#6526): the two LaunchDarkly flags, Cvent reads by Cvent event id, and the LF-wide question
  * template, merged. There is no per-event file. Native = `event-registration` on AND the slug present and enabled in
- * `event-registration-config`.
+ * `event-registration-config`. Since #7136 its only caller is Stripe checkout, which prices tickets from it (parked: the event service cannot yet
+ * supply price or Cvent event id); the Register button and deep link no longer read it.
  *
  * `getSetup` never throws. It returns `ready` with the setup, `disabled` when a switch is off or the slug is not configured,
  * or `unavailable` with a reason. Read-only: nothing here writes to Cvent, and no price is ever guessed (a price that cannot

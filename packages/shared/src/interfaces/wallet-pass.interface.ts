@@ -1,8 +1,6 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { CventAdmissionItem, CventAttendee, CventContact, CventEvent, CventReadResult, CventRegistrationType } from './event-registration.interface';
-
 /** An Accepted event registration, as the pass needs it. The confirmation number is the QR payload and nothing else goes in the QR. */
 export interface WalletPassRegistration {
   confirmationNumber: string;
@@ -27,7 +25,7 @@ export interface WalletPassRegistration {
   foundation?: string;
   /**
    * The event service's key the registration was read for. Pass identities (Apple serial, Google class and object ids) are keyed on it rather than on the
-   * request slug, so one event's details can never be written onto another's shared Google class. Absent for sources that have none (Cvent interim, dev).
+   * request slug, so one event's details can never be written onto another's shared Google class. Absent for sources that have none (dev).
    */
   eventUid?: string;
 }
@@ -54,7 +52,7 @@ export interface RegistrationLookup {
    */
   findAcceptedRegistration(slug: string, verifiedEmail: string, context?: RegistrationLookupContext): Promise<WalletPassRegistration | null>;
   /**
-   * Whether this source can serve the event at all (it is a Cvent event the source knows how to read). Decides whether "Your pass" is offered,
+   * Whether this source can serve the event at all (the event service answers for it). Decides whether "Your pass" is offered,
    * so no event shows a button that opens to "unavailable". Absent means false. It must not read anything personal.
    */
   canServe?(slug: string, context?: Pick<RegistrationLookupContext, 'req' | 'eventUid'>): Promise<boolean>;
@@ -114,34 +112,6 @@ export interface WalletPassDrawerData {
   slug: string | null;
   eventId: string;
   eventName: string;
-}
-
-/**
- * What the interim registration lookup reads from Cvent, declared structurally so a spec can replace it. `req` is the Express request, opaque here, for
- * logging and credentials selection.
- */
-export interface InterimCventReads {
-  events: {
-    getEvent(req: unknown, eventId: string): Promise<CventReadResult<CventEvent>>;
-    getAdmissionItems(req: unknown, eventId: string): Promise<CventReadResult<CventAdmissionItem[]>>;
-    getRegistrationTypes(req: unknown, eventId: string): Promise<CventReadResult<CventRegistrationType[]>>;
-  };
-  /** Contacts and attendees need the write pair (the read app has no scope for them); only GETs are issued. */
-  people: {
-    listContactsByEmail(req: unknown, email: string): Promise<CventReadResult<CventContact[]>>;
-    listContactsBySourceId(req: unknown, sourceId: string): Promise<CventReadResult<CventContact[]>>;
-    listAttendeesForContact(req: unknown, eventId: string, contactId: string): Promise<CventReadResult<CventAttendee[]>>;
-  };
-}
-
-/** The feature flags the interim lookup reads (server-side LaunchDarkly). */
-export interface InterimCventLookupFlags {
-  isFlagEnabled(req: unknown, flagKey: string, defaultValue?: boolean): Promise<boolean>;
-  getJsonFlag<T>(req: unknown, flagKey: string, defaultValue: T): Promise<T>;
-}
-
-export interface InterimCventLookupDeps extends Partial<InterimCventReads> {
-  flags?: InterimCventLookupFlags;
 }
 
 /** The one flag read the wallet pass availability rule needs; the server LaunchDarkly service satisfies it. */

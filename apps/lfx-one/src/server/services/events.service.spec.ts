@@ -1942,6 +1942,19 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(snowflakeMocks.execute).not.toHaveBeenCalled();
   });
 
+  it('compares the nullable twin keys with EQUAL_NULL, never plain equality', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false })] });
+
+    await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
+
+    for (const column of ['PROJECT_NAME', 'EVENT_START_DATE', 'EVENT_END_DATE']) {
+      expect(sqlOf()).toContain(`EQUAL_NULL(T.${column}, D.${column})`);
+    }
+    expect(sqlOf()).toContain('EQUAL_NULL(LOWER(T.EVENT_CITY), LOWER(D.EVENT_CITY))');
+    expect(sqlOf()).not.toMatch(/T\.(PROJECT_NAME|EVENT_START_DATE|EVENT_END_DATE)\s*=\s*D\./);
+    expect(sqlOf()).not.toMatch(/LOWER\(T\.EVENT_CITY\)\s*=/);
+  });
+
   it('joins affiliated projects on project id resolved from the slug, never on the project name, in one capped query', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false })] });
 
@@ -1985,7 +1998,7 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     // A registration on either twin excludes the event.
     expect(sql).toContain('JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID');
     expect(sql).toContain('(T.EVENT_ID = D.EVENT_ID OR (');
-    expect(sql).toContain('LOWER(T.EVENT_CITY) = LOWER(D.EVENT_CITY)');
+    expect(sql).toContain('EQUAL_NULL(LOWER(T.EVENT_CITY), LOWER(D.EVENT_CITY))');
     expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
   });
 
