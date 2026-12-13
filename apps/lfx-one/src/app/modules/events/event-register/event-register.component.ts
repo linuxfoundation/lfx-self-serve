@@ -36,6 +36,7 @@ import {
   EventServiceRegistrationForm,
   EventServiceRegistrationStatus,
 } from '@lfx-one/shared/interfaces';
+import { mergeRegistrationTracking } from '@lfx-one/shared/utils';
 import { distinctUntilChanged, firstValueFrom, map } from 'rxjs';
 
 /**
@@ -298,7 +299,7 @@ export class EventRegisterComponent {
         this.setView('registered');
         return;
       case 'unavailable':
-        this.fallbackUrl.set(state.fallbackUrl ?? null);
+        this.fallbackUrl.set(this.withTracking(state.fallbackUrl));
         this.setView('unavailable');
         return;
       case 'form': {
@@ -439,7 +440,7 @@ export class EventRegisterComponent {
   }
 
   private onRejected(status: EventServiceRegistrationStatus): void {
-    this.fallbackUrl.set(status.fallback_url ?? null);
+    this.fallbackUrl.set(this.withTracking(status.fallback_url));
     this.idempotencyKey = null;
     if (status.status === 'cancelled') {
       // The service allows registering again after a cancellation: restore the form with a note, not a failure.
@@ -501,7 +502,7 @@ export class EventRegisterComponent {
     const body = http?.error && typeof http.error === 'object' ? (http.error as Record<string, unknown>) : {};
     const code = typeof body['code'] === 'string' ? body['code'] : '';
     if (typeof body['fallback_url'] === 'string') {
-      this.fallbackUrl.set(body['fallback_url']);
+      this.fallbackUrl.set(this.withTracking(body['fallback_url']));
     }
     // These responses mean the attempt is over or the submission changed: the same key must not be replayed.
     if (['form_changed', 'idempotency_conflict', 'invalid_request', 'registration_rejected'].includes(code)) {
@@ -585,6 +586,22 @@ export class EventRegisterComponent {
       }
     });
     return problems;
+  }
+
+  /** The event site link keeps the utm_*, `ref` and click ids the visitor arrived with, as the deep link's redirect did. Without a usable https link it is the link as given. */
+  private withTracking(url: string | null | undefined): string | null {
+    if (!url) {
+      return null;
+    }
+    const params = this.route.snapshot.queryParamMap;
+    const incoming = new URLSearchParams();
+    for (const key of params.keys) {
+      const value = params.get(key);
+      if (value) {
+        incoming.set(key, value);
+      }
+    }
+    return mergeRegistrationTracking(url, incoming, this.slug(), false) ?? url;
   }
 
   private readAttribution(): Record<string, string> {

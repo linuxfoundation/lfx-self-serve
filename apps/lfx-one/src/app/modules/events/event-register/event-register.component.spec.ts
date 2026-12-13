@@ -63,13 +63,16 @@ describe('EventRegisterComponent', () => {
   let slug$: BehaviorSubject<{ get: (key: string) => string | null }>;
   const params = (slug: string) => ({ get: (key: string) => (key === 'slug' ? slug : null) });
 
-  function create(): Page {
+  function create(query: Record<string, string> = {}): Page {
     slug$ = new BehaviorSubject(params('summit'));
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: ActivatedRoute, useValue: { paramMap: slug$, snapshot: { queryParamMap: { keys: [], get: () => null } } } },
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: slug$, snapshot: { queryParamMap: { keys: Object.keys(query), get: (key: string) => query[key] ?? null } } },
+        },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -84,6 +87,18 @@ describe('EventRegisterComponent', () => {
   }
 
   beforeEach(() => vi.useRealTimers());
+
+  it('keeps the visitor’s tracking parameters on the event site link of the "not available" state', async () => {
+    const page = create({ utm_source: 'email', ref: 'partner', other: 'dropped' });
+    http.expectOne(SETUP).flush({ kind: 'unavailable', fallbackUrl: 'https://cvent.example/register' });
+    await settle();
+    expect(page.view()).toBe('unavailable');
+    const link = new URL(page.fallbackUrl() as string);
+    expect(link.origin + link.pathname).toBe('https://cvent.example/register');
+    expect(link.searchParams.get('utm_source')).toBe('email');
+    expect(link.searchParams.get('ref')).toBe('partner');
+    expect(link.searchParams.has('other')).toBe(false);
+  });
   afterEach(() => {
     vi.useRealTimers();
     http?.verify();

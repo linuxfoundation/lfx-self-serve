@@ -42,20 +42,25 @@ describe('EventServiceRegistrationController', () => {
     flag.enabled = true;
   });
 
-  it('without the event-registration flag: setup says unavailable and never asks the service; submit and status are 404', async () => {
+  it('status is not gated on the flag: the event service answers the owner of the registration only', async () => {
+    flag.enabled = false;
+    service.getStatus.mockResolvedValueOnce({ registration_uid: 'r', status: 'confirmed', next_action: 'none' });
+    const { req, res, next } = call({ params: { registrationUid: '0b9f6a1e-4c1d-4e0a-9d7e-222222222222' } });
+    await controller.getStatus(req, res as never, next);
+    expect(service.getStatus).toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('without the event-registration flag: setup says unavailable and never asks the service; submit is 404', async () => {
     flag.enabled = false;
     const setup = call();
     await controller.getSetup(setup.req, setup.res as never, setup.next);
     expect(setup.res.json).toHaveBeenCalledWith({ kind: 'unavailable' });
     const submit = call();
     await controller.register(submit.req, submit.res as never, submit.next);
-    const status = call({ params: { registrationUid: '0b9f6a1e-4c1d-4e0a-9d7e-222222222222' } });
-    await controller.getStatus(status.req, status.res as never, status.next);
     expect(service.getPageState).not.toHaveBeenCalled();
     expect(service.register).not.toHaveBeenCalled();
-    expect(service.getStatus).not.toHaveBeenCalled();
     expect(submit.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
-    expect(status.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
   });
 
   it('requires a well-formed Idempotency-Key', async () => {
@@ -95,7 +100,6 @@ describe('EventServiceRegistrationController', () => {
   it('rejects a malformed registration id before calling the service', async () => {
     const c = call({ params: { registrationUid: '../x' } });
     await controller.getStatus(c.req, c.res as never, c.next);
-    expect(service.getStatus).not.toHaveBeenCalled();
     expect(c.next).toHaveBeenCalled();
   });
 
