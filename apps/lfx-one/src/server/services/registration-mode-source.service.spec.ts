@@ -15,7 +15,7 @@ import { FlagBackedRegistrationModeSource } from './registration-mode-source.ser
 
 const make = (enabled: boolean) => {
   const isFlagEnabled = vi.fn<(req: Request, flag: string, fallback?: boolean) => Promise<boolean>>(async () => enabled);
-  return { source: new FlagBackedRegistrationModeSource({ isFlagEnabled }), isFlagEnabled };
+  return { source: new FlagBackedRegistrationModeSource({ isFlagEnabled }, { LFX_V2_EVENT_SERVICE: 'https://event-service.example' }), isFlagEnabled };
 };
 
 const EVENTS = [
@@ -28,6 +28,12 @@ describe('FlagBackedRegistrationModeSource', () => {
     const { source, isFlagEnabled } = make(true);
     expect(await source.getNativeStatus({} as Request)).toBe('native');
     expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), EVENT_REGISTRATION_FLAG, false);
+  });
+
+  it('is off for a flagged person when the event service is not configured, so the page is never offered a call that can only fail', async () => {
+    const isFlagEnabled = vi.fn<(req: Request, flag: string, fallback?: boolean) => Promise<boolean>>(async () => true);
+    expect(await new FlagBackedRegistrationModeSource({ isFlagEnabled }, {}).getNativeStatus({} as Request)).toBe('off');
+    expect(await new FlagBackedRegistrationModeSource({ isFlagEnabled }, { LFX_V2_EVENT_SERVICE: '  ' }).getNativeStatus({} as Request)).toBe('off');
   });
 
   it('is off for a person without the flag', async () => {

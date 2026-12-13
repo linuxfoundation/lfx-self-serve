@@ -331,10 +331,10 @@ export interface EventRegistration {
   url: string | null;
 }
 
-/** What the native-registration check says about one event slug. `unavailable` = the switch is on but setup could not be resolved (Cvent read failed). */
+/** What the native-registration check says about one event slug. Since #7136 the mode source answers only `native` (flagged person) or `off`; `mixed` and `unavailable` are kept for the resolver's callers and fall back to the Cvent link. */
 export type NativeRegistrationStatus = 'native' | 'mixed' | 'off' | 'unavailable';
 
-/** The ONE seam the resolver uses to ask "is this event native?". Backed today by `RegistrationSetupService`; swappable for an events service. */
+/** The ONE seam the resolver uses to ask "is this person offered Register in LFX?". Backed by the `event-registration` user flag (`FlagBackedRegistrationModeSource`). */
 export interface RegistrationModeSource {
   getNativeStatus(req: unknown, slug: string): Promise<NativeRegistrationStatus>;
 }
@@ -352,7 +352,7 @@ export interface RegisterTarget {
   internal: boolean;
 }
 
-/** The one thing the setup-backed mode source needs from setup; lets tests (and a future events service) stand in. */
+/** The one thing Stripe checkout needs from setup (ticket prices); lets tests stand in. */
 export interface RegistrationSetupReader {
   getSetup(req: unknown, slug: string): Promise<RegistrationSetupResult>;
 }

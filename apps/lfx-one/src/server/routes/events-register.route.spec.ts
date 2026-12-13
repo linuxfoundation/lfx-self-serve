@@ -69,7 +69,7 @@ describe('events register deep link', () => {
     const { res } = await run('off', { links: null });
     expect(res.redirect).toHaveBeenCalledWith(302, '/events');
   });
-  it('flag could not be evaluated (unavailable): falls back to the warehouse Cvent link', async () => {
+  it('resolver reports unavailable: falls back to the warehouse Cvent link', async () => {
     const { res } = await run('unavailable');
     expect((res.redirect as ReturnType<typeof vi.fn>).mock.calls[0][1]).toContain('https://cvent.me/abc');
   });
