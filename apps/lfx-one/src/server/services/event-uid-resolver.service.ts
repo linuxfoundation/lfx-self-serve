@@ -18,7 +18,9 @@ import { SnowflakeService } from './snowflake.service';
 /**
  * The one place that turns an event slug into the event service's `event_uid` (an opaque key that must equal the key of the event's entry in
  * the event service config). Nothing else builds it. Real events: the immutable `EVENT_ID` of `ANALYTICS.SILVER_DIM.EVENTS`, never the slug.
- * LaunchDarkly never supplies it: it decides who sees a feature, not which events exist. An event with no warehouse row has no `event_uid`.
+ * INTERIM until the event service resolves an event by its Cvent event id or code: lfx-v2-event-service has no resolve endpoint today (its API is
+ * keyed by `event_uid` only, and its own config maps the LFX event id to the Cvent event id), so the warehouse is the only place a slug can be
+ * turned into an id. Nothing else may add a source here (not LaunchDarkly, not a map). LaunchDarkly never supplies it: it decides who sees a feature, not which events exist. An event with no warehouse row has no `event_uid`.
  *
  * `resolve` returns null when the slug names no event or names more than one event in the warehouse, and throws when the warehouse cannot be read,
  * so a caller can tell "no such event" from "could not look".

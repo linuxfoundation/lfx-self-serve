@@ -227,13 +227,14 @@ export interface RegistrationTemplateValidationResult {
   problems: string[];
 }
 
-// ---- Per-event settings: the `event-registration-config` flag (#6526) ----
+// ---- Per-event checkout config: the `event-registration-config` flag (#6526, narrowed in #7136) ----
 
 /**
- * One event's entry in the `event-registration-config` flag, read only by the Cvent-priced ticket setup behind Stripe checkout (#7136: nothing else
- * reads it). Unknown keys (for example `memberCodes`, parked with #6555) are ignored.
+ * One event's Stripe CHECKOUT config, an entry of the `event-registration-config` flag. Only the checkout fields live here (`enabled`, `cventEventId`,
+ * `registrationTypes`, `questions`; `slug` is just the lookup key). Nothing else reads the flag (#7136); moving it to the event service is tracked
+ * in #7131. Unknown keys (for example `memberCodes`, parked with #6555) are ignored.
  */
-export interface EventRegistrationConfigEntry {
+export interface EventCheckoutConfigEntry {
   /** The public event slug this entry answers for, when the entry's flag key is not itself the slug (for example `test-one-page-form-2027`). Optional. */
   slug?: string;
   enabled: boolean;
@@ -246,7 +247,7 @@ export interface EventRegistrationConfigEntry {
 }
 
 /** The flag value: entries keyed by event slug. */
-export type EventRegistrationConfigFlag = Record<string, EventRegistrationConfigEntry>;
+export type EventCheckoutConfigFlag = Record<string, EventCheckoutConfigEntry>;
 
 // ---- Registration setup (#6526) ----
 

@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { parseEventRegistrationConfigEntry, validateRegistrationTemplate } from './registration-template-schema.utils';
+import { parseEventCheckoutConfigEntry, validateRegistrationTemplate } from './registration-template-schema.utils';
 
 type Raw = { questions: Record<string, Record<string, unknown>>; unmapped: Record<string, unknown>; registrationTypes: Record<string, string[]> } & Record<
   string,
@@ -256,17 +256,17 @@ describe('the committed registration template', () => {
   });
 });
 
-describe('parseEventRegistrationConfigEntry', () => {
+describe('parseEventCheckoutConfigEntry', () => {
   const id = '6b0e14bf-42c2-4621-a35c-9d0b3eeb8042';
 
   it('keeps an optional slug and rejects one that is not a slug', () => {
-    expect(parseEventRegistrationConfigEntry({ slug: 'test-one-page-form-2027', enabled: true, cventEventId: id })?.slug).toBe('test-one-page-form-2027');
-    expect(parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id })?.slug).toBeUndefined();
-    expect(parseEventRegistrationConfigEntry({ slug: 'Not A Slug', enabled: true, cventEventId: id })).toBeNull();
+    expect(parseEventCheckoutConfigEntry({ slug: 'test-one-page-form-2027', enabled: true, cventEventId: id })?.slug).toBe('test-one-page-form-2027');
+    expect(parseEventCheckoutConfigEntry({ enabled: true, cventEventId: id })?.slug).toBeUndefined();
+    expect(parseEventCheckoutConfigEntry({ slug: 'Not A Slug', enabled: true, cventEventId: id })).toBeNull();
   });
 
   it('accepts the documented entry', () => {
-    const entry = parseEventRegistrationConfigEntry({
+    const entry = parseEventCheckoutConfigEntry({
       enabled: true,
       cventEventId: id,
       registrationTypes: ['Attendee'],
@@ -281,25 +281,23 @@ describe('parseEventRegistrationConfigEntry', () => {
   });
 
   it('defaults registrationTypes and questions to empty', () => {
-    const entry = parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id });
+    const entry = parseEventCheckoutConfigEntry({ enabled: true, cventEventId: id });
     expect(entry?.registrationTypes).toEqual([]);
     expect(entry?.questions).toEqual({});
   });
 
   it('rejects a question map whose key has surrounding whitespace', () => {
-    expect(
-      parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id, questions: { ' d6a53bac-1f07-4fe2-b902-834952bd2670 ': 'dietary' } })
-    ).toBeNull();
+    expect(parseEventCheckoutConfigEntry({ enabled: true, cventEventId: id, questions: { ' d6a53bac-1f07-4fe2-b902-834952bd2670 ': 'dietary' } })).toBeNull();
   });
 
   it('ignores memberCodes (parked) without failing', () => {
-    const entry = parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id, memberCodes: [{ code: 'X', foundation: 'f' }] });
+    const entry = parseEventCheckoutConfigEntry({ enabled: true, cventEventId: id, memberCodes: [{ code: 'X', foundation: 'f' }] });
     expect(entry).not.toBeNull();
     expect(entry).not.toHaveProperty('memberCodes');
   });
 
   it('allows a missing cventEventId so the caller can report it', () => {
-    expect(parseEventRegistrationConfigEntry({ enabled: true })?.cventEventId).toBeUndefined();
+    expect(parseEventCheckoutConfigEntry({ enabled: true })?.cventEventId).toBeUndefined();
   });
 
   it.each([
@@ -309,6 +307,6 @@ describe('parseEventRegistrationConfigEntry', () => {
     ['registrationTypes that is not a list', { enabled: true, registrationTypes: 'Attendee' }],
     ['null', null],
   ])('rejects %s', (_label, raw) => {
-    expect(parseEventRegistrationConfigEntry(raw)).toBeNull();
+    expect(parseEventCheckoutConfigEntry(raw)).toBeNull();
   });
 });

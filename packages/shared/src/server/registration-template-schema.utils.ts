@@ -13,7 +13,7 @@ import {
   REGISTRATION_QUESTION_VISIBILITIES,
 } from '../constants/event-registration.constants';
 import { SHARE_KIT_SLUG_PATTERN } from '../constants/share-kit.constants';
-import { EventRegistrationConfigEntry, RegistrationTemplate, RegistrationTemplateValidationResult } from '../interfaces/event-registration.interface';
+import { EventCheckoutConfigEntry, RegistrationTemplate, RegistrationTemplateValidationResult } from '../interfaces/event-registration.interface';
 import { normalizeRegistrationText } from './registration-template-match.utils';
 
 const visibility = z.enum(REGISTRATION_QUESTION_VISIBILITIES);
@@ -183,7 +183,7 @@ export function validateRegistrationTemplate(raw: unknown): RegistrationTemplate
 }
 
 // Not strict: the flag may carry keys this reader does not use (`memberCodes`, parked with #6555).
-const eventRegistrationConfigEntrySchema = z.object({
+const eventCheckoutConfigEntrySchema = z.object({
   slug: z.string().regex(SHARE_KIT_SLUG_PATTERN).optional(),
   enabled: z.boolean(),
   cventEventId: z.string().regex(CVENT_ID_PATTERN).optional(),
@@ -191,8 +191,8 @@ const eventRegistrationConfigEntrySchema = z.object({
   questions: z.record(recordKey, z.string().trim().min(1)).default({}),
 });
 
-/** Parses one event's entry from the `event-registration-config` flag. A malformed entry returns null instead of being partly honoured. */
-export function parseEventRegistrationConfigEntry(raw: unknown): EventRegistrationConfigEntry | null {
-  const parsed = eventRegistrationConfigEntrySchema.safeParse(raw);
-  return parsed.success ? (parsed.data as EventRegistrationConfigEntry) : null;
+/** Parses one event's Stripe checkout config entry from the `event-registration-config` flag. A malformed entry returns null instead of being partly honoured. */
+export function parseEventCheckoutConfigEntry(raw: unknown): EventCheckoutConfigEntry | null {
+  const parsed = eventCheckoutConfigEntrySchema.safeParse(raw);
+  return parsed.success ? (parsed.data as EventCheckoutConfigEntry) : null;
 }

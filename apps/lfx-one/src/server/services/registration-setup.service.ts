@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CVENT_DEFAULT_REGISTRATION_TYPE_ID,
   CVENT_FILE_UPLOAD_QUESTION_TYPE,
-  EVENT_REGISTRATION_CONFIG_FLAG,
+  EVENT_CHECKOUT_CONFIG_FLAG,
   EVENT_REGISTRATION_FLAG,
   REGISTRATION_SETUP_OPERATION,
   REGISTRATION_TEMPLATE_FILE,
@@ -21,8 +21,8 @@ import {
   CventQuestion,
   CventReader,
   CventRegistrationType,
-  EventRegistrationConfigEntry,
-  EventRegistrationConfigFlag,
+  EventCheckoutConfigEntry,
+  EventCheckoutConfigFlag,
   HandoffScope,
   RegistrationFlagReader,
   RegistrationQuestion,
@@ -36,7 +36,7 @@ import {
   findTemplateQuestion,
   isHandoffRegistrationType,
   matchRegistrationQuestion,
-  parseEventRegistrationConfigEntry,
+  parseEventCheckoutConfigEntry,
   validateRegistrationTemplate,
 } from '@lfx-one/shared/server';
 import { Request } from 'express';
@@ -87,8 +87,9 @@ export function loadRegistrationTemplate(contentDir: string = resolveRegistratio
 /**
  * Registration setup for one event (#6526): the two LaunchDarkly flags, Cvent reads by Cvent event id, and the LF-wide question
  * template, merged. There is no per-event file. Native = `event-registration` on AND the slug present and enabled in
- * `event-registration-config`. Since #7136 its only caller is Stripe checkout, which prices tickets from it (parked: the event service cannot yet
- * supply price or Cvent event id); the Register button and deep link no longer read it.
+ * `event-registration-config`, the Stripe checkout config (`EventCheckoutConfigEntry`). Since #7136 its only caller is Stripe checkout, which prices
+ * tickets from it by design (price, ticket types and questions are per event; moving it to the event service is tracked in #7131). The Register button, the
+ * deep link and the wallet pass do not read it.
  *
  * `getSetup` never throws. It returns `ready` with the setup, `disabled` when a switch is off or the slug is not configured,
  * or `unavailable` with a reason. Read-only: nothing here writes to Cvent, and no price is ever guessed (a price that cannot
@@ -125,7 +126,7 @@ export class RegistrationSetupService {
       return { status: 'disabled', reason: 'feature_off' };
     }
 
-    const config = await this.flags.getJsonFlag<EventRegistrationConfigFlag>(req, EVENT_REGISTRATION_CONFIG_FLAG, {});
+    const config = await this.flags.getJsonFlag<EventCheckoutConfigFlag>(req, EVENT_CHECKOUT_CONFIG_FLAG, {});
     if (typeof config !== 'object' || config === null || Array.isArray(config)) {
       return { status: 'disabled', reason: 'not_configured' };
     }
@@ -136,7 +137,7 @@ export class RegistrationSetupService {
     if (rawEntry === undefined) {
       return { status: 'disabled', reason: 'not_configured' };
     }
-    const entry = parseEventRegistrationConfigEntry(rawEntry);
+    const entry = parseEventCheckoutConfigEntry(rawEntry);
     if (!entry) {
       logger.warning(req, REGISTRATION_SETUP_OPERATION, 'Config entry for the event is malformed; native registration is unavailable', { slug });
       return { status: 'unavailable', reason: 'config_invalid' };
@@ -203,7 +204,7 @@ export class RegistrationSetupService {
   private buildTickets(
     req: Request,
     slug: string,
-    entry: EventRegistrationConfigEntry,
+    entry: EventCheckoutConfigEntry,
     types: CventRegistrationType[],
     admissionItems: CventAdmissionItem[],
     feeItems: CventFeeItems,
@@ -276,7 +277,7 @@ export class RegistrationSetupService {
   private buildQuestions(
     req: Request,
     slug: string,
-    entry: EventRegistrationConfigEntry,
+    entry: EventCheckoutConfigEntry,
     questions: CventQuestion[],
     template: RegistrationTemplate
   ): RegistrationQuestion[] {

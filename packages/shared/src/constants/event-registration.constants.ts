@@ -5,10 +5,12 @@
 export const EVENT_REGISTRATION_FLAG = 'event-registration';
 
 /**
- * LaunchDarkly JSON flag, server-side SDKs only: per-event settings keyed by event slug (epic #6524, D2). Default is an
- * empty object, so a missing flag, an unset `LD_SDK_KEY` or LaunchDarkly not answering keeps every event non-native.
+ * LaunchDarkly JSON flag, server-side SDKs only: the Stripe CHECKOUT config, per-event and keyed by event slug (price, ticket types and questions are
+ * event-specific). The one deliberate exception to "LaunchDarkly decides who, never which events" (#7136); moving it to the event service is tracked in
+ * #7131. Default is an empty object, so a missing flag, an unset `LD_SDK_KEY` or LaunchDarkly not answering means no event can be checked out.
+ * The flag key keeps its historical name.
  */
-export const EVENT_REGISTRATION_CONFIG_FLAG = 'event-registration-config';
+export const EVENT_CHECKOUT_CONFIG_FLAG = 'event-registration-config';
 
 /** Logger operation names for the Cvent read client and for registration setup. */
 export const CVENT_READ_OPERATION = 'cvent_read';
