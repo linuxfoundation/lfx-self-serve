@@ -227,22 +227,19 @@ export interface RegistrationTemplateValidationResult {
   problems: string[];
 }
 
-// ---- Per-event settings: the `event-registration-config` flag (#6526) ----
+// ---- Per-event checkout config: the `event-registration-config` flag (#6526, narrowed in #7136) ----
 
-/** One event's entry in the `event-registration-config` flag. Unknown keys (for example `memberCodes`, parked with #6555) are ignored. */
-export interface EventRegistrationConfigEntry {
+/**
+ * One event's Stripe CHECKOUT config, an entry of the `event-registration-config` flag. Only the checkout fields live here (`enabled`, `cventEventId`,
+ * `registrationTypes`, `questions`; `slug` is just the lookup key). Nothing else reads the flag (#7136); moving it to the event service is tracked
+ * in #7131. Unknown keys (for example `memberCodes`, parked with #6555) are ignored.
+ */
+export interface EventCheckoutConfigEntry {
   /** The public event slug this entry answers for, when the entry's flag key is not itself the slug (for example `test-one-page-form-2027`). Optional. */
   slug?: string;
   enabled: boolean;
-  /** Informational: testers are targeted in LaunchDarkly, which serves everyone else the flag's default, an empty object. */
-  testersOnly?: boolean;
   /** Required for every native event: the warehouse carries no Cvent event id. */
   cventEventId?: string;
-  /**
-   * The event's LFX event ID (the key the event service uses) for an event that is not in the warehouse events table, such as a test event.
-   * Real events take it from `ANALYTICS.SILVER_DIM.EVENTS.EVENT_ID`; this is only the fallback. Optional.
-   */
-  lfxEventId?: string;
   /** Per-event exceptions: registration types offered even though the template does not list them as public, matched on Cvent `code` or `name`. */
   registrationTypes: string[];
   /** Per-event exceptions: Cvent question id -> template question key, tried before template matching. */
@@ -250,7 +247,7 @@ export interface EventRegistrationConfigEntry {
 }
 
 /** The flag value: entries keyed by event slug. */
-export type EventRegistrationConfigFlag = Record<string, EventRegistrationConfigEntry>;
+export type EventCheckoutConfigFlag = Record<string, EventCheckoutConfigEntry>;
 
 // ---- Registration setup (#6526) ----
 
@@ -335,10 +332,10 @@ export interface EventRegistration {
   url: string | null;
 }
 
-/** What the native-registration check says about one event slug. `unavailable` = the switch is on but setup could not be resolved (Cvent read failed). */
+/** What the native-registration check says about one event slug. Since #7136 the mode source answers only `native` (flagged person) or `off`; `mixed` and `unavailable` are kept for the resolver's callers and fall back to the Cvent link. */
 export type NativeRegistrationStatus = 'native' | 'mixed' | 'off' | 'unavailable';
 
-/** The ONE seam the resolver uses to ask "is this event native?". Backed today by `RegistrationSetupService`; swappable for an events service. */
+/** The ONE seam the resolver uses to ask "is this person offered Register in LFX?". Backed by the `event-registration` user flag (`FlagBackedRegistrationModeSource`). */
 export interface RegistrationModeSource {
   getNativeStatus(req: unknown, slug: string): Promise<NativeRegistrationStatus>;
 }
@@ -356,7 +353,7 @@ export interface RegisterTarget {
   internal: boolean;
 }
 
-/** The one thing the setup-backed mode source needs from setup; lets tests (and a future events service) stand in. */
+/** The one thing Stripe checkout needs from setup (ticket prices); lets tests stand in. */
 export interface RegistrationSetupReader {
   getSetup(req: unknown, slug: string): Promise<RegistrationSetupResult>;
 }

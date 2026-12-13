@@ -6,14 +6,14 @@ import { isCventHost, mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one
 import { EventRegistration, NativeRegistrationStatus, RegistrationModeSource, RegistrationResolverInput } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
-import { SetupBackedRegistrationModeSource } from './registration-mode-source.service';
+import { FlagBackedRegistrationModeSource } from './registration-mode-source.service';
 
 /**
  * Decides, per event, how Register works (#6530 D1-D6): `{ mode, url }`. The UI never decides.
  * native/mixed -> in-app register route; else Cvent registration URL (+ tracking); else a non-Cvent event page ("other"); else none.
  */
 export class RegistrationModeResolver {
-  public constructor(private readonly source: RegistrationModeSource = new SetupBackedRegistrationModeSource()) {}
+  public constructor(private readonly source: RegistrationModeSource = new FlagBackedRegistrationModeSource()) {}
 
   /** The native check alone, for callers that decide whether to look anything else up. */
   public async getNativeStatus(req: Request, slug: string): Promise<NativeRegistrationStatus> {
@@ -32,7 +32,7 @@ export class RegistrationModeResolver {
   }
 
   /**
-   * Resolves a list of events, asking the source once per distinct slug. Rejects after `REGISTRATION_RESOLVE_TIMEOUT_MS` so a slow Cvent read
+   * Resolves a list of events, asking the source once per distinct slug. Rejects after `REGISTRATION_RESOLVE_TIMEOUT_MS` so a slow read
    * cannot hold a list response; callers fall back to the legacy registration URL.
    */
   public async resolveMany(req: Request, inputs: RegistrationResolverInput[]): Promise<EventRegistration[]> {

@@ -6,13 +6,15 @@ import {
   EVENT_REGISTER_ERROR_MESSAGES,
   EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
   EVENT_REGISTER_PASS_THROUGH_FIELDS,
+  EVENT_REGISTRATION_FLAG,
   EVENT_REGISTER_REGISTRATION_UID_PATTERN,
   SHARE_KIT_SLUG_PATTERN,
 } from '@lfx-one/shared/constants';
 import { EventRegisterPageState, EventRegisterSubmitRequest, EventServiceRegistrationStatus } from '@lfx-one/shared/interfaces';
 import { NextFunction, Request, Response } from 'express';
 
-import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
+import { AuthenticationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
+import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
 import { EventServiceRegistrationService } from '../services/event-service-registration.service';
 import { isImpersonating } from '../utils/auth-helper';
@@ -24,12 +26,20 @@ import { isImpersonating } from '../utils/auth-helper';
 export class EventServiceRegistrationController {
   private readonly service = new EventServiceRegistrationService();
 
+  public constructor(private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance()) {}
+
   /** GET /api/events/:slug/register/setup */
   public async getSetup(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'event_register_setup', {});
     this.noStore(res);
     try {
       const slug = this.slug(req, 'event_register_setup');
+      if (!(await this.isOffered(req))) {
+        // Same enforcement as the deep link: without the `event-registration` user flag the page is not offered, and it says so instead of failing.
+        res.json(this.forViewer(req, { kind: 'unavailable' }));
+        logger.success(req, 'event_register_setup', startTime, {});
+        return;
+      }
       res.json(this.forViewer(req, await this.service.getPageState(req, slug)));
       logger.success(req, 'event_register_setup', startTime, {});
     } catch (error) {
@@ -43,6 +53,7 @@ export class EventServiceRegistrationController {
     this.noStore(res);
     try {
       const slug = this.slug(req, 'event_register_submit');
+      await this.requireOffered(req, 'event_register_submit');
       const key = req.header('Idempotency-Key') ?? '';
       if (!EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN.test(key)) {
         throw ServiceValidationError.forField('Idempotency-Key', 'A valid Idempotency-Key header is required', { operation: 'event_register_submit' });
@@ -66,6 +77,8 @@ export class EventServiceRegistrationController {
     const startTime = logger.startOperation(req, 'event_register_status', {});
     this.noStore(res);
     try {
+      // Not gated on the flag: the event service answers the owner of that registration only, and a flag read that fails mid-poll must not stop a
+      // registration that already went through from being confirmed.
       const uid = String(req.params['registrationUid'] ?? '');
       if (!EVENT_REGISTER_REGISTRATION_UID_PATTERN.test(uid)) {
         throw ServiceValidationError.forField('registrationUid', 'Invalid registration id', { operation: 'event_register_status' });
@@ -94,6 +107,17 @@ export class EventServiceRegistrationController {
     const redacted = { ...body };
     delete redacted.confirmation_number;
     return redacted;
+  }
+
+  /** The `event-registration` user flag, evaluated for the caller at the API boundary too, so the deep link is not the only place it is enforced. Fails closed. */
+  private async isOffered(req: Request): Promise<boolean> {
+    return this.flags.isFlagEnabled(req, EVENT_REGISTRATION_FLAG, false);
+  }
+
+  private async requireOffered(req: Request, operation: string): Promise<void> {
+    if (!(await this.isOffered(req))) {
+      throw new ResourceNotFoundError('Registration', undefined, { operation, service: 'event_registration' });
+    }
   }
 
   /** The proxy drops the service's Cache-Control: no-store; these bodies carry prefill or a check-in credential. */

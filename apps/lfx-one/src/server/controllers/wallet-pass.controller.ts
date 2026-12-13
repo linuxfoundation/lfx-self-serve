@@ -181,7 +181,7 @@ export class WalletPassController {
     if (!registration || registration.status !== 'Accepted') {
       throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
     }
-    // Keyed by event id alone, the pass identity must be that event id: a source that read the registration some other way (Cvent interim, dev) has none.
+    // Keyed by event id alone, the pass identity must be that event id: a source that read the registration some other way (dev) has none.
     if (!slug && registration.eventUid !== eventUid) {
       throw new ResourceNotFoundError('Pass', eventUid, { operation, service: 'wallet_pass', path: req.path });
     }

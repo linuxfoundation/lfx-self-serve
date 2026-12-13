@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 import {
-  EVENT_REGISTRATION_CONFIG_FLAG,
   SHARE_KIT_SLUG_PATTERN,
   WALLET_PASS_EVENT_UID_CACHE_MAX_ENTRIES,
   WALLET_PASS_EVENT_UID_CACHE_TTL_MS,
@@ -13,25 +12,24 @@ import { ResolvedEventUid, WarehouseEventUidAnswer } from '@lfx-one/shared/inter
 import { canonicalEventPageIdentity, extractEventSlugFromUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
 import { Request } from 'express';
 
-import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 import { SnowflakeService } from './snowflake.service';
 
 /**
  * The one place that turns an event slug into the event service's `event_uid` (an opaque key that must equal the key of the event's entry in
  * the event service config). Nothing else builds it. Real events: the immutable `EVENT_ID` of `ANALYTICS.SILVER_DIM.EVENTS`, never the slug.
- * Events that are not in that table (the dev test event): `lfxEventId` on the event's `event-registration-config` entry.
+ * INTERIM until the event service resolves an event by its Cvent event id or code: lfx-v2-event-service has no resolve endpoint today (its API is
+ * keyed by `event_uid` only, and its own config maps the LFX event id to the Cvent event id), so the warehouse is the only place a slug can be
+ * turned into an id. Nothing else may add a source here (not LaunchDarkly, not a map). LaunchDarkly never supplies it: it decides who sees a feature, not which events exist. An event with no warehouse row has no `event_uid`.
  *
- * `resolve` returns null when the slug names no event (and the config has none) or names more than one event in the warehouse (the config is then
- * not consulted), and throws when the warehouse cannot be read, so a caller can tell
- * "no such event" from "could not look".
+ * `resolve` returns null when the slug names no event or names more than one event in the warehouse, and throws when the warehouse cannot be read,
+ * so a caller can tell "no such event" from "could not look".
  */
 export class EventUidResolver {
-  /** Warehouse answers only (a hit or a miss): they say nothing about the person. The config fallback is read per request, because the flag is targeted per user. */
+  /** Warehouse answers only (a hit, a miss or an ambiguity): they say nothing about the person. */
   private readonly cache = new Map<string, { expires: number; value: WarehouseEventUidAnswer }>();
 
   public constructor(
-    private readonly flags: Pick<LaunchDarklyServerService, 'getJsonFlag'> = LaunchDarklyServerService.getInstance(),
     private readonly warehouse: Pick<SnowflakeService, 'execute'> = SnowflakeService.getInstance(),
     private readonly now: () => number = Date.now
   ) {}
@@ -48,10 +46,7 @@ export class EventUidResolver {
       answer = await this.fromWarehouse(req, slug);
       this.remember(slug, answer);
     }
-    if (answer.kind === 'found') {
-      return answer.value;
-    }
-    return answer.kind === 'none' ? this.fromConfig(req, slug) : null;
+    return answer.kind === 'found' ? answer.value : null;
   }
 
   /** Drops expired entries on every write, then the oldest while at the cap, so the map cannot grow with the number of distinct slugs asked about. */
@@ -106,17 +101,5 @@ export class EventUidResolver {
     }
     // ANALYTICS.SILVER_DIM.EVENTS has no project slug column (PROJECT_SLUG made this query fail and the page say "unavailable"), so no foundation here.
     return { kind: 'found', value: { eventUid: [...ids][0] } };
-  }
-
-  /** Same entry lookup registration setup uses: the flag key is the slug, or the entry names its `slug`. */
-  private async fromConfig(req: Request | undefined, slug: string): Promise<ResolvedEventUid | null> {
-    const config = await this.flags.getJsonFlag<unknown>(req as Request, EVENT_REGISTRATION_CONFIG_FLAG, {});
-    if (typeof config !== 'object' || config === null || Array.isArray(config)) {
-      return null;
-    }
-    const entries = config as Record<string, unknown>;
-    const raw = Object.hasOwn(entries, slug) ? entries[slug] : Object.values(entries).find((entry) => (entry as { slug?: unknown } | null)?.slug === slug);
-    const id = (raw as { lfxEventId?: unknown } | null | undefined)?.lfxEventId;
-    return typeof id === 'string' && WALLET_PASS_EVENT_UID_PATTERN.test(id) ? { eventUid: id } : null;
   }
 }

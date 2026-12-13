@@ -11,6 +11,8 @@ vi.mock('../services/event-service-registration.service', () => ({
     public getStatus = service.getStatus;
   },
 }));
+const flag = vi.hoisted(() => ({ enabled: true }));
+vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: async () => flag.enabled }) } }));
 vi.mock('../services/logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
@@ -35,7 +37,31 @@ function call(overrides: { params?: Record<string, string>; headers?: Record<str
 
 describe('EventServiceRegistrationController', () => {
   const controller = new EventServiceRegistrationController();
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    flag.enabled = true;
+  });
+
+  it('status is not gated on the flag: the event service answers the owner of the registration only', async () => {
+    flag.enabled = false;
+    service.getStatus.mockResolvedValueOnce({ registration_uid: 'r', status: 'confirmed', next_action: 'none' });
+    const { req, res, next } = call({ params: { registrationUid: '0b9f6a1e-4c1d-4e0a-9d7e-222222222222' } });
+    await controller.getStatus(req, res as never, next);
+    expect(service.getStatus).toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('without the event-registration flag: setup says unavailable and never asks the service; submit is 404', async () => {
+    flag.enabled = false;
+    const setup = call();
+    await controller.getSetup(setup.req, setup.res as never, setup.next);
+    expect(setup.res.json).toHaveBeenCalledWith({ kind: 'unavailable' });
+    const submit = call();
+    await controller.register(submit.req, submit.res as never, submit.next);
+    expect(service.getPageState).not.toHaveBeenCalled();
+    expect(service.register).not.toHaveBeenCalled();
+    expect(submit.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
+  });
 
   it('requires a well-formed Idempotency-Key', async () => {
     const { req, res, next } = call({ headers: {} });

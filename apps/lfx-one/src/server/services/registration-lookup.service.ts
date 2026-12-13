@@ -4,7 +4,6 @@
 import { RegistrationLookup, WalletPassRegistration } from '@lfx-one/shared/interfaces';
 
 import { MicroserviceError } from '../errors';
-import { CventRegistrationLookup } from './cvent-registration-lookup.service';
 import { EventServiceRegistrationLookup } from './event-service-registration-lookup.service';
 
 /**
@@ -49,28 +48,18 @@ export class DevRegistrationLookup implements RegistrationLookup {
   }
 }
 
-let interimInstance: RegistrationLookup | null = null;
 let eventServiceInstance: EventServiceRegistrationLookup | null = null;
 
 /**
  * Selection:
  * - `LFX_V2_EVENT_SERVICE` set (no fallback URL): the event-service lookup. Kept as one instance so its short in-memory cache survives requests.
  * - otherwise `UnconfiguredRegistrationLookup` (no Cvent calls, no pass offered).
- * Outside production only, and only when set, these local switches take precedence:
- * - `WALLET_PASS_DEV_LOOKUP=1` selects the fixed dev double;
- * - `WALLET_PASS_CVENT_INTERIM=1` selects the INTERIM Cvent lookup (test event only, behind the testers flag; it reads Cvent with the write
- *   credential pair, so it must never be reachable in a deployed environment).
- * In production neither variable has any effect.
+ * Outside production only, and only when set, `WALLET_PASS_DEV_LOOKUP=1` takes precedence and selects the fixed dev double. In production it has
+ * no effect.
  */
 export function getRegistrationLookup(env: NodeJS.ProcessEnv = process.env): RegistrationLookup {
-  if (env['NODE_ENV'] !== 'production') {
-    if (env['WALLET_PASS_DEV_LOOKUP'] === '1') {
-      return new DevRegistrationLookup();
-    }
-    if (env['WALLET_PASS_CVENT_INTERIM'] === '1') {
-      interimInstance ??= new CventRegistrationLookup(new UnconfiguredRegistrationLookup());
-      return interimInstance;
-    }
+  if (env['NODE_ENV'] !== 'production' && env['WALLET_PASS_DEV_LOOKUP'] === '1') {
+    return new DevRegistrationLookup();
   }
   if ((env['LFX_V2_EVENT_SERVICE'] ?? '').trim() !== '') {
     eventServiceInstance ??= new EventServiceRegistrationLookup();

@@ -6,24 +6,22 @@ import { NextFunction, Request, Response } from 'express';
 
 import { EventsService } from '../services/events.service';
 import { logger } from '../services/logger.service';
-import { EventServiceNativeGate } from '../services/event-service-native-gate.service';
 import { getRegistrationModeResolver, RegistrationModeResolver } from '../services/registration-mode-resolver.service';
 
 /**
  * `GET /events/:slug/register` (#6530 D4). Mounted after `authMiddleware`, so a signed-out visitor signs in first and returns to this exact
  * URL, query included. native/mixed fall through to the Angular register route; cvent/other get a 302 to the resolved URL with utm_*, `ref`
- * and click ids kept; none goes to the events page. The event service's `native_registration` setting is asked first.
+ * and click ids kept; none goes to the events page. The `event-registration` user flag alone decides who reaches the register page (#7136): the
+ * page asks the event service whether the event is served and says so when it is not.
  */
 export function createEventsRegisterHandler(
   deps: {
     resolver?: Pick<RegistrationModeResolver, 'resolve' | 'getNativeStatus'>;
     events?: Pick<EventsService, 'getEventLinksBySlug'>;
-    nativeGate?: Pick<EventServiceNativeGate, 'isNative'>;
   } = {}
 ) {
   const resolver = deps.resolver ?? getRegistrationModeResolver();
   const events = deps.events ?? new EventsService();
-  const nativeGate = deps.nativeGate ?? new EventServiceNativeGate();
 
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const slug = (req.params['slug'] ?? '').toLowerCase();
@@ -33,15 +31,8 @@ export function createEventsRegisterHandler(
     }
 
     try {
-      // The event service answers first (EventUidResolver + /settings native_registration): it needs only LFX_V2_EVENT_SERVICE, so the page
-      // opens without the legacy LaunchDarkly setup or BFF Cvent reads. Anything else falls through to the rules below, unchanged.
-      if (await nativeGate.isNative(req, slug)) {
-        next();
-        return;
-      }
-
-      // The registration config answers next: an entry for this slug (by key or by its `slug` field) that resolves native or mixed needs
-      // no warehouse lookup. Anything else falls back to the Snowflake lookup for the Cvent / other link.
+      // A person with the `event-registration` flag always opens the register page: it asks the event service about this event and shows the
+      // "not available in LFX yet" fallback (with the Cvent link) when the event is not served. Everyone else gets the redirect rules below.
       const status = await resolver.getNativeStatus(req, slug);
       if (status === 'native' || status === 'mixed') {
         next();

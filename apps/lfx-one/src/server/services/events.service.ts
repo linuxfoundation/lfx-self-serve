@@ -125,15 +125,16 @@ export class EventsService {
           ]
         : []),
     ];
-    // Gatewaze/warehouse twins (same project, dates and city, one Gatewaze id and one not) are one event, as in getEvents. A registration on either
+    // Gatewaze/warehouse twins (same project, dates and city, one Gatewaze id and one not) are one event. The keys are nullable, so they
+    // are compared with EQUAL_NULL (two NULLs match) rather than `=`, which would never match a NULL city or project. A registration on either
     // twin excludes the event (below); the collapse itself runs in QUALIFY, after the scope filter, so a Gatewaze row is dropped only when its
     // warehouse twin is itself a candidate and not when the twin is out of scope.
     const twinMatch = (alias: string): string => `(
       ((${alias}.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!') <> (D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'))
-      AND ${alias}.PROJECT_NAME = D.PROJECT_NAME
-      AND ${alias}.EVENT_START_DATE = D.EVENT_START_DATE
-      AND ${alias}.EVENT_END_DATE = D.EVENT_END_DATE
-      AND LOWER(${alias}.EVENT_CITY) = LOWER(D.EVENT_CITY)
+      AND EQUAL_NULL(${alias}.PROJECT_NAME, D.PROJECT_NAME)
+      AND EQUAL_NULL(${alias}.EVENT_START_DATE, D.EVENT_START_DATE)
+      AND EQUAL_NULL(${alias}.EVENT_END_DATE, D.EVENT_END_DATE)
+      AND EQUAL_NULL(LOWER(${alias}.EVENT_CITY), LOWER(D.EVENT_CITY))
     )`;
     const sql = `
       SELECT

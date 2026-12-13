@@ -63,13 +63,25 @@ describe('EventRegisterComponent', () => {
   let slug$: BehaviorSubject<{ get: (key: string) => string | null }>;
   const params = (slug: string) => ({ get: (key: string) => (key === 'slug' ? slug : null) });
 
-  function create(): Page {
+  function create(query: Record<string, string> = {}): Page {
     slug$ = new BehaviorSubject(params('summit'));
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: ActivatedRoute, useValue: { paramMap: slug$, snapshot: { queryParamMap: { keys: [], get: () => null } } } },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: slug$,
+            snapshot: {
+              queryParamMap: {
+                keys: Object.keys(query),
+                get: (key: string) => query[key] ?? null,
+                getAll: (key: string) => (key in query ? [query[key]] : []),
+              },
+            },
+          },
+        },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -84,6 +96,21 @@ describe('EventRegisterComponent', () => {
   }
 
   beforeEach(() => vi.useRealTimers());
+
+  it('keeps the visitor’s tracking parameters on the event site link of the "not available" state', async () => {
+    const page = create({ utm_source: 'email', ref: 'partner', other: 'dropped' });
+    http.expectOne(SETUP).flush({ kind: 'unavailable', fallbackUrl: 'https://cvent.example/register' });
+    await settle();
+    expect(page.view()).toBe('unavailable');
+    const link = new URL(page.fallbackUrl() as string);
+    expect(link.origin + link.pathname).toBe('https://cvent.example/register');
+    expect(link.searchParams.get('utm_source')).toBe('email');
+    expect(link.searchParams.get('ref')).toBe('partner');
+    expect(link.searchParams.has('other')).toBe(false);
+    // Defaults the redirect adds when the visitor supplied none.
+    expect(link.searchParams.get('utm_medium')).toBeTruthy();
+    expect(link.searchParams.get('utm_campaign')).toBe('summit');
+  });
   afterEach(() => {
     vi.useRealTimers();
     http?.verify();
@@ -385,7 +412,10 @@ describe('EventRegisterComponent', () => {
       await submit;
       expect(page.view()).toBe('error');
       expect(page.errorMessage()).toContain(message);
-      expect(page.fallbackUrl()).toBe('https://cvent.example/register');
+      // The service's link, with the LFX tracking defaults added.
+      const link = new URL(page.fallbackUrl() as string);
+      expect(link.origin + link.pathname).toBe('https://cvent.example/register');
+      expect(link.searchParams.get('utm_source')).toBeTruthy();
     });
 
     it('use_fallback without a fallback link (dev) shows the message and no link', async () => {
