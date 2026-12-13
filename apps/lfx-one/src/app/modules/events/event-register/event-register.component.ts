@@ -588,7 +588,7 @@ export class EventRegisterComponent {
     return problems;
   }
 
-  /** The event site link keeps the utm_*, `ref` and click ids the visitor arrived with, as the deep link's redirect did. Without a usable https link it is the link as given. */
+  /** The event site link carries the same tracking the deep link's redirect adds: the visitor's utm_*, `ref` and click ids, plus the LFX defaults. Without a usable https link it is the link as given. */
   private withTracking(url: string | null | undefined): string | null {
     if (!url) {
       return null;
@@ -596,12 +596,15 @@ export class EventRegisterComponent {
     const params = this.route.snapshot.queryParamMap;
     const incoming = new URLSearchParams();
     for (const key of params.keys) {
-      const value = params.get(key);
-      if (value) {
-        incoming.set(key, value);
+      // Every value in order, so a repeated key ends on its last valid one, as in the deep link's redirect.
+      for (const value of params.getAll(key)) {
+        if (value) {
+          incoming.append(key, value);
+        }
       }
     }
-    return mergeRegistrationTracking(url, incoming, this.slug(), false) ?? url;
+    // Defaults on: the same utm_source / utm_medium / utm_campaign the redirect adds, so the event site can attribute a visit that came through this page.
+    return mergeRegistrationTracking(url, incoming, this.slug()) ?? url;
   }
 
   private readAttribution(): Record<string, string> {

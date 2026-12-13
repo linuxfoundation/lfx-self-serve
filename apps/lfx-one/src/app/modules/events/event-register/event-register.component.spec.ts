@@ -71,7 +71,16 @@ describe('EventRegisterComponent', () => {
         provideHttpClientTesting(),
         {
           provide: ActivatedRoute,
-          useValue: { paramMap: slug$, snapshot: { queryParamMap: { keys: Object.keys(query), get: (key: string) => query[key] ?? null } } },
+          useValue: {
+            paramMap: slug$,
+            snapshot: {
+              queryParamMap: {
+                keys: Object.keys(query),
+                get: (key: string) => query[key] ?? null,
+                getAll: (key: string) => (key in query ? [query[key]] : []),
+              },
+            },
+          },
         },
       ],
     });
@@ -98,6 +107,9 @@ describe('EventRegisterComponent', () => {
     expect(link.searchParams.get('utm_source')).toBe('email');
     expect(link.searchParams.get('ref')).toBe('partner');
     expect(link.searchParams.has('other')).toBe(false);
+    // Defaults the redirect adds when the visitor supplied none.
+    expect(link.searchParams.get('utm_medium')).toBeTruthy();
+    expect(link.searchParams.get('utm_campaign')).toBe('summit');
   });
   afterEach(() => {
     vi.useRealTimers();
