@@ -100,6 +100,7 @@ describe('EventServiceRegistrationController', () => {
   it('rejects a malformed registration id before calling the service', async () => {
     const c = call({ params: { registrationUid: '../x' } });
     await controller.getStatus(c.req, c.res as never, c.next);
+    expect(service.getStatus).not.toHaveBeenCalled();
     expect(c.next).toHaveBeenCalled();
   });
 
