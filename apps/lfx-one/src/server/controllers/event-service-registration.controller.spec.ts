@@ -11,6 +11,8 @@ vi.mock('../services/event-service-registration.service', () => ({
     public getStatus = service.getStatus;
   },
 }));
+const flag = vi.hoisted(() => ({ enabled: true }));
+vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: async () => flag.enabled }) } }));
 vi.mock('../services/logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
@@ -35,7 +37,26 @@ function call(overrides: { params?: Record<string, string>; headers?: Record<str
 
 describe('EventServiceRegistrationController', () => {
   const controller = new EventServiceRegistrationController();
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    flag.enabled = true;
+  });
+
+  it('without the event-registration flag: setup says unavailable and never asks the service; submit and status are 404', async () => {
+    flag.enabled = false;
+    const setup = call();
+    await controller.getSetup(setup.req, setup.res as never, setup.next);
+    expect(setup.res.json).toHaveBeenCalledWith({ kind: 'unavailable' });
+    const submit = call();
+    await controller.register(submit.req, submit.res as never, submit.next);
+    const status = call({ params: { registrationUid: '0b9f6a1e-4c1d-4e0a-9d7e-222222222222' } });
+    await controller.getStatus(status.req, status.res as never, status.next);
+    expect(service.getPageState).not.toHaveBeenCalled();
+    expect(service.register).not.toHaveBeenCalled();
+    expect(service.getStatus).not.toHaveBeenCalled();
+    expect(submit.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
+    expect(status.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
+  });
 
   it('requires a well-formed Idempotency-Key', async () => {
     const { req, res, next } = call({ headers: {} });
