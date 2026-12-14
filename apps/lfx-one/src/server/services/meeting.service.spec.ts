@@ -1289,13 +1289,14 @@ describe('MeetingService.getMeetingRsvpForCurrentUser — unresolved recurring h
       occurrence_id: '4071031200',
       created_at: '2026-02-01T00:00:00Z',
     } as MeetingRsvp;
-    const other = { ...all, id: 'synthetic-other', registrant_id: 'another-registrant', created_at: '2026-03-01T00:00:00Z' };
-    const history = vi.spyOn(service, 'getMeetingRsvps').mockResolvedValue([all, scoped, other]);
+    // The narrow query only returns this viewer's registrant rows' answers (#6978).
+    const history = vi.spyOn(service, 'getMeetingRsvpsForRegistrants').mockResolvedValue([all, scoped]);
 
     expect((await service.getMeetingRsvpForCurrentUser(req, 'synthetic-series', undefined, true))?.id).toBe(all.id);
+    expect(history).toHaveBeenCalledWith(req, 'synthetic-series', ['synthetic-registrant']);
     expect((await service.getMeetingRsvpForCurrentUser(req, 'synthetic-series', '4071031200', true))?.id).toBe(scoped.id);
     expect((await service.getMeetingRsvpForCurrentUser(req, 'synthetic-series'))?.id).toBe(scoped.id);
-    history.mockResolvedValue([scoped, other]);
+    history.mockResolvedValue([scoped]);
     expect(await service.getMeetingRsvpForCurrentUser(req, 'synthetic-series', undefined, true)).toBeNull();
   });
 });
@@ -1625,6 +1626,38 @@ describe('MeetingService.canViewPastMeetingParticipants', () => {
 
     await expect(service.canViewPastMeetingParticipants(req, PAST_UID, rows)).rejects.toThrow('access-check unreachable');
   });
+
+  // A one-page read may not hold the caller's row, so the gate asks the index for them directly (#6978).
+  describe('without the participant list', () => {
+    beforeEach(() => {
+      proxyRequest.mockReset();
+    });
+
+    it('lets a caller the index finds on the meeting see the participants', async () => {
+      vi.mocked(getEffectiveEmail).mockReturnValue('Ada@Example.com');
+      vi.mocked(getUsernameFromAuth).mockResolvedValue('grace');
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: rows[0] }] });
+
+      await expect(service.canViewPastMeetingParticipants(req, PAST_UID)).resolves.toBe(true);
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+        type: 'v1_past_meeting_participant',
+        filters: [`meeting_and_occurrence_id:${PAST_UID}`],
+        filters_or: ['email:ada@example.com', 'username:grace'],
+      });
+    });
+
+    it('hides the participants from a caller the index does not find', async () => {
+      vi.mocked(getEffectiveEmail).mockReturnValue('mallory@example.com');
+      proxyRequest.mockResolvedValueOnce({ resources: [] });
+
+      await expect(service.canViewPastMeetingParticipants(req, PAST_UID)).resolves.toBe(false);
+    });
+
+    it('hides the participants from a caller with no identity without querying', async () => {
+      await expect(service.canViewPastMeetingParticipants(req, PAST_UID)).resolves.toBe(false);
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('MeetingService.getMeetingRegistrantCount', () => {
@@ -1646,6 +1679,69 @@ describe('MeetingService.getMeetingRegistrantCount', () => {
       undefined,
       { bearerToken: 'm2m-token' }
     );
+  });
+});
+
+// The join page and /rsvp/me read narrow slices instead of walking the guest list and RSVP list (#6978).
+describe('MeetingService narrow join-page queries (#6978)', () => {
+  beforeEach(() => {
+    proxyRequest.mockReset();
+  });
+
+  it("reads only the given registrants' RSVPs for the meeting", async () => {
+    const rsvp = { id: 'rsvp-1', registrant_id: 'reg-1' } as MeetingRsvp;
+    proxyRequest.mockResolvedValue({ resources: [{ data: rsvp }] });
+
+    await expect(
+      new MeetingService().getMeetingRsvpsForRegistrants(req, 'meeting-1', ['reg-1', 'reg-2', 'reg-1'], { bearerToken: 'user-token' })
+    ).resolves.toEqual([rsvp]);
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources',
+      'GET',
+      { type: 'v1_meeting_rsvp', tags: 'meeting_id:meeting-1', filters_or: ['registrant_id:reg-1', 'registrant_id:reg-2'] },
+      undefined,
+      undefined,
+      { bearerToken: 'user-token' }
+    );
+  });
+
+  it('makes no query without registrant ids', async () => {
+    await expect(new MeetingService().getMeetingRsvpsForRegistrants(req, 'meeting-1', [])).resolves.toEqual([]);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('reads only host-flagged registrants under the M2M token, projected to the chip fields', async () => {
+    const host = { uid: 'reg-h', first_name: 'Ada', last_name: 'Host', username: 'ada', email: 'ada@example.com', avatar_url: null, host: true, org_name: 'x' };
+    proxyRequest.mockResolvedValue({ resources: [{ data: host }, { data: { ...host, uid: 'reg-g', host: false } }] });
+
+    await expect(new MeetingService().getMeetingHostCandidates(req, 'meeting-1', 'm2m-token')).resolves.toEqual([
+      { first_name: 'Ada', last_name: 'Host', username: 'ada', email: 'ada@example.com', avatar_url: null, host: true },
+    ]);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources',
+      'GET',
+      { type: 'v1_meeting_registrant', parent: '', filters: ['meeting_id:meeting-1', 'host:true'] },
+      undefined,
+      undefined,
+      { bearerToken: 'm2m-token' }
+    );
+  });
+
+  it('answers /rsvp/me without walking the guest list or the whole RSVP list', async () => {
+    vi.mocked(getEffectiveEmail).mockReturnValue('synthetic@example.com');
+    const service = new MeetingService();
+    vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'reg-1' } as MeetingRegistrant]);
+    const rsvp = { id: 'rsvp-1', registrant_id: 'reg-1', response_type: 'accepted', scope: 'all', created_at: '2026-01-01T00:00:00Z' } as MeetingRsvp;
+    proxyRequest.mockResolvedValue({ resources: [{ data: rsvp }] });
+
+    expect((await service.getMeetingRsvpForCurrentUser(req, 'meeting-1'))?.id).toBe('rsvp-1');
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRequest.mock.calls[0][4]).toEqual({ type: 'v1_meeting_rsvp', tags: 'meeting_id:meeting-1', filters_or: ['registrant_id:reg-1'] });
   });
 });
 
@@ -1908,6 +2004,36 @@ describe('MeetingService.getPastMeetingParticipants', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].email).toBe('jane@example.com');
+  });
+});
+
+describe('MeetingService.getPastMeetingParticipantsPage', () => {
+  let service: MeetingService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    service = new MeetingService();
+  });
+
+  it('reads one page of participants and merges duplicate records', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      resources: [
+        { data: { uid: 'a', username: 'jdoe', email: 'jane@example.com', is_invited: true, is_attended: false } },
+        { data: { uid: 'b', username: 'jdoe', email: 'jane.alt@example.com', is_invited: false, is_attended: true } },
+        { data: { uid: 'c', username: 'grace', email: 'grace@example.com', is_invited: true, is_attended: true } },
+      ],
+    });
+
+    const result = await service.getPastMeetingParticipantsPage(req, 'meeting-1-occ-1', 16);
+
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+      type: 'v1_past_meeting_participant',
+      tags: 'meeting_and_occurrence_id:meeting-1-occ-1',
+      page_size: 16,
+    });
+    expect(result).toHaveLength(2);
+    expect(result.find((participant) => participant.username === 'jdoe')).toMatchObject({ is_invited: true, is_attended: true });
   });
 });
 
@@ -2945,7 +3071,8 @@ describe('MeetingService.createMeetingRsvp — acknowledged response', () => {
     vi.clearAllMocks();
     const service = new MeetingService();
     vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'synthetic-registrant' } as MeetingRegistrant]);
-    vi.spyOn(service, 'getMeetingRsvps').mockResolvedValue([]);
+    const ownRsvps = vi.spyOn(service, 'getMeetingRsvpsForRegistrants').mockResolvedValue([]);
+    const fullWalk = vi.spyOn(service, 'getMeetingRsvps');
     proxyRequest.mockResolvedValueOnce({
       id: 'synthetic-rsvp',
       meeting_id: 'synthetic-meeting',
@@ -2958,13 +3085,32 @@ describe('MeetingService.createMeetingRsvp — acknowledged response', () => {
     expect(saved.response_type).toBe(answer);
     expect(saved.scope).toBe('single');
     expect(saved.occurrence_id).toBe('1791930600');
+    // The propagation poll reads only the saving registrant's answers, not the RSVP list and guest list (#6978).
+    expect(ownRsvps).toHaveBeenCalledWith(req, 'synthetic-meeting', ['synthetic-registrant']);
+    expect(fullWalk).not.toHaveBeenCalled();
+  });
+
+  it('warns on a narrow poll read failure without failing an acknowledged RSVP', async () => {
+    vi.clearAllMocks();
+    const service = new MeetingService();
+    const error = new Error('query unavailable');
+    vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'synthetic-registrant' } as MeetingRegistrant]);
+    vi.spyOn(service, 'getMeetingRsvpsForRegistrants').mockRejectedValue(error);
+    proxyRequest.mockResolvedValueOnce({ id: 'synthetic-rsvp', meeting_id: 'synthetic-meeting', response: 'accepted', scope: 'all' });
+    await expect(service.createMeetingRsvp(req, 'synthetic-meeting', { response: 'accepted', scope: 'all' })).resolves.toMatchObject({
+      response_type: 'accepted',
+    });
+    expect(logger.warning).toHaveBeenCalledWith(req, 'create_meeting_rsvp_poll', 'Failed to read viewer RSVPs, continuing polling', {
+      meeting_id: 'synthetic-meeting',
+      err: error,
+    });
   });
 
   it('keeps a nonempty response supplied by ITX authoritative', async () => {
     vi.clearAllMocks();
     const service = new MeetingService();
     vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'synthetic-registrant' } as MeetingRegistrant]);
-    vi.spyOn(service, 'getMeetingRsvps').mockResolvedValue([]);
+    vi.spyOn(service, 'getMeetingRsvpsForRegistrants').mockResolvedValue([]);
     proxyRequest.mockResolvedValueOnce({ id: 'synthetic-rsvp', meeting_id: 'synthetic-meeting', response: 'declined', scope: 'all' });
     const saved = await service.createMeetingRsvp(req, 'synthetic-meeting', { response: 'accepted', scope: 'all' });
     expect(saved.response_type).toBe('declined');

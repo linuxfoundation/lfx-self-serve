@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { USER_MEETINGS_INCLUDE_ATTENDANCE, USER_PAST_MEETINGS_INCLUDE_ARTIFACTS } from '@lfx-one/shared/constants';
+import { PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX, USER_MEETINGS_INCLUDE_ATTENDANCE, USER_PAST_MEETINGS_INCLUDE_ARTIFACTS } from '@lfx-one/shared/constants';
 import {
   AttachmentCategory,
   AttachmentDownloadUrlResponse,
@@ -199,11 +199,26 @@ export class PastMeetingController {
         return;
       }
 
-      const participants = await this.meetingService.getPastMeetingParticipants(req, uid);
+      // An optional page_size reads one page for an avatar row instead of the whole list (#6978).
+      const rawPageSize = getStringQueryParam(req, 'page_size');
+      const pageSize = rawPageSize === undefined ? undefined : Number(rawPageSize);
+      if (pageSize !== undefined && (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX)) {
+        return next(
+          ServiceValidationError.forField('page_size', `page_size must be a whole number from 1 to ${PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX}`, {
+            operation: 'get_past_meeting_participants',
+            service: 'past_meeting_controller',
+          })
+        );
+      }
+      const participants =
+        pageSize === undefined
+          ? await this.meetingService.getPastMeetingParticipants(req, uid)
+          : await this.meetingService.getPastMeetingParticipantsPage(req, uid, pageSize);
 
       // Query-service lets anyone who can view the past meeting list its participants, so the
       // rows go only to organizers and the people on them. Counts stay on GET /past-meetings/:uid.
-      if (!(await this.canViewParticipantsOrHide(req, uid, participants))) {
+      // A page may not hold the caller, so the check then looks them up instead of scanning it.
+      if (!(await this.canViewParticipantsOrHide(req, uid, pageSize === undefined ? participants : undefined))) {
         logger.success(req, 'get_past_meeting_participants', startTime, {
           past_meeting_id: uid,
           participant_count: 0,
@@ -1091,19 +1106,19 @@ export class PastMeetingController {
    * Helper method to add participant and registrant counts to a past meeting
    * @param req - Express request object
    * @param pastMeetingUid - UID of the past meeting
-   * @returns Promise with registrant and participant counts or defaults to 0 on error
+   * @returns Counts from a complete participant read, or no count fields when the read fails.
    */
   private async addParticipantsCount(
     req: Request,
     pastMeetingUid: string
-  ): Promise<{ individual_registrants_count: number; committee_members_count: number; participant_count: number; attended_count: number }> {
+  ): Promise<Partial<Pick<PastMeeting, 'individual_registrants_count' | 'committee_members_count' | 'participant_count' | 'attended_count'>>> {
     const startTime = logger.startOperation(req, 'add_participant_counts', {
       past_meeting_id: pastMeetingUid,
     });
 
     try {
       // Get all participants (contains both invited and attended information)
-      const participants = await this.meetingService.getPastMeetingParticipants(req, pastMeetingUid).catch(() => []);
+      const participants = await this.meetingService.getPastMeetingParticipants(req, pastMeetingUid, true);
 
       // Calculate counts based on participant data
       const invitedCount = participants.filter((p) => p.is_invited).length;
@@ -1126,17 +1141,9 @@ export class PastMeetingController {
 
       return result;
     } catch (error) {
-      // Log error but don't fail - default to 0 counts
-      logger.error(req, 'add_participant_counts', startTime, error, {
-        past_meeting_id: pastMeetingUid,
-      });
-
-      return {
-        individual_registrants_count: 0,
-        committee_members_count: 0,
-        participant_count: 0,
-        attended_count: 0,
-      };
+      // Unavailable or partial attendance is unknown, not a successful empty participant list.
+      logger.warning(req, 'add_participant_counts', 'Participant counts unavailable', { past_meeting_id: pastMeetingUid, err: error });
+      return {};
     }
   }
 
@@ -1144,7 +1151,7 @@ export class PastMeetingController {
    * Whether the caller may see the past meeting's participant rows. An unresolvable check hides
    * them (fail closed) instead of failing the request.
    */
-  private async canViewParticipantsOrHide(req: Request, uid: string, participants: PastMeetingParticipant[]): Promise<boolean> {
+  private async canViewParticipantsOrHide(req: Request, uid: string, participants: PastMeetingParticipant[] | undefined): Promise<boolean> {
     try {
       return await this.meetingService.canViewPastMeetingParticipants(req, uid, participants);
     } catch (error) {

@@ -3,7 +3,14 @@
 
 import type { MEETING_ALLOWED_VOTING_STATUSES } from '../constants/committees.constants';
 import type { PUBLIC_SELF_REGISTRATION_RESPONSE_KEYS } from '../constants/meeting-registrant.constants';
-import type { MEETING_COMPOSER_SECTIONS, MEETING_REMOVAL_SOURCES, PAST_MEETING_SORT, MEETING_FEATURE_BY_KEY } from '../constants/meeting.constants';
+import type {
+  MEETING_COMPOSER_SECTIONS,
+  MEETING_REMOVAL_SOURCES,
+  PAST_MEETING_SORT,
+  MEETING_FEATURE_BY_KEY,
+  PUBLIC_MEETING_INCLUDE_GUEST_FACTS,
+  PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
+} from '../constants/meeting.constants';
 import type { PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS } from '../constants/public-live-meeting.constants';
 import type { PUBLIC_ANONYMOUS_PAST_MEETING_KEYS } from '../constants/public-past-meeting.constants';
 import type { ArtifactVisibility, MeetingType, MeetingVisibility, RecurrenceType, CancelOnCommitteeRemoval } from '../enums';
@@ -387,10 +394,29 @@ export interface Meeting {
    */
   invited_via_committee?: boolean;
   /**
-   * Total registrant count. `GET /public/api/meetings/:id` sets it for an invitee who is not an
-   * organizer, so they see how many are invited even when the guest list is hidden from them.
+   * Total registrant count. Public meeting detail sets it for non-organizer invitees by default, and for
+   * organizers and invitees with `include=join_page`, from the count-only query so the join page can show
+   * how many are invited without loading the guest list. Unset when the count query fails.
    */
   registrant_count?: number;
+  /**
+   * The meeting's host-flagged registrants (response only), with `include=join_page` on public meeting detail.
+   * Only organizers or email/username invitees (including primary-email fallback) of a meeting that shares
+   * its guest list receive it; verified-alias-only invitees do not. Public past-meeting detail also sets it, from the
+   * host participants, for organizers and the people on the participant list. Unset when the query fails.
+   */
+  roster_hosts?: MeetingHostCandidate[];
+  /**
+   * Whether the viewer may open the guest list (response only), with `include=join_page` on public meeting detail's
+   * full-access tiers: organizers, or email/username invitees (including primary-email fallback) of a meeting that shares
+   * its guest list. False for a verified-alias-only invitee, whom `/my-meeting-registrants` gives an empty list. Unset elsewhere.
+   */
+  can_view_guests?: boolean;
+  /**
+   * Series timeline for a recurring meeting (response only). Public meeting detail with `include=join_page`
+   * sets it on full-access tiers with the same body as `/occurrences`. Unset when the query fails.
+   */
+  series_timeline?: PublicMeetingOccurrencesResponse;
   /** Count fields (response only) — omitted when list endpoints skip per-meeting enrichment; callers must handle undefined. */
   individual_registrants_count?: number;
   /** Count fields (response only) — omitted when list endpoints skip per-meeting enrichment; callers must handle undefined. */
@@ -434,7 +460,8 @@ export interface Meeting {
   /** Effective viewer's active registration UIDs, enriched by /api/user/meetings only.
    * An empty array confirms no active registration; undefined means enrichment was unavailable. */
   my_registrant_ids?: string[];
-  /** Viewer's RSVPs from active registrations (/api/user/meetings only); [] confirms none, undefined means unavailable. */
+  /** Viewer's RSVPs from active registrations, enriched by /api/user/meetings and public meeting detail with
+   * `include=join_page` for invitees when invite responses are enabled; [] confirms none, undefined means unavailable. */
   my_rsvps?: MeetingRsvp[];
   /** Project name — populated on query-service list payloads; on the authenticated detail
    * response (`GET /api/meetings/:uid`) it is populated via BFF enrichment and is
@@ -2274,6 +2301,9 @@ export interface PublicPastMeetingResponse {
  * Fields absent upstream are omitted rather than returned as `undefined`.
  */
 export type PublicAnonymousLiveMeeting = Partial<Pick<Meeting, (typeof PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS)[number]>>;
+
+/** An `include` value of public meeting detail; `join_page` carries the guest facts too (#6978). */
+export type PublicMeetingInclude = typeof PUBLIC_MEETING_INCLUDE_JOIN_PAGE | typeof PUBLIC_MEETING_INCLUDE_GUEST_FACTS;
 
 /**
  * Response from the public live/upcoming meeting endpoint.

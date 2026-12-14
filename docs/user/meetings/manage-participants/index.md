@@ -4,7 +4,7 @@ description: How to invite guests, add a group, message guests, resend invitatio
 audience: [all]
 product_area: Meetings
 tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself, message guests, email guests]
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 intercom_collection: Meetings
 ---
 
@@ -79,6 +79,8 @@ Marking a guest as a host is separate from being an organizer. Only organizers c
 
 The **Invited** card shows how many people are invited. When the meeting collects RSVPs, it also shows how many have accepted, for example "6 of 10 accepted". Hover over that line (or focus it with the keyboard) to see the full breakdown of accepted, declined, and awaiting a reply.
 
+On a meeting's join page, the **People Invited** card shows only how many people are invited until you open the guest list, with **Show Members**, the invited count, or **Invite people**. When the meeting collects RSVPs, it then shows how many replied **Yes**, **Maybe**, and **No**.
+
 On a phone, each guest's row shows their status as text: **Accepted**, **Declined**, **Invite declined** (they declined the calendar invitation without replying to the RSVP), **Maybe**, or **Pending**. A guest with no name on file appears as **Guest**.
 
 Use **Search people...** to filter a long list by name or email. Organizers of an upcoming meeting also see a checkbox on each guest's row and **Select all**, which selects every guest the current search and filters show. Changing the search or a filter clears the selection. In the guest list on the meeting card, the role filter shows only **Organizers**, or only **Hosts**, meaning guests marked as a Meeting Host who aren't organizers. Organizers are hosts already, so they appear under **Organizers** and not under **Hosts**.
@@ -142,6 +144,8 @@ Select the **×** next to the guest to remove them from the list. On a phone, op
 ## Message guests and resend invites in the redesigned Meetings view (preview)
 
 The redesigned Meetings view is in preview and isn't available to everyone yet. If you see it, organizers of an upcoming meeting can email its guests and resend invitations to many guests at once. Neither option appears for past meetings or for a cancelled date.
+
+In this preview, the guest list loads when you first open **Guests** in the meeting's details, not when you open the meeting. Before then, the page shows the invited total when available; select that total or **View guests** in the side card to open the list. The RSVP breakdown and guest avatars load after you open it. Switching back to **Agenda & Materials** and then **Guests** keeps the list and its filters for the same date.
 
 Open them from:
 

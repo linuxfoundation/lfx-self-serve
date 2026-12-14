@@ -15,13 +15,11 @@ import {
 import { MeetingVisibility, QueryServiceMeetingType } from '@lfx-one/shared/enums';
 import {
   CreateMeetingRegistrantRequest,
-  MeetingOccurrenceSummary,
   MeetingRegistrant,
   PastMeeting,
   Project,
   PublicAnonymousLiveMeeting,
   PublicAnonymousPastMeeting,
-  PublicMeetingOccurrencesResponse,
   PublicMeetingProject,
   PublicMeetingRegistrationResponse,
 } from '@lfx-one/shared/interfaces';
@@ -31,14 +29,17 @@ import { NextFunction, Request, Response } from 'express';
 import { MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { AuthenticationError, AuthorizationError } from '../errors/authentication.error';
 import {
-  addInvitedStatusToMeeting,
   applyOrganizerAndHostKeyResult,
+  buildSeriesTimeline,
   checkPastMeetingAccess,
   enrichMeetingsWithCreatedBy,
+  getPublicMeetingInclude,
+  resolveInvitedStatusForMeeting,
+  resolveFullAccessExtras,
   resolveOrganizerAndHostKey,
   stripHostKey,
 } from '../helpers/meeting.helper';
-import { validateUidParameter } from '../helpers/validation.helper';
+import { getStringQueryParam, validateUidParameter } from '../helpers/validation.helper';
 import { AccessCheckService } from '../services/access-check.service';
 import { logger } from '../services/logger.service';
 import { MeetingService } from '../services/meeting.service';
@@ -107,16 +108,18 @@ export class PublicMeetingController {
       // field. Folding the access-check into this Promise.all — instead of running it serially
       // after — cuts one round trip off the critical path for every authenticated caller
       // (LFXV2-2885), which materially reduces exposure to access-check NATS blips.
-      const [project, meetingWithInvited, organizerAndHostKey] = await Promise.all([
+      // The invitation lookup also returns the viewer's own registrant rows, so the viewer's RSVPs
+      // below need no second lookup (#6978).
+      const [project, invitedResolution, organizerAndHostKey] = await Promise.all([
         this.projectService.getProjectById(req, meeting.project_uid, false),
         isAuthenticated
-          ? addInvitedStatusToMeeting(req, meeting, getEffectiveEmail(req) || '', m2mToken)
-          : Promise.resolve(Object.assign(meeting, { invited: false })),
+          ? resolveInvitedStatusForMeeting(req, meeting, getEffectiveEmail(req) || '', m2mToken)
+          : Promise.resolve({ meeting: Object.assign(meeting, { invited: false }), registrants: [] as MeetingRegistrant[] }),
         canRunUserAccessCheck
           ? resolveOrganizerAndHostKey(req, this.accessCheckService, this.meetingService, meeting, originalToken)
           : Promise.resolve({ organizer: false, canViewHostKey: false } as const),
       ]);
-      meeting = meetingWithInvited;
+      meeting = invitedResolution.meeting;
 
       if (!project) {
         throw new ResourceNotFoundError('Project', meeting.project_uid, {
@@ -132,20 +135,28 @@ export class PublicMeetingController {
       // no organizer, no host key.
       applyOrganizerAndHostKeyResult(meeting, organizerAndHostKey);
 
+      // Only the join page opts into hosts, own RSVPs and timeline, and the meetings-list drawer into the hosts alone.
+      // Other callers retain the pre-existing non-organizer invitee count without waiting for opt-in reads.
+      const include = getPublicMeetingInclude(getStringQueryParam(req, 'include'));
+      const fullAccess = (meeting.visibility === MeetingVisibility.PUBLIC && !meeting.restricted) || meeting.invited || !!meeting.organizer;
+      const enrichment = fullAccess
+        ? resolveFullAccessExtras(req, this.meetingService, meeting, id, m2mToken, originalToken, invitedResolution.registrants, include, !!meeting.invited)
+        : Promise.resolve({} as Partial<Meeting>);
+
       // Resolves the foundation project server-side (LFXV2-3266) so anonymous visitors get
       // breadcrumb/attribution data without an authenticated /api/projects/:uid call from the
       // client. m2mToken is still active on req.bearerToken.
-      const parent = await this.resolveParentProject(req, project);
-
-      await this.addInviteeRegistrantCount(req, meeting, id, m2mToken);
-
       // Organizer identity is authenticated-visible info (LFXV2-2802). For authenticated callers,
       // enrich created_by/owner from the live v1_meeting index (the ITX detail payload omits created_by);
       // for anonymous callers, skip that query and strip all three identity fields so we neither expose
       // them nor waste a call.
-      if (canRunUserAccessCheck) {
-        [meeting] = await enrichMeetingsWithCreatedBy(req, [meeting], (m) => m.id);
-      } else {
+      const [parent, enrichedMeetings, extras] = await Promise.all([
+        this.resolveParentProject(req, project),
+        canRunUserAccessCheck ? enrichMeetingsWithCreatedBy(req, [meeting], (m) => m.id) : Promise.resolve([meeting]),
+        enrichment,
+      ]);
+      meeting = Object.assign(enrichedMeetings[0], extras);
+      if (!canRunUserAccessCheck) {
         delete (meeting as Partial<Meeting>).organizers;
         delete (meeting as Partial<Meeting>).created_by;
         delete (meeting as Partial<Meeting>).owner;
@@ -193,9 +204,12 @@ export class PublicMeetingController {
       if (isAuthenticated) {
         const userEmail = getEffectiveEmail(req);
         let fallbackMatch = false;
+        // The rows the fallback lookups found, so the viewer's RSVPs need no further lookup (#6978).
+        let fallbackRegistrants: MeetingRegistrant[] = [];
         if (userEmail) {
           try {
-            fallbackMatch = (await this.meetingService.getMeetingRegistrantsByEmail(req, id, userEmail, m2mToken)).length > 0;
+            fallbackRegistrants = await this.meetingService.getMeetingRegistrantsByEmail(req, id, userEmail, m2mToken);
+            fallbackMatch = fallbackRegistrants.length > 0;
             if (fallbackMatch) {
               logger.warning(req, 'get_public_meeting_by_id', 'invited flag was false negative; email fallback succeeded', {
                 meeting_id: id,
@@ -209,10 +223,13 @@ export class PublicMeetingController {
             });
           }
         }
+        // Alias-only admission must not grant the guest-list access of a primary-email match.
+        const rosterInvited = fallbackMatch;
         // An alias row (meeting-invite preference) only matches through the user's other verified emails.
         if (!fallbackMatch && !isImpersonating(req)) {
           try {
-            fallbackMatch = (await this.meetingService.getMeetingRegistrantsByVerifiedEmails(req, id, userEmail || undefined)).registrants.length > 0;
+            fallbackRegistrants = (await this.meetingService.getMeetingRegistrantsByVerifiedEmails(req, id, userEmail || undefined)).registrants;
+            fallbackMatch = fallbackRegistrants.length > 0;
           } catch (fallbackError) {
             logger.warning(req, 'get_public_meeting_by_id', 'Verified-email registrant check failed, continuing to password gate', {
               meeting_id: id,
@@ -222,7 +239,10 @@ export class PublicMeetingController {
         }
         if (fallbackMatch) {
           meeting.invited = true;
-          await this.addInviteeRegistrantCount(req, meeting, id, m2mToken);
+          Object.assign(
+            meeting,
+            await resolveFullAccessExtras(req, this.meetingService, meeting, id, m2mToken, originalToken, fallbackRegistrants, include, rosterInvited)
+          );
           res.json({
             meeting,
             project: this.toPublicMeetingProject(project, parent),
@@ -336,15 +356,29 @@ export class PublicMeetingController {
         meeting.can_review_summary = canReviewSummary;
       }
 
-      // /past-meetings/:uid/participants hides the rows from viewers who are not on them, so the
-      // join page's attendance stats read these counts instead. Organizers get the rows. The read
-      // fails on a partial page walk, so a short list leaves the counts out rather than understating them.
-      if (fullAccess && !isOrganizer && isAuthenticated && originalToken !== undefined) {
+      // The join page's attendance stats and organizer chip read these instead of loading the participant
+      // list in the browser (#6978); /past-meetings/:uid/participants also hides the rows from viewers who
+      // are not on them. The read fails on a partial page walk, so a short list leaves the counts out rather
+      // than understating them.
+      if (fullAccess && isAuthenticated && originalToken !== undefined) {
         try {
           const participants = await this.meetingService.getPastMeetingParticipants(req, getPastMeetingResourceId(meeting), true);
           meeting.participant_count = participants.length;
           meeting.attended_count = participants.filter((p) => p.is_attended).length;
           meeting.individual_registrants_count = participants.filter((p) => p.is_invited).length;
+          // Hosts go only to the viewers the participants endpoint would show the rows to.
+          if (isOrganizer || (await this.meetingService.isPastMeetingParticipantViewer(req, participants))) {
+            meeting.roster_hosts = participants
+              .filter((participant) => participant.host)
+              .map((participant) => ({
+                first_name: participant.first_name,
+                last_name: participant.last_name,
+                username: participant.username,
+                email: participant.email,
+                avatar_url: participant.avatar_url,
+                host: true,
+              }));
+          }
         } catch (error) {
           logger.warning(req, 'get_public_past_meeting_by_id', 'Participant counts unavailable', { past_meeting_id: id, err: error });
         }
@@ -440,7 +474,7 @@ export class PublicMeetingController {
       // Fail closed: when the live series can't be loaded, its visibility can't be
       // verified, so the timeline is not exposed.
       const allowed = liveMeeting ? await this.canViewSeriesTimeline(req, liveMeeting, m2mToken, originalToken) : false;
-      if (!allowed) {
+      if (!allowed || !liveMeeting) {
         next(
           new AuthorizationError('Not authorized to view this meeting series', {
             operation: 'get_public_meeting_occurrences',
@@ -451,26 +485,12 @@ export class PublicMeetingController {
         return;
       }
 
-      const past = await this.meetingService.getPastOccurrencesForMeeting(req, id);
-
-      // Minimal projection only — the full ITX payload carries sensitive fields (e.g. password)
-      const future: MeetingOccurrenceSummary[] = (liveMeeting?.occurrences ?? []).map((o) => ({
-        occurrence_id: o.occurrence_id,
-        start_time: o.start_time,
-        duration: o.duration,
-        status: o.status,
-      }));
-
-      const response: PublicMeetingOccurrencesResponse = {
-        past,
-        future,
-        cancelled_occurrences: liveMeeting?.cancelled_occurrences ?? undefined,
-      };
+      const response = await buildSeriesTimeline(req, this.meetingService, liveMeeting, id);
 
       logger.success(req, 'get_public_meeting_occurrences', startTime, {
         meeting_id: id,
-        past_count: past.length,
-        future_count: future.length,
+        past_count: response.past.length,
+        future_count: response.future.length,
       });
 
       res.json(response);
@@ -701,22 +721,6 @@ export class PublicMeetingController {
     } catch (error) {
       // Error handler will log
       next(error);
-    }
-  }
-
-  /**
-   * Sets `registrant_count` for an invitee who is not an organizer, so they see how many people
-   * are invited even when the guest list is hidden from them. Reads the query-service count
-   * endpoint rather than the roster (GH-1731). Never throws: a failed count leaves it unset.
-   */
-  private async addInviteeRegistrantCount(req: Request, meeting: Meeting, meetingUid: string, m2mToken: string): Promise<void> {
-    if (!meeting.invited || meeting.organizer) {
-      return;
-    }
-    try {
-      meeting.registrant_count = await this.meetingService.getMeetingRegistrantCount(req, meetingUid, m2mToken);
-    } catch (error) {
-      logger.warning(req, 'get_public_meeting_by_id', 'Registrant count unavailable', { meeting_id: meetingUid, err: error });
     }
   }
 

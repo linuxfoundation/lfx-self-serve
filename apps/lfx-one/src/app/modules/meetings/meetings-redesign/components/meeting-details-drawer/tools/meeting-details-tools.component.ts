@@ -3,10 +3,12 @@
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { PAST_MEETING_PARTICIPANT_PREVIEW_SIZE } from '@lfx-one/shared/constants';
 import {
   MeetingHomeAttendance,
   MeetingReconcileDialogData,
   PastMeetingArtifactKind,
+  PastMeetingAttendanceSummary,
   PastMeetingParticipant,
   PastMeetingSummary,
 } from '@lfx-one/shared/interfaces';
@@ -14,6 +16,7 @@ import {
   getPastMeetingArtifactDeletedTooltip,
   getPastMeetingAttendance,
   hasMeetingHomeRowEnded,
+  hasPastMeetingCounts,
   isHostKeyVisible,
   isMeetingInviteResponsesEnabled,
   isPastMeetingCalendarRow,
@@ -29,7 +32,7 @@ import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-import { catchError, distinctUntilChanged, of, startWith, switchMap, take } from 'rxjs';
+import { catchError, combineLatest, distinctUntilChanged, map, of, startWith, switchMap, take } from 'rxjs';
 
 import { MeetingArtifactDeleteService } from '../../../services/meeting-artifact-delete.service';
 import { MeetingsHomeDialogsService } from '../../../services/meetings-home-dialogs.service';
@@ -101,9 +104,14 @@ export class MeetingDetailsToolsComponent {
     if (!joinable || over || !this.context.signedIn() || !isHostKeyVisible(meeting)) return null;
     return meeting.host_key ?? null;
   });
-  /** The ended date's participants; undefined while loading, null before the end or without access. */
+  /** The ended date's participant and attended counts, never read from the list (#6978); undefined while loading, null before the end or without access. */
+  protected readonly attendanceSummary: Signal<PastMeetingAttendanceSummary | null | undefined> = this.initAttendanceSummary();
+  protected readonly attendance: Signal<MeetingHomeAttendance | null | undefined> = computed(() => {
+    const summary = this.attendanceSummary();
+    return summary === undefined ? undefined : getPastMeetingAttendance(summary);
+  });
+  /** The first page of the ended date's participants, for the avatar row of viewers who may see them; null without one. */
   protected readonly participants: Signal<PastMeetingParticipant[] | null | undefined> = this.initParticipants();
-  protected readonly attendance: Signal<MeetingHomeAttendance | null | undefined> = this.initAttendance();
 
   protected openRecording(url: string): void {
     this.dialogs.openRecording(url);
@@ -156,18 +164,64 @@ export class MeetingDetailsToolsComponent {
     );
   }
 
+  private initAttendanceSummary(): Signal<PastMeetingAttendanceSummary | null | undefined> {
+    const request = computed(() => ({
+      id: this.context.signedInAccess() ? this.context.pastMeetingId() : null,
+      shared: this.context.canViewGuests(),
+    }));
+    const version$ = toObservable(this.context.participantsVersion);
+    const facts$ = toObservable(this.context.pastGuestFacts);
+    const summary$ = toObservable(request).pipe(
+      distinctUntilChanged((a, b) => a.id === b.id && a.shared === b.shared),
+      switchMap(({ id: pastMeetingId, shared }) => {
+        if (!pastMeetingId) return of(null);
+        if (shared) {
+          // The same permission-gated detail supplies the hosts, tab total and attendance.
+          return combineLatest([facts$, version$]).pipe(
+            map(([past, version]) => {
+              if (past && hasPastMeetingCounts(past)) return { invited: past.participant_count, attended: past.attended_count };
+              // The row's own counts stand in while that detail loads, or when it fails or omits them, until a change made here makes them stale.
+              const known = version === 0 && pastMeetingId === this.context.rowPastMeetingId ? this.knownAttendance() : undefined;
+              if (known) return known;
+              return past === undefined ? undefined : null;
+            })
+          );
+        }
+        // A reload after a change keeps the shown counts until the new ones arrive.
+        return version$.pipe(
+          switchMap((version) => {
+            // The feed's or the meeting's counts stand in for the row's own date until a change made here makes them stale.
+            const known = version === 0 && pastMeetingId === this.context.rowPastMeetingId ? this.knownAttendance() : undefined;
+            if (known) return of(known);
+            // The server counts the participants, so the browser never loads the list for them (#6978).
+            return this.meetingService.getPastMeetingById(pastMeetingId).pipe(
+              map((past): PastMeetingAttendanceSummary | null =>
+                hasPastMeetingCounts(past) ? { invited: past.participant_count, attended: past.attended_count } : null
+              ),
+              catchError((error: unknown) => {
+                console.error('Failed to load the past meeting attendance:', error);
+                return of(null);
+              })
+            );
+          }),
+          startWith(undefined)
+        );
+      })
+    );
+    return toSignal(summary$, { initialValue: undefined });
+  }
+
   private initParticipants(): Signal<PastMeetingParticipant[] | null | undefined> {
-    const id = computed(() => (this.context.signedInAccess() ? this.context.pastMeetingId() : null));
+    const id = computed(() => (this.context.signedInAccess() && this.context.canViewGuests() ? this.context.pastMeetingId() : null));
     const version$ = toObservable(this.context.participantsVersion);
     const participants$ = toObservable(id).pipe(
       distinctUntilChanged(),
       switchMap((pastMeetingId) => {
         if (!pastMeetingId) return of(null);
-        // A reload after a change keeps the shown list until the new one arrives.
+        // One page fills the avatar row; Participants loads everyone (#6978).
         return version$.pipe(
           switchMap(() =>
-            this.meetingService.getPastMeetingParticipants(pastMeetingId).pipe(
-              // The list is hidden from some viewers, so a failure falls back to the meeting's own counts.
+            this.meetingService.getPastMeetingParticipants(pastMeetingId, PAST_MEETING_PARTICIPANT_PREVIEW_SIZE).pipe(
               catchError((error: unknown) => {
                 console.error('Failed to load the past meeting participants:', error);
                 return of([]);
@@ -181,19 +235,11 @@ export class MeetingDetailsToolsComponent {
     return toSignal(participants$, { initialValue: undefined });
   }
 
-  private initAttendance(): Signal<MeetingHomeAttendance | null | undefined> {
-    return computed(() => {
-      const list = this.participants();
-      if (list === undefined) return undefined;
-      if (list === null) return null;
-      // The participant list is hidden from some viewers; the meeting's own counts stand in, as on the meeting page.
-      const meeting = this.context.meeting();
-      const feed = isPastMeetingCalendarRow(meeting) ? meeting.attendance_summary : undefined;
-      const summary = list.length
-        ? { invited: list.length, attended: list.filter((participant) => participant.is_attended).length }
-        : (feed ?? { invited: meeting.participant_count ?? 0, attended: meeting.attended_count ?? 0 });
-      return getPastMeetingAttendance(summary);
-    });
+  /** Counts the row already carries: the past feed's summary, or the ended meeting's own counts. */
+  private knownAttendance(): PastMeetingAttendanceSummary | undefined {
+    const meeting = this.context.meeting();
+    if (isPastMeetingCalendarRow(meeting) && meeting.attendance_summary) return meeting.attendance_summary;
+    return hasPastMeetingCounts(meeting) ? { invited: meeting.participant_count, attended: meeting.attended_count } : undefined;
   }
 
   /** Shows the artifact as deleted here and in the list behind the drawer, until the feed reports it. */

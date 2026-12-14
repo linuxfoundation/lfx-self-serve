@@ -3,7 +3,20 @@
 
 import { Clipboard, ClipboardModule } from '@angular/cdk/clipboard';
 import { DatePipe, isPlatformBrowser, isPlatformServer, NgClass } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, inject, linkedSignal, OnInit, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  linkedSignal,
+  OnInit,
+  PLATFORM_ID,
+  signal,
+  Signal,
+  untracked,
+  WritableSignal,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -252,6 +265,8 @@ export class MeetingJoinComponent implements OnInit {
   /** True when `zoom_redirect=false` is on the URL — suppresses automatic Zoom open. */
   private readonly zoomRedirectDisabled: Signal<boolean>;
   public showRegistrants: WritableSignal<boolean> = signal<boolean>(false);
+  // The guest list loads only once someone opens it (Show Members or the RSVP card's Add), not on page load (#6978).
+  protected rosterRequested: WritableSignal<boolean> = signal<boolean>(false);
   public showGuestForm: WritableSignal<boolean> = signal<boolean>(false);
   // Wall clock for the time-gated UI: the join window (canJoinMeeting) and "has ended" (isPastMeeting). Nothing else makes
   // those re-run as time passes, so a page left open across T-10 kept a disabled Join until reload. Deliberately NOT read by
@@ -475,9 +490,27 @@ export class MeetingJoinComponent implements OnInit {
   // navigations, so a stale key (different meeting entirely) must fall back to an empty list
   // instead of leaking a previous meeting's roster into the new one.
   private registrantsRosterKey = signal<string | null>(null);
-  // Counts from actual data
-  // An invitee who may not see the guests gets no roster, only the server's count.
-  protected totalInvitees = computed(() => (this.canViewGuests() ? this.registrants().length : (this.meeting()?.registrant_count ?? 0)));
+  // True once the guest list for the shown meeting+occurrence has loaded (see `registrantsRosterKey`).
+  protected rosterLoaded = computed(() => {
+    const meeting = this.meeting();
+    if (!meeting?.id) return false;
+    const occurrenceId = resolveRsvpOccurrenceId(meeting, { occurrence: this.currentOccurrence() });
+    return this.registrantsRosterKey() === this.buildRegistrantsRosterKey(meeting.id, occurrenceId);
+  });
+  // Counts from actual data: the loaded guest list, else the server's count-only total (#6978). Null when
+  // neither is known, so the page never claims "0 invited" for a meeting whose count failed to load.
+  protected totalInvitees = computed<number | null>(() =>
+    this.canViewGuests() && this.rosterLoaded() ? this.registrants().length : (this.meeting()?.registrant_count ?? null)
+  );
+  // The invitee summary shows the count when known, and still offers Show Members to guest-list viewers when it is not.
+  protected showInviteeSummary = computed(() => {
+    const total = this.totalInvitees();
+    return !this.isPastMeeting() && (total === null ? this.authenticated() && this.canViewGuests() : total > 0);
+  });
+  protected inviteeSummaryLabel = computed(() => {
+    const total = this.totalInvitees();
+    return total === null ? 'Show guests' : `${total} invited`;
+  });
   // The roster the child component holds is now the base count — this pad is purely optimistic,
   // covering the window between an add and the query-service refetch catching up.
   public additionalRegistrantsCount = computed(() => this.optimisticAdditional());
@@ -486,7 +519,14 @@ export class MeetingJoinComponent implements OnInit {
   // Host source for the organizer chip: registrants for upcoming, participants for past (the
   // upcoming registrants signal is empty on past join pages), so the chip and the participants
   // drawer resolve organizers from the same people.
-  protected organizerChipHosts = computed<MeetingHostCandidate[]>(() => (this.isPastMeeting() ? this.pastMeetingParticipants() : this.registrants()));
+  // Before the guest list loads, the meeting response's host rows stand in for it (#6978), on past pages too.
+  protected organizerChipHosts = computed<MeetingHostCandidate[]>(() => {
+    if (this.isPastMeeting()) {
+      const participants = this.pastMeetingParticipants();
+      return participants.length ? participants : (this.meeting()?.roster_hosts ?? []);
+    }
+    return this.rosterLoaded() ? this.registrants() : (this.meeting()?.roster_hosts ?? []);
+  });
   // Past meeting attendance stats: derived from the participants when the viewer gets them, else
   // the server's counts — the participants endpoint hides the rows from viewers not on them.
   protected participantCount = computed(() => this.pastMeetingParticipants().length || (this.meeting()?.participant_count ?? 0));
@@ -512,7 +552,12 @@ export class MeetingJoinComponent implements OnInit {
   public canResendInvite: Signal<boolean>;
   // Matches the BFF roster gate: an invitee sees the other guests only when the organizer shares them.
   protected attendeeListShared = computed(() => isMeetingAttendeeListShared(this.meeting()));
-  protected canViewGuests = computed(() => !!this.meeting()?.organizer || (this.effectivelyInvited() && this.attendeeListShared()));
+  // The server withholds the guest list from a verified-alias-only invitee until they register on this page (#6978).
+  protected canViewGuests = computed(
+    () =>
+      !!this.meeting()?.organizer ||
+      ((this.meeting()?.can_view_guests !== false || this.optimisticInvited()) && this.effectivelyInvited() && this.attendeeListShared())
+  );
   public canRegisterForMeeting: Signal<boolean>;
   // Invited organizers respond directly alongside their guest overview.
   public canRespondAsOrganizer: Signal<boolean>;
@@ -520,6 +565,8 @@ export class MeetingJoinComponent implements OnInit {
   // Current user's RSVP for this meeting (null when not responded). Fetched at this level so a
   // confirmed organizer response reaches the guest overview and leaving can clear its registration.
   public currentUserRsvp: Signal<MeetingRsvp | null>;
+  // The viewer's own RSVPs from the meeting response (#6978), or null when absent or loaded for another subject.
+  protected knownViewerRsvps: Signal<MeetingRsvp[] | null>;
   public overviewConfirmedRsvps: Signal<MeetingRsvp[]>;
   // Emits the freshly-submitted RSVP from the button-group so the chip updates immediately,
   // bypassing any query-service indexing lag that would otherwise return stale data on refetch.
@@ -548,9 +595,11 @@ export class MeetingJoinComponent implements OnInit {
     // The message drawer and resend dialog close too, so their flags do not keep the mobile action bar hidden on the next meeting.
     this.meeting = this.pageData.load(() => {
       this.showRegistrants.set(false);
+      this.rosterRequested.set(false);
       this.messageDrawerVisible.set(false);
       this.resendDialogVisible.set(false);
     });
+    this.knownViewerRsvps = this.initializeKnownViewerRsvps();
     this.currentOccurrence = this.initializeCurrentOccurrence();
     this.displayRecurrence = computed(() => resolveOccurrenceRecurrence(this.meeting(), this.currentOccurrence()));
     this.seriesOccurrences = this.initializeSeriesOccurrences();
@@ -793,7 +842,17 @@ export class MeetingJoinComponent implements OnInit {
       return;
     }
 
-    this.showRegistrants.set(!this.showRegistrants());
+    if (this.showRegistrants()) {
+      this.showRegistrants.set(false);
+      return;
+    }
+    this.openRegistrants();
+  }
+
+  /** Opens the guest drawer, loading the guest list the first time (#6978). */
+  public openRegistrants(): void {
+    this.rosterRequested.set(true);
+    this.showRegistrants.set(true);
   }
 
   public onDrawerHide(): void {
@@ -1188,8 +1247,8 @@ export class MeetingJoinComponent implements OnInit {
   }
 
   /**
-   * Fetches the full series timeline (past + future occurrences) for recurring meetings.
-   * Skipped on the server — the nav is progressive enhancement; the client fetches at hydration.
+   * Uses the full series timeline seeded by join-page server enrichment at hydration.
+   * Navigation remains browser-only; fetches only if the seed is missing or a refresh is requested.
    */
   private initializeSeriesOccurrences(): Signal<PublicMeetingOccurrencesResponse> {
     const empty: PublicMeetingOccurrencesResponse = { past: [], future: [] };
@@ -1198,15 +1257,20 @@ export class MeetingJoinComponent implements OnInit {
     }
     return toSignal(
       toObservable(this.meeting).pipe(
-        // Recurring meetings always fetch. Past payloads (composite id ≠ series uid) fetch even
+        // Recurring meetings always load a timeline (seeded or fetched). Past payloads (composite id ≠ series uid) fetch even
         // without a recurrence rule — the ITX past_meetings payload omits `recurrence` entirely,
         // and the timeline itself reveals whether there is anywhere to navigate.
         filter((meeting) => !!meeting && (!!meeting.recurrence || getMeetingSeriesUid(meeting) !== meeting.id)),
-        map((meeting) => getMeetingSeriesUid(meeting)),
-        distinctUntilChanged(),
-        switchMap((seriesUid) =>
-          this.seriesOccurrencesRefresh$.pipe(switchMap(() => this.meetingService.getPublicMeetingOccurrences(seriesUid, this.password())))
-        )
+        distinctUntilChanged((a, b) => getMeetingSeriesUid(a) === getMeetingSeriesUid(b)),
+        switchMap((meeting) => {
+          const seriesUid = getMeetingSeriesUid(meeting);
+          // The meeting response carries the timeline on its full-access tiers (#6978); /occurrences is only
+          // called without it, or to refresh after an organizer reschedules or cancels a date.
+          const seeded = meeting.series_timeline;
+          return this.seriesOccurrencesRefresh$.pipe(
+            switchMap((_, index) => (index === 0 && seeded ? of(seeded) : this.meetingService.getPublicMeetingOccurrences(seriesUid, this.password())))
+          );
+        })
       ),
       { initialValue: empty }
     );
@@ -1646,6 +1710,16 @@ export class MeetingJoinComponent implements OnInit {
     return computed(() => !!this.meeting()?.organizer && this.effectivelyInvited() && this.inviteResponsesEnabled());
   }
 
+  // The response's RSVPs belong to the subject that loaded the meeting; after an in-place subject swap
+  // (impersonation) they are dropped so the page fetches the new viewer's answer instead.
+  private initializeKnownViewerRsvps(): Signal<MeetingRsvp[] | null> {
+    const loadedFor = linkedSignal({ source: this.meeting, computation: () => untracked(() => this.userService.user()?.sub ?? null) });
+    return computed(() => {
+      const rsvps = this.meeting()?.my_rsvps;
+      return rsvps && loadedFor() === (this.userService.user()?.sub ?? null) ? rsvps : null;
+    });
+  }
+
   private initializeCurrentUserRsvp(): Signal<MeetingRsvp | null> {
     const meeting$ = toObservable(this.meeting);
     const occurrence$ = toObservable(this.currentOccurrence);
@@ -1690,6 +1764,15 @@ export class MeetingJoinComponent implements OnInit {
           }
           const occurrenceId = resolveRsvpOccurrenceId(meeting, { occurrence });
           const allDatesOnly = !!meeting.recurrence && !occurrenceId;
+          // The meeting response already carries the viewer's RSVPs (#6978): select locally, with the answers
+          // saved in this session first, as the button group does. /rsvp/me is only the fallback without them.
+          const known = this.knownViewerRsvps();
+          if (known) {
+            const candidates = [...this.userService.confirmedMeetingRsvps(meeting.id), ...known].filter((rsvp) =>
+              this.userService.isMeetingRsvpCurrent(rsvp, meeting)
+            );
+            return of(selectApplicableRsvp(occurrenceId, allDatesOnly ? candidates.filter((rsvp) => rsvp.scope === 'all') : candidates));
+          }
           // Capture the current update revision at fetch dispatch time. If a manual update
           // bumps the counter before the server response arrives (typically because the
           // query-service hasn't indexed the new RSVP yet), the filter drops both the
@@ -1814,6 +1897,9 @@ export class MeetingJoinComponent implements OnInit {
       this.pastMeetingResourceKey$(of(null)).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of([] as PastMeetingParticipant[]);
+          // The response's counts and host rows stand in for the list, so it loads only when they are missing (#6978).
+          // The guest drawer loads its own list when opened.
+          if (this.meeting()?.participant_count !== undefined) return of([] as PastMeetingParticipant[]);
           return this.meetingService.getPastMeetingParticipants(id).pipe(catchError(() => of([] as PastMeetingParticipant[])));
         })
       ),
@@ -1880,14 +1966,20 @@ export class MeetingJoinComponent implements OnInit {
         toObservable(this.authenticated),
         this.registrantsRefresh$,
         toObservable(this.optimisticInvited),
+        toObservable(this.rosterRequested),
       ]).pipe(
-        switchMap(([meeting, occurrence, authenticated, , optimisticInvited]) => {
-          const canViewGuests = meeting?.organizer || ((meeting?.invited || optimisticInvited) && isMeetingAttendeeListShared(meeting));
-          if (!meeting?.id || !authenticated || !canViewGuests || this.isPastMeeting()) {
-            // No fetch will happen on this branch (unauthenticated, not allowed to see the guests, or
-            // a past meeting) — clear the loading flag so the RSVP card doesn't hang on a skeleton.
+        switchMap(([meeting, occurrence, authenticated, , optimisticInvited, rosterRequested]) => {
+          const rosterEligible = meeting?.can_view_guests !== false || optimisticInvited;
+          const canViewGuests = meeting?.organizer || (rosterEligible && (meeting?.invited || optimisticInvited) && isMeetingAttendeeListShared(meeting));
+          if (!meeting?.id || !authenticated || !canViewGuests || !rosterRequested || this.isPastMeeting()) {
+            // No fetch will happen on this branch (unauthenticated, not allowed to see the guests, the
+            // guest list not opened yet (#6978), or a past meeting) — clear the loading flag so the RSVP
+            // card doesn't hang on a skeleton. Refresh requests also land here until the list is opened.
             this.registrantsLoading.set(false);
             this.registrantsLoadFailed.set(false);
+            // The roster is now empty, so no meeting+occurrence has a loaded one. Otherwise returning in place to a
+            // meeting whose list was opened earlier would read this empty list as its loaded roster (#6978).
+            this.registrantsRosterKey.set(null);
             return of([] as MeetingRegistrant[]);
           }
           this.registrantsLoading.set(true);

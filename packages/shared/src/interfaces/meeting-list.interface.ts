@@ -338,8 +338,10 @@ export interface MeetingAttendeeGridPerson {
   /** Photo URL; empty shows initials. */
   avatarUrl: string;
   status: MeetingAttendeeStatus;
-  /** "{name} · {status}", the tooltip and spoken label. */
+  /** "{name} · {status}", the tooltip and spoken label; the name alone when the status is hidden. */
   label: string;
+  /** Set when the status is unknown, such as Absent on a one-page preview: no dot is drawn. */
+  statusHidden?: boolean;
 }
 
 /** One status count in the attendee grid stats line. */

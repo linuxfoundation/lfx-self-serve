@@ -122,6 +122,17 @@ describe('buildMeetingAttendeeGrid', () => {
     expect(buildMeetingAttendeeGrid([participant('1', 'Bea', true)], true).stats).toEqual([{ status: 'attended', label: 'Attended', count: 1 }]);
   });
 
+  it('hides an Absent status on a partial page, where a later page may hold the attended record (#6978)', () => {
+    const grid = buildMeetingAttendeeGrid([participant('1', 'Bea', false), participant('2', 'Al', true)], true, true);
+
+    expect(grid.people).toEqual([
+      expect.objectContaining({ name: 'Al Doe', status: 'attended', label: 'Al Doe · Attended' }),
+      expect.objectContaining({ name: 'Bea Doe', status: 'absent', label: 'Bea Doe', statusHidden: true }),
+    ]);
+    expect(grid.people[0].statusHidden).toBeUndefined();
+    expect(grid.stats).toEqual([{ status: 'attended', label: 'Attended', count: 1 }]);
+  });
+
   it('builds the tooltip label and the photo, and never falls back to the email for a blank name', () => {
     const withUsername = { ...registrant('3', '', '', null), username: 'jdoe' };
     const [named, blank, handle] = buildMeetingAttendeeGrid(

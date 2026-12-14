@@ -231,7 +231,7 @@
           <lfx-meeting-details-agenda />
         </div>
         @if (context.canViewGuests()) {
-          <!-- Guests slot: guests, or participants once the date has ended. Kept mounted while hidden, so it loads the hosts and count on open. -->
+          <!-- Load on the first Guests visit; keep the list and its filters when returning to Agenda. -->
           <div
             class="flex-col gap-[4px]"
             [class.flex]="activeTab() === 'guests'"
@@ -241,7 +241,9 @@
             id="meeting-details-panel-guests"
             aria-labelledby="meeting-details-tab-guests"
             data-testid="meeting-details-guests">
-            <lfx-meeting-details-guests />
+            @if (guestsMounted()) {
+              <lfx-meeting-details-guests />
+            }
           </div>
         }
       </div>
