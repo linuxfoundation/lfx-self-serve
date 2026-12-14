@@ -205,10 +205,19 @@ describe('isValidCompanyWebsite', () => {
     expect(isValidCompanyWebsite(website)).toBe(true);
   });
 
-  it.each([[''], ['not a website'], ['https://'], ['acme-motors'], ['ftp://acme-motors.example'], ['-acme.example'], [`https://${'a'.repeat(250)}.example`]])(
-    'refuses %j',
-    (website) => {
-      expect(isValidCompanyWebsite(website)).toBe(false);
-    }
-  );
+  it.each([
+    [''],
+    ['not a website'],
+    ['https://'],
+    ['acme-motors'],
+    ['ftp://acme-motors.example'],
+    ['mailto:ops@acme-motors.example'],
+    ['ops@acme-motors.example'],
+    ['https://ops@acme-motors.example'],
+    ['acme-motors.example:8080'],
+    ['-acme.example'],
+    [`https://${'a'.repeat(250)}.example`],
+  ])('refuses %j', (website) => {
+    expect(isValidCompanyWebsite(website)).toBe(false);
+  });
 });

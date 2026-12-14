@@ -1,12 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { EventsService } from '@app/shared/services/events.service';
 import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
-import { ORG_SEARCH_COMPANY_INFO_TOOLTIP } from '@lfx-one/shared/constants';
+import { ORG_SEARCH_ADD_COMPANY_OPTION, ORG_SEARCH_COMPANY_INFO_TOOLTIP } from '@lfx-one/shared/constants';
 import { OrgSearchResult } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
@@ -27,7 +27,6 @@ export class OrgSearchFieldComponent {
   private readonly messageService = inject(MessageService);
   private readonly dialogService = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly autocomplete = viewChild(AutocompleteComponent);
 
   /** The parent FormGroup — must contain 'company' and 'organizationID' controls */
   public readonly form = input.required<FormGroup>();
@@ -41,6 +40,8 @@ export class OrgSearchFieldComponent {
 
   /** Bound to both the info icon's aria-label and its tooltip, so what is read and what is shown stay the same */
   protected readonly companyInfoTooltip = ORG_SEARCH_COMPANY_INFO_TOOLTIP;
+  /** The list's last option, which opens the Add Company dialog; a real option, so arrow keys and Enter reach it. */
+  protected readonly addCompanyOption = ORG_SEARCH_ADD_COMPANY_OPTION;
 
   protected readonly orgSearchQuery = signal('');
   protected readonly orgSearchHasError = signal(false);
@@ -70,6 +71,12 @@ export class OrgSearchFieldComponent {
 
   public onOrgSelect(event: AutoCompleteSelectEvent): void {
     const org = event.value as OrgSearchResult;
+    if (org.id === ORG_SEARCH_ADD_COMPANY_OPTION.id) {
+      // "+ Add" isn't a company: put back what the field held before and open the dialog instead.
+      this.showCompanyHeldByParent();
+      this.onAddCompany();
+      return;
+    }
     this.form().patchValue({ company: org.name, organizationID: org.id });
   }
 
@@ -80,8 +87,6 @@ export class OrgSearchFieldComponent {
 
   /** Opens the Add Company dialog from the dropdown's "+ Add" option and selects the company it creates. */
   public onAddCompany(): void {
-    this.autocomplete()?.hide();
-
     const dialogRef = this.dialogService.open(AddCompanyDialogComponent, {
       header: 'Add Company',
       width: 'min(640px, 94vw)',
@@ -119,6 +124,14 @@ export class OrgSearchFieldComponent {
     }
   }
 
+  /** Shows the parent's current company in the picker, or nothing when it has none. */
+  private showCompanyHeldByParent(): void {
+    const parent = this.form();
+    const id = parent.get('organizationID')?.value as string | undefined;
+    const name = parent.get('company')?.value as string | undefined;
+    this.orgForm.controls.company.setValue(id && name ? { id, name } : null, { emitEvent: false });
+  }
+
   /** Puts a company the picker didn't list (one just added) in both the picker and the parent form. */
   private selectCompany(company: OrgSearchResult): void {
     const picker = this.orgForm.controls.company;
@@ -136,10 +149,11 @@ export class OrgSearchFieldComponent {
             this.orgSearchHasError.set(false);
             return of([]);
           }
+          // "+ Add" ends every list, including an empty or failed search, so a missing company can always be added.
           return this.eventsService.searchOrganizations(query).pipe(
             map((response) => {
               this.orgSearchHasError.set(false);
-              return response.data;
+              return [...response.data, ORG_SEARCH_ADD_COMPANY_OPTION];
             }),
             catchError(() => {
               if (!this.orgSearchHasError()) {
@@ -150,7 +164,7 @@ export class OrgSearchFieldComponent {
                   detail: 'Failed to search companies. Please try again.',
                 });
               }
-              return of([]);
+              return of([ORG_SEARCH_ADD_COMPANY_OPTION]);
             })
           );
         })

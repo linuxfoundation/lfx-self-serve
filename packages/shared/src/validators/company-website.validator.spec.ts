@@ -17,9 +17,12 @@ describe('companyWebsiteValidator', () => {
     }
   );
 
-  it.each([['not a website'], ['https://'], ['ftp://acme-motors.example'], ['acme-motors']])('refuses %s', (value) => {
-    expect(validate(value)).toEqual({ companyWebsite: true });
-  });
+  it.each([['not a website'], ['https://'], ['ftp://acme-motors.example'], ['acme-motors'], ['ops@acme-motors.example'], ['   '], ['\u00a0']])(
+    'refuses %j',
+    (value) => {
+      expect(validate(value)).toEqual({ companyWebsite: true });
+    }
+  );
 
   it('leaves an empty value to Validators.required', () => {
     expect(validate('')).toBeNull();

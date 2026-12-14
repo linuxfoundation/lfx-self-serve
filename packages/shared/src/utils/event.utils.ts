@@ -164,16 +164,17 @@ export function normalizeCompanyWebsite(website: string): string {
 }
 
 /**
- * True when `website` is an http(s) URL, or a bare domain, whose host organization-service accepts as a company domain
- * (`ORG_SEARCH_COMPANY_DOMAIN_REGEX`). Shared by the Add Company dialog and the server, so both refuse the same values.
+ * True when `website` is a bare domain or an http(s) URL whose host organization-service accepts as a company domain
+ * (`ORG_SEARCH_COMPANY_DOMAIN_REGEX`). As in the earlier company form, the scheme is optional, and no `@` or `:` may
+ * appear after it, so an email address, another scheme (`mailto:`, `ftp://`) or a port is refused. Shared by the Add
+ * Company dialog and the server, so both refuse the same values.
  */
 export function isValidCompanyWebsite(website: string): boolean {
   const trimmed = website.trim();
   if (!trimmed || trimmed.length > ORG_SEARCH_COMPANY_WEBSITE_MAX_LENGTH || /\s/.test(trimmed)) {
     return false;
   }
-  // Another scheme (ftp://, javascript://) is never a company website.
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
+  if (/[@:]/.test(trimmed.replace(/^https?:\/\//i, ''))) {
     return false;
   }
   const domain = normalizeCompanyWebsite(trimmed);

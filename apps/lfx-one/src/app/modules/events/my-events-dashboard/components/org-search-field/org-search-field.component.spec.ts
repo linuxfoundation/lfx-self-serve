@@ -7,7 +7,7 @@ import { FormControl, FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
-import { ORG_SEARCH_COMPANY_INFO_TOOLTIP } from '@lfx-one/shared/constants';
+import { ORG_SEARCH_ADD_COMPANY_OPTION, ORG_SEARCH_COMPANY_INFO_TOOLTIP } from '@lfx-one/shared/constants';
 import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -104,11 +104,37 @@ describe('OrgSearchFieldComponent', () => {
       expect(parent.getRawValue()).toEqual({ company: 'Vendor Corp Example', organizationID: 'org-2' });
     });
 
-    it('gives the dropdown an Add option', async () => {
+    it('ends every search result list with "+ Add", so arrow keys and Enter reach it', async () => {
+      vi.useFakeTimers();
+      try {
+        const { field } = await mount();
+        field.onOrgSearch({ query: 'acme', originalEvent: new Event('input') });
+        TestBed.tick();
+        await vi.advanceTimersByTimeAsync(400);
+        TestBed.tick();
+
+        expect((field as unknown as { orgSuggestions: () => unknown[] }).orgSuggestions()).toEqual([ORG_SEARCH_ADD_COMPANY_OPTION]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('opens the dialog when "+ Add" is chosen, without changing the company', async () => {
+      const { field, parent, dialogService } = await mount('Vendor Corp Example', 'org-2');
+
+      field.orgForm.controls.company.setValue(ORG_SEARCH_ADD_COMPANY_OPTION);
+      field.onOrgSelect({ value: ORG_SEARCH_ADD_COMPANY_OPTION, originalEvent: new Event('click') });
+
+      expect(dialogService.open).toHaveBeenCalledWith(AddCompanyDialogComponent, expect.objectContaining({ header: 'Add Company' }));
+      expect(field.orgForm.controls.company.value).toEqual({ id: 'org-2', name: 'Vendor Corp Example' });
+      expect(parent.getRawValue()).toEqual({ company: 'Vendor Corp Example', organizationID: 'org-2' });
+    });
+
+    it('renders "+ Add" as its own option', async () => {
       const { fixture } = await mount('', '', OrgSearchFieldComponent);
 
       const autocomplete = fixture.debugElement.query(By.directive(AutocompleteComponent)).componentInstance as AutocompleteComponent;
-      expect(autocomplete.footerTemplate).toBeDefined();
+      expect(autocomplete.itemTemplate).toBeDefined();
     });
   });
 

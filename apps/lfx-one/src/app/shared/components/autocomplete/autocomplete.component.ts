@@ -147,11 +147,6 @@ export class AutocompleteComponent {
     this.onSelect.emit(event);
   }
 
-  /** Closes the suggestions panel, e.g. before a footer action opens a dialog over it. */
-  public hide(): void {
-    this.autoComplete()?.hide();
-  }
-
   private initComputedStyleClass(): Signal<string> {
     return computed(() => {
       const classes: string[] = [];

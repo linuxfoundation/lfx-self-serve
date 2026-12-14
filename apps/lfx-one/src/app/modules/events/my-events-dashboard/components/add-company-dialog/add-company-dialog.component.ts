@@ -18,6 +18,7 @@ import { AddCompanyDialogError, OrgSearchResult } from '@lfx-one/shared/interfac
 import { normalizeCompanyWebsite } from '@lfx-one/shared/utils';
 import { companyWebsiteValidator, trimmedMinLengthValidator, trimmedRequired } from '@lfx-one/shared/validators';
 import { EventsService } from '@app/shared/services/events.service';
+import { lockDynamicDialogWhile } from '@shared/utils/lock-dynamic-dialog.util';
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
 import { map, of, startWith, switchMap } from 'rxjs';
 
@@ -62,6 +63,12 @@ export class AddCompanyDialogComponent {
 
   protected readonly canAdd: Signal<boolean> = this.initCanAdd();
 
+  public constructor() {
+    // Closing mid-save would drop a company organization-service may already have created, so neither the
+    // header X nor Escape closes the dialog while Add is saving.
+    lockDynamicDialogWhile(this.saving);
+  }
+
   protected onCancel(): void {
     this.dialogRef.close();
   }
@@ -77,6 +84,8 @@ export class AddCompanyDialogComponent {
 
     this.saving.set(true);
     this.error.set(null);
+    // The values above are what gets sent, so the fields can't change until the answer comes back.
+    this.form.disable({ emitEvent: false });
 
     this.eventsService
       .findOrganizationsByDomain(domain)
@@ -122,6 +131,7 @@ export class AddCompanyDialogComponent {
   private refuse(error: AddCompanyDialogError): void {
     this.saving.set(false);
     this.error.set(error);
+    this.form.enable();
     // A failure may be passing, so Add stays available to retry the same values.
     if (error.kind !== 'failed') {
       this.form.markAsPristine();

@@ -14,7 +14,8 @@ import { isValidCompanyWebsite } from '../utils/event.utils';
 export function companyWebsiteValidator(): ValidatorFn {
   return (control: AbstractControl): ValidationErrors | null => {
     const value = control.value;
-    if (typeof value !== 'string' || !value.trim()) {
+    // Only a truly empty value is left to Validators.required, which passes whitespace.
+    if (typeof value !== 'string' || value === '') {
       return null;
     }
     return isValidCompanyWebsite(value) ? null : { companyWebsite: true };

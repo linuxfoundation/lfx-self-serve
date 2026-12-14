@@ -32,14 +32,14 @@
     (onSelect)="onOrgSelect($event)"
     (onClear)="onOrgClear()"
     (onBlur)="onOrgBlur()">
-    <ng-template #footer>
-      <button
-        type="button"
-        class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-blue-600 hover:bg-gray-50 border-t border-gray-100"
-        (click)="onAddCompany()"
-        data-testid="org-search-company-add">
-        <i class="fa-light fa-plus" aria-hidden="true"></i> Add
-      </button>
+    <ng-template #item let-org>
+      @if (org.id === addCompanyOption.id) {
+        <span class="flex items-center gap-2 text-blue-600" data-testid="org-search-company-add">
+          <i class="fa-light fa-plus" aria-hidden="true"></i> Add
+        </span>
+      } @else {
+        {{ org.name }}
+      }
     </ng-template>
   </lfx-autocomplete>
   @if (isCompanyInvalid()) {

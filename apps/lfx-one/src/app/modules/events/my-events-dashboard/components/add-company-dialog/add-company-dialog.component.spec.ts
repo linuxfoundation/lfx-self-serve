@@ -8,8 +8,8 @@ import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { ORG_SEARCH_ADD_COMPANY_EXISTS_MESSAGE, ORG_SEARCH_ADD_COMPANY_FAILED_MESSAGE } from '@lfx-one/shared/constants';
-import { DynamicDialogRef } from 'primeng/dynamicdialog';
-import { of, throwError } from 'rxjs';
+import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AddCompanyDialogComponent } from './add-company-dialog.component';
@@ -24,11 +24,17 @@ class AddCompanyDialogStateComponent extends AddCompanyDialogComponent {
 
 const eventsService = { findOrganizationsByDomain: vi.fn(), createOrganization: vi.fn() };
 const dialogRef = { close: vi.fn() };
+const dialogConfig: { closable?: boolean } = {};
 
 async function mount<T extends typeof AddCompanyDialogComponent>(component: T) {
   await TestBed.configureTestingModule({
     imports: [component],
-    providers: [provideNoopAnimations(), { provide: EventsService, useValue: eventsService }, { provide: DynamicDialogRef, useValue: dialogRef }],
+    providers: [
+      provideNoopAnimations(),
+      { provide: EventsService, useValue: eventsService },
+      { provide: DynamicDialogRef, useValue: dialogRef },
+      { provide: DynamicDialogConfig, useValue: dialogConfig },
+    ],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(component);
@@ -137,6 +143,27 @@ describe('AddCompanyDialogComponent', () => {
 
     expect(eventsService.createOrganization).not.toHaveBeenCalled();
     expect(state.error()).toEqual({ kind: 'failed' });
+  });
+
+  it('locks the dialog and the fields while Add is saving, and unlocks them on an answer', async () => {
+    const created = new Subject<never>();
+    eventsService.createOrganization.mockReturnValue(created);
+    const state = await mountState();
+    fill(state, 'acme-motors.example', 'Acme Motors Example');
+
+    state.add();
+    TestBed.tick();
+
+    // Closing now could drop a company organization-service has already created.
+    expect(dialogConfig.closable).toBe(false);
+    expect(state.form.disabled).toBe(true);
+
+    created.error(new HttpErrorResponse({ status: 500 }));
+    TestBed.tick();
+
+    expect(dialogConfig.closable).toBe(true);
+    expect(state.form.enabled).toBe(true);
+    expect(state.canAdd()).toBe(true);
   });
 
   it('closes with nothing on Cancel', async () => {

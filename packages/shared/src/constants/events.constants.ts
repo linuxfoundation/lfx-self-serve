@@ -12,6 +12,7 @@ import type {
   EventsResponse,
   MyEventOrganizationsResponse,
   MyEventStatus,
+  OrgSearchResult,
   TagSeverity,
   TravelFundAboutMe,
   TravelFundOrgFundingType,
@@ -242,6 +243,12 @@ export const ORG_SEARCH_CREATE_ORG_DEFAULTS = {
 /** Companies one user can add from the Company field per window, so a script can't fill organization-service with records. */
 export const ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX = 10;
 export const ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * The Company dropdown's last option. Choosing it, by mouse or by arrow keys and Enter, opens the Add Company dialog
+ * instead of choosing a company. Its `id` is never an organization-service ID.
+ */
+export const ORG_SEARCH_ADD_COMPANY_OPTION: OrgSearchResult = { id: '__add_company__', name: '+ Add' };
 
 /** Shown in the Add Company dialog when organization-service answers 409: the company already exists. */
 export const ORG_SEARCH_ADD_COMPANY_EXISTS_MESSAGE = 'Company already exists please go back and select it';
