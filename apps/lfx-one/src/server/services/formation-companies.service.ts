@@ -59,11 +59,15 @@ export class FormationCompaniesService {
       });
     }
 
+    // The meeting read does not use the markers, so it starts now rather than after the settings read. The no-op catch only marks an early
+    // rejection as handled while the settings read is pending; the Promise.all below still receives and throws it.
+    const meetingPromise = this.collectMeetingOrgs(req, projectUid);
+    meetingPromise.catch(() => undefined);
     const markers = await this.fetchFormationMarkers(req, projectUid);
     const [committeeOrgs, listOrgs, meetingResult] = await Promise.all([
       this.collectCommitteeOrgs(req, projectUid, markers.committeeUid),
       this.collectMailingListOrgs(req, projectUid, markers.mailingListUid),
-      this.collectMeetingOrgs(req, projectUid),
+      meetingPromise,
     ]);
 
     const keyOf = this.buildKeyResolver(committeeOrgs);
