@@ -64,6 +64,7 @@ interface NavbarView {
   showPartialLookupFailed: Signal<boolean>;
   announcedPartialLookupFailed: Signal<boolean>;
   showWriterSummaryFailed: Signal<boolean>;
+  menuNoticeCount: Signal<number>;
   retryingWriterSummary: Signal<boolean>;
   retryWriterSummary(): void;
   tabIndicator: Signal<NavbarTabIndicator | null>;
@@ -239,8 +240,10 @@ describe('NavbarComponent', () => {
       const navbar = await createNavbar([], [], {}, { lens, lenses: [ALL_LENSES.me, ALL_LENSES.org], writerSummaryFailed: true });
       navbar.hydrated.set(false);
       expect(navbar.showWriterSummaryFailed()).toBe(false);
+      expect(navbar.menuNoticeCount()).toBe(0);
       navbar.hydrated.set(true);
       expect(navbar.showWriterSummaryFailed()).toBe(true);
+      expect(navbar.menuNoticeCount()).toBe(1);
     });
 
     it.each([false, true])('keeps recovery busy, retries only the summary, and clears after recovery (mobile=%s)', async (mobile) => {
@@ -276,6 +279,8 @@ describe('NavbarComponent', () => {
       partial.hydrated.set(true);
       expect(partial.showPartialLookupFailed()).toBe(true);
       expect(partial.showWriterSummaryFailed()).toBe(false);
+      // One pinned notice, the menu's own, never a second Retry for the same failure.
+      expect(partial.menuNoticeCount()).toBe(1);
 
       const empty = await createNavbar(
         [],
@@ -544,6 +549,8 @@ describe('NavbarComponent', () => {
     unhydrated.hydrated.set(false);
     expect(unhydrated.showPartialLookupFailed()).toBe(true);
     expect(unhydrated.announcedPartialLookupFailed()).toBe(false);
+    // Nor pinned: the visible notice and its announcement share one gate.
+    expect(unhydrated.menuNoticeCount()).toBe(0);
   });
 
   describe('mobile lens tabs preview a lens menu (#4208)', () => {

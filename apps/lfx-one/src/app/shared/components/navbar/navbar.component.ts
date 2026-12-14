@@ -274,6 +274,11 @@ export class NavbarComponent extends NavMenuBase {
   protected readonly showWriterSummaryFailed: Signal<boolean> = computed(
     () => this.hydrated() && (this.retryingWriterSummary() || (this.writerGrantsService.lookupFailed() && !this.menuRetryVisible()))
   );
+  /**
+   * How many lookup-failed notices are pinned to the bottom of the menu: the views notice (in any menu state) and the
+   * missing-tools one (once the menu has drawn, the same gate as its live-region announcement).
+   */
+  protected readonly menuNoticeCount: Signal<number> = computed(() => Number(this.showWriterSummaryFailed()) + Number(this.announcedPartialLookupFailed()));
 
   protected readonly noAccessGhostItems = NAVBAR_NO_ACCESS_GHOST_ITEMS;
 
@@ -298,28 +303,28 @@ export class NavbarComponent extends NavMenuBase {
       name: 'LFX Insights',
       blurb: 'Analytics and health metrics for open source projects.',
       url: buildInsightsUrl(),
-      icon: 'fa-light fa-chart-simple',
+      icon: 'fa-chart-simple',
       testId: 'navbar-brand-insights',
     },
     {
       name: 'LFX Crowdfunding',
       blurb: 'Fund the projects you depend on and back the maintainers behind them.',
       url: environment.urls.crowdfunding,
-      icon: 'fa-light fa-hand-heart',
+      icon: 'fa-hand-heart',
       testId: 'navbar-brand-crowdfunding',
     },
     {
       name: 'LFX Mentorship',
       blurb: 'Learn from experienced maintainers and grow a career in open source.',
       url: environment.urls.mentorship,
-      icon: 'fa-light fa-chalkboard-user',
+      icon: 'fa-chalkboard-user',
       testId: 'navbar-brand-mentorship',
     },
     {
       name: 'LF Events',
       blurb: 'Meet the community at Open Source Summit and 100+ events a year.',
       url: LINKS_CONFIG.EVENTS.DISCOVER,
-      icon: 'fa-light fa-ticket',
+      icon: 'fa-ticket',
       testId: 'navbar-brand-events',
     },
   ];

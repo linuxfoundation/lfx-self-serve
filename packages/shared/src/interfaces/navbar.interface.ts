@@ -58,7 +58,7 @@ export interface NavbarBrandApp {
   name: string;
   blurb: string;
   url: string;
-  /** Font Awesome icon class. */
+  /** Font Awesome glyph class alone (e.g. `fa-ticket`): the menu draws it light at rest and duotone on hover. */
   icon: string;
   testId: string;
 }
