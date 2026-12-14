@@ -339,7 +339,9 @@ export class VoteService {
         ...(filters && { filters }),
         ...(filtersOr && { filters_or: filtersOr }),
       });
-      reconciliationVotes = membershipVotes.filter((vote) => matchesVotePollTypeFilter(vote, pollType));
+      // Counts and statuses for matching IDs must describe the same snapshot; supplement only missing IDs.
+      const searchedUids = new Set(scopedVotes.map((vote) => vote.uid));
+      reconciliationVotes = [...scopedVotes, ...membershipVotes.filter((vote) => !searchedUids.has(vote.uid) && matchesVotePollTypeFilter(vote, pollType))];
     }
     // Caller-supplied IDs never modify totals or expose votes outside this authorized membership.
     const indexedStatuses = new Map(reconciliationVotes.map((vote) => [vote.uid, normalizePollStatus(vote.status)]));

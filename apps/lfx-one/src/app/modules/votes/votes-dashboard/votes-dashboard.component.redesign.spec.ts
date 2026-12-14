@@ -461,6 +461,17 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(read<{ value: string; highlightCount?: boolean }[]>('redesignTabs')[0].highlightCount).toBe(false);
     });
 
+    it('is caught up on Needs your vote when the unfiltered feed contains only closed votes', async () => {
+      myFeed = [vote('closed', -2, { status: PollStatus.ENDED, response_status: undefined })];
+      await setup({ stateOnly: STATE_ONLY });
+
+      expect(read<boolean>('redesignFiltersActive')).toBe(false);
+      expect(read<Vote[]>('redesignMeRows')).toEqual([]);
+      expect(tabCounts()['all']).toBe(1);
+      expect(tabCounts()['needs-vote']).toBe(0);
+      expect(read<string | null>('redesignEmptyState')).toBe('caught-up');
+    });
+
     for (const withSubmittedVote of [false, true]) {
       it(`does not claim caught up with an unknown open response (submitted companion: ${withSubmittedVote})`, async () => {
         myFeed = [vote('unknown', 2, { response_status: undefined })];

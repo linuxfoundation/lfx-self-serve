@@ -1454,6 +1454,22 @@ describe('VoteService', () => {
       }
     );
 
+    it('preserves searched status evidence when supplementing a second tracked close', async () => {
+      drainPages();
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status: 'active' } }] }).mockResolvedValueOnce({
+        resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status: 'ended' } }, { data: { ...indexRow, vote_uid: 'closed-b', status: 'ended' } }],
+      });
+
+      expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'budget', [], undefined, ['closed-a', 'closed-b'])).toEqual({
+        all: 1,
+        active: 1,
+        disabled: 0,
+        ended: 0,
+        indexed_statuses: { 'closed-a': 'active', 'closed-b': 'ended' },
+      });
+      expect(proxyRequest).toHaveBeenCalledTimes(2);
+    });
+
     it('retains Voting Type in search-independent reconciliation', async () => {
       drainPages();
       proxyRequest

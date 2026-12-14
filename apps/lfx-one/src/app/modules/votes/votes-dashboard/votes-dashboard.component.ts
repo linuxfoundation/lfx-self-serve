@@ -1191,8 +1191,9 @@ export class VotesDashboardComponent {
       if (total === 0) return 'no-votes';
       if (me && this.redesignTab() === 'needs-vote') {
         const openVotes = this.filterMyVotesForTab(this.myVotesCountScope(), PollStatus.ACTIVE, this.myVotesNowMs());
+        if (openVotes.length === 0) return this.redesignFiltersActive() ? 'tab-empty' : 'caught-up';
         // A complete feed confirms enumeration, not submission: unknown responses must not imply a cast ballot.
-        return openVotes.length > 0 && openVotes.every((vote) => vote.response_status === VoteResponseStatus.RESPONDED) ? 'caught-up' : 'tab-empty';
+        return openVotes.every((vote) => vote.response_status === VoteResponseStatus.RESPONDED) ? 'caught-up' : 'tab-empty';
       }
       return 'tab-empty';
     });
