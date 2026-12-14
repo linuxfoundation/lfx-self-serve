@@ -106,6 +106,11 @@ export interface MentorshipActivityQuery {
 /** `GET /api/mentorship/admin/programs/:programId/activity`: the matching rows, newest first. */
 export interface MentorshipActivityResponse {
   data: MentorshipProgramActivity[];
+  /**
+   * True when the history exceeds the read limit (`MENTORSHIP_ACTIVITY_MAX_PAGES`). Query-service returns the oldest
+   * entries first, so the newest ones are the ones missing; the tab says so rather than look complete.
+   */
+  truncated?: true;
 }
 
 /** `GET /api/mentorship/admin/programs/:programId/activity/access`. */

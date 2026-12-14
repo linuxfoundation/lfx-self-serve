@@ -71,18 +71,25 @@ export class MentorshipActivityService {
       if (query.to) upstreamQuery['date_to'] = query.to;
     }
 
-    const events = await this.readAllPages(req, programId, upstreamQuery);
+    const { events, truncated } = await this.readAllPages(req, programId, upstreamQuery);
     const rows = events
       .map(toMentorshipProgramActivity)
       .filter((row): row is MentorshipProgramActivity => row !== null && (!filter || row.label === filter.label))
       .reverse();
 
     logger.debug(req, OPERATION, 'Program activity built', { programId, event_count: events.length, row_count: rows.length, action: query.action });
-    return { data: rows };
+    return truncated ? { data: rows, truncated } : { data: rows };
   }
 
-  /** Every history entry for the query, oldest first, as query-service returns them. */
-  private async readAllPages(req: Request, programId: string, upstreamQuery: Record<string, unknown>): Promise<MentorshipHistoryEvent[]> {
+  /**
+   * Every history entry for the query, oldest first, as query-service returns them; `truncated` when the page limit
+   * stopped the read, which leaves out the newest entries.
+   */
+  private async readAllPages(
+    req: Request,
+    programId: string,
+    upstreamQuery: Record<string, unknown>
+  ): Promise<{ events: MentorshipHistoryEvent[]; truncated?: true }> {
     const events: MentorshipHistoryEvent[] = [];
     let pageToken: string | undefined;
     let pages = 0;
@@ -98,8 +105,9 @@ export class MentorshipActivityService {
 
     if (pageToken) {
       logger.warning(req, OPERATION, 'Program history exceeds the page limit; showing the oldest part only', { programId, pages, event_count: events.length });
+      return { events, truncated: true };
     }
-    return events;
+    return { events };
   }
 
   /**

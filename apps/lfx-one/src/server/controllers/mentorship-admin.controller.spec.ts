@@ -1366,6 +1366,7 @@ describe('MentorshipAdminController', () => {
       [{ action: 'member-withdrew' }, 'a hidden label'],
       [{ from: 'yesterday' }, 'a date that is not RFC 3339'],
       [{ to: '2026-12-09' }, 'a date without a time'],
+      [{ from: '2026-12-01T10:00:00' }, 'a time without an offset'],
       [{ from: '2026-12-09T00:00:00Z', to: '2026-12-01T00:00:00Z' }, 'from later than to'],
       [{ action: ['term-closed', 'term-reopened'] }, 'a repeated parameter'],
     ])('refuses %j (%s) with a validation error, without reading', async (query) => {
@@ -1377,13 +1378,15 @@ describe('MentorshipAdminController', () => {
       expect(read).not.toHaveBeenCalled();
     });
 
-    it('refuses a program id that is not a UUID', async () => {
+    it.each(['getProgramActivity', 'getProgramActivityAccess'] as const)('%s refuses a program id that is not a UUID', async (handler) => {
       const read = vi.spyOn(MentorshipActivityService.prototype, 'getProgramActivity');
+      const canView = vi.spyOn(MentorshipActivityService.prototype, 'canView');
 
-      await controller.getProgramActivity(buildReq({}, { programId: 'not-a-uuid' }), activityRes(), next);
+      await controller[handler](buildReq({}, { programId: 'not-a-uuid' }), activityRes(), next);
 
       expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
       expect(read).not.toHaveBeenCalled();
+      expect(canView).not.toHaveBeenCalled();
     });
 
     it('passes a service error to next', async () => {
@@ -1395,14 +1398,16 @@ describe('MentorshipAdminController', () => {
       expect(next).toHaveBeenCalledWith(failure);
     });
 
-    it('requires a signed-in user', async () => {
+    it.each(['getProgramActivity', 'getProgramActivityAccess'] as const)('%s requires a signed-in user', async (handler) => {
       vi.mocked(getUsernameFromAuth).mockResolvedValueOnce(undefined as unknown as string);
       const read = vi.spyOn(MentorshipActivityService.prototype, 'getProgramActivity');
+      const canView = vi.spyOn(MentorshipActivityService.prototype, 'canView');
 
-      await controller.getProgramActivity(buildReq({}, { programId: PROGRAM_ID }), activityRes(), next);
+      await controller[handler](buildReq({}, { programId: PROGRAM_ID }), activityRes(), next);
 
       expect(next).toHaveBeenCalledWith(expect.any(AuthenticationError));
       expect(read).not.toHaveBeenCalled();
+      expect(canView).not.toHaveBeenCalled();
     });
   });
 });

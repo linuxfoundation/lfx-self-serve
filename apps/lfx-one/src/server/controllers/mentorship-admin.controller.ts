@@ -842,7 +842,8 @@ export class MentorshipAdminController {
     const value = getStrictStringQueryParam(req, name, operation);
     if (value === undefined) return undefined;
     const instant = new Date(value);
-    if (!/^\d{4}-\d{2}-\d{2}T/.test(value) || Number.isNaN(instant.getTime())) {
+    // RFC 3339 requires the offset; without one, Date would read the time in the server's own zone.
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i.test(value) || Number.isNaN(instant.getTime())) {
       throw ServiceValidationError.forField(name, `${name} must be an RFC 3339 date and time`, { operation });
     }
     return instant.toISOString();

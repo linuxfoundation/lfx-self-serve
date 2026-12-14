@@ -97,9 +97,10 @@ describe('MentorshipActivityService', () => {
         .mockResolvedValueOnce({ events: [termEvent('e1', 'open', 'closed')], page_token: 'next' } satisfies MentorshipHistoryPage)
         .mockResolvedValueOnce({ events: [termEvent('e2', 'closed', 'open')] } satisfies MentorshipHistoryPage);
 
-      const { data } = await service.getProgramActivity(req, PROGRAM_ID, {});
+      const activity = await service.getProgramActivity(req, PROGRAM_ID, {});
 
-      expect(data.map((row) => [row.id, row.label])).toEqual([
+      expect(activity.truncated).toBeUndefined();
+      expect(activity.data.map((row) => [row.id, row.label])).toEqual([
         ['e2', 'Reopened'],
         ['e1', 'Closed'],
       ]);
@@ -150,10 +151,10 @@ describe('MentorshipActivityService', () => {
       await expect(service.getProgramActivity(req, PROGRAM_ID, {})).resolves.toEqual({ data: [] });
     });
 
-    it('stops at the page limit and warns', async () => {
+    it('stops at the page limit, warns, and marks the result truncated', async () => {
       proxyRequest.mockResolvedValue({ events: [], page_token: 'again' } satisfies MentorshipHistoryPage);
 
-      await service.getProgramActivity(req, PROGRAM_ID, {});
+      await expect(service.getProgramActivity(req, PROGRAM_ID, {})).resolves.toEqual({ data: [], truncated: true });
 
       expect(proxyRequest).toHaveBeenCalledTimes(MENTORSHIP_ACTIVITY_MAX_PAGES);
       expect(logger.warning).toHaveBeenCalled();

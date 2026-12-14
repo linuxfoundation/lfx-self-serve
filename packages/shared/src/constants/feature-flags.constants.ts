@@ -24,8 +24,8 @@ export const CF_ORG_DONATIONS_FLAG = 'cf-org-donations';
 export const MENTORSHIP_ENABLED_FLAG = 'mentorship-enabled';
 /**
  * Dark-launch gate for the **Activity** tab on the Mentorship program admin page (lfx-mentorship#503). Default false.
- * **UI and server**: the tab stays hidden, and both `/api/mentorship/admin/programs/:programId/activity` routes answer as
- * for a viewer without access (`canView: false`, and 404 for the activity itself), until the flag is on. Turn it on only
+ * **UI and server**: until the flag is on, the tab stays hidden, `/api/mentorship/admin/programs/:programId/activity/access`
+ * answers `canView: false`, and `/api/mentorship/admin/programs/:programId/activity` answers 404. Turn it on only
  * once Mentorship's audit events are live in that environment (lfx-mentorship#502); remove it after the prod rollout.
  */
 export const MENTORSHIP_ACTIVITY_LOG_FLAG = 'mentorship-activity-log';

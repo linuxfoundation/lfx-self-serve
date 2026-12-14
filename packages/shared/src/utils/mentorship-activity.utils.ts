@@ -154,7 +154,7 @@ function getSubjectAndName(event: MentorshipHistoryEvent): { subject: Mentorship
 /**
  * One history entry as a row of the Activity tab, or null when the tab does not show it: an entry with no content (a
  * starting state or a projection refresh adds no history; mapping rule 0), an unknown type, or a hidden membership entry.
- * A member is named by LF username here; the server resolves display names.
+ * A member is named by their LF username; display names are not looked up yet.
  */
 export function toMentorshipProgramActivity(event: MentorshipHistoryEvent): MentorshipProgramActivity | null {
   if (!event.content || (!event.content.before && !event.content.after)) return null;
