@@ -187,7 +187,7 @@ describe('MentorshipActivityService', () => {
         attribution: { actor_ref: 'user:admin' },
         content: { before: null, after: { member_type: 'mentor', status: 'invited', username } },
       });
-      const metadata = (data: Record<string, unknown> | null, success = true) => ({ data: JSON.stringify({ success, data }) });
+      const metadata = (data: Record<string, unknown> | null, success = true, error?: string) => ({ data: JSON.stringify({ success, data, error }) });
 
       it('names each member once by their profile, and leaves an email invitation alone', async () => {
         proxyRequest.mockResolvedValue({ events: [member('e1', 'slee'), member('e2', 'slee'), member('e3', null)] } satisfies MentorshipHistoryPage);
@@ -204,13 +204,26 @@ describe('MentorshipActivityService', () => {
         proxyRequest.mockResolvedValue({ events: [member('e1', 'gone'), member('e2', 'down')] } satisfies MentorshipHistoryPage);
         natsRequest.mockImplementation(async (_subject: string, username: string) => {
           if (username === 'down') throw new Error('nats down');
-          return metadata(null, false);
+          return metadata(null, false, 'user not found');
         });
 
         const { data } = await service.getProgramActivity(req, PROGRAM_ID, {});
 
         expect(data.map((row) => row.objectName)).toEqual(['down', 'gone']);
         expect(logger.warning).toHaveBeenCalled();
+      });
+
+      it('does not remember an unsuccessful reply that is not a miss', async () => {
+        proxyRequest.mockResolvedValue({ events: [member('e1', 'slee')] } satisfies MentorshipHistoryPage);
+        natsRequest.mockResolvedValueOnce(metadata(null, false, 'failed to reach the identity provider')).mockResolvedValueOnce(metadata({ name: 'Sam Lee' }));
+
+        const first = await service.getProgramActivity(req, PROGRAM_ID, {});
+        const second = await service.getProgramActivity(req, PROGRAM_ID, {});
+
+        expect(first.data[0].objectName).toBe('slee');
+        expect(logger.warning).toHaveBeenCalledWith(req, expect.any(String), expect.any(String), expect.objectContaining({ failed: 1 }));
+        expect(second.data[0].objectName).toBe('Sam Lee');
+        expect(natsRequest).toHaveBeenCalledTimes(2);
       });
 
       it('shares one lookup between concurrent loads', async () => {

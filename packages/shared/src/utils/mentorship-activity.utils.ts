@@ -177,6 +177,10 @@ export function toMentorshipProgramActivity(event: MentorshipHistoryEvent): Ment
   };
 }
 
+function emptyToNull(value: unknown): unknown {
+  return value === undefined || value === '' ? null : value;
+}
+
 /** A stored scalar as text, or null when empty. */
 function displayValue(value: unknown): string | null {
   return value === null || value === undefined || value === '' ? null : String(value);
@@ -231,7 +235,8 @@ export function getMentorshipActivityChanges(event: MentorshipHistoryEvent): Men
   for (const { field, label, diff } of fields) {
     const from = before[field];
     const to = after[field];
-    if (JSON.stringify(from ?? null) === JSON.stringify(to ?? null)) continue;
+    // A missing field, null and '' are all "empty": a change between them is not shown.
+    if (JSON.stringify(emptyToNull(from)) === JSON.stringify(emptyToNull(to))) continue;
     let change: MentorshipActivityFieldChange | null;
     switch (diff) {
       case 'set':
@@ -247,7 +252,9 @@ export function getMentorshipActivityChanges(event: MentorshipHistoryEvent): Men
         const afterText = htmlToPlainText(typeof to === 'string' ? to : null);
         change =
           beforeText === afterText
-            ? { field, label, kind: 'changed-only' }
+            ? beforeText
+              ? { field, label, kind: 'changed-only' }
+              : null
             : { field, label, kind: 'text', before: beforeText || null, after: afterText || null };
         break;
       }

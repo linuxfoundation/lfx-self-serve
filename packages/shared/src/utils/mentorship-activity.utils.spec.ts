@@ -271,6 +271,12 @@ describe('getMentorshipActivityChanges', () => {
     ]);
   });
 
+  it('treats a missing field, null and an empty string as the same empty value', () => {
+    expect(getMentorshipActivityChanges(historyEvent(PROGRAM, 'updated', { website_url: null }, { website_url: '' }))).toEqual([]);
+    expect(getMentorshipActivityChanges(historyEvent(PROGRAM, 'updated', {}, { repo_link: '' }))).toEqual([]);
+    expect(getMentorshipActivityChanges(historyEvent(PROGRAM, 'updated', { description: null }, { description: '<p></p>' }))).toEqual([]);
+  });
+
   it('lists nothing for an unchanged snapshot or an unknown type', () => {
     expect(getMentorshipActivityChanges(historyEvent(TERM, 'updated', { name: 'A' }, { name: 'A' }))).toEqual([]);
     expect(getMentorshipActivityChanges(historyEvent('committee', 'updated', { name: 'A' }, { name: 'B' }))).toEqual([]);

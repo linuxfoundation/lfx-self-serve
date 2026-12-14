@@ -222,12 +222,21 @@ export class MentorshipActivityService {
     return entry.name;
   }
 
-  /** One `user_metadata.read`: given and family name, else the profile name; null for an unknown user. */
+  /**
+   * One `user_metadata.read`: given and family name, else the profile name. Null only for a confirmed miss: auth-service
+   * answers every failure with `success: false`, and only "not found" means the user is unknown. Any other unsuccessful
+   * reply is thrown, so it is logged, not cached, and retried on the next request.
+   */
   private async readName(username: string): Promise<string | null> {
     const codec = this.natsService.getCodec();
     const response = await this.natsService.request(NatsSubjects.USER_METADATA_READ, codec.encode(username), { timeout: NATS_CONFIG.REQUEST_TIMEOUT });
     const body = JSON.parse(codec.decode(response.data)) as UserMetadataUpdateResponse | null;
-    const profile = body?.success === false ? undefined : body?.data;
+    if (body?.success === false) {
+      if (/not found/i.test(body.error ?? '')) return null;
+      // The upstream text stays out of the error: it may name the user.
+      throw new Error('User metadata lookup failed');
+    }
+    const profile = body?.data;
     const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
     const given = text(profile?.given_name);
     const family = text(profile?.family_name);
