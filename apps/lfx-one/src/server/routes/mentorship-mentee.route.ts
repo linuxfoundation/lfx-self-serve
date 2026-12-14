@@ -36,6 +36,10 @@ router.post('/profile', blockDuringImpersonation, (req, res, next) => menteeCont
 router.get('/applications', (req, res, next) => menteeController.getMenteeApplications(req, res, next));
 // Refused while impersonating: upstream would withdraw the impersonated mentee's application.
 router.post('/applications/:applicationId/withdraw', blockDuringImpersonation, (req, res, next) => menteeController.withdrawMenteeApplication(req, res, next));
+// Refused while impersonating: upstream would email the impersonated mentee's completion letter.
+router.post('/applications/:applicationId/completion-letter', blockDuringImpersonation, (req, res, next) =>
+  menteeController.sendMenteeCompletionLetter(req, res, next)
+);
 // Refused while impersonating: upstream would change the impersonated mentee's task.
 router.patch('/tasks/:taskId', blockDuringImpersonation, (req, res, next) => menteeController.updateMenteeTaskStatus(req, res, next));
 // Refused while impersonating: upstream would change the impersonated mentee's submission file. The bytes are buffered
