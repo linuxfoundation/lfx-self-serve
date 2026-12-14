@@ -73,8 +73,11 @@ export class OrgSearchFieldComponent {
     const org = event.value as OrgSearchResult;
     if (org.id === ORG_SEARCH_ADD_COMPANY_OPTION.id) {
       // "+ Add" isn't a company: put back what the field held before and open the dialog instead.
-      this.showCompanyHeldByParent();
-      this.onAddCompany();
+      const previous = this.companyHeldByParent();
+      this.orgForm.controls.company.setValue(previous, { emitEvent: false });
+      // Forget the search, so typing the same name again after the dialog runs it again.
+      this.orgSearchQuery.set('');
+      this.onAddCompany(previous);
       return;
     }
     this.form().patchValue({ company: org.name, organizationID: org.id });
@@ -85,8 +88,12 @@ export class OrgSearchFieldComponent {
     this.orgSearchQuery.set('');
   }
 
-  /** Opens the Add Company dialog from the dropdown's "+ Add" option and selects the company it creates. */
-  public onAddCompany(): void {
+  /**
+   * Opens the Add Company dialog from the dropdown's "+ Add" option and selects the company it creates. Closed with
+   * nothing, it restores `previous`: the dialog takes focus, and on that blur the forced selection clears a company
+   * that isn't in the current results, so the field would otherwise lose the company it held.
+   */
+  public onAddCompany(previous: OrgSearchResult | null = null): void {
     const dialogRef = this.dialogService.open(AddCompanyDialogComponent, {
       header: 'Add Company',
       width: 'min(640px, 94vw)',
@@ -96,8 +103,9 @@ export class OrgSearchFieldComponent {
     });
 
     dialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((company: OrgSearchResult | undefined) => {
-      if (company) {
-        this.selectCompany(company);
+      const chosen = company ?? previous;
+      if (chosen) {
+        this.selectCompany(chosen);
       }
     });
   }
@@ -124,12 +132,12 @@ export class OrgSearchFieldComponent {
     }
   }
 
-  /** Shows the parent's current company in the picker, or nothing when it has none. */
-  private showCompanyHeldByParent(): void {
+  /** The parent's current company, or null when it has none. */
+  private companyHeldByParent(): OrgSearchResult | null {
     const parent = this.form();
     const id = parent.get('organizationID')?.value as string | undefined;
     const name = parent.get('company')?.value as string | undefined;
-    this.orgForm.controls.company.setValue(id && name ? { id, name } : null, { emitEvent: false });
+    return id && name ? { id, name } : null;
   }
 
   /** Puts a company the picker didn't list (one just added) in both the picker and the parent form. */

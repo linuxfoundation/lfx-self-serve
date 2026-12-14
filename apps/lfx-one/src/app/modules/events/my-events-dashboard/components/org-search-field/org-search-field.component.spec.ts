@@ -121,11 +121,29 @@ describe('OrgSearchFieldComponent', () => {
 
     it('opens the dialog when "+ Add" is chosen, without changing the company', async () => {
       const { field, parent, dialogService } = await mount('Vendor Corp Example', 'org-2');
+      field.onOrgSearch({ query: 'acme', originalEvent: new Event('input') });
 
       field.orgForm.controls.company.setValue(ORG_SEARCH_ADD_COMPANY_OPTION);
       field.onOrgSelect({ value: ORG_SEARCH_ADD_COMPANY_OPTION, originalEvent: new Event('click') });
 
       expect(dialogService.open).toHaveBeenCalledWith(AddCompanyDialogComponent, expect.objectContaining({ header: 'Add Company' }));
+      expect(field.orgForm.controls.company.value).toEqual({ id: 'org-2', name: 'Vendor Corp Example' });
+      expect(parent.getRawValue()).toEqual({ company: 'Vendor Corp Example', organizationID: 'org-2' });
+      // The search is forgotten, so typing "acme" again after the dialog searches again.
+      expect((field as unknown as { orgSearchQuery: () => string }).orgSearchQuery()).toBe('');
+    });
+
+    it('keeps the company the field held when the dialog is cancelled, even after leaving the field cleared it', async () => {
+      const { field, parent, dialogClosed } = await mount('Vendor Corp Example', 'org-2');
+
+      field.onOrgSelect({ value: ORG_SEARCH_ADD_COMPANY_OPTION, originalEvent: new Event('click') });
+      // The dialog takes focus; on that blur the forced selection clears a company that isn't in the results.
+      field.orgForm.controls.company.setValue(null);
+      field.onOrgBlur();
+      expect(parent.getRawValue()).toEqual({ company: '', organizationID: '' });
+
+      dialogClosed.next(undefined);
+
       expect(field.orgForm.controls.company.value).toEqual({ id: 'org-2', name: 'Vendor Corp Example' });
       expect(parent.getRawValue()).toEqual({ company: 'Vendor Corp Example', organizationID: 'org-2' });
     });
