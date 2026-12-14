@@ -857,12 +857,23 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     expect(ids(component)).toEqual([]);
     expect(component.hasMore()).toBe(false);
     for (const request of firstPages) request.flush({ data: [scopedRows[0]], page_token: 'next' });
-    // All pages now load up front (#7179) for both sources, so a page_token on page 1 triggers a
-    // follow-up fetch from each of them.
+    // Upcoming's list source now loads all pages up front (#7179); Past's list source still needs an
+    // explicit loadMore() for its next page. Either way, the calendar/stat source is eager for both
+    // views, so a page_token on page 1 always triggers one follow-up fetch from it.
     const nextPages = http.match((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next');
-    expect(nextPages).toHaveLength(2);
+    expect(nextPages).toHaveLength(view === 'past' ? 1 : 2);
     for (const request of nextPages) request.flush({ data: [scopedRows[1]] });
     flush();
+    if (view === 'past') {
+      // Only the calendar/stat source has its second page; the list's second page still needs Load More.
+      expect(ids(component)).toEqual(['scoped-first']);
+      expect(component.hasMore()).toBe(true);
+      component.loadMore();
+      http
+        .expectOne((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next')
+        .flush({ data: [scopedRows[1]] });
+      flush();
+    }
     expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     expect(view === 'past' ? component.pastMeetingsLoading() : component.meetingsLoading()).toBe(false);
     expect(component.hasMore()).toBe(false);

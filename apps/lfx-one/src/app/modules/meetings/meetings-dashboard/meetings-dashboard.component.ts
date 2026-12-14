@@ -36,6 +36,7 @@ import {
   MeLensMeetingFilters,
   Meeting,
   PageResult,
+  PaginatedResponse,
   PastMeeting,
   ProjectContext,
   ViewMode,
@@ -667,16 +668,27 @@ export class MeetingsDashboardComponent {
         // no date sort, so a project with >1 page of meetings can have today's meetings sorted past
         // page 1 and invisible until "Load More" fetched further pages. (#7179, #6770)
         const fetchPage = (pageToken?: string) =>
-          this.meetingService.getMeetingsByProjectPaginated(project.uid, undefined, pageToken, searchQuery || undefined, filters, {
-            ...this.rollupQueryOptions(),
-            pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
-          });
+          this.meetingService
+            .getMeetingsByProjectPaginated(project.uid, undefined, pageToken, searchQuery || undefined, filters, {
+              ...this.rollupQueryOptions(),
+              pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
+            })
+            // Per-page, so one failed page can't wipe out pages already fetched, and the cursor it
+            // was fetched with survives for a retry via loadMore() instead of being lost in toArray().
+            .pipe(catchError(() => of<PaginatedResponse<Meeting>>({ data: [], page_token: pageToken })));
         return fetchPage().pipe(
           expand((response) => (response.page_token ? fetchPage(response.page_token) : EMPTY)),
           take(10),
           toArray(),
-          map((responses): PageResult<Meeting> => ({ data: responses.flatMap((r) => r.data), page_token: undefined, reset: true })),
-          catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: true })),
+          map(
+            (responses): PageResult<Meeting> => ({
+              data: responses.flatMap((r) => r.data),
+              // Preserve the last page's cursor: if the 10-page cap was hit, this keeps hasMore()
+              // truthy and loadMore() able to fetch the remaining pages instead of stranding them.
+              page_token: responses.at(-1)?.page_token,
+              reset: true,
+            })
+          ),
           finalize(() => this.meetingsLoading.set(false))
         );
       })
@@ -1228,17 +1240,19 @@ export class MeetingsDashboardComponent {
           this.fpUpcomingLoading.set(true);
           // Max-size pages keep a rolled-up foundation (every sub-project's meetings) well inside the
           // 10-page cap, so the calendar and stat tiles are not cut short.
+          // Per-page, so one failed page can't wipe out pages already fetched.
           const fetchPage = (pageToken?: string) =>
-            this.meetingService.getMeetingsByProjectPaginated(projectUid, undefined, pageToken, undefined, undefined, {
-              ...this.rollupQueryOptions(),
-              pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
-            });
+            this.meetingService
+              .getMeetingsByProjectPaginated(projectUid, undefined, pageToken, undefined, undefined, {
+                ...this.rollupQueryOptions(),
+                pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
+              })
+              .pipe(catchError(() => of<PaginatedResponse<Meeting>>({ data: [], page_token: undefined })));
           return fetchPage().pipe(
             expand((response) => (response.page_token ? fetchPage(response.page_token) : EMPTY)),
             take(10),
             toArray(),
             map((responses) => this.filterAndSortUpcomingMeetings(responses.flatMap((r) => r.data))),
-            catchError(() => of([] as Meeting[])),
             finalize(() => this.fpUpcomingLoading.set(false))
           );
         })
@@ -1265,11 +1279,14 @@ export class MeetingsDashboardComponent {
           }
           const projectUid = project.uid;
           this.fpPastLoading.set(true);
+          // Per-page, so one failed page can't wipe out pages already fetched.
           const fetchPage = (pageToken?: string) =>
-            this.meetingService.getPastMeetingsByProjectPaginated(projectUid, pageToken, undefined, undefined, false, {
-              ...this.rollupQueryOptions(),
-              pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
-            });
+            this.meetingService
+              .getPastMeetingsByProjectPaginated(projectUid, pageToken, undefined, undefined, false, {
+                ...this.rollupQueryOptions(),
+                pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
+              })
+              .pipe(catchError(() => of<PaginatedResponse<PastMeeting>>({ data: [], page_token: undefined })));
           return fetchPage().pipe(
             expand((response) => (response.page_token ? fetchPage(response.page_token) : EMPTY)),
             take(10),
@@ -1278,10 +1295,6 @@ export class MeetingsDashboardComponent {
             tap((meetings) => {
               const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
               this.fpRecordingsCountLoading.set(this.filterRecentPastMeetings(meetings, cutoff).length > 0);
-            }),
-            catchError(() => {
-              this.fpRecordingsCountLoading.set(false);
-              return of([] as PastMeeting[]);
             }),
             finalize(() => this.fpPastLoading.set(false))
           );
