@@ -719,6 +719,31 @@ export function hasMeetingEnded(meeting: Meeting, occurrence?: MeetingOccurrence
 export const MEETING_END_BUFFER_MS = 40 * 60_000;
 
 /**
+ * Whether a meeting's upstream-resolved `next_occurrence_start_time` has already ended.
+ *
+ * Used as a fallback when a meeting's cached `occurrences` array yields no still-active entry — either
+ * because it's empty, or because every cached occurrence is cancelled. That cached array isn't guaranteed
+ * to carry every future occurrence (LFXV2-2054), so before treating such a series as ended, this checks
+ * the upstream-resolved `next_occurrence_start_time`.
+ *
+ * Deliberately does NOT fall back further to the series' own `start_time` the way
+ * {@link getUpcomingMeetingStartTime} does for display/sort: `start_time` is the series' origin date, and
+ * when every cached occurrence is cancelled that origin is frequently the very date that was cancelled —
+ * falling back to it would resurrect a cancelled/ended series into Upcoming (PR #7158 review: greptile-apps,
+ * cursor, copilot-pull-request-reviewer all flagged this). A missing `next_occurrence_start_time` is
+ * therefore treated as ended/not-rescued, matching the exclude-by-default behavior of {@link hasMeetingEnded}.
+ */
+export function hasUpcomingOccurrenceEnded(meeting: Meeting): boolean {
+  const start = meeting?.next_occurrence_start_time;
+  const startMs = start ? Date.parse(start) : Number.NaN;
+  if (Number.isNaN(startMs)) {
+    return true;
+  }
+  const endMs = startMs + resolveUpcomingMeetingDurationMinutes(meeting) * 60_000 + MEETING_END_BUFFER_MS;
+  return Date.now() > endMs;
+}
+
+/**
  * Picks the meeting a "Next Meeting" card should show: the one whose upcoming start is soonest.
  *
  * Recurring series keep their origin in `start_time`, which is often months in the past. Sorting
