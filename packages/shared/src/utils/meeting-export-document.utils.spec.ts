@@ -65,6 +65,9 @@ describe('summaryMarkdownToBlocks', () => {
       '***decision*** and ___note___',
       'Two **PR**s merged',
       'a lone ` backtick',
+      'Run ``echo `hostname` *.*`` now',
+      '** stray then **real** pair',
+      'Keep `` ` `` here',
     ].join('\n');
     expect(summaryMarkdownToBlocks(markdown).map((block) => block.text)).toEqual([
       'Use __dirname here',
@@ -78,6 +81,9 @@ describe('summaryMarkdownToBlocks', () => {
       'decision and note',
       'Two PRs merged',
       'a lone ` backtick',
+      'Run echo `hostname` *.* now',
+      '** stray then real pair',
+      'Keep ` here',
     ]);
   });
 

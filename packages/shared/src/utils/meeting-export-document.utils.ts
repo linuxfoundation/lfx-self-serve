@@ -64,25 +64,55 @@ const WORD_CHAR = /[\p{L}\p{N}_]/u;
 const CODE_SPAN_BASE = 0xe000;
 const CODE_SPAN_PLACEHOLDER = /[\uE000-\uF8FF]/g;
 
-/** Replaces each backtick pair with a placeholder and keeps its contents in `spans`; a lone backtick stays as text. */
+/**
+ * Replaces each code span with a placeholder and keeps its contents in `spans`.
+ * @description Like CommonMark, a span opens and closes on backtick runs of the same length, so ``a `b` c`` keeps its
+ * inner backticks; an unmatched run stays as text.
+ */
 function maskCodeSpans(text: string, spans: string[]): string {
+  const runs: { at: number; length: number }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '`') continue;
+    let end = i;
+    while (text[end] === '`') end++;
+    runs.push({ at: i, length: end - i });
+    i = end - 1;
+  }
+  // Run indexes per length, read with a forward cursor, so matching stays linear.
+  const byLength = new Map<number, { indexes: number[]; cursor: number }>();
+  runs.forEach((run, index) => {
+    const entry = byLength.get(run.length) ?? { indexes: [], cursor: 0 };
+    entry.indexes.push(index);
+    byLength.set(run.length, entry);
+  });
+
   let result = '';
   let from = 0;
-  let open = text.indexOf('`');
-  while (open !== -1 && spans.length < 0xf8ff - CODE_SPAN_BASE) {
-    const close = text.indexOf('`', open + 1);
-    if (close === -1) break;
-    result += text.slice(from, open) + String.fromCharCode(CODE_SPAN_BASE + spans.length);
-    spans.push(text.slice(open + 1, close));
-    from = close + 1;
-    open = text.indexOf('`', from);
+  let index = 0;
+  while (index < runs.length && spans.length < 0xf8ff - CODE_SPAN_BASE) {
+    const open = runs[index];
+    const entry = byLength.get(open.length)!;
+    while (entry.cursor < entry.indexes.length && entry.indexes[entry.cursor] <= index) entry.cursor++;
+    const closeIndex = entry.indexes[entry.cursor];
+    if (closeIndex === undefined) {
+      index++;
+      continue;
+    }
+    const close = runs[closeIndex];
+    let content = text.slice(open.at + open.length, close.at);
+    if (content.length > 1 && content.startsWith(' ') && content.endsWith(' ') && content.trim()) content = content.slice(1, -1);
+    result += text.slice(from, open.at) + String.fromCharCode(CODE_SPAN_BASE + spans.length);
+    spans.push(content);
+    from = close.at + close.length;
+    index = closeIndex + 1;
   }
   return result + text.slice(from);
 }
 
 /**
  * Removes `marker` pairs that wrap text; one forward pass, no regex backtracking.
- * @description Like CommonMark, `_` and `__` only open and close at word boundaries, so `snake_case` stays as written.
+ * @description Like CommonMark, each closer pairs with the nearest open marker before it, and `_` and `__` only open
+ * and close at word boundaries, so `snake_case` stays as written.
  */
 function stripMarkerPairs(text: string, marker: string): string {
   const underscore = marker[0] === '_';
@@ -90,24 +120,31 @@ function stripMarkerPairs(text: string, marker: string): string {
   const isSpace = (char: string | undefined): boolean => char === undefined || /\s/.test(char);
   // A marker touching another of its characters is part of a longer run, e.g. the stars in `2**10`.
   const isRun = (at: number): boolean => text[at - 1] === marker[0] || text[at + marker.length] === marker[0];
-  let result = '';
-  let from = 0;
-  let open = text.indexOf(marker);
-  while (open !== -1) {
-    const opens = !isRun(open) && !(underscore && isWord(text[open - 1])) && !isSpace(text[open + marker.length]);
-    if (!opens) {
-      open = text.indexOf(marker, open + 1);
+  const canOpen = (at: number): boolean => !(underscore && isWord(text[at - 1])) && !isSpace(text[at + marker.length]);
+  const canClose = (at: number): boolean => !isSpace(text[at - 1]) && !(underscore && isWord(text[at + marker.length]));
+
+  const openers: number[] = [];
+  const paired = new Set<number>();
+  let at = text.indexOf(marker);
+  while (at !== -1) {
+    if (isRun(at)) {
+      at = text.indexOf(marker, at + 1);
       continue;
     }
-    let close = text.indexOf(marker, open + marker.length);
-    while (close !== -1 && (isRun(close) || isSpace(text[close - 1]) || (underscore && isWord(text[close + marker.length])))) {
-      close = text.indexOf(marker, close + 1);
+    if (openers.length && canClose(at)) {
+      paired.add(openers.pop()!);
+      paired.add(at);
+    } else if (canOpen(at)) {
+      openers.push(at);
     }
-    // A close never depends on its opener, so with none ahead no later opener can match either.
-    if (close === -1) break;
-    result += text.slice(from, open) + text.slice(open + marker.length, close);
-    from = close + marker.length;
-    open = text.indexOf(marker, from);
+    at = text.indexOf(marker, at + marker.length);
+  }
+
+  let result = '';
+  let from = 0;
+  for (const position of [...paired].sort((a, b) => a - b)) {
+    result += text.slice(from, position);
+    from = position + marker.length;
   }
   return result + text.slice(from);
 }

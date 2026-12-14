@@ -39,8 +39,8 @@ export function renderMeetingExportPdf(content: MeetingExportDocument): Promise<
     for (const block of content.blocks) {
       if (block.type === 'heading') {
         doc.moveDown(0.5).font('Bold').fontSize(bodySize);
-        // Room for the heading and one body line, so a heading never ends a page.
-        if (doc.y + doc.currentLineHeight(true) * 2 > doc.page.maxY()) doc.addPage();
+        // Room for the whole wrapped heading and one body line, so a heading never ends a page.
+        if (doc.y + doc.heightOfString(block.text, { width }) + doc.currentLineHeight(true) > doc.page.maxY()) doc.addPage();
         doc.text(block.text, margin, doc.y, { width });
       } else if (block.type === 'bullet') {
         doc.font('Body').fontSize(bodySize);

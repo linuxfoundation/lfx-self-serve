@@ -76,17 +76,18 @@ describe('renderMeetingExportPdf bullets', () => {
 });
 
 describe('renderMeetingExportPdf headings', () => {
-  it('never leaves a heading as the last line of a page', async () => {
+  it('never leaves a wrapped heading at the foot of a page', async () => {
     const original = PDFDocument.prototype.text;
     for (let filler = 30; filler <= 60; filler++) {
       const pages = new Map<string, unknown>();
       const textSpy = vi.spyOn(PDFDocument.prototype, 'text').mockImplementation(function (this: PDFKit.PDFDocument, ...args: unknown[]) {
-        if (args[0] === 'Heading' || args[0] === 'After') pages.set(args[0], this.page);
+        if (typeof args[0] === 'string' && (args[0].startsWith('Heading') || args[0] === 'After'))
+          pages.set(args[0].startsWith('Heading') ? 'Heading' : 'After', this.page);
         return (original as (...params: unknown[]) => PDFKit.PDFDocument).apply(this, args);
       });
       const blocks = [
         ...Array.from({ length: filler }, (_, i) => ({ type: 'paragraph' as const, text: `Line ${i}` })),
-        { type: 'heading' as const, text: 'Heading' },
+        { type: 'heading' as const, text: `Heading ${'that wraps onto a second and third line '.repeat(6)}` },
         { type: 'paragraph' as const, text: 'After' },
       ];
 
