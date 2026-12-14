@@ -344,7 +344,13 @@ export function getMentorshipActivityDateRange(
   if (!option || (!('days' in option) && !('months' in option))) return {};
   const from = new Date(now);
   if ('days' in option) from.setDate(from.getDate() - option.days);
-  if ('months' in option) from.setMonth(from.getMonth() - option.months);
+  if ('months' in option) {
+    // Cap the day at the target month's last day: Feb 29 minus 12 months is Feb 28, not Mar 1.
+    const day = from.getDate();
+    from.setDate(1);
+    from.setMonth(from.getMonth() - option.months);
+    from.setDate(Math.min(day, new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate()));
+  }
   return { from: from.toISOString() };
 }
 

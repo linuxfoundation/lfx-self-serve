@@ -336,6 +336,8 @@ describe('getMentorshipActivityDateRange', () => {
     expect(getMentorshipActivityDateRange('all', {}, now)).toEqual({});
     expect(getMentorshipActivityDateRange('7d', {}, now)).toEqual({ from: new Date(2026, 11, 7, 15, 30).toISOString() });
     expect(getMentorshipActivityDateRange('12m', {}, now)).toEqual({ from: new Date(2025, 11, 14, 15, 30).toISOString() });
+    expect(getMentorshipActivityDateRange('12m', {}, new Date(2028, 1, 29, 15, 30))).toEqual({ from: new Date(2027, 1, 28, 15, 30).toISOString() });
+    expect(getMentorshipActivityDateRange('12m', {}, new Date(2027, 2, 31, 9, 0))).toEqual({ from: new Date(2026, 2, 31, 9, 0).toISOString() });
   });
 
   it('covers whole local days for a custom range, either end optional, and swaps an inverted one', () => {
