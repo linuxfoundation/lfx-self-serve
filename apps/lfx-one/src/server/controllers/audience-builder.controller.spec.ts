@@ -845,6 +845,14 @@ describe('attachExisting', () => {
     expect(JSON.stringify(nextError(next).toResponse())).toContain(`together cannot name more than ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS}`);
   });
 
+  it('does not apply the combined cap to the single-master form, which campaign-service does not cap together', async () => {
+    proxyMethods.attachExisting.mockResolvedValue(attached);
+    const sup = Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS }, (_, i) => String(5000 + i));
+    await controller.attachExisting(buildReq({ briefId: 'brief-1', masterListId: '501', suppressionListIds: sup }), buildRes(), next);
+    expect(next).not.toHaveBeenCalled();
+    expect(proxyMethods.attachExisting).toHaveBeenCalledTimes(1);
+  });
+
   it('counts distinct ids on each side for the combined cap, as campaign-service does', async () => {
     proxyMethods.attachExisting.mockResolvedValue(attached);
     const sup = Array.from({ length: AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 1 }, (_, i) => String(5000 + i));

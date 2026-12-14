@@ -5,6 +5,7 @@ import { DatePipe } from '@angular/common';
 import { Component, computed, input, output } from '@angular/core';
 import { AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS, AUDIENCE_ATTACH_MAX_LIST_IDS, AUDIENCE_LAST_SENT_MATCH_REASONS } from '@lfx-one/shared/constants';
 
+import { attachExceedsCombinedCap } from '@lfx-one/shared/utils';
 import type { AudienceLastSentEmail, AudienceListBrief, AudienceListRef, AudienceMasterListBrief, AudienceStandingExpansion } from '@lfx-one/shared/interfaces';
 
 /**
@@ -319,7 +320,8 @@ export class AudienceLastSentComponent {
     if (usable.length > AUDIENCE_ATTACH_MAX_LIST_IDS || sentExclusions.size > AUDIENCE_ATTACH_MAX_LIST_IDS) {
       return `This send's lists, with the exclusions ticked here, come to more than ${AUDIENCE_ATTACH_MAX_LIST_IDS} on one side, more than one attach can carry. Copy the selection and narrow it instead.`;
     }
-    if (includeIds.size + sentExclusions.size > AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS) {
+    // A send with one list is reused as its master, which campaign-service does not cap together.
+    if (attachExceedsCombinedCap(includeIds.size > 1 ? includeIds.size : 0, sentExclusions.size)) {
       return `This send's lists and the exclusions ticked here come to more than ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS} together, more than one attach can carry. Copy the selection and narrow it instead.`;
     }
     return null;

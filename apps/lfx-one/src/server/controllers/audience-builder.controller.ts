@@ -16,6 +16,7 @@ import {
   CAMPAIGN_EMAIL_STAGES,
   CAMPAIGN_NEWSLETTER_BRAND_MAX_LENGTH,
 } from '@lfx-one/shared/constants';
+import { attachExceedsCombinedCap } from '@lfx-one/shared/utils/campaign-audience.utils';
 import { NextFunction, Request, Response } from 'express';
 
 import type {
@@ -900,11 +901,11 @@ export class AudienceBuilderController {
       next(invalid(req, 'audience_attach_existing', 'suppressionListIds', MISSING_SUPPRESSION_MESSAGE));
       return;
     }
-    // campaign-service also caps the include and suppression lists TOGETHER (each is read back
-    // from HubSpot with its own call), counting distinct ids on each side. Checked here so the
-    // operator gets the reason instead of an upstream 400.
-    const combined = new Set(includeListIds ?? [masterListId]).size + new Set(suppressionListIds).size;
-    if (combined > AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS) {
+    // campaign-service also caps include_list_ids and the suppressions TOGETHER (each is read
+    // back from HubSpot with its own call), counting distinct ids on each side. It does not apply
+    // that cap to the single-master form, so neither does this. Checked here so the operator gets
+    // the reason instead of an upstream 400.
+    if (attachExceedsCombinedCap(includeListIds ? new Set(includeListIds).size : 0, new Set(suppressionListIds).size)) {
       next(
         invalid(
           req,

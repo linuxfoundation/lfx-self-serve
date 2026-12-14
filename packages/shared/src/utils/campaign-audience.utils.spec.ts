@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { toPlatformAudienceView } from './campaign-audience.utils';
+import { AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS } from '../constants/campaign.constants';
+import { attachExceedsCombinedCap, toPlatformAudienceView } from './campaign-audience.utils';
 
 describe('toPlatformAudienceView', () => {
   it('splits Meta buckets into age/gender and placement, labels missing values Unknown, and converts micros', () => {
@@ -120,5 +121,18 @@ describe('toPlatformAudienceView', () => {
     expect(view.sections[0].rows[0].label).toBe('urn:li:function:8');
     expect(view.currency).toBe('USD');
     expect(view.approximate).toBe(true);
+  });
+});
+
+describe('attachExceedsCombinedCap', () => {
+  const cap = AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS;
+  it.each([
+    ['include lists and suppressions exactly at the cap', 150, cap - 150, false],
+    ['include lists and suppressions one past the cap', 150, cap - 149, true],
+    ['a single include list sent as include_list_ids, past the cap', 1, cap, true],
+    ['the single-master form with a full suppression array, which campaign-service does not cap together', 0, cap, false],
+    ['the single-master form past any sum', 0, cap * 2, false],
+  ])('%s', (_label, includes, suppressions, expected) => {
+    expect(attachExceedsCombinedCap(includes, suppressions)).toBe(expected);
   });
 });
