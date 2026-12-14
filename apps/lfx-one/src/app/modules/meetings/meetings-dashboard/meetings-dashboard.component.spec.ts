@@ -857,11 +857,15 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     expect(ids(component)).toEqual([]);
     expect(component.hasMore()).toBe(false);
     for (const request of firstPages) request.flush({ data: [scopedRows[0]], page_token: 'next' });
-    http.expectOne((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next').flush({ data: [scopedRows[1]] });
+    // All pages now load up front (#7179) for both sources, so a page_token on page 1 triggers a
+    // follow-up fetch from each of them.
+    const nextPages = http.match((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next');
+    expect(nextPages).toHaveLength(2);
+    for (const request of nextPages) request.flush({ data: [scopedRows[1]] });
     flush();
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     expect(view === 'past' ? component.pastMeetingsLoading() : component.meetingsLoading()).toBe(false);
-    expect(component.hasMore()).toBe(true);
+    expect(component.hasMore()).toBe(false);
 
     // Later personal-cache replies and personal-only filter changes cannot reset scoped rows/cursors.
     if (view === 'past') users.refreshUserPastMeetings();
@@ -870,34 +874,27 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     http.expectOne(personalEndpoint).flush([refreshedPersonal]);
     flush();
     expect(personalRows.at(-1)?.map((meeting) => meeting.id)).toEqual(['refreshed-personal']);
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     meetings.markRegistrationRemoved(personalRow.id);
     flush();
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     component.onFoundationFilterChange('unrelated-foundation');
     flush();
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     component.onProjectFilterChange('unrelated-project');
     flush();
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     respond(component, 'accepted');
     organize(component);
     component.hideDeclined.set(true);
     flush();
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     users.user.set({ 'https://sso.linuxfoundation.org/claims/username': 'next-viewer' } as User);
-    flush();
-    expect(ids(component)).toEqual(['scoped-first']);
-    expect(component.hasMore()).toBe(true);
-    http.expectNone((request) => request.url === scopedEndpoint);
-
-    component.loadMore();
-    expect(component.loadingMore()).toBe(true);
-    expect(ids(component)).toEqual(['scoped-first']);
-    http.expectOne((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next').flush({ data: [scopedRows[1]] });
     flush();
     expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     expect(component.hasMore()).toBe(false);
+    http.expectNone((request) => request.url === scopedEndpoint);
+
     component.viewMode.set('calendar');
     flush();
     expect(component.isCalendarView()).toBe(true);
@@ -1090,7 +1087,7 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       });
     });
 
-    it('cancels an in-flight page fetch when the query changes, applying only the new query\'s own pages (#7179)', () => {
+    it("cancels an in-flight page fetch when the query changes, applying only the new query's own pages (#7179)", () => {
       // All pages now load up front (#7179), inside a single switchMap chain keyed on the query
       // inputs — so a filter change mid-fetch cancels the stale chain via switchMap itself, rather
       // than needing the old manual upcomingQueryVersion check used by the retired Load More path.
