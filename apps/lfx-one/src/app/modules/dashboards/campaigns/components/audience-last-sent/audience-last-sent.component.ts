@@ -3,7 +3,7 @@
 
 import { DatePipe } from '@angular/common';
 import { Component, computed, input, output } from '@angular/core';
-import { AUDIENCE_ATTACH_MAX_LIST_IDS, AUDIENCE_LAST_SENT_MATCH_REASONS } from '@lfx-one/shared/constants';
+import { AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS, AUDIENCE_ATTACH_MAX_LIST_IDS, AUDIENCE_LAST_SENT_MATCH_REASONS } from '@lfx-one/shared/constants';
 
 import type { AudienceLastSentEmail, AudienceListBrief, AudienceListRef, AudienceMasterListBrief, AudienceStandingExpansion } from '@lfx-one/shared/interfaces';
 
@@ -304,8 +304,9 @@ export class AudienceLastSentComponent {
     if (email.suppressionLists.some((list) => list.missing)) {
       return 'A suppression list this send used no longer resolves. Copy the selection and review suppression instead.';
     }
-    // The BFF refuses more than AUDIENCE_ATTACH_MAX_LIST_IDS ids per array, while campaign-service
-    // can record a send with up to 200 include lists; reusing such a send always ended in a 400.
+    // An attach carries at most AUDIENCE_ATTACH_MAX_LIST_IDS ids per array and
+    // AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS on both sides together (campaign-service's own bounds),
+    // so a send past either cannot be reused in one attach.
     // The exclusions counted are what the attach actually POSTS: the send's own suppressions plus
     // every current tick and Exclude mark (`pendingExclusionIds`). A list on BOTH sides is not
     // subtracted: the attach refuses that overlap outright (it would drop an exclusion the operator
@@ -317,6 +318,9 @@ export class AudienceLastSentComponent {
     }
     if (usable.length > AUDIENCE_ATTACH_MAX_LIST_IDS || sentExclusions.size > AUDIENCE_ATTACH_MAX_LIST_IDS) {
       return `This send's lists, with the exclusions ticked here, come to more than ${AUDIENCE_ATTACH_MAX_LIST_IDS} on one side, more than one attach can carry. Copy the selection and narrow it instead.`;
+    }
+    if (includeIds.size + sentExclusions.size > AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS) {
+      return `This send's lists and the exclusions ticked here come to more than ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS} together, more than one attach can carry. Copy the selection and narrow it instead.`;
     }
     return null;
   }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS,
   AUDIENCE_ATTACH_MAX_LIST_IDS,
   AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH,
   AUDIENCE_CUSTOM_OPERATORS,
@@ -897,6 +898,21 @@ export class AudienceBuilderController {
     // Same server-side gate as compose: an attach records a send, so it must carry a suppression list.
     if (suppressionListIds.length === 0) {
       next(invalid(req, 'audience_attach_existing', 'suppressionListIds', MISSING_SUPPRESSION_MESSAGE));
+      return;
+    }
+    // campaign-service also caps the include and suppression lists TOGETHER (each is read back
+    // from HubSpot with its own call), counting distinct ids on each side. Checked here so the
+    // operator gets the reason instead of an upstream 400.
+    const combined = new Set(includeListIds ?? [masterListId]).size + new Set(suppressionListIds).size;
+    if (combined > AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS) {
+      next(
+        invalid(
+          req,
+          'audience_attach_existing',
+          'suppressionListIds',
+          `includeListIds and suppressionListIds together cannot name more than ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS} lists`
+        )
+      );
       return;
     }
     if (body.inclusionSummary !== undefined && typeof body.inclusionSummary !== 'string') {

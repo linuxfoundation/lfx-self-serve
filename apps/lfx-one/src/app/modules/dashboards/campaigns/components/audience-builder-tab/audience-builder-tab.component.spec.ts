@@ -9,6 +9,7 @@ import { map, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS,
   AUDIENCE_ATTACH_MAX_LIST_IDS,
   AUDIENCE_INCLUSION_SUMMARY_MAX_LENGTH,
   AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS,
@@ -986,6 +987,28 @@ describe('AudienceBuilderTabComponent', () => {
       expect(tab.canUseSelectionDirectly(), 'direct use offered for a selection the BFF refuses').toBe(false);
       expect(tab.directUseLimitMessage()).toContain(`at most ${AUDIENCE_ATTACH_MAX_LIST_IDS} lists`);
       expect(host().querySelector('[data-testid="campaigns-audience-use-direct-limit"]')).not.toBeNull();
+    });
+
+    it('does not offer direct use past the combined attach cap, while compose stays available', async () => {
+      // campaign-service caps an attach's include and suppression lists together; compose has no
+      // such cap, so only direct use is gated on it.
+      await renderWithDiscovery({ briefId: 'brief-1' });
+      const tab = fixture.componentInstance as unknown as {
+        inclusion: { set: (m: ReadonlyMap<string, string>) => void };
+        exclusion: { set: (m: ReadonlyMap<string, string>) => void };
+        canUseSelectionDirectly: () => boolean;
+        directUseLimitMessage: () => string;
+        listLimitMessage: () => string;
+      };
+      const lists = (from: number, n: number): ReadonlyMap<string, string> =>
+        new Map(Array.from({ length: n }, (_, i) => [String(from + i), `List ${i}`] as [string, string]));
+      tab.inclusion.set(lists(6000, 150));
+      tab.exclusion.set(lists(7000, AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 149));
+      fixture.detectChanges();
+
+      expect(tab.listLimitMessage(), 'each side is within its own cap').toBe('');
+      expect(tab.canUseSelectionDirectly(), 'direct use offered past the combined cap').toBe(false);
+      expect(tab.directUseLimitMessage()).toContain(`at most ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS} lists together`);
     });
 
     it('does not offer compose past the BFF cap on selected or excluded lists, and says why', async () => {

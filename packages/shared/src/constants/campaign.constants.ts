@@ -6718,9 +6718,19 @@ export const HUBSPOT_CONTENT_HOST_PATTERN = /^(?:[a-z0-9-]+\.)+(?:hubspotusercon
 
 /**
  * The most list ids one audience-builder request may carry per array (include, suppression,
- * exclude). The BFF refuses more; the Audience tab checks the same bound before offering an action.
+ * exclude). campaign-service's own bound for every one of those arrays (attach-existing includes
+ * and suppressions, compose-master exclusions, QA send suppressions); a narrower one here refused
+ * sends the service records. The BFF refuses more; the Audience tab checks the same bound before
+ * offering an action.
  */
-export const AUDIENCE_ATTACH_MAX_LIST_IDS = 50;
+export const AUDIENCE_ATTACH_MAX_LIST_IDS = 200;
+
+/**
+ * The most include and suppression lists one attach-existing may name together. campaign-service
+ * reads every one back from HubSpot with its own call, so it caps the two arrays together as well
+ * as each alone; without the same check here such an attach only failed upstream.
+ */
+export const AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS = 200;
 
 /** The most list ids campaign-service's preview-count unions in one request (a 400 past it). */
 export const AUDIENCE_PREVIEW_MAX_LIST_IDS = 50;
