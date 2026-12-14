@@ -1367,6 +1367,12 @@ describe('MentorshipAdminController', () => {
       [{ from: 'yesterday' }, 'a date that is not RFC 3339'],
       [{ to: '2026-12-09' }, 'a date without a time'],
       [{ from: '2026-12-01T10:00:00' }, 'a time without an offset'],
+      [{ from: '2026-02-30T00:00:00Z' }, 'a day the month does not have'],
+      [{ from: '2026-13-01T00:00:00Z' }, 'a month out of range'],
+      [{ to: '2026-12-09T24:00:00Z' }, 'hour 24'],
+      [{ to: '2026-12-09T23:60:00Z' }, 'minute 60'],
+      [{ from: '2026-12-01T00:00:00+24:00' }, 'an offset out of range'],
+      [{ from: '2026-12-01T00:00:00.1239Z' }, 'more than millisecond precision'],
       [{ from: '2026-12-09T00:00:00Z', to: '2026-12-01T00:00:00Z' }, 'from later than to'],
       [{ action: ['term-closed', 'term-reopened'] }, 'a repeated parameter'],
     ])('refuses %j (%s) with a validation error, without reading', async (query) => {
@@ -1376,6 +1382,18 @@ describe('MentorshipAdminController', () => {
 
       expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
       expect(read).not.toHaveBeenCalled();
+    });
+
+    it('accepts a leap day and a millisecond fraction', async () => {
+      const read = vi.spyOn(MentorshipActivityService.prototype, 'getProgramActivity').mockResolvedValue({ data: [] });
+
+      await controller.getProgramActivity(
+        buildReq({ from: '2028-02-29T00:00:00.5Z', to: '2028-02-29T23:59:59.999-05:00' }, { programId: PROGRAM_ID }),
+        activityRes(),
+        next
+      );
+
+      expect(read).toHaveBeenCalledWith(expect.anything(), PROGRAM_ID, { action: undefined, from: '2028-02-29T00:00:00.500Z', to: '2028-03-01T04:59:59.999Z' });
     });
 
     it.each(['getProgramActivity', 'getProgramActivityAccess'] as const)('%s refuses a program id that is not a UUID', async (handler) => {

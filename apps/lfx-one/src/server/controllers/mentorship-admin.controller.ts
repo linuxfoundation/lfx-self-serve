@@ -841,12 +841,23 @@ export class MentorshipAdminController {
   private parseActivityInstant(req: Request, name: 'from' | 'to', operation: string): string | undefined {
     const value = getStrictStringQueryParam(req, name, operation);
     if (value === undefined) return undefined;
-    const instant = new Date(value);
-    // RFC 3339 requires the offset; without one, Date would read the time in the server's own zone.
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i.test(value) || Number.isNaN(instant.getTime())) {
-      throw ServiceValidationError.forField(name, `${name} must be an RFC 3339 date and time`, { operation });
+    // RFC 3339 with an offset (without one, Date would read the server's own zone) and at most millisecond precision,
+    // the finest query-service accepts. Date rolls an impossible value over (Feb 30 becomes Mar 2, 24:00 the next day)
+    // rather than rejecting it, so each part is checked before the value is normalized.
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(?:Z|[+-](\d{2}):(\d{2}))$/i.exec(value);
+    if (!match || !this.isCalendarInstant(match)) {
+      throw ServiceValidationError.forField(name, `${name} must be an RFC 3339 date and time, with an offset and at most millisecond precision`, {
+        operation,
+      });
     }
-    return instant.toISOString();
+    return new Date(value).toISOString();
+  }
+
+  /** Whether the parts of a matched RFC 3339 instant name a real date, time and offset. */
+  private isCalendarInstant(match: RegExpExecArray): boolean {
+    const [year, month, day, hour, minute, second, offsetHour, offsetMinute] = match.slice(1).map((part) => Number(part ?? 0));
+    const realDay = day >= 1 && day === new Date(Date.UTC(year, month - 1, day)).getUTCDate();
+    return month >= 1 && month <= 12 && realDay && hour <= 23 && minute <= 59 && second <= 59 && offsetHour <= 23 && offsetMinute <= 59;
   }
 
   private requireUuidParam(req: Request, name: 'programId' | 'applicationId' | 'termId' | 'memberId' | 'taskId' | 'projectUid', operation: string): string {
