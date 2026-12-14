@@ -279,6 +279,24 @@ export function getMentorshipLensQueryParams(lens: Lens | undefined, slug: strin
   return (lens === 'project' || lens === 'foundation') && slug ? { project: slug } : {};
 }
 
+/**
+ * The Technologies kept in upstream's comma-separated `industry`: trimmed, blanks dropped, repeats dropped
+ * (case-insensitive) keeping the first spelling. Shared by the enroll form and the Activity tab, so both agree.
+ */
+export function splitMentorshipTechnologies(industry: string | null | undefined): string[] {
+  const seen = new Set<string>();
+  const technologies: string[] = [];
+  for (const part of (industry ?? '').split(',')) {
+    const technology = part.trim();
+    const key = technology.toLowerCase();
+    if (technology && !seen.has(key)) {
+      seen.add(key);
+      technologies.push(technology);
+    }
+  }
+  return technologies;
+}
+
 /** The admin program-detail tabs a program shows: a pending program has no mentees or mentors yet, so only Terms. */
 export function getMentorshipProgramDetailTabs(status: MentorshipProgramStatus): readonly MentorshipProgramDetailTabDefinition[] {
   return status === 'pending-review' ? MENTORSHIP_PROGRAM_DETAIL_TABS.filter((tab) => tab.value === 'terms') : MENTORSHIP_PROGRAM_DETAIL_TABS;

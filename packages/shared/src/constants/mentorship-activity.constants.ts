@@ -54,6 +54,62 @@ export const MENTORSHIP_ACTIVITY_SNAPSHOT_VALUES = {
   PROGRAM_ADMIN: 'program_admin',
 } as const;
 
+/**
+ * The fields an edit lists, per audited type, in display order, with how each is compared. `status` is left out: the row's
+ * label ("Approved", "Closed", "Request approved") already says what it changed to. A field missing here is not listed.
+ * - `value`: old and new text; `date`: the same, formatted in the viewer's locale by the tab; `boolean`: "Yes" or "No";
+ * - `member-type`: "Mentor" or "Program Admin";
+ * - `text`: the full old and new plain text, from the stored HTML; `changed-only`: only that it changed;
+ * - `set`: the items added and removed; `technologies`: a set kept as one comma-separated string.
+ */
+export const MENTORSHIP_ACTIVITY_FIELDS = {
+  [MENTORSHIP_ACTIVITY_OBJECT_TYPES.PROGRAM]: [
+    { field: 'name', label: 'Name', diff: 'value' },
+    { field: 'description', label: 'Description', diff: 'text' },
+    { field: 'skills', label: 'Skills', diff: 'set' },
+    { field: 'industry', label: 'Technologies', diff: 'technologies' },
+    { field: 'website_url', label: 'Website', diff: 'value' },
+    { field: 'repo_link', label: 'Repository', diff: 'value' },
+    { field: 'code_of_conduct', label: 'Code of conduct', diff: 'changed-only' },
+    { field: 'logo_url', label: 'Logo', diff: 'changed-only' },
+    { field: 'task_templates', label: 'Task templates', diff: 'changed-only' },
+    { field: 'is_paid', label: 'Paid program', diff: 'boolean' },
+    { field: 'accept_applications', label: 'Accepting applications', diff: 'boolean' },
+    { field: 'terms_and_conditions', label: 'Terms and conditions', diff: 'boolean' },
+    { field: 'cii_project_id', label: 'CII project ID', diff: 'value' },
+    // The snapshot holds the project's ID, not its name.
+    { field: 'project_uid', label: 'Project', diff: 'changed-only' },
+    { field: 'slug', label: 'Slug', diff: 'value' },
+  ],
+  [MENTORSHIP_ACTIVITY_OBJECT_TYPES.TERM]: [
+    { field: 'name', label: 'Name', diff: 'value' },
+    { field: 'application_start_date', label: 'Applications open', diff: 'date' },
+    { field: 'application_end_date', label: 'Applications close', diff: 'date' },
+    { field: 'start_date_time', label: 'Term starts', diff: 'date' },
+    { field: 'end_date_time', label: 'Term ends', diff: 'date' },
+  ],
+  [MENTORSHIP_ACTIVITY_OBJECT_TYPES.MEMBER]: [
+    { field: 'member_type', label: 'Role', diff: 'member-type' },
+    { field: 'username', label: 'LF username', diff: 'value' },
+  ],
+} as const;
+
+/** How a member type reads in a change. A Map, so only these keys match: a stored value is never read as a property. */
+export const MENTORSHIP_ACTIVITY_MEMBER_TYPE_LABELS: ReadonlyMap<string, string> = new Map([
+  ['mentor', 'Mentor'],
+  ['program_admin', 'Program Admin'],
+]);
+
+/** How a boolean field reads in a change. */
+export const MENTORSHIP_ACTIVITY_BOOLEAN_LABELS = { YES: 'Yes', NO: 'No' } as const;
+
+/** Member display names: usernames looked up per request in batches of this size, within this budget (best effort). */
+export const MENTORSHIP_ACTIVITY_NAME_LOOKUP_BATCH_SIZE = 8;
+export const MENTORSHIP_ACTIVITY_NAME_LOOKUP_BUDGET_MS = 2000;
+/** A looked-up display name is reused for this long, across requests; at most this many are kept. */
+export const MENTORSHIP_ACTIVITY_NAME_CACHE_TTL_MS = 5 * 60 * 1000;
+export const MENTORSHIP_ACTIVITY_NAME_CACHE_MAX_ENTRIES = 2000;
+
 /** Every label the tab shows. Filter options match rows by these exact strings. */
 export const MENTORSHIP_ACTIVITY_LABELS = {
   CREATED: 'Created',

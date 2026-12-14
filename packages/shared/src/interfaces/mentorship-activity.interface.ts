@@ -69,11 +69,16 @@ export interface MentorshipActivityActor {
 /**
  * One changed field of an edit. `value` has `before` and `after`; `text` has the full plain text of both; `changed-only`
  * says only that it changed; `set` lists what was `added` and `removed`.
+ *
+ * Every string here is what a program admin typed. Show it as text only (`{{ }}` interpolation): never as HTML, and never
+ * as a link, since Website and Repository are not checked to be http(s) URLs.
  */
 export interface MentorshipActivityFieldChange {
   field: string;
   label: string;
   kind: 'value' | 'text' | 'changed-only' | 'set';
+  /** `date`: `before` and `after` are ISO dates for the tab to format in the viewer's locale. */
+  format?: 'date';
   before?: string | null;
   after?: string | null;
   added?: string[];
@@ -85,7 +90,10 @@ export interface MentorshipProgramActivity {
   id: string;
   occurredAt: string;
   subject: MentorshipActivitySubject;
-  /** The term's name, or the member's LF username; "Email invitation" for a member with none; null for the program. */
+  /**
+   * The term's name, or the member's display name (their LF username when it cannot be looked up); "Email invitation" for a
+   * member with no username; null for the program.
+   */
   objectName: string | null;
   action: MentorshipHistoryAction;
   label: string;

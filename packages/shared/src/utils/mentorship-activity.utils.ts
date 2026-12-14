@@ -3,8 +3,11 @@
 
 import {
   MENTORSHIP_ACTIVITY_ACTION_FILTERS,
+  MENTORSHIP_ACTIVITY_BOOLEAN_LABELS,
   MENTORSHIP_ACTIVITY_EMAIL_INVITATION_NAME,
+  MENTORSHIP_ACTIVITY_FIELDS,
   MENTORSHIP_ACTIVITY_LABELS,
+  MENTORSHIP_ACTIVITY_MEMBER_TYPE_LABELS,
   MENTORSHIP_ACTIVITY_OBJECT_TYPES,
   MENTORSHIP_ACTIVITY_SELF_SERVICE_LABELS,
   MENTORSHIP_ACTIVITY_SNAPSHOT_VALUES,
@@ -14,6 +17,7 @@ import {
 import type {
   MentorshipActivityActionFilter,
   MentorshipActivityActor,
+  MentorshipActivityFieldChange,
   MentorshipActivityObjectType,
   MentorshipActivitySubject,
   MentorshipHistoryAction,
@@ -21,6 +25,8 @@ import type {
   MentorshipHistoryEvent,
   MentorshipProgramActivity,
 } from '../interfaces/mentorship-activity.interface';
+import { htmlToPlainText } from './html-utils';
+import { splitMentorshipTechnologies } from './mentorship.utils';
 
 const USER_REF_PREFIX = 'user:';
 const SERVICE_REF_PREFIX = 'service:';
@@ -154,7 +160,7 @@ function getSubjectAndName(event: MentorshipHistoryEvent): { subject: Mentorship
 /**
  * One history entry as a row of the Activity tab, or null when the tab does not show it: an entry with no content (a
  * starting state or a projection refresh adds no history; mapping rule 0), an unknown type, or a hidden membership entry.
- * A member is named by their LF username; display names are not looked up yet.
+ * A member is named by their LF username here; the server replaces it with their display name (mapping rule 5).
  */
 export function toMentorshipProgramActivity(event: MentorshipHistoryEvent): MentorshipProgramActivity | null {
   if (!event.content || (!event.content.before && !event.content.after)) return null;
@@ -167,8 +173,106 @@ export function toMentorshipProgramActivity(event: MentorshipHistoryEvent): Ment
     action: event.action,
     label,
     actor: getMentorshipActivityActor(event.attribution),
-    changes: [],
+    changes: event.action === 'updated' ? getMentorshipActivityChanges(event) : [],
   };
+}
+
+function emptyToNull(value: unknown): unknown {
+  return value === undefined || value === '' ? null : value;
+}
+
+/** A stored scalar as text, or null when empty. */
+function displayValue(value: unknown): string | null {
+  return value === null || value === undefined || value === '' ? null : String(value);
+}
+
+function booleanValue(value: unknown): string | null {
+  if (typeof value !== 'boolean') return displayValue(value);
+  return value ? MENTORSHIP_ACTIVITY_BOOLEAN_LABELS.YES : MENTORSHIP_ACTIVITY_BOOLEAN_LABELS.NO;
+}
+
+function memberTypeValue(value: unknown): string | null {
+  const text = displayValue(value);
+  return text === null ? null : (MENTORSHIP_ACTIVITY_MEMBER_TYPE_LABELS.get(text) ?? text);
+}
+
+/** The distinct, non-blank items of a stored list, or of Technologies kept as one comma-separated string. */
+function setItems(value: unknown, commaSeparated: boolean): string[] {
+  if (commaSeparated) return splitMentorshipTechnologies(typeof value === 'string' ? value : null);
+  const raw = Array.isArray(value) ? value : [];
+  const seen = new Set<string>();
+  const items: string[] = [];
+  for (const entry of raw) {
+    const item = typeof entry === 'string' ? entry.trim() : '';
+    if (item && !seen.has(item.toLowerCase())) {
+      seen.add(item.toLowerCase());
+      items.push(item);
+    }
+  }
+  return items;
+}
+
+function setChange(field: string, label: string, before: unknown, after: unknown, commaSeparated: boolean): MentorshipActivityFieldChange | null {
+  const beforeItems = setItems(before, commaSeparated);
+  const afterItems = setItems(after, commaSeparated);
+  const lowered = (items: string[]): Set<string> => new Set(items.map((item) => item.toLowerCase()));
+  const beforeKeys = lowered(beforeItems);
+  const afterKeys = lowered(afterItems);
+  const added = afterItems.filter((item) => !beforeKeys.has(item.toLowerCase()));
+  const removed = beforeItems.filter((item) => !afterKeys.has(item.toLowerCase()));
+  return added.length || removed.length ? { field, label, kind: 'set', added, removed } : null;
+}
+
+/**
+ * The fields an update changed, in display order (contracts/activity-tab.md, mapping rule 3), compared from the before and
+ * after snapshots. `status` is not listed: the row's label says what it became.
+ */
+export function getMentorshipActivityChanges(event: MentorshipHistoryEvent): MentorshipActivityFieldChange[] {
+  const fields = MENTORSHIP_ACTIVITY_FIELDS[event.resource.type as MentorshipActivityObjectType] ?? [];
+  const before = event.content?.before ?? {};
+  const after = event.content?.after ?? {};
+  const changes: MentorshipActivityFieldChange[] = [];
+  for (const { field, label, diff } of fields) {
+    const from = before[field];
+    const to = after[field];
+    // A missing field, null and '' are all "empty": a change between them is not shown.
+    if (JSON.stringify(emptyToNull(from)) === JSON.stringify(emptyToNull(to))) continue;
+    let change: MentorshipActivityFieldChange | null;
+    switch (diff) {
+      case 'set':
+      case 'technologies':
+        change = setChange(field, label, from, to, diff === 'technologies');
+        break;
+      case 'changed-only':
+        change = { field, label, kind: 'changed-only' };
+        break;
+      case 'text': {
+        // History strings are never rendered as HTML; a change to the markup alone reads as changed.
+        const beforeText = htmlToPlainText(typeof from === 'string' ? from : null);
+        const afterText = htmlToPlainText(typeof to === 'string' ? to : null);
+        change =
+          beforeText === afterText
+            ? beforeText
+              ? { field, label, kind: 'changed-only' }
+              : null
+            : { field, label, kind: 'text', before: beforeText || null, after: afterText || null };
+        break;
+      }
+      case 'date':
+        change = { field, label, kind: 'value', format: 'date', before: displayValue(from), after: displayValue(to) };
+        break;
+      case 'boolean':
+        change = { field, label, kind: 'value', before: booleanValue(from), after: booleanValue(to) };
+        break;
+      case 'member-type':
+        change = { field, label, kind: 'value', before: memberTypeValue(from), after: memberTypeValue(to) };
+        break;
+      default:
+        change = { field, label, kind: 'value', before: displayValue(from), after: displayValue(to) };
+    }
+    if (change) changes.push(change);
+  }
+  return changes;
 }
 
 /** The filter option for a value, with the object type and upstream actions that narrow the query-service read. */

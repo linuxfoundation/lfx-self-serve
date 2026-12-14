@@ -17,7 +17,13 @@ import {
   MentorshipUpstreamOpenTerm,
   MentorshipUpstreamProgramUpdate,
 } from '@lfx-one/shared/interfaces';
-import { isMentorshipSkillListOverLimit, isUuid, toMentorshipUtcEndOfDayInstant, toMentorshipUtcInstant } from '@lfx-one/shared/utils';
+import {
+  isMentorshipSkillListOverLimit,
+  isUuid,
+  splitMentorshipTechnologies,
+  toMentorshipUtcEndOfDayInstant,
+  toMentorshipUtcInstant,
+} from '@lfx-one/shared/utils';
 
 import { ServiceValidationError } from '../errors';
 import { parseTrimmedString } from './mentorship-params.helper';
@@ -259,21 +265,6 @@ export const toMentorshipProgramLogoUploadResult = (upload: MentorshipUpstreamLo
   logoUrl: upload.public_url,
 });
 
-/** The Technologies kept in upstream's comma-separated `industry`: trimmed, blanks dropped, repeats dropped (case-insensitive) keeping the first spelling. */
-const splitTechnologies = (industry: string | null | undefined): string[] => {
-  const seen = new Set<string>();
-  const technologies: string[] = [];
-  for (const part of (industry ?? '').split(',')) {
-    const technology = part.trim();
-    const key = technology.toLowerCase();
-    if (technology && !seen.has(key)) {
-      seen.add(key);
-      technologies.push(technology);
-    }
-  }
-  return technologies;
-};
-
 /**
  * What the wizard copies from an upstream enroll template. `project` is `null` unless the template names a project uid, name and
  * slug, since create needs all three, and a missing text field is `''`. Every imported prerequisite is a selected, editable one
@@ -299,7 +290,7 @@ export const toMentorshipEnrollImport = (template: MentorshipUpstreamEnrollTempl
     codeOfConductUrl: program.code_of_conduct ?? '',
     ciiProjectId: program.cii_project_id ?? '',
     logoUrl: parseTrimmedString(program.logo_url) ?? '',
-    technologies: splitTechnologies(program.industry),
+    technologies: splitMentorshipTechnologies(program.industry),
     skills: [...(template.skills ?? [])],
     prerequisites: (template.prerequisites ?? []).map((item, index) => ({
       id: `imported-${index}`,
