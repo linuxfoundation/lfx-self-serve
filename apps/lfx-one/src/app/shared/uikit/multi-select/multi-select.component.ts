@@ -131,7 +131,10 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     const pickable = this.pickableValues();
     return pickable.length > 0 && pickable.every((value) => this.values().includes(value));
   });
-  protected readonly nothingPickable: Signal<boolean> = computed(() => this.pickableValues().length === 0);
+  /** Select all is unavailable when there are no enabled choices, or the cap leaves none able to change. */
+  protected readonly nothingPickable: Signal<boolean> = computed(
+    () => this.pickableValues().length === 0 || (this.atLimit() && !this.pickableValues().some((value) => this.values().includes(value)))
+  );
   protected readonly somePicked: Signal<boolean> = computed(() => !this.allPicked() && this.pickableValues().some((value) => this.values().includes(value)));
   /** True once `maxValues` values are picked: the other rows cannot be picked until one is dropped. */
   protected readonly atLimit: Signal<boolean> = computed(() => {
@@ -225,7 +228,7 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   /** Picks enabled options up to the cap, or drops them when all are picked or the cap is reached; disabled picks stay. */
   protected toggleAll(): void {
     const pickable = this.pickableValues();
-    if (this.isDisabled() || pickable.length === 0) return;
+    if (this.isDisabled() || this.nothingPickable()) return;
     const kept = this.values().filter((value) => !pickable.includes(value));
     if (this.allPicked() || this.atLimit()) {
       if (kept.length !== this.values().length) this.commit(kept);

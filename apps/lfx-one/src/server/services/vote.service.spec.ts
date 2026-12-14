@@ -1423,6 +1423,72 @@ describe('VoteService', () => {
       expect(proxyRequest.mock.calls[0][4]).not.toHaveProperty('closed_vote_uid');
     });
 
+    it.each(['active', 'ENDED', 'unrecognized'])(
+      'reconciles search-excluded closes in the authorized membership without changing totals (%s)',
+      async (status) => {
+        drainPages();
+        proxyRequest
+          .mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'matching', status: 'active' } }] })
+          .mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status } }], page_token: 'next' })
+          .mockResolvedValueOnce({ resources: [] });
+        const counts = await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'unrelated', ['Synthetic Board', 'Synthetic TSC'], undefined, [
+          'closed-a',
+          'outside-scope',
+        ]);
+        expect(counts).toEqual({
+          all: 1,
+          active: 1,
+          disabled: 0,
+          ended: 0,
+          indexed_statuses: { 'closed-a': status === 'unrecognized' ? null : status.toLowerCase(), 'outside-scope': null },
+        });
+        const membership = {
+          parent: `project:${PROJECT_UID}`,
+          filters_or: ['committee_name:Synthetic Board', 'committee_name:Synthetic TSC'],
+          type: 'vote',
+          page_size: 1000,
+        };
+        expect(proxyRequest).toHaveBeenNthCalledWith(1, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { ...membership, name: 'unrelated' });
+        expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', membership);
+        expect(proxyRequest).toHaveBeenNthCalledWith(3, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { ...membership, page_token: 'next' });
+      }
+    );
+
+    it('retains Voting Type in search-independent reconciliation', async () => {
+      drainPages();
+      proxyRequest
+        .mockResolvedValueOnce({ resources: [] })
+        .mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status: 'ended', poll_type: PollType.INSTANT_RUNOFF_VOTE } }] });
+      expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'unrelated', [], PollType.GENERIC, ['closed-a'])).toEqual({
+        all: 0,
+        active: 0,
+        disabled: 0,
+        ended: 0,
+        indexed_statuses: { 'closed-a': null },
+      });
+    });
+
+    it('reuses search evidence when every tracked close is present', async () => {
+      drainPages();
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: { ...indexRow, vote_uid: 'closed-a', status: 'ENDED' } }] });
+      expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'budget', [], undefined, ['closed-a'])).toMatchObject({
+        all: 1,
+        indexed_statuses: { 'closed-a': 'ended' },
+      });
+      expect(proxyRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a failed later reconciliation page instead of claiming fresh counts', async () => {
+      drainPages();
+      proxyRequest
+        .mockResolvedValueOnce({ resources: [] })
+        .mockResolvedValueOnce({ resources: [{ data: indexRow }], page_token: 'next' })
+        .mockRejectedValueOnce(new Error('reconciliation page failed'));
+      await expect(service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'unrelated', [], undefined, ['closed-a'])).rejects.toThrow(
+        'reconciliation page failed'
+      );
+    });
+
     it('omits unset status-count narrowing and rejects a failed later status-counts page', async () => {
       drainPages();
       proxyRequest.mockResolvedValueOnce({ resources: [] });

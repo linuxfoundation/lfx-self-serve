@@ -45,7 +45,7 @@ export interface VoteStatusCounts {
 
 /** Management count response; reconciliation metadata is kept separate from the numeric bucket interface. */
 export interface VoteStatusCountsResponse extends VoteStatusCounts {
-  /** Requested vote IDs' statuses from the same filtered index enumeration as these counts; null means absent or unknown. */
+  /** Requested vote IDs' authorized membership-index statuses, independently of title search; null means absent or unknown. */
   indexed_statuses?: Record<string, PollStatus | null>;
 }
 

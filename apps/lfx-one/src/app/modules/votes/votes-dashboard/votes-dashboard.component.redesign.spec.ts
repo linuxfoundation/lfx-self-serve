@@ -439,6 +439,9 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
         call('onRedesignFiltersChange', filters);
         expect(tabCounts()['all']).toBe(1);
         expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+        call('onRedesignTabChange', 'needs-vote');
+        expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+        expect(read<Vote[]>('redesignMeRows')).toEqual([]);
       });
     }
 

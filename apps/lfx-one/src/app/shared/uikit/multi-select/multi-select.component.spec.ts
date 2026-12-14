@@ -665,6 +665,15 @@ describe('UiMultiSelectComponent', () => {
       await fixture.whenStable();
       expect(values()).toEqual(['staging']);
       expect(change).not.toHaveBeenCalled();
+      expect(allBox().checked).toBe(false);
+      expect(allBox().disabled).toBe(true);
+      (document.querySelector('[data-testid="ui-multi-select-all"]') as HTMLElement).click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['staging']);
+      expect(change).not.toHaveBeenCalled();
+      expect(allBox().checked).toBe(false);
+      await set('maxValues', 2);
+      expect(allBox().disabled).toBe(false);
     });
 
     it('shows a partial pick as indeterminate and completes it', async () => {

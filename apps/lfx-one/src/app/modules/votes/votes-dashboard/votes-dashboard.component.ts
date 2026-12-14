@@ -1192,7 +1192,7 @@ export class VotesDashboardComponent {
       if (me && this.redesignTab() === 'needs-vote') {
         const openVotes = this.filterMyVotesForTab(this.myVotesCountScope(), PollStatus.ACTIVE, this.myVotesNowMs());
         // A complete feed confirms enumeration, not submission: unknown responses must not imply a cast ballot.
-        return openVotes.every((vote) => vote.response_status === VoteResponseStatus.RESPONDED) ? 'caught-up' : 'tab-empty';
+        return openVotes.length > 0 && openVotes.every((vote) => vote.response_status === VoteResponseStatus.RESPONDED) ? 'caught-up' : 'tab-empty';
       }
       return 'tab-empty';
     });

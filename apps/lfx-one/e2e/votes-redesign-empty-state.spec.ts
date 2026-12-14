@@ -57,7 +57,8 @@ async function openVotes(page: Page, origin: string, options: { total?: number; 
   await page.route(
     (url) => url.pathname === '/api/votes' || url.pathname.startsWith('/api/votes/'),
     (route) => {
-      const pathname = new URL(route.request().url()).pathname;
+      const url = new URL(route.request().url());
+      const pathname = url.pathname;
       if (pathname === '/api/votes') {
         if (options.failList && !failed) {
           failed = true;
@@ -66,7 +67,10 @@ async function openVotes(page: Page, origin: string, options: { total?: number; 
         return fulfillJson(route, { data: [], total_records: 0 });
       }
       if (pathname === '/api/votes/count') return fulfillJson(route, { count: 0 });
-      if (pathname === '/api/votes/status-counts') return fulfillJson(route, { all: options.total ?? 0, active: 0, disabled: 0, ended: options.total ?? 0 });
+      if (pathname === '/api/votes/status-counts') {
+        const total = url.searchParams.get('name') ? 0 : (options.total ?? 0);
+        return fulfillJson(route, { all: total, active: 0, disabled: 0, ended: total });
+      }
       if (pathname === '/api/votes/my-votes') return fulfillJson(route, { votes: [], complete: true });
       return route.fallback();
     }
