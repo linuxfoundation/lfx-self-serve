@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HTTP_HEADERS, MAILING_LIST_ARTIFACT_WRITE_DENIED_MESSAGE, QUERY_SERVICE_MAX_PAGE_SIZE } from '@lfx-one/shared/constants';
+import {
+  HTTP_HEADERS,
+  MAILING_LIST_ARTIFACT_WRITE_DENIED_MESSAGE,
+  QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
+  QUERY_SERVICE_MAX_PAGE_SIZE,
+} from '@lfx-one/shared/constants';
 import {
   MailingListAudienceAccess,
   MailingListMemberDeliveryMode,
@@ -595,7 +600,8 @@ export class MailingListService {
 
   /**
    * Fetches mailing lists the current user is a member of.
-   * Queries by both email and username to ensure complete coverage.
+   * Matches memberships by email or username in one search, then loads the lists and their
+   * services in 100-UID batches, so a user on 100 lists costs about five searches (#6982).
    */
   public async getMyMailingLists(req: Request): Promise<MyMailingList[]> {
     // Get user identity from auth context
@@ -612,41 +618,23 @@ export class MailingListService {
       return [];
     }
 
-    // Query groupsio_member records by both email and username in parallel (with full pagination)
-    const memberQueries: Promise<MailingListMember[]>[] = [];
+    // One OR-tag query covers both identities: query-service `tags` matches any of the given tags,
+    // and each groupsio_member document carries both `email:` and `username:` tags. The max page
+    // size returns up to 1000 memberships in a single search (#6982).
+    const identityTags = [email && `email:${email}`, username && `username:${username}`].filter((tag): tag is string => !!tag);
+    const members = await fetchAllQueryResources<MailingListMember>(req, (pageToken) =>
+      this.microserviceProxy.proxyRequest<QueryServiceResponse<MailingListMember>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+        type: 'groupsio_member',
+        tags: identityTags,
+        page_size: String(QUERY_SERVICE_MAX_PAGE_SIZE),
+        ...(pageToken && { page_token: pageToken }),
+      })
+    );
 
-    if (email) {
-      memberQueries.push(
-        fetchAllQueryResources<MailingListMember>(req, (pageToken) =>
-          this.microserviceProxy.proxyRequest<QueryServiceResponse<MailingListMember>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-            type: 'groupsio_member',
-            tags_all: [`email:${email}`],
-            ...(pageToken && { page_token: pageToken }),
-          })
-        )
-      );
-    }
-
-    if (username) {
-      memberQueries.push(
-        fetchAllQueryResources<MailingListMember>(req, (pageToken) =>
-          this.microserviceProxy.proxyRequest<QueryServiceResponse<MailingListMember>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-            type: 'groupsio_member',
-            tags_all: [`username:${username}`],
-            ...(pageToken && { page_token: pageToken }),
-          })
-        )
-      );
-    }
-
-    const results = await Promise.all(memberQueries);
-
-    // Deduplicate members by uid (a member might match both email and username)
+    // Deduplicate members by uid (the same membership can be returned for both identities)
     const memberMap = new Map<string, MailingListMember>();
-    for (const members of results) {
-      for (const member of members) {
-        memberMap.set(member.uid, member);
-      }
+    for (const member of members) {
+      memberMap.set(member.uid, member);
     }
 
     const allMembers = Array.from(memberMap.values());
@@ -671,45 +659,34 @@ export class MailingListService {
       });
     }
 
-    // Fetch mailing list details for each membership in parallel
+    // Fetch mailing list details in 100-UID batches. A batch that still fails after retries
+    // rejects the whole request, so the dashboard shows its membership-error state instead of
+    // silently dropping lists the user belongs to (#6982).
     const mailingListUids = Array.from(membershipMap.keys());
-    const mailingLists = await Promise.all(
-      mailingListUids.map(async (uid) => {
-        try {
-          const { resources } = await this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOMailingList>>(
-            req,
-            'LFX_V2_SERVICE',
-            '/query/resources',
-            'GET',
-            {
-              type: 'groupsio_mailing_list',
-              tags: `groupsio_mailing_list_uid:${uid}`,
-            }
-          );
+    const mailingListsByUid = await this.fetchMailingListsByUids(req, mailingListUids);
 
-          if (!resources || resources.length === 0) {
-            return null;
-          }
+    const result: MyMailingList[] = [];
+    for (const uid of mailingListUids) {
+      const mailingList = mailingListsByUid.get(uid);
+      // Deleted lists, or lists the caller cannot see, are skipped as before
+      if (!mailingList) {
+        continue;
+      }
+      const membership = membershipMap.get(uid)!;
+      result.push({
+        ...mailingList,
+        my_delivery_mode: membership.delivery_mode,
+        my_mod_status: membership.mod_status,
+        my_member_uid: membership.member_uid,
+      });
+    }
 
-          const mailingList = resources[0].data;
-          const membership = membershipMap.get(uid)!;
-          return {
-            ...mailingList,
-            my_delivery_mode: membership.delivery_mode,
-            my_mod_status: membership.mod_status,
-            my_member_uid: membership.member_uid,
-          } as MyMailingList;
-        } catch (error) {
-          logger.warning(req, 'get_my_mailing_lists', 'Failed to enrich mailing list membership, skipping', {
-            mailing_list_uid: uid,
-            error: error instanceof Error ? error.message : 'Unknown error',
-          });
-          return null;
-        }
-      })
-    );
-
-    const result = mailingLists.filter((ml): ml is MyMailingList => ml !== null);
+    if (result.length < mailingListUids.length) {
+      logger.debug(req, 'get_my_mailing_lists', 'Skipped memberships whose mailing list was not returned', {
+        membership_count: mailingListUids.length,
+        skipped_count: mailingListUids.length - result.length,
+      });
+    }
 
     // Enrich the committees array with committee names. The groupsio_mailing_list index
     // emits committees as { uid } only, so the Linked Groups column on the Me-lens table
@@ -1128,37 +1105,43 @@ export class MailingListService {
       mailing_list_count: mailingLists.length,
     });
 
-    // Fetch services in parallel
-    const serviceMap = new Map<string, GroupsIOService | undefined>();
-    await Promise.all(
-      uniqueServiceUids.map(async (uid) => {
-        try {
-          const params = {
-            type: 'groupsio_service',
-            tags: `service_uid:${uid}`,
-          };
+    // Fetch services in 100-UID batches. The `type` filter keeps out the service-settings and
+    // mailing-list documents that also carry a `service_uid:` tag. A failed batch only leaves
+    // those lists without service details (#6982).
+    const batches: string[][] = [];
+    for (let i = 0; i < uniqueServiceUids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
+      batches.push(uniqueServiceUids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
+    }
 
-          const { resources } = await this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOService>>(
-            req,
-            'LFX_V2_SERVICE',
-            '/query/resources',
-            'GET',
-            params
-          );
-
-          if (resources && resources.length > 0) {
-            serviceMap.set(uid, resources[0].data);
-          } else {
-            serviceMap.set(uid, undefined);
-          }
-        } catch {
-          logger.warning(req, 'enrich_mailing_list_services', 'Service fetch failed; continuing without service data', {
-            service_uid: uid,
+    const batchResults = await Promise.all(
+      batches.map((batch) =>
+        fetchAllQueryResources<GroupsIOService>(
+          req,
+          (pageToken) =>
+            this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOService>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+              type: 'groupsio_service',
+              tags: batch.map((uid) => `service_uid:${uid}`),
+              // page_size must exceed the batch: query-service emits a page_token whenever hits == page_size
+              page_size: String(batch.length + 1),
+              ...(pageToken && { page_token: pageToken }),
+            }),
+          { failOnPartial: true }
+        ).catch((error) => {
+          logger.warning(req, 'enrich_mailing_list_services', 'Batched service fetch failed; continuing without service data', {
+            batch_size: batch.length,
+            error: error instanceof Error ? error.message : String(error),
           });
-          serviceMap.set(uid, undefined);
-        }
-      })
+          return [] as GroupsIOService[];
+        })
+      )
     );
+
+    const serviceMap = new Map<string, GroupsIOService>();
+    for (const service of batchResults.flat()) {
+      if (service?.uid) {
+        serviceMap.set(service.uid, service);
+      }
+    }
 
     // Add service to each mailing list
     return mailingLists.map((ml) => {
@@ -1176,6 +1159,49 @@ export class MailingListService {
         service,
       };
     });
+  }
+
+  /**
+   * Fetches mailing lists by UID in batches of {@link QUERY_SERVICE_FILTERS_OR_BATCH_SIZE}, one
+   * query-service search per batch, keyed by list UID. Fails closed: a batch that still fails after
+   * `fetchAllQueryResources`' retries rejects, because a partial answer would hide lists the user
+   * belongs to. UIDs with no visible document are simply absent from the map.
+   */
+  private async fetchMailingListsByUids(req: Request, uids: string[]): Promise<Map<string, GroupsIOMailingList>> {
+    const batches: string[][] = [];
+    for (let i = 0; i < uids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
+      batches.push(uids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
+    }
+
+    logger.debug(req, 'get_my_mailing_lists', 'Fetching mailing lists in batches', {
+      list_count: uids.length,
+      batch_count: batches.length,
+    });
+
+    const batchResults = await Promise.all(
+      batches.map((batch) =>
+        fetchAllQueryResources<GroupsIOMailingList>(
+          req,
+          (pageToken) =>
+            this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOMailingList>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+              type: 'groupsio_mailing_list',
+              tags: batch.map((uid) => `groupsio_mailing_list_uid:${uid}`),
+              // page_size must exceed the batch: query-service emits a page_token whenever hits == page_size
+              page_size: String(batch.length + 1),
+              ...(pageToken && { page_token: pageToken }),
+            }),
+          { failOnPartial: true }
+        )
+      )
+    );
+
+    const mailingListsByUid = new Map<string, GroupsIOMailingList>();
+    for (const mailingList of batchResults.flat()) {
+      if (mailingList?.uid) {
+        mailingListsByUid.set(mailingList.uid, mailingList);
+      }
+    }
+    return mailingListsByUid;
   }
 
   /**

@@ -3,8 +3,8 @@
 
 import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import type { GroupsIOMailingList, MailingListMember } from '@lfx-one/shared/interfaces';
-import { of, throwError } from 'rxjs';
+import type { GroupsIOMailingList, MailingListMember, MyMailingList } from '@lfx-one/shared/interfaces';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MailingListService } from './mailing-list.service';
@@ -210,5 +210,119 @@ describe('MailingListService ETag (If-Match on edit)', () => {
 
       expect(error).toEqual({ status: 412 });
     });
+  });
+});
+
+// Pins the My Mailing Lists cache (#6982): every lens shares one request within the TTL, member
+// writes evict it, Refresh bypasses it, and a failed request is never served from the cache.
+describe('MailingListService my mailing lists cache', () => {
+  const MY_LISTS = [{ uid: 'ml-1' }] as unknown as MyMailingList[];
+
+  let service: MailingListService;
+  let http: {
+    get: ReturnType<typeof vi.fn>;
+    post: ReturnType<typeof vi.fn>;
+    put: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+  };
+
+  beforeEach(() => {
+    http = { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() };
+    http.get.mockReturnValue(of(MY_LISTS));
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
+    service = TestBed.inject(MailingListService);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    TestBed.resetTestingModule();
+  });
+
+  it('shares one request between lenses within the TTL', () => {
+    const results: MyMailingList[][] = [];
+    service.getMyMailingLists().subscribe((lists) => results.push(lists));
+    service.getMyMailingLists({ skipCache: false }).subscribe((lists) => results.push(lists));
+
+    expect(http.get).toHaveBeenCalledTimes(1);
+    expect(http.get).toHaveBeenCalledWith('/api/mailing-lists/my-mailing-lists');
+    expect(results).toEqual([MY_LISTS, MY_LISTS]);
+  });
+
+  it('refetches once the 60 second TTL has expired', () => {
+    vi.useFakeTimers();
+    service.getMyMailingLists().subscribe();
+    vi.setSystemTime(Date.now() + 59_000);
+    service.getMyMailingLists().subscribe();
+    expect(http.get).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(Date.now() + 2_000);
+    service.getMyMailingLists().subscribe();
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('skipCache forces a fresh fetch within the TTL and caches the new result', () => {
+    service.getMyMailingLists().subscribe();
+    service.getMyMailingLists({ skipCache: true }).subscribe();
+    service.getMyMailingLists().subscribe();
+
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('evicts on createMember so a join shows on the next load', () => {
+    http.post.mockReturnValue(of({} as MailingListMember));
+    service.getMyMailingLists().subscribe();
+    service.createMember('ml-2', { email: 'member@example.com' }).subscribe();
+    service.getMyMailingLists().subscribe();
+
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('evicts on updateMember so a subscription change shows on the next load', () => {
+    http.put.mockReturnValue(of({} as MailingListMember));
+    service.getMyMailingLists().subscribe();
+    service.updateMember('ml-1', 'member-1', {}).subscribe();
+    service.getMyMailingLists().subscribe();
+
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('evicts on deleteMember so a leave shows on the next load', () => {
+    http.delete.mockReturnValue(of(void 0));
+    service.getMyMailingLists().subscribe();
+    service.deleteMember('ml-1', 'member-1').subscribe();
+    service.getMyMailingLists().subscribe();
+
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not evict when a member write fails', () => {
+    http.delete.mockReturnValue(throwError(() => new Error('boom')));
+    service.getMyMailingLists().subscribe();
+    service.deleteMember('ml-1', 'member-1').subscribe({ error: vi.fn() });
+    service.getMyMailingLists().subscribe();
+
+    expect(http.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('evicts a failed request so the next caller retries instead of getting the error', () => {
+    http.get.mockReturnValueOnce(throwError(() => new Error('boom')));
+    const onError = vi.fn();
+    service.getMyMailingLists().subscribe({ error: onError });
+    service.getMyMailingLists().subscribe();
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a newer cached request when an older one fails later', () => {
+    const stale$ = new Subject<MyMailingList[]>();
+    http.get.mockReturnValueOnce(stale$).mockReturnValueOnce(of(MY_LISTS));
+    service.getMyMailingLists().subscribe({ error: vi.fn() });
+    service.getMyMailingLists({ skipCache: true }).subscribe();
+
+    stale$.error(new Error('boom'));
+    service.getMyMailingLists().subscribe();
+
+    expect(http.get).toHaveBeenCalledTimes(2);
   });
 });

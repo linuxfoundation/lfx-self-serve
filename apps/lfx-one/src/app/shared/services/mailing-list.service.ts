@@ -22,7 +22,7 @@ import {
   UpdateMailingListArtifactRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
-import { HTTP_HEADERS, MAILING_LIST_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
+import { HTTP_HEADERS, MAILING_LIST_DETAIL_CACHE_TTL_MS, MY_MAILING_LISTS_CACHE_TTL_MS } from '@lfx-one/shared/constants';
 import { MailingListSyncDirection } from '@lfx-one/shared/enums';
 import { map, Observable, shareReplay, take, tap } from 'rxjs';
 
@@ -37,6 +37,7 @@ export class MailingListService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = '/api/mailing-lists';
   private readonly mailingListDetailCache = new Map<string, { observable: Observable<GroupsIOMailingList>; cachedAt: number }>();
+  private myMailingListsCache: { observable: Observable<MyMailingList[]>; cachedAt: number } | null = null;
 
   public getMailingListsByProject(projectUid: string): Observable<GroupsIOMailingList[]> {
     const params = new HttpParams().set('tags', `project_uid:${projectUid}`);
@@ -55,9 +56,28 @@ export class MailingListService {
   /**
    * No `catchError` here — the dashboard's `myMailingListsError` signal is the error handler for
    * this stream (GH-2984 review); swallowing it here would make that signal permanently dead.
+   *
+   * Single-entry short-TTL cache shared by every lens (#6982): a failed request is evicted, member
+   * writes (createMember/updateMember/deleteMember) evict it, and `skipCache` forces a fresh fetch.
    */
-  public getMyMailingLists(): Observable<MyMailingList[]> {
-    return this.http.get<MyMailingList[]>(`${this.baseUrl}/my-mailing-lists`);
+  public getMyMailingLists(options?: { skipCache?: boolean }): Observable<MyMailingList[]> {
+    const cached = this.myMailingListsCache;
+    if (!options?.skipCache && cached && Date.now() - cached.cachedAt < MY_MAILING_LISTS_CACHE_TTL_MS) {
+      return cached.observable;
+    }
+    const request$: Observable<MyMailingList[]> = this.http.get<MyMailingList[]>(`${this.baseUrl}/my-mailing-lists`).pipe(
+      tap({
+        error: () => {
+          // Only drop the entry this request owns, so a stale failure never evicts a newer request
+          if (this.myMailingListsCache?.observable === request$) {
+            this.myMailingListsCache = null;
+          }
+        },
+      }),
+      shareReplay(1)
+    );
+    this.myMailingListsCache = { observable: request$, cachedAt: Date.now() };
+    return request$;
   }
 
   /**
@@ -175,7 +195,7 @@ export class MailingListService {
   public createMember(mailingListId: string, data: CreateMailingListMemberRequest): Observable<MailingListMember> {
     return this.http.post<MailingListMember>(`${this.baseUrl}/${mailingListId}/members`, data).pipe(
       take(1),
-      tap(() => this.mailingListDetailCache.delete(mailingListId))
+      tap(() => this.evictMemberCaches(mailingListId))
     );
   }
 
@@ -194,7 +214,7 @@ export class MailingListService {
   ): Observable<MailingListMember> {
     return this.http.put<MailingListMember>(`${this.baseUrl}/${mailingListId}/members/${memberId}`, data, { headers: this.ifMatchHeaders(ifMatch) }).pipe(
       take(1),
-      tap(() => this.mailingListDetailCache.delete(mailingListId))
+      tap(() => this.evictMemberCaches(mailingListId))
     );
   }
 
@@ -218,8 +238,14 @@ export class MailingListService {
   public deleteMember(mailingListId: string, memberId: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/${mailingListId}/members/${memberId}`).pipe(
       take(1),
-      tap(() => this.mailingListDetailCache.delete(mailingListId))
+      tap(() => this.evictMemberCaches(mailingListId))
     );
+  }
+
+  /** A member write changes both the list's detail and the caller's own memberships (#6982). */
+  private evictMemberCaches(mailingListId: string): void {
+    this.mailingListDetailCache.delete(mailingListId);
+    this.myMailingListsCache = null;
   }
 
   private pruneExpiredMailingListDetailCache(): void {

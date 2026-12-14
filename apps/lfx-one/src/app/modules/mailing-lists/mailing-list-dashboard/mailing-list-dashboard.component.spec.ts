@@ -31,6 +31,7 @@ describe('MailingListDashboardComponent service visibility', () => {
     const getServicesByProject = vi.fn(() => of(options.services));
     const getInheritedServices = vi.fn(() => of(options.inherited ?? []));
     const getMailingListsByProject = vi.fn(() => of(options.lists));
+    const getMyMailingLists = vi.fn(() => of([]));
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -40,7 +41,7 @@ describe('MailingListDashboardComponent service visibility', () => {
         },
         {
           provide: MailingListService,
-          useValue: { getServicesByProject, getInheritedServices, getMailingListsByProject, getMyMailingLists: vi.fn(() => of([])) },
+          useValue: { getServicesByProject, getInheritedServices, getMailingListsByProject, getMyMailingLists },
         },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(false), hasProjectRole: signal(false) } },
         { provide: LensService, useValue: { activeLens: signal('project') } },
@@ -58,7 +59,7 @@ describe('MailingListDashboardComponent service visibility', () => {
 
     expect(getMailingListsByProject).toHaveBeenCalledWith('p-1');
     expect(getServicesByProject).toHaveBeenCalledWith('p-1');
-    return { component, getServicesByProject, getInheritedServices, element };
+    return { component, getServicesByProject, getInheritedServices, getMyMailingLists, element };
   }
 
   it('shows readable lists when no service is visible to the caller', async () => {
@@ -112,6 +113,18 @@ describe('MailingListDashboardComponent service visibility', () => {
     const { getInheritedServices } = await createComponent({ services: [service], lists: [] });
 
     expect(getInheritedServices).not.toHaveBeenCalled();
+  });
+
+  it('reuses the cached memberships on first load and bypasses the cache on refresh (#6982)', async () => {
+    const { component, getMyMailingLists } = await createComponent({ services: [service], lists });
+
+    expect(getMyMailingLists).toHaveBeenCalledTimes(1);
+    expect(getMyMailingLists).toHaveBeenLastCalledWith({ skipCache: false });
+
+    component.refreshMailingLists();
+
+    expect(getMyMailingLists).toHaveBeenCalledTimes(2);
+    expect(getMyMailingLists).toHaveBeenLastCalledWith({ skipCache: true });
   });
 
   it('allows list creation for writers when only the parent project has a service', async () => {

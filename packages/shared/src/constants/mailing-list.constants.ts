@@ -113,6 +113,13 @@ export const MAILING_LIST_TOTAL_STEPS = MAILING_LIST_STEP_TITLES.length;
 export const MAILING_LIST_DETAIL_CACHE_TTL_MS = 10 * 1000;
 
 /**
+ * TTL of the client's My Mailing Lists cache, shared by every lens so switching lenses does not
+ * repeat the lookups. Member writes (join, leave, subscription changes) evict it and the Refresh
+ * button bypasses it (#6982).
+ */
+export const MY_MAILING_LISTS_CACHE_TTL_MS = 60 * 1000;
+
+/**
  * Delay before re-fetching membership after a self-service join, giving the query-service index
  * time to catch up with the write (PR #3211 review).
  */
