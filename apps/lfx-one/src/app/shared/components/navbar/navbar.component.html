@@ -39,7 +39,7 @@
                   @if (railVisible()) {
                     <i class="fa-light fa-bars" aria-hidden="true"></i>
                   } @else {
-                    <svg width="14" height="12" viewBox="0 0 14 12" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+                    <svg width="13" height="11.14" viewBox="0 0 14 12" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
                       <rect x="0.65" y="0.65" width="12.7" height="10.7" rx="2.6" />
                       <line x1="5" y1="0.65" x2="5" y2="11.35" />
                     </svg>
@@ -167,7 +167,6 @@
                   [attr.aria-label]="role.ariaLabel"
                   [style.--lfxn-role-ink]="role.ink"
                   [style.--lfxn-role-ink-light]="role.inkLight"
-                  [style.--lfxn-role-fill-light]="role.fillLight"
                   [style.z-index]="roleMarks().length - i"
                   [lfxNavTooltip]="role.title"
                   [lfxNavTooltipIcon]="role.icon"
@@ -239,24 +238,12 @@
           {{ retryingWriterSummary() ? 'Checking available views…' : "Some views couldn't load." }}
         }
       </div>
-      <div class="lfxn__menu" lfxScrollShadow [class.is-fade-top]="menuScroll()?.showTopShadow()" [class.is-fade-bottom]="menuScroll()?.showBottomShadow()">
-        @if (showWriterSummaryFailed()) {
-          <div class="lfxn__lookup-notice" data-testid="navbar-writer-summary-failed">
-            <i class="fa-light fa-triangle-exclamation lfxn__lookup-notice-icon" aria-hidden="true"></i>
-            <span class="lfxn__lookup-notice-text">Some views couldn't load</span>
-            <button
-              type="button"
-              class="lfxn__empty-action lfxn__lookup-notice-action"
-              [disabled]="retryingWriterSummary()"
-              [attr.aria-busy]="retryingWriterSummary() || null"
-              aria-label="Retry loading available views"
-              (click)="retryWriterSummary()"
-              data-testid="navbar-writer-summary-retry">
-              <i class="fa-light fa-arrow-rotate-right" [class.fa-spin]="retryingWriterSummary()" aria-hidden="true"></i>
-              <span>{{ retryingWriterSummary() ? 'Retrying…' : 'Retry' }}</span>
-            </button>
-          </div>
-        }
+      <div
+        class="lfxn__menu"
+        lfxScrollShadow
+        [class.is-fade-top]="menuScroll()?.showTopShadow()"
+        [class.is-fade-bottom]="menuScroll()?.showBottomShadow()"
+        [class.has-pinned-notice]="showMenuNotices()">
         @if (menuStateReady()) {
           @if (showNoAccessState(); as kind) {
             <!-- The message card overlaps a faded menu that emerges from beneath it. -->
@@ -323,24 +310,6 @@
             </div>
           }
 
-          @if (showPartialLookupFailed()) {
-            <!-- Part of the menu is missing because a lookup failed (not denied): a non-blocking retry under the items that did load. -->
-            <div class="lfxn__lookup-notice" data-testid="navbar-partial-lookup-failed">
-              <i class="fa-light fa-triangle-exclamation lfxn__lookup-notice-icon" aria-hidden="true"></i>
-              <span class="lfxn__lookup-notice-text">Some tools couldn't load</span>
-              <button
-                type="button"
-                class="lfxn__empty-action lfxn__lookup-notice-action"
-                [disabled]="retryingLookups()"
-                [attr.aria-busy]="retryingLookups() || null"
-                (click)="retryMenu()"
-                data-testid="navbar-partial-lookup-retry">
-                <i class="fa-light fa-arrow-rotate-right" [class.fa-spin]="retryingLookups()" aria-hidden="true"></i>
-                <span>{{ retryingLookups() ? 'Retrying…' : 'Retry' }}</span>
-              </button>
-            </div>
-          }
-
           @if (footerMenuItems().length > 0) {
             <div class="lfxn__items lfxn__items--footer">
               @for (item of footerMenuItems(); track item.trackKey) {
@@ -352,6 +321,47 @@
           <div class="lfxn__items" [attr.data-testid]="isOrgLens() ? 'sidebar-org-skeleton' : 'sidebar-menu-loading'">
             @for (row of [1, 2, 3, 4, 5]; track row) {
               <span class="lfxn__skeleton lfxn__skeleton--item animate-pulse"></span>
+            }
+          </div>
+        }
+
+        <!-- Lookup failures, pinned to the bottom of the menu over the rows that did load as they scroll under it. -->
+        @if (showMenuNotices()) {
+          <div class="lfxn__notices">
+            <!-- Lens discovery can fail even when only Me/Company are available, so this one stays outside the menu-state gate. -->
+            @if (showWriterSummaryFailed()) {
+              <div class="lfxn__lookup-notice" data-testid="navbar-writer-summary-failed">
+                <i class="fa-light fa-triangle-exclamation lfxn__lookup-notice-icon" aria-hidden="true"></i>
+                <span class="lfxn__lookup-notice-text">Some views couldn't load</span>
+                <button
+                  type="button"
+                  class="lfxn__empty-action lfxn__lookup-notice-action"
+                  [disabled]="retryingWriterSummary()"
+                  [attr.aria-busy]="retryingWriterSummary() || null"
+                  aria-label="Retry loading available views"
+                  (click)="retryWriterSummary()"
+                  data-testid="navbar-writer-summary-retry">
+                  <i class="fa-light fa-arrow-rotate-right" [class.fa-spin]="retryingWriterSummary()" aria-hidden="true"></i>
+                  <span>{{ retryingWriterSummary() ? 'Retrying…' : 'Retry' }}</span>
+                </button>
+              </div>
+            }
+            <!-- Part of the menu is missing because a lookup failed (not denied): a non-blocking retry. -->
+            @if (menuStateReady() && showPartialLookupFailed()) {
+              <div class="lfxn__lookup-notice" data-testid="navbar-partial-lookup-failed">
+                <i class="fa-light fa-triangle-exclamation lfxn__lookup-notice-icon" aria-hidden="true"></i>
+                <span class="lfxn__lookup-notice-text">Some tools couldn't load</span>
+                <button
+                  type="button"
+                  class="lfxn__empty-action lfxn__lookup-notice-action"
+                  [disabled]="retryingLookups()"
+                  [attr.aria-busy]="retryingLookups() || null"
+                  (click)="retryMenu()"
+                  data-testid="navbar-partial-lookup-retry">
+                  <i class="fa-light fa-arrow-rotate-right" [class.fa-spin]="retryingLookups()" aria-hidden="true"></i>
+                  <span>{{ retryingLookups() ? 'Retrying…' : 'Retry' }}</span>
+                </button>
+              </div>
             }
           </div>
         }
@@ -538,7 +548,11 @@
     <div class="lfxn-brand-menu" data-testid="navbar-brand-menu">
       @for (app of brandApps; track app.name) {
         <a [href]="app.url" target="_blank" rel="noopener noreferrer" class="lfxn-brand-menu__app" (click)="brandMenu.hide()" [attr.data-testid]="app.testId">
-          <span class="lfxn-brand-menu__icon"><i [ngClass]="app.icon" aria-hidden="true"></i></span>
+          <!-- Both styles are drawn and CSS shows one: light at rest, duotone on hover and focus. -->
+          <span class="lfxn-brand-menu__icon">
+            <i class="fa-light lfxn-brand-menu__glyph lfxn-brand-menu__glyph--rest" [ngClass]="app.icon" aria-hidden="true"></i>
+            <i class="fa-duotone lfxn-brand-menu__glyph lfxn-brand-menu__glyph--active" [ngClass]="app.icon" aria-hidden="true"></i>
+          </span>
           <span class="lfxn-brand-menu__text">
             <span class="lfxn-brand-menu__name">{{ app.name }}</span>
             <span class="lfxn-brand-menu__blurb">{{ app.blurb }}</span>
