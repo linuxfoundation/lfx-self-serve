@@ -274,10 +274,11 @@ export class NavbarComponent extends NavMenuBase {
   protected readonly showWriterSummaryFailed: Signal<boolean> = computed(
     () => this.hydrated() && (this.retryingWriterSummary() || (this.writerGrantsService.lookupFailed() && !this.menuRetryVisible()))
   );
-  /** A lookup-failed notice is up: the views notice (any menu state) or the missing-tools one (once the menu has drawn). */
-  protected readonly showMenuNotices: Signal<boolean> = computed(
-    () => this.showWriterSummaryFailed() || (this.menuStateReady() && this.showPartialLookupFailed())
-  );
+  /**
+   * How many lookup-failed notices are pinned to the bottom of the menu: the views notice (in any menu state) and the
+   * missing-tools one (once the menu has drawn, the same gate as its live-region announcement).
+   */
+  protected readonly menuNoticeCount: Signal<number> = computed(() => Number(this.showWriterSummaryFailed()) + Number(this.announcedPartialLookupFailed()));
 
   protected readonly noAccessGhostItems = NAVBAR_NO_ACCESS_GHOST_ITEMS;
 

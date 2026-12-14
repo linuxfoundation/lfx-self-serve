@@ -769,10 +769,14 @@ $lfxn-icon-size: 13px;
 
     // Lookup notices pinned at the bottom (`.lfxn__notices`): they cover the rows scrolling under them, so no bottom fade
     // (which would dim them), and a 12px bottom inset, the menu's side inset, rather than 20px.
+    // Keyboard focus scrolls a row clear of them rather than under them (WCAG 2.4.11): the scroll padding reserves the
+    // inset, each 62px notice (1px border, 8px padding, a 16px text row, 6px gap and a 22px Retry) with the 8px between
+    // two, and the 16px fade above them.
     &.has-pinned-notice {
       --lfxn-fade-bottom: 0px;
 
       padding-bottom: 12px;
+      scroll-padding-bottom: calc(var(--lfxn-notice-count, 1) * 70px + 20px);
     }
   }
 
@@ -1719,13 +1723,14 @@ $lfxn-icon-size: 13px;
     color: var(--ui-neutral-500);
   }
 
-  // The notice sits on the neutral-100 panel itself, not a white card: neutral-600 keeps its text at WCAG AA.
+  // The notice sits on its own `--lfxn-notice-surface`, a neutral-200/100 mix, not a white card: neutral-600 keeps its
+  // text at WCAG AA (~6.5:1).
   .lfxn__lookup-notice {
     border-color: var(--ui-neutral-alpha-200);
     color: var(--ui-neutral-600);
   }
 
-  // The dark sheet's amber-400 is ~1.6:1 on neutral-100; warning-700 is ~4.6:1.
+  // The dark sheet's amber-400 is ~1.5:1 on that surface; warning-700 is ~4.3:1.
   .lfxn__lookup-notice-icon {
     color: var(--ui-warning-700);
   }
@@ -1827,7 +1832,7 @@ $lfxn-icon-size: 13px;
 
   &:hover .lfxn-brand-menu__icon,
   &:focus-visible .lfxn-brand-menu__icon {
-    color: var(--ui-accent-500);
+    color: theme('colors.blue.500');
   }
 
   // One of the two glyphs shows: light at rest, duotone on hover and focus. Hiding (rather than showing) leaves each its
@@ -1838,8 +1843,8 @@ $lfxn-icon-size: 13px;
   }
 }
 
-// App glyphs: the light style in a neutral ink at rest; on hover and focus the duotone version in accent-500 with the
-// secondary layer at Font Awesome's default 40%.
+// App glyphs: the light style in a neutral ink at rest; on hover and focus the duotone version in blue-500 (the accent)
+// with the secondary layer at Font Awesome's default 40%.
 .lfxn-brand-menu__icon {
   display: flex;
   flex: 0 0 auto;

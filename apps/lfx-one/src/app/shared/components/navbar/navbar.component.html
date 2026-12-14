@@ -243,7 +243,8 @@
         lfxScrollShadow
         [class.is-fade-top]="menuScroll()?.showTopShadow()"
         [class.is-fade-bottom]="menuScroll()?.showBottomShadow()"
-        [class.has-pinned-notice]="showMenuNotices()">
+        [class.has-pinned-notice]="menuNoticeCount() > 0"
+        [style.--lfxn-notice-count]="menuNoticeCount()">
         @if (menuStateReady()) {
           @if (showNoAccessState(); as kind) {
             <!-- The message card overlaps a faded menu that emerges from beneath it. -->
@@ -326,7 +327,7 @@
         }
 
         <!-- Lookup failures, pinned to the bottom of the menu over the rows that did load as they scroll under it. -->
-        @if (showMenuNotices()) {
+        @if (menuNoticeCount() > 0) {
           <div class="lfxn__notices">
             <!-- Lens discovery can fail even when only Me/Company are available, so this one stays outside the menu-state gate. -->
             @if (showWriterSummaryFailed()) {
@@ -347,7 +348,7 @@
               </div>
             }
             <!-- Part of the menu is missing because a lookup failed (not denied): a non-blocking retry. -->
-            @if (menuStateReady() && showPartialLookupFailed()) {
+            @if (announcedPartialLookupFailed()) {
               <div class="lfxn__lookup-notice" data-testid="navbar-partial-lookup-failed">
                 <i class="fa-light fa-triangle-exclamation lfxn__lookup-notice-icon" aria-hidden="true"></i>
                 <span class="lfxn__lookup-notice-text">Some tools couldn't load</span>
