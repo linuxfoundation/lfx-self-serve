@@ -58,6 +58,7 @@ export const MENTORSHIP_ACTIVITY_SNAPSHOT_VALUES = {
  * The fields an edit lists, per audited type, in display order, with how each is compared. `status` is left out: the row's
  * label ("Approved", "Closed", "Request approved") already says what it changed to. A field missing here is not listed.
  * - `value`: old and new text; `date`: the same, formatted in the viewer's locale by the tab; `boolean`: "Yes" or "No";
+ * - `member-type`: "Mentor" or "Program Admin";
  * - `text`: the full old and new plain text, from the stored HTML; `changed-only`: only that it changed;
  * - `set`: the items added and removed; `technologies`: a set kept as one comma-separated string.
  */
@@ -88,18 +89,19 @@ export const MENTORSHIP_ACTIVITY_FIELDS = {
     { field: 'end_date_time', label: 'Term ends', diff: 'date' },
   ],
   [MENTORSHIP_ACTIVITY_OBJECT_TYPES.MEMBER]: [
-    { field: 'member_type', label: 'Role', diff: 'value' },
+    { field: 'member_type', label: 'Role', diff: 'member-type' },
     { field: 'username', label: 'LF username', diff: 'value' },
   ],
 } as const;
 
-/** How a stored value reads in a change: member types, and the two boolean answers. */
-export const MENTORSHIP_ACTIVITY_VALUE_LABELS: Readonly<Record<string, string>> = {
-  mentor: 'Mentor',
-  program_admin: 'Program Admin',
-  true: 'Yes',
-  false: 'No',
-};
+/** How a member type reads in a change. A Map, so only these keys match: a stored value is never read as a property. */
+export const MENTORSHIP_ACTIVITY_MEMBER_TYPE_LABELS: ReadonlyMap<string, string> = new Map([
+  ['mentor', 'Mentor'],
+  ['program_admin', 'Program Admin'],
+]);
+
+/** How a boolean field reads in a change. */
+export const MENTORSHIP_ACTIVITY_BOOLEAN_LABELS = { YES: 'Yes', NO: 'No' } as const;
 
 /** Member display names: usernames looked up per request in batches of this size, within this budget (best effort). */
 export const MENTORSHIP_ACTIVITY_NAME_LOOKUP_BATCH_SIZE = 8;

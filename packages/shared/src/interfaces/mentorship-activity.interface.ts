@@ -69,6 +69,9 @@ export interface MentorshipActivityActor {
 /**
  * One changed field of an edit. `value` has `before` and `after`; `text` has the full plain text of both; `changed-only`
  * says only that it changed; `set` lists what was `added` and `removed`.
+ *
+ * Every string here is what a program admin typed. Show it as text only (`{{ }}` interpolation): never as HTML, and never
+ * as a link, since Website and Repository are not checked to be http(s) URLs.
  */
 export interface MentorshipActivityFieldChange {
   field: string;

@@ -3,15 +3,16 @@
 
 import {
   MENTORSHIP_ACTIVITY_ACTION_FILTERS,
+  MENTORSHIP_ACTIVITY_BOOLEAN_LABELS,
   MENTORSHIP_ACTIVITY_EMAIL_INVITATION_NAME,
   MENTORSHIP_ACTIVITY_FIELDS,
   MENTORSHIP_ACTIVITY_LABELS,
+  MENTORSHIP_ACTIVITY_MEMBER_TYPE_LABELS,
   MENTORSHIP_ACTIVITY_OBJECT_TYPES,
   MENTORSHIP_ACTIVITY_SELF_SERVICE_LABELS,
   MENTORSHIP_ACTIVITY_SNAPSHOT_VALUES,
   MENTORSHIP_ACTIVITY_SYSTEM_ACTOR_NAME,
   MENTORSHIP_ACTIVITY_SYSTEM_ACTOR_REF,
-  MENTORSHIP_ACTIVITY_VALUE_LABELS,
 } from '../constants/mentorship-activity.constants';
 import type {
   MentorshipActivityActionFilter,
@@ -24,7 +25,8 @@ import type {
   MentorshipHistoryEvent,
   MentorshipProgramActivity,
 } from '../interfaces/mentorship-activity.interface';
-import { stripHtml } from './html-utils';
+import { htmlToPlainText } from './html-utils';
+import { splitMentorshipTechnologies } from './mentorship.utils';
 
 const USER_REF_PREFIX = 'user:';
 const SERVICE_REF_PREFIX = 'service:';
@@ -158,7 +160,7 @@ function getSubjectAndName(event: MentorshipHistoryEvent): { subject: Mentorship
 /**
  * One history entry as a row of the Activity tab, or null when the tab does not show it: an entry with no content (a
  * starting state or a projection refresh adds no history; mapping rule 0), an unknown type, or a hidden membership entry.
- * A member is named by their LF username; display names are not looked up yet.
+ * A member is named by their LF username here; the server replaces it with their display name (mapping rule 5).
  */
 export function toMentorshipProgramActivity(event: MentorshipHistoryEvent): MentorshipProgramActivity | null {
   if (!event.content || (!event.content.before && !event.content.after)) return null;
@@ -175,16 +177,25 @@ export function toMentorshipProgramActivity(event: MentorshipHistoryEvent): Ment
   };
 }
 
-/** A stored scalar as the tab shows it: member types and booleans by their label, other values as text; null when empty. */
+/** A stored scalar as text, or null when empty. */
 function displayValue(value: unknown): string | null {
-  if (value === null || value === undefined || value === '') return null;
-  const text = String(value);
-  return MENTORSHIP_ACTIVITY_VALUE_LABELS[text] ?? text;
+  return value === null || value === undefined || value === '' ? null : String(value);
 }
 
-/** The distinct, non-blank items of a stored list, or of a comma-separated string kept as one (Technologies). */
+function booleanValue(value: unknown): string | null {
+  if (typeof value !== 'boolean') return displayValue(value);
+  return value ? MENTORSHIP_ACTIVITY_BOOLEAN_LABELS.YES : MENTORSHIP_ACTIVITY_BOOLEAN_LABELS.NO;
+}
+
+function memberTypeValue(value: unknown): string | null {
+  const text = displayValue(value);
+  return text === null ? null : (MENTORSHIP_ACTIVITY_MEMBER_TYPE_LABELS.get(text) ?? text);
+}
+
+/** The distinct, non-blank items of a stored list, or of Technologies kept as one comma-separated string. */
 function setItems(value: unknown, commaSeparated: boolean): string[] {
-  const raw = commaSeparated ? String(value ?? '').split(',') : Array.isArray(value) ? value : [];
+  if (commaSeparated) return splitMentorshipTechnologies(typeof value === 'string' ? value : null);
+  const raw = Array.isArray(value) ? value : [];
   const seen = new Set<string>();
   const items: string[] = [];
   for (const entry of raw) {
@@ -232,8 +243,8 @@ export function getMentorshipActivityChanges(event: MentorshipHistoryEvent): Men
         break;
       case 'text': {
         // History strings are never rendered as HTML; a change to the markup alone reads as changed.
-        const beforeText = stripHtml(typeof from === 'string' ? from : null);
-        const afterText = stripHtml(typeof to === 'string' ? to : null);
+        const beforeText = htmlToPlainText(typeof from === 'string' ? from : null);
+        const afterText = htmlToPlainText(typeof to === 'string' ? to : null);
         change =
           beforeText === afterText
             ? { field, label, kind: 'changed-only' }
@@ -242,6 +253,12 @@ export function getMentorshipActivityChanges(event: MentorshipHistoryEvent): Men
       }
       case 'date':
         change = { field, label, kind: 'value', format: 'date', before: displayValue(from), after: displayValue(to) };
+        break;
+      case 'boolean':
+        change = { field, label, kind: 'value', before: booleanValue(from), after: booleanValue(to) };
+        break;
+      case 'member-type':
+        change = { field, label, kind: 'value', before: memberTypeValue(from), after: memberTypeValue(to) };
         break;
       default:
         change = { field, label, kind: 'value', before: displayValue(from), after: displayValue(to) };

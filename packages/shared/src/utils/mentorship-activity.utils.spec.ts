@@ -203,6 +203,22 @@ describe('getMentorshipActivityChanges', () => {
     ]);
   });
 
+  it('keeps the paragraphs of a description apart', () => {
+    const event = historyEvent(PROGRAM, 'updated', { description: '<p>One.</p><p>Two.</p>' }, { description: '<p>One.</p><p>Three.</p>' });
+    expect(getMentorshipActivityChanges(event)).toEqual([
+      { field: 'description', label: 'Description', kind: 'text', before: 'One.\nTwo.', after: 'One.\nThree.' },
+    ]);
+  });
+
+  it('labels only the fields that have labels, and reads no value as a property', () => {
+    expect(getMentorshipActivityChanges(historyEvent(MEMBER, 'updated', mentor('approved', 'mlee'), mentor('approved', 'mentor')))).toEqual([
+      { field: 'username', label: 'LF username', kind: 'value', before: 'mlee', after: 'mentor' },
+    ]);
+    expect(getMentorshipActivityChanges(historyEvent(TERM, 'updated', { name: 'true' }, { name: 'constructor' }))).toEqual([
+      { field: 'name', label: 'Name', kind: 'value', before: 'true', after: 'constructor' },
+    ]);
+  });
+
   it('shows a description as plain text, and a markup-only change as changed', () => {
     const edited = historyEvent(PROGRAM, 'updated', { description: '<p>Old <b>text</b></p>' }, { description: '<p>New &amp; better</p>' });
     expect(getMentorshipActivityChanges(edited)).toEqual([

@@ -42,10 +42,11 @@ import { NatsService } from './nats.service';
 export class MentorshipActivityService {
   /**
    * Member display names by LF username, shared across requests so reopening the tab or changing a filter looks nobody
-   * up twice within the TTL. A miss (no such user) is cached as null; a failed lookup is not cached, so it is retried.
-   * Bounded: expired entries go first, then the oldest, before a new one is added.
+   * up twice within the TTL. The lookup in flight is cached, so concurrent loads share one request. A miss (no such
+   * user) is cached as null; a failed lookup is dropped, so it is retried. Bounded: expired entries go first, then the
+   * oldest, before a new one is added.
    */
-  private static readonly nameCache = new Map<string, { name: string | null; expiresAt: number }>();
+  private static readonly nameCache = new Map<string, { name: Promise<string | null>; expiresAt: number }>();
 
   public constructor(
     private readonly microserviceProxy: MicroserviceProxyService = new MicroserviceProxyService(),
@@ -167,15 +168,24 @@ export class MentorshipActivityService {
     });
     const names = new Map<string, string>();
     let failed = 0;
+    let skipped = 0;
+    let firstError: unknown;
     results.forEach((result, index) => {
-      if (result.status === 'fulfilled' && result.value) names.set(usernames[index], result.value);
-      if (result.status === 'rejected' && !(result.reason instanceof BatchDeadlineExceededError)) failed++;
+      if (result.status === 'fulfilled') {
+        if (result.value) names.set(usernames[index], result.value);
+      } else if (result.reason instanceof BatchDeadlineExceededError) {
+        skipped++;
+      } else {
+        failed++;
+        firstError ??= result.reason;
+      }
     });
-    const skipped = results.filter((result) => result.status === 'rejected' && result.reason instanceof BatchDeadlineExceededError).length;
     if (failed > 0 || skipped > 0) {
+      // Counts and the first error only: usernames stay out of the logs.
       logger.warning(req, MENTORSHIP_ACTIVITY_OPERATION, 'Some member names could not be looked up; showing their LF usernames', {
         failed,
         skipped_by_budget: skipped,
+        err: firstError,
       });
     }
 
@@ -185,22 +195,13 @@ export class MentorshipActivityService {
     }
   }
 
-  /** One member's display name: given and family name, else the profile name; null for an unknown user. Cached. */
-  private async lookUpName(username: string): Promise<string | null> {
+  /** One member's display name, cached with the lookup in flight; see {@link nameCache}. */
+  private lookUpName(username: string): Promise<string | null> {
     const now = Date.now();
-    const cached = MentorshipActivityService.nameCache.get(username);
+    const cache = MentorshipActivityService.nameCache;
+    const cached = cache.get(username);
     if (cached && cached.expiresAt > now) return cached.name;
 
-    const codec = this.natsService.getCodec();
-    const response = await this.natsService.request(NatsSubjects.USER_METADATA_READ, codec.encode(username), { timeout: NATS_CONFIG.REQUEST_TIMEOUT });
-    const body = JSON.parse(codec.decode(response.data)) as UserMetadataUpdateResponse | null;
-    const profile = body?.success === false ? undefined : body?.data;
-    const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
-    const given = text(profile?.given_name);
-    const family = text(profile?.family_name);
-    const name = (given && family ? `${given} ${family}` : text(profile?.name) || given || family) || null;
-
-    const cache = MentorshipActivityService.nameCache;
     for (const [key, entry] of cache) {
       if (entry.expiresAt <= now) cache.delete(key);
     }
@@ -209,8 +210,28 @@ export class MentorshipActivityService {
       const oldest = cache.keys().next();
       if (!oldest.done) cache.delete(oldest.value);
     }
-    cache.set(username, { name, expiresAt: now + MENTORSHIP_ACTIVITY_NAME_CACHE_TTL_MS });
-    return name;
+    const entry = {
+      name: this.readName(username).catch((error: unknown) => {
+        // A failure is not remembered: the next request retries it.
+        if (cache.get(username) === entry) cache.delete(username);
+        throw error;
+      }),
+      expiresAt: now + MENTORSHIP_ACTIVITY_NAME_CACHE_TTL_MS,
+    };
+    cache.set(username, entry);
+    return entry.name;
+  }
+
+  /** One `user_metadata.read`: given and family name, else the profile name; null for an unknown user. */
+  private async readName(username: string): Promise<string | null> {
+    const codec = this.natsService.getCodec();
+    const response = await this.natsService.request(NatsSubjects.USER_METADATA_READ, codec.encode(username), { timeout: NATS_CONFIG.REQUEST_TIMEOUT });
+    const body = JSON.parse(codec.decode(response.data)) as UserMetadataUpdateResponse | null;
+    const profile = body?.success === false ? undefined : body?.data;
+    const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+    const given = text(profile?.given_name);
+    const family = text(profile?.family_name);
+    return (given && family ? `${given} ${family}` : text(profile?.name) || given || family) || null;
   }
 
   /**

@@ -213,6 +213,33 @@ describe('MentorshipActivityService', () => {
         expect(logger.warning).toHaveBeenCalled();
       });
 
+      it('shares one lookup between concurrent loads', async () => {
+        proxyRequest.mockResolvedValue({ events: [member('e1', 'slee')] } satisfies MentorshipHistoryPage);
+        natsRequest.mockResolvedValue(metadata({ name: 'Sam Lee' }));
+
+        await Promise.all([service.getProgramActivity(req, PROGRAM_ID, {}), service.getProgramActivity(req, PROGRAM_ID, {})]);
+
+        expect(natsRequest).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the usernames it had no time left to look up', async () => {
+        const usernames = Array.from({ length: 9 }, (_, index) => `user${index}`);
+        proxyRequest.mockResolvedValue({ events: usernames.map((username, index) => member(`e${index}`, username)) } satisfies MentorshipHistoryPage);
+        let now = 1_000;
+        vi.spyOn(Date, 'now').mockImplementation(() => now);
+        natsRequest.mockImplementation(async () => {
+          now += 10_000; // the first batch outlasts the budget, so the second never starts
+          return metadata({ name: 'Named' });
+        });
+
+        const { data } = await service.getProgramActivity(req, PROGRAM_ID, {});
+
+        expect(data.filter((row) => row.objectName === 'Named')).toHaveLength(8);
+        expect(data.filter((row) => row.objectName?.startsWith('user'))).toHaveLength(1);
+        expect(logger.warning).toHaveBeenCalledWith(req, expect.any(String), expect.any(String), expect.objectContaining({ failed: 0, skipped_by_budget: 1 }));
+        vi.restoreAllMocks();
+      });
+
       it('reuses a looked-up name on the next request, and retries a failed one', async () => {
         proxyRequest.mockResolvedValue({ events: [member('e1', 'slee'), member('e2', 'down')] } satisfies MentorshipHistoryPage);
         natsRequest.mockImplementation(async (_subject: string, username: string) => {
