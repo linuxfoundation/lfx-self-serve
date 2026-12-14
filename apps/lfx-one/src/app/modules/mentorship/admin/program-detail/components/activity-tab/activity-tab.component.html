@@ -121,9 +121,7 @@
               data-testid="mentorship-activity-tab-clear-filters" />
           </div>
         } @else {
-          <div class="rounded-lg border border-gray-200 bg-white py-10" data-testid="mentorship-activity-tab-empty">
-            <lfx-empty-state icon="fa-light fa-clock" [title]="copy.EMPTY_TITLE" [subtitle]="copy.EMPTY_SUBTITLE" />
-          </div>
+          <lfx-empty-state data-testid="mentorship-activity-tab-empty" icon="fa-light fa-clock" [title]="copy.EMPTY_TITLE" [subtitle]="copy.EMPTY_SUBTITLE" />
         }
       } @else {
         @for (day of days(); track day.key) {
