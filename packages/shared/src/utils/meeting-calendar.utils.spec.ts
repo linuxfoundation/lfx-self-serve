@@ -93,6 +93,90 @@ describe('meetingToCalendarEvents', () => {
       expect(meetingToCalendarEvents(subProjectMeeting)[0].title).toBe('Weekly sync');
     });
   });
+
+  describe('next_occurrence_start_time fallback (LFXV2-2054)', () => {
+    // Complete typed defaults, matching the `buildMeeting` helper above — kept local to this describe
+    // block so these regression tests don't depend on unrelated suites being edited in step.
+    function buildMeeting(overrides: Partial<Meeting> = {}): Meeting {
+      return {
+        id: 'm-1',
+        created_at: '',
+        modified_at: '',
+        project_uid: 'child',
+        project_name: '',
+        start_time: new Date(Date.now() - 400 * 24 * 60 * 60_000).toISOString(),
+        duration: 30,
+        timezone: 'UTC',
+        title: 'Weekly sync',
+        description: '',
+        recurrence: { type: 'weekly' } as never,
+        committees: [],
+        meeting_type: 'Technical',
+        visibility: MeetingVisibility.PUBLIC,
+        restricted: false,
+        recording_enabled: null,
+        transcript_enabled: null,
+        youtube_upload_enabled: null,
+        artifact_visibility: null,
+        cancel_on_committee_removal: null,
+        organizers: [],
+        password: null,
+        invited: false,
+        occurrences: [],
+        ...overrides,
+      };
+    }
+
+    it('synthesizes an event for next_occurrence_start_time when the cached occurrences array does not cover it', () => {
+      // The cached occurrences only carry a future Wednesday series date; today's (next) occurrence
+      // is known only via the upstream-resolved next_occurrence_start_time.
+      const nextOccurrence = new Date(Date.now() + 60 * 60_000).toISOString();
+      const cachedOnly = new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString();
+      const meeting = buildMeeting({
+        next_occurrence_start_time: nextOccurrence,
+        occurrences: [{ occurrence_id: 'occ-1', start_time: cachedOnly, duration: 30 } as MeetingOccurrenceSummary as never],
+      });
+
+      const events = meetingToCalendarEvents(meeting);
+
+      expect(events).toHaveLength(2);
+      expect(events.some((e) => e.start === nextOccurrence)).toBe(true);
+      expect(events.find((e) => e.start === nextOccurrence)?.classNames).not.toContain('meeting-event-past');
+    });
+
+    it('does not duplicate an event when next_occurrence_start_time is already a cached occurrence', () => {
+      const start = new Date(Date.now() + 60 * 60_000).toISOString();
+      const meeting = buildMeeting({
+        next_occurrence_start_time: start,
+        occurrences: [{ occurrence_id: 'occ-1', start_time: start, duration: 30 } as MeetingOccurrenceSummary as never],
+      });
+
+      const events = meetingToCalendarEvents(meeting);
+
+      expect(events).toHaveLength(1);
+    });
+
+    it('prefers next_occurrence_start_time over the stale series start_time when occurrences is empty', () => {
+      const nextOccurrence = new Date(Date.now() + 60 * 60_000).toISOString();
+      const meeting = buildMeeting({
+        next_occurrence_start_time: nextOccurrence,
+        occurrences: [],
+      });
+
+      const [event] = meetingToCalendarEvents(meeting);
+
+      expect(event.start).toBe(nextOccurrence);
+      expect(event.classNames).not.toContain('meeting-event-past');
+    });
+
+    it('falls back to the series start_time when neither occurrences nor next_occurrence_start_time is available', () => {
+      const meeting = buildMeeting({ next_occurrence_start_time: undefined, occurrences: [] });
+
+      const [event] = meetingToCalendarEvents(meeting);
+
+      expect(event.start).toBe(meeting.start_time);
+    });
+  });
 });
 
 describe('publicMeetingToCalendarEvents', () => {
