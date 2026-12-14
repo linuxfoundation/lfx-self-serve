@@ -4,29 +4,38 @@
 import {
   MENTORSHIP_ACTIVITY_ACTION_FILTERS,
   MENTORSHIP_ACTIVITY_BOOLEAN_LABELS,
+  MENTORSHIP_ACTIVITY_COPY,
+  MENTORSHIP_ACTIVITY_DATE_PRESETS,
   MENTORSHIP_ACTIVITY_EMAIL_INVITATION_NAME,
   MENTORSHIP_ACTIVITY_FIELDS,
   MENTORSHIP_ACTIVITY_LABELS,
   MENTORSHIP_ACTIVITY_MEMBER_TYPE_LABELS,
   MENTORSHIP_ACTIVITY_OBJECT_TYPES,
   MENTORSHIP_ACTIVITY_SELF_SERVICE_LABELS,
+  MENTORSHIP_ACTIVITY_SERVICE_AVATAR,
   MENTORSHIP_ACTIVITY_SNAPSHOT_VALUES,
+  MENTORSHIP_ACTIVITY_SUBJECT_NOUNS,
   MENTORSHIP_ACTIVITY_SYSTEM_ACTOR_NAME,
   MENTORSHIP_ACTIVITY_SYSTEM_ACTOR_REF,
 } from '../constants/mentorship-activity.constants';
 import type {
   MentorshipActivityActionFilter,
   MentorshipActivityActor,
+  MentorshipActivityChangeView,
+  MentorshipActivityDatePreset,
+  MentorshipActivityDayGroup,
+  MentorshipActivityDayView,
   MentorshipActivityFieldChange,
   MentorshipActivityObjectType,
   MentorshipActivitySubject,
   MentorshipHistoryAction,
   MentorshipHistoryAttribution,
   MentorshipHistoryEvent,
+  MentorshipActivityRowView,
   MentorshipProgramActivity,
 } from '../interfaces/mentorship-activity.interface';
 import { htmlToPlainText } from './html-utils';
-import { splitMentorshipTechnologies } from './mentorship.utils';
+import { mentorshipPersonAvatarClass, mentorshipPersonInitials, splitMentorshipTechnologies } from './mentorship.utils';
 
 const USER_REF_PREFIX = 'user:';
 const SERVICE_REF_PREFIX = 'service:';
@@ -288,4 +297,127 @@ export function findMentorshipActivityActionFilter(
 
 export function isMentorshipActivityActionFilter(value: unknown): value is MentorshipActivityActionFilter {
   return typeof value === 'string' && findMentorshipActivityActionFilter(value) !== undefined;
+}
+
+/**
+ * What a row says between the actor and the object: "Edited term", "Approved the program", "Request approved for mentor".
+ * The object's name follows it, unless the row is about the program itself.
+ */
+export function getMentorshipActivityPhrase(row: Pick<MentorshipProgramActivity, 'subject' | 'label'>): string {
+  const noun = MENTORSHIP_ACTIVITY_SUBJECT_NOUNS[row.subject];
+  if (row.subject === 'program') return `${row.label} ${noun}`;
+  const linked = row.label.startsWith('Request') || row.label.endsWith('invitation');
+  return `${row.label}${linked ? ' for ' : ' '}${noun}`;
+}
+
+function startOfLocalDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+/** A `YYYY-MM-DD` value of a date input as that local day, or null when it is not a real date. */
+function localDay(value: string | null | undefined): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
+  if (!match) return null;
+  const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return day.getDate() === Number(match[3]) ? day : null;
+}
+
+/**
+ * The `from` and `to` instants a date filter sends, in the viewer's own time zone: a preset reaches back from `now`; a
+ * custom range covers its From day from midnight and its To day until the last millisecond. Either end may be open.
+ */
+export function getMentorshipActivityDateRange(
+  preset: MentorshipActivityDatePreset,
+  custom: { from?: string | null; to?: string | null } = {},
+  now: Date = new Date()
+): { from?: string; to?: string } {
+  if (preset === 'custom') {
+    const from = localDay(custom.from);
+    const to = localDay(custom.to);
+    const end = to ? new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1, 0, 0, 0, -1) : null;
+    return { ...(from ? { from: from.toISOString() } : {}), ...(end ? { to: end.toISOString() } : {}) };
+  }
+  const option = MENTORSHIP_ACTIVITY_DATE_PRESETS.find((candidate) => candidate.value === preset);
+  if (!option || (!('days' in option) && !('months' in option))) return {};
+  const from = new Date(now);
+  if ('days' in option) from.setDate(from.getDate() - option.days);
+  if ('months' in option) from.setMonth(from.getMonth() - option.months);
+  return { from: from.toISOString() };
+}
+
+/** Rows, already newest first, grouped by local day under "Today", "Yesterday" or the date. */
+export function groupMentorshipActivityByDay(rows: readonly MentorshipProgramActivity[], now: Date = new Date()): MentorshipActivityDayGroup[] {
+  const today = startOfLocalDay(now).getTime();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const groups: MentorshipActivityDayGroup[] = [];
+  for (const row of rows) {
+    const day = startOfLocalDay(new Date(row.occurredAt));
+    const key = `${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`;
+    let group = groups[groups.length - 1];
+    if (!group || group.key !== key) {
+      let label = day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      if (day.getTime() === today) label = MENTORSHIP_ACTIVITY_COPY.TODAY;
+      else if (day.getTime() === yesterday.getTime()) label = MENTORSHIP_ACTIVITY_COPY.YESTERDAY;
+      group = { key, label, rows: [] };
+      groups.push(group);
+    }
+    group.rows.push(row);
+  }
+  return groups;
+}
+
+/** A row's time: relative for today ("2 hours ago"), the clock time on earlier days ("4:32 PM"). */
+export function formatMentorshipActivityTime(occurredAt: string, now: Date = new Date()): string {
+  const at = new Date(occurredAt);
+  if (startOfLocalDay(at).getTime() !== startOfLocalDay(now).getTime()) {
+    return at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  }
+  const seconds = Math.round((at.getTime() - now.getTime()) / 1000);
+  const relative = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' });
+  if (Math.abs(seconds) < 60) return relative.format(0, 'second');
+  if (Math.abs(seconds) < 3600) return relative.format(Math.round(seconds / 60), 'minute');
+  return relative.format(Math.round(seconds / 3600), 'hour');
+}
+
+/** A changed date as "Jan 24, 2027". Read in UTC: term dates are stored as UTC midnights, and must not shift a day. */
+export function formatMentorshipActivityDate(value: string | null | undefined): string {
+  if (!value) return MENTORSHIP_ACTIVITY_COPY.EMPTY_VALUE;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+
+function changeText(change: MentorshipActivityFieldChange, value: string | null | undefined): string {
+  if (change.format === 'date') return formatMentorshipActivityDate(value);
+  return value ?? MENTORSHIP_ACTIVITY_COPY.EMPTY_VALUE;
+}
+
+/** A row as the tab renders it: phrase, time labels, avatar and formatted change values. */
+export function toMentorshipActivityRowView(row: MentorshipProgramActivity, now: Date = new Date()): MentorshipActivityRowView {
+  const isPerson = row.actor.kind === 'person';
+  const changes: MentorshipActivityChangeView[] = row.changes.map((change) => ({
+    ...change,
+    beforeText: changeText(change, change.before),
+    afterText: changeText(change, change.after),
+  }));
+  return {
+    id: row.id,
+    occurredAt: row.occurredAt,
+    timeLabel: formatMentorshipActivityTime(row.occurredAt, now),
+    timeTitle: new Date(row.occurredAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+    actorName: row.actor.displayName,
+    actorAvatarUrl: row.actor.avatarUrl,
+    actorInitials: isPerson ? mentorshipPersonInitials(row.actor.displayName) : '',
+    actorIcon: isPerson ? '' : MENTORSHIP_ACTIVITY_SERVICE_AVATAR.ICON,
+    actorAvatarClass: isPerson ? mentorshipPersonAvatarClass(row.actor.displayName) : MENTORSHIP_ACTIVITY_SERVICE_AVATAR.CLASS,
+    phrase: getMentorshipActivityPhrase(row),
+    objectName: row.objectName,
+    isEmailInvitation: row.objectName === MENTORSHIP_ACTIVITY_EMAIL_INVITATION_NAME,
+    changes,
+  };
+}
+
+/** The rows the tab shows, grouped by day and ready to render. */
+export function toMentorshipActivityDayViews(rows: readonly MentorshipProgramActivity[], now: Date = new Date()): MentorshipActivityDayView[] {
+  return groupMentorshipActivityByDay(rows, now).map((group) => ({ ...group, rows: group.rows.map((row) => toMentorshipActivityRowView(row, now)) }));
 }

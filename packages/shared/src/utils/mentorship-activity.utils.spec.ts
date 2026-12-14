@@ -8,9 +8,14 @@ import {
   MENTORSHIP_ACTIVITY_SELF_SERVICE_LABELS,
   MENTORSHIP_ACTIVITY_SYSTEM_ACTOR_REF,
 } from '../constants/mentorship-activity.constants';
-import type { MentorshipHistoryAction, MentorshipHistoryEvent } from '../interfaces/mentorship-activity.interface';
+import type { MentorshipHistoryAction, MentorshipHistoryEvent, MentorshipProgramActivity } from '../interfaces/mentorship-activity.interface';
 import {
   findMentorshipActivityActionFilter,
+  formatMentorshipActivityDate,
+  formatMentorshipActivityTime,
+  getMentorshipActivityDateRange,
+  getMentorshipActivityPhrase,
+  groupMentorshipActivityByDay,
   getMentorshipActivityActor,
   getMentorshipActivityChanges,
   getMentorshipActivityLabel,
@@ -300,5 +305,75 @@ describe('action filters', () => {
     const options = MENTORSHIP_ACTIVITY_ACTION_FILTERS.flatMap((group): readonly { value: string; label: string }[] => group.options);
     expect(options.filter((option) => MENTORSHIP_ACTIVITY_SELF_SERVICE_LABELS.includes(option.label))).toEqual([]);
     expect(new Set(options.map((option) => option.value)).size).toBe(options.length);
+  });
+});
+
+describe('getMentorshipActivityPhrase', () => {
+  it.each([
+    ['program', 'Approved', 'Approved the program'],
+    ['term', 'Edited', 'Edited term'],
+    ['mentor', 'Added', 'Added mentor'],
+    ['mentor', 'Request approved', 'Request approved for mentor'],
+    ['mentor', 'Declined invitation', 'Declined invitation for mentor'],
+    ['program-admin', 'Removed', 'Removed Program Admin'],
+  ] as const)('words a %s row labelled %s as "%s"', (subject, label, phrase) => {
+    expect(getMentorshipActivityPhrase({ subject, label })).toBe(phrase);
+  });
+});
+
+describe('getMentorshipActivityDateRange', () => {
+  const now = new Date(2026, 11, 14, 15, 30);
+
+  it('sends nothing for all time, and reaches back from now for a preset', () => {
+    expect(getMentorshipActivityDateRange('all', {}, now)).toEqual({});
+    expect(getMentorshipActivityDateRange('7d', {}, now)).toEqual({ from: new Date(2026, 11, 7, 15, 30).toISOString() });
+    expect(getMentorshipActivityDateRange('12m', {}, now)).toEqual({ from: new Date(2025, 11, 14, 15, 30).toISOString() });
+  });
+
+  it('covers whole local days for a custom range, either end optional, and ignores an invalid date', () => {
+    expect(getMentorshipActivityDateRange('custom', { from: '2026-12-01', to: '2026-12-09' }, now)).toEqual({
+      from: new Date(2026, 11, 1).toISOString(),
+      to: new Date(2026, 11, 9, 23, 59, 59, 999).toISOString(),
+    });
+    expect(getMentorshipActivityDateRange('custom', { from: '2026-12-01' }, now)).toEqual({ from: new Date(2026, 11, 1).toISOString() });
+    expect(getMentorshipActivityDateRange('custom', { from: '2026-02-30', to: '' }, now)).toEqual({});
+  });
+});
+
+describe('groupMentorshipActivityByDay', () => {
+  it('groups rows under Today, Yesterday and earlier dates, keeping their order', () => {
+    const now = new Date(2026, 11, 14, 15, 0);
+    const row = (id: string, at: Date) => ({
+      ...(toMentorshipProgramActivity(historyEvent(TERM, 'created', null, { status: 'open', name: id })) as MentorshipProgramActivity),
+      id,
+      occurredAt: at.toISOString(),
+    });
+    const groups = groupMentorshipActivityByDay(
+      [row('a', new Date(2026, 11, 14, 13)), row('b', new Date(2026, 11, 14, 9)), row('c', new Date(2026, 11, 13, 16)), row('d', new Date(2026, 11, 1, 10))],
+      now
+    );
+
+    expect(groups.map((group) => [group.label, group.rows.map((r) => r.id)])).toEqual([
+      ['Today', ['a', 'b']],
+      ['Yesterday', ['c']],
+      ['Dec 1, 2026', ['d']],
+    ]);
+  });
+});
+
+describe('formatMentorshipActivityTime', () => {
+  const now = new Date(2026, 11, 14, 15, 0);
+
+  it('is relative today and a clock time before', () => {
+    expect(formatMentorshipActivityTime(new Date(2026, 11, 14, 13, 0).toISOString(), now)).toBe('2 hours ago');
+    expect(formatMentorshipActivityTime(new Date(2026, 11, 14, 14, 55).toISOString(), now)).toBe('5 minutes ago');
+    expect(formatMentorshipActivityTime(new Date(2026, 11, 13, 16, 32).toISOString(), now)).toBe('4:32 PM');
+  });
+});
+
+describe('formatMentorshipActivityDate', () => {
+  it('formats a stored UTC date without shifting it, and shows an empty value as a dash', () => {
+    expect(formatMentorshipActivityDate('2027-01-24T00:00:00Z')).toBe('Jan 24, 2027');
+    expect(formatMentorshipActivityDate(null)).toBe('—');
   });
 });

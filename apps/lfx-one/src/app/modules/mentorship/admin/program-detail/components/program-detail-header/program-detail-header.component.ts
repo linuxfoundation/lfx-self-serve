@@ -56,6 +56,8 @@ export class ProgramDetailHeaderComponent {
   /** A count is `null` when its read failed; the badge then shows a dash. */
   public readonly tabCounts = input.required<MentorshipAdminProgramTabCounts>();
   public readonly activeTab = input.required<MentorshipProgramDetailTab>();
+  /** Whether the Activity tab is listed: the flag is on and the viewer can read the program's history. */
+  public readonly showActivity = input(false);
   public readonly tabChange = output<MentorshipProgramDetailTab>();
   /** True while a hide or unhide is saving; the `…` menu stays shut until it lands. */
   public readonly visibilityBusy = input(false);
@@ -100,12 +102,15 @@ export class ProgramDetailHeaderComponent {
     return [];
   });
 
-  /** Each tab the program shows names the count it reads, since tab values are kebab-case and count keys camelCase. */
+  /**
+   * Each tab the program shows names the count it reads, since tab values are kebab-case and count keys camelCase. A tab
+   * with no count (Activity) shows no badge.
+   */
   protected readonly tabItems = computed(() => {
     const counts = this.tabCounts();
-    return getMentorshipProgramDetailTabs(this.program().status).map((tab) => ({
+    return getMentorshipProgramDetailTabs(this.program().status, this.showActivity()).map((tab) => ({
       ...tab,
-      count: counts[tab.countKey] ?? MENTORSHIP_ADMIN_COUNT_UNAVAILABLE_LABEL,
+      count: 'countKey' in tab ? (counts[tab.countKey] ?? MENTORSHIP_ADMIN_COUNT_UNAVAILABLE_LABEL) : null,
     }));
   });
 

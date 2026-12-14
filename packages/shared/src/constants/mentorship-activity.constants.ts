@@ -188,3 +188,58 @@ export const MENTORSHIP_ACTIVITY_ACTION_FILTERS = [
     ],
   },
 ] as const;
+
+/** The Activity tab's copy (approved design, 2026-12-14). */
+export const MENTORSHIP_ACTIVITY_COPY = {
+  ALL_ACTIONS: 'All actions',
+  EMPTY_TITLE: 'No activity yet',
+  EMPTY_SUBTITLE: 'Changes made to this program, its terms and its mentors will appear here.',
+  NO_MATCH: 'No activity matches these filters',
+  CLEAR_FILTERS: 'Clear filters',
+  UNAVAILABLE: "Activity couldn't be loaded right now.",
+  RETRY: 'Retry',
+  TRUNCATED: "Only part of this program's history could be loaded. Narrow the date range to see recent activity.",
+  SHOW_CHANGES: 'Show changes',
+  HIDE_CHANGES: 'Hide changes',
+  SHOW_FULL_TEXT: 'Show full text',
+  SHOW_LESS_TEXT: 'Show less',
+  LOAD_MORE: 'Load more',
+  BEFORE: 'Before',
+  AFTER: 'After',
+  TODAY: 'Today',
+  YESTERDAY: 'Yesterday',
+  FROM: 'From',
+  TO: 'To',
+  EMPTY_VALUE: '—',
+  CHANGED: 'changed',
+  CHANGED_TO: 'changed to',
+  ACTION_FILTER_LABEL: 'Filter by action',
+  DATE_FILTER_LABEL: 'Filter by date',
+} as const;
+
+/** Rows the tab shows at first and adds with each "Load more", from the list already loaded. */
+export const MENTORSHIP_ACTIVITY_ROWS_PER_REVEAL = 100;
+
+/** The date filter. A preset with `days` or `months` reaches back that far from now; `custom` takes a From and To date. */
+export const MENTORSHIP_ACTIVITY_DATE_PRESETS = [
+  { value: 'all', label: 'All time' },
+  { value: '7d', label: 'Last 7 days', days: 7 },
+  { value: '30d', label: 'Last 30 days', days: 30 },
+  { value: '90d', label: 'Last 90 days', days: 90 },
+  { value: '12m', label: 'Last 12 months', months: 12 },
+  { value: 'custom', label: 'Custom range' },
+] as const;
+
+/** How a row names what it is about: "Edited **the program**", "Closed term …", "Added mentor …", "Added Program Admin …". */
+export const MENTORSHIP_ACTIVITY_SUBJECT_NOUNS = {
+  program: 'the program',
+  term: 'term',
+  mentor: 'mentor',
+  'program-admin': 'Program Admin',
+} as const;
+
+/** The avatar of "System" and of other services: a gear on gray. */
+export const MENTORSHIP_ACTIVITY_SERVICE_AVATAR = { ICON: 'fa-light fa-gear', CLASS: '!bg-gray-100 !text-gray-600' } as const;
+
+/** The action select's value for "All actions": no action filter. */
+export const MENTORSHIP_ACTIVITY_ALL_ACTIONS = '';

@@ -1057,6 +1057,18 @@ describe('getMentorshipProgramDetailTabs', () => {
   it.each(['accepting', 'in-progress', 'upcoming', 'completed', 'rejected', 'hidden'] as const)('shows a %s program all four tabs in order', (status) => {
     expect(getMentorshipProgramDetailTabs(status).map((tab) => tab.value)).toEqual(['current-mentees', 'past-mentees', 'mentors', 'terms']);
   });
+
+  it('adds Activity last, for a pending program too, only when the viewer may see it', () => {
+    expect(getMentorshipProgramDetailTabs('in-progress', true).map((tab) => tab.value)).toEqual([
+      'current-mentees',
+      'past-mentees',
+      'mentors',
+      'terms',
+      'activity',
+    ]);
+    expect(getMentorshipProgramDetailTabs('pending-review', true).map((tab) => tab.value)).toEqual(['terms', 'activity']);
+    expect(getMentorshipProgramDetailTabs('in-progress', false).map((tab) => tab.value)).not.toContain('activity');
+  });
 });
 
 describe('getMentorshipEnrollTermDateErrors', () => {

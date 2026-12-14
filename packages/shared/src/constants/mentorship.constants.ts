@@ -449,14 +449,16 @@ export const MENTORSHIP_PROGRAM_VISIBILITY_FAILED_MESSAGE = "The program's visib
 
 /**
  * Underline tabs on `/mentorship/admin/:programId`. Order matches the admin screenshot;
- * `countKey` names the `MentorshipAdminProgramTabCounts` field each tab's badge reads.
+ * `countKey` names the `MentorshipAdminProgramTabCounts` field each tab's badge reads; Activity has no count. It is shown
+ * only to a viewer who can read the program's history (lfx-mentorship#503), see `getMentorshipProgramDetailTabs`.
  */
 export const MENTORSHIP_PROGRAM_DETAIL_TABS = [
   { value: 'current-mentees', label: 'Current Mentees', countKey: 'currentMentees' },
   { value: 'past-mentees', label: 'Past Mentees', countKey: 'pastMentees' },
   { value: 'mentors', label: 'Mentors', countKey: 'mentors' },
   { value: 'terms', label: 'Terms', countKey: 'terms' },
-] as const satisfies readonly { value: string; label: string; countKey: keyof MentorshipAdminProgramTabCounts }[];
+  { value: 'activity', label: 'Activity' },
+] as const satisfies readonly { value: string; label: string; countKey?: keyof MentorshipAdminProgramTabCounts }[];
 
 /**
  * Mentor request statuses as the mentor sees them on the Become a Mentor form. Source of the

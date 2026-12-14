@@ -22,6 +22,7 @@
         [submitter]="programPage.submitter"
         [tabCounts]="tabCounts()"
         [activeTab]="activeTab()"
+        [showActivity]="showActivity()"
         (tabChange)="onTabChange($event)"
         [visibilityBusy]="visibilityBusy()"
         (editClick)="onEditProgram()"
@@ -47,6 +48,9 @@
           }
           @case ('terms') {
             <lfx-mentorship-terms-tab [programId]="programPage.program.id" [countsRefresh]="countsRefresh" />
+          }
+          @case ('activity') {
+            <lfx-mentorship-activity-tab [programId]="programPage.program.id" />
           }
         }
       </div>
