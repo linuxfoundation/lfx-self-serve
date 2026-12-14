@@ -277,14 +277,8 @@ describe('chunkArray', () => {
 });
 
 describe('row link and table row', () => {
-  it('links to the formation page for every stage but Archived, with or without a checklist', () => {
-    const formation = { commands: ['/foundation/formations', 'a'], queryParams: null };
-    const dashboard = { commands: ['/project/overview'], queryParams: { project: 'a' } };
-    expect(getPipelineRowLink({ slug: 'a', stage: 'engaged' })).toEqual(formation);
-    expect(getPipelineRowLink({ slug: 'a', stage: 'disengaged' })).toEqual(formation);
-    expect(getPipelineRowLink({ slug: 'a', stage: 'prospect' })).toEqual(formation);
-    expect(getPipelineRowLink({ slug: 'a', stage: 'exploratory' })).toEqual(formation);
-    expect(getPipelineRowLink({ slug: 'a', stage: 'archived' })).toEqual(dashboard);
+  it('links every row to the project Dashboard, whatever its stage', () => {
+    expect(getPipelineRowLink({ slug: 'a' })).toEqual({ commands: ['/project/overview'], queryParams: { project: 'a' } });
   });
 
   it('resolves display strings', () => {

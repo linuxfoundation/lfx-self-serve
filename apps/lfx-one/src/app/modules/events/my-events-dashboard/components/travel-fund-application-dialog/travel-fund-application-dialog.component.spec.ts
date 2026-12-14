@@ -7,7 +7,11 @@ import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
-import { TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE, TRAVEL_FUND_PENDING_APPLICATION_KEY } from '@lfx-one/shared/constants';
+import {
+  TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE,
+  TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE,
+  TRAVEL_FUND_PENDING_APPLICATION_KEY,
+} from '@lfx-one/shared/constants';
 import type { MyEvent, TravelFundAboutMe, TravelFundPendingApplication, TravelFundRestoredApplication } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -36,9 +40,17 @@ function providers(data: Record<string, unknown> = {}, events: MyEvent[] = [], i
         getTravelFundEvents: vi.fn(() => travelFundEvents),
         getUpcomingCountries: vi.fn(() => of({ data: [] })),
         getTravelFundOnlinePresence: vi.fn(() => of({ githubAccount: null, linkedinHandle: '' })),
+        getTravelFundEmails: vi.fn(() => of({ emails: ['applicant@acme-motors.example'] })),
       },
     },
-    { provide: UserService, useValue: { user: signal({ sub: 'auth0|applicant' }), apiGatewayUserId: signal('sfid-1'), impersonating: signal(impersonating) } },
+    {
+      provide: UserService,
+      useValue: {
+        user: signal({ sub: 'auth0|applicant' }),
+        apiGatewayUserId: signal('sfid-1'),
+        impersonating: signal(impersonating),
+      },
+    },
     { provide: MessageService, useValue: { add: vi.fn() } },
   ];
 }
@@ -244,6 +256,35 @@ describe('TravelFundApplicationDialogComponent', () => {
     expect(state.submitting()).toBe(false);
   });
 
+  it('sends the applicant back to About Me to choose again when the server refuses the email', async () => {
+    const dialog = await createState();
+    const state = dialog as unknown as {
+      selectedEvent: { set(event: MyEvent): void };
+      aboutMeData: { set(aboutMe: TravelFundAboutMe): void };
+      step: { set(step: string): void; (): string };
+      submitting(): boolean;
+    };
+    const eventsService = TestBed.inject(EventsService) as unknown as { submitTravelFundApplication: ReturnType<typeof vi.fn> };
+    eventsService.submitTravelFundApplication = vi.fn(() =>
+      throwError(() => new HttpErrorResponse({ status: 422, error: { code: 'TRAVEL_FUND_EMAIL_NOT_VERIFIED', message: 'not verified' } }))
+    );
+    const messageService = TestBed.inject(MessageService) as unknown as { add: ReturnType<typeof vi.fn> };
+    // No template here, so stand in for the mounted About Me form to see that its email list is read again.
+    const reloadEmails = vi.fn();
+    (dialog as unknown as { aboutMeForm: () => { reloadEmails: () => void } }).aboutMeForm = () => ({ reloadEmails });
+    state.selectedEvent.set({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+    state.aboutMeData.set({} as TravelFundAboutMe);
+    state.step.set('expenses');
+
+    dialog.onSubmitApplication();
+
+    expect(reloadEmails).toHaveBeenCalledOnce();
+    expect(messageService.add).toHaveBeenCalledOnce();
+    expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE }));
+    expect(state.step()).toBe('about-me');
+    expect(state.submitting()).toBe(false);
+  });
+
   it('does not submit while impersonating', async () => {
     const dialog = await createState(true);
     const state = dialog as unknown as { selectedEvent: { set(event: MyEvent): void }; aboutMeData: { set(aboutMe: TravelFundAboutMe): void } };
@@ -288,8 +329,10 @@ describe('TravelFundApplicationDialogComponent', () => {
       const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
       expect(saved).toMatchObject({ ownerSub: 'auth0|applicant', eventId: COMMUNITY_EVENT.id, step: 'about-me', communityEvent: { name: 'Example Meetup' } });
       expect(saved.expenses).toBeUndefined();
-      expect(saved.aboutMe).not.toHaveProperty('email');
+      // The chosen email is kept; the underrepresented-group answers, the "Other" description included, are not.
+      expect(saved.aboutMe.email).toBe('applicant@acme-motors.example');
       expect(saved.aboutMe).not.toHaveProperty('isLgbtqia');
+      expect(saved.aboutMe).not.toHaveProperty('diversityOtherDescription');
       expect(location.href).toBe('/api/profile/identities/social/connect?provider=github&returnTo=%2Fevents');
     });
 

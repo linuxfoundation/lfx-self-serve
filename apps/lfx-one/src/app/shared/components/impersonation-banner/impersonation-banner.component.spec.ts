@@ -10,7 +10,7 @@ import { IMPERSONATION_TRANSITION_MESSAGES } from '@lfx-one/shared/constants';
 import { ImpersonationTransition } from '@lfx-one/shared/interfaces';
 import { ImpersonationService } from '@services/impersonation.service';
 import { UserService } from '@services/user.service';
-import { DialogService } from 'primeng/dynamicdialog';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ImpersonationBannerComponent } from './impersonation-banner.component';
@@ -29,7 +29,7 @@ describe('ImpersonationBannerComponent', () => {
       imports: [ImpersonationBannerComponent],
       providers: [
         provideNoopAnimations(),
-        { provide: DialogService, useValue: { open } },
+        { provide: UiModalService, useValue: { open } },
         { provide: Dialog, useValue: { closeAll } },
         { provide: ImpersonationService, useValue: { stopImpersonation: vi.fn(), transition } },
         {
@@ -77,6 +77,6 @@ describe('ImpersonationBannerComponent', () => {
 
     expect(closeAll).toHaveBeenCalled();
 
-    expect(open).toHaveBeenCalledWith(ImpersonationDialogComponent, expect.objectContaining({ header: 'Switch Impersonated User', data: { switching: true } }));
+    expect(open).toHaveBeenCalledWith(ImpersonationDialogComponent, expect.objectContaining({ data: { switching: true } }), expect.anything());
   });
 });

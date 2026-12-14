@@ -422,20 +422,25 @@ export function htmlClipboardToText(html: string | null | undefined): string {
     return `[${text}](${href})`;
   });
 
-  // Block-level boundaries → newlines (before stripping remaining tags).
-  result = result.replace(/<br\s*\/?>/gi, '\n');
+  return blockHtmlToText(result);
+}
+
+/**
+ * Plain text of rich-text HTML that keeps its paragraphs: a line break at each `<br>` and at the end of each block
+ * (`p`, `div`, `li`, `tr`, headings), tags removed, entities decoded once. Unlike {@link stripHtml}, `<p>A</p><p>B</p>`
+ * reads "A", a newline, "B", not "AB". The result is text: show it as text, never as HTML.
+ */
+export function htmlToPlainText(html: string | null | undefined): string {
+  if (!html) return '';
+  return blockHtmlToText(html);
+}
+
+/** Block-level boundaries to newlines, then tags stripped, entities decoded once, and runs of 3+ newlines collapsed to 2. */
+function blockHtmlToText(html: string): string {
+  let result = html.replace(/<br\s*\/?>/gi, '\n');
   result = result.replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n');
-
-  // Strip remaining tags.
-  result = stripTagsToStable(result);
-
-  // Decode entities exactly once.
-  result = decodeHtmlEntities(result);
-
-  // Collapse runs of 3+ newlines down to 2.
-  result = result.replace(/\n{3,}/g, '\n\n');
-
-  return result.trim();
+  result = decodeHtmlEntities(stripTagsToStable(result));
+  return result.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /**

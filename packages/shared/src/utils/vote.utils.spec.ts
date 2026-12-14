@@ -1871,6 +1871,9 @@ describe('buildRankedQuestionViews', () => {
         ['d', 3, 'not_elected', null],
       ]);
       expect(view.irvRounds).toBeNull();
+      expect(view.meekStvRounds?.rows.map((row) => row.choiceId)).toEqual(['c', 'a', 'b', 'd']);
+      expect(view.meekStvRounds?.rounds.map((column) => column.roundNumber)).toEqual([1, 2, 3]);
+      expect(view.meekStvRounds?.steps.map((step) => step.elected.map((choice) => choice.choiceText))).toEqual([['Candidate C'], [], ['Candidate A']]);
     });
 
     it('lists a Meek STV seat missing from the rounds last among the elected, without a round', () => {
@@ -1882,12 +1885,16 @@ describe('buildRankedQuestionViews', () => {
             meek_stv_round_summary: [
               {
                 round_number: 1,
-                votes: [],
+                votes: [
+                  { choice_id: 'a', vote_count: 2 },
+                  { choice_id: 'b', vote_count: 3 },
+                  { choice_id: 'c', vote_count: 4 },
+                ],
                 total_votes: 9,
                 exhausted_votes: 0,
                 threshold: 3,
                 message: '',
-                elected_choices: [{ choice_id: 'c', vote_count: 4, surplus_votes: 1 }],
+                elected_choices: [{ choice_id: 'c', vote_count: 4, surplus_votes: 0 }],
               },
             ],
           }),
@@ -1900,11 +1907,33 @@ describe('buildRankedQuestionViews', () => {
         ['b', 2, 'elected', null],
         ['a', 3, 'not_elected', null],
       ]);
+      expect(view.meekStvRounds?.rows.map((row) => [row.choiceId, row.cells[0].status])).toEqual([
+        ['c', 'elected'],
+        ['b', 'elected'],
+        ['a', 'continuing'],
+      ]);
+      expect(view.meekStvRounds?.steps[0]).toMatchObject({
+        elected: [{ choiceText: 'Candidate C', votes: 4, surplus: 1 }],
+        electedWithoutQuota: ['Candidate B'],
+      });
     });
 
     it('reports no Meek STV seats as no winner', () => {
       const [view] = buildRankedQuestionViews(resultsWith([question(['a', 'b'], { ranked_choice_winner_info: { poll_choices: [] } })]), PollType.MEEK_STV);
       expect(view.outcome).toMatchObject({ kind: 'meek_stv', result: 'none', winnerTexts: [] });
+      expect(view.meekStvRounds).toBeNull();
+    });
+
+    it('gives no Meek STV round count to other methods or to a Meek STV question without ranked votes', () => {
+      const rounds = [{ round_number: 1, votes: [], total_votes: 4, exhausted_votes: 0, threshold: 2, message: '' }];
+      const withRounds = question(['a', 'b'], { ranked_choice_winner_info: { poll_choices: winners(['a']) }, meek_stv_round_summary: rounds });
+
+      expect(buildRankedQuestionViews(resultsWith([withRounds]), PollType.INSTANT_RUNOFF_VOTE)[0].meekStvRounds).toBeNull();
+      expect(buildRankedQuestionViews(resultsWith([withRounds]), PollType.CONDORCET_IRV)[0].meekStvRounds).toBeNull();
+      expect(buildRankedQuestionViews(resultsWith([{ ...withRounds, ranked_choice_votes: [] }]), PollType.MEEK_STV)[0]).toMatchObject({
+        outcome: null,
+        meekStvRounds: null,
+      });
     });
 
     it.each([
@@ -1957,7 +1986,17 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
   });
 
   function view(outcome: RankedOutcome | null, standings: RankedStanding[] = []): RankedQuestionView {
-    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null, seatCount: null };
+    return {
+      questionId: 'q1',
+      prompt: 'Pick a chair',
+      ranks: [],
+      choiceDistributions: [],
+      outcome,
+      standings,
+      irvRounds: null,
+      meekStvRounds: null,
+      seatCount: null,
+    };
   }
 
   const irv = (overrides: Partial<RankedOutcome> = {}): RankedOutcome => ({
@@ -2091,6 +2130,7 @@ describe('buildVoteResultsSummary (#4450)', () => {
     outcome,
     standings: [],
     irvRounds: null,
+    meekStvRounds: null,
     seatCount: null,
     ranks: [1],
     choiceDistributions: Object.entries(counts).map(([choiceId, count]) => ({
@@ -3820,7 +3860,8 @@ describe('Meek STV seats (#6630)', () => {
     [1, null],
     [2, 2],
     [10, 10],
-    [11, null],
+    [50, 50],
+    [51, null],
     [2.5, null],
     ['4', 4],
     ['', null],
@@ -3832,7 +3873,8 @@ describe('Meek STV seats (#6630)', () => {
 
   it.each([
     [PollType.MEEK_STV, 3, { num_winners: 3 }],
-    [PollType.MEEK_STV, 11, {}],
+    [PollType.MEEK_STV, 50, { num_winners: 50 }],
+    [PollType.MEEK_STV, 51, {}],
     [PollType.MEEK_STV, null, {}],
     [PollType.GENERIC, 3, {}],
     [PollType.MAJORITY, 3, {}],
@@ -3850,7 +3892,7 @@ describe('Meek STV seats (#6630)', () => {
   });
 
   it.each(voteRequestBuilders)('%s omits an out-of-range seat count', (_name, build) => {
-    expect(build(meek({ num_winners: 11 }), 'project-uid')).not.toHaveProperty('num_winners');
+    expect(build(meek({ num_winners: 51 }), 'project-uid')).not.toHaveProperty('num_winners');
   });
 
   it.each([
@@ -3895,7 +3937,7 @@ describe('Meek STV seats (#6630)', () => {
     [3, [2], 'Seats to fill is 3, so every question needs at least 4 options. Add options to question 2 or lower Seats to fill.'],
     [2, [1, 3], 'Seats to fill is 2, so every question needs at least 3 options. Add options to questions 1 and 3.'],
     [2, [], null],
-    [11, [1], null],
+    [51, [1], null],
     [2, undefined, null],
   ])('meekStvSeatsOptionsMessage(%j, %j)', (seats, questionNumbers, expected) => {
     expect(meekStvSeatsOptionsMessage(seats, questionNumbers)).toBe(expected);
@@ -3920,7 +3962,7 @@ describe('Meek STV seats (#6630)', () => {
     });
 
     it.each(draftBuilders)('%s pads to two options for an invalid seat count', (_name, build) => {
-      expect(build(meek({ num_winners: 50, questions: [] }), 'project-uid').poll_questions?.[0]?.choices).toEqual(options(2));
+      expect(build(meek({ num_winners: 51, questions: [] }), 'project-uid').poll_questions?.[0]?.choices).toEqual(options(2));
     });
 
     // ITX keeps the stored count when an invalid one is omitted, then rejects more seats than options.
@@ -3930,7 +3972,7 @@ describe('Meek STV seats (#6630)', () => {
 
       expect(request).not.toHaveProperty('num_winners');
       expect(request.poll_questions?.[0]?.choices?.map((choice) => choice.choice_text)).toEqual(['Alice', 'Bob', 'Carol', 'Option 1', 'Option 2']);
-      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 11, questions: [] }), 'project-uid', 5).poll_questions?.[0]?.choices).toEqual(options(5));
+      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 51, questions: [] }), 'project-uid', 5).poll_questions?.[0]?.choices).toEqual(options(5));
     });
 
     it('pads an edited draft to a valid form count rather than its stored one', () => {
@@ -3941,7 +3983,7 @@ describe('Meek STV seats (#6630)', () => {
     });
 
     it.each([undefined, null, 0])('pads an edited draft with a stored count of %j to the default', (stored) => {
-      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 50, questions: [] }), 'project-uid', stored).poll_questions?.[0]?.choices).toEqual(options(2));
+      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 51, questions: [] }), 'project-uid', stored).poll_questions?.[0]?.choices).toEqual(options(2));
     });
 
     it('drops a padded placeholder on reopen, for Meek STV only', () => {

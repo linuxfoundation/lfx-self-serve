@@ -29,7 +29,6 @@ import {
   Meeting,
   MeetingRegistrant,
   MeetingRsvp,
-  MyFormationItemRow,
   PastMeeting,
   PastMeetingParticipant,
   PastMeetingRecording,
@@ -54,7 +53,6 @@ import {
   Vote,
 } from '@lfx-one/shared/interfaces';
 import {
-  buildFormationItemActions,
   buildInvitationActions,
   codePointLength,
   getCurrentOrNextOccurrence,
@@ -88,7 +86,6 @@ import { fetchCurrentUserVoteResponses, getParentVoteId } from '../helpers/vote-
 import { getEffectiveEmail, getUsernameFromAuth, isImpersonating, stripAuthPrefix } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
 import { CommitteeService } from './committee.service';
-import { formationService } from './formation.service';
 import { logger } from './logger.service';
 import { MeetingService } from './meeting.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
@@ -1604,7 +1601,7 @@ export class UserService {
     // Phase 1: surveys, meetings, pending votes, and Me-only review/assigned sources are independent —
     // issue them in parallel. Each source has its own `.catch` returning [] so one flaky source
     // can't wipe the whole list.
-    const [surveyRows, meetings, pendingVotes, pendingInvitations, formationItems, pendingApplications] = await Promise.all([
+    const [surveyRows, meetings, pendingVotes, pendingInvitations, pendingApplications] = await Promise.all([
       this.fetchPendingSurveyResponses(req, projectUid).catch((error) => {
         logger.warning(req, 'get_user_pending_actions', 'Failed to fetch surveys for pending actions', { err: error });
         return [] as SurveyResponseRecord[];
@@ -1627,23 +1624,6 @@ export class UserService {
           })
         : Promise.resolve([] as PendingInvitation[]),
 
-      // Formation checklist work assigned to the caller only belongs on the unscoped Me-lens path
-      // (GH-1956) — same rationale as pending invitations above. `username` may be null when the
-      // auth context can't resolve one; formation work has nothing to key off of in that case.
-      // `includeFormations: false` (PR #2444 review): this call only ever reads `.items` below —
-      // the My Formations page (#2753) issues its own separate request for `.formations` — so skip the
-      // formation-aggregate query and its join loop entirely rather than doing that work twice on
-      // every Me-lens page load.
-      isMeLens && username
-        ? formationService
-            .getMyFormationWork(req, username, { includeFormations: false })
-            .then((result) => result.items)
-            .catch((error) => {
-              logger.warning(req, 'get_user_pending_actions', 'Failed to fetch formation work for pending actions', { err: error });
-              return [] as MyFormationItemRow[];
-            })
-        : Promise.resolve([] as MyFormationItemRow[]),
-
       // Review authority comes from being on the group's own writer roster (not inherited writer access), not the caller's email identity.
       isMeLens
         ? this.committeeService.getManagedPendingApplications(req).catch((error) => {
@@ -1657,7 +1637,6 @@ export class UserService {
     const voteActions = this.transformVotesToActions(pendingVotes);
     const surveyActions = this.transformSurveysToActions(req, surveyRows);
     const invitationActions = this.transformInvitationsToActions(pendingInvitations);
-    const formationItemActions = this.transformFormationItemsToActions(formationItems);
     const applicationActions = this.transformApplicationsToActions(pendingApplications);
 
     // Phase 2: RSVP + registrant lookups only pay off when at least one in-window meeting
@@ -1678,10 +1657,9 @@ export class UserService {
     }
 
     // Order by actionability: pending invitations are the most actionable (someone is waiting on
-    // the user to join) and only ever appear on the Me lens, so they lead. Formation checklist
-    // items come next — assigned work with a due date is more actionable than an RSVP (GH-1956).
-    // Join applications follow assigned work. RSVPs and votes have closing windows next. Surveys are time-bounded by their cutoff.
-    return [...invitationActions, ...formationItemActions, ...applicationActions, ...rsvpActions, ...voteActions, ...surveyActions];
+    // the user to join) and only ever appear on the Me lens, so they lead. Formation checklist items are no longer a source (#7028).
+    // Join applications follow. RSVPs and votes have closing windows next. Surveys are time-bounded by their cutoff.
+    return [...invitationActions, ...applicationActions, ...rsvpActions, ...voteActions, ...surveyActions];
   }
 
   /**
@@ -2034,18 +2012,6 @@ export class UserService {
       applicationMessage: application.message,
       applicationSubmittedAt: application.created_at,
     }));
-  }
-
-  /**
-   * Transform formation checklist items assigned to the caller into pending action rows (GH-1956,
-   * Me lens only). `formationService.getMyFormationWork` already filters to open items
-   * (`isAssignedItemOpen` — never `done`/`skipped`) and to the calling username, so this is a
-   * straight structural mapping; the row shape itself lives in the shared package
-   * (`buildFormationItemActions`) so it's unit-testable without standing up Express, mirroring
-   * `transformInvitationsToActions` above.
-   */
-  private transformFormationItemsToActions(items: MyFormationItemRow[]): PendingActionItem[] {
-    return buildFormationItemActions(items);
   }
 
   /**

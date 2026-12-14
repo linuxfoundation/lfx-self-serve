@@ -1,0 +1,532 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { provideHttpClient } from '@angular/common/http';
+import { Component, NO_ERRORS_SCHEMA, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
+import { VOTE_STATUS_COUNT_TRACK_MAX } from '@lfx-one/shared/constants';
+import { PollStatus, VoteResponseStatus } from '@lfx-one/shared/enums';
+import { Lens, ProjectContext, Vote } from '@lfx-one/shared/interfaces';
+import { CommitteeService } from '@services/committee.service';
+import { LensService } from '@services/lens.service';
+import { MailingListService } from '@services/mailing-list.service';
+import { PersonaService } from '@services/persona.service';
+import { ProjectContextService } from '@services/project-context.service';
+import { UserService } from '@services/user.service';
+import { VoteService } from '@services/vote.service';
+import { MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
+import { NEVER, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
+import { VotesTableComponent } from '../components/votes-table/votes-table.component';
+import { VotesDashboardComponent } from './votes-dashboard.component';
+import { feed, NOW, StubVoteCastDrawerComponent, vote } from './votes-dashboard.spec-helper';
+
+/** Signals only, without rendering the dashboard (unit-test-cost.md, STATE_ONLY). */
+@Component({ selector: 'lfx-votes-dashboard-state-only', template: '' })
+class StateOnlyVotesDashboardComponent extends VotesDashboardComponent {}
+
+const STATE_ONLY = true;
+
+describe('VotesDashboardComponent redesigned shell (#6219)', () => {
+  let fixture: ComponentFixture<VotesDashboardComponent>;
+  let dashboard: VotesDashboardComponent;
+  let activeLens: WritableSignal<Lens>;
+  let activeContext: WritableSignal<ProjectContext | null>;
+  let canWrite: WritableSignal<boolean>;
+  let myFeed: Vote[];
+  let complete: boolean;
+  let voteService: Record<string, ReturnType<typeof vi.fn> | unknown>;
+
+  /** Private and protected members, read the way the other dashboard specs do. */
+  const read = <T>(name: string): T => (dashboard as unknown as Record<string, () => T>)[name]();
+  const call = (name: string, ...args: unknown[]): void => (dashboard as unknown as Record<string, (...a: unknown[]) => void>)[name](...args);
+  const element = (id: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+  const settle = async (): Promise<void> => {
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(300);
+    fixture.detectChanges();
+    TestBed.tick();
+    fixture.detectChanges();
+  };
+  const tabCounts = (): Record<string, number | undefined> =>
+    Object.fromEntries(read<{ value: string; count?: number }[]>('redesignTabs').map((tab) => [tab.value, tab.count]));
+
+  async function setup(options: { redesign?: boolean; stateOnly?: boolean } = {}): Promise<void> {
+    TestBed.overrideComponent(VotesDashboardComponent, {
+      remove: { imports: [VoteCastDrawerComponent] },
+      add: { schemas: [NO_ERRORS_SCHEMA], imports: [StubVoteCastDrawerComponent] },
+    });
+    await TestBed.compileComponents();
+    fixture = TestBed.createComponent(options.stateOnly ? StateOnlyVotesDashboardComponent : VotesDashboardComponent);
+    dashboard = fixture.componentInstance;
+    fixture.componentRef.setInput('redesign', options.redesign ?? true);
+    await settle();
+  }
+
+  async function management(lens: Lens = 'project'): Promise<void> {
+    activeContext.set({ uid: 'project-a', name: 'Synthetic Project', slug: 'synthetic-project' });
+    activeLens.set(lens);
+    await settle();
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(NOW);
+    activeLens = signal<Lens>('me');
+    activeContext = signal<ProjectContext | null>(null);
+    canWrite = signal(false);
+    myFeed = feed;
+    complete = true;
+    voteService = {
+      cancellingVoteUids: signal(new Set<string>()),
+      voteCancellationCompleted$: of(),
+      getMyVotes: vi.fn(() => of({ votes: myFeed, complete })),
+      mergeRecentlyOpenedVotes: (votes: Vote[]) => votes,
+      mergeRecentlyCreatedVotes: (votes: Vote[]) => votes,
+      isAwaitingInvitationCount: () => false,
+      hasVotesAwaitingInvitationCount: () => false,
+      getVotesCountByProject: vi.fn(() => of(1)),
+      getVotesSummaryByProject: vi.fn(() => of({ active_votes: 4, closing_soon: 1, as_of: new Date(NOW).toISOString() })),
+      getVoteStatusCountsByProject: vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3 })),
+      getVotesByProjectPaginated: vi.fn(() => of({ data: [vote('managed', 1)], page_token: undefined })),
+    };
+    TestBed.configureTestingModule({
+      imports: [VotesDashboardComponent, StateOnlyVotesDashboardComponent],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        MessageService,
+        { provide: PLATFORM_ID, useValue: 'server' },
+        { provide: VoteService, useValue: voteService },
+        { provide: CommitteeService, useValue: { getCommitteesByProject: vi.fn(() => of([])) } },
+        { provide: LensService, useValue: { activeLens } },
+        { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(true), hasProjectRole: signal(true) } },
+        { provide: ProjectContextService, useValue: { activeContext, canWrite } },
+        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }), impersonating: signal(false) } },
+        { provide: DialogService, useValue: { open: vi.fn() } },
+        { provide: MailingListService, useValue: {} },
+      ],
+    });
+  });
+
+  afterEach(() => {
+    fixture?.destroy();
+    vi.useRealTimers();
+  });
+
+  describe('state', () => {
+    beforeEach(async () => setup({ stateOnly: STATE_ONLY }));
+
+    it('opens the Me lens on Needs your vote, with every tab counting the rows it would show', () => {
+      expect(read<string>('redesignTab')).toBe('needs-vote');
+      expect(read<string>('redesignStatusTab')).toBe(PollStatus.ACTIVE);
+      expect(read<string | null>('tableQuickFilter')).toBe('needs-vote');
+
+      const counts = tabCounts();
+      for (const tab of ['needs-vote', 'active', 'ended', 'all']) {
+        call('onRedesignTabChange', tab);
+        expect(read<Vote[]>('redesignMeRows').length).toBe(counts[tab]);
+      }
+      expect(counts['all']).toBe(feed.length);
+      expect(read<{ value: string; highlightCount?: boolean }[]>('redesignTabs').find((tab) => tab.value === 'needs-vote')?.highlightCount).toBe(true);
+    });
+
+    it('shows Drafts and allows Create only to vote managers in a project or foundation', async () => {
+      await management();
+      expect(read<string>('redesignTab')).toBe('active');
+      expect(read<{ value: string }[]>('redesignTabs').map((tab) => tab.value)).toEqual(['active', 'ended', 'all']);
+      expect(read<boolean>('canManageVotes')).toBe(false);
+
+      canWrite.set(true);
+      expect(read<{ value: string; count?: number }[]>('redesignTabs').map((tab) => [tab.value, tab.count])).toEqual([
+        ['active', 4],
+        ['disabled', 2],
+        ['ended', 3],
+        ['all', 9],
+      ]);
+      expect(read<boolean>('canManageVotes')).toBe(true);
+
+      activeLens.set('me');
+      expect(read<boolean>('canManageVotes')).toBe(false);
+    });
+
+    it('resets Drafts and the list filter when management access disappears', async () => {
+      await management();
+      canWrite.set(true);
+      call('onRedesignTabChange', 'disabled');
+      await settle();
+      expect(read<{ status: string }>('filters').status).toBe(PollStatus.DISABLED);
+      activeContext.set({ uid: 'project-b', name: 'Synthetic Read-only Project', slug: 'read-only-project' });
+      canWrite.set(false);
+      await settle();
+      expect(read<string>('redesignTab')).toBe('active');
+      expect(read<{ status: string }>('filters').status).toBe(PollStatus.ACTIVE);
+      expect(read<{ value: string }[]>('redesignTabs').some((tab) => tab.value === 'disabled')).toBe(false);
+    });
+
+    it('starts Open on its first page when Drafts access disappears on the same project', async () => {
+      const list = vi.fn(() => of({ data: [vote('managed', 1)], page_token: 'drafts-cursor' }));
+      voteService['getVotesByProjectPaginated'] = list;
+      await management();
+      canWrite.set(true);
+      call('onRedesignTabChange', 'disabled');
+      await settle();
+      call('onPageChange', { first: 10, rows: 10 });
+      await settle();
+      expect(read<number>('currentFirst')).toBe(10);
+
+      canWrite.set(false);
+      await settle();
+
+      expect(read<string>('redesignTab')).toBe('active');
+      expect(read<number>('currentFirst')).toBe(0);
+      const [, , cursor, , filters] = list.mock.calls.at(-1) as unknown[];
+      expect(cursor).toBeUndefined();
+      expect(filters).toContain(`status:${PollStatus.ACTIVE}`);
+    });
+
+    for (const lens of ['project', 'foundation'] as const) {
+      it(`omits stale close counts until every tracked vote is indexed as ended in ${lens}`, async () => {
+        let indexedStatuses: Record<string, PollStatus | null> | undefined;
+        const counts = vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: indexedStatuses }));
+        voteService['getVoteStatusCountsByProject'] = counts;
+        await management(lens);
+        expect(tabCounts()['active']).toBe(4);
+
+        call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED }));
+        expect(tabCounts()['active']).toBeUndefined();
+        await settle();
+        expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null, ['closed-a']);
+        expect(tabCounts()['active']).toBeUndefined(); // mixed-version server, no metadata
+
+        indexedStatuses = { 'closed-a': PollStatus.ACTIVE };
+        call('refreshVotes');
+        await settle();
+        expect(tabCounts()['active']).toBeUndefined(); // stale index
+
+        call('onVoteClosed', vote('closed-b', 1, { status: PollStatus.ENDED }));
+        indexedStatuses = { 'closed-a': PollStatus.ENDED, 'closed-b': PollStatus.ACTIVE };
+        call('refreshVotes');
+        await settle();
+        expect(tabCounts()['ended']).toBeUndefined();
+
+        indexedStatuses = { 'closed-a': PollStatus.ENDED, 'closed-b': PollStatus.ENDED };
+        call('refreshVotes');
+        await settle();
+        expect(tabCounts()['active']).toBe(4);
+        expect(tabCounts()['ended']).toBe(3); // no guessed adjustments
+
+        activeContext.set({ uid: 'project-b', name: 'Synthetic Other Project', slug: 'other-project' });
+        await settle();
+        expect(counts).toHaveBeenLastCalledWith('project-b', undefined, undefined, null);
+        expect(tabCounts()['active']).toBe(4);
+      });
+    }
+
+    it("tracks a close that finishes after a project switch under the vote's own project", async () => {
+      const counts = vi.fn((_uid: string, _search?: string, _group?: string, _pollType?: unknown, closed?: string[]) =>
+        of({ all: 9, active: 4, disabled: 2, ended: 3, ...(closed && { indexed_statuses: Object.fromEntries(closed.map((uid) => [uid, PollStatus.ACTIVE])) }) })
+      );
+      voteService['getVoteStatusCountsByProject'] = counts;
+      await management();
+      activeContext.set({ uid: 'project-b', name: 'Synthetic Other Project', slug: 'other-project' });
+      await settle();
+
+      call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED })); // started in project-a
+      await settle();
+      expect(counts).toHaveBeenLastCalledWith('project-b', undefined, undefined, null);
+      expect(tabCounts()['active']).toBe(4);
+
+      activeContext.set({ uid: 'project-a', name: 'Synthetic Project', slug: 'synthetic-project' });
+      await settle();
+      expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null, ['closed-a']);
+      expect(tabCounts()['active']).toBeUndefined(); // project-a's index still reports it open
+    });
+
+    it('retires confirmed closes so sequential closes past the tracking limit keep their badges', async () => {
+      const counts = vi.fn((_uid: string, _search?: string, _group?: string, _pollType?: unknown, closed?: string[]) =>
+        of({ all: 9, active: 4, disabled: 2, ended: 3, ...(closed && { indexed_statuses: Object.fromEntries(closed.map((uid) => [uid, PollStatus.ENDED])) }) })
+      );
+      voteService['getVoteStatusCountsByProject'] = counts;
+      await management();
+
+      for (let index = 0; index <= VOTE_STATUS_COUNT_TRACK_MAX; index++) {
+        call('onVoteClosed', vote(`closed-${index}`, 1, { status: PollStatus.ENDED }));
+        await settle();
+        expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null, [`closed-${index}`]);
+        expect(tabCounts()['active']).toBe(4);
+      }
+    });
+
+    it('does not change the legacy close-count request or badges', async () => {
+      fixture.componentRef.setInput('redesign', false);
+      await management();
+      call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED }));
+      await settle();
+
+      expect(tabCounts()['active']).toBe(4);
+      expect(voteService['getVoteStatusCountsByProject']).toHaveBeenLastCalledWith('project-a', undefined, undefined, null);
+    });
+
+    it('never asks for the summary the redesigned shell does not show', async () => {
+      await management();
+
+      expect(voteService['getVotesSummaryByProject']).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('state, Me lens feed edge cases', () => {
+    it('is caught up when nothing awaits a ballot', async () => {
+      myFeed = [vote('done', 2, { response_status: VoteResponseStatus.RESPONDED })];
+      await setup({ stateOnly: STATE_ONLY });
+
+      expect(read<string | null>('redesignEmptyState')).toBe('caught-up');
+      expect(read<{ value: string; highlightCount?: boolean }[]>('redesignTabs')[0].highlightCount).toBe(false);
+    });
+
+    for (const withSubmittedVote of [false, true]) {
+      it(`does not claim caught up with an unknown open response (submitted companion: ${withSubmittedVote})`, async () => {
+        myFeed = [vote('unknown', 2, { response_status: undefined })];
+        if (withSubmittedVote) myFeed.push(vote('submitted', 3, { response_status: VoteResponseStatus.RESPONDED }));
+        await setup({ stateOnly: STATE_ONLY });
+
+        expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+        expect(read<Vote[]>('redesignMeRows')).toEqual([]);
+        expect(tabCounts()['needs-vote']).toBe(0);
+      });
+    }
+
+    it('does not let an unknown closed response prevent confirmed open ballots from being caught up', async () => {
+      myFeed = [
+        vote('submitted', 2, { response_status: VoteResponseStatus.RESPONDED }),
+        vote('closed', -2, { status: PollStatus.ENDED, response_status: undefined }),
+      ];
+      await setup({ stateOnly: STATE_ONLY });
+
+      expect(read<string | null>('redesignEmptyState')).toBe('caught-up');
+    });
+
+    it('has no votes yet on an empty feed', async () => {
+      myFeed = [];
+      await setup({ stateOnly: STATE_ONLY });
+
+      expect(read<string | null>('redesignEmptyState')).toBe('no-votes');
+    });
+
+    it('shows an empty tab, not "no votes", when only other tabs have votes', async () => {
+      myFeed = [vote('closed', -2, { status: PollStatus.ENDED })];
+      await setup({ stateOnly: STATE_ONLY });
+
+      call('onRedesignTabChange', 'active');
+      expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+      expect(read<{ heading: string; description: string }>('tabEmptyCopy')).toEqual({
+        heading: 'No open votes',
+        description: 'Votes open for voting appear here. Select All to see the rest.',
+      });
+    });
+
+    it('says the list is incomplete instead of claiming there are no votes', async () => {
+      myFeed = [];
+      complete = false;
+      await setup({ stateOnly: STATE_ONLY });
+
+      expect(read<string | null>('redesignEmptyState')).toBe('incomplete');
+    });
+  });
+
+  it('renders neutral unknown-response copy and opens the votes for inspection', async () => {
+    myFeed = [vote('unknown', 2, { response_status: undefined })];
+    await setup();
+
+    expect(element('votes-empty-caught-up')).toBeNull();
+    expect(element('votes-empty-tab')?.textContent).toContain("We couldn't confirm your response to every open vote");
+    element('votes-empty-view-open')!.querySelector('button')!.click();
+    await settle();
+
+    expect(read<string>('redesignTab')).toBe('active');
+    expect(read<Vote[]>('redesignMeRows').map((row) => row.uid)).toEqual(['unknown']);
+    expect(element('votes-redesign-table')).not.toBeNull();
+  });
+
+  describe('state, management empty list', () => {
+    beforeEach(() => {
+      voteService['getVotesByProjectPaginated'] = vi.fn(() => of({ data: [], page_token: undefined }));
+      voteService['getVotesCountByProject'] = vi.fn(() => of(0));
+    });
+
+    it('keeps the skeleton, not an empty-tab claim, while the tab counts load', async () => {
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() => NEVER);
+      await setup({ stateOnly: STATE_ONLY });
+      await management();
+
+      expect(read<boolean>('redesignShowSkeleton')).toBe(true);
+      expect(read<string | null>('redesignEmptyState')).toBeNull();
+    });
+
+    it('has no votes yet once the counts show none', async () => {
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() => of({ all: 0, active: 0, disabled: 0, ended: 0 }));
+      await setup({ stateOnly: STATE_ONLY });
+      await management();
+
+      expect(read<boolean>('redesignShowSkeleton')).toBe(false);
+      expect(read<string | null>('redesignEmptyState')).toBe('no-votes');
+    });
+
+    it('does not point to other tabs when the counts fail, and has no votes yet on an empty All tab', async () => {
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() => throwError(() => new Error('status counts failed')));
+      await setup({ stateOnly: STATE_ONLY });
+      await management();
+
+      expect(read<boolean>('redesignShowSkeleton')).toBe(false);
+      expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+      expect(read<{ description: string }>('tabEmptyCopy').description).toBe('Votes open for voting appear here.');
+
+      call('onRedesignTabChange', 'all');
+      expect(read<string | null>('redesignEmptyState')).toBe('no-votes');
+    });
+    it.each(['project', 'foundation'] as const)('does not claim an empty %s list when fetching fails, and recovers on Retry', async (lens) => {
+      const fetch = vi.fn(() => of({ data: [], page_token: undefined }));
+      fetch.mockReturnValueOnce(throwError(() => new Error('list failed')));
+      voteService['getVotesByProjectPaginated'] = fetch;
+      await setup({ stateOnly: STATE_ONLY });
+      await management(lens);
+      expect(read<boolean>('managementListError')).toBe(true);
+      expect(read<string | null>('redesignEmptyState')).toBeNull();
+      fetch.mockReturnValue(of({ data: [], page_token: undefined }));
+      call('refreshVotes');
+      await settle();
+      expect(read<boolean>('managementListError')).toBe(false);
+      expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+    });
+  });
+
+  describe('rendered', () => {
+    it('renders the new header and row-only table with the flag on, and no stat cards', async () => {
+      await setup();
+
+      expect(element('votes-page-title')?.textContent?.trim()).toBe('Votes');
+      expect(element('votes-me-stats')).toBeNull();
+      expect(element('votes-status-tabs')).toBeNull();
+      const table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance as VotesTableComponent;
+      expect(table.chrome()).toBe('rows');
+      expect(element('votes-redesign-panel')?.getAttribute('role')).toBe('tabpanel');
+      expect(element('votes-redesign-panel')?.id).toBe('votes-list-panel-needs-vote');
+    });
+
+    it('shows each tab count equal to the rows the table renders', async () => {
+      await setup();
+      const counts = tabCounts();
+
+      for (const tab of ['needs-vote', 'active', 'ended', 'all']) {
+        call('onRedesignTabChange', tab);
+        await settle();
+        const table = fixture.debugElement.query(By.directive(VotesTableComponent))?.componentInstance as VotesTableComponent | undefined;
+        const shown = table ? (table as unknown as { displayedVotes: () => unknown[] }).displayedVotes().length : 0;
+        expect(shown).toBe(counts[tab]);
+      }
+    });
+
+    it.each(['close', 'extend'] as const)('preserves a confirmed %s across an empty management tab', async (action) => {
+      voteService['getVotesByProjectPaginated'] = vi.fn(
+        (_uid: string, _rows: number, _token: string | undefined, _search: string | undefined, filters: string[] = []) =>
+          of({ data: filters.includes(`status:${PollStatus.ENDED}`) ? [] : [vote('managed', 1)], page_token: undefined })
+      );
+      await setup();
+      await management();
+      const table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance as VotesTableComponent;
+      const state = table as unknown as {
+        closedVotes: WritableSignal<Map<string, Pick<Vote, 'status' | 'early_end_time'>>>;
+        extendedDeadlines: WritableSignal<Map<string, Pick<Vote, 'end_time' | 'end_time_timezone'>>>;
+        displayedVotes: () => Vote[];
+      };
+      const confirmed = vote('managed', 4, { status: action === 'close' ? PollStatus.ENDED : PollStatus.ACTIVE });
+      // Simulate the confirmed mutation response at the table's existing overlay/output boundary.
+      if (action === 'close') {
+        state.closedVotes.set(new Map([[confirmed.uid, { status: confirmed.status }]]));
+        table.voteClosed.emit(confirmed);
+      } else {
+        state.extendedDeadlines.set(new Map([[confirmed.uid, { end_time: confirmed.end_time, end_time_timezone: confirmed.end_time_timezone }]]));
+        table.voteExtended.emit(confirmed);
+      }
+      await settle();
+      call('onRedesignTabChange', 'ended');
+      await settle();
+      expect(element('votes-empty-tab')).not.toBeNull();
+      expect(element('votes-redesign-table')?.parentElement?.hidden).toBe(true);
+      expect(fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance).toBe(table);
+
+      call('onRedesignTabChange', 'all');
+      await settle();
+      expect(element('votes-redesign-table')?.parentElement?.hidden).toBe(false);
+      expect(fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance).toBe(table);
+      const row = state.displayedVotes().find((item) => item.uid === confirmed.uid)!;
+      expect(row.status).toBe(confirmed.status);
+      expect(row.end_time).toBe(action === 'extend' ? confirmed.end_time : vote('managed', 1).end_time);
+    });
+
+    it('keeps the existing page unchanged with the flag off', async () => {
+      await setup({ redesign: false });
+
+      expect(element('votes-dashboard-title')).not.toBeNull();
+      expect(element('votes-me-stats')).not.toBeNull();
+      expect(element('votes-status-tabs')).not.toBeNull();
+      expect(element('votes-redesign')).toBeNull();
+    });
+
+    it('mounts a single cast drawer in the Me lens with the flag on or off', async () => {
+      await setup({ redesign: false });
+      expect(fixture.nativeElement.querySelectorAll('[data-testid="votes-dashboard-cast-drawer"]').length).toBe(1);
+
+      fixture.componentRef.setInput('redesign', true);
+      await settle();
+      expect(fixture.nativeElement.querySelectorAll('[data-testid="votes-dashboard-cast-drawer"]').length).toBe(1);
+    });
+
+    it('offers Create vote to a manager and hides it from other viewers', async () => {
+      await setup();
+      await management();
+      expect(element('votes-page-create')).toBeNull();
+      expect(element('ui-tab-disabled')).toBeNull();
+
+      canWrite.set(true);
+      await settle();
+      expect(element('votes-page-create')).not.toBeNull();
+      expect(element('ui-tab-disabled')).not.toBeNull();
+    });
+
+    it('offers Create vote in the no-votes state of an empty project once the counts show none', async () => {
+      voteService['getVotesByProjectPaginated'] = vi.fn(() => of({ data: [], page_token: undefined }));
+      voteService['getVotesCountByProject'] = vi.fn(() => of(0));
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() => of({ all: 0, active: 0, disabled: 0, ended: 0 }));
+      canWrite.set(true);
+      await setup();
+      await management();
+
+      expect(element('votes-empty-no-votes')).not.toBeNull();
+      expect(element('votes-empty-create')?.textContent?.trim()).toBe('Create vote');
+      expect(element('votes-empty-tab')).toBeNull();
+    });
+
+    it('renders an alert and Retry rather than an empty management list', async () => {
+      voteService['getVotesByProjectPaginated'] = vi.fn(() => throwError(() => new Error('list failed')));
+      await setup();
+      await management();
+      expect(element('votes-redesign-error')?.getAttribute('role')).toBe('alert');
+      expect(element('votes-redesign-retry')).not.toBeNull();
+      expect(element('votes-redesign-empty')).toBeNull();
+    });
+
+    it('shows skeleton rows while the feed loads', async () => {
+      (voteService['getMyVotes'] as ReturnType<typeof vi.fn>).mockReturnValue(NEVER);
+      await setup();
+
+      expect(element('votes-redesign-skeleton')?.getAttribute('aria-busy')).toBe('true');
+      expect(element('votes-redesign-empty')).toBeNull();
+    });
+  });
+});

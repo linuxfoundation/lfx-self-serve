@@ -632,3 +632,22 @@ export interface MailingListCommitteeSync {
   committeeFilters: CommitteeMemberVotingStatus[];
   committeeRoleFilters: string[];
 }
+
+/**
+ * A mailing list artifact (a file or link shared on the list) as the mailing list service returns it after a rename.
+ * `filename` and `link_url` mirror Groups.io and are never edited; `name` is the display name set in LFX.
+ */
+export interface GroupsIOArtifact {
+  artifact_id: string;
+  /** Display name set in LFX, if any. */
+  name?: string;
+  filename?: string;
+  link_url?: string;
+  /** When the artifact last changed; a rename returns the new value. */
+  updated_at?: string;
+}
+
+/** Body of a mailing list artifact rename. */
+export interface UpdateMailingListArtifactRequest {
+  name: string;
+}

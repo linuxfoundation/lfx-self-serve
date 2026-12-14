@@ -12,8 +12,8 @@ import {
   CDP_COMPANY_SECTION_META,
   COMMITTEE_LABEL,
   DOCUMENT_LABEL,
-  FORMATION_CHECKLIST_PATH,
   FORMATION_ENABLED_FLAG,
+  LF_FOUNDATION_ROOT_SLUG,
   MAILING_LIST_LABEL,
   MARKETING_OPS_FGA_ENABLED_FLAG,
   MENTORSHIP_ENABLED_FLAG,
@@ -28,6 +28,7 @@ import {
   ORG_LENS_TIME_RANGE_QUERY_PARAM,
   ORG_SCOPE_QUERY_PARAM,
   ORG_TEAM_MEMBERS_QUERY_PARAM,
+  PROJECT_EASYCLA_PATH,
   SURVEY_LABEL,
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
@@ -44,7 +45,9 @@ import { withoutEmployeeViewHiddenPages } from '../utils/org-lens-employee-nav.u
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonaService } from '@services/persona.service';
+import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { SocialListeningService } from '@services/social-listening.service';
 import { UserService } from '@services/user.service';
 import { WriterGrantsService } from '@services/writer-grants.service';
@@ -65,6 +68,7 @@ export class SidebarNavService {
   private readonly analyticsService = inject(AnalyticsService);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly userService = inject(UserService);
+  private readonly projectApplicationService = inject(ProjectApplicationService);
   private readonly writerGrantsService = inject(WriterGrantsService);
   private readonly orgLensNavigation = inject(OrgLensNavigationService);
   private readonly accountContext = inject(AccountContextService);
@@ -73,6 +77,7 @@ export class SidebarNavService {
   private readonly orgLensViewMode = inject(OrgLensViewModeService);
   private readonly socialListeningService = inject(SocialListeningService);
   private readonly cdpCompanyContext = inject(CdpCompanyContextService);
+  private readonly projectEasycla = inject(ProjectEasyclaService);
 
   /** The Me lens section Formations (#2753) is appended to; matched by label because the tree is built inline. */
   private readonly meEngagementSectionLabel = 'Engagement';
@@ -114,19 +119,6 @@ export class SidebarNavService {
    * here shapes the menu only, so it follows the menu lens and leaves the page's lens alone.
    */
   private readonly menuLens = this.lensService.menuLens;
-
-  /**
-   * True while `formationOverviewRedirectGuard` has let the selected project's `/project/overview`
-   * stand — flag off, or LaunchDarkly not ready within its budget (#2754). The nav then keeps its full
-   * shape in step with the dashboard the guard admitted, rather than collapsing to the formation-stage
-   * set under it once the provider catches up. Cleared when navigation leaves the overview
-   * (`formationOverviewReleaseGuard`) and before every run of the redirect guard, so it never
-   * applies on a page where the formation experience hides the nav.
-   */
-  private readonly formationOverviewAllowed = computed((): boolean => {
-    const slug = this.projectContextService.formationOverviewAllowedSlug();
-    return slug !== null && slug === this.projectContextService.selectedProject()?.slug;
-  });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
   // when they have writer (or owner-equivalent) permission on the currently
@@ -218,9 +210,7 @@ export class SidebarNavService {
     if (this.menuLens() === 'foundation' && !this.writerGrantsService.summaryResolved()) return true;
     // The auditor / root-writer probe can surface the Formations item on its own.
     if (this.menuLens() === 'foundation' && this.foundationAuditorProbePending()) return true;
-    return (
-      this.menuLens() === 'project' && this.isFormationEnabled() && !this.formationOverviewAllowed() && !this.projectContextService.menuProjectStageResolved()
-    );
+    return this.menuLens() === 'project' && this.isFormationEnabled() && !this.projectContextService.menuProjectStageResolved();
   });
 
   // Lens-aware sidebar items
@@ -229,21 +219,16 @@ export class SidebarNavService {
       case 'foundation':
         return this.foundationLensItems();
       case 'project': {
-        // A project in a Formation stage (GH-1958, #2754) gets a reduced sidebar: the checklist, plus
-        // the Meetings, Mailing Lists and Groups a forming project already collaborates through
-        // (#3059). The dashboard, documents, governance, newsletters and Mktg OS entries stay
-        // hidden while it forms — for every persona, hybrid marketing-grant users included: the
-        // Marketing section they regained in this lens under LFXV2-2235 (see the end of this case) is
-        // knowingly withheld while the project is forming, a product decision on #2754. Dark-launched
-        // behind the formation flag plus `isFormationStageGate` on the active project: the same conjunction
-        // `formationOverviewRedirectGuard` uses to send `/project/overview` to the checklist, so the
-        // nav and the landing route never disagree. With the flag on, the nav's shape depends on the
-        // stage, so while that fetch is still in flight nothing is rendered rather than the full nav
-        // that the resolved stage may then collapse (a click in that window would reach a route the
-        // formation experience hides). Flag off never waits: the full nav is the answer regardless —
-        // as it is for a dashboard the redirect guard let stand (`formationOverviewAllowed`): the nav
-        // stays in step with that page rather than collapsing under it once the flag arrives late.
-        if (this.isFormationEnabled() && !this.formationOverviewAllowed()) {
+        // A project in a Formation stage (GH-1958, #2754) gets a reduced sidebar: the Dashboard it lands on, plus the
+        // Meetings, Mailing Lists and Groups a forming project already collaborates through (#3059). The documents,
+        // governance, newsletters and Mktg OS entries stay hidden while it forms — for every persona, hybrid marketing-grant
+        // users included: the Marketing section they regained in this lens under LFXV2-2235 (see the end of this case) is
+        // knowingly withheld while the project is forming, a product decision on #2754. Dark-launched behind the formation
+        // flag plus `isFormationStageGate` on the active project. With the flag on, the nav's shape depends on the stage, so
+        // while that fetch is still in flight nothing is rendered rather than the full nav that the resolved stage may then
+        // collapse (a click in that window would reach a route the formation experience hides). Flag off never waits: the
+        // full nav is the answer regardless.
+        if (this.isFormationEnabled()) {
           if (!this.projectContextService.menuProjectStageResolved()) {
             return [];
           }
@@ -268,7 +253,8 @@ export class SidebarNavService {
         // Participating companies (#2091) is shown only to callers the BFF will serve: LF staff, or an executive
         // director whose scoped foundations cover the active project (see `canSeeParticipatingOrgs`).
         const participatingOrgsItems = this.canSeeParticipatingOrgs() ? [this.projectParticipatingOrgsNavItem] : [];
-        const items = [...coreItems, ...participatingOrgsItems, ...writerItems, ...mktgOsItems, this.projectGovernanceSection];
+        const easyclaItems = this.projectEasycla.menuEntryVisible() ? [this.projectEasyclaNavItem] : [];
+        const items = [...coreItems, ...participatingOrgsItems, ...easyclaItems, ...writerItems, ...mktgOsItems, this.projectGovernanceSection];
         // Marketing-only FGA users who are also hybrid personas (e.g. a project role plus a
         // marketing_auditor/campaign_manager grant) land here via getAllowedLensIds()/isHybridPersona
         // rather than the foundation lens — they must still reach Campaign Impact/Campaigns
@@ -615,7 +601,24 @@ export class SidebarNavService {
    */
   private readonly canSeeFormationsQueue = computed(() => {
     this.foundationAuditorBootstrap();
-    return this.personaService.isRootWriter() || this.personaService.isAuditor();
+    return (this.personaService.isRootWriter() || this.personaService.isAuditor()) && this.canSeeFormationsPipeline();
+  });
+
+  /**
+   * The queue is the Pipeline (formation team, LF staff) on The Linux Foundation only (#7028), so the entry is hidden for
+   * everyone else. The access read fires only on the foundation lens with the flag on, and fails closed to hidden.
+   */
+  private readonly formationsPipelineAccess: Signal<{ isFormationTeam: boolean; isLfStaff: boolean } | null> = toSignal(
+    toObservable(computed(() => this.userService.authenticated() && this.menuLens() === 'foundation' && this.isFormationEnabled())).pipe(
+      switchMap((enabled) => (enabled ? this.projectApplicationService.getAccessState() : of(null)))
+    ),
+    { initialValue: null }
+  );
+  private readonly canSeeFormationsPipeline = computed(() => {
+    const access = this.formationsPipelineAccess();
+    return (
+      this.projectContextService.selectedFoundation()?.slug === LF_FOUNDATION_ROOT_SLUG && (access?.isFormationTeam === true || access?.isLfStaff === true)
+    );
   });
 
   // --- Foundation Lens Items ---
@@ -872,12 +875,14 @@ export class SidebarNavService {
   };
 
   // --- Project Lens Items (base) ---
+  private readonly projectDashboardNavItem: SidebarMenuItem = {
+    label: 'Dashboard',
+    icon: 'fa-light fa-grid-2',
+    routerLink: '/project/overview',
+  };
+
   private readonly projectLensItems: SidebarMenuItem[] = [
-    {
-      label: 'Dashboard',
-      icon: 'fa-light fa-grid-2',
-      routerLink: '/project/overview',
-    },
+    this.projectDashboardNavItem,
     this.projectMeetingsNavItem,
     this.projectMailingListsNavItem,
     this.projectGroupsNavItem,
@@ -920,6 +925,14 @@ export class SidebarNavService {
     testId: 'sidebar-project-participating-orgs',
   };
 
+  private readonly projectEasyclaNavItem: SidebarMenuItem = {
+    label: 'EasyCLA',
+    icon: 'fa-light fa-file-signature',
+    routerLink: PROJECT_EASYCLA_PATH,
+    activeOnSubpaths: true,
+    testId: 'sidebar-project-easycla',
+  };
+
   private readonly foundationInitiativesNavItem: SidebarMenuItem = {
     label: 'Crowdfunding Initiatives',
     icon: 'fa-light fa-box-dollar',
@@ -927,18 +940,10 @@ export class SidebarNavService {
     testId: 'sidebar-foundation-initiatives',
   };
 
-  // --- Project — Formation checklist (GH-1958; dark-launched, heads a Formation-stage project's sidebar — #2754) ---
-  private readonly formationNavItem: SidebarMenuItem = {
-    label: 'Formation',
-    icon: 'fa-light fa-list-check',
-    routerLink: FORMATION_CHECKLIST_PATH,
-    testId: 'sidebar-project-formation',
-  };
-
-  // The whole Project lens sidebar for a Formation-stage project (#2754, widened by #3059): the checklist
-  // first, as the lens's landing page, then the three collaboration surfaces a forming project already uses.
+  // The whole Project lens sidebar for a Formation-stage project (#2754, widened by #3059, #7028): the Dashboard it lands on,
+  // then the three collaboration surfaces a forming project already uses. The checklist entry is gone with the checklist.
   private readonly formationStageNavItems: SidebarMenuItem[] = [
-    this.formationNavItem,
+    this.projectDashboardNavItem,
     this.projectMeetingsNavItem,
     this.projectMailingListsNavItem,
     this.projectGroupsNavItem,

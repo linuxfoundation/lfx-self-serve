@@ -252,7 +252,7 @@ export interface MentorshipApplicationProgress {
 
 /** An application the same person holds on another program, listed alongside this one. */
 export interface MentorshipApplicantOtherApplication extends MentorshipApplicationProgress {
-  /** Target of the row's link — `/mentorship/admin/:programId`. */
+  /** The program's id; the row links to the program's public page on the mentorship site. */
   programId: string;
   /** Short program name; the full name is too long for the column. */
   programName: string;

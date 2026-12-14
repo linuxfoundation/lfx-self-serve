@@ -2633,6 +2633,50 @@ describe('PlanningTabComponent delivery-type mode', () => {
     expect(generateBrief.mock.calls[0][1].totalBudget).toBe(5000);
   });
 
+  // #7041: the token picked on Plan travels with the request, so generation does not look the event up again.
+  it('sends the HubSpot token the Plan tab holds with the generation request', async () => {
+    await build('paid-marketing');
+    fillRequiredFields();
+    const plan = fixture.componentInstance as unknown as {
+      lastLookedUpEvent: string;
+      briefForm: { controls: { url: { value: string; setValue(value: string): void } } };
+      extractEventName(url: string): string;
+      selectHsMatch(hsUtm: string, name: string): void;
+      onUrlInput(): void;
+      generate(): void;
+    };
+    plan.lastLookedUpEvent = plan.extractEventName(plan.briefForm.controls.url.value.trim());
+    plan.selectHsMatch('KubeCon-EU-2027', 'KubeCon EU 2027');
+    fixture.detectChanges();
+
+    plan.generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1].hsUtm).toBe('KubeCon-EU-2027');
+  });
+
+  it("does not send the previous event's HubSpot token when the URL changed before its lookup ran", async () => {
+    await build('paid-marketing');
+    fillRequiredFields();
+    const plan = fixture.componentInstance as unknown as {
+      lastLookedUpEvent: string;
+      briefForm: { controls: { url: { value: string; setValue(value: string): void } } };
+      extractEventName(url: string): string;
+      selectHsMatch(hsUtm: string, name: string): void;
+      onUrlInput(): void;
+      generate(): void;
+    };
+    plan.lastLookedUpEvent = plan.extractEventName(plan.briefForm.controls.url.value.trim());
+    plan.selectHsMatch('KubeCon-EU-2027', 'KubeCon EU 2027');
+    plan.briefForm.controls.url.setValue('https://events.linuxfoundation.org/open-source-summit-north-america/');
+    plan.onUrlInput();
+
+    plan.generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1].hsUtm).toBeUndefined();
+  });
+
   it('allows generation in email mode with no ad platform selected', async () => {
     await build('email');
     fillRequiredFields();
@@ -5869,6 +5913,7 @@ describe('PlanningTabComponent newsletter mode', () => {
     generate(): void;
     newsletterReferences: { set(v: unknown[]): void };
     newsletterReferencesState: { set(v: string): void };
+    newsletterBrandsState: { set(v: string): void };
     newsletterReferencesBrand: { set(v: string): void };
     selectedReferenceIds(): string[];
     onToggleNewsletterReference(id: string): void;
@@ -5980,6 +6025,29 @@ describe('PlanningTabComponent newsletter mode', () => {
 
     expect(internals().selectedReferenceIds()).toEqual([]);
     expect(internals().canGenerate()).toBe(false);
+  });
+
+  /**
+   * The portal reads behind the brand list and the previous issues take tens of seconds. The panel
+   * names the read that is running (product feedback, 2026-12-03); one panel at a time.
+   */
+  it('shows which portal read is running, in place of a loading line', () => {
+    const host = fixture.nativeElement as HTMLElement;
+    const states = (panel: Element | null): string[] =>
+      Array.from(panel?.querySelectorAll('[data-testid="campaigns-newsletter-progress-step"]') ?? []).map((step) => step.getAttribute('data-state') ?? '');
+
+    internals().newsletterBrandsState.set('loading');
+    fixture.detectChanges();
+    expect(states(host.querySelector('[data-testid="planning-newsletter-brands-loading"]'))).toEqual(['active', 'pending']);
+    expect(host.querySelector('[data-testid="planning-newsletter-references-loading"]')).toBeNull();
+
+    internals().newsletterBrandsState.set('loaded');
+    internals().newsletterReferencesState.set('loading');
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="planning-newsletter-brands-loading"]')).toBeNull();
+    expect(states(host.querySelector('[data-testid="planning-newsletter-references-loading"]'))).toEqual(['done', 'active']);
+    // The tab keeps its own sr-only live regions; within the newsletter section, the panel is the only one.
+    expect(host.querySelector('[data-testid="planning-newsletter-section"]')?.querySelectorAll('[role="status"]').length).toBe(1);
   });
 
   it('sends the issue, the notes and the ticked previous issues, newest first', async () => {

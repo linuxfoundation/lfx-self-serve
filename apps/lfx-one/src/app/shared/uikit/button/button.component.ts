@@ -71,6 +71,8 @@ export class UiButtonComponent {
   public readonly ariaLabel = input<string>('');
   /** Writes `aria-expanded` on the inner element for a button that shows or hides content, such as `lfx-ui-show-more`. Leave `null` for no attribute. Not used with `menu` or `popover`, whose triggers set it. */
   public readonly ariaExpanded = input<boolean | null>(null);
+  /** Writes `aria-haspopup` on a plain button that opens a menu or listbox it does not own, such as a PrimeNG popup menu; leave `null` for no attribute. Not used with `link`, `menu` or `popover`. */
+  public readonly ariaHaspopup = input<'menu' | 'listbox' | 'dialog' | null>(null);
   /** Writes `aria-controls` on the inner element: the id of the content this button shows or hides. Not used with `menu` or `popover`. */
   public readonly ariaControls = input<string>('');
   /** Writes `aria-pressed` on a plain button that toggles; leave `null` for no attribute. Not used with `link`, `menu` or `popover`. */

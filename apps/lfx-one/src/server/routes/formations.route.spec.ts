@@ -32,6 +32,7 @@ const updateFormationItem = vi.fn();
 const getProjectFormation = vi.fn();
 const getFormationsQueue = vi.fn();
 
+vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
 vi.mock('../services/formation.service', () => ({
   formationService: {
     assertFormationMutable,
@@ -56,6 +57,7 @@ vi.mock('../helpers/validation.helper', () => ({
   validateItemKeyParameter: vi.fn(() => true),
   validateFoundationUidParameter: vi.fn(() => true),
 }));
+vi.mock('../services/my-formations.service', () => ({ myFormationsService: { getMyFormations: vi.fn() } }));
 vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth: vi.fn() }));
 vi.mock('../utils/persona-helper', () => ({
   personaDetectionService: { checkRootAuditor: vi.fn(async () => true), checkRootWriter: vi.fn(async () => false) },

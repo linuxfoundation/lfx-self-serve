@@ -64,6 +64,9 @@ export class VoteCreateMenuComponent {
   /** The control the panel is aligned against, captured while its click is still being dispatched. */
   private trigger: HTMLElement | null = null;
 
+  /** The panel last shown, kept after it closes so {@link contains} can still answer while it is being removed. */
+  private panel: HTMLElement | null = null;
+
   /**
    * Opens or closes the dropdown against the control that was clicked.
    * @description Call this synchronously from the click handler: `event.currentTarget` is cleared once
@@ -75,6 +78,15 @@ export class VoteCreateMenuComponent {
   }
 
   /**
+   * Whether `node` is inside this menu's panel, open or just closed.
+   * @description Lets the trigger's owner tell focus left behind in this panel apart from focus in another menu that opened as
+   * this one closed.
+   */
+  public contains(node: Node | null): boolean {
+    return !!node && !!this.panel?.contains(node);
+  }
+
+  /**
    * Lines the panel's right edge up with the trigger's.
    * @description PrimeNG only left-aligns a popup, which throws this panel off the page for a trigger
    * on the right — every Create Vote trigger is. Runs next frame so it doesn't race PrimeNG's own
@@ -82,6 +94,8 @@ export class VoteCreateMenuComponent {
    */
   protected onShow(): void {
     this._isOpen.set(true);
+    // PrimeNG sets the panel before it emits onShow.
+    this.panel = this.menu()?.overlayElement() ?? null;
 
     if (!isPlatformBrowser(this.platformId)) {
       return;

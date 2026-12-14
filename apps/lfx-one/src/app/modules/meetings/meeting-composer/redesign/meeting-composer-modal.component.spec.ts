@@ -174,6 +174,8 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
       formService.form().patchValue({
         title: 'Weekly sync',
         meeting_type: 'Technical',
+        visibility: 'private',
+        restricted: true,
         startDate: new Date(2030, 0, 8),
         startTime: '10:00 AM',
         timezone: 'America/New_York',
@@ -192,7 +194,7 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
     it('keeps Next disabled until the section is valid, then advances', async () => {
       expect(button('meeting-composer-next')?.disabled).toBe(true);
 
-      formService.form().patchValue({ title: 'Weekly sync', meeting_type: 'Technical' });
+      formService.form().patchValue({ title: 'Weekly sync', meeting_type: 'Technical', visibility: 'private', restricted: true });
       await flush();
       button('meeting-composer-next')?.click();
       await flush();
@@ -230,12 +232,14 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
     it('previews the meeting as it is filled in', async () => {
       expect(query('meeting-composer-preview-title')).toBeNull();
       expect(text('meeting-composer-preview-organizer')).toBe('Organized by You');
-      expect(text('meeting-composer-preview-access')).toBe('Private · Invited only');
+      expect(query('meeting-composer-preview-access')).toBeNull();
       expect(text('meeting-composer-preview-recurrence')).toBe('Does not repeat');
 
       formService.form().patchValue({
         title: 'Weekly sync',
         meeting_type: 'Technical',
+        visibility: 'private',
+        restricted: true,
         startDate: new Date(2030, 0, 8),
         startTime: '10:00 AM',
         recording_enabled: true,
@@ -251,6 +255,7 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
       expect(text('meeting-composer-preview-when')).toBe('Tue, Jan 8 · 10:00 AM · 1 hour');
       expect(text('meeting-composer-preview-type')).toBe('Technical meeting');
       expect(text('meeting-composer-preview-month')).toBe('Jan');
+      expect(text('meeting-composer-preview-access')).toBe('Private · Invited only');
     });
 
     it('asks from Escape too', async () => {
@@ -347,7 +352,7 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
       vi.spyOn(TestBed.inject(BreakpointObserver), 'observe').mockReturnValue(of({ matches: true, breakpoints: {} }));
       composer.open({ mode: 'create', projectUid: 'project-1' });
       await flush();
-      formService.form().patchValue({ title: 'Weekly sync', meeting_type: 'Technical' });
+      formService.form().patchValue({ title: 'Weekly sync', meeting_type: 'Technical', visibility: 'private', restricted: true });
       await flush();
       button('meeting-composer-next')?.click();
       await flush();

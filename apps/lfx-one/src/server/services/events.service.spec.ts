@@ -25,8 +25,10 @@ vi.mock('@lfx-one/shared/constants', async () => {
 
   return {
     COMING_SOON_SENTINEL: 'coming-soon',
+    GATEWAZE_EVENT_ID_LIKE: 'gatewaze!_%',
     DEFAULT_EVENT_SORT_FIELD: 'EVENT_START_DATE',
     DEFAULT_VISA_REQUEST_SORT_FIELD: 'APPLICATION_DATE',
+    RECOMMENDED_EVENTS_LIMIT: 3,
     EVENT_REQUEST_SOURCE_TABLES,
     EVENT_SOURCE_BACKFILL: 'backfill',
     GITHUB_PRIMARY_SUB_PREFIX: 'github|',
@@ -34,6 +36,8 @@ vi.mock('@lfx-one/shared/constants', async () => {
     TRAVEL_FUND_EVENTS_TABLE,
     // Real travel fund question rules, so the payload and validation tests check the shipped values
     TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH: actual.TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
+    TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID: actual.TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID,
+    TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH: actual.TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH,
     TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR: actual.TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
     TRAVEL_FUND_ORG_FUNDING_OPTIONS: actual.TRAVEL_FUND_ORG_FUNDING_OPTIONS,
     TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF: actual.TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
@@ -91,10 +95,10 @@ vi.mock('../utils/auth-helper', () => ({ getEffectiveSub: auth0Mocks.getEffectiv
 const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
 vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
 // The flag and the lookup live elsewhere; the per-slug check is a controllable stub here and covered in wallet-pass-availability.service.spec.ts.
-const { availableSlugs } = vi.hoisted(() => ({ availableSlugs: vi.fn() }));
+const { availableFor } = vi.hoisted(() => ({ availableFor: vi.fn() }));
 vi.mock('./wallet-pass-availability.service', () => ({
   WalletPassAvailability: class {
-    public availableSlugs = availableSlugs;
+    public availableFor = availableFor;
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -220,7 +224,7 @@ describe('EventsService.getMyEvents registration', () => {
       ],
     });
     resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
-    availableSlugs.mockImplementation(async (_req: unknown, slugs: (string | null)[]) => new Set(slugs.filter((slug) => slug === 'in-list')));
+    availableFor.mockImplementation(async (_req: unknown, events: { slug: string | null }[]) => events.map((event) => event.slug === 'in-list'));
 
     const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
 
@@ -229,12 +233,70 @@ describe('EventsService.getMyEvents registration', () => {
       ['out', false],
       ['unreg', false],
     ]);
+    // The event_uid candidate is the EVENT_ID of the person's own registration row; unregistered rows are not asked about.
+    expect(availableFor).toHaveBeenCalledWith(expect.anything(), [
+      { slug: 'in-list', eventId: 'in' },
+      { slug: 'not-in-list', eventId: 'out' },
+    ]);
+  });
+
+  it('offers the pass for a registered row that has an event id but no URL (no slug), asking with the row event id', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ EVENT_ID: 'lfpl7ZCH2OcerPMbRR', EVENT_URL: null, IS_REGISTERED: true })] });
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
+    availableFor.mockImplementation(async (_req: unknown, events: { eventId: string }[]) => events.map((event) => event.eventId === 'lfpl7ZCH2OcerPMbRR'));
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0, isPast: false } as never);
+
+    expect(result.data[0].walletPassAvailable).toBe(true);
+    expect(availableFor).toHaveBeenCalledWith(expect.anything(), [{ slug: null, eventId: 'lfpl7ZCH2OcerPMbRR' }]);
+  });
+
+  it('never offers the pass in visa mode, where ids are Salesforce ids, and never asks about them', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [buildRow({ EVENT_ID: 'a0P5e00000AbCdEFGH', PLATFORM_EVENT_ID: 'lfpl7ZCH2OcerPMbRR', IS_REGISTERED: true })],
+    });
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
+    availableFor.mockResolvedValue([true]);
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, {
+      pageSize: 10,
+      offset: 0,
+      isPast: false,
+      registeredOnly: true,
+      isVisaRequestAccepted: true,
+    } as never);
+
+    expect(result.data[0].walletPassAvailable).toBeUndefined();
+    expect(availableFor).not.toHaveBeenCalled();
+  });
+
+  it('never asks about a row whose id was swapped for a Salesforce id (platformEventId set), even outside visa mode', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [buildRow({ EVENT_ID: 'a0P5e00000AbCdEFGH', PLATFORM_EVENT_ID: 'lfpl7ZCH2OcerPMbRR', IS_REGISTERED: true })],
+    });
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
+    availableFor.mockResolvedValue([true]);
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0, isPast: false } as never);
+
+    expect(result.data[0].walletPassAvailable).toBeUndefined();
+    expect(availableFor).not.toHaveBeenCalled();
+  });
+
+  it('never offers the pass on past rows, and never asks about them', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: true })] });
+    availableFor.mockResolvedValue([true]);
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0, isPast: true } as never);
+
+    expect(result.data[0].walletPassAvailable).toBeUndefined();
+    expect(availableFor).not.toHaveBeenCalled();
   });
 
   it('hides the wallet pass everywhere when the flags cannot be evaluated', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: true })] });
     resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
-    availableSlugs.mockRejectedValue(new Error('launchdarkly down'));
+    availableFor.mockRejectedValue(new Error('launchdarkly down'));
 
     const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
 
@@ -1319,19 +1381,174 @@ describe('EventsService.submitTravelFundApplication', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   }
 
-  it('submits the resolved Salesforce event ID, not the client ID', async () => {
-    const body = await submit(otherEvent, { communityEvent });
+  const communityTravelFundEvent = { userServiceEventId: 'sf-community', isCommunityEvent: true, projectId: null };
+  // 2027-01-31 late in the UTC day, so "tomorrow" crosses a month boundary
+  const NOW = new Date('2027-01-31T23:30:00Z');
 
-    expect(body['eventID']).toBe('sf-1');
-    expect(body).not.toHaveProperty('isCommunityEvent');
-    expect(body).not.toHaveProperty('communityEventName');
+  /** The body myprofile sent for baseAboutMe on an event other than the community event, plus self-serve's username. */
+  const regularEventBody = {
+    accommodationNumberOfNights: 2,
+    attendingOnBehalfOfOrg: true,
+    citizenshipCountry: 'Example Country',
+    communityEventEndDate: '2027-02-01T00:00:00Z',
+    communityEventJustificationForFunding: 'Maintainer of an example project',
+    communityEventLocationAddress: '',
+    communityEventLocationCity: '',
+    communityEventLocationCountry: '',
+    communityEventLocationName: '',
+    communityEventLocationState: '',
+    communityEventLocationZip: '',
+    communityEventName: '',
+    communityEventStartDate: '2027-02-01T00:00:00Z',
+    contributedCNCFProjectsList: '',
+    diversityGroupOtherDescription: '',
+    email: USER_EMAIL,
+    eventID: 'sf-1',
+    firstName: 'Ada',
+    fundedFromOrganization: false,
+    fundingFromOrgPartialDescription: '',
+    fundingRequestOption: 'travel_funding_plus_complimentary_registration',
+    fundingTypeFromOrganization: 'no_funding',
+    githubHandle: 'https://github.com/octocat',
+    isActiveCNCFProjectMaintainer: false,
+    isActiveKubernetesMaintainer: false,
+    isActivePytorchProjectContributorOrMaintainer: false,
+    isCNCFAmbassador: false,
+    isCNCFEvent: false,
+    isCommunityEvent: false,
+    isDiversityLGBTQIAPlus: false,
+    isDiversityOther: false,
+    isDiversityPersonWithDisability: false,
+    isDiversityPreferNotToAnswer: true,
+    isDiversityWoman: false,
+    isPyTorchEvent: false,
+    lastName: 'Example',
+    onBehalfRequest: false,
+    organizationID: 'org-1',
+    projectInvolvementDescription: 'Maintainer of an example project',
+    publicProfileLink: 'https://github.com/octocat',
+    receivedTravelFundingLast12Months: false,
+    requestingUserID: SALESFORCE_ID,
+    scholarshipReason: '',
+    travelCostEstimationUSD: 100,
+    travelingFromCountry: 'Example Country',
+    userID: SALESFORCE_ID,
+    username: USER_EMAIL,
+    willingToWriteBlogOnEvent: false,
+  };
+  const groupAnswers = { isLgbtqia: false, isWoman: false, isPersonWithDisability: false, isDiversityOther: false, preferNotToAnswer: true };
+
+  describe('request body', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("sends myprofile's body for any other event: every community field, '' text and tomorrow's UTC date", async () => {
+      const body = await submit(otherEvent, { communityEvent }, groupAnswers);
+
+      expect(body).toEqual(regularEventBody);
+    });
+
+    it("sends myprofile's body for the community event, with eventID 'community'", async () => {
+      const body = await submit(communityTravelFundEvent, { communityEvent }, groupAnswers);
+
+      expect(body).toEqual({
+        ...regularEventBody,
+        eventID: 'community',
+        isCommunityEvent: true,
+        communityEventName: 'Example Meetup',
+        communityEventLocationAddress: '1 Example Street',
+        communityEventLocationCity: 'Example City',
+        communityEventLocationState: 'Example State',
+        communityEventLocationZip: '00000',
+        communityEventLocationCountry: 'Example Country',
+        communityEventStartDate: '2027-03-01T00:00:00Z',
+        communityEventEndDate: '2027-03-02T00:00:00Z',
+      });
+    });
+
+    it("sends myprofile's body for a CNCF event, with no justification", async () => {
+      const body = await submit(cncfEvent, {}, { ...groupAnswers, ...cncfAnswers, canReceiveFunds: 'yes' });
+
+      expect(body).toEqual({
+        ...regularEventBody,
+        eventID: 'sf-cncf',
+        communityEventJustificationForFunding: '',
+        fundingTypeFromOrganization: 'yes',
+        scholarshipReason: 'I need help to attend this event',
+        projectInvolvementDescription: '',
+        receivedTravelFundingLast12Months: true,
+        isActiveKubernetesMaintainer: true,
+        isActiveCNCFProjectMaintainer: true,
+        contributedCNCFProjectsList: 'Example Project',
+        attendingOnBehalfOfOrg: false,
+        isCNCFEvent: true,
+      });
+    });
+  });
+
+  it('sends the chosen email as both email and username', async () => {
+    const body = await submit(otherEvent, {}, { email: 'ada.alt@example.org' });
+
+    expect(body['email']).toBe('ada.alt@example.org');
+    expect(body['username']).toBe('ada.alt@example.org');
+  });
+
+  it('applies the dev event ID override to other events but never to the community event', async () => {
+    vi.stubEnv('API_GW_DEV_EVENT_ID_OVERRIDE', 'sf-dev');
+
+    expect((await submit(otherEvent))['eventID']).toBe('sf-dev');
+    fetchMock.mockClear();
+    expect((await submit(communityTravelFundEvent, { communityEvent }))['eventID']).toBe('community');
+  });
+
+  it('refuses a community application without its event details instead of sending empty fields', async () => {
+    const error = await call(communityTravelFundEvent).catch((err: unknown) => err);
+
+    expect(error).toMatchObject({ statusCode: 422, code: 'INVALID_REQUEST_FIELDS' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('"Other" group description', () => {
+    it('sends the trimmed description when Other is checked', async () => {
+      const body = await submit(otherEvent, {}, { isDiversityOther: true, diversityOtherDescription: '  Example group  ' });
+
+      expect(body['isDiversityOther']).toBe(true);
+      expect(body['diversityGroupOtherDescription']).toBe('Example group');
+    });
+
+    it("sends '' when Other isn't checked, whatever the client sends", async () => {
+      const body = await submit(otherEvent, {}, { isDiversityOther: false, diversityOtherDescription: { a: 1 } });
+
+      expect(body['diversityGroupOtherDescription']).toBe('');
+    });
+
+    it('accepts a description of exactly 255 characters', async () => {
+      const body = await submit(otherEvent, {}, { isDiversityOther: true, diversityOtherDescription: 'a'.repeat(255) });
+
+      expect(body['diversityGroupOtherDescription']).toBe('a'.repeat(255));
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['blank', '   '],
+      ['over 255 characters', 'a'.repeat(256)],
+      ['not a string', ['Example group']],
+    ])('rejects a description that is %s when Other is checked', async (_label, diversityOtherDescription) => {
+      await expectValidationErrors(otherEvent, { isDiversityOther: true, diversityOtherDescription }, ['diversityGroupOtherDescription']);
+    });
   });
 
   it('sends the community event fields as openprofile does', async () => {
-    const body = await submit({ userServiceEventId: 'sf-community', isCommunityEvent: true, projectId: null }, { communityEvent });
+    const body = await submit(communityTravelFundEvent, { communityEvent });
 
     expect(body).toMatchObject({
-      eventID: 'sf-community',
+      eventID: 'community',
       isCommunityEvent: true,
       communityEventName: 'Example Meetup',
       communityEventLocationName: '',
@@ -1703,5 +1920,195 @@ describe('EventsService.getTravelFundOnlinePresence', () => {
 
     await expect(service.getTravelFundOnlinePresence(req)).rejects.toMatchObject({ statusCode: 401 });
     expect(auth0Mocks.getUserIdentities).not.toHaveBeenCalled();
+  });
+});
+
+describe('EventsService.getRecommendedEvents (#6536)', () => {
+  let service: InstanceType<typeof EventsService>;
+  const sqlOf = () => snowflakeMocks.execute.mock.calls[0][0] as string;
+  const bindsOf = () => snowflakeMocks.execute.mock.calls[0][1] as string[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveMany.mockReset();
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/x' })));
+    service = new EventsService();
+  });
+
+  it('makes no warehouse call without affiliated projects', async () => {
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
+
+    expect(result).toEqual({ data: [], total: 0, pageSize: 3, offset: 0 });
+    expect(snowflakeMocks.execute).not.toHaveBeenCalled();
+  });
+
+  it('compares the nullable twin keys with EQUAL_NULL, never plain equality', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false })] });
+
+    await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
+
+    for (const column of ['PROJECT_NAME', 'EVENT_START_DATE', 'EVENT_END_DATE']) {
+      expect(sqlOf()).toContain(`EQUAL_NULL(T.${column}, D.${column})`);
+    }
+    expect(sqlOf()).toContain('EQUAL_NULL(LOWER(T.EVENT_CITY), LOWER(D.EVENT_CITY))');
+    expect(sqlOf()).not.toMatch(/T\.(PROJECT_NAME|EVENT_START_DATE|EVENT_END_DATE)\s*=\s*D\./);
+    expect(sqlOf()).not.toMatch(/LOWER\(T\.EVENT_CITY\)\s*=/);
+  });
+
+  it('joins affiliated projects on project id resolved from the slug, never on the project name, in one capped query', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false })] });
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, ['Example']);
+
+    expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+    expect(sqlOf()).toContain('D.PROJECT_ID IN (');
+    expect(sqlOf()).toContain('LOWER(PROJECT_SLUG) IN (?)');
+    // The user's projects are never matched by name; the twin check compares the two event rows' own PROJECT_NAME columns.
+    expect(sqlOf()).not.toMatch(/PROJECT_NAME\s*(=\s*\?|IN\b)/);
+    expect(sqlOf()).toContain('LIMIT 3');
+    expect(sqlOf()).toContain("D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')");
+    expect(sqlOf()).toContain('D.EVENT_IS_PAST = FALSE');
+    expect(bindsOf()).toEqual(['example', USER_EMAIL]);
+    expect(result.data).toHaveLength(1);
+  });
+
+  it('excludes events the user already registered for and co-located events', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+
+    await service.getRecommendedEvents({} as never, ID_REGISTRANT, ['example']);
+
+    expect(sqlOf()).toContain('NOT EXISTS');
+    expect(sqlOf()).toContain('COALESCE(R.IS_COLOCATED_EVENT, FALSE)');
+    expect(sqlOf()).toContain('(USER_ID = ? OR LOWER(USER_EMAIL) = ?)');
+    expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
+  });
+
+  it('collapses Gatewaze/warehouse twins after the scope filter and excludes an event registered through either twin', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+
+    await service.getRecommendedEvents({} as never, ID_REGISTRANT, ['example']);
+
+    const sql = sqlOf();
+    // The collapse runs in QUALIFY over the rows that already passed the scope filter, so a twin that is out of scope never hides an in-scope row.
+    const whereEnd = sql.indexOf('QUALIFY');
+    expect(whereEnd).toBeGreaterThan(sql.indexOf('D.PROJECT_ID IN ('));
+    expect(sql.slice(whereEnd)).toContain('PARTITION BY D.PROJECT_NAME, D.EVENT_START_DATE, D.EVENT_END_DATE, LOWER(D.EVENT_CITY)');
+    expect(sql.slice(whereEnd)).toContain("D.EVENT_ID LIKE 'gatewaze!_%' ESCAPE '!'");
+    expect(sql.slice(0, whereEnd)).not.toContain('W.EVENT_ID');
+    // A registration on either twin excludes the event.
+    expect(sql).toContain('JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID');
+    expect(sql).toContain('(T.EVENT_ID = D.EVENT_ID OR (');
+    expect(sql).toContain('EQUAL_NULL(LOWER(T.EVENT_CITY), LOWER(D.EVENT_CITY))');
+    expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
+  });
+
+  it('attaches the resolver registration to each row and never registers one itself', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false, EVENT_URL: 'https://events.example.org/my-event-2027/' })] });
+    resolveMany.mockResolvedValue([{ mode: 'native', url: '/events/my-event-2027/register' }]);
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
+
+    expect(result.data[0].registration).toEqual({ mode: 'native', url: '/events/my-event-2027/register' });
+    expect(result.data[0].isRegistered).toBe(false);
+  });
+
+  it('rethrows a warehouse failure instead of reporting an empty recommendation', async () => {
+    snowflakeMocks.execute.mockRejectedValue(new Error('snowflake down'));
+
+    await expect(service.getRecommendedEvents({} as never, REGISTRANT, ['example'])).rejects.toThrow('snowflake down');
+  });
+});
+
+describe('EventsService.getEvents Type filter', () => {
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [], metadata: [] });
+    service = new EventsService();
+  });
+
+  it('narrows to one category with a bound parameter, after the other binds', async () => {
+    await service.getEvents({} as never, { isPast: false, searchQuery: 'agent', category: 'Conference', pageSize: 10, offset: 0, sortOrder: 'ASC' });
+
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).toContain('AND EVENT_CATEGORY = ?');
+    expect(sql).not.toContain('Conference');
+    expect(binds).toEqual(['%agent%', 'Conference', '%agent%', 'Conference']);
+  });
+
+  it('adds no category predicate when no type is chosen', async () => {
+    await service.getEvents({} as never, { isPast: false, pageSize: 10, offset: 0, sortOrder: 'ASC' });
+
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).not.toContain('EVENT_CATEGORY = ?');
+    expect(binds).toEqual([]);
+  });
+});
+
+describe('EventsService.getEvents duplicate rows', () => {
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [], metadata: [] });
+    service = new EventsService();
+  });
+
+  it('drops a gatewaze row that has a warehouse twin (same project, dates and city) in the query, so page size and total stay right', async () => {
+    await service.getEvents({} as never, { isPast: false, pageSize: 10, offset: 0, sortOrder: 'ASC' });
+
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).toContain("E.EVENT_ID LIKE 'gatewaze!_%' ESCAPE '!'");
+    expect(sql).toContain("D.EVENT_ID NOT LIKE 'gatewaze!_%' ESCAPE '!'");
+    expect(sql).toContain('D.PROJECT_NAME = E.PROJECT_NAME');
+    expect(sql).toContain('D.EVENT_START_DATE = E.EVENT_START_DATE');
+    expect(sql).toContain('D.EVENT_END_DATE = E.EVENT_END_DATE');
+    expect(sql).toContain('LOWER(D.EVENT_CITY) = LOWER(E.EVENT_CITY)');
+    // The name is never compared: the two sources title the same event differently.
+    expect(sql).not.toContain('D.EVENT_NAME');
+    expect(binds).toEqual([]);
+  });
+
+  it('drops a gatewaze row only when its twin passes the same search, status, type and past filters', async () => {
+    await service.getEvents({} as never, {
+      isPast: false,
+      searchQuery: 'agent',
+      status: 'Active',
+      category: 'Conference',
+      pageSize: 10,
+      offset: 0,
+      sortOrder: 'ASC',
+    });
+
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).toContain('AND D.EVENT_IS_PAST = FALSE');
+    expect(sql).toContain('AND D.EVENT_NAME ILIKE ?');
+    expect(sql).toContain('AND D.EVENT_STATUS = ?');
+    expect(sql).toContain('AND D.EVENT_CATEGORY = ?');
+    // Main filters first (search, status, type), then the twin's copy in the same order.
+    expect(binds).toEqual(['%agent%', 'Active', 'Conference', '%agent%', 'Active', 'Conference']);
+  });
+
+  it('applies the coming-soon status to the twin without a bind', async () => {
+    await service.getEvents({} as never, { isPast: false, status: 'coming-soon', pageSize: 10, offset: 0, sortOrder: 'ASC' });
+
+    const [sql] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).toContain("AND D.EVENT_STATUS IN ('Pending', 'Planned')");
+  });
+
+  it('keeps a gatewaze row with no warehouse twin, because the twin is required inside the same predicate', async () => {
+    await service.getEvents({} as never, { isPast: false, pageSize: 10, offset: 0, sortOrder: 'ASC' });
+
+    const [sql] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).toMatch(/NOT \(\s*E\.EVENT_ID LIKE 'gatewaze!_%' ESCAPE '!'\s+AND EXISTS \(/);
+  });
+
+  it('does not dedupe a lookup of one event by id', async () => {
+    await service.getEvents({} as never, { eventId: 'gatewaze_abc', pageSize: 1, offset: 0, sortOrder: 'ASC' });
+
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).not.toContain("ESCAPE '!'");
+    expect(binds).toEqual(['gatewaze_abc']);
   });
 });

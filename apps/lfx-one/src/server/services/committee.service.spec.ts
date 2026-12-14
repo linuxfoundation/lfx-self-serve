@@ -285,6 +285,7 @@ describe('CommitteeService — create picker methods', () => {
   beforeEach(() => {
     proxyRequest.mockReset();
     addAccessToResources.mockReset();
+    checkAccessStrict.mockReset();
     resolveAuditUserDisplayName.mockReset();
     vi.mocked(fetchAllQueryResources).mockReset();
     service = new CommitteeService();
@@ -293,14 +294,61 @@ describe('CommitteeService — create picker methods', () => {
   describe('getDirectGrantCommittees', () => {
     it('queries filter_grants=direct and returns only writer-permitted committees', async () => {
       proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }, { uid: 'b' }]));
-      addAccessToResources.mockImplementationOnce((_req: Request, committees: Committee[]) =>
-        Promise.resolve(committees.map((c) => ({ ...c, writer: c.uid === 'a' })))
+      checkAccessStrict.mockResolvedValueOnce(
+        new Map([
+          ['a#writer', true],
+          ['b#writer', false],
+        ])
       );
 
       const result = await service.getDirectGrantCommittees(req);
 
       expect(result.map((c) => c.uid)).toEqual(['a']);
+      expect(result[0].writer).toBe(true);
       expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'committee', filter_grants: 'direct' });
+      expect(checkAccessStrict.mock.calls.at(-1)?.[1]).toEqual([
+        { resource: 'committee', id: 'a', access: 'writer' },
+        { resource: 'committee', id: 'b', access: 'writer' },
+      ]);
+    });
+
+    // The picker reads an empty tree as "maybe nowhere to create", so an unverified answer must fail rather than come back empty.
+    it('rejects when the writer check fails, instead of returning no committees', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getDirectGrantCommittees(req)).rejects.toThrow('access check unavailable');
+    });
+
+    it('rejects when a later listing page fails, instead of returning the pages before it', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }], 'page-2')).mockRejectedValueOnce(new Error('page 2 unavailable'));
+
+      await expect(service.getDirectGrantCommittees(req)).rejects.toThrow('page 2 unavailable');
+      expect(checkAccessStrict).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getCreatableCommittees', () => {
+    it('lists the given scope and keeps only the committees the caller can write to', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }, { uid: 'b' }]));
+      checkAccessStrict.mockResolvedValueOnce(
+        new Map([
+          ['a#writer', false],
+          ['b#writer', true],
+        ])
+      );
+
+      const result = await service.getCreatableCommittees(req, { parent: 'committee:parent-uid' });
+
+      expect(result.map((c) => c.uid)).toEqual(['b']);
+      expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'committee', parent: 'committee:parent-uid' });
+    });
+
+    it('rejects when the writer check fails, instead of returning no committees', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getCreatableCommittees(req, { tags: 'project_uid:p' })).rejects.toThrow('access check unavailable');
     });
   });
 

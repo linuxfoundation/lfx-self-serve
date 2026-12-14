@@ -16,6 +16,7 @@ import {
   namesEditionPlace,
   normalizeTemplateText,
   parseEventStartDate,
+  isAppStagedEmailDraft,
 } from './campaign-email-template.utils';
 
 const details = (name: string, city = '', countryCode = '', slug = '') => ({ name, city, countryCode, slug });
@@ -217,5 +218,13 @@ describe('edition aliases', () => {
     expect(namesEditionPlace(row('Join us at KubeCon Europe 2026'), scope)).toBe(false);
     // In capitals it is the abbreviation, and still names the edition.
     expect(namesEditionPlace(row('KubeCon US 2026 | Agenda'), scope)).toBe(true);
+  });
+});
+
+describe('isAppStagedEmailDraft', () => {
+  it("recognises this app's staged drafts and their A/B variants, and nothing else", () => {
+    expect(isAppStagedEmailDraft(row('Open Data Survey 2026 — 46e6130a-bc46-43b4-ae65-443971cc567d', 'DRAFT'))).toBe(true);
+    expect(isAppStagedEmailDraft(row('Open Data Survey 2026 — addfda30-c7ff-4a17-bacb-d76bb8c1966d - Variant B', 'DRAFT_AB_VARIANT'))).toBe(true);
+    expect(isAppStagedEmailDraft(row('LF Research Survey Promo', 'PUBLISHED'))).toBe(false);
   });
 });

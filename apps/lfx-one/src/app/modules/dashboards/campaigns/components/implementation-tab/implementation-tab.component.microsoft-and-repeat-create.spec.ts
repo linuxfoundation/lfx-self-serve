@@ -12,6 +12,7 @@ import type {
   CampaignJobOutcome,
   CampaignBriefPersistenceState,
   CampaignImplementationDraft,
+  ProjectContext,
 } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -743,6 +744,46 @@ describe('ImplementationTabComponent already created for this event', () => {
     expect(q('implementation-existing-notice-reddit-ads')?.textContent?.trim()).toBe('You already have 1 Reddit Ads campaign for this event.');
   });
 
+  /** #7107: a campaign Google reports removed is marked and not counted; a failed read, a 404 included, marks nothing. */
+  it('marks the Google campaigns removed in Google Ads and leaves them out of the count', async () => {
+    const settings = vi.spyOn(TestBed.inject(CampaignService), 'getCampaignSettings').mockImplementation((_project, _brief, campaignId) => {
+      if (campaignId === 'g-removed') {
+        return of({
+          campaign_id: campaignId,
+          platform_campaign_id: '1',
+          platform: 'google-ads',
+          read_at: '2026-12-12T00:00:00Z',
+          fields: [{ field: 'status', upstream: 'REMOVED', comparison: 'unknown' }],
+          diverged_count: 0,
+          unknown_count: 1,
+        });
+      }
+      const status = campaignId === 'g-absent' ? 404 : 503;
+      return throwError(() => new HttpErrorResponse({ status }));
+    });
+    const context = TestBed.inject(ProjectContextService);
+    context.setRouteLensKind('foundation');
+    context.setFoundation({ uid: 'uid-tlf', slug: 'tlf', name: 'tlf' } as ProjectContext, false);
+
+    setList([
+      doc('g-removed', 'google-ads', 'created', 1),
+      doc('g-absent', 'google-ads', 'created', 1),
+      doc('g-unreadable', 'google-ads', 'created', 1),
+      doc('r1', 'reddit-ads', 'created', 1),
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(settings.mock.calls.map(([, , id]) => id)).toEqual(['g-removed', 'g-absent', 'g-unreadable']);
+    const status = (id: string): string => q(`implementation-existing-row-${id}`)?.querySelectorAll('td')[2]?.textContent?.trim() ?? 'missing';
+    expect(status('g-removed')).toBe('removed in Google Ads');
+    expect(status('g-absent'), 'a 404 is also the answer for an LFX row campaign-service cannot find').toBe('created');
+    expect(status('g-unreadable'), 'a failed read must not claim the campaign is gone').toBe('created');
+    expect(q('implementation-existing-notice-google-ads')?.textContent?.trim()).toBe(
+      'You already have 2 Google Ads campaigns for this event. 1 more was removed in Google Ads.'
+    );
+  });
+
   /** #4983 ("ss-4"): the labels that tell a second campaign from the first, "—" on a legacy row. */
   it('shows the channel, stage, tactic and created date of each campaign, and "—" where none is recorded', () => {
     setList([
@@ -836,12 +877,55 @@ describe('ImplementationTabComponent already created for this event', () => {
     setList([doc('g1', 'google-ads', 'active', 1), doc('gone', 'reddit-ads', 'deleted', 1), doc('claim', 'meta-ads', 'pending', 1)]);
 
     const notice = q('implementation-create-another-notice')?.textContent ?? '';
-    expect(notice).toContain('Creating the same campaign again on Google Ads returns the one already created there');
+    expect(notice).toContain('Create Another on Google Ads would return the campaign listed for it instead of making a second one');
     expect(notice, 'a deleted campaign was counted as one campaign-service returns').not.toContain('Reddit');
     expect(notice, 'a pending claim was counted as one campaign-service returns').not.toContain('Meta');
 
     setList([]);
     expect(q('implementation-create-another-notice')).toBeNull();
+  });
+
+  /** #7107: campaign-service frees a removed Google campaign's slot (cs#739), so Create Another makes a new one. */
+  it('does not say Create Another returns a campaign removed in Google Ads', async () => {
+    vi.spyOn(TestBed.inject(CampaignService), 'getCampaignSettings').mockReturnValue(
+      of({
+        campaign_id: 'g-removed',
+        platform_campaign_id: '1',
+        platform: 'google-ads',
+        read_at: '2026-12-12T00:00:00Z',
+        fields: [{ field: 'status', upstream: 'REMOVED', comparison: 'unknown' }],
+        diverged_count: 0,
+        unknown_count: 1,
+      })
+    );
+    const context = TestBed.inject(ProjectContextService);
+    context.setRouteLensKind('foundation');
+    context.setFoundation({ uid: 'uid-tlf', slug: 'tlf', name: 'tlf' } as ProjectContext, false);
+    (fixture.componentInstance as unknown as { step: { set(v: string): void } }).step.set('results');
+
+    const tab = fixture.componentInstance as unknown as {
+      createVariant(platform: string): string;
+      slotLatest(platform: string): number | null;
+      overlappingPlatforms(): string[];
+    };
+    setList([{ ...doc('g-removed', 'google-ads', 'created', 1), variant: tab.createVariant('google-ads') }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(q('implementation-create-another-notice')).toBeNull();
+    // A plain create replaces it, yet Create Another still expects its version, which campaign-service checks first.
+    expect(tab.overlappingPlatforms()).toEqual([]);
+    expect(tab.slotLatest('google-ads')).toBe(1);
+
+    // The removed campaign's id is Google's: another platform's result with the same id still counts.
+    (fixture.componentInstance as unknown as { platformResults: { set(v: unknown): void } }).platformResults.set([
+      { platform: 'google-ads', ok: true, campaignId: 'pc-g-removed' },
+      { platform: 'microsoft-ads', ok: true, campaignId: 'pc-g-removed' },
+    ]);
+    fixture.detectChanges();
+    const notice = q('implementation-create-another-notice')?.textContent ?? '';
+    expect(notice).toContain('Microsoft Ads');
+    expect(notice).not.toContain('Google Ads');
   });
 
   it('names the platforms the job just created, before the list has caught up', () => {
@@ -870,6 +954,31 @@ describe('ImplementationTabComponent already created for this event', () => {
     (fixture.componentInstance as unknown as { pollJob(jobId: string, projectSlug: string): void }).pollJob('job-1', 'tlf');
 
     expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  // #7148, wiring only: which rows qualify is campaignAbandonEtag's (campaign-abandon.utils.spec.ts).
+  it('offers Abandon only on an unresolved row, with its etag, once the foundation is known', () => {
+    const context = TestBed.inject(ProjectContextService);
+    context.setRouteLensKind('foundation');
+    context.setFoundation({ uid: 'uid-tlf', slug: 'tlf', name: 'tlf' } as ProjectContext, false);
+    setList([
+      { ...doc('stuck', 'google-ads', 'pending', 2), etag: '"5"' },
+      { ...doc('live', 'google-ads', 'active', 1), etag: '"2"' },
+    ]);
+
+    expect(q('implementation-abandon-ask-stuck')).not.toBeNull();
+    expect(q('implementation-existing-abandon-row-live')).toBeNull();
+  });
+
+  // #7148: a lagging index can still list a row just abandoned; the tab keeps it out.
+  it('stops listing a row abandoned from it even while the list still returns it', () => {
+    const rows = [doc('stuck', 'google-ads', 'pending', 2), doc('live', 'google-ads', 'active', 1)];
+    setList(rows);
+    (fixture.componentInstance as unknown as { onCampaignAbandoned(id: string): void }).onCampaignAbandoned('stuck');
+    setList([...rows]);
+
+    expect(q('implementation-existing-row-stuck')).toBeNull();
+    expect(q('implementation-existing-row-live')).not.toBeNull();
   });
 });
 

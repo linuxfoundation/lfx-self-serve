@@ -4,14 +4,21 @@
 import { Router } from 'express';
 
 import { ProjectClasController } from '../controllers/project-clas.controller';
-import { blockProjectClaWritesDuringImpersonation, requireProjectClaGroup, requireProjectClaScope } from '../middleware/require-project-cla-scope.middleware';
+import {
+  blockProjectClaWritesDuringImpersonation,
+  requireProjectClaFlag,
+  requireProjectClaGroup,
+  requireProjectClaScope,
+} from '../middleware/require-project-cla-scope.middleware';
 
 const router = Router({ mergeParams: true });
 const projectClasController = new ProjectClasController();
 
+router.use(requireProjectClaFlag);
 router.use(blockProjectClaWritesDuringImpersonation);
 router.use(requireProjectClaScope);
 
+router.get('/access', (req, res, next) => projectClasController.getAccess(req, res, next));
 router.get('/cla-groups', (req, res, next) => projectClasController.listClaGroups(req, res, next));
 router.get('/cla-groups/:claGroupId', requireProjectClaGroup, (req, res) => projectClasController.getClaGroup(req, res));
 

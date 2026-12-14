@@ -44,12 +44,18 @@ import {
   VoteReminderRecipient,
   VoteResultsResponse,
   VoteListResponse,
-  VoteStatusCounts,
+  VoteStatusCountsResponse,
   VoteSummary,
   VoteSummaryPreviewResponse,
   VoteVoter,
 } from '@lfx-one/shared/interfaces';
-import { computeVoteRowParticipation, isVoteClosingSoon, matchesVotePollTypeFilter } from '@lfx-one/shared/utils';
+import {
+  computeVoteRowParticipation,
+  isVoteClosingSoon,
+  matchesVoteGroupFilter,
+  matchesVotePollTypeFilter,
+  normalizeVoteGroupNames,
+} from '@lfx-one/shared/utils';
 import { catchError, defer, EMPTY, finalize, map, Observable, of, retry, shareReplay, Subject, switchMap, take, tap, throwError, timer } from 'rxjs';
 
 @Injectable({
@@ -100,6 +106,7 @@ export class VoteService {
     );
   }
 
+  /** `filtersOr` (#6971) narrows to any of its clauses, e.g. one `committee_name:<name>` per selected group. */
   public getVotesByProjectPaginated(
     projectUid: string,
     pageSize?: number,
@@ -107,7 +114,8 @@ export class VoteService {
     searchName?: string,
     filters?: string[],
     closingOnly?: boolean,
-    sort?: VoteSort
+    sort?: VoteSort,
+    filtersOr?: readonly string[]
   ): Observable<VoteListResponse> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
 
@@ -131,6 +139,7 @@ export class VoteService {
 
     if (closingOnly !== undefined) params = params.set('closing_soon', String(closingOnly));
     if (sort) params = params.set('sort', sort);
+    for (const clause of filtersOr ?? []) params = params.append('filters_or', clause);
 
     // Deliberately carries no catchError fallback: the votes dashboard's cursor walk must distinguish a
     // failed request from cursor exhaustion (empty result with no token), so HTTP errors propagate to the caller.
@@ -151,15 +160,24 @@ export class VoteService {
     );
   }
 
-  /** Status-tab count failures propagate: unavailable counts must never appear as confirmed zeros. */
-  public getVoteStatusCountsByProject(projectUid: string, searchName?: string, group?: string, pollType?: PollType | null): Observable<VoteStatusCounts> {
+  /**
+   * Status-tab count failures propagate: unavailable counts must never appear as confirmed zeros.
+   * `group` is one committee name or several (#6971, at most `VOTE_GROUP_FILTER_MAX`); each sends its own `group` param.
+   */
+  public getVoteStatusCountsByProject(
+    projectUid: string,
+    searchName?: string,
+    group?: string | readonly string[],
+    pollType?: PollType | null,
+    closedVoteUids: readonly string[] = []
+  ): Observable<VoteStatusCountsResponse> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
     const name = searchName?.trim();
     if (name) params = params.set('name', name);
-    const groupName = group?.trim();
-    if (groupName) params = params.set('group', groupName);
+    for (const groupName of normalizeVoteGroupNames(group)) params = params.append('group', groupName);
     if (pollType) params = params.set('poll_type', pollType);
-    return this.http.get<VoteStatusCounts>('/api/votes/status-counts', { params }).pipe(
+    for (const uid of closedVoteUids) params = params.append('closed_vote_uid', uid);
+    return this.http.get<VoteStatusCountsResponse>('/api/votes/status-counts', { params }).pipe(
       catchError((error: unknown) => {
         console.error('Failed to load vote status counts', {
           status: error instanceof HttpErrorResponse ? error.status : undefined,
@@ -169,7 +187,8 @@ export class VoteService {
     );
   }
 
-  public getVotesCountByProject(projectUid: string, searchName?: string, filters?: string[]): Observable<number> {
+  /** `filtersOr` (#6971) narrows to any of its clauses, matching `getVotesByProjectPaginated`. */
+  public getVotesCountByProject(projectUid: string, searchName?: string, filters?: string[], filtersOr?: readonly string[]): Observable<number> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
 
     if (searchName) {
@@ -181,6 +200,8 @@ export class VoteService {
         params = params.append('filters', filter);
       }
     }
+
+    for (const clause of filtersOr ?? []) params = params.append('filters_or', clause);
 
     // Errors propagate (GH-4078): the dashboard decides whether a failure reads as zero (foreground) or
     // keeps the last confirmed total (silent invitation-count poll).
@@ -639,6 +660,7 @@ export class VoteService {
    * - `searchName`/`group` mirror the same free-text search and Group dropdown the fetch itself is
    *   scoped to (dealako, GH-4007 round 2) — without these a carried vote would insert into a page
    *   the user has filtered to a different search term or committee, one the fetched rows all honor.
+   *   `group` may list several committees (#6971); a carried vote then inserts when it belongs to any of them.
    * - `pollType` mirrors the Voting Type dropdown (#6361): a carried vote of another method stays out,
    *   and a carried vote with no `poll_type` matches Plurality, the same normalization the BFF applies.
    * - `isFirstPage` (default `true`) limits insertion to the first page of a paginated fetch so the
@@ -662,7 +684,7 @@ export class VoteService {
       closingOnly?: boolean;
       nowMs?: number;
       searchName?: string;
-      group?: string;
+      group?: string | readonly string[] | null;
       pollType?: PollType | null;
       isFirstPage?: boolean;
     } = {}
@@ -704,7 +726,7 @@ export class VoteService {
       if (statusFilter != null && vote.status !== statusFilter) continue;
       if (closingOnly && !isVoteClosingSoon(vote, nowMs)) continue;
       if (searchName && !vote.name.toLowerCase().includes(searchName.toLowerCase())) continue;
-      if (group && vote.committee_name !== group) continue;
+      if (!matchesVoteGroupFilter(vote, group)) continue;
       if (!matchesVotePollTypeFilter(vote, pollType)) continue;
       missing.push(vote);
     }

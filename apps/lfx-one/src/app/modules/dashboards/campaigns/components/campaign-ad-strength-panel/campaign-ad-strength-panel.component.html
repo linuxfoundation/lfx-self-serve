@@ -1,0 +1,74 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-1" [attr.data-testid]="'implementation-ad-strength-' + campaignId()">
+  <div class="flex flex-wrap items-center gap-2">
+    @if (canRead()) {
+      <button
+        type="button"
+        (click)="load()"
+        [disabled]="state().status === 'loading'"
+        [attr.aria-busy]="state().status === 'loading' ? 'true' : null"
+        [attr.aria-label]="buttonLabel() + ' for ' + campaignName()"
+        class="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+        [attr.data-testid]="'implementation-ad-strength-load-' + campaignId()">
+        @if (state().status === 'loading') {
+          <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+        }
+        {{ buttonLabel() }}
+      </button>
+    }
+    <!-- Always rendered so the polite region exists before the text it announces. -->
+    <span class="text-xs" role="status" aria-live="polite">
+      @switch (state().status) {
+        @case ('loading') {
+          <span class="text-gray-500" [attr.data-testid]="'implementation-ad-strength-loading-' + campaignId()">Reading Ad Strength from Google…</span>
+        }
+        @case ('error') {
+          <span class="text-red-600" [attr.data-testid]="'implementation-ad-strength-error-' + campaignId()">{{ state().message }}</span>
+        }
+        @case ('ready') {
+          @if (state().summary; as summary) {
+            <span
+              class="font-medium"
+              [class.text-green-700]="summary.overall.tone === 'good'"
+              [class.text-amber-700]="summary.overall.tone === 'warn'"
+              [class.text-red-700]="summary.overall.tone === 'bad'"
+              [class.text-gray-600]="summary.overall.tone === 'neutral'"
+              [attr.data-testid]="'implementation-ad-strength-overall-' + campaignId()"
+              >Ad Strength: {{ summary.overall.label }}</span
+            >
+          }
+        }
+      }
+    </span>
+  </div>
+
+  @if (state().status === 'ready' && state().summary; as summary) {
+    @if (summary.items.length === 0) {
+      <p class="text-xs text-gray-600" [attr.data-testid]="'implementation-ad-strength-empty-' + campaignId()">Google lists no live ads for this campaign.</p>
+    } @else {
+      <ul class="flex flex-col gap-0.5 text-xs text-gray-700" [attr.data-testid]="'implementation-ad-strength-items-' + campaignId()">
+        @for (item of summary.items; track item.key) {
+          <li>{{ item.name }}: {{ item.verdict.label }}</li>
+        }
+      </ul>
+    }
+    @if (summary.actionItems.length > 0) {
+      <div class="flex flex-col gap-0.5" [attr.data-testid]="'implementation-ad-strength-actions-' + campaignId()">
+        <p class="text-xs font-medium text-gray-700">Google suggests:</p>
+        <ul class="ml-4 list-disc text-xs text-gray-700">
+          @for (suggestion of summary.actionItems; track suggestion) {
+            <li>{{ suggestion }}</li>
+          }
+        </ul>
+      </div>
+    }
+    @if (summary.needsWorkCount > 0) {
+      <p class="text-xs text-gray-600">Fix the ads in Google Ads until each one reads Excellent, then check again.</p>
+    }
+    @if (summary.truncated) {
+      <p class="text-xs text-gray-500">This campaign has more ads than are listed here.</p>
+    }
+  }
+</div>

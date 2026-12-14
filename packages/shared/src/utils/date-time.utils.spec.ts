@@ -9,6 +9,7 @@ import {
   daysUntilInTimezone,
   detectBrowserTimezoneOption,
   findSameWallClockZone,
+  formatAnnouncementDateLabel,
   formatIsoDateLabel,
   formatIsoDateShortLabel,
   formatMemberSince,
@@ -707,5 +708,17 @@ describe('addMinutesToDate', () => {
 
     // 1:30 EDT on the night clocks go back; 60 minutes later is 1:30 EST, 06:30Z.
     expect(addMinutesToDate('2027-11-07T05:30:00Z', 60).toISOString()).toBe('2027-11-07T06:30:00.000Z');
+  });
+});
+
+describe('formatAnnouncementDateLabel timestamps (#7028)', () => {
+  it('renders a UTC-midnight timestamp as its calendar date, unshifted', () => {
+    expect(formatAnnouncementDateLabel('2026-06-01T00:00:00Z')).toBe('Jun 1, 2026');
+    expect(formatAnnouncementDateLabel('2026-06-01T00:00:00.000+00:00')).toBe('Jun 1, 2026');
+  });
+
+  it('still handles a date-only value and an absent one', () => {
+    expect(formatAnnouncementDateLabel('2026-06-01')).toBe('Jun 1, 2026');
+    expect(formatAnnouncementDateLabel(null)).toBe('Not set');
   });
 });

@@ -319,10 +319,10 @@ export async function openComposerCreate(page: Page): Promise<void> {
   const createTrigger = page.getByTestId('create-rail-button');
   await expect(createTrigger).toBeVisible({ timeout: RAIL_TIMEOUT });
   await createTrigger.click();
-  await expect(page.getByTestId('create-menu')).toBeVisible();
-
-  await page.getByTestId('create-menu-option-meeting').click();
   await expect(page.getByTestId('create-artifact-dialog')).toBeVisible();
+
+  // The dialog opens on its type step; picking Meeting moves it on to the target picker.
+  await page.getByTestId('create-artifact-type-meeting').click();
 
   // The picker demands an explicit pick — it deliberately does not auto-select a sole eligible
   // target — so the stubbed project has to be clicked before Continue enables.

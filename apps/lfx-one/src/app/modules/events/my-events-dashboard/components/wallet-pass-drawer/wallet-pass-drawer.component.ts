@@ -15,7 +15,7 @@ import { switchMap, throwError } from 'rxjs';
 type PassLoadState = 'loading' | 'ready' | 'unavailable';
 
 /**
- * "Your pass" view for one registered event (#6561), opened with `UiDrawerService` and the slug and event name as `data`: the confirmation QR
+ * "Your pass" view for one registered event (#6561), opened with `UiDrawerService` and the slug (null for a row with none), the row's event id and the event name as `data`: the confirmation QR
  * in-app, plus Add to Apple Wallet / Google Wallet when the server returned a signing-backed URL for that platform. The QR carries the
  * confirmation number and nothing else. The pass is read once, when the drawer opens.
  */
@@ -46,7 +46,7 @@ export class WalletPassDrawerComponent {
 
   public constructor() {
     this.eventsService
-      .getMyPass(this.data.slug)
+      .getMyPass(this.data.slug, this.data.eventId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (pass) => {
@@ -71,7 +71,7 @@ export class WalletPassDrawerComponent {
     }
     // Cancelled with the component: a slow fresh-pass request must not redirect someone who has already navigated away.
     this.eventsService
-      .getMyPass(this.data.slug)
+      .getMyPass(this.data.slug, this.data.eventId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (fresh) => {
@@ -95,7 +95,7 @@ export class WalletPassDrawerComponent {
     this.googleFailed.set(false);
     this.googleBusy.set(true);
     this.eventsService
-      .getMyPass(this.data.slug)
+      .getMyPass(this.data.slug, this.data.eventId)
       .pipe(
         switchMap((fresh) => {
           const passUrl = fresh.passUrls.google;

@@ -263,6 +263,17 @@ export function isSentEmailTemplate(template: HubSpotMarketingEmail): boolean {
   return EMAIL_TEMPLATE_SENT_STATE_PREFIXES.some((prefix) => state.startsWith(prefix));
 }
 
+/**
+ * Whether a portal email is one this app staged: a clone named `<event> — <brief id>`, or the B half of its A/B pair.
+ *
+ * Never a clone source. It carries an earlier send's own copy, so a send cloned from it that then fails to write its
+ * generated copy reads as staged while holding the earlier send's subject and body -- which is how a survey series
+ * could stage three drafts all carrying a previous run's Closing copy.
+ */
+export function isAppStagedEmailDraft(template: HubSpotMarketingEmail): boolean {
+  return EMAIL_TEMPLATE_STAGED_DRAFT_PATTERN.test(template.name ?? '');
+}
+
 /** Rows that are never a clone source for a new event send, whatever their brand. */
 function isExcludedTemplate(template: HubSpotMarketingEmail): boolean {
   const state = (template.state ?? '').toUpperCase();

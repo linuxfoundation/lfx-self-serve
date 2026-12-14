@@ -36,7 +36,8 @@ apps/lfx-one/src/app/modules/
 │   ├── mailing-list-manage/    # Mailing list create/edit
 │   └── components/             # Mailing list components
 ├── votes/                      # Voting system
-│   ├── votes-dashboard/        # Main votes route component
+│   ├── votes-entry/            # Votes list route entry: picks the current page or the flag-gated redesign
+│   ├── votes-dashboard/        # Votes list (both chromes; `redesign` input switches to the redesigned header and tabs)
 │   ├── vote-manage/            # Vote create/edit
 │   └── components/             # Vote-specific components
 ├── surveys/                    # Survey management
@@ -223,7 +224,7 @@ Every main lens page (Me, Foundation, Project, Org) opens with `<lfx-page-header
 - **Slots.** Use `[pageHeaderTitleSuffix]` for an inline tag beside the title, and `[pageHeaderActions]` for buttons or filters to the right of the title; they wrap below it when the row runs out of room. `eyebrow` adds an uppercase label above the title (Marketing Kit).
 - **Test ids.** `titleTestId` and `descriptionTestId` keep page-specific test ids. They default to `page-header-title` and `page-header-description`.
 
-Pages opened from a list or an action (detail, create and manage pages) and placeholder pages keep their own headings; a sidebar page that is itself a form (mentorship registration) still uses the header. Health Metrics is the exception: its gate builds its own sticky header, because its design sets the title in Roboto Slab light at 24px over a 12px subtitle, pins the tab bar inside the header and compacts the header on scroll. The meetings redesign (`meetings-redesign` behind `MEETINGS_REDESIGN_FLAG`, on the Me, project and foundation lists) and the Me lens groups redesign (`groups-redesign` behind `GROUPS_REDESIGN_FLAG`) are the others: each hand-builds a sticky header with the same type spec, and its fade and tabs bar stick to the measured header height. Account & Settings (`account-layout` behind `PROFILE_REDESIGN_FLAG`) does the same, with its grouped left nav pinned below the measured header. The Profile page (`profile-page`, behind the same flag) has no page header at all: its hero names the person in the page's `h1`.
+Pages opened from a list or an action (detail, create and manage pages) and placeholder pages keep their own headings; a sidebar page that is itself a form (mentorship registration) still uses the header. Health Metrics is the exception: its gate builds its own sticky header, because its design sets the title in Roboto Slab light at 24px over a 12px subtitle, pins the tab bar inside the header and compacts the header on scroll. The meetings redesign (`meetings-redesign` behind `MEETINGS_REDESIGN_FLAG`, on the Me, project and foundation lists) and the Me lens groups redesign (`groups-redesign` behind `GROUPS_REDESIGN_FLAG`) are the others: each hand-builds a sticky header with the same type spec, and its fade and tabs bar stick to the measured header height. The votes list redesign (`votes-redesign` behind `VOTES_REDESIGN_FLAG`, on the Me, project and foundation lists) builds the same sticky header, with its tabs bar inside it. Account & Settings (`account-layout` behind `PROFILE_REDESIGN_FLAG`) does the same, with its grouped left nav pinned below the measured header. The Profile page (`profile-page`, behind the same flag) has no page header at all: its hero names the person in the page's `h1`.
 
 ### Tab shells: signal state vs. child routes
 
@@ -497,6 +498,12 @@ protected handleSelectionChange(event: SelectionChangeEvent): void {
 - [ ] **Usage Guidelines**: Update project documentation
 - [ ] **Component Hierarchy**: Verify component fits properly in app structure
 
+## Votes shell status-count reconciliation
+
+The flagged Votes shell keeps management status-tab counts server-indexed. After a successful close, it passes up to `VOTE_STATUS_COUNT_TRACK_MAX` (20) repeated `closed_vote_uid` values to the existing `/api/votes/status-counts` request. The controller validates their shape and size; these IDs do not narrow the query or modify counts. Optional `VoteStatusCountsResponse.indexed_statuses` records only the requested IDs' normalized statuses from the same authorized, fully drained and filtered index snapshot that produced the totals; absent or unknown statuses are `null`.
+
+The shell tracks close IDs by management lens and project UID and omits badges until every tracked ID is confirmed `ended`. Missing metadata from an older server, unknown statuses, count-read failure, and overflow remain unavailable rather than producing guessed arithmetic. Other contexts and the flag-off path retain their existing behavior. Count restoration uses a later existing list refresh, not a new polling loop. This does not make pagination totals, rows and status counts an atomic snapshot.
+
 ## Component Hierarchy
 
 ```text
@@ -508,7 +515,7 @@ AppComponent
         ├── /meetings            → MeetingsEntryComponent (lazy loaded; renders MeetingsDashboardComponent or, behind `meetings-redesign` in the Me lens, MeetingsRedesignComponent; `/project/meetings` and `/foundation/meetings` do the same in their lens)
         ├── /groups              → GroupsEntryComponent (lazy loaded; renders CommitteeDashboardComponent or, behind `groups-redesign` in the Me lens, GroupsRedesignComponent)
         ├── /mailing-lists       → MailingListDashboardComponent (lazy loaded)
-        ├── /votes               → VotesDashboardComponent (lazy loaded)
+        ├── /votes               → VotesEntryComponent (lazy loaded; renders VotesDashboardComponent, with the redesigned chrome behind `votes-redesign` in the Me lens; `/project/votes` and `/foundation/votes` do the same in their lens, with the flag resolved on the server)
         ├── /votes/:id           → VoteDetailComponent (vote detail page, keeps the current lens, in-place 404)
         ├── /surveys             → SurveysDashboardComponent (lazy loaded)
         ├── /settings            → redirects by lens (settingsLensRedirectGuard): Me → /profile/settings; foundation/project → lens-prefixed settings; other lenses (e.g. org) fall through to SettingsDashboardComponent

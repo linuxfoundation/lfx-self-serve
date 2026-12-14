@@ -41,3 +41,20 @@ export function hubSpotUtmTokenFromInput(raw: string): HubSpotUtmTokenInput {
   }
   return { token, error: null };
 }
+
+/**
+ * The HubSpot UTM token a brief request carries (#7041): the one the Plan tab holds, picked from the matches, typed, or
+ * matched to the edition. With it, brief generation uses that token instead of looking the event up again by its scraped
+ * name, a lookup that can miss the campaign the operator picked or create a second one.
+ *
+ * Only a value that cannot be a token is refused: anything but a string, blank, longer than
+ * {@link HUBSPOT_UTM_TOKEN_MAX_LENGTH}, or holding a control or invisible character. A token HubSpot returned is kept as
+ * it came, so the typed-token rules ({@link hubSpotUtmTokenFromInput}) do not apply. `null` means the request carries
+ * none, and generation looks the event up as before.
+ */
+export function campaignBriefHubSpotToken(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const token = value.trim();
+  if (token === '' || token.length > HUBSPOT_UTM_TOKEN_MAX_LENGTH || /[\p{Cc}\p{Cf}]/u.test(token)) return null;
+  return token;
+}

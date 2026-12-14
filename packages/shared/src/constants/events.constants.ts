@@ -11,7 +11,6 @@ import type {
   MyEventsResponse,
   EventsResponse,
   MyEventOrganizationsResponse,
-  MyEventsUpcomingView,
   MyEventStatus,
   TagSeverity,
   TravelFundAboutMe,
@@ -104,8 +103,20 @@ export const FOUNDATION_EVENT_STATUS_OPTIONS: FilterOption[] = [
   { label: 'Registration Open', value: 'Active' }, // raw DB value; displayed as 'Registration Open'
 ];
 
+/** Type filter on the foundation events list; the values are the raw EVENT_CATEGORY values, bound as SQL parameters. */
+export const FOUNDATION_EVENT_TYPE_OPTIONS: FilterOption[] = [
+  { label: 'All Types', value: null },
+  { label: 'Conferences', value: 'Conference' },
+  { label: 'Project events', value: 'Project Event' },
+];
+
+export const VALID_EVENT_TYPE_VALUES: ReadonlySet<string> = new Set(['Conference', 'Project Event']);
+
 /** Sentinel status value that maps server-side to `EVENT_STATUS IN ('Pending', 'Planned')`. */
 export const COMING_SOON_SENTINEL = 'coming-soon';
+
+/** SQL `LIKE` pattern (escape `!`) for the Gatewaze events-site ids, which repeat events the warehouse already holds. */
+export const GATEWAZE_EVENT_ID_LIKE = 'gatewaze!_%';
 
 export const VALID_EVENT_STATUS_VALUES: ReadonlySet<string> = new Set(['Active', 'Planned', 'Pending', 'Completed', COMING_SOON_SENTINEL]);
 export const VALID_MY_EVENT_STATUS_VALUES: ReadonlySet<string> = new Set(['registered', 'attended', 'not-registered']);
@@ -118,11 +129,11 @@ export const MY_EVENTS_TABS: (FilterPillOption & { id: EventTabId })[] = [
   { id: 'travel-funding', label: 'Travel Funding' },
 ];
 
-/** Upcoming-tab registration view pills in visible order. */
-export const MY_EVENTS_UPCOMING_VIEWS: (FilterPillOption & { id: MyEventsUpcomingView })[] = [
-  { id: 'registered', label: 'My Registrations' },
-  { id: 'all', label: 'All Events' },
-];
+/** Where "Discover events" on the Me lens card goes: the Events page of the Foundation lens. */
+export const DISCOVER_EVENTS_ROUTE = '/foundation/events';
+
+/** Upcoming events the Me lens "Recommended for you" card shows at most (#6536). */
+export const RECOMMENDED_EVENTS_LIMIT = 3;
 
 /** Default tab for the My Events dashboard when `?tab=` is absent or invalid. */
 export const DEFAULT_MY_EVENTS_TAB_ID: EventTabId = 'upcoming';
@@ -198,6 +209,15 @@ export const TRAVEL_FUND_DEFAULT_ORG_FUNDING: TravelFundOrgFundingType = 'no_fun
 export const TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH = 750;
 /** Max length of the CNCF contributed projects list */
 export const TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH = 1000;
+/** Max length of the underrepresented group "Other" description */
+export const TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH = 255;
+
+/**
+ * Explains the Company search on the visa letter and travel fund forms: unlike the profile's Company
+ * list (`ORGANIZATION_INFO_TOOLTIP`), it searches organization-service, and only a match can be chosen.
+ */
+export const ORG_SEARCH_COMPANY_INFO_TOOLTIP =
+  "Search for your company by name and choose it from the list. The list comes from the Linux Foundation's records, so you can't add a new company here.";
 
 export const TRAVEL_FUND_STEP_ORDER: TravelFundStep[] = ['select-event', 'terms', 'about-me', 'expenses'];
 export const VIS_REQUEST_STEP_ORDER: VisaRequestStep[] = ['select-event', 'terms', 'apply'];
@@ -208,6 +228,8 @@ export const EVENT_SELECTION_PAGE_SIZE = 12;
 export const TRAVEL_FUND_EVENTS_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS';
 /** Text fields a community travel fund application must fill in (dates are checked separately). */
 export const TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS = ['name', 'country', 'address', 'city', 'state', 'zip'] as const;
+/** The eventID user-service gets for the community event, as myprofile sent it, in place of the community record's ID. */
+export const TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID = 'community';
 
 // ---------------------------------------------------------------------------
 // Travel fund Online presence (About Me step). Rules and copy match myprofile's travel fund form.
@@ -231,22 +253,24 @@ export const TRAVEL_FUND_PENDING_APPLICATION_TTL_MS = 10 * 60 * 1000;
 /** Where the GitHub connect started from the travel fund application returns; only its pathname survives the round trip. */
 export const TRAVEL_FUND_GITHUB_CONNECT_RETURN_PATH = '/events';
 /**
- * About Me answers left out of the application saved while the applicant connects GitHub: the email is
- * always re-read from the session, and the underrepresented-group answers are special-category data that
- * shouldn't sit in browser storage, so the applicant ticks them again. Typed against `TravelFundAboutMe`
+ * About Me answers left out of the application saved while the applicant connects GitHub: the
+ * underrepresented-group answers, including the "Other" description, are special-category data that
+ * shouldn't sit in browser storage, so the applicant answers them again. Typed against `TravelFundAboutMe`
  * so renaming one of these fields fails the build instead of letting its answer into storage.
  */
 export const TRAVEL_FUND_PENDING_OMITTED_FIELDS = [
-  'email',
   'isLgbtqia',
   'isWoman',
   'isPersonWithDisability',
   'isDiversityOther',
+  'diversityOtherDescription',
   'preferNotToAnswer',
 ] as const satisfies readonly (keyof TravelFundAboutMe)[];
 
 /** The error code the server returns when the GitHub account named on submit is no longer linked. */
 export const TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR = 'GITHUB_ACCOUNT_NOT_LINKED';
+/** The error code the server returns when the email named on submit isn't one of the applicant's verified emails. */
+export const TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR = 'TRAVEL_FUND_EMAIL_NOT_VERIFIED';
 
 export const TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE = 'GitHub is required — please connect your GitHub account.';
 export const TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE = "Couldn't connect GitHub. Please try again.";
@@ -256,6 +280,8 @@ export const TRAVEL_FUND_GITHUB_ALREADY_LINKED_MESSAGE =
 export const TRAVEL_FUND_GITHUB_IMPERSONATING_MESSAGE = 'Connecting GitHub is not available while impersonating another user';
 export const TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE =
   'Your GitHub account is no longer linked to your LFX account. Connect it again in About Me, then submit.';
+export const TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE =
+  "We couldn't confirm that email is one of your verified email addresses. Choose an email in About Me, then submit.";
 export const TRAVEL_FUND_SUBMIT_IMPERSONATING_MESSAGE = 'Submitting an application is not available while impersonating another user';
 export const TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE = "Couldn't read your GitHub username after connecting. Please try again.";
 export const TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE = 'Enter a valid LinkedIn URL or handle (letters, numbers, and hyphens only).';

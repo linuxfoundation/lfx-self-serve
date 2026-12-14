@@ -80,7 +80,7 @@ test.describe('Org Membership Detail — testid resolution (SC-014, FR-034)', ()
   });
 
   test('URL fragment ↔ tab sync — direct goto activates correct tab (spec 016 round 7)', async ({ page }) => {
-    // Direct goto with #docs activates the Documentation tab without a click
+    // Direct goto with #docs activates the Membership Agreements tab without a click
     await page.goto('/company/memberships/sample-foundation#docs', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('membership-detail-page')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('membership-detail-docs-content')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });

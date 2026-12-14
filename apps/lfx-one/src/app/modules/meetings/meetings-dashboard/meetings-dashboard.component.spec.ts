@@ -955,6 +955,80 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       expect(component['fpRecurringCount']()).toBe(1);
     });
 
+    it('excludes a meeting whose only occurrence is cancelled via cancelled_occurrences, not just occurrence.status (LFXV2-2057)', () => {
+      const nextId = String(Date.parse('2099-01-01T12:00:00Z') / 1000);
+      const cancelledViaIdArray = {
+        uid: 'cancelled-via-array',
+        id: 'cancelled-via-array',
+        start_time: '2020-01-01T12:00:00Z',
+        duration: 30,
+        recurrence: { type: 1, repeat_interval: 1 },
+        // The list endpoint signals this cancellation only through cancelled_occurrences, leaving
+        // occurrence.status unset — the single-meeting endpoint would instead set status: 'cancel'.
+        occurrences: [{ occurrence_id: nextId, start_time: '2099-01-01T12:00:00Z', duration: 30 }],
+        cancelled_occurrences: [nextId],
+      } as unknown as Meeting;
+      vi.mocked(meetings.getMeetingsByProjectPaginated).mockReturnValue(of({ data: [cancelledViaIdArray], page_token: undefined }));
+      const component = mount();
+      openScope(component);
+
+      expect(ids(component)).toEqual([]);
+    });
+
+    it('sorts a series with a narrow/empty occurrences array by next_occurrence_start_time, not its stale series start_time (GH-2907)', () => {
+      const misorderedSeries = {
+        uid: 'misordered-series',
+        id: 'misordered-series',
+        start_time: '2099-01-01T10:00:00Z',
+        duration: 30,
+        recurrence: { type: 1, repeat_interval: 1 },
+        occurrences: [],
+        next_occurrence_start_time: '2099-01-10T10:00:00Z',
+      } as unknown as Meeting;
+      const trueEarlierMeeting = row('true-earlier', { start_time: '2099-01-05T10:00:00Z' });
+      vi.mocked(meetings.getMeetingsByProjectPaginated).mockReturnValue(of({ data: [misorderedSeries, trueEarlierMeeting], page_token: undefined }));
+      const component = mount();
+      openScope(component);
+
+      expect(ids(component)).toEqual(['true-earlier', 'misordered-series']);
+    });
+
+    it('keeps a series with a past start_time and an empty occurrences array when next_occurrence_start_time is still upcoming (PR #7158 review)', () => {
+      const staleOriginSeries = {
+        uid: 'stale-origin-series',
+        id: 'stale-origin-series',
+        start_time: '2020-01-01T10:00:00Z',
+        duration: 30,
+        recurrence: { type: 1, repeat_interval: 1 },
+        occurrences: [],
+        next_occurrence_start_time: '2099-01-10T10:00:00Z',
+      } as unknown as Meeting;
+      vi.mocked(meetings.getMeetingsByProjectPaginated).mockReturnValue(of({ data: [staleOriginSeries], page_token: undefined }));
+      const component = mount();
+      openScope(component);
+
+      expect(ids(component)).toEqual(['stale-origin-series']);
+    });
+
+    it('keeps a series whose only cached occurrence is cancelled when next_occurrence_start_time is still upcoming (PR #7158 review)', () => {
+      const cancelledId = String(Date.parse('2099-01-01T12:00:00Z') / 1000);
+      const allCachedCancelled = {
+        uid: 'all-cached-cancelled',
+        id: 'all-cached-cancelled',
+        start_time: '2020-01-01T12:00:00Z',
+        duration: 30,
+        recurrence: { type: 1, repeat_interval: 1 },
+        occurrences: [{ occurrence_id: cancelledId, start_time: '2099-01-01T12:00:00Z', duration: 30 }],
+        cancelled_occurrences: [cancelledId],
+        next_occurrence_start_time: '2099-02-01T12:00:00Z',
+      } as unknown as Meeting;
+      vi.mocked(meetings.getMeetingsByProjectPaginated).mockReturnValue(of({ data: [allCachedCancelled], page_token: undefined }));
+      const component = mount();
+      openScope(component);
+
+      expect(ids(component)).toEqual(['all-cached-cancelled']);
+    });
+
     it('drops a meeting type the URL names that does not exist', () => {
       route.snapshot.queryParamMap = convertToParamMap({ type: 'Nonsense' });
       const component = mount();

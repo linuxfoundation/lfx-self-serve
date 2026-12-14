@@ -350,6 +350,19 @@ describe('POST /api/campaigns/brief/creative-assets', () => {
     expect(uploadCreativeAsset).not.toHaveBeenCalled();
   });
 
+  // Every asset flag on but the create cutover dark: no stage path reads a stored asset, the email
+  // channel's included, so the upload is still refused rather than admitted on the email channel's
+  // flag-free capability.
+  it('refuses an upload while the create cutover is dark, whatever the asset flags say', async () => {
+    const cutover: unknown[] = [ServerFeatureFlag.CampaignServiceCreate, ServerFeatureFlag.CampaignServiceBriefs, ServerFeatureFlag.CampaignServiceJobs];
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => !cutover.includes(flag));
+
+    const response = await upload(PNG, 'image/png');
+
+    expect(response.status).toBe(400);
+    expect(uploadCreativeAsset).not.toHaveBeenCalled();
+  });
+
   /**
    * The stored library is ONE library, so any capability alone is reason enough to let an image
    * into it. Pinned in both directions: a Google-only deployment must not be left able to read and
@@ -415,6 +428,20 @@ describe('POST /api/campaigns/brief/creative-assets', () => {
         ServerFeatureFlag.CampaignServiceMetaAssets,
         ServerFeatureFlag.CampaignServiceLinkedInAssets,
         ServerFeatureFlag.CampaignServiceMicrosoftAssets,
+      ],
+    ],
+    // The email channel (a header or a newsletter's content images) has no asset flag of its own: the
+    // create cutover alone admits it, so a deployment with every paid platform's uploads off still takes
+    // a newsletter image.
+    [
+      'only the email channel',
+      [
+        ServerFeatureFlag.CampaignServiceRedditAssets,
+        ServerFeatureFlag.CampaignServiceGoogleAssets,
+        ServerFeatureFlag.CampaignServiceMetaAssets,
+        ServerFeatureFlag.CampaignServiceLinkedInAssets,
+        ServerFeatureFlag.CampaignServiceMicrosoftAssets,
+        ServerFeatureFlag.CampaignServiceTwitterCreate,
       ],
     ],
   ])('admits an upload when %s can consume the asset', async (_label, offFlags) => {

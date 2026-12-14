@@ -169,7 +169,7 @@
   {{ googleSearchAdsWithheldMessage() }}
 </div>
 <!--
-  The conversion-action picker's loading line, reason or empty note, announced. Top-level so it exists
+  The conversion-action picker's loading line, reason, empty note or conversion goal note (#7140), announced. Top-level so it exists
   before its text changes: a region mounted with the section would carry the text it is created with,
   which is not reliably announced. Empty while the section is hidden; the visible notes carry no role.
 -->
@@ -445,6 +445,33 @@
                 <td class="py-1 pr-3" [attr.data-testid]="'implementation-existing-tactic-' + campaign.id">{{ campaign.labels.tactic }}</td>
                 <td class="whitespace-nowrap py-1" [attr.data-testid]="'implementation-existing-created-' + campaign.id">{{ campaign.labels.created }}</td>
               </tr>
+              <!-- A create left unresolved blocks its slot; Abandon clears the LFX record only (#7148). Withheld until the foundation is known. -->
+              @if (campaign.abandonEtag && campaign.briefId && activeFoundationSlug()) {
+                <tr [attr.data-testid]="'implementation-existing-abandon-row-' + campaign.id">
+                  <td colspan="8" class="pb-2">
+                    <lfx-campaign-abandon-control
+                      [projectSlug]="activeFoundationSlug()"
+                      [briefId]="campaign.briefId"
+                      [campaignId]="campaign.id"
+                      [etag]="campaign.abandonEtag"
+                      [campaignName]="campaign.name"
+                      [platformLabel]="campaign.platformLabel"
+                      (abandoned)="onCampaignAbandoned($event)" />
+                  </td>
+                </tr>
+              }
+              <!-- Google's Ad Strength for a live Google campaign (#7137), read on demand; campaigns are created PAUSED. -->
+              @if (campaign.adStrengthReadable && campaign.briefId) {
+                <tr [attr.data-testid]="'implementation-existing-ad-strength-row-' + campaign.id">
+                  <td colspan="8" class="pb-2">
+                    <lfx-campaign-ad-strength-panel
+                      [projectSlug]="activeFoundationSlug()"
+                      [briefId]="campaign.briefId"
+                      [campaignId]="campaign.id"
+                      [campaignName]="campaign.name" />
+                  </td>
+                </tr>
+              }
             }
           </tbody>
         </table>
@@ -1627,6 +1654,58 @@
               Audience segment {{ position }} cannot be sent: its list id is not written as Google Ads shows it. Remove it, then pick or type the list again.
             </p>
           }
+
+          <!--
+            Excluded user lists (#7134): sent as `searchExcludedAudienceSegments`, the Search campaign's
+            excluded user lists (lfx-v2-campaign-service#765). People on them, such as the event's
+            registrant list, never see the ads. Picked from the same read as the lists above; a list is
+            offered to one of the two only. Nothing is pre-selected.
+          -->
+          <div class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="implementation-google-search-excluded-lists">
+            <span class="text-xs font-medium text-gray-700">Excluded user lists</span>
+            <p class="text-xs text-gray-500">People on these lists never see the ads, for example the event's current registrant list.</p>
+            @if (googleSearchExclusionsFull()) {
+              <span class="text-xs text-gray-500" data-testid="implementation-google-search-excluded-full">
+                Maximum of {{ googleMaxAudienceSegments }} excluded user lists reached — remove one to exclude another.
+              </span>
+            } @else if (googleUserListPicker().status === 'loaded' && googleUserListPickerOptions().length > 0) {
+              <lfx-ui-combobox
+                #googleExcludedUserListCombobox
+                label="Exclude a user list"
+                placeholder="Search this account's user lists"
+                emptyText="No user list matches"
+                size="small"
+                (valueChange)="onGoogleExcludedUserListPicked($event)"
+                data-testid="implementation-google-search-excluded-picker">
+                @for (list of googleUserListPickerOptions(); track list.resourceName) {
+                  <lfx-ui-option [value]="list.resourceName" [label]="list.label" />
+                }
+              </lfx-ui-combobox>
+            }
+            @if (googleSearchExcludedUserLists().length > 0) {
+              <div class="flex flex-wrap items-center gap-2">
+                @for (excluded of googleSearchExcludedUserLists(); track excluded; let i = $index) {
+                  @let excludedName = googleAudienceSegmentNames().get(excluded) ?? excluded;
+                  <span
+                    class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700"
+                    [attr.data-testid]="'implementation-google-search-excluded-' + i">
+                    {{ excludedName }}
+                    <button
+                      #googleExcludedUserListRemove
+                      type="button"
+                      (click)="removeGoogleSearchExcludedUserList(i)"
+                      class="ml-0.5 text-gray-500 hover:text-gray-800"
+                      [attr.aria-label]="'Remove ' + excludedName + ' from the excluded user lists'"
+                      [attr.data-testid]="'implementation-google-search-excluded-remove-' + i">
+                      <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                    </button>
+                  </span>
+                }
+              </div>
+            } @else {
+              <span class="text-xs text-gray-500" data-testid="implementation-google-search-excluded-none">No user lists excluded.</span>
+            }
+          </div>
         </div>
       }
 
@@ -2901,6 +2980,15 @@
                   @if (googleConversionActionPicker().actions.length === 0) {
                     <p class="text-xs text-gray-500" data-testid="implementation-google-conversion-action-picker-empty">{{ conversionActionPickerEmpty }}</p>
                   }
+                  @if (googleConversionGoalNote(); as note) {
+                    <p
+                      class="text-xs"
+                      [class.text-gray-600]="note.kind === 'account-goal'"
+                      [class.text-amber-700]="note.kind === 'custom-goal'"
+                      data-testid="implementation-google-conversion-goal-note">
+                      {{ note.message }}
+                    </p>
+                  }
                 }
                 @case ('loading') {
                   <p class="text-xs text-gray-500" data-testid="implementation-google-conversion-action-picker-loading">
@@ -3034,6 +3122,9 @@
               {{ message }}
             </p>
           }
+          @if (googleSearchCopyWarnings().length > 0) {
+            <ng-container *ngTemplateOutlet="googleCopyWarningsTemplate; context: { $implicit: googleSearchCopyWarnings(), id: 'search' }" />
+          }
         </div>
       }
 
@@ -3111,6 +3202,12 @@
               {{ googleCreativePrefillNotices[section.channel] }}
             </p>
           }
+          <!-- The Demand Gen video ad's own notice (#7092), filled from the brief when the operator switched to it. -->
+          @if (demandGenVideoPrefillShown() && section.channel === 'demand-gen' && section.format === 'video' && section.fields.length > 0) {
+            <p class="mt-1 text-xs text-gray-500" data-testid="implementation-creative-prefill-notice-demand-gen-video">
+              {{ demandGenVideoPrefillNotice }}
+            </p>
+          }
           <!--
             Demand Gen split into named ad groups (#5226), each with its own image or video ad. On, the
             groups replace the single ad below, which is kept but not sent; off, the groups are kept
@@ -3142,8 +3239,8 @@
           @if (section.channel === 'demand-gen' && demandGenAdGroupsActive()) {
             <div class="mt-4 flex flex-col gap-4" formArrayName="demandGenAdGroups" data-testid="implementation-demand-gen-ad-groups">
               <p class="text-xs text-gray-500">
-                Up to {{ demandGenMaxAdGroups }} ad groups, such as Retargeting and Prospecting, each with its own ad. Google Ads names each one after the
-                event, then " - Display | " and its name.
+                Up to {{ demandGenMaxAdGroups }} ad groups, such as Retargeting and Prospecting, each with its own ad. Google Ads names each one by its name,
+                such as Retargeting.
               </p>
               @for (group of campaignForm.controls.demandGenAdGroups.controls; track group; let i = $index) {
                 <fieldset
@@ -3302,8 +3399,8 @@
           @if (section.channel === 'display' && displayAdGroupsActive()) {
             <div class="mt-4 flex flex-col gap-4" formArrayName="displayAdGroups" data-testid="implementation-display-ad-groups">
               <p class="text-xs text-gray-500">
-                Up to {{ displayMaxAdGroups }} ad groups, such as Retargeting and Prospecting, each with its own ad. Google Ads names each one after the event,
-                then " - Display Network | " and its name.
+                Up to {{ displayMaxAdGroups }} ad groups, such as Retargeting and Prospecting, each with its own ad. Google Ads names each one by its name, such
+                as Retargeting.
               </p>
               @for (group of campaignForm.controls.displayAdGroups.controls; track group; let i = $index) {
                 <fieldset
@@ -3505,6 +3602,9 @@
               }
             </div>
           }
+          @if (googleCreativeCopyWarnings()[section.channel]; as warnings) {
+            <ng-container *ngTemplateOutlet="googleCopyWarningsTemplate; context: { $implicit: warnings, id: section.channel }" />
+          }
           @if (section.channel === 'demand-gen' && demandGenAdsShown()) {
             <ng-container
               *ngTemplateOutlet="demandGenAdListTemplate; context: { $implicit: null, ads: campaignForm.controls.demandGenAds, prefix: 'demand-gen-ad' }" />
@@ -3587,6 +3687,23 @@
           }
         </div>
       }
+
+      <!--
+        The paid-media reviewer's copy warnings on one Google ad (#7013): copy worth a look before Create, never a
+        reason to hold it, so amber rather than red and nothing in canSubmit reads them.
+      -->
+      <ng-template #googleCopyWarningsTemplate let-warnings let-id="id">
+        <div
+          class="mt-3 flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+          [attr.data-testid]="'implementation-copy-warnings-' + id">
+          <p class="font-medium">Worth a look before Create</p>
+          <ul class="list-disc pl-4">
+            @for (warning of warnings; track $index) {
+              <li [attr.data-testid]="'implementation-copy-warning-' + id + '-' + warning.rule">{{ warning.message }}</li>
+            }
+          </ul>
+        </div>
+      </ng-template>
 
       <!-- One Display audience target's four lists (#5262): the single ad group's for 'single', else named group i's. -->
       <ng-template #displayAudiencesTemplate lfxDisplayAudiencesContext let-target let-audiences="audiences">

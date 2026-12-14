@@ -3,7 +3,7 @@
 
 import { DATE_PIPE_DEFAULT_OPTIONS } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { computed, linkedSignal, signal } from '@angular/core';
+import { computed, linkedSignal, Provider, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -329,55 +329,60 @@ export function setUpDocumentView(): void {
     projectLookup.mockReturnValue(of({ writer: true }));
     impersonating.set(false);
     viewer.set({ sub: 'synthetic-sub' });
-
-    await TestBed.configureTestingModule({
-      providers: [
-        provideMktgCommentsStub(),
-        { provide: DATE_PIPE_DEFAULT_OPTIONS, useValue: { timezone: 'UTC' } },
-        provideRouter([
-          { path: 'documents/:agentKey/:documentId', component: MktgDocumentViewComponent },
-          ...['project/mktg-os-agents', 'foundation/mktg-os-agents'].map((path) => ({
-            path,
-            children: [{ path: 'documents/:agentKey/:documentId', component: MktgDocumentViewComponent }],
-          })),
-        ]),
-        provideNoopAnimations(),
-        MessageService,
-        {
-          provide: MktgDependencyService,
-          // The print's read (readBrandKit) is the resolved kit as a settled read; the tests drive it through resolveBrandKit.
-          useValue: {
-            resolveBrandKit,
-            readBrandKit: (uid: string) => resolveBrandKit(uid).pipe(map((kit: BrandKitRevision | null) => ({ settled: true, kit, failed: false }))),
-            notifyDocumentsChanged: vi.fn(),
-            documentsChanged$: NEVER,
-          },
-        },
-        provideMktgSlidesExportStub(slidesExport),
-        { provide: ProjectContextService, useValue: { activeContext, activeContextUid: computed(() => activeContext()?.uid ?? '') } },
-        { provide: MktgDocumentStoreService, useValue: store },
-        { provide: ProjectService, useValue: { getProject: projectLookup } },
-        { provide: Member360Service, useValue: { download: vi.fn(() => of(new Blob(['synthetic workbook']))) } },
-        { provide: UserService, useValue: { impersonating, user: computed(() => (subject() ? { sub: subject() } : undefined)) } },
-        { provide: MktgAgentRunService, useValue: { resume: vi.fn(() => NEVER), activeRunConflict: MktgAgentRunService.prototype.activeRunConflict } },
-        {
-          provide: MktgRunAttemptService,
-          useValue: { peek: vi.fn(() => null), consume: vi.fn(() => null), load: vi.fn(() => null), prepare: vi.fn(), save: vi.fn() },
-        },
-        { provide: HttpClient, useValue: {} },
-        { provide: MktgPendingDocumentService, useValue: pending },
-        { provide: MktgPrintService, useValue: print },
-      ],
-    })
-      .overrideComponent(MktgDocumentViewComponent, { set: { providers: [{ provide: DialogService, useValue: dialog }] } })
-      .compileComponents();
-    const router = TestBed.inject(Router);
-    const navigate = router.navigate.bind(router);
-    // Run routes are outside this document-only harness; assert redirects without destroying its observer.
-    vi.spyOn(router, 'navigate').mockImplementation((commands, extras) =>
-      commands.length === 2 && commands[0] === '/mktg-os-agents' ? Promise.resolve(true) : navigate(commands, extras)
-    );
+    await configureDocumentView();
   });
 
   afterEach(() => vi.useRealTimers());
+}
+
+/** The test module as every test has it; `extra` providers come last (a test's own platform token, say). */
+export async function configureDocumentView(extra: Provider[] = []): Promise<void> {
+  await TestBed.configureTestingModule({
+    providers: [
+      provideMktgCommentsStub(),
+      { provide: DATE_PIPE_DEFAULT_OPTIONS, useValue: { timezone: 'UTC' } },
+      provideRouter([
+        { path: 'documents/:agentKey/:documentId', component: MktgDocumentViewComponent },
+        ...['project/mktg-os-agents', 'foundation/mktg-os-agents'].map((path) => ({
+          path,
+          children: [{ path: 'documents/:agentKey/:documentId', component: MktgDocumentViewComponent }],
+        })),
+      ]),
+      provideNoopAnimations(),
+      MessageService,
+      {
+        provide: MktgDependencyService,
+        // The print's read (readBrandKit) is the resolved kit as a settled read; the tests drive it through resolveBrandKit.
+        useValue: {
+          resolveBrandKit,
+          readBrandKit: (uid: string) => resolveBrandKit(uid).pipe(map((kit: BrandKitRevision | null) => ({ settled: true, kit, failed: false }))),
+          notifyDocumentsChanged: vi.fn(),
+          documentsChanged$: NEVER,
+        },
+      },
+      provideMktgSlidesExportStub(slidesExport),
+      { provide: ProjectContextService, useValue: { activeContext, activeContextUid: computed(() => activeContext()?.uid ?? '') } },
+      { provide: MktgDocumentStoreService, useValue: store },
+      { provide: ProjectService, useValue: { getProject: projectLookup } },
+      { provide: Member360Service, useValue: { download: vi.fn(() => of(new Blob(['synthetic workbook']))) } },
+      { provide: UserService, useValue: { impersonating, user: computed(() => (subject() ? { sub: subject() } : undefined)) } },
+      { provide: MktgAgentRunService, useValue: { resume: vi.fn(() => NEVER), activeRunConflict: MktgAgentRunService.prototype.activeRunConflict } },
+      {
+        provide: MktgRunAttemptService,
+        useValue: { peek: vi.fn(() => null), consume: vi.fn(() => null), load: vi.fn(() => null), prepare: vi.fn(), save: vi.fn() },
+      },
+      { provide: HttpClient, useValue: {} },
+      { provide: MktgPendingDocumentService, useValue: pending },
+      { provide: MktgPrintService, useValue: print },
+      ...extra,
+    ],
+  })
+    .overrideComponent(MktgDocumentViewComponent, { set: { providers: [{ provide: DialogService, useValue: dialog }] } })
+    .compileComponents();
+  const router = TestBed.inject(Router);
+  const navigate = router.navigate.bind(router);
+  // Run routes are outside this document-only harness; assert redirects without destroying its observer.
+  vi.spyOn(router, 'navigate').mockImplementation((commands, extras) =>
+    commands.length === 2 && commands[0] === '/mktg-os-agents' ? Promise.resolve(true) : navigate(commands, extras)
+  );
 }

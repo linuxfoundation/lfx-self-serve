@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DocumentUpdatePatch } from '../interfaces/project.interface';
-import { applyDocumentUpdates, mergeDocumentUpdate } from './document-update.utils';
+import { applyDocumentUpdates, getArtifactId, mergeDocumentUpdate } from './document-update.utils';
 
 interface Doc {
   uid: string;
@@ -101,5 +101,15 @@ describe('mergeDocumentUpdate', () => {
     mergeDocumentUpdate(before, 'd-2', { name: 'B' });
 
     expect([...before.keys()]).toEqual(['d-1']);
+  });
+});
+
+describe('getArtifactId', () => {
+  it.each([
+    ['groupsio_artifact:a1b2', 'a1b2'],
+    ['a1b2', 'a1b2'],
+    ['', ''],
+  ])('reads the artifact id out of %j', (uid, expected) => {
+    expect(getArtifactId(uid)).toBe(expected);
   });
 });

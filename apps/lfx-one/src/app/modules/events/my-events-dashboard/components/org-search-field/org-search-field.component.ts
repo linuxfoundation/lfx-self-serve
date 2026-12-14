@@ -6,14 +6,16 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { EventsService } from '@app/shared/services/events.service';
 import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
+import { ORG_SEARCH_COMPANY_INFO_TOOLTIP } from '@lfx-one/shared/constants';
 import { OrgSearchResult } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
+import { TooltipModule } from 'primeng/tooltip';
 import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
 
 @Component({
   selector: 'lfx-org-search-field',
-  imports: [ReactiveFormsModule, AutocompleteComponent],
+  imports: [ReactiveFormsModule, AutocompleteComponent, TooltipModule],
   templateUrl: './org-search-field.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -30,6 +32,9 @@ export class OrgSearchFieldComponent {
 
   /** Separate form used only for the autocomplete binding — keeps the parent form controls clean */
   public readonly orgForm = new FormGroup({ company: new FormControl<OrgSearchResult | null>(null) });
+
+  /** Bound to both the info icon's aria-label and its tooltip, so what is read and what is shown stay the same */
+  protected readonly companyInfoTooltip = ORG_SEARCH_COMPANY_INFO_TOOLTIP;
 
   protected readonly orgSearchQuery = signal('');
   protected readonly orgSearchHasError = signal(false);

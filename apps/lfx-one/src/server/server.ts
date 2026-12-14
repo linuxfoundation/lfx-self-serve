@@ -45,6 +45,7 @@ import companiesRouter from './routes/companies.route';
 import documentsRouter from './routes/documents.route';
 import enrollmentRouter from './routes/enrollment.route';
 import eventsRouter from './routes/events.route';
+import stripeWebhookRouter from './routes/stripe-webhook.route';
 import { createEventsRegisterHandler } from './routes/events-register.route';
 import formationPipelineRouter from './routes/formation-pipeline.route';
 import formationsRouter from './routes/formations.route';
@@ -76,6 +77,7 @@ import rewardsRouter from './routes/rewards.route';
 import searchRouter from './routes/search.route';
 import sitemapRouter from './routes/sitemap.route';
 import socialListeningRouter from './routes/social-listening.route';
+import eventWorkspaceRouter from './routes/event-workspace.route';
 import foundationParticipatingOrgsRouter from './routes/foundation-participating-orgs.route';
 import surveysRouter from './routes/surveys.route';
 import trainingRouter from './routes/training.route';
@@ -407,6 +409,8 @@ app.use('/api/analytics', analyticsRouter);
 app.use('/api/social-listening', socialListeningRouter);
 // Foundation Lens → Participating Companies (#5697): executive director or LF staff, like Health Metrics.
 app.use('/api/foundation-participating-orgs', foundationParticipatingOrgsRouter);
+// Foundation lens event workspace (#6720): executive director of the path's foundation or LF staff, behind the `event-workspace` flag.
+app.use('/api/foundations', eventWorkspaceRouter);
 app.use('/api/user', userRouter);
 app.use('/api/user', personaRouter);
 app.use('/api/nav', navigationRouter);
@@ -454,8 +458,12 @@ app.use('/api/mktg-agents', mktgAgentsRouter);
 // Register deep link (#6530): after authMiddleware so sign-in returns to the full URL; cvent/other 302 here, native/mixed fall through to SSR.
 app.get('/events/:slug/register', apiRateLimiter, createEventsRegisterHandler());
 
+// Stripe payments webhook (#7025): public in auth.middleware, authenticated by its signature, raw body parsed on the route itself.
+app.use('/webhooks/stripe', apiRateLimiter, stripeWebhookRouter);
+
 app.use('/public/api/*', apiErrorHandler);
 app.use('/api/*', apiErrorHandler);
+app.use('/webhooks/*', apiErrorHandler);
 
 // Profile auth callback registered in Auth0 Profile Client. Sits outside the /api error-handler
 // mount, so its impersonation guard lives in-handler rather than via blockDuringImpersonation

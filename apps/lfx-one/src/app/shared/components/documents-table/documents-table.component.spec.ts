@@ -270,6 +270,30 @@ describe('DocumentsTableComponent row actions menu', () => {
     expect(menuLabels().some((label) => label.includes('Rename'))).toBe(true);
   });
 
+  it('shows a mailing list row its actions even when the page cannot manage, since they follow the viewer’s access to that list', async () => {
+    await render(doc({ source: 'mailing_list', manageableType: 'file', mailingListUid: 'list-1', mailingListWritable: true }), false);
+
+    expect(actionsButton()).toBeTruthy();
+  });
+
+  it('shows no actions on a mailing list row the page marked unmanageable, such as one the viewer cannot write to', async () => {
+    await render(doc({ source: 'mailing_list', mailingListUid: 'list-1', mailingListWritable: false }), false);
+
+    expect(fixture.nativeElement.querySelector('[data-testid="documents-actions-doc-1"]')).toBeNull();
+  });
+
+  it('offers a mailing list document Rename and Delete but no Move to, even when there is a folder', async () => {
+    fixture.componentRef.setInput('folders', [{ label: 'Reports', value: 'f-1' }]);
+    await render(doc({ source: 'mailing_list', manageableType: 'link', mailingListUid: 'list-1', mailingListWritable: true }));
+    actionsButton()?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(menuLabels().some((label) => label.includes('Move to'))).toBe(false);
+    expect(menuLabels().some((label) => label.includes('Rename'))).toBe(true);
+    expect(menuLabels().some((label) => label.includes('Delete'))).toBe(true);
+  });
+
   it('offers a folder Rename and Delete but no Move to', async () => {
     fixture.componentRef.setInput('folders', [{ label: 'Reports', value: 'f-1' }]);
     await render(doc({ manageableType: 'folder', isFolder: true, childCount: 0, name: 'Archive' }));

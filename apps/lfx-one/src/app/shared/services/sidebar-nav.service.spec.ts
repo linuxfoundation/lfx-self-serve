@@ -20,12 +20,14 @@ import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { ProjectApplicationService } from '@services/project-application.service';
 import { LensService } from '@services/lens.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { SocialListeningService } from '@services/social-listening.service';
 import { UserService } from '@services/user.service';
 import { WriterGrantsService } from '@services/writer-grants.service';
@@ -47,10 +49,10 @@ describe('SidebarNavService', () => {
   // Null off CDP routes, which is every test but the CDP navigation one.
   const cdpContext = signal<CdpCompanyNavContext | null>(null);
   const akritesEnabled = signal(false);
+  const easyclaMenuEntryVisible = signal(false);
   const formationEnabled = signal(false);
   const activeProjectStage = signal<string | null>(null);
   const activeProjectStageResolved = signal(true);
-  const formationOverviewAllowedSlug = signal<string | null>(null);
   const hasFullFoundationAccess = signal(true);
   const currentPersona = signal('executive-director');
   const personaProjects = signal<Record<string, { projectUid: string; projectSlug: string; projectName: string | null }[]>>({});
@@ -64,6 +66,7 @@ describe('SidebarNavService', () => {
   const selectedProject = signal<{ slug: string } | null>(null);
   const activeProject = signal<{ uid: string; parent_uid?: string } | null>(null);
   const selectedFoundation = signal<{ slug: string } | null>(null);
+  let pipelineAccess = { isFormationTeam: true, isLfStaff: false };
   const hasBoardRole = signal(false);
   const getSocialListeningAccess = vi.fn(() => of({ canView: false, reason: 'none' }));
   const personaLoaded = signal(true);
@@ -80,8 +83,8 @@ describe('SidebarNavService', () => {
 
   const findByLink = (items: SidebarMenuItem[], routerLink: string): SidebarMenuItem | undefined => items.find((item) => item.routerLink === routerLink);
 
-  /** The whole project-lens sidebar for a Formation-stage project (#2754, #3059), in order. */
-  const formationStageLabels = ['Formation', 'Meetings', MAILING_LIST_LABEL.plural, COMMITTEE_LABEL.plural];
+  /** The whole project-lens sidebar for a Formation-stage project (#2754, #3059, #7028), in order. */
+  const formationStageLabels = ['Dashboard', 'Meetings', MAILING_LIST_LABEL.plural, COMMITTEE_LABEL.plural];
 
   const sectionItems = (items: SidebarMenuItem[], label: string): SidebarMenuItem[] =>
     items.find((item) => item.isSection && item.label === label)?.items ?? [];
@@ -98,6 +101,7 @@ describe('SidebarNavService', () => {
     selectedProject.set(null);
     activeProject.set(null);
     selectedFoundation.set(null);
+    pipelineAccess = { isFormationTeam: true, isLfStaff: false };
     mktgOsEnabled.set(false);
     cfOrgDonationsEnabled.set(false);
     mentorshipEnabled.set(false);
@@ -106,10 +110,10 @@ describe('SidebarNavService', () => {
     orgSegment.set(null);
     cdpContext.set(null);
     akritesEnabled.set(false);
+    easyclaMenuEntryVisible.set(false);
     formationEnabled.set(false);
     activeProjectStage.set(null);
     activeProjectStageResolved.set(true);
-    formationOverviewAllowedSlug.set(null);
     hasFullFoundationAccess.set(true);
     currentPersona.set('executive-director');
     personaProjects.set({});
@@ -134,6 +138,7 @@ describe('SidebarNavService', () => {
     TestBed.configureTestingModule({
       providers: [
         SidebarNavService,
+        { provide: ProjectApplicationService, useValue: { getAccessState: vi.fn(() => of(pipelineAccess)) } },
         {
           provide: FeatureFlagService,
           useValue: {
@@ -179,7 +184,6 @@ describe('SidebarNavService', () => {
             menuCanWrite: canWrite,
             menuProjectStage: activeProjectStage,
             menuProjectStageResolved: activeProjectStageResolved,
-            formationOverviewAllowedSlug,
           },
         },
         { provide: UserService, useValue: { authenticated, impersonating } },
@@ -231,6 +235,7 @@ describe('SidebarNavService', () => {
           },
         },
         { provide: SocialListeningService, useValue: { getAccess: getSocialListeningAccess } },
+        { provide: ProjectEasyclaService, useValue: { menuEntryVisible: easyclaMenuEntryVisible } },
       ],
     });
   });
@@ -387,6 +392,49 @@ describe('SidebarNavService', () => {
     expect(findByLink(service.sidebarItems(), '/project/participating-orgs')).toBeUndefined();
   });
 
+  describe('project-lens EasyCLA entry (#6710)', () => {
+    it('shows EasyCLA after Participating companies and before Crowdfunding Initiatives when the project allows it', () => {
+      const service = TestBed.inject(SidebarNavService);
+      activeLens.set('project');
+      canWrite.set(true);
+      grantParticipatingOrgs();
+      easyclaMenuEntryVisible.set(true);
+
+      const items = service.sidebarItems();
+      const itemLabels = labels(items);
+      expect(findByLink(items, '/project/easycla')).toEqual(
+        expect.objectContaining({ label: 'EasyCLA', icon: 'fa-light fa-file-signature', activeOnSubpaths: true, testId: 'sidebar-project-easycla' })
+      );
+      expect(itemLabels.indexOf('EasyCLA')).toBe(itemLabels.indexOf('Participating companies') + 1);
+      expect(itemLabels.indexOf('Crowdfunding Initiatives')).toBe(itemLabels.indexOf('EasyCLA') + 1);
+    });
+
+    it('hides EasyCLA when the project does not allow it', () => {
+      activeLens.set('project');
+
+      expect(findByLink(TestBed.inject(SidebarNavService).sidebarItems(), '/project/easycla')).toBeUndefined();
+    });
+
+    it('never shows EasyCLA outside the project lens', () => {
+      const service = TestBed.inject(SidebarNavService);
+      easyclaMenuEntryVisible.set(true);
+
+      for (const lens of ['foundation', 'me'] as Lens[]) {
+        activeLens.set(lens);
+        expect(findByLink(service.sidebarItems(), '/project/easycla')).toBeUndefined();
+      }
+    });
+
+    it('leaves EasyCLA out of a Formation-stage project’s reduced menu', () => {
+      activeLens.set('project');
+      formationEnabled.set(true);
+      activeProjectStage.set('Formation - Engaged');
+      easyclaMenuEntryVisible.set(true);
+
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toEqual(formationStageLabels);
+    });
+  });
+
   it('shows Participating companies to LF staff on any project', () => {
     activeLens.set('project');
     lfStaff.set(true);
@@ -486,7 +534,7 @@ describe('SidebarNavService', () => {
     expect(labels(items)).toEqual(expect.arrayContaining(['Dashboard', 'Meetings', 'Governance']));
   });
 
-  it('reduces the project-lens nav to Formation, Meetings, Mailing Lists and Groups when the flag is on and the project is in a Formation stage', () => {
+  it('reduces the project-lens nav to Dashboard, Meetings, Mailing Lists and Groups, with no formation checklist entry, when the flag is on and the project is in a Formation stage', () => {
     activeLens.set('project');
     formationEnabled.set(true);
     activeProjectStage.set('Formation - Exploratory');
@@ -494,11 +542,7 @@ describe('SidebarNavService', () => {
     const items = TestBed.inject(SidebarNavService).sidebarItems();
 
     expect(items).toEqual([
-      expect.objectContaining({
-        label: 'Formation',
-        routerLink: '/project/formation',
-        testId: 'sidebar-project-formation',
-      }),
+      expect.objectContaining({ label: 'Dashboard', routerLink: '/project/overview' }),
       expect.objectContaining({ label: 'Meetings', routerLink: '/project/meetings' }),
       expect.objectContaining({ label: MAILING_LIST_LABEL.plural, routerLink: '/project/mailing-lists' }),
       expect.objectContaining({ label: COMMITTEE_LABEL.plural, routerLink: '/project/groups' }),
@@ -526,29 +570,6 @@ describe('SidebarNavService', () => {
     activeProjectStage.set(null);
 
     expect(TestBed.inject(SidebarNavService).sidebarItems()).toEqual([]);
-  });
-
-  it('keeps the full project-lens nav for a Formation-stage project whose dashboard the redirect guard let stand, so a late flag cannot collapse it under that page', () => {
-    activeLens.set('project');
-    formationEnabled.set(true);
-    selectedProject.set({ slug: 'forming' });
-    activeProjectStage.set('Formation - Exploratory');
-    formationOverviewAllowedSlug.set('forming');
-
-    const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-    expect(findByLink(items, '/project/formation')).toBeUndefined();
-    expect(labels(items)).toEqual(expect.arrayContaining(['Dashboard', 'Meetings', 'Governance']));
-  });
-
-  it("still reduces to the formation-stage nav when the redirect guard's fail-open was for a different project", () => {
-    activeLens.set('project');
-    formationEnabled.set(true);
-    selectedProject.set({ slug: 'forming' });
-    activeProjectStage.set('Formation - Exploratory');
-    formationOverviewAllowedSlug.set('other-project');
-
-    expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toEqual(formationStageLabels);
   });
 
   it('keeps the full project-lens nav while the stage is still resolving when the flag is off', () => {
@@ -1013,10 +1034,20 @@ describe('SidebarNavService', () => {
     });
   });
 
+  /** The access read feeds the nav through an effect-driven stream, so flush it before reading the items. */
+  const formationItems = (): SidebarMenuItem[] => {
+    authenticated.set(true);
+    const service = TestBed.inject(SidebarNavService);
+    service.sidebarItems();
+    TestBed.tick();
+    return service.sidebarItems();
+  };
+
   it('inserts Formations between Events and Mailing Lists on foundation lens for a full-access user when the flag is on', () => {
     formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
 
-    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const items = formationItems();
     const itemLabels = labels(items);
 
     expect(findByLink(items, '/foundation/formations')).toEqual(
@@ -1032,11 +1063,12 @@ describe('SidebarNavService', () => {
 
   it('still shows Formations for an auditor without full foundation sidebar access when the flag is on', () => {
     formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
     hasFullFoundationAccess.set(false);
     currentPersona.set('contributor');
     isAuditor.set(true);
 
-    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const items = formationItems();
 
     expect(findByLink(items, '/foundation/formations')).toEqual(
       expect.objectContaining({
@@ -1045,6 +1077,30 @@ describe('SidebarNavService', () => {
       })
     );
     expect(labels(items)).not.toContain('Dashboard');
+  });
+
+  it('shows Formations to LF staff, who read the Pipeline', () => {
+    formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
+    pipelineAccess = { isFormationTeam: false, isLfStaff: true };
+
+    expect(findByLink(formationItems(), '/foundation/formations')).toBeDefined();
+  });
+
+  it('hides Formations from an auditor outside the formation team and LF staff, who cannot see the Pipeline (#7028)', () => {
+    formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
+    isAuditor.set(true);
+    pipelineAccess = { isFormationTeam: false, isLfStaff: false };
+
+    expect(findByLink(formationItems(), '/foundation/formations')).toBeUndefined();
+  });
+
+  it('hides Formations on a foundation other than The Linux Foundation, even for the formation team (#7028)', () => {
+    formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'cncf' });
+
+    expect(findByLink(formationItems(), '/foundation/formations')).toBeUndefined();
   });
 
   it('hides Formations on foundation lens when the flag is off, even for an auditor', () => {

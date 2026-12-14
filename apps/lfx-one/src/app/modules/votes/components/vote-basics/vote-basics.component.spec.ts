@@ -407,18 +407,18 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
       const seatsInput = element('vote-basics-seats')?.querySelector('input');
       expect(seatsInput?.getAttribute('type')).toBe('number');
       expect(form.get('num_winners')?.value).toBe(2);
-      expect(element('vote-basics-seats-block')?.textContent).toContain('How many options will be elected. From 2 to 10.');
+      expect(element('vote-basics-seats-block')?.textContent).toContain('How many options will be elected. From 2 to 50.');
       expect(element('vote-basics-seats-error')).toBeNull();
 
-      form.get('num_winners')?.setValue(11);
+      form.get('num_winners')?.setValue(51);
       form.get('num_winners')?.markAsTouched();
       await fixture.whenStable();
 
-      expect(element('vote-basics-seats-error')?.textContent?.trim()).toBe('Enter a whole number from 2 to 10.');
+      expect(element('vote-basics-seats-error')?.textContent?.trim()).toBe('Enter a whole number from 2 to 50.');
       expect(seatsInput?.getAttribute('aria-invalid')).toBe('true');
       expect(seatsInput?.getAttribute('aria-describedby')).toBe('vote-seats-hint vote-seats-error');
 
-      form.get('num_winners')?.setValue(10);
+      form.get('num_winners')?.setValue(50);
       await fixture.whenStable();
       expect(element('vote-basics-seats-error')).toBeNull();
     });

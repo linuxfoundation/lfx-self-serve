@@ -3,7 +3,7 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
-import { Formation, Project, ProjectSettings } from '@lfx-one/shared/interfaces';
+import { FormationCardRecord, Project, ProjectSettings } from '@lfx-one/shared/interfaces';
 import { getFormationSubStageLabel } from '@lfx-one/shared/utils';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
@@ -182,6 +182,50 @@ describe('FormationCardComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="formation-card-admin-links"]')).toBeNull();
   });
 
+  describe('actionsOnly mode (#7083)', () => {
+    const actions = (): Element | null => fixture.nativeElement.querySelector('[data-testid="formation-card-admin-links"]');
+    const edit = (): Element | null => fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]');
+    const card = (): Element | null => fixture.nativeElement.querySelector('[data-testid="formation-card"]');
+
+    async function renderActions(auditor: boolean, canEdit: boolean, getProjectResult?: Partial<Project>): Promise<void> {
+      await render('Formation - Engaged', auditor, { getProjectResult });
+      fixture.componentRef.setInput('actionsOnly', true);
+      fixture.componentRef.setInput('canEditRecord', canEdit);
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    it('formation team (writer and auditor): edit and the admin-tool link, nothing else', async () => {
+      await renderActions(true, true);
+
+      expect(edit()).not.toBeNull();
+      expect(actions()).not.toBeNull();
+      expect(text()).not.toContain('Slug');
+      expect(fixture.nativeElement.querySelector('h2')).toBeNull();
+    });
+
+    it('a non-team auditor: the admin-tool link without edit', async () => {
+      await renderActions(true, false);
+
+      expect(actions()).not.toBeNull();
+      expect(edit()).toBeNull();
+    });
+
+    it('a non-team writer: the admin-tool link without edit', async () => {
+      await renderActions(false, false, { writer: true, auditor: undefined });
+
+      expect(actions()).not.toBeNull();
+      expect(edit()).toBeNull();
+    });
+
+    it('ED, PM or invited person (neither auditor nor team): renders nothing at all', async () => {
+      await renderActions(false, false);
+
+      expect(card()).toBeNull();
+      expect(text().trim()).toBe('');
+    });
+  });
+
   it('omits the announcement date in context mode when the caller may not read settings', async () => {
     await render('Formation - Engaged', false, { readable: false });
 
@@ -199,11 +243,10 @@ describe('FormationCardComponent', () => {
     expect(text()).toContain('Not set');
   });
 
-  // #2719: both checklist hosts pass the response their section just fetched, so the card costs no
-  // extra request and is visible to whoever could read the checklist. On the foundation drill-down
-  // ProjectContextService describes the PARENT FOUNDATION, so reading it here at all would pair the
-  // foundation's slug with a child project's checklist — the throwing provider below is what keeps
-  // that regression from reappearing.
+  // #2719: the foundation formation page passes a record built from the project it loaded, so the card
+  // costs no extra request. On that page ProjectContextService describes the PARENT FOUNDATION, so
+  // reading it here at all would pair the foundation's slug with a child project's stage — the
+  // throwing provider below is what keeps that regression from reappearing.
   describe('formation input (#2719)', () => {
     /**
      * Every member the card reads in context mode, each of which throws. A Proxy would be terser
@@ -230,25 +273,12 @@ describe('FormationCardComponent', () => {
       return stub as Record<string, never>;
     }
 
-    function formation(overrides: Partial<Formation> = {}): Formation {
+    function formation(overrides: Partial<FormationCardRecord> = {}): FormationCardRecord {
       return {
         parent_project_uid: 'child-uid',
         parent_project_slug: 'child-project',
-        parent_project_name: 'Child Project',
-        is_foundation: false,
-        parent_uid: null,
-        template_uid: 'template:test',
-        template_version: 1,
-        sub_stage: null,
         sub_stage_raw: 'Formation - Engaged',
-        lifecycle: null,
-        lifecycle_raw: '',
         announcement_date: '2026-10-25',
-        is_activating: false,
-        gating_items_open: 0,
-        gating_items_total: 0,
-        blocking_item_title: null,
-        subtitle: null,
         ...overrides,
       };
     }
@@ -260,7 +290,7 @@ describe('FormationCardComponent', () => {
     let messageAdd: ReturnType<typeof vi.fn>;
     let putRequest: Subject<Project>;
 
-    async function renderWithInput(value: Formation, admin: { sfid?: string | null; auditor?: boolean } = {}): Promise<void> {
+    async function renderWithInput(value: FormationCardRecord, admin: { sfid?: string | null; auditor?: boolean } = {}): Promise<void> {
       TestBed.resetTestingModule();
       drawerClosed = new Subject<boolean | undefined>();
       openDrawer = vi.fn(() => ({ closed: drawerClosed }));
@@ -294,6 +324,13 @@ describe('FormationCardComponent', () => {
       fixture.detectChanges();
     }
 
+    it('shows a timestamped announcement date as a calendar date, not the raw ISO string (#7028)', async () => {
+      await renderWithInput(formation({ announcement_date: '2026-06-01T00:00:00Z' }));
+
+      expect(fixture.nativeElement.textContent).toContain('Jun 1, 2026');
+      expect(fixture.nativeElement.textContent).not.toContain('T00:00:00Z');
+    });
+
     describe('edit action (#5134)', () => {
       it('offers the edit button only when the host passes canEditRecord', async () => {
         await renderWithInput(formation());
@@ -302,6 +339,17 @@ describe('FormationCardComponent', () => {
         fixture.componentRef.setInput('canEditRecord', true);
         fixture.detectChanges();
         expect(fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]')).not.toBeNull();
+      });
+
+      it('renders only the edit action, with no heading, slug or read-only copy, in actionsOnly mode', async () => {
+        await renderWithInput(formation());
+        fixture.componentRef.setInput('canEditRecord', true);
+        fixture.componentRef.setInput('actionsOnly', true);
+        fixture.detectChanges();
+
+        expect(fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]')).not.toBeNull();
+        expect(fixture.nativeElement.querySelector('h2')).toBeNull();
+        expect(fixture.nativeElement.textContent).not.toContain('Slug');
       });
 
       it('keeps the read-only copy when editing is not allowed, and drops it when it is', async () => {
@@ -323,7 +371,7 @@ describe('FormationCardComponent', () => {
     });
 
     interface DrawerConfig {
-      data: { projectUid: string; openRequiredCount: number; save: (changes: { legal_entity_name: string }) => Observable<void> };
+      data: { projectUid: string; save: (changes: { legal_entity_name: string }) => Observable<void> };
       canClose: () => boolean;
     }
     async function openEditDrawer(value = formation()): Promise<DrawerConfig> {
@@ -334,10 +382,10 @@ describe('FormationCardComponent', () => {
       return openDrawer.mock.calls[0][1] as DrawerConfig;
     }
 
-    it('opens the edit drawer through UiDrawerService with the project uid, open required count and a save callback', async () => {
-      const config = await openEditDrawer(formation({ gating_items_open: 2 }));
+    it('opens the edit drawer through UiDrawerService with the project uid and a save callback', async () => {
+      const config = await openEditDrawer();
 
-      expect(config.data).toEqual({ projectUid: 'child-uid', openRequiredCount: 2, save: expect.any(Function) });
+      expect(config.data).toEqual({ projectUid: 'child-uid', save: expect.any(Function) });
     });
 
     it('owns the write: the PUT runs once, refreshes the active project, tells the host and toasts, with the drawer only listening', async () => {
@@ -534,10 +582,9 @@ describe('FormationCardComponent', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="formation-card-admin-links"]')).toBeNull();
     });
 
-    it('falls back to "Not set" when the response carries no announcement date, without the loading or error states', async () => {
-      // The BFF degrades a failed (auditor-gated) settings read to null rather than failing the
-      // checklist, so a null date here is an expected value, not an error — and nothing is still
-      // in flight, because the date arrived with the response.
+    it('falls back to "Not set" when the record carries a null announcement date, without the loading or error states', async () => {
+      // A null date is an expected value, not an error — and nothing is still in flight, because the
+      // date arrived with the record.
       await renderWithInput(formation({ announcement_date: null }));
 
       expect(text()).toContain('Not set');

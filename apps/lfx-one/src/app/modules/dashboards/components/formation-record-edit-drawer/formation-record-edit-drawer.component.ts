@@ -81,7 +81,7 @@ export class FormationRecordEditDrawerComponent {
       : options;
   });
   protected readonly showDissolutionDate = computed(() => this.stage() === ProjectStage.Archived);
-  protected readonly confirmationMessage = computed(() => this.buildConfirmationMessage(this.stage() ?? '', this.data.openRequiredCount));
+  protected readonly confirmationMessage = computed(() => this.buildConfirmationMessage(this.stage() ?? ''));
 
   public constructor() {
     this.loadRecord();
@@ -233,13 +233,10 @@ export class FormationRecordEditDrawerComponent {
     return FORMATION_RECORD_ERROR_MESSAGES.generic;
   }
 
-  private buildConfirmationMessage(stage: string, openRequired: number): string {
+  private buildConfirmationMessage(stage: string): string {
     const label = PROJECT_FORMATION_STAGE_LABELS[stage as ProjectStage] ?? stage;
-    const effect =
-      stage === ProjectStage.Active
-        ? 'Moving this project to Active completes its formation.'
-        : `Moving this project to ${label} freezes its formation items, which become read-only.`;
-    const open = openRequired === 1 ? '1 required item is still open.' : `${openRequired} required items are still open.`;
-    return openRequired > 0 ? `${effect} ${open} You can still continue.` : effect;
+    return stage === ProjectStage.Active
+      ? 'Moving this project to Active completes its formation.'
+      : `Moving this project to ${label} changes its formation stage.`;
   }
 }

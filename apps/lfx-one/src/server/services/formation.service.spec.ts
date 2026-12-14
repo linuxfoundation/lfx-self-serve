@@ -37,6 +37,7 @@ const natsRequest = vi.fn();
 const proxyRequest = vi.fn();
 const proxyRequestWithResponse = vi.fn();
 const checkSingleAccess = vi.fn();
+const checkSingleAccessStrict = vi.fn();
 
 vi.mock('./project.service', () => ({
   ProjectService: class {
@@ -51,6 +52,7 @@ vi.mock('./project.service', () => ({
 vi.mock('./access-check.service', () => ({
   AccessCheckService: class {
     public checkSingleAccess = (...args: unknown[]) => checkSingleAccess(...args);
+    public checkSingleAccessStrict = (...args: unknown[]) => checkSingleAccessStrict(...args);
   },
 }));
 vi.mock('./microservice-proxy.service', () => ({
@@ -235,6 +237,10 @@ describe('FormationService', () => {
     });
     const metadataReply = (data: Record<string, unknown>) => ({ data: JSON.stringify({ success: true, username: 'x', data }) });
 
+    beforeEach(() => {
+      checkSingleAccessStrict.mockResolvedValue(true);
+    });
+
     it('throws ResourceNotFoundError when the project does not exist for this caller', async () => {
       getProjectIdBySlug.mockResolvedValue({ uid: undefined, exists: false });
 
@@ -243,11 +249,20 @@ describe('FormationService', () => {
       expect(getProjectSettings).not.toHaveBeenCalled();
     });
 
-    it.each([403, 404])('masks a checklist %s as not-found and never reads settings — the checklist read is the gate', async (status) => {
-      proxyRequest.mockRejectedValue(new MicroserviceError('denied', status, 'DENIED', { operation: 'x', service: 'x', path: '/x' }));
+    it('masks a missing project auditor grant as not-found and never reads settings — the auditor check is the gate', async () => {
+      checkSingleAccessStrict.mockResolvedValue(false);
 
       await expect(service.getFormationPeople(buildReq(), 'live-project')).rejects.toThrow(/not found/i);
+      expect(checkSingleAccessStrict).toHaveBeenCalledWith(expect.anything(), { resource: 'project', id: expect.any(String), access: 'auditor_guard' });
       expect(getProjectSettings).not.toHaveBeenCalled();
+    });
+
+    it('does not read the formation checklist upstream', async () => {
+      getProjectSettings.mockResolvedValue(settingsWith());
+
+      await service.getFormationPeople(buildReq(), 'live-project');
+
+      expect(proxyRequest).not.toHaveBeenCalledWith(expect.anything(), 'LFX_V2_FORMATION_SERVICE', expect.stringMatching(/^\/formations\//), expect.anything());
     });
 
     it('degrades a refused settings read to an unavailable list instead of failing (global-grant staff)', async () => {

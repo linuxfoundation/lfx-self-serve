@@ -13,13 +13,7 @@ import {
   FORMATION_PEOPLE_UNAVAILABLE_MESSAGE,
   FORMATION_PERSON_STATUS_LABELS,
 } from '@lfx-one/shared/constants';
-import type {
-  FormationChecklistResponse,
-  FormationInviteDialogData,
-  FormationInviteOutcome,
-  FormationPeopleResponse,
-  FormationPeopleRowGroup,
-} from '@lfx-one/shared/interfaces';
+import type { FormationInviteDialogData, FormationInviteOutcome, FormationPeopleResponse, FormationPeopleRowGroup } from '@lfx-one/shared/interfaces';
 import { buildFormationPeopleRowGroups } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -29,26 +23,26 @@ import { distinctUntilChanged, map, merge, Subject, switchMap, take, tap } from 
 import { FormationInviteDialogComponent } from '../formation-invite-dialog/formation-invite-dialog.component';
 
 /**
- * "People on this formation" — the checklist sidebar's people card (#2724), rendered under
- * `lfx-formation-card` on both checklist hosts. Lists the project's settings roles (a formation
+ * "People on this formation" — the formation page sidebar's people card (#2724), rendered under
+ * `lfx-formation-card`. Lists the project's settings roles (a formation
  * invite is a project invite, #2147) grouped into LF Staff, then one group per invited
  * organization (A–Z), then Other for invitees with no known organization. Each external row carries
  * an "Invited" (has an LF account) or "Invite Sent" (email-only, pending acceptance) chip.
  *
- * Writers (`can_write` on the response) also get an **Invite** action (PR 2) that opens
+ * Writers (the `canWrite` input) also get an **Invite** action (PR 2) that opens
  * `FormationInviteDialogComponent` through `DialogService` — the module's dialog convention
  * (`staff-edit-dialog`, `reason-prompt-dialog`); the dialog owns the add flow and closes with its
  * outcome, and this card re-reads its list. The action waits for the list to load: the dialog's
  * duplicate guard needs the addresses already listed, and while the settings read is refused for
  * this caller (`unavailable`) the add would only fail the same way.
  *
- * Fed from the checklist response the host already holds: the slug, the writer flag and each row's
- * assigned-item count come off it, so the card never reads `ProjectContextService` — on the
- * foundation drill-down that service describes the *parent foundation*, and a context-derived slug
- * would list the foundation's people beside a child project's checklist (#2719 precedent). The
+ * Fed by its host: the slug, uid and writer flag are inputs, so the card never reads
+ * `ProjectContextService` — on the foundation drill-down that service describes the *parent
+ * foundation*, and a context-derived slug would list the foundation's people beside a child
+ * project (#2719 precedent). The
  * list itself is one extra read, `GET /api/projects/:slug/formation/people`, which the BFF degrades
  * to an `unavailable` state when upstream refuses the settings read behind it; that renders as its
- * own quiet block rather than an error, since the checklist beside it loaded fine.
+ * own quiet block rather than an error, since the page around it loaded fine.
  */
 @Component({
   selector: 'lfx-formation-people-card',
@@ -62,7 +56,10 @@ export class FormationPeopleCardComponent {
   private readonly dialogService = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
 
-  public readonly checklist = input.required<FormationChecklistResponse>();
+  public readonly projectSlug = input.required<string>();
+  public readonly projectUid = input.required<string>();
+  /** The caller's `project.writer` flag — gates the invite action. */
+  public readonly canWrite = input<boolean>(false);
 
   protected readonly heading = FORMATION_PEOPLE_HEADING;
   protected readonly footerNote = FORMATION_PEOPLE_FOOTER_NOTE;
@@ -72,14 +69,9 @@ export class FormationPeopleCardComponent {
 
   protected readonly loading = signal(true);
   // Re-fetch trigger after a successful invite. A Subject, not a BehaviorSubject, so nothing emits
-  // at subscription time while the required `checklist` input is still unreadable (NG0950).
+  // at subscription time while the required inputs are still unreadable (NG0950).
   private readonly refresh$ = new Subject<void>();
 
-  protected readonly projectSlug = computed(() => this.checklist().formation.parent_project_slug);
-  protected readonly projectUid = computed(() => this.checklist().formation.parent_project_uid);
-  protected readonly canWrite = computed(() => this.checklist().can_write);
-  /** The checklist items' owners, for each row's assigned-item count — from the read the host already made, never a second one. */
-  private readonly assignees = computed(() => this.checklist().items.map((item) => item.owner?.username ?? null));
   protected readonly response: Signal<FormationPeopleResponse> = this.initResponse();
   protected readonly unavailable = computed(() => this.response().state === 'unavailable');
   protected readonly groups: Signal<FormationPeopleRowGroup[]> = this.initGroups();
@@ -149,6 +141,6 @@ export class FormationPeopleCardComponent {
   }
 
   private initGroups(): Signal<FormationPeopleRowGroup[]> {
-    return computed(() => buildFormationPeopleRowGroups(this.response().people, this.assignees()));
+    return computed(() => buildFormationPeopleRowGroups(this.response().people, []));
   }
 }

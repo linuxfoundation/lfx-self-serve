@@ -146,7 +146,7 @@
       @if (!isPastEvents()) {
         <td>
           <div class="flex justify-end">
-            @if (event.walletPassAvailable && event.isRegistered && passSlugs().get(event.id)) {
+            @if (event.walletPassAvailable && event.isRegistered) {
               <lfx-button
                 label="Your pass"
                 icon="fa-light fa-ticket"

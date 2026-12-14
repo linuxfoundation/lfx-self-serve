@@ -2050,7 +2050,7 @@ describe('VoteManageComponent', () => {
         ]);
       });
 
-      it.each([1, 11, 2.5, null])('blocks Next on step 1 for a seat count of %j but still saves a draft', async (seats) => {
+      it.each([1, 51, 2.5, null])('blocks Next on step 1 for a seat count of %j but still saves a draft', async (seats) => {
         const component = await createMeekStateOnly();
         expect(component.canGoNext()).toBe(true);
 
@@ -2099,7 +2099,7 @@ describe('VoteManageComponent', () => {
       });
 
       it.each([
-        ['an out-of-range seat count', { num_winners: 11 }, 'Seats to fill must be a whole number from 2 to 10.', 1],
+        ['an out-of-range seat count', { num_winners: 51 }, 'Seats to fill must be a whole number from 2 to 50.', 1],
         [
           'a question with too few options',
           { num_winners: 4 },

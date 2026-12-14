@@ -44,9 +44,18 @@ export class MeetingComposerModalPreviewComponent {
   protected readonly typeRow: Signal<MeetingComposerPreviewRow | null> = this.initTypeRow();
   protected readonly organizer: Signal<MeetingComposerPreviewOrganizer | null> = this.initOrganizer();
   protected readonly isPublic: Signal<boolean> = computed(() => this.controlValue('visibility') === MeetingVisibility.PUBLIC);
-  protected readonly accessLabel: Signal<string> = computed(
-    () => `${this.isPublic() ? 'Public' : 'Private'} · ${this.controlValue('restricted') === false ? 'Anyone with link' : 'Invited only'}`
-  );
+  /** True once a visibility is picked; a new meeting starts with none, so the row shows a placeholder until then. */
+  protected readonly hasVisibility: Signal<boolean> = computed(() => !!this.controlValue('visibility'));
+  /** Only the parts the organizer has picked; empty while neither visibility nor join restriction is chosen. */
+  protected readonly accessLabel: Signal<string> = computed(() => {
+    const visibility = this.controlValue('visibility');
+    const restricted = this.controlValue('restricted');
+    const parts: string[] = [];
+    if (visibility) parts.push(this.isPublic() ? 'Public' : 'Private');
+    if (restricted === true) parts.push('Invited only');
+    if (restricted === false) parts.push('Anyone with link');
+    return parts.join(' · ');
+  });
   protected readonly recurrence: Signal<string> = this.initRecurrence();
   protected readonly platform: Signal<string> = computed(() => MEETING_PLATFORMS.find((option) => option.value === this.controlValue('platform'))?.label ?? '');
   protected readonly features: Signal<MeetingComposerPreviewRow[]> = this.initFeatures();

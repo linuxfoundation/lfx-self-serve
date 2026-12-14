@@ -14,14 +14,14 @@ import type { EventRegistration } from './event-registration.interface';
  */
 export type EventStatusFilter = 'Active' | 'Planned' | 'Pending' | 'Completed' | 'coming-soon';
 
+/** The foundation events list's Type filter: the raw EVENT_CATEGORY values it can narrow to. */
+export type EventTypeFilter = 'Conference' | 'Project Event';
+
 /**
  * Canonical display values for a user's My Events registration status.
  * Derived from the {@link MY_EVENT_STATUS} constant so the union stays in sync with it.
  */
 export type MyEventStatus = (typeof MY_EVENT_STATUS)[keyof typeof MY_EVENT_STATUS];
-
-/** Registration view on the My Events Upcoming tab: only the user's registrations, or every upcoming event. */
-export type MyEventsUpcomingView = 'registered' | 'all';
 
 /**
  * Event item for the My Events dashboard
@@ -122,6 +122,13 @@ export interface MyEventRow {
   TRAVEL_FUND_END_TS: Date | string | null;
 }
 
+/** The action a Recommended-for-you row offers, named from the server-resolved registration mode. */
+export interface RecommendedEventAction {
+  label: string;
+  icon: string;
+  target: { href: string; internal: boolean };
+}
+
 /**
  * Paginated API response for my events
  */
@@ -171,6 +178,8 @@ export interface FoundationEvent {
   isPast: boolean;
   /** Number of attendees (only populated for past events) */
   attendees: number | null;
+  /** True only when the event workspace can open for this row: the shared Health Metrics service holds a record for the event id, and the caller may see it. */
+  hasWorkspace: boolean;
 }
 
 /**
@@ -321,6 +330,10 @@ export interface GetEventsParams {
   searchQuery?: string;
   /** Filter by event status. See {@link EventStatusFilter} for supported values. */
   status?: EventStatusFilter;
+  /** Narrow to one event category (Conference or Project Event). */
+  category?: EventTypeFilter;
+  /** The selected foundation's slug; with it the response marks which rows have an event workspace. */
+  foundationSlug?: string;
   sortField?: string;
   pageSize?: number;
   offset?: number;
@@ -600,6 +613,8 @@ export interface GetEventsOptions {
   searchQuery?: string;
   /** Filter by event status. See {@link EventStatusFilter} for supported values. */
   status?: EventStatusFilter;
+  /** Narrow to one event category (Conference or Project Event). */
+  category?: EventTypeFilter;
   sortField?: string;
   pageSize: number;
   offset: number;
@@ -644,6 +659,8 @@ export interface TravelFundAboutMe {
   isWoman: boolean;
   isPersonWithDisability: boolean;
   isDiversityOther: boolean;
+  /** The applicant's own group, asked only when isDiversityOther is checked */
+  diversityOtherDescription?: string;
   preferNotToAnswer: boolean;
   attendingForCompany: string;
   willingToBlog: string;
@@ -673,6 +690,12 @@ export interface TravelFundGithubAccount {
   githubUsername: string;
 }
 
+/** The emails a travel fund applicant can choose from: exactly the ones the server accepts on submit. */
+export interface TravelFundEmails {
+  /** Lowercased, primary first, then verified alternates; only the session email when the lookup fails */
+  emails: string[];
+}
+
 /** What the About Me step's Online presence cards start from. */
 export interface TravelFundOnlinePresence {
   /** First linked GitHub identity with a username; null when none is linked */
@@ -689,7 +712,7 @@ export interface TravelFundPendingApplication {
   ownerSub: string;
   eventId: string;
   step: TravelFundStep;
-  /** About Me answers, without the email and the underrepresented-group answers (see TRAVEL_FUND_PENDING_OMITTED_FIELDS) */
+  /** About Me answers, without the underrepresented-group answers (see TRAVEL_FUND_PENDING_OMITTED_FIELDS) */
   aboutMe: Partial<TravelFundAboutMe>;
   communityEvent?: TravelFundCommunityEvent;
   expenses?: TravelFundExpenses;
@@ -740,6 +763,78 @@ export interface TravelFundApplication {
   userId: string;
   aboutMe: TravelFundAboutMe;
   expenses: TravelFundExpenses;
+}
+
+/**
+ * The community-event fields of a user-service travel fund request. myprofile sends every one of them for every
+ * event: for an event other than the community event, the text fields are '' and the dates are tomorrow's.
+ */
+export interface TravelFundUserServiceCommunityEventFields {
+  isCommunityEvent: boolean;
+  communityEventName: string;
+  communityEventLocationName: string;
+  communityEventLocationAddress: string;
+  communityEventLocationCity: string;
+  communityEventLocationState: string;
+  communityEventLocationZip: string;
+  communityEventLocationCountry: string;
+  /** YYYY-MM-DDT00:00:00Z */
+  communityEventStartDate: string;
+  /** YYYY-MM-DDT00:00:00Z */
+  communityEventEndDate: string;
+  /** The open source involvement answer; '' for CNCF events, which don't ask it */
+  communityEventJustificationForFunding: string;
+}
+
+/** The funding and project-specific fields of a user-service travel fund request; each is always sent. */
+export interface TravelFundUserServiceProjectFields {
+  fundingRequestOption: string;
+  fundingTypeFromOrganization: string;
+  fundedFromOrganization: boolean;
+  fundingFromOrgPartialDescription: string;
+  scholarshipReason: string;
+  projectInvolvementDescription: string;
+  receivedTravelFundingLast12Months: boolean;
+  isActiveKubernetesMaintainer: boolean;
+  isCNCFAmbassador: boolean;
+  isActiveCNCFProjectMaintainer: boolean;
+  isActivePytorchProjectContributorOrMaintainer: boolean;
+  contributedCNCFProjectsList: string;
+  attendingOnBehalfOfOrg: boolean;
+  isCNCFEvent: boolean;
+  isPyTorchEvent: boolean;
+}
+
+/**
+ * The body of `POST /user-service/v1/users/{id}/travelfundrequests`: the keys and values myprofile sent,
+ * plus `username`, which only self-serve sends.
+ */
+export interface TravelFundUserServiceRequest extends TravelFundUserServiceCommunityEventFields, TravelFundUserServiceProjectFields {
+  accommodationNumberOfNights: number;
+  citizenshipCountry: string;
+  email: string;
+  /** The event's user-service ID; 'community' for the community event */
+  eventID: string;
+  firstName: string;
+  lastName: string;
+  onBehalfRequest: boolean;
+  organizationID: string;
+  requestingUserID: string;
+  travelCostEstimationUSD: number;
+  travelingFromCountry: string;
+  userID: string;
+  /** Self-serve only: the applicant's chosen email */
+  username: string;
+  isDiversityLGBTQIAPlus: boolean;
+  isDiversityOther: boolean;
+  /** The "Other" group description; '' when Other isn't checked */
+  diversityGroupOtherDescription: string;
+  isDiversityPersonWithDisability: boolean;
+  isDiversityPreferNotToAnswer: boolean;
+  isDiversityWoman: boolean;
+  githubHandle: string;
+  publicProfileLink: string;
+  willingToWriteBlogOnEvent: boolean;
 }
 
 /** Server-side result of resolving a submitted travel fund event ID against the open travel fund events */

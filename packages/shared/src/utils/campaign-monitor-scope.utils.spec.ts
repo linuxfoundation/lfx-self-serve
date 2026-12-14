@@ -4,24 +4,92 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  campaignMonitorActionItemManagedElsewhere,
   campaignMonitorGoogleAccountNote,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
   campaignMonitorScope,
   campaignMonitorSystemAccountNote,
+  monitorAccountPickerOptions,
+  monitorAccountPickerSelection,
   withAccountWideSystemAccountRead,
   withRecordedProjects,
 } from './campaign-monitor-scope.utils';
 
 describe('campaignMonitorScope', () => {
+  // No role argument: every campaign manager may read the account-wide view (#7076).
   it.each([
-    [true, true, 'granted', 'account'],
-    [true, true, 'denied', undefined],
-    [true, true, 'unverified', undefined],
-    [true, false, 'granted', undefined],
-    [false, true, 'granted', undefined],
-  ] as const)('flag %s, opted in %s, role %s -> %s', (flagOn, requested, access, want) => {
-    expect(campaignMonitorScope(flagOn, requested, access)).toBe(want);
+    [true, true, 'account'],
+    [true, false, undefined],
+    [false, true, undefined],
+  ] as const)('flag %s, opted in %s -> %s', (flagOn, requested, want) => {
+    expect(campaignMonitorScope(flagOn, requested)).toBe(want);
+  });
+});
+
+describe('monitorAccountPickerOptions', () => {
+  const own = { key: '111', label: 'Own' };
+  it.each([
+    {
+      name: 'own account first, then the listed ones once each',
+      own,
+      listed: [
+        { key: '222', label: 'B' },
+        { key: '111', label: 'dup' },
+      ],
+      withDefault: false,
+      want: ['111:Own', '222:B'],
+    },
+    {
+      name: 'blank ids dropped, blank labels show the id',
+      own: null,
+      listed: [
+        { key: ' ', label: 'x' },
+        { key: '333', label: ' ' },
+      ],
+      withDefault: false,
+      want: ['333:333'],
+    },
+    { name: 'a default entry first when asked', own: null, listed: [{ key: '222', label: 'B' }], withDefault: true, want: [':Default account', '222:B'] },
+    { name: 'no list read yet', own, listed: null, withDefault: false, want: ['111:Own'] },
+  ])('$name', ({ own: o, listed, withDefault, want }) => {
+    expect(monitorAccountPickerOptions(o, listed, withDefault).map((a) => `${a.key}:${a.label}`)).toEqual(want);
+  });
+});
+
+describe('monitorAccountPickerSelection', () => {
+  const options = [
+    { key: '', label: 'Default account' },
+    { key: '222', label: 'B' },
+  ];
+  it.each([
+    ['keeps an offered selection', '222', '222'],
+    ['falls back to the first entry', '999', ''],
+  ])('%s', (_name, current, want) => {
+    expect(monitorAccountPickerSelection(options, current)).toBe(want);
+  });
+  it('is empty with nothing offered', () => {
+    expect(monitorAccountPickerSelection([], '222')).toBe('');
+  });
+});
+
+describe('campaignMonitorActionItemManagedElsewhere', () => {
+  const rows = [
+    { name: 'kc-search', recordedProjectId: 'cncf' },
+    { name: 'outside', recordedProjectId: null },
+    { name: 'mine', recordedProjectId: 'tlf' },
+    { name: 'split', recordedProjectId: 'cncf' },
+    { name: 'split', recordedProjectId: null },
+  ];
+  it.each([
+    ['managed under another project', ['kc-search'], 'cncf'],
+    ['created outside LFX keeps its item', ['outside'], null],
+    ['this project keeps its item', ['mine'], null],
+    ['rows of that name disagree', ['split'], null],
+    ['several names, one other project', ['kc-search', 'split'], null],
+    ['no row of that name', ['gone'], null],
+  ])('%s', (_name, campaignNames, want) => {
+    expect(campaignMonitorActionItemManagedElsewhere(campaignNames, rows, 'tlf')).toBe(want);
   });
 });
 

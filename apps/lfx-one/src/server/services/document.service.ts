@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { QUERY_SERVICE_FILTERS_OR_BATCH_SIZE, QUERY_SERVICE_MAX_PAGE_SIZE } from '@lfx-one/shared/constants';
+import {
+  DELETED_ARTIFACT_TAG,
+  MAILING_LIST_ARTIFACT_UID_PREFIX,
+  QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
+  QUERY_SERVICE_MAX_PAGE_SIZE,
+} from '@lfx-one/shared/constants';
 import {
   CommitteeLinkQueryResult,
   GroupsIOArtifactQueryResult,
@@ -18,12 +23,15 @@ import {
   QueryServiceCountResponse,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
+import { getMailingListDisplayName } from '@lfx-one/shared/utils/mailing-list.utils';
 import { isPastMeetingArtifactDeleted } from '@lfx-one/shared/utils/past-meeting-artifact.utils';
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
+import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
 import { fetchAllQueryResources, isUnsatisfiableFilterError } from '../helpers/query-service.helper';
 import { getEffectiveEmail } from '../utils/auth-helper';
+import { AccessCheckService } from './access-check.service';
 import { CommitteeService } from './committee.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
@@ -44,11 +52,13 @@ export class DocumentService {
   private readonly microserviceProxy: MicroserviceProxyService;
   private readonly committeeService: CommitteeService;
   private readonly userService: UserService;
+  private readonly accessCheckService: AccessCheckService;
 
   public constructor() {
     this.microserviceProxy = new MicroserviceProxyService();
     this.committeeService = new CommitteeService();
     this.userService = new UserService();
+    this.accessCheckService = new AccessCheckService();
   }
 
   /**
@@ -178,14 +188,21 @@ export class DocumentService {
     // so they are listed and counted without the deleted ones, matching what the Documents tab shows.
     const artifactTypes = ['v1_past_meeting_recording', 'v1_past_meeting_transcript', 'v1_past_meeting_summary'];
 
+    // Soft-deleted mailing list artifacts stay indexed, and the count endpoint has no negative filter, so they are counted
+    // by their `deleted:true` tag and taken off the total below. This source goes last: the total reads it from the end.
+    const deleted = { type: 'groupsio_artifact', tags_all: [`committee_uid:${committeeUid}`, DELETED_ARTIFACT_TAG] };
+
     const counts = await Promise.all([
       ...[...byTag, ...byParent].map((params) => this.countDocumentSource(req, committeeUid, params.type, () => this.countQueryResources(req, params))),
       ...artifactTypes.map((type) =>
         this.countDocumentSource(req, committeeUid, type, () => this.countLivePastMeetingArtifacts(req, type, `committee:${committeeUid}`))
       ),
+      this.countDocumentSource(req, committeeUid, deleted.type, () => this.countQueryResources(req, deleted)),
     ]);
 
-    return counts.reduce((total, count) => total + count, 0);
+    const deletedCount = counts[counts.length - 1];
+    const liveCount = counts.slice(0, -1).reduce((total, count) => total + count, 0);
+    return Math.max(0, liveCount - deletedCount);
   }
 
   /** Runs one source's count; an unsatisfiable filter counts as zero, any other failure fails the total. */
@@ -210,7 +227,7 @@ export class DocumentService {
     }
   }
 
-  private async countQueryResources(req: Request, params: Record<string, string>): Promise<number> {
+  private async countQueryResources(req: Request, params: Record<string, string | string[]>): Promise<number> {
     const { count, has_more } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
       req,
       'LFX_V2_SERVICE',
@@ -311,7 +328,7 @@ export class DocumentService {
 
     logger.debug(req, 'get_my_documents', 'Fetching groupsio artifacts', { tags });
 
-    const artifacts = await fetchAllQueryResources<GroupsIOArtifactQueryResult>(req, (pageToken) =>
+    const indexedArtifacts = await fetchAllQueryResources<GroupsIOArtifactQueryResult>(req, (pageToken) =>
       this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOArtifactQueryResult>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
         type: 'groupsio_artifact',
         tags,
@@ -329,17 +346,29 @@ export class DocumentService {
       return [];
     });
 
-    logger.info(req, 'get_my_documents', 'Fetched groupsio artifacts', { tags, artifact_count: artifacts.length });
+    // Soft-deleted artifacts stay indexed (so history is kept); the list just doesn't show them.
+    const artifacts = indexedArtifacts.filter((a) => !isArtifactDeleted(a));
+
+    logger.info(req, 'get_my_documents', 'Fetched groupsio artifacts', {
+      tags,
+      artifact_count: artifacts.length,
+      deleted_count: indexedArtifacts.length - artifacts.length,
+    });
 
     const mailingListByGroupId = await this.fetchMailingLists(req, artifacts);
+    const writableMailingListUids = await getWritableMailingListUids(
+      req,
+      this.accessCheckService,
+      [...mailingListByGroupId.values()].map((ml) => ml.uid)
+    );
 
     return artifacts.map((a): MyDocumentItem => {
       const url = a.type === 'link' ? a.link_url : (a.download_url ?? a.link_url);
       const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
       const mailingListName = mailingList?.title;
       return {
-        id: `groupsio_artifact:${a.artifact_id}`,
-        name: a.filename || a.link_url || mailingListName || a.artifact_id,
+        id: `${MAILING_LIST_ARTIFACT_UID_PREFIX}${a.artifact_id}`,
+        name: getArtifactDisplayName(a, mailingListName || a.artifact_id),
         source: 'mailing_list' as MyDocumentSource,
         foundationName: '',
         foundationUid: a.project_uid || undefined,
@@ -349,7 +378,9 @@ export class DocumentService {
         url,
         mailingListId: a.group_id ? String(a.group_id) : undefined,
         mailingListUid: mailingList?.uid,
+        mailingListWritable: mailingList ? writableMailingListUids.has(mailingList.uid) : false,
         fileType: a.media_type,
+        documentKind: a.type === 'link' ? 'link' : 'file',
       };
     });
   }
@@ -389,8 +420,9 @@ export class DocumentService {
     for (const [i, result] of batchResults.entries()) {
       if (result.status === 'fulfilled') {
         for (const ml of result.value) {
-          if (ml.group_id != null && ml.title) {
-            listByGroupId.set(ml.group_id, { title: ml.title, uid: ml.uid });
+          const mailingListName = getMailingListDisplayName(ml);
+          if (ml.group_id != null && mailingListName) {
+            listByGroupId.set(ml.group_id, { title: mailingListName, uid: ml.uid });
           }
         }
       } else {

@@ -55,6 +55,21 @@
     </div>
   }
 
+  <!-- Type Filter Dropdown -->
+  @if (showTypeFilter()) {
+    <div class="w-full sm:w-40">
+      <lfx-select
+        [form]="searchForm"
+        control="type"
+        size="small"
+        [options]="typeOptions()"
+        placeholder="Type"
+        [showClear]="true"
+        styleClass="w-full"
+        data-testid="events-type-filter"></lfx-select>
+    </div>
+  }
+
   <!-- Status Filter Dropdown -->
   @if (showStatusFilter()) {
     <div class="w-full sm:w-40">

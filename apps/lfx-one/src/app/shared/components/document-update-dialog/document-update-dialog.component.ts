@@ -12,12 +12,14 @@ import {
   COMMITTEE_DOCUMENT_NAME_MAX_LENGTH,
   DOCUMENT_ROOT_FOLDER_LABEL,
   DOCUMENT_ROOT_FOLDER_VALUE,
+  MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH,
   PROJECT_DOCUMENT_NAME_MAX_LENGTH,
 } from '@lfx-one/shared/constants';
-import { CommitteeDocument, DocumentUpdateDialogData, ProjectDocument, UpdateDocumentRequest } from '@lfx-one/shared/interfaces';
+import { CommitteeDocument, DocumentUpdateDialogData, GroupsIOArtifact, ProjectDocument, UpdateDocumentRequest } from '@lfx-one/shared/interfaces';
 import { lockDynamicDialogWhile } from '@shared/utils/lock-dynamic-dialog.util';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { CommitteeService } from '@services/committee.service';
+import { MailingListService } from '@services/mailing-list.service';
 import { ProjectService } from '@services/project.service';
 import { Observable } from 'rxjs';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -33,6 +35,7 @@ export class DocumentUpdateDialogComponent {
   private readonly dialogRef = inject(DynamicDialogRef);
   private readonly committeeService = inject(CommitteeService);
   private readonly projectService = inject(ProjectService);
+  private readonly mailingListService = inject(MailingListService);
 
   public readonly data: DocumentUpdateDialogData = this.config.data;
   public readonly isRename = this.data.mode === 'rename';
@@ -102,14 +105,27 @@ export class DocumentUpdateDialogComponent {
     });
   }
 
-  private send(changes: UpdateDocumentRequest): Observable<CommitteeDocument | ProjectDocument> {
+  private send(changes: UpdateDocumentRequest): Observable<CommitteeDocument | ProjectDocument | GroupsIOArtifact> {
     const { entityType, entityId, documentUid, documentType } = this.data;
-    return entityType === 'project'
-      ? this.projectService.updateProjectDocument(entityId, documentUid, documentType, changes)
-      : this.committeeService.updateCommitteeDocument(entityId, documentUid, documentType, changes);
+    switch (entityType) {
+      case 'project':
+        return this.projectService.updateProjectDocument(entityId, documentUid, documentType, changes);
+      case 'mailing_list':
+        // Mailing list documents can only be renamed, so `changes` holds a name (the move mode is never offered for them).
+        return this.mailingListService.updateArtifact(entityId, documentUid, { name: changes.name ?? '' });
+      default:
+        return this.committeeService.updateCommitteeDocument(entityId, documentUid, documentType, changes);
+    }
   }
 
   private resolveNameMaxLength(): number {
-    return this.data.entityType === 'project' ? PROJECT_DOCUMENT_NAME_MAX_LENGTH : COMMITTEE_DOCUMENT_NAME_MAX_LENGTH[this.data.documentType];
+    switch (this.data.entityType) {
+      case 'project':
+        return PROJECT_DOCUMENT_NAME_MAX_LENGTH;
+      case 'mailing_list':
+        return MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH;
+      default:
+        return COMMITTEE_DOCUMENT_NAME_MAX_LENGTH[this.data.documentType];
+    }
   }
 }

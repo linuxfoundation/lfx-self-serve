@@ -28,6 +28,7 @@ import {
   TRAVEL_FUND_WEBSITE_TOO_LONG_MESSAGE,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
   TRAVEL_FUND_DEFAULT_ORG_FUNDING,
+  TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
   TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH,
@@ -82,7 +83,8 @@ export class AboutMeFormComponent {
   public readonly form = this.fb.group({
     firstName: ['', Validators.required],
     lastName: ['', Validators.required],
-    email: [''],
+    // One of the applicant's verified emails, chosen from emailOptions; the server checks it again on submit
+    email: ['', Validators.required],
     citizenshipCountry: ['', Validators.required],
     // Set only from the linked account the server reports; the applicant can't type one
     githubId: ['', Validators.required],
@@ -100,6 +102,7 @@ export class AboutMeFormComponent {
     isWoman: [false],
     isPersonWithDisability: [false],
     isDiversityOther: [false],
+    diversityOtherDescription: [''],
     preferNotToAnswer: [false],
     receivedTravelFundingLast12Months: [''],
     isActiveKubernetesMaintainer: [''],
@@ -115,6 +118,7 @@ export class AboutMeFormComponent {
   public readonly yesNoOptions = YES_NO_OPTIONS;
   public readonly scholarshipReasonMaxLength = TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH;
   public readonly cncfProjectsListMaxLength = TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH;
+  public readonly diversityOtherDescriptionMaxLength = TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH;
   public readonly linkedinInvalidMessage = TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE;
   public readonly websiteInvalidMessage = TRAVEL_FUND_WEBSITE_INVALID_MESSAGE;
   public readonly websiteTooLongMessage = TRAVEL_FUND_WEBSITE_TOO_LONG_MESSAGE;
@@ -130,8 +134,17 @@ export class AboutMeFormComponent {
   /** Social connect is blocked while impersonating */
   protected readonly impersonating = this.userService.impersonating;
 
+  /** The emails the server accepts on submit: the primary, then verified alternates; only the session email if they can't be read */
+  protected readonly emailOptions = signal<{ label: string; value: string }[]>([]);
+  /** True while the emails load; nothing is selected meanwhile */
+  protected readonly emailsLoading = signal(true);
+  /** While the emails load, the email kept or restored for the applicant, emitted in place of the empty field */
+  private pendingEmail: (() => string | undefined) | null = null;
+
   /** The partial funding description is asked only for Partial Assistance */
   protected readonly isPartialFunding: Signal<boolean> = this.initIsPartialFunding();
+  /** The "Other" group description is asked only when Other is checked */
+  protected readonly isDiversityOther: Signal<boolean> = this.initIsDiversityOther();
   protected readonly companyLabel = computed(() => (this.isCncfEvent() ? this.cncfCompanyLabel : 'Company'));
   protected readonly orgFundingLabel = computed(() => (this.isCncfEvent() ? this.cncfOrgFundingLabel : this.orgFundingLabelDefault));
   protected readonly orgFundingOptions = computed(() => (this.isCncfEvent() ? TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF : TRAVEL_FUND_ORG_FUNDING_OPTIONS));
@@ -159,16 +172,15 @@ export class AboutMeFormComponent {
   /** The one error the GitHub card shows, or null: a failed connect first, then the missing account */
   protected readonly githubError: Signal<string | null> = this.initGithubError();
   private initialValueApplied = false;
+  /** Offered alone when the email list can't be read, as the server then accepts only it */
+  private readonly sessionEmail = this.userService.user()?.email ?? '';
 
   public constructor() {
-    this.form.get('email')?.disable();
-
     const user = this.userService.user();
     if (user) {
       this.form.patchValue({
         firstName: user.given_name ?? '',
         lastName: user.family_name ?? '',
-        email: user.email ?? '',
       });
     }
 
@@ -197,8 +209,26 @@ export class AboutMeFormComponent {
       if (slug !== value) this.form.controls.linkedinHandle.setValue(slug);
     });
 
+    // Other's description is required only while Other is checked, and is cleared when it's unchecked.
+    this.form.controls.isDiversityOther.valueChanges.pipe(startWith(this.form.controls.isDiversityOther.value), takeUntilDestroyed()).subscribe((checked) => {
+      const description = this.form.controls.diversityOtherDescription;
+      if (!checked) description.reset('');
+      this.setControlValidators(
+        description,
+        checked ? [Validators.required, Validators.pattern(/\S/), Validators.maxLength(this.diversityOtherDescriptionMaxLength)] : []
+      );
+    });
+
+    // A restored application's email is read when the list arrives, so it wins however the two loads interleave.
+    this.loadEmails(() => this.initialValue()?.email);
     this.loadOnlinePresence();
     this.resetConnectingOnBackForwardRestore();
+  }
+
+  /** Reads the emails again, e.g. after the server refused the chosen one; the choice is kept if it is still listed. */
+  public reloadEmails(): void {
+    const chosen = this.form.controls.email.value || this.pendingEmail?.();
+    this.loadEmails(() => chosen);
   }
 
   /** Reads the linked accounts again, e.g. after the server refused a GitHub account that is no longer linked. */
@@ -225,6 +255,11 @@ export class AboutMeFormComponent {
       ),
       { initialValue: false }
     );
+  }
+
+  private initIsDiversityOther(): Signal<boolean> {
+    const control = this.form.controls.isDiversityOther;
+    return toSignal(control.valueChanges.pipe(startWith(control.value)), { initialValue: control.value });
   }
 
   private initControlValue(control: AbstractControl<string>): Signal<string> {
@@ -299,6 +334,43 @@ export class AboutMeFormComponent {
       });
   }
 
+  /**
+   * Lists the emails the server accepts on submit and selects `preferred()` when it's listed, otherwise the
+   * primary. Nothing is selected while they load, so no placeholder can be submitted as the applicant's choice,
+   * but the form keeps reporting `preferred()`, so an application saved meanwhile (Connect GitHub) keeps it.
+   * A failed read offers only the session email, which the server then also accepts.
+   */
+  private loadEmails(preferred: () => string | undefined): void {
+    this.pendingEmail = preferred;
+    this.emailsLoading.set(true);
+    this.emailOptions.set([]);
+    this.form.controls.email.setValue('');
+    this.eventsService
+      .getTravelFundEmails()
+      .pipe(
+        map(({ emails }) => emails),
+        catchError((error: unknown) => {
+          console.error('Failed to load the email addresses for the travel fund application:', error);
+          return of<string[]>([]);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((emails) => {
+        const listed = emails.length > 0 ? emails : [this.sessionEmail].filter(Boolean);
+        this.emailOptions.set(toEmailOptions(listed));
+        this.emailsLoading.set(false);
+        this.pendingEmail = null;
+        this.form.controls.email.setValue(this.pickEmail(preferred()));
+      });
+  }
+
+  /** The listed email matching `preferred`, otherwise the first listed one (the primary), or '' when none is listed. */
+  private pickEmail(preferred: string | undefined): string {
+    const options = this.emailOptions();
+    const wanted = preferred?.trim().toLowerCase();
+    return options.find((option) => option.value.toLowerCase() === wanted)?.value ?? options[0]?.value ?? '';
+  }
+
   /** Puts back a restored application's answers, except the GitHub account, which is always read again. */
   private applyInitialValueOnce(): void {
     if (this.initialValueApplied) return;
@@ -310,8 +382,8 @@ export class AboutMeFormComponent {
     const { accommodationNumberOfNights, ...answers } = initial;
     const nights = typeof accommodationNumberOfNights === 'number' && Number.isFinite(accommodationNumberOfNights) ? String(accommodationNumberOfNights) : '';
     const { githubId, email } = this.form.controls;
-    // The GitHub account is re-read from the linked accounts, and the email always comes from the session.
-    this.form.patchValue({ ...answers, githubId: githubId.value, email: email.value, accommodationNumberOfNights: nights });
+    // The GitHub account is re-read from the linked accounts, and the email must still be one of the listed ones.
+    this.form.patchValue({ ...answers, githubId: githubId.value, email: this.pickEmail(answers.email), accommodationNumberOfNights: nights });
 
     // The applicant already entered these, so an answer that was invalid before the redirect shows its error
     // again instead of leaving Next disabled with nothing to explain why. Empty answers stay untouched.
@@ -364,9 +436,14 @@ export class AboutMeFormComponent {
     const rawNights = String(raw.accommodationNumberOfNights).trim();
     return {
       ...raw,
+      email: this.emailsLoading() ? (this.pendingEmail?.()?.trim() ?? '') : raw.email,
       accommodationNumberOfNights: WHOLE_NUMBER_PATTERN.test(rawNights) ? Number(rawNights) : Number.NaN,
     };
   }
+}
+
+function toEmailOptions(emails: string[]): { label: string; value: string }[] {
+  return emails.map((email) => ({ label: email, value: email }));
 }
 
 /** Empty passes (LinkedIn is optional); otherwise a bare vanity slug. */

@@ -1029,79 +1029,42 @@ describe('UserService.getPendingActions meeting rows (GH-3311)', () => {
   });
 });
 
-describe('UserService.getPendingActions formation items (GH-1956)', () => {
+describe('UserService.getPendingActions formation items (retired in #7028)', () => {
   const req = {} as unknown as Request;
   const email = 'assignee@example.com';
-
-  const formationRow = {
-    item_uid: 'item-1',
-    template_item_key: 'legal-review',
-    project_uid: 'project-1',
-    project_slug: 'acme-project',
-    project_name: 'Acme Project',
-    title: 'Complete legal review',
-    status: 'not_started',
-    is_gating: true,
-    due_date: null,
-    can_write: true,
-  };
-
   let service: UserService;
 
   beforeEach(() => {
     proxyRequest.mockReset();
-    getMyPendingInvitations.mockReset();
+    getMyPendingInvitations.mockReset().mockResolvedValue([]);
     getManagedPendingApplications.mockReset().mockResolvedValue([]);
-    getUsernameFromAuth.mockReset();
-    getMyFormationWork.mockReset();
-
+    getUsernameFromAuth.mockReset().mockResolvedValue('testuser');
+    getMyFormationWork.mockReset().mockResolvedValue({
+      formations: [],
+      items: [
+        {
+          item_uid: 'item-1',
+          title: 'Complete legal review',
+          project_uid: 'p-1',
+          project_slug: 'acme',
+          project_name: 'Acme',
+          status: 'not_started',
+          can_write: true,
+        },
+      ],
+      state: 'complete',
+    });
     proxyRequest.mockImplementation(() => queryPage([]));
-    getMyPendingInvitations.mockResolvedValue([]);
-    getUsernameFromAuth.mockResolvedValue('testuser');
-    getMyFormationWork.mockResolvedValue({ formations: [], items: [formationRow], state: 'complete' });
-
     service = new UserService();
   });
 
-  it('includes formation item actions, placed immediately after invitations, on the unscoped Me-lens path', async () => {
-    getMyPendingInvitations.mockResolvedValue([{ uid: 'invite-1', committee_uid: 'c-1', committee_name: 'Board' }]);
-
-    const actions = await service.getPendingActions(req, undefined, email, undefined);
-
-    expect(getMyFormationWork).toHaveBeenCalledWith(req, 'testuser', { includeFormations: false });
-    const types = actions.map((a) => a.type);
-    const invitationIndex = types.indexOf('Invitation');
-    const formationIndex = types.indexOf('FormationItem');
-    expect(formationIndex).toBeGreaterThan(-1);
-    expect(formationIndex).toBe(invitationIndex + 1);
-
-    const formationAction = actions[formationIndex];
-    expect(formationAction).toMatchObject({
-      formationItemUid: 'item-1',
-      formationProjectUid: 'project-1',
-      buttonText: 'View item',
-    });
-  });
-
-  it('does not call getMyFormationWork on a project/foundation-lens request', async () => {
-    await service.getPendingActions(req, 'project-1', email, 'acme-project');
-    expect(getMyFormationWork).not.toHaveBeenCalled();
-  });
-
-  it('degrades to no formation actions when the source errors, without failing the whole aggregation', async () => {
-    getMyFormationWork.mockRejectedValue(new Error('boom'));
-
-    const actions = await service.getPendingActions(req, undefined, email, undefined);
-
-    expect(actions.some((a) => a.type === 'FormationItem')).toBe(false);
-  });
-
-  it('skips the call when no username can be resolved from auth', async () => {
-    getUsernameFromAuth.mockResolvedValue(null);
-
-    await service.getPendingActions(req, undefined, email, undefined);
+  it('never reads formation checklist work and produces no FormationItem action, on the Me lens or a project lens', async () => {
+    const meLens = await service.getPendingActions(req, undefined, email, undefined);
+    const projectLens = await service.getPendingActions(req, 'project-1', email, 'acme-project');
 
     expect(getMyFormationWork).not.toHaveBeenCalled();
+    expect(meLens.some((action) => (action.type as string) === 'FormationItem')).toBe(false);
+    expect(projectLens.some((action) => (action.type as string) === 'FormationItem')).toBe(false);
   });
 });
 
@@ -1551,7 +1514,7 @@ describe('UserService.getPendingActions managed applications (GH-3131)', () => {
     reviewer_notes: 'private notes',
     reason: 'private reason',
   }));
-  const expectedTypes = ['Invitation', 'FormationItem', ...applications.map(() => 'JoinApplication'), 'RSVP', 'Vote', 'Survey'];
+  const expectedTypes = ['Invitation', ...applications.map(() => 'JoinApplication'), 'RSVP', 'Vote', 'Survey'];
   let service: UserService;
 
   function routeSources(failedType?: string): void {
@@ -1590,21 +1553,6 @@ describe('UserService.getPendingActions managed applications (GH-3131)', () => {
     getMyPendingInvitations.mockReset().mockResolvedValue([{ uid: 'invite', committee_uid: 'committee', committee_name: 'Board' }]);
     getUsernameFromAuth.mockReset().mockResolvedValue('testuser');
     getEffectiveEmail.mockReset().mockReturnValue(email);
-    getMyFormationWork.mockReset().mockResolvedValue({
-      formations: [],
-      items: [
-        {
-          item_uid: 'item',
-          title: 'Legal review',
-          project_uid: 'project',
-          project_slug: 'project',
-          project_name: 'Project',
-          status: 'not_started',
-          can_write: true,
-        },
-      ],
-      state: 'complete',
-    });
     routeSources();
     service = new UserService();
   });
@@ -1651,9 +1599,8 @@ describe('UserService.getPendingActions managed applications (GH-3131)', () => {
     expect(actions.map((action) => action.type)).toEqual(expectedTypes.filter((type) => type !== 'JoinApplication'));
   });
 
-  it.each(['Invitation', 'FormationItem', 'RSVP', 'Vote', 'Survey'])('retains applications and healthy sources when %s fails', async (failed) => {
+  it.each(['Invitation', 'RSVP', 'Vote', 'Survey'])('retains applications and healthy sources when %s fails', async (failed) => {
     if (failed === 'Invitation') getMyPendingInvitations.mockRejectedValue(new Error('invitations unavailable'));
-    else if (failed === 'FormationItem') getMyFormationWork.mockRejectedValue(new Error('formation unavailable'));
     else if (failed === 'RSVP') routeSources('v1_meeting_rsvp');
     else if (failed === 'Vote') routeSources('vote_response');
     else routeSources('survey_response');

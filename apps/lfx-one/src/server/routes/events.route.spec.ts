@@ -23,7 +23,18 @@ vi.mock('../controllers/events.controller', () => ({
     public getVisaLetter = eventsHandler;
     public getCertificate = eventsHandler;
     public getTravelFundOnlinePresence = eventsHandler;
+    public getTravelFundEmails = eventsHandler;
     public submitTravelFundApplication = eventsHandler;
+  },
+}));
+const registrationHandler = vi.fn((_req: express.Request, res: express.Response) => {
+  res.status(200).end();
+});
+vi.mock('../controllers/event-service-registration.controller', () => ({
+  EventServiceRegistrationController: class {
+    public getSetup = registrationHandler;
+    public register = registrationHandler;
+    public getStatus = registrationHandler;
   },
 }));
 let impersonatingStub = false;
@@ -107,10 +118,44 @@ describe('events router — travel fund application while impersonating', () => 
     expect(eventsHandler).toHaveBeenCalledTimes(1);
   });
 
+  it('reads the travel fund emails', async () => {
+    const res = await fetch(`${baseUrl}/api/events/travel-fund-emails`);
+
+    expect(res.status).toBe(200);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
+  });
+
   it('still reads the online presence while impersonating', async () => {
     const res = await fetch(`${baseUrl}/api/events/travel-fund-online-presence`);
 
     expect(res.status).toBe(200);
     expect(eventsHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('events router — native registration while impersonating', () => {
+  // The setup and status reads return the target's confirmation number (a check-in credential), so every register route refuses impersonation.
+  it.each([
+    ['GET', '/api/events/summit/register/setup'],
+    ['GET', '/api/events/summit/register/status/reg-1'],
+    ['POST', '/api/events/summit/register'],
+  ])('refuses %s %s while impersonating, without reaching the controller', async (method, path) => {
+    const res = await fetch(`${baseUrl}${path}`, { method });
+
+    expect(res.status).not.toBe(200);
+    expect(registrationHandler).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['GET', '/api/events/summit/register/setup'],
+    ['GET', '/api/events/summit/register/status/reg-1'],
+    ['POST', '/api/events/summit/register'],
+  ])('serves %s %s when not impersonating', async (method, path) => {
+    impersonatingStub = false;
+
+    const res = await fetch(`${baseUrl}${path}`, { method });
+
+    expect(res.status).toBe(200);
+    expect(registrationHandler).toHaveBeenCalledTimes(1);
   });
 });

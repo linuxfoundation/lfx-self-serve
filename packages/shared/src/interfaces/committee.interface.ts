@@ -1166,7 +1166,7 @@ export type CreateCommitteeDocumentType = 'link' | 'folder';
 export type DocumentFormMode = CreateCommitteeDocumentType | 'file';
 
 /** Which resource type the shared document form dialog operates against. Drives service dispatch + copy. */
-export type DocumentFormEntityType = 'committee' | 'project';
+export type DocumentFormEntityType = 'committee' | 'project' | 'mailing_list';
 
 /** What the update dialog does to a document: change its name, or change its folder. */
 export type DocumentUpdateMode = 'rename' | 'move';

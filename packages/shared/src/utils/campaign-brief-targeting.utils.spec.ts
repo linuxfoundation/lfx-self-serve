@@ -101,6 +101,16 @@ describe('normalizeGoogleBriefAssetsNote', () => {
     ['trims a note', '  Images and a logo for Demand Gen.  ', 'Images and a logo for Demand Gen.'],
     ['is empty for a non-string', { note: 'x' }, ''],
     ['cuts a long note within its limit', words(60), words(33)],
+    // #7084: the note is written before any sitelink is drafted, so it may not promise them.
+    [
+      'drops a clause about sitelinks and callouts',
+      'Landscape and square images and a logo; sitelinks and callouts are generated from the page.',
+      'Landscape and square images and a logo.',
+    ],
+    ['drops a clause after a semicolon with no space', 'Landscape images;sitelinks are generated from the page.', 'Landscape images.'],
+    ['drops a sentence about sitelinks', 'Add a square logo. Site links auto-generate from the event page.', 'Add a square logo.'],
+    ['keeps the verb "call out"', 'Call out the venue in the square image.', 'Call out the venue in the square image.'],
+    ['is empty when the note is only about callouts', 'Callouts come from the page.', ''],
   ])('%s', (_label, raw, expected) => {
     expect(normalizeGoogleBriefAssetsNote(raw)).toBe(expected);
   });

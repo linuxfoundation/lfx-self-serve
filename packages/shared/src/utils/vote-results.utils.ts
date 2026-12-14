@@ -24,6 +24,7 @@ import type {
   VoteResultsSummaryLine,
 } from '../interfaces/poll.interface';
 import { buildIrvRoundsView } from './irv-rounds.utils';
+import { buildMeekStvRoundsView } from './meek-stv-rounds.utils';
 import { computeParticipationPercent } from './vote-participation.utils';
 
 /** Interprets the service's Condorcet winners: one winner, a partial tie, or no winner (none or every candidate). */
@@ -173,7 +174,8 @@ export function buildVoteResultsQuestions(results: VoteResultsResponse | null, i
  * by matrix head-to-head wins; runoff and Meek STV standings put server winners first and use round summaries for
  * elimination and election order. An instant-runoff outcome (Instant Runoff, or Condorcet-IRV that fell back to
  * eliminations) also gets the round-by-round count (`irvRounds`, #6152), its rows in standings order; every other outcome
- * gets null. An unrecognized `pollType` yields no outcome.
+ * gets null. A Meek STV outcome gets its round-by-round count (`meekStvRounds`, #6050), rows in standings order; every other
+ * outcome gets null. An unrecognized `pollType` yields no outcome.
  * @param results - VoteResultsResponse from the results API, or null when not yet loaded
  * @param pollType - The vote's poll type, which selects the counting method's outcome and standings rules
  * @param numWinners - The vote's stored `num_winners`; a Meek STV view carries a positive count as `seatCount` (#6669), every other view null
@@ -201,7 +203,7 @@ export function buildRankedQuestionViews(
 
     const view = { questionId: pr.question.question_id, prompt: pr.question.prompt, ranks, choiceDistributions, seatCount };
     const outcome = rankedVotes.length > 0 ? buildRankedOutcome(pr, pollType, textOf) : null;
-    if (!outcome) return { ...view, outcome: null, standings: [], irvRounds: null };
+    if (!outcome) return { ...view, outcome: null, standings: [], irvRounds: null, meekStvRounds: null };
 
     // Candidates in ballot order (the question's configured order; unlisted ids keep payload order), plus any winner
     // the ranked votes do not carry, so a winner always gets a row.
@@ -241,8 +243,17 @@ export function buildRankedQuestionViews(
             textOf
           )
         : null;
+    const meekStvRounds =
+      outcome.kind === 'meek_stv'
+        ? buildMeekStvRoundsView(
+            pr.meek_stv_round_summary ?? [],
+            standings.map((row) => row.choiceId),
+            winnerIds,
+            textOf
+          )
+        : null;
 
-    return { ...view, outcome, standings, irvRounds };
+    return { ...view, outcome, standings, irvRounds, meekStvRounds };
   });
 }
 

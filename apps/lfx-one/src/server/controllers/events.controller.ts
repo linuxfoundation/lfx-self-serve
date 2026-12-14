@@ -5,25 +5,36 @@
 
 import { NextFunction, Request, Response } from 'express';
 
-import { AuthenticationError, ServiceValidationError } from '../errors';
+import { getDashboardAccessReason } from '../helpers/dashboard-access.helper';
+import { EventWorkspaceService } from '../services/event-workspace.service';
+import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
+
+import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { resolveEventRegistrant } from '../helpers/event-registrant.helper';
+import { resolveVerifiedUserEmails } from '../helpers/user-emails.helper';
 import { getValidatedIsoDateQueryParam, parseOffsetPagination } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { CertificateService } from '../services/certificate.service';
+import { EmailVerificationService } from '../services/email-verification.service';
 import { VisaLetterService } from '../services/visa-letter.service';
 import {
   DEFAULT_EVENTS_PAGE_SIZE,
   MAX_EVENTS_PAGE_SIZE,
   TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
+  EVENT_WORKSPACE_FLAG,
+  HEALTH_METRICS_PROJECT_SLUG_PATTERN,
+  TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
+  VALID_EVENT_TYPE_VALUES,
   VALID_MY_EVENT_STATUS_VALUES,
 } from '@lfx-one/shared/constants';
 import {
   EventRegistrantIdentity,
   EventSortOrder,
   EventStatusFilter,
+  EventTypeFilter,
   GetEventOrganizationsOptions,
   GetEventRequestsOptions,
   GetEventsOptions,
@@ -31,6 +42,7 @@ import {
   OrgSearchResponse,
   TravelFundApplication,
   TravelFundCommunityEvent,
+  TravelFundEmails,
   TravelFundRequestsResponse,
   VisaRequestApplication,
   VisaRequestsResponse,
@@ -47,6 +59,8 @@ export class EventsController {
   private readonly visaLetterService = new VisaLetterService();
   private readonly personaDetectionService = new PersonaDetectionService();
   private readonly userService = new UserService();
+  private readonly eventWorkspaceService = new EventWorkspaceService();
+  private readonly emailVerificationService = new EmailVerificationService();
 
   /**
    * GET /api/events
@@ -129,6 +143,37 @@ export class EventsController {
   }
 
   /**
+   * GET /api/events/recommended
+   * The Me lens "Recommended for you" card (#6536): at most three upcoming events of projects the user contributes to.
+   */
+  public async getRecommendedEvents(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_recommended_events');
+
+    try {
+      const userEmail = getEffectiveEmail(req);
+
+      if (!userEmail) {
+        throw new AuthenticationError('User authentication required', {
+          operation: 'get_recommended_events',
+        });
+      }
+
+      // An affiliation lookup failure propagates like a warehouse failure, so the card says "unavailable" instead of claiming there is nothing to recommend.
+      const [registrant, affiliatedProjectSlugs] = await Promise.all([
+        resolveEventRegistrant(req, this.userService, userEmail),
+        this.personaDetectionService.getAffiliatedProjectSlugsOrThrow(req),
+      ]);
+
+      const response = await this.eventsService.getRecommendedEvents(req, registrant, affiliatedProjectSlugs);
+
+      logger.success(req, 'get_recommended_events', startTime, { result_count: response.data.length });
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * GET /api/events/all
    * Get paginated events from ANALYTICS.SILVER_DIM.EVENTS (not user-scoped)
    * Query params: isPast (bool), eventId (string), projectName (string|string[]), searchQuery (string),
@@ -154,6 +199,11 @@ export class EventsController {
       const searchQuery = req.query['searchQuery'] ? String(req.query['searchQuery']).trim() : undefined;
       const rawStatus = req.query['status'] ? String(req.query['status']) : undefined;
       const status = rawStatus && VALID_EVENT_STATUS_VALUES.has(rawStatus) ? (rawStatus as EventStatusFilter) : undefined;
+      const rawCategory = req.query['category'] ? String(req.query['category']) : undefined;
+      const category = rawCategory && VALID_EVENT_TYPE_VALUES.has(rawCategory) ? (rawCategory as EventTypeFilter) : undefined;
+      const rawFoundationSlug = req.query['foundationSlug'];
+      const foundationSlug =
+        typeof rawFoundationSlug === 'string' && HEALTH_METRICS_PROJECT_SLUG_PATTERN.test(rawFoundationSlug) ? rawFoundationSlug : undefined;
       const sortField = req.query['sortField'] ? String(req.query['sortField']) : undefined;
 
       const sortOrder: EventSortOrder = VALID_EVENT_SORT_ORDERS.includes(rawSortOrder) ? rawSortOrder : 'ASC';
@@ -170,6 +220,7 @@ export class EventsController {
         projectNames,
         searchQuery,
         status,
+        category,
         sortField,
         pageSize,
         offset,
@@ -177,6 +228,8 @@ export class EventsController {
       };
 
       const response = await this.eventsService.getEvents(req, options);
+      const workspaceIds = await this.getWorkspaceEventIds(req, foundationSlug);
+      response.data = response.data.map((event) => ({ ...event, hasWorkspace: workspaceIds.has(event.id) }));
 
       logger.success(req, 'get_events', startTime, {
         result_count: response.data.length,
@@ -462,6 +515,26 @@ export class EventsController {
   }
 
   /**
+   * GET /api/events/travel-fund-emails
+   * The emails a travel fund applicant can choose from: the same list submitTravelFundApplication accepts.
+   */
+  public async getTravelFundEmails(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_travel_fund_emails', {});
+
+    try {
+      if (!getEffectiveEmail(req)) {
+        throw new AuthenticationError('User authentication required', { operation: 'get_travel_fund_emails' });
+      }
+
+      const response: TravelFundEmails = { emails: await resolveVerifiedUserEmails(req, this.emailVerificationService) };
+      logger.success(req, 'get_travel_fund_emails', startTime, { email_count: response.emails.length });
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * POST /api/events/visa-applications
    * Submit a visa letter application
    */
@@ -553,8 +626,8 @@ export class EventsController {
         validateCommunityEvent(payload.communityEvent);
       }
 
-      // Overwrite client-provided email with session email for data integrity
-      payload.aboutMe.email = userEmail;
+      // The applicant picks one of their own verified emails; the address sent upstream is the server's copy of it.
+      payload.aboutMe.email = await this.resolveTravelFundEmail(req, payload.aboutMe.email);
 
       const result = await this.eventsService.submitTravelFundApplication(req, payload, travelFundEvent);
       logger.success(req, 'submit_travel_fund_application', startTime, {
@@ -565,6 +638,25 @@ export class EventsController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * The applicant's chosen email, if it is one of their verified emails (primary first, then verified
+   * alternates; only the session email when the lookup fails), as getTravelFundEmails lists them. Anything else is a 422 with its own code,
+   * so the application dialog can send the applicant back to About Me to choose again.
+   */
+  private async resolveTravelFundEmail(req: Request, chosenEmail: unknown): Promise<string> {
+    const chosen = typeof chosenEmail === 'string' ? chosenEmail.trim().toLowerCase() : '';
+    const verifiedEmails = chosen ? await resolveVerifiedUserEmails(req, this.emailVerificationService) : [];
+    const email = verifiedEmails.find((verified) => verified === chosen);
+
+    if (!email) {
+      throw new MicroserviceError('The email is not one of your verified email addresses', 422, TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR, {
+        operation: 'submit_travel_fund_application',
+      });
+    }
+
+    return email;
   }
 
   private async handleEventRequestsEndpoint(
@@ -612,6 +704,26 @@ export class EventsController {
       res.json(response);
     } catch (error) {
       next(error);
+    }
+  }
+
+  /**
+   * The event ids a workspace can open for, for the page's foundation. One lookup per list page, never per row, and
+   * only when the workspace is on and the caller may see it (the guard Health Metrics uses, scoped to the foundation);
+   * otherwise no row has a workspace. Any failure reads as none.
+   */
+  private async getWorkspaceEventIds(req: Request, foundationSlug: string | undefined): Promise<ReadonlySet<string>> {
+    if (!foundationSlug) return new Set();
+
+    try {
+      if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, EVENT_WORKSPACE_FLAG, false))) return new Set();
+      const personas = await this.personaDetectionService.getPersonas(req);
+      if ((await getDashboardAccessReason(req, personas, foundationSlug.toLowerCase())) === 'none') return new Set();
+
+      return await this.eventWorkspaceService.listWorkspaceEventIds(req, foundationSlug);
+    } catch (error) {
+      logger.warning(req, 'get_events', 'Workspace availability could not be resolved; no row will link', { err: error });
+      return new Set();
     }
   }
 }

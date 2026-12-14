@@ -110,6 +110,9 @@ describe('UiMenuComponent', () => {
     expect(item('edit').className).toContain('h-ui-menu-item');
     // Keyboard focus keeps the library's focus ring on top of the highlight.
     expect(item('edit').className).toContain('focus-visible:shadow-focus');
+    // The menu focuses its first item on open; a mouse open must not paint that item as hovered.
+    expect(item('edit').className).toContain('focus-visible:bg-ui-neutral-alpha-50');
+    expect(item('edit').className).not.toMatch(/(^|\s)focus:bg-/);
   });
 
   it('dims the shortcut keycaps in a disabled row', async () => {

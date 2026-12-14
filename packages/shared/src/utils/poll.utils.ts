@@ -77,6 +77,36 @@ export function matchesVotePollTypeFilter(vote: { poll_type?: string | null }, p
 }
 
 /**
+ * Normalize the votes Group filter's committee names (#6971).
+ * @description Accepts one name, a list, or nothing (no filter). Names are trimmed, blanks are
+ * dropped and duplicates removed, keeping first-seen order. Callers that must reject blanks or
+ * enforce `VOTE_GROUP_FILTER_MAX` validate the raw input before normalizing.
+ */
+export function normalizeVoteGroupNames(value: string | readonly string[] | null | undefined): string[] {
+  const values = typeof value === 'string' ? [value] : (value ?? []);
+  return [...new Set(values.map((name) => name.trim()).filter(Boolean))];
+}
+
+/**
+ * Upstream query-service clauses for the votes Group filter (#6971).
+ * @description No group returns no clause. One group returns the single `filters` clause the BFF
+ * has always sent, so a one-group request stays byte-identical upstream. Two or more return
+ * `filtersOr` clauses, which the query service ORs together and ANDs with every other filter.
+ * Names are passed through unescaped, exactly as the single-group clause always was.
+ */
+export function buildVoteGroupFilterClauses(groups: readonly string[]): { filters?: string[]; filtersOr?: string[] } {
+  const clauses = normalizeVoteGroupNames(groups).map((group) => `committee_name:${group}`);
+  if (clauses.length === 0) return {};
+  return clauses.length === 1 ? { filters: clauses } : { filtersOr: clauses };
+}
+
+/** True when the vote belongs to one of the selected groups; no selection keeps every vote (#6971). */
+export function matchesVoteGroupFilter(vote: { committee_name?: string | null }, groups: string | readonly string[] | null | undefined): boolean {
+  const names = normalizeVoteGroupNames(groups);
+  return names.length === 0 || (!!vote.committee_name && names.includes(vote.committee_name));
+}
+
+/**
  * Bucket votes by normalized poll status for the votes table's status tabs (#3687).
  * @description `all` counts every row; each recognized status (after `normalizePollStatus`)
  * also counts toward its own bucket, so mixed-case legacy rows land where the status filters put

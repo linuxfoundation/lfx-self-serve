@@ -140,6 +140,16 @@ describe('ImplementationTabComponent google audience segments', () => {
     expect(c['googleAudienceSegmentsPayload']()).toEqual({ campaignAudienceSegments: [LIST_A, LIST_B] });
   });
 
+  it('sends a picked excluded list as searchExcludedAudienceSegments beside the observed ones, never one list on both sides (#7134)', STATE_ONLY, () => {
+    const c = seedAudience({ includeSearch: true });
+    c['addGoogleAudienceSegment'](LIST_A);
+    c['onGoogleExcludedUserListPicked'](LIST_B);
+    expect(c['addGoogleAudienceSegment'](LIST_B)).toBe(false);
+    c['onGoogleExcludedUserListPicked'](LIST_A);
+
+    expect(c['googleAudienceSegmentsPayload']()).toEqual({ campaignAudienceSegments: [LIST_A], searchExcludedAudienceSegments: [LIST_B] });
+  });
+
   it('says the lists apply to the whole campaign', () => {
     seedAudience({ includeSearch: true });
 

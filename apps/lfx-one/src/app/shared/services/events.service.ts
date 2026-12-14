@@ -7,6 +7,7 @@ import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
   EventsResponse,
+  EventWorkspace,
   GetCertificateParams,
   GetEventOrganizationsParams,
   GetEventRequestsParams,
@@ -27,6 +28,7 @@ import {
   RequestType,
   TravelFundApplication,
   TravelFundApplicationResponse,
+  TravelFundEmails,
   TravelFundOnlinePresence,
   TravelFundRequestsResponse,
   VisaRequestApplication,
@@ -41,9 +43,20 @@ import { Observable } from 'rxjs';
 export class EventsService {
   private readonly http = inject(HttpClient);
 
+  /** Foundation lens event workspace (#6720): one event's pacing, sponsorship and after-event numbers, read-only. */
+  public getEventWorkspace(foundationSlug: string, eventId: string): Observable<EventWorkspace> {
+    return this.http.get<EventWorkspace>(`/api/foundations/${encodeURIComponent(foundationSlug)}/events/${encodeURIComponent(eventId)}/workspace`);
+  }
+
   /** The signed-in user's wallet pass for one event; 404 when the pass is not offered or they are not registered (#6561). */
-  public getMyPass(slug: string): Observable<MyPassResponse> {
-    return this.http.get<MyPassResponse>(`/api/events/${encodeURIComponent(slug)}/my-pass`);
+  public getMyPass(slug: string | null, eventId?: string): Observable<MyPassResponse> {
+    // `eventId` is the EVENT_ID of the registration row; the server decides whether it is usable and otherwise falls back to the event's config entry.
+    // A row with no slug is keyed by its event id alone.
+    if (!slug) {
+      return this.http.get<MyPassResponse>(`/api/events/by-event/${encodeURIComponent(eventId ?? '')}/my-pass`);
+    }
+    const params = eventId ? new HttpParams().set('eventId', eventId) : undefined;
+    return this.http.get<MyPassResponse>(`/api/events/${encodeURIComponent(slug)}/my-pass`, { params });
   }
 
   /**
@@ -52,6 +65,11 @@ export class EventsService {
    */
   public getGoogleSaveUrl(passUrl: string): Observable<{ url: string }> {
     return this.http.get<{ url: string }>(passUrl);
+  }
+
+  /** The Me lens "Recommended for you" card: at most three upcoming events, each with its resolved registration action. */
+  public getRecommendedEvents(): Observable<MyEventsResponse> {
+    return this.http.get<MyEventsResponse>('/api/events/recommended');
   }
 
   public getMyEvents(params: GetMyEventsParams = {}): Observable<MyEventsResponse> {
@@ -102,6 +120,8 @@ export class EventsService {
     }
     if (params.searchQuery) httpParams = httpParams.set('searchQuery', params.searchQuery);
     if (params.status) httpParams = httpParams.set('status', params.status);
+    if (params.category) httpParams = httpParams.set('category', params.category);
+    if (params.foundationSlug) httpParams = httpParams.set('foundationSlug', params.foundationSlug);
     if (params.sortField) httpParams = httpParams.set('sortField', params.sortField);
     if (params.pageSize) httpParams = httpParams.set('pageSize', String(params.pageSize));
     if (params.offset !== undefined) httpParams = httpParams.set('offset', String(params.offset));
@@ -159,6 +179,11 @@ export class EventsService {
   /** The signed-in user's linked GitHub account and LinkedIn pre-fill for the travel fund About Me step. */
   public getTravelFundOnlinePresence(): Observable<TravelFundOnlinePresence> {
     return this.http.get<TravelFundOnlinePresence>('/api/events/travel-fund-online-presence');
+  }
+
+  /** The emails the travel fund applicant can choose from: exactly the ones the server accepts on submit. */
+  public getTravelFundEmails(): Observable<TravelFundEmails> {
+    return this.http.get<TravelFundEmails>('/api/events/travel-fund-emails');
   }
 
   public submitTravelFundApplication(payload: TravelFundApplication): Observable<TravelFundApplicationResponse> {

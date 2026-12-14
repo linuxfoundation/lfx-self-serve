@@ -57,6 +57,8 @@ export interface CommitteeMember {
   country?: string;
   /** Member's organization information */
   organization?: {
+    /** b2b Salesforce account id (SFID) when the committee service has one for the organization */
+    id?: string | null;
     /** Organization name */
     name: string;
     /** Organization website URL */

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { DialogRef } from '@angular/cdk/dialog';
 import { NgClass, NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
@@ -26,7 +27,6 @@ import { ProjectSelectorComponent } from '@components/project-selector/project-s
 import { environment } from '@environments/environment';
 import {
   ACCOUNT_BASE_PATH,
-  CREATABLE_ARTIFACTS,
   LINKS_CONFIG,
   NAVBAR_BRAND_SITE,
   NAVBAR_DOCK_MORPH_MS,
@@ -46,7 +46,6 @@ import {
   PROFILE_SETTINGS_PATH,
 } from '@lfx-one/shared/constants';
 import {
-  CreatableArtifactConfig,
   Lens,
   LensOption,
   NavbarBrandApp,
@@ -77,8 +76,9 @@ import { OpenIntercomDirective } from '@shared/directives/open-intercom.directiv
 import { ScrollShadowDirective } from '@shared/directives/scroll-shadow.directive';
 import { injectProfileRedesignEnabled } from '@shared/utils/profile-redesign.util';
 import { UiSwitchOptionComponent } from '@shared/uikit/switch/switch-option.component';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiSwitchComponent } from '@shared/uikit/switch/switch.component';
-import { DialogService } from 'primeng/dynamicdialog';
 import { Popover, PopoverModule } from 'primeng/popover';
 import { filter, finalize, pairwise } from 'rxjs';
 
@@ -107,7 +107,6 @@ import { NavMenuBase } from './nav-menu-base.directive';
     NgTemplateOutlet,
     RouterModule,
     BadgeComponent,
-    ChangelogDrawerComponent,
     OrgSelectorComponent,
     ProjectSelectorComponent,
     PopoverModule,
@@ -118,7 +117,6 @@ import { NavMenuBase } from './nav-menu-base.directive';
     UiSwitchComponent,
     UiSwitchOptionComponent,
   ],
-  providers: [DialogService],
   templateUrl: './navbar.component.html',
   styleUrl: './navbar.component.scss',
   host: {
@@ -132,7 +130,10 @@ import { NavMenuBase } from './nav-menu-base.directive';
   },
 })
 export class NavbarComponent extends NavMenuBase {
-  private readonly dialogService = inject(DialogService);
+  private readonly modal = inject(UiModalService);
+  private readonly drawer = inject(UiDrawerService);
+  /** The open What's New drawer, so a repeated click (or a replayed one) does not stack a second. */
+  private changelogDrawerRef: DialogRef<void, ChangelogDrawerComponent> | null = null;
   private readonly createArtifactDialog = inject(CreateArtifactDialogService);
   private readonly changelogService = inject(ChangelogService);
   private readonly sidebarNavService = inject(SidebarNavService);
@@ -148,14 +149,12 @@ export class NavbarComponent extends NavMenuBase {
   public readonly bannerOffset = input<boolean>(false);
 
   protected readonly brandMenu = viewChild<Popover>('brandMenu');
-  protected readonly createMenu = viewChild<Popover>('createMenu');
   protected readonly userMenu = viewChild<Popover>('userMenu');
   private readonly projectSelector = viewChild(ProjectSelectorComponent);
   private readonly orgSelector = viewChild(OrgSelectorComponent);
   protected readonly brandMenuOpen = signal(false);
   // Popover open state as signals: zoneless, an outside click or Escape closes a popover without
   // re-rendering the trigger, so `overlayVisible` would leave it styled and announced as open.
-  protected readonly createMenuOpen = signal(false);
   protected readonly userMenuOpen = signal(false);
   /** Scroll-edge state of the menu body — drives the top/bottom fade masks. */
   protected readonly menuScroll = viewChild(ScrollShadowDirective);
@@ -275,6 +274,11 @@ export class NavbarComponent extends NavMenuBase {
   protected readonly showWriterSummaryFailed: Signal<boolean> = computed(
     () => this.hydrated() && (this.retryingWriterSummary() || (this.writerGrantsService.lookupFailed() && !this.menuRetryVisible()))
   );
+  /**
+   * How many lookup-failed notices are pinned to the bottom of the menu: the views notice (in any menu state) and the
+   * missing-tools one (once the menu has drawn, the same gate as its live-region announcement).
+   */
+  protected readonly menuNoticeCount: Signal<number> = computed(() => Number(this.showWriterSummaryFailed()) + Number(this.announcedPartialLookupFailed()));
 
   protected readonly noAccessGhostItems = NAVBAR_NO_ACCESS_GHOST_ITEMS;
 
@@ -288,44 +292,39 @@ export class NavbarComponent extends NavMenuBase {
   protected readonly canImpersonate = this.userService.canImpersonate;
   protected readonly isImpersonating = this.userService.impersonating;
   protected readonly unseenChangelogCount = this.changelogService.unseenChangelogCount;
-  protected readonly changelogDrawerVisible = signal(false);
   protected readonly changelogAriaLabel = computed(() => {
     const count = this.unseenChangelogCount();
     if (count === 0) return "What's New";
     return `What's New (${count} unseen ${count === 1 ? 'update' : 'updates'})`;
   });
-  // Only offer artifact types the user can actually create somewhere (mirrors the Create button's visibility gate).
-  protected readonly creatableArtifacts = computed<CreatableArtifactConfig[]>(() =>
-    CREATABLE_ARTIFACTS.filter((artifact) => this.createPermissionService.creatableTypes().includes(artifact.type))
-  );
 
   protected readonly brandApps: NavbarBrandApp[] = [
     {
       name: 'LFX Insights',
       blurb: 'Analytics and health metrics for open source projects.',
       url: buildInsightsUrl(),
-      icon: 'fa-light fa-chart-simple',
+      icon: 'fa-chart-simple',
       testId: 'navbar-brand-insights',
     },
     {
       name: 'LFX Crowdfunding',
       blurb: 'Fund the projects you depend on and back the maintainers behind them.',
       url: environment.urls.crowdfunding,
-      icon: 'fa-light fa-hand-heart',
+      icon: 'fa-hand-heart',
       testId: 'navbar-brand-crowdfunding',
     },
     {
       name: 'LFX Mentorship',
       blurb: 'Learn from experienced maintainers and grow a career in open source.',
       url: environment.urls.mentorship,
-      icon: 'fa-light fa-chalkboard-user',
+      icon: 'fa-chalkboard-user',
       testId: 'navbar-brand-mentorship',
     },
     {
       name: 'LF Events',
       blurb: 'Meet the community at Open Source Summit and 100+ events a year.',
       url: LINKS_CONFIG.EVENTS.DISCOVER,
-      icon: 'fa-light fa-ticket',
+      icon: 'fa-ticket',
       testId: 'navbar-brand-events',
     },
   ];
@@ -349,9 +348,7 @@ export class NavbarComponent extends NavMenuBase {
     return this.collapse.peek() ? 'Keep sidebar open' : 'Close sidebar';
   });
   /** A menu or panel opened from the navbar is up: a peek must not close under it. */
-  private readonly navbarMenuOpen: Signal<boolean> = computed(
-    () => this.brandMenuOpen() || this.createMenuOpen() || this.userMenuOpen() || this.selectorPanelOpen()
-  );
+  private readonly navbarMenuOpen: Signal<boolean> = computed(() => this.brandMenuOpen() || this.userMenuOpen() || this.selectorPanelOpen());
   private readonly panelEl = viewChild<ElementRef<HTMLElement>>('panel');
   private peekCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private morphSettleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -421,10 +418,6 @@ export class NavbarComponent extends NavMenuBase {
     this.brandMenu()?.toggle(event);
   }
 
-  protected toggleCreateMenu(event: Event): void {
-    this.createMenu()?.toggle(event);
-  }
-
   protected toggleUserMenu(event: Event): void {
     this.userMenu()?.toggle(event);
   }
@@ -450,19 +443,13 @@ export class NavbarComponent extends NavMenuBase {
   protected openImpersonationDialog(): void {
     this.userMenu()?.hide();
     this.closePeekForDialog();
-    this.dialogService.open(ImpersonationDialogComponent, {
-      header: 'Impersonate User',
-      width: '400px',
-      modal: true,
-      draggable: false,
-      resizable: false,
-    });
+    ImpersonationDialogComponent.open(this.modal);
   }
 
-  protected openCreateDialog(artifact: CreatableArtifactConfig): void {
-    this.createMenu()?.hide();
+  /** Opens the Create dialog on its type step: choosing the type is part of the dialog. */
+  protected openCreateDialog(): void {
     this.closePeekForDialog();
-    this.createArtifactDialog.open(artifact.type);
+    this.createArtifactDialog.open();
   }
 
   protected retryMenu(): void {
@@ -505,7 +492,12 @@ export class NavbarComponent extends NavMenuBase {
   protected openChangelogDrawer(): void {
     this.userMenu()?.hide();
     this.closePeekForDialog();
-    this.changelogDrawerVisible.set(true);
+    if (this.changelogDrawerRef) return;
+    const ref = ChangelogDrawerComponent.open(this.drawer);
+    this.changelogDrawerRef = ref;
+    ref.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.changelogDrawerRef === ref) this.changelogDrawerRef = null;
+    });
   }
 
   protected navigateToDocs(): void {
@@ -709,7 +701,6 @@ export class NavbarComponent extends NavMenuBase {
       )
       .subscribe(() => {
         this.brandMenu()?.hide();
-        this.createMenu()?.hide();
         this.userMenu()?.hide();
         this.projectSelector()?.closePanel();
         this.orgSelector()?.closePanel();

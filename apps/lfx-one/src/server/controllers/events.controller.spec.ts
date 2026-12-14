@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MAX_EVENTS_PAGE_SIZE, MAX_SNOWFLAKE_PAGINATION_PAGE } from '@lfx-one/shared/constants';
+import { MAX_EVENTS_PAGE_SIZE, MAX_SNOWFLAKE_PAGINATION_PAGE, TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
@@ -16,13 +16,20 @@ const {
   getVisaRequestEventId,
   submitVisaRequestApplication,
   getMyEvents,
+  getRecommendedEvents,
   getEvents,
   getVisaRequests,
   getTravelFundRequests,
   getEventOrganizations,
   getAffiliatedProjectSlugs,
+  getAffiliatedProjectSlugsOrThrow,
   generateVisaLetter,
   resolveEventRegistrant,
+  listWorkspaceEventIds,
+  isFlagEnabled,
+  getPersonas,
+  getDashboardAccessReason,
+  resolveVerifiedUserEmails,
   logger,
 } = vi.hoisted(() => ({
   getEffectiveEmail: vi.fn(() => 'user@example.com'),
@@ -33,13 +40,20 @@ const {
   getVisaRequestEventId: vi.fn(),
   submitVisaRequestApplication: vi.fn(),
   getMyEvents: vi.fn(),
+  getRecommendedEvents: vi.fn(),
   getEvents: vi.fn(),
   getVisaRequests: vi.fn(),
   getTravelFundRequests: vi.fn(),
   getEventOrganizations: vi.fn(),
   getAffiliatedProjectSlugs: vi.fn(),
+  getAffiliatedProjectSlugsOrThrow: vi.fn(),
   generateVisaLetter: vi.fn(),
   resolveEventRegistrant: vi.fn(async (_req: unknown, _userService: unknown, email: string) => ({ email, userId: 'sfid-1' })),
+  listWorkspaceEventIds: vi.fn(),
+  isFlagEnabled: vi.fn(),
+  getPersonas: vi.fn(),
+  getDashboardAccessReason: vi.fn(),
+  resolveVerifiedUserEmails: vi.fn(async () => ['user@example.com', 'alt@example.org']),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
@@ -54,6 +68,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
 vi.mock('../services/events.service', () => ({
   EventsService: class {
     public getMyEvents = getMyEvents;
+    public getRecommendedEvents = getRecommendedEvents;
     public getTravelFundEvents = getTravelFundEvents;
     public getTravelFundOnlinePresence = getTravelFundOnlinePresence;
     public getOpenTravelFundEvent = getOpenTravelFundEvent;
@@ -75,11 +90,22 @@ vi.mock('../services/visa-letter.service', () => ({
 vi.mock('../services/persona-detection.service', () => ({
   PersonaDetectionService: class {
     public getAffiliatedProjectSlugs = getAffiliatedProjectSlugs;
+    public getAffiliatedProjectSlugsOrThrow = getAffiliatedProjectSlugsOrThrow;
+    public getPersonas = getPersonas;
   },
 }));
+vi.mock('../services/event-workspace.service', () => ({
+  EventWorkspaceService: class {
+    public listWorkspaceEventIds = listWorkspaceEventIds;
+  },
+}));
+vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled }) } }));
+vi.mock('../helpers/dashboard-access.helper', () => ({ getDashboardAccessReason }));
 vi.mock('../services/logger.service', () => ({ logger }));
 vi.mock('../services/user.service', () => ({ UserService: class {} }));
 vi.mock('../helpers/event-registrant.helper', () => ({ resolveEventRegistrant }));
+vi.mock('../helpers/user-emails.helper', () => ({ resolveVerifiedUserEmails }));
+vi.mock('../services/email-verification.service', () => ({ EmailVerificationService: class {} }));
 vi.mock('../utils/auth-helper', () => ({ getEffectiveEmail, getEffectiveName: () => 'User' }));
 
 import { EventsController } from './events.controller';
@@ -205,6 +231,35 @@ describe('EventsController.getTravelFundOnlinePresence', () => {
   });
 });
 
+describe('EventsController.getTravelFundEmails', () => {
+  const controller = new EventsController();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('lists exactly the emails the submit check accepts, from the same non-strict resolver', async () => {
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getTravelFundEmails(buildReq({}), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledExactlyOnceWith({ emails: ['user@example.com', 'alt@example.org'] });
+    expect(resolveVerifiedUserEmails).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything());
+  });
+
+  it('requires a signed-in user', async () => {
+    getEffectiveEmail.mockReturnValueOnce(null as never);
+    const next = vi.fn();
+
+    await controller.getTravelFundEmails(buildReq({}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ statusCode: 401 }));
+    expect(resolveVerifiedUserEmails).not.toHaveBeenCalled();
+  });
+});
+
 describe('EventsController.submitTravelFundApplication', () => {
   const controller = new EventsController();
   const communityEvent = {
@@ -223,7 +278,7 @@ describe('EventsController.submitTravelFundApplication', () => {
       params: {},
       query: {},
       path: '/test',
-      body: { eventId: 'platform-1', aboutMe: {}, termsAccepted: true, expenses: {}, ...body },
+      body: { eventId: 'platform-1', aboutMe: { email: 'user@example.com' }, termsAccepted: true, expenses: {}, ...body },
     } as unknown as Request;
   }
 
@@ -268,6 +323,37 @@ describe('EventsController.submitTravelFundApplication', () => {
 
     expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
     expect(submitTravelFundApplication).not.toHaveBeenCalled();
+  });
+
+  describe('email', () => {
+    beforeEach(() => {
+      getOpenTravelFundEvent.mockResolvedValue({ userServiceEventId: 'platform-1', isCommunityEvent: false, projectId: 'proj-1' });
+    });
+
+    it("submits a verified alternate email the applicant chose, as the server's copy of it", async () => {
+      const next = vi.fn();
+
+      await controller.submitTravelFundApplication(buildSubmitReq({ aboutMe: { email: '  Alt@Example.org ' } }), buildRes(), next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(submitTravelFundApplication.mock.calls[0][1].aboutMe.email).toBe('alt@example.org');
+      // Not strict: a failed lookup falls back to the session email instead of blocking the application.
+      expect(resolveVerifiedUserEmails).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything());
+    });
+
+    it.each([
+      ['an email the applicant does not own', 'someone@example.net'],
+      ['no email', undefined],
+      ['a non-string email', ['user@example.com']],
+    ])('rejects %s with a 422 the dialog can recognise', async (_label, email) => {
+      const next = vi.fn();
+
+      await controller.submitTravelFundApplication(buildSubmitReq({ aboutMe: { email } }), buildRes(), next);
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 422, code: TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR });
+      expect(submitTravelFundApplication).not.toHaveBeenCalled();
+    });
   });
 
   it('accepts a complete community event application', async () => {
@@ -451,6 +537,102 @@ describe('EventsController pagination', () => {
   });
 });
 
+describe('EventsController.getEvents Type filter', () => {
+  const controller = new EventsController();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEvents.mockResolvedValue({ data: [], total: 0 });
+  });
+
+  it('passes a known category through to the service', async () => {
+    await controller.getEvents(buildReq({ category: 'Project Event' }), buildRes(), vi.fn());
+
+    expect(getEvents.mock.calls[0][1]).toMatchObject({ category: 'Project Event' });
+  });
+
+  it('drops a category it does not know, so it never reaches the query', async () => {
+    await controller.getEvents(buildReq({ category: "Conference' OR 1=1" }), buildRes(), vi.fn());
+
+    expect(getEvents.mock.calls[0][1].category).toBeUndefined();
+  });
+});
+
+describe('EventsController.getEvents workspace availability', () => {
+  const controller = new EventsController();
+  const rows = [
+    { id: 'lfjF2pAJZ9AeKwPl9i', name: 'AGNTCon + MCPCon North America 2027' },
+    { id: '-5', name: 'AGNTCon + MCPCon China 2026' },
+    { id: 'gatewaze_d2c287cc-1b99-48e8-9b', name: 'AGNTSummit Sydney' },
+  ];
+  const run = async (query: Record<string, unknown>) => {
+    const res = buildRes();
+    const next = vi.fn();
+    await controller.getEvents(buildReq(query), res, next);
+    expect(next).not.toHaveBeenCalled();
+    return (res.json as Mock).mock.calls[0][0].data as { id: string; hasWorkspace: boolean }[];
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEvents.mockImplementation(async () => ({ data: rows.map((row) => ({ ...row, hasWorkspace: false })), total: 3, pageSize: 10, offset: 0 }));
+    isFlagEnabled.mockResolvedValue(true);
+    getPersonas.mockResolvedValue({ personas: ['executive-director'] });
+    getDashboardAccessReason.mockResolvedValue('executive-director');
+    listWorkspaceEventIds.mockResolvedValue(new Set(['lfjF2pAJZ9AeKwPl9i', '-5']));
+  });
+
+  it('marks a row true only when the Health Metrics record exists for its id, whatever the id looks like', async () => {
+    const data = await run({ foundationSlug: 'agentic-ai-foundation' });
+
+    expect(data.map((row) => [row.id, row.hasWorkspace])).toEqual([
+      ['lfjF2pAJZ9AeKwPl9i', true],
+      ['-5', true],
+      ['gatewaze_d2c287cc-1b99-48e8-9b', false],
+    ]);
+  });
+
+  it('looks the ids up once for the whole page, not once per row', async () => {
+    await run({ foundationSlug: 'agentic-ai-foundation' });
+
+    expect(listWorkspaceEventIds).toHaveBeenCalledTimes(1);
+    expect(listWorkspaceEventIds.mock.calls[0][1]).toBe('agentic-ai-foundation');
+  });
+
+  it.each([
+    ['no foundation is named', {}, (): void => undefined],
+    ['the slug is malformed', { foundationSlug: "x'; DROP" }, (): void => undefined],
+    [
+      'the flag is off',
+      { foundationSlug: 'agentic-ai-foundation' },
+      (): void => {
+        isFlagEnabled.mockResolvedValue(false);
+      },
+    ],
+    [
+      'the caller has no dashboard access',
+      { foundationSlug: 'agentic-ai-foundation' },
+      (): void => {
+        getDashboardAccessReason.mockResolvedValue('none');
+      },
+    ],
+    [
+      'the flag cannot be evaluated',
+      { foundationSlug: 'agentic-ai-foundation' },
+      (): void => {
+        isFlagEnabled.mockRejectedValue(new Error('ld down'));
+      },
+    ],
+  ])('marks no row, and reads no Health Metrics ids, when %s', async (_label, query, arrange) => {
+    arrange();
+
+    const data = await run(query);
+
+    expect(data.every((row) => row.hasWorkspace === false)).toBe(true);
+    expect(listWorkspaceEventIds).not.toHaveBeenCalled();
+  });
+});
+
 describe('EventsController.getVisaLetter', () => {
   const controller = new EventsController();
 
@@ -533,5 +715,27 @@ describe('EventsController registrant identity', () => {
 
     expect(resolveEventRegistrant).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401 }));
+  });
+});
+
+describe('EventsController recommended events affiliation failure', () => {
+  const controller = new EventsController();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getRecommendedEvents.mockResolvedValue({ data: [], total: 0 });
+  });
+
+  it('passes a failed affiliation lookup to the error handler instead of answering with an empty list', async () => {
+    const failure = new Error('Affiliations unavailable');
+    getAffiliatedProjectSlugsOrThrow.mockReset().mockRejectedValueOnce(failure);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getRecommendedEvents(buildReq({}), res, next);
+
+    expect(next).toHaveBeenCalledWith(failure);
+    expect(getRecommendedEvents).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
   });
 });

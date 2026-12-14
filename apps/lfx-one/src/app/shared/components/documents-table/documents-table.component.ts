@@ -73,6 +73,10 @@ export class DocumentsTableComponent {
   /** The row whose actions menu is open, so its button can report `aria-expanded`. */
   protected readonly openMenuRowId = signal<string | null>(null);
 
+  /** A mailing list row's actions follow the viewer's access to that list, not the page's, so they can appear when the page itself can't manage. */
+  protected readonly showManageColumn = computed(
+    () => this.canManage() || this.documents().some((doc) => doc.source === 'mailing_list' && !!doc.manageableType)
+  );
   protected readonly colSpan = computed(() => (this.showFoundation() ? 7 : 6));
   protected readonly hasDocuments = computed(() => this.documents().length > 0);
   protected readonly rows: Signal<MyDocumentTableRow[]> = this.initRows();
@@ -80,10 +84,10 @@ export class DocumentsTableComponent {
   protected readonly manageMenus: Signal<Map<string, MenuItem[]>> = this.initManageMenus();
   // Widen the Actions column (and narrow Name by the same amount) only when a row can show the extra menu button.
   protected readonly nameColumnClass = computed(() => {
-    if (this.showFoundation()) return this.canManage() ? 'w-[24%]' : 'w-[28%]';
-    return this.canManage() ? 'w-[36%]' : 'w-[40%]';
+    if (this.showFoundation()) return this.showManageColumn() ? 'w-[24%]' : 'w-[28%]';
+    return this.showManageColumn() ? 'w-[36%]' : 'w-[40%]';
   });
-  protected readonly actionsColumnClass = computed(() => (this.canManage() ? 'w-[9%]' : 'w-[5%]'));
+  protected readonly actionsColumnClass = computed(() => (this.showManageColumn() ? 'w-[9%]' : 'w-[5%]'));
 
   // The click is left to bubble: PrimeNG closes an open popup from its document click listener, so stopping it here
   // would leave another row's menu open when this one opens.
@@ -158,7 +162,8 @@ export class DocumentsTableComponent {
       for (const doc of this.documents()) {
         if (!doc.manageableType) continue;
         const items: MenuItem[] = [{ label: 'Rename', icon: 'fa-light fa-pen', command: () => this.documentRename.emit(doc) }];
-        if (!doc.isFolder && this.folders().length > 0) {
+        // A mailing list document lives on the list, not in a folder, so it can't be moved.
+        if (!doc.isFolder && doc.source !== 'mailing_list' && this.folders().length > 0) {
           items.push({ label: 'Move to…', icon: 'fa-light fa-folder-arrow-down', command: () => this.documentMove.emit(doc) });
         }
         items.push({
@@ -184,7 +189,10 @@ export class DocumentsTableComponent {
 
     this.confirmationService.confirm({
       header: `Delete ${doc.manageableType}`,
-      message: `Delete "${doc.name}"? This can't be undone.`,
+      message:
+        doc.source === 'mailing_list'
+          ? `Remove "${doc.name}" from LFX? It stays on the Groups.io message, and this can't be undone.`
+          : `Delete "${doc.name}"? This can't be undone.`,
       icon: 'fa-light fa-triangle-exclamation',
       acceptLabel: 'Delete',
       rejectLabel: 'Cancel',

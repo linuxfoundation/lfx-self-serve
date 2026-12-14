@@ -220,6 +220,13 @@ describe('UiButtonComponent', () => {
     expect(el().getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('writes aria-haspopup on a plain button, and nothing by default', async () => {
+    expect(el().hasAttribute('aria-haspopup')).toBe(false);
+
+    await set('ariaHaspopup', 'menu');
+    expect(el().getAttribute('aria-haspopup')).toBe('menu');
+  });
+
   it('writes aria-expanded on a link too', async () => {
     await set('link', '/meetings');
     await set('ariaExpanded', true);

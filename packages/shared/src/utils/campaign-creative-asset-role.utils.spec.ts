@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { GOOGLE_ASSET_PLAN_SLOT_CONTROLS } from '../constants/campaign.constants';
-import { googleUploadRoleForSlot, isCreativeAssetRole } from './campaign-creative-asset-role.utils';
+import { googleUploadRoleForSlot, isCreativeAssetRole, libraryUploadRole } from './campaign-creative-asset-role.utils';
 
 describe('googleUploadRoleForSlot (#6839)', () => {
   it.each([
@@ -49,5 +49,22 @@ describe('isCreativeAssetRole', () => {
     [['logo'], false],
   ])('%j → %s', (value, expected) => {
     expect(isCreativeAssetRole(value)).toBe(expected);
+  });
+});
+
+describe('libraryUploadRole (#7040)', () => {
+  it.each([
+    ['logo-1080x1080-154664470524.png', 'image/png', 'logo'],
+    ['CNCFLogo.png', 'image/png', 'logo'],
+    ['brand/cncf_LOGO.jpg', 'image/jpeg', 'logo'],
+    ['square-1200x1200-kubecon-cloudnativecon.png', 'image/png', 'image'],
+    ['logos/landscape-1200x628.png', 'image/png', 'image'],
+  ] as const)('%s (%s) → %s', (name, type, expected) => {
+    expect(libraryUploadRole(name, type)).toBe(expected);
+  });
+
+  it('gives a video or a PDF no role, logo in its name or not', () => {
+    expect(libraryUploadRole('logo-sting.mp4', 'video/mp4')).toBeUndefined();
+    expect(libraryUploadRole('logo-guide.pdf', 'application/pdf')).toBeUndefined();
   });
 });

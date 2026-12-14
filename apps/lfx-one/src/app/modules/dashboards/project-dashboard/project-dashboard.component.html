@@ -4,7 +4,7 @@
 <div class="container mx-auto px-4 sm:px-6 lg:px-8" data-testid="project-dashboard-container">
   @if (selectedProject(); as project) {
     <lfx-page-header class="mb-6" data-testid="project-dashboard-foundation-project" [title]="project.name + ' Overview'">
-      @if (formationFlagEnabled() && isFormation()) {
+      @if (showFormationBadge()) {
         <lfx-tag
           pageHeaderTitleSuffix
           [value]="'FORMATION · ' + formationSubStage()"
@@ -14,7 +14,7 @@
             isConfidential() ? '!bg-amber-100 !text-amber-700 border border-amber-200' : '!bg-violet-100 !text-violet-700 border border-violet-200'
           " />
       }
-      @if (formationFlagEnabled() && isFormation()) {
+      @if (showFormationBadge() && !showFormationBlock()) {
         <span pageHeaderDescription data-testid="project-dashboard-formation-subtitle">
           Stage Formation · {{ formationSubStage() }}
           @if (announcementDateReadable()) {
@@ -34,50 +34,41 @@
 
   <div class="flex flex-col xl:flex-row xl:items-start xl:gap-10 gap-10" data-testid="project-dashboard-sections-grid">
     <div class="flex flex-col gap-10 flex-1 min-w-0">
-      @if (showFormationEntryCard()) {
+      @if (showFormationBlock()) {
+        <lfx-formation-status-block [isFormationTeam]="isFormationTeam()" [canReadSummary]="canReadSummary()" [canEdit]="canEditFormation()" />
+      } @else {
         @defer (on idle) {
-          <lfx-formation-entry-card />
+          <lfx-recent-progress />
         } @placeholder {
-          <section data-testid="project-dashboard-formation-entry-card-placeholder">
+          <section data-testid="project-dashboard-recent-progress-placeholder">
             <div class="flex items-center justify-between mb-4">
-              <p-skeleton width="12rem" height="1.5rem" />
+              <p-skeleton width="10rem" height="1.5rem" />
+              <div class="flex items-center gap-2">
+                <p-skeleton width="2rem" height="2rem" borderRadius="4px" />
+                <p-skeleton width="2rem" height="2rem" borderRadius="4px" />
+              </div>
             </div>
-            <p-skeleton width="100%" height="6rem" borderRadius="12px" />
-          </section>
-        }
-      }
-
-      @defer (on idle) {
-        <lfx-recent-progress />
-      } @placeholder {
-        <section data-testid="project-dashboard-recent-progress-placeholder">
-          <div class="flex items-center justify-between mb-4">
-            <p-skeleton width="10rem" height="1.5rem" />
-            <div class="flex items-center gap-2">
-              <p-skeleton width="2rem" height="2rem" borderRadius="4px" />
-              <p-skeleton width="2rem" height="2rem" borderRadius="4px" />
-            </div>
-          </div>
-          <div class="flex gap-4 overflow-hidden">
-            @for (i of [1, 2, 3, 4]; track i) {
-              <div class="p-4 bg-white border border-gray-200 rounded-lg flex-shrink-0 w-[calc(100vw-3rem)] md:w-80">
-                <div class="flex flex-col gap-2">
-                  <div class="flex items-center gap-2">
-                    <p-skeleton width="1rem" height="1rem" borderRadius="4px" />
-                    <p-skeleton width="6rem" height="0.875rem" />
-                  </div>
-                  <div class="mt-3 w-full h-16">
-                    <p-skeleton width="100%" height="100%" borderRadius="8px" />
-                  </div>
-                  <div class="flex flex-col gap-1 mt-auto">
-                    <p-skeleton width="3rem" height="1.75rem" />
-                    <p-skeleton width="70%" height="0.75rem" />
+            <div class="flex gap-4 overflow-hidden">
+              @for (i of [1, 2, 3, 4]; track i) {
+                <div class="p-4 bg-white border border-gray-200 rounded-lg flex-shrink-0 w-[calc(100vw-3rem)] md:w-80">
+                  <div class="flex flex-col gap-2">
+                    <div class="flex items-center gap-2">
+                      <p-skeleton width="1rem" height="1rem" borderRadius="4px" />
+                      <p-skeleton width="6rem" height="0.875rem" />
+                    </div>
+                    <div class="mt-3 w-full h-16">
+                      <p-skeleton width="100%" height="100%" borderRadius="8px" />
+                    </div>
+                    <div class="flex flex-col gap-1 mt-auto">
+                      <p-skeleton width="3rem" height="1.75rem" />
+                      <p-skeleton width="70%" height="0.75rem" />
+                    </div>
                   </div>
                 </div>
-              </div>
-            }
-          </div>
-        </section>
+              }
+            </div>
+          </section>
+        }
       }
 
       @defer (on idle) {
@@ -115,7 +106,12 @@
     </div>
 
     @if (selectedProject()?.uid; as uid) {
-      <lfx-dashboard-sidebar [projectUid]="uid" [staffHeading]="staffHeading" [showFormationCard]="true" />
+      <lfx-dashboard-sidebar
+        [projectUid]="uid"
+        [staffHeading]="staffHeading"
+        [showFormationCard]="hydrated()"
+        [formationBlockShown]="showFormationBlock()"
+        [canEditFormation]="canEditFormation()" />
     }
   </div>
 </div>

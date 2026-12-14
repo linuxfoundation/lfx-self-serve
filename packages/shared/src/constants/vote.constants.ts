@@ -380,8 +380,8 @@ export const VOTE_MEEK_STV_DEFAULT_SEATS = 2;
 /** Fewest seats a Meek STV vote can fill — the voting service rejects fewer (#6630). */
 export const VOTE_MEEK_STV_MIN_SEATS = 2;
 
-/** Most seats a Meek STV vote can fill — the voting service's `num_winners` cap (#6630). */
-export const VOTE_MEEK_STV_MAX_SEATS = 10;
+/** Most seats a Meek STV vote can fill — the voting service's `num_winners` cap (#6630, #7049). */
+export const VOTE_MEEK_STV_MAX_SEATS = 50;
 
 /** Admin Mode ballot policy (#4331): only active impersonation is restricted, never an admin acting as themselves. */
 export const VOTE_IMPERSONATION_READ_ONLY_NOTICE = 'Ballots are read-only while impersonating another user. You cannot cast or change their vote.';
