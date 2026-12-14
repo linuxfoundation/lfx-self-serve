@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { MentorshipActivityQuery, MentorshipActivityResponse, MentorshipProgramActivity } from '@lfx-one/shared/interfaces';
@@ -9,6 +10,10 @@ import { Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ActivityTabComponent } from './activity-tab.component';
+
+/** The tab's state with no template, for the request it sends (.claude/rules/unit-test-cost.md). */
+@Component({ selector: 'lfx-mentorship-activity-tab-state', template: '' })
+class ActivityTabState extends ActivityTabComponent {}
 
 describe('ActivityTabComponent', () => {
   const row = (id: string, overrides: Partial<MentorshipProgramActivity> = {}): MentorshipProgramActivity => ({
@@ -71,17 +76,6 @@ describe('ActivityTabComponent', () => {
       expect(text(byTestId('mentorship-activity-tab-changes'))).toContain('Name: 2027 Term 1');
       expect(text(byTestId('mentorship-activity-tab-changes'))).toContain('2027 Spring');
       expect(byTestId('mentorship-activity-tab-toggle-changes')?.getAttribute('aria-expanded')).toBe('true');
-    });
-
-    it('reads again with the action and date filters', () => {
-      fixture.componentInstance['onActionChange']('term-closed');
-      settle();
-      expect(lastQuery()).toEqual({ action: 'term-closed' });
-
-      fixture.componentInstance['onDatePresetChange']('custom');
-      fixture.componentInstance['customFrom'].set('2026-12-01');
-      settle();
-      expect(lastQuery()).toEqual({ action: 'term-closed', from: new Date(2026, 11, 1).toISOString() });
     });
   });
 
@@ -153,5 +147,47 @@ describe('ActivityTabComponent', () => {
 
     expect(allByTestId('mentorship-activity-tab-row').length).toBe(150);
     expect(byTestId('mentorship-activity-tab-load-more')).toBeNull();
+  });
+
+  describe('the request', () => {
+    let state: ComponentFixture<ActivityTabState>;
+    const latest = (): MentorshipActivityQuery => getProgramActivity.mock.calls[getProgramActivity.mock.calls.length - 1][1];
+
+    beforeEach(() => {
+      getProgramActivity = vi.fn().mockReturnValue(of({ data: [] }));
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ providers: [{ provide: MentorshipAdminService, useValue: { getProgramActivity } }] });
+      state = TestBed.createComponent(ActivityTabState);
+      state.componentRef.setInput('programId', 'prog_1');
+      state.detectChanges();
+    });
+
+    it('sends no filters at first', () => {
+      expect(getProgramActivity).toHaveBeenCalledWith('prog_1', {});
+    });
+
+    it('sends the action, then the custom range as whole local days', () => {
+      state.componentInstance['onActionChange']('term-closed');
+      state.detectChanges();
+      expect(latest()).toEqual({ action: 'term-closed' });
+
+      state.componentInstance['onDatePresetChange']('custom');
+      state.componentInstance['customRange'].setValue({ from: new Date(2026, 11, 9), to: new Date(2026, 11, 1) });
+      state.detectChanges();
+      expect(latest()).toEqual({
+        action: 'term-closed',
+        from: new Date(2026, 11, 1).toISOString(),
+        to: new Date(2026, 11, 9, 23, 59, 59, 999).toISOString(),
+      });
+    });
+
+    it('sends nothing again once the filters are cleared', () => {
+      state.componentInstance['onActionChange']('program-archived');
+      state.componentInstance['onDatePresetChange']('30d');
+      state.detectChanges();
+      state.componentInstance['onClearFilters']();
+      state.detectChanges();
+      expect(latest()).toEqual({});
+    });
   });
 });

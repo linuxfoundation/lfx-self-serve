@@ -34,7 +34,7 @@ import { FeatureFlagService } from '@services/feature-flag.service';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
-import { catchError, map, of, switchMap, take, tap } from 'rxjs';
+import { catchError, map, of, startWith, switchMap, take, tap } from 'rxjs';
 
 import { ActivityTabComponent } from './components/activity-tab/activity-tab.component';
 import { CurrentMenteesTabComponent } from './components/current-mentees-tab/current-mentees-tab.component';
@@ -108,7 +108,7 @@ export class ProgramDetailComponent {
     return status !== undefined && MENTORSHIP_PROGRAM_PUBLISHED_STATUSES.includes(status);
   });
   protected readonly tabCounts = computed(() => this.page()?.tabCounts ?? { currentMentees: null, pastMentees: null, mentors: null, terms: null });
-  /** The loaded program and the tabs it shows: all four, or Terms only for a pending program. */
+  /** The loaded program and the tabs it shows: all four, or Terms only for a pending program, then Activity when listed. */
   private readonly tabSource = computed<MentorshipProgramDetailTabSource>(() => {
     const page = this.page();
     return {
@@ -195,7 +195,10 @@ export class ProgramDetailComponent {
     const source = computed(() => ({ programId: this.programId(), enabled: activityFlag() }));
     return toSignal(
       toObservable(source).pipe(
-        switchMap(({ programId, enabled }) => (enabled && programId ? this.mentorshipAdminService.getProgramActivityAccess(programId) : of(false)))
+        switchMap(({ programId, enabled }) =>
+          // Hidden until this program's answer arrives, so a reused page never lists the tab on the last program's access.
+          enabled && programId ? this.mentorshipAdminService.getProgramActivityAccess(programId).pipe(startWith(false)) : of(false)
+        )
       ),
       { initialValue: false }
     );

@@ -37,26 +37,30 @@
       </lfx-ui-select>
     </div>
     @if (datePreset() === 'custom') {
-      <label class="flex flex-col gap-1 text-xs text-gray-600">
-        {{ copy.FROM }}
-        <input
-          type="date"
-          class="h-8 rounded-md border border-gray-300 px-2 text-sm text-gray-900"
-          [value]="customFrom()"
-          [max]="customTo() || null"
-          (change)="onCustomFromChange($event)"
-          data-testid="mentorship-activity-tab-custom-from" />
-      </label>
-      <label class="flex flex-col gap-1 text-xs text-gray-600">
-        {{ copy.TO }}
-        <input
-          type="date"
-          class="h-8 rounded-md border border-gray-300 px-2 text-sm text-gray-900"
-          [value]="customTo()"
-          [min]="customFrom() || null"
-          (change)="onCustomToChange($event)"
-          data-testid="mentorship-activity-tab-custom-to" />
-      </label>
+      <div class="flex flex-col gap-1 text-xs text-gray-600" data-testid="mentorship-activity-tab-custom-from">
+        <label for="mentorship-activity-custom-from">{{ copy.FROM }}</label>
+        <lfx-calendar
+          [form]="customRange"
+          control="from"
+          inputId="mentorship-activity-custom-from"
+          placeholder="YYYY-MM-DD"
+          dateFormat="yy-mm-dd"
+          [maxDate]="customRange.controls.to.value"
+          appendTo="body"
+          styleClass="w-40" />
+      </div>
+      <div class="flex flex-col gap-1 text-xs text-gray-600" data-testid="mentorship-activity-tab-custom-to">
+        <label for="mentorship-activity-custom-to">{{ copy.TO }}</label>
+        <lfx-calendar
+          [form]="customRange"
+          control="to"
+          inputId="mentorship-activity-custom-to"
+          placeholder="YYYY-MM-DD"
+          dateFormat="yy-mm-dd"
+          [minDate]="customRange.controls.from.value"
+          appendTo="body"
+          styleClass="w-40" />
+      </div>
     }
     @if (filtered()) {
       <button
@@ -149,7 +153,9 @@
                         <span class="font-semibold text-gray-900">{{ row.objectName }}</span>
                       }
                     </p>
-                    <time class="shrink-0 pt-1 text-xs text-gray-500" [attr.datetime]="row.occurredAt" [attr.title]="row.timeTitle">{{ row.timeLabel }}</time>
+                    <time class="shrink-0 pt-1 text-xs text-gray-500" [attr.datetime]="row.occurredAt"
+                      >{{ row.timeLabel }}<span class="sr-only"> ({{ row.timeTitle }})</span></time
+                    >
                   </div>
 
                   @if (row.changes.length > 0) {

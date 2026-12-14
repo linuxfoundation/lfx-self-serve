@@ -337,13 +337,12 @@ describe('getMentorshipActivityDateRange', () => {
     expect(getMentorshipActivityDateRange('12m', {}, now)).toEqual({ from: new Date(2025, 11, 14, 15, 30).toISOString() });
   });
 
-  it('covers whole local days for a custom range, either end optional, and ignores an invalid date', () => {
-    expect(getMentorshipActivityDateRange('custom', { from: '2026-12-01', to: '2026-12-09' }, now)).toEqual({
-      from: new Date(2026, 11, 1).toISOString(),
-      to: new Date(2026, 11, 9, 23, 59, 59, 999).toISOString(),
-    });
-    expect(getMentorshipActivityDateRange('custom', { from: '2026-12-01' }, now)).toEqual({ from: new Date(2026, 11, 1).toISOString() });
-    expect(getMentorshipActivityDateRange('custom', { from: '2026-02-30', to: '' }, now)).toEqual({});
+  it('covers whole local days for a custom range, either end optional, and swaps an inverted one', () => {
+    const expected = { from: new Date(2026, 11, 1).toISOString(), to: new Date(2026, 11, 9, 23, 59, 59, 999).toISOString() };
+    expect(getMentorshipActivityDateRange('custom', { from: new Date(2026, 11, 1), to: new Date(2026, 11, 9) }, now)).toEqual(expected);
+    expect(getMentorshipActivityDateRange('custom', { from: new Date(2026, 11, 9, 13), to: new Date(2026, 11, 1) }, now)).toEqual(expected);
+    expect(getMentorshipActivityDateRange('custom', { from: new Date(2026, 11, 1) }, now)).toEqual({ from: new Date(2026, 11, 1).toISOString() });
+    expect(getMentorshipActivityDateRange('custom', {}, now)).toEqual({});
   });
 });
 

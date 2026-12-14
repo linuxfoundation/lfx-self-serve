@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, signal, Signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormControl, FormGroup } from '@angular/forms';
 import { AvatarComponent } from '@components/avatar/avatar.component';
 import { ButtonComponent } from '@components/button/button.component';
+import { CalendarComponent } from '@components/calendar/calendar.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import {
   MENTORSHIP_ACTIVITY_ACTION_FILTERS,
@@ -39,6 +41,7 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
   imports: [
     AvatarComponent,
     ButtonComponent,
+    CalendarComponent,
     EmptyStateComponent,
     UiSelectComponent,
     UiSelectValueDirective,
@@ -61,13 +64,17 @@ export class ActivityTabComponent {
   protected readonly allActions = MENTORSHIP_ACTIVITY_ALL_ACTIONS;
   protected readonly action = signal<string>(MENTORSHIP_ACTIVITY_ALL_ACTIONS);
   protected readonly datePreset = signal<MentorshipActivityDatePreset>('all');
-  protected readonly customFrom = signal('');
-  protected readonly customTo = signal('');
+  /** The custom range's From and To days, picked with the LFX calendar. */
+  protected readonly customRange = new FormGroup({
+    from: new FormControl<Date | null>(null),
+    to: new FormControl<Date | null>(null),
+  });
   protected readonly load = signal<MentorshipActivityLoad>({ status: 'loading' });
   protected readonly visibleCount = signal(MENTORSHIP_ACTIVITY_ROWS_PER_REVEAL);
   protected readonly expanded = signal<ReadonlySet<string>>(new Set());
   protected readonly fullText = signal<ReadonlySet<string>>(new Set());
   private readonly reloadCount = signal(0);
+  private readonly customRangeValue = toSignal(this.customRange.valueChanges, { initialValue: this.customRange.value });
 
   /** The picked action with its group, "Term · Deleted", since several groups share a label. */
   protected readonly actionLabel = computed(() => getMentorshipActivityActionFilterLabel(this.action()));
@@ -95,19 +102,10 @@ export class ActivityTabComponent {
     this.datePreset.set(preset);
   }
 
-  protected onCustomFromChange(event: Event): void {
-    this.customFrom.set((event.target as HTMLInputElement).value);
-  }
-
-  protected onCustomToChange(event: Event): void {
-    this.customTo.set((event.target as HTMLInputElement).value);
-  }
-
   protected onClearFilters(): void {
     this.action.set(MENTORSHIP_ACTIVITY_ALL_ACTIONS);
     this.datePreset.set('all');
-    this.customFrom.set('');
-    this.customTo.set('');
+    this.customRange.reset();
   }
 
   protected onRetry(): void {
@@ -160,7 +158,8 @@ export class ActivityTabComponent {
   /** The filters as the route takes them; the date range in the viewer's own time zone. */
   private query(): MentorshipActivityQuery {
     const action = this.action();
-    const range = getMentorshipActivityDateRange(this.datePreset(), { from: this.customFrom(), to: this.customTo() });
+    const custom = this.customRangeValue();
+    const range = getMentorshipActivityDateRange(this.datePreset(), { from: custom.from ?? null, to: custom.to ?? null });
     return { ...(isMentorshipActivityActionFilter(action) ? { action } : {}), ...range };
   }
 

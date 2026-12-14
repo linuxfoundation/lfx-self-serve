@@ -200,7 +200,10 @@ export const MENTORSHIP_ACTIVITY_COPY = {
   UNAVAILABLE: "Activity couldn't be loaded right now.",
   RETRY: 'Retry',
   TRUNCATED: "Only part of this program's history could be loaded. Narrow the date range to see recent activity.",
-  SHOW_CHANGES: 'Show changes',
+  SHOW_CHANGE: 'Show 1 change',
+  /** "Show 7 changes": the count goes between. */
+  SHOW_CHANGES_PREFIX: 'Show',
+  SHOW_CHANGES_SUFFIX: 'changes',
   HIDE_CHANGES: 'Hide changes',
   SHOW_FULL_TEXT: 'Show full text',
   SHOW_LESS_TEXT: 'Show less',

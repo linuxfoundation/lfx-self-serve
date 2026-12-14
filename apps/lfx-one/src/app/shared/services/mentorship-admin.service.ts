@@ -120,8 +120,8 @@ export class MentorshipAdminService {
   }
 
   /**
-   * Whether the viewer may see the Activity tab: the flag is on and they can audit the program. A failed check reads as
-   * false, which hides the tab rather than showing one that cannot load.
+   * Whether the viewer can audit the program, which the Activity tab requires; the page checks the flag itself. A failed
+   * check reads as false, which hides the tab rather than showing one that cannot load.
    */
   public getProgramActivityAccess(programId: string): Observable<boolean> {
     return this.http.get<MentorshipActivityAccess>(`/api/mentorship/admin/programs/${encodeURIComponent(programId)}/activity/access`).pipe(

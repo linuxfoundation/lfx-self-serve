@@ -326,12 +326,15 @@ describe('MentorshipAdminService', () => {
   });
 
   it('reads Activity access, and treats a failed check as no access', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const answers: boolean[] = [];
     service.getProgramActivityAccess('p1').subscribe((canView) => answers.push(canView));
     http.expectOne('/api/mentorship/admin/programs/p1/activity/access').flush({ canView: true });
     service.getProgramActivityAccess('p1').subscribe((canView) => answers.push(canView));
     http.expectOne('/api/mentorship/admin/programs/p1/activity/access').flush('down', { status: 503, statusText: 'Service Unavailable' });
     expect(answers).toEqual([true, false]);
+    expect(logged).toHaveBeenCalledWith('[MentorshipAdminService] getProgramActivityAccess failed', expect.objectContaining({ status: 503 }));
+    logged.mockRestore();
   });
 
   it("reads one application's tasks from the admin endpoint", () => {

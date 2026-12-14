@@ -305,6 +305,9 @@ export function isMentorshipActivityActionFilter(value: unknown): value is Mento
   return typeof value === 'string' && findMentorshipActivityActionFilter(value) !== undefined;
 }
 
+/** Labels that read "… for mentor X" rather than "… mentor X". */
+const LINKED_LABELS: readonly string[] = [LABELS.REQUEST_APPROVED, LABELS.REQUEST_DECLINED, LABELS.ACCEPTED_INVITATION, LABELS.DECLINED_INVITATION];
+
 /**
  * What a row says between the actor and the object: "Edited term", "Approved the program", "Request approved for mentor".
  * The object's name follows it, unless the row is about the program itself.
@@ -312,7 +315,7 @@ export function isMentorshipActivityActionFilter(value: unknown): value is Mento
 export function getMentorshipActivityPhrase(row: Pick<MentorshipProgramActivity, 'subject' | 'label'>): string {
   const noun = MENTORSHIP_ACTIVITY_SUBJECT_NOUNS[row.subject];
   if (row.subject === 'program') return `${row.label} ${noun}`;
-  const linked = row.label.startsWith('Request') || row.label.endsWith('invitation');
+  const linked = LINKED_LABELS.includes(row.label);
   return `${row.label}${linked ? ' for ' : ' '}${noun}`;
 }
 
@@ -320,26 +323,20 @@ function startOfLocalDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
-/** A `YYYY-MM-DD` value of a date input as that local day, or null when it is not a real date. */
-function localDay(value: string | null | undefined): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
-  if (!match) return null;
-  const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return day.getDate() === Number(match[3]) ? day : null;
-}
-
 /**
  * The `from` and `to` instants a date filter sends, in the viewer's own time zone: a preset reaches back from `now`; a
- * custom range covers its From day from midnight and its To day until the last millisecond. Either end may be open.
+ * custom range covers its From day from midnight and its To day until the last millisecond. Either end may be open, and
+ * a From after the To is read as the same range the other way round, rather than sent and refused.
  */
 export function getMentorshipActivityDateRange(
   preset: MentorshipActivityDatePreset,
-  custom: { from?: string | null; to?: string | null } = {},
+  custom: { from?: Date | null; to?: Date | null } = {},
   now: Date = new Date()
 ): { from?: string; to?: string } {
   if (preset === 'custom') {
-    const from = localDay(custom.from);
-    const to = localDay(custom.to);
+    let from = custom.from ? startOfLocalDay(custom.from) : null;
+    let to = custom.to ? startOfLocalDay(custom.to) : null;
+    if (from && to && from > to) [from, to] = [to, from];
     const end = to ? new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1, 0, 0, 0, -1) : null;
     return { ...(from ? { from: from.toISOString() } : {}), ...(end ? { to: end.toISOString() } : {}) };
   }
@@ -425,7 +422,10 @@ export function toMentorshipActivityRowView(row: MentorshipProgramActivity, now:
     phrase: getMentorshipActivityPhrase(row),
     objectName: row.objectName,
     isEmailInvitation: row.objectName === MENTORSHIP_ACTIVITY_EMAIL_INVITATION_NAME,
-    showChangesLabel: `Show ${changes.length} ${changes.length === 1 ? 'change' : 'changes'}`,
+    showChangesLabel:
+      changes.length === 1
+        ? MENTORSHIP_ACTIVITY_COPY.SHOW_CHANGE
+        : `${MENTORSHIP_ACTIVITY_COPY.SHOW_CHANGES_PREFIX} ${changes.length} ${MENTORSHIP_ACTIVITY_COPY.SHOW_CHANGES_SUFFIX}`,
     changes,
   };
 }
