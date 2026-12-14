@@ -730,6 +730,8 @@ describe('UiMultiSelectComponent', () => {
       const status = (): HTMLElement => document.querySelector('[data-testid="ui-multi-select-no-matches"]') as HTMLElement;
       expect(status().getAttribute('role')).toBe('status');
       expect(status().textContent?.trim()).toBe('');
+      expect(status().classList.contains('empty:hidden')).toBe(false);
+      expect(status().classList.contains('empty:p-0')).toBe(true);
 
       await type('zzz');
 
@@ -862,6 +864,11 @@ describe('UiMultiSelectComponent', () => {
     it('stops picking at maxValues, disabling the other rows until one is dropped', async () => {
       await set('maxValues', 2);
       const limit = (): string => document.querySelector('[data-testid="ui-multi-select-limit"]')?.textContent?.trim() ?? '';
+      const status = document.querySelector('[data-testid="ui-multi-select-limit"]') as HTMLElement;
+      expect(status.getAttribute('role')).toBe('status');
+      expect(status.classList.contains('empty:hidden')).toBe(false);
+      expect(status.classList.contains('empty:p-0')).toBe(true);
+      expect(status.classList.contains('empty:border-0')).toBe(true);
       box(0).click();
       await fixture.whenStable();
       expect(limit()).toBe('');

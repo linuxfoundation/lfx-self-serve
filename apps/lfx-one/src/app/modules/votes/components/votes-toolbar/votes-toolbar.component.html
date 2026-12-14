@@ -4,7 +4,7 @@
 <!-- Exact [Npx] design values (14px root). Wraps under 641px: search on its own row, the dropdowns sharing the next ones. -->
 <div class="flex flex-wrap items-center gap-[8px]" role="search" [attr.aria-label]="filterLabel" data-testid="votes-toolbar">
   <lfx-ui-search-input
-    class="min-w-0 flex-[1_1_220px]"
+    class="!min-w-0 flex-[1_1_220px]"
     [placeholder]="searchLabel"
     [ariaLabel]="searchLabel"
     [value]="searchText()"

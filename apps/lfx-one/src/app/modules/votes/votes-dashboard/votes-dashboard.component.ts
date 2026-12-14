@@ -1183,11 +1183,11 @@ export class VotesDashboardComponent {
       if (this.redesignLoading() || this.redesignAwaitingCounts() || (me ? this.myVotesError() : this.managementListError())) return null;
       if ((me ? this.redesignMeRows().length : this.votes().length) > 0) return null;
       if (me && !this.myVotesComplete()) return 'incomplete';
-      if (this.redesignFiltersActive()) return 'no-matches';
       // Without counts (failed), an empty All tab still means no votes; other tabs cannot claim the rest exist.
       let total = this.tabStatusCounts()?.all;
-      if (me) total = this.myVotesSummaryScope().length;
+      if (me) total = this.myVotesCountScope().length;
       else if (total === undefined && this.redesignTab() === 'all') total = 0;
+      if (this.redesignFiltersActive() && total === 0) return 'no-matches';
       if (total === 0) return 'no-votes';
       if (me && this.redesignTab() === 'needs-vote') {
         const openVotes = this.filterMyVotesForTab(this.myVotesCountScope(), PollStatus.ACTIVE, this.myVotesNowMs());
@@ -1314,14 +1314,12 @@ export class VotesDashboardComponent {
     // Overflow means some closes may not be retained; preserve the existing fail-closed behavior.
     if (votes.length > VOTE_STATUS_COUNT_TRACK_MAX) return votes.map((vote) => vote.uid);
     const groups = filters.groups?.length ? filters.groups : [filters.group ?? ''];
-    const term = filters.search.trim().toLowerCase();
+    // Upstream token/prefix search is not a substring predicate; search cannot prove exclusion.
     return votes
       .filter(
         (vote) =>
           // Close responses may omit optional membership fields: unknown is not proof of exclusion.
-          (!vote.committee_name || matchesVoteGroupFilter(vote, groups)) &&
-          (!vote.poll_type || matchesVotePollTypeFilter(vote, filters.pollType)) &&
-          (!term || vote.name.toLowerCase().includes(term))
+          (!vote.committee_name || matchesVoteGroupFilter(vote, groups)) && (!vote.poll_type || matchesVotePollTypeFilter(vote, filters.pollType))
       )
       .map((vote) => vote.uid);
   }
