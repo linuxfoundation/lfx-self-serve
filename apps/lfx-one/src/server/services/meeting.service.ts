@@ -710,7 +710,7 @@ export class MeetingService {
       'GET'
     );
     const existingMeeting = existingResponse.data;
-    const writeEtag = ifMatch?.trim() || this.readEtag(existingResponse.headers);
+    const writeEtag = this.callerEtag(ifMatch) || this.readEtag(existingResponse.headers);
 
     // Get the logged-in user's username to maintain organizer if not provided
     const username = await getUsernameFromAuth(req);
@@ -3523,6 +3523,12 @@ export class MeetingService {
    * sends none until its ITX revision change is deployed, which is how callers know to leave the
    * write unconditional.
    */
+  /** A caller-supplied `If-Match`, trimmed; a weak `W/"…"` value is Express's body hash, not a revision, so it is dropped. */
+  private callerEtag(value: string | undefined): string | undefined {
+    const etag = value?.trim();
+    return etag && !etag.startsWith('W/') ? etag : undefined;
+  }
+
   private readEtag(headers: Record<string, string> | undefined): string | undefined {
     const etag = headers?.[HTTP_HEADERS.ETAG.toLowerCase()] ?? headers?.[HTTP_HEADERS.ETAG];
     return etag === undefined || etag === '' ? undefined : etag;
@@ -3539,7 +3545,8 @@ export class MeetingService {
    */
   private async ifMatchFor(req: Request, recordPath: string, callerEtag?: string): Promise<Record<string, string> | undefined> {
     const etag =
-      callerEtag?.trim() || this.readEtag((await this.microserviceProxy.proxyRequestWithResponse<unknown>(req, 'LFX_V2_SERVICE', recordPath, 'GET')).headers);
+      this.callerEtag(callerEtag) ||
+      this.readEtag((await this.microserviceProxy.proxyRequestWithResponse<unknown>(req, 'LFX_V2_SERVICE', recordPath, 'GET')).headers);
     return etag === undefined ? undefined : { [HTTP_HEADERS.IF_MATCH]: etag };
   }
 }

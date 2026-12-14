@@ -3315,6 +3315,14 @@ describe('MeetingService ITX-proxied updates send If-Match', () => {
     service = new MeetingService();
   });
 
+  it('ignores a weak caller If-Match (Express body hash) and reads the record instead', async () => {
+    readReturning({ etag: '7' });
+
+    await service.updatePastMeetingSummary(req, 'pm-1', 'sum-1', {} as never, 'W/"12-abc"');
+
+    expect(putHeaders()).toEqual({ 'If-Match': '7' });
+  });
+
   const records = [
     {
       name: 'a registrant',

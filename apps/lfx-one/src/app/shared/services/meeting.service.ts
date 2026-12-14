@@ -132,8 +132,8 @@ export class MeetingService {
   private readonly meetingDetailCache = new Map<string, { observable: Observable<Meeting>; cachedAt: number }>();
   /**
    * The ETag (the meeting's revision) of the last detail fetch per meeting id. The PUT answers with
-   * no new ETag, so it is dropped on every write attempt, success or failure: the next edit has to
-   * read the meeting again first. An id with no entry sends no `If-Match`, and the server then
+   * no new ETag, so it is dropped after every meeting or occurrence update attempt (success or
+   * failure) and after a successful delete or cancel: the next edit has to read the meeting again first. An id with no entry sends no `If-Match`, and the server then
    * guards the write with a read of its own, so the write is never left worse off than before.
    */
   private readonly meetingEtags = new Map<string, string>();
@@ -442,9 +442,9 @@ export class MeetingService {
     }
     const createdAt = this.recentlyCreatedMeetingIds.get(id);
     const isRecentlyCreated = createdAt !== undefined && Date.now() - createdAt < RECENTLY_CREATED_MEETING_WINDOW_MS;
-    const request$ = this.http.get<Meeting>(`/api/meetings/${id}`, { observe: 'response' }).pipe(
+    const request$ = this.http.get<Meeting>(`/api/meetings/${encodeURIComponent(id)}`, { observe: 'response' }).pipe(
       tap((response) => {
-        const etag = response.headers.get(HTTP_HEADERS.ETAG);
+        const etag = this.strongEtag(response.headers.get(HTTP_HEADERS.ETAG));
         if (etag === null) {
           this.meetingEtags.delete(id);
         } else {
@@ -541,7 +541,7 @@ export class MeetingService {
   }
 
   public updateMeeting(id: string, meeting: UpdateMeetingRequest): Observable<void> {
-    return this.http.put<void>(`/api/meetings/${id}`, meeting, { headers: this.ifMatchHeaders(id) }).pipe(
+    return this.http.put<void>(`/api/meetings/${encodeURIComponent(id)}`, meeting, { headers: this.ifMatchHeaders(id) }).pipe(
       take(1),
       // Evict on error too, not just on success: a rejected write (e.g. the 409 LFXV2-3393's
       // conflict banner reacts to) means the cached payload may already be stale regardless of why
@@ -890,17 +890,18 @@ export class MeetingService {
   }
 
   /**
-   * Reads a summary's ETag (its revision), for an edit that is about to start. Emits `null` when the
-   * server sent none, which leaves the save unconditional. Called only when an edit starts, not when a
-   * summary is listed, because the list comes from the query service and carries no ETag.
+   * Reads a summary and its ETag (its revision) together, for an edit that is about to start, so the
+   * text edited and the revision guarding it come from the same read. `etag` is `null` when the
+   * server sent none, which leaves the save unconditional. Called only when an edit starts, not when
+   * a summary is listed, because the list comes from the query service and carries no ETag.
    */
-  public getPastMeetingSummaryEtag(pastMeetingUid: string, summaryUid: string): Observable<string | null> {
+  public getPastMeetingSummaryForEdit(pastMeetingUid: string, summaryUid: string): Observable<{ summary: PastMeetingSummary; etag: string | null }> {
     return this.http
       .get<PastMeetingSummary>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`, { observe: 'response' })
-      .pipe(map((response) => response.headers.get(HTTP_HEADERS.ETAG)));
+      .pipe(map((response) => ({ summary: response.body as PastMeetingSummary, etag: this.strongEtag(response.headers.get(HTTP_HEADERS.ETAG)) })));
   }
 
-  /** `etag` is the one {@link getPastMeetingSummaryEtag} returned for the text being edited; without it the server guards the save with a read of its own. */
+  /** `etag` is the one {@link getPastMeetingSummaryForEdit} returned with the text being edited; without it the server guards the save with a read of its own. */
   public updatePastMeetingSummary(
     pastMeetingUid: string,
     summaryUid: string,
@@ -1215,6 +1216,11 @@ export class MeetingService {
   private ifMatchHeaders(meetingId: string): HttpHeaders | undefined {
     const etag = this.meetingEtags.get(meetingId);
     return etag === undefined ? undefined : new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: etag });
+  }
+
+  /** Express adds a weak `W/"…"` body-hash ETag when upstream sent none; that is not a revision and must never go back as `If-Match`. */
+  private strongEtag(etag: string | null): string | null {
+    return etag === null || etag.trim() === '' || etag.startsWith('W/') ? null : etag;
   }
 
   private evictMeetingDetail(meetingId: string): void {

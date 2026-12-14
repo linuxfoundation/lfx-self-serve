@@ -81,18 +81,24 @@ export class MeetingsHomeSummaryDialogComponent {
   );
 
   protected edit(): void {
-    this.draft.set(this.content());
+    const seed = this.content();
+    this.draft.set(seed);
     this.editing.set(true);
 
-    // The ETag is read only when an edit starts: the summary came from a list, which carries none. If
-    // this read fails or finishes after Save, the save goes out without one and the server guards it.
+    // The text and its ETag are read together when an edit starts (the list carries no ETag), so the
+    // revision guards the text the editor shows. If the read fails, or the user has already typed
+    // by the time it lands, the save goes out without an ETag and the server guards it instead.
     this.summaryEtag = null;
     this.meetingService
-      .getPastMeetingSummaryEtag(this.data.row.key, this.summary().uid)
+      .getPastMeetingSummaryForEdit(this.data.row.key, this.summary().uid)
       .pipe(take(1))
       .subscribe({
-        next: (etag) => (this.summaryEtag = etag),
-        error: (error: unknown) => console.error('Failed to read the summary ETag:', error),
+        next: ({ summary, etag }) => {
+          if (!this.editing() || this.draft() !== seed) return;
+          this.draft.set(getPastMeetingSummaryContent(this.reader, summary) ?? seed);
+          this.summaryEtag = etag;
+        },
+        error: (error: unknown) => console.error('Failed to read the summary for editing:', error),
       });
   }
 

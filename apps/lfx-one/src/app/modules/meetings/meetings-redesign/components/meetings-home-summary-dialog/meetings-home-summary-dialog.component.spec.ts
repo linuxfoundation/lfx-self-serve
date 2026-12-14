@@ -41,7 +41,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
   let showToast: ReturnType<typeof vi.fn>;
   let update: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<unknown>>>;
   let approve: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<unknown>>>;
-  let readEtag: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<string | null>>>;
+  let readEtag: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<{ summary: unknown; etag: string | null }>>>;
   let copy: ReturnType<typeof vi.fn>;
   let download: ReturnType<typeof vi.fn>;
 
@@ -54,7 +54,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
       providers: [
         { provide: DIALOG_DATA, useValue: { row, summary, onChange, ...options } },
         { provide: DialogRef, useValue: { id: 'synthetic-dialog', close } },
-        { provide: MeetingService, useValue: { updatePastMeetingSummary: update, approvePastMeetingSummary: approve, getPastMeetingSummaryEtag: readEtag } },
+        { provide: MeetingService, useValue: { updatePastMeetingSummary: update, approvePastMeetingSummary: approve, getPastMeetingSummaryForEdit: readEtag } },
         { provide: UiToastService, useValue: { show: showToast } },
         { provide: Clipboard, useValue: { copy } },
         { provide: MeetingsHomeExportService, useValue: { download } },
@@ -86,7 +86,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
     showToast = vi.fn();
     update = vi.fn().mockReturnValue(of({}));
     approve = vi.fn().mockReturnValue(of({}));
-    readEtag = vi.fn().mockReturnValue(of('4'));
+    readEtag = vi.fn().mockReturnValue(of({ summary: buildSummary(), etag: '4' }));
     copy = vi.fn().mockReturnValue(true);
     download = vi.fn();
   });
@@ -245,6 +245,18 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Summary updated successfully' }));
       expect(query(fixture, 'meetings-home-dialog-summary-editor')).toBeNull();
       expect(query(fixture, 'meetings-home-dialog-summary-content')?.textContent?.trim()).toBe('New notes');
+    });
+
+    it('seeds the editor from the same read that supplies the ETag when the list was stale', async () => {
+      readEtag.mockReturnValue(of({ summary: buildSummary({ summary_data: { ...buildSummary().summary_data, edited_content: 'Newer text' } }), etag: '9' }));
+      const fixture = await render(buildRow(true), buildSummary());
+
+      await click(fixture, 'meetings-home-dialog-summary-edit');
+      const editor = query(fixture, 'meetings-home-dialog-summary-editor')?.querySelector('textarea') as HTMLTextAreaElement;
+      expect(editor.value).toBe('Newer text');
+      await click(fixture, 'meetings-home-dialog-summary-save');
+
+      expect(update).toHaveBeenCalledWith('synthetic-meeting-occ', 's-1', { edited_content: 'Newer text' }, '9');
     });
 
     it('does not save a blank summary', async () => {

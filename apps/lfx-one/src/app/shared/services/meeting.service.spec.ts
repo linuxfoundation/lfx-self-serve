@@ -1158,11 +1158,15 @@ describe('MeetingService sends the meeting ETag as If-Match', () => {
   });
 
   describe('past meeting summary', () => {
-    it('reads the summary ETag when an edit starts, and null when the server sent none', async () => {
-      get.mockReturnValueOnce(of(detailResponse({}, '6'))).mockReturnValueOnce(of(detailResponse({})));
+    it('reads the summary with its ETag when an edit starts, and null when the server sent none or a weak one', async () => {
+      get
+        .mockReturnValueOnce(of(detailResponse({ uid: 'sum-1' }, '6')))
+        .mockReturnValueOnce(of(detailResponse({})))
+        .mockReturnValueOnce(of(detailResponse({}, 'W/"abc"')));
 
-      await expect(firstValueFrom(service.getPastMeetingSummaryEtag('pm-1', 'sum-1'))).resolves.toBe('6');
-      await expect(firstValueFrom(service.getPastMeetingSummaryEtag('pm-1', 'sum-1'))).resolves.toBeNull();
+      await expect(firstValueFrom(service.getPastMeetingSummaryForEdit('pm-1', 'sum-1'))).resolves.toEqual({ summary: { uid: 'sum-1' }, etag: '6' });
+      await expect(firstValueFrom(service.getPastMeetingSummaryForEdit('pm-1', 'sum-1'))).resolves.toMatchObject({ etag: null });
+      await expect(firstValueFrom(service.getPastMeetingSummaryForEdit('pm-1', 'sum-1'))).resolves.toMatchObject({ etag: null });
       expect(get.mock.calls[0][0]).toBe('/api/past-meetings/pm-1/summary/sum-1');
     });
 

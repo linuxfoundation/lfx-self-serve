@@ -67,16 +67,23 @@ export class SummaryModalComponent {
     this.editForm.get('content')?.setValue(this.originalContent() || '');
     this.isEditMode.set(true);
 
-    // The ETag is read only when an edit starts: the summary came from a list, which carries none. If
-    // this read fails or finishes after Save, the save goes out without one and the server guards it.
+    // The text and its ETag are read together when an edit starts (the list carries no ETag), so the
+    // revision guards the text the editor shows. If the read fails, or the user has already typed by
+    // the time it lands, the save goes out without an ETag and the server guards it instead.
     this.summaryEtag = null;
     if (this.summaryUid && this.pastMeetingUid) {
+      const seed = this.originalContent() || '';
       this.meetingService
-        .getPastMeetingSummaryEtag(this.pastMeetingUid, this.summaryUid)
+        .getPastMeetingSummaryForEdit(this.pastMeetingUid, this.summaryUid)
         .pipe(take(1))
         .subscribe({
-          next: (etag) => (this.summaryEtag = etag),
-          error: (error: unknown) => console.error('Failed to read the summary ETag:', error),
+          next: ({ summary, etag }) => {
+            const control = this.editForm.get('content');
+            if (!this.isEditMode() || control?.value !== seed) return;
+            control.setValue(summary.summary_data?.edited_content || summary.summary_data?.content || seed);
+            this.summaryEtag = etag;
+          },
+          error: (error: unknown) => console.error('Failed to read the summary for editing:', error),
         });
     }
   }
