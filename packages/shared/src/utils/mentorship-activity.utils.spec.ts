@@ -17,6 +17,7 @@ import {
   getMentorshipActivityDateRange,
   getMentorshipActivityPhrase,
   groupMentorshipActivityByDay,
+  toMentorshipActivityRowView,
   getMentorshipActivityActor,
   getMentorshipActivityChanges,
   getMentorshipActivityLabel,
@@ -381,5 +382,45 @@ describe('formatMentorshipActivityDate', () => {
   it('formats a stored UTC date without shifting it, and shows an empty value as a dash', () => {
     expect(formatMentorshipActivityDate('2027-01-24T00:00:00Z')).toBe('Jan 24, 2027');
     expect(formatMentorshipActivityDate(null)).toBe('—');
+  });
+});
+
+describe('toMentorshipActivityRowView', () => {
+  const now = new Date(2026, 11, 14, 15, 0);
+  const base: MentorshipProgramActivity = {
+    id: 'e1',
+    occurredAt: new Date(2026, 11, 14, 13, 0).toISOString(),
+    subject: 'term',
+    objectName: '2027 Spring',
+    action: 'updated',
+    label: 'Edited',
+    actor: { kind: 'person', displayName: 'Jamie Rivera', avatarUrl: null },
+    changes: [{ field: 'application_end_date', label: 'Applications close', kind: 'value', format: 'date', before: null, after: '2027-01-24T00:00:00Z' }],
+  };
+
+  it('formats a date change, and an empty side as a dash', () => {
+    const [change] = toMentorshipActivityRowView(base, now).changes;
+    expect([change.beforeText, change.afterText]).toEqual(['—', 'Jan 24, 2027']);
+  });
+
+  it('gives a person initials, System a gear and another service a robot, both on gray', () => {
+    expect(toMentorshipActivityRowView(base, now)).toMatchObject({ actorInitials: 'JR', actorIcon: '', phrase: 'Edited term', timeLabel: '2 hours ago' });
+    expect(toMentorshipActivityRowView({ ...base, actor: { kind: 'system', displayName: 'System', avatarUrl: null } }, now)).toMatchObject({
+      actorInitials: '',
+      actorIcon: 'fa-light fa-gear',
+      actorAvatarClass: '!bg-gray-100 !text-gray-600',
+    });
+    expect(toMentorshipActivityRowView({ ...base, actor: { kind: 'service', displayName: 'mentorship-sync', avatarUrl: null } }, now)).toMatchObject({
+      actorIcon: 'fa-light fa-robot',
+      actorAvatarClass: '!bg-gray-100 !text-gray-600',
+    });
+  });
+
+  it('marks an email invitation, and counts the changes in the toggle', () => {
+    const invitation = { ...base, subject: 'mentor' as const, objectName: 'Email invitation', label: 'Invited', changes: [] };
+    expect(toMentorshipActivityRowView(invitation, now).isEmailInvitation).toBe(true);
+    expect(toMentorshipActivityRowView(base, now).showChangesLabel).toBe('Show 1 change');
+    const three = { ...base, changes: [base.changes[0], { ...base.changes[0], field: 'a' }, { ...base.changes[0], field: 'b' }] };
+    expect(toMentorshipActivityRowView(three, now).showChangesLabel).toBe('Show 3 changes');
   });
 });

@@ -221,6 +221,9 @@ export const MENTORSHIP_ACTIVITY_COPY = {
   DATE_FILTER_LABEL: 'Filter by date',
 } as const;
 
+/** How often an open Activity tab refreshes its relative times and day headings ("2 minutes ago", "Today"). */
+export const MENTORSHIP_ACTIVITY_CLOCK_TICK_MS = 60_000;
+
 /** Rows the tab shows at first and adds with each "Load more", from the list already loaded. */
 export const MENTORSHIP_ACTIVITY_ROWS_PER_REVEAL = 100;
 

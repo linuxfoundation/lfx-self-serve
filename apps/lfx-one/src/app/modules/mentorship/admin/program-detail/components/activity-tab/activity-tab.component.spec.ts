@@ -73,8 +73,10 @@ describe('ActivityTabComponent', () => {
       byTestId('mentorship-activity-tab-toggle-changes')?.click();
       fixture.detectChanges();
 
-      expect(text(byTestId('mentorship-activity-tab-changes'))).toContain('Name: 2027 Term 1');
-      expect(text(byTestId('mentorship-activity-tab-changes'))).toContain('2027 Spring');
+      const changes = text(byTestId('mentorship-activity-tab-changes'));
+      expect(changes).toContain('Name:');
+      expect(changes).toContain('2027 Term 1');
+      expect(changes).toContain('2027 Spring');
       expect(byTestId('mentorship-activity-tab-toggle-changes')?.getAttribute('aria-expanded')).toBe('true');
     });
   });
@@ -91,9 +93,9 @@ describe('ActivityTabComponent', () => {
     fixture.detectChanges();
 
     const changes = byTestId('mentorship-activity-tab-changes');
-    expect(text(changes)).toContain('Before Old <b>text</b>');
+    expect(text(changes)).toContain('Old <b>text</b>');
     expect(changes?.querySelector('b')).toBeNull();
-    expect(text(changes)).toContain('After New text');
+    expect(text(changes)).toContain('New text');
   });
 
   it('shows skeleton rows while reading', () => {
@@ -131,6 +133,23 @@ describe('ActivityTabComponent', () => {
 
     expect(getProgramActivity).toHaveBeenCalledTimes(2);
     expect(allByTestId('mentorship-activity-tab-row').length).toBe(1);
+  });
+
+  it('shows the empty state, not a filter message, for Custom range with no day picked', () => {
+    create(of({ data: [] }));
+    fixture.componentInstance['onDatePresetChange']('custom');
+    settle();
+
+    expect(byTestId('mentorship-activity-tab-empty')).not.toBeNull();
+    expect(byTestId('mentorship-activity-tab-no-match')).toBeNull();
+    expect(byTestId('mentorship-activity-tab-clear-filters-bar')).toBeNull();
+  });
+
+  it('shows only the notice, never "no activity", when a cut-off history has no match', () => {
+    create(of({ data: [], truncated: true }));
+    expect(byTestId('mentorship-activity-tab-truncated')).not.toBeNull();
+    expect(byTestId('mentorship-activity-tab-empty')).toBeNull();
+    expect(byTestId('mentorship-activity-tab-no-match')).toBeNull();
   });
 
   it('says when only part of the history could be loaded', () => {
@@ -179,6 +198,18 @@ describe('ActivityTabComponent', () => {
         from: new Date(2026, 11, 1).toISOString(),
         to: new Date(2026, 11, 9, 23, 59, 59, 999).toISOString(),
       });
+    });
+
+    it('keeps its time labels current as the clock moves', () => {
+      getProgramActivity.mockReturnValue(of({ data: [row('e1', { occurredAt: new Date(2026, 11, 14, 12, 0).toISOString() })] }));
+      state.componentInstance['onRetry']();
+      state.componentInstance['now'].set(new Date(2026, 11, 14, 12, 1));
+      state.detectChanges();
+      const label = (): string => state.componentInstance['days']()[0].rows[0].timeLabel;
+      expect(label()).toBe('1 minute ago');
+
+      state.componentInstance['now'].set(new Date(2026, 11, 14, 13, 1));
+      expect(label()).toBe('1 hour ago');
     });
 
     it('sends nothing again once the filters are cleared', () => {

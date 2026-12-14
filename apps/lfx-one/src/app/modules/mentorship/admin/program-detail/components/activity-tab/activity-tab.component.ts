@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, signal, Signal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { AvatarComponent } from '@components/avatar/avatar.component';
@@ -11,6 +12,7 @@ import { EmptyStateComponent } from '@components/empty-state/empty-state.compone
 import {
   MENTORSHIP_ACTIVITY_ACTION_FILTERS,
   MENTORSHIP_ACTIVITY_ALL_ACTIONS,
+  MENTORSHIP_ACTIVITY_CLOCK_TICK_MS,
   MENTORSHIP_ACTIVITY_COPY,
   MENTORSHIP_ACTIVITY_DATE_PRESETS,
   MENTORSHIP_ACTIVITY_ROWS_PER_REVEAL,
@@ -28,7 +30,7 @@ import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectValueDirective } from '@shared/uikit/select/select-value.directive';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
-import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, interval, map, of, startWith, switchMap } from 'rxjs';
 
 /**
  * Activity tab (lfx-mentorship#503): who changed the program, its terms and its mentors and Program Admins, newest first,
@@ -55,6 +57,7 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
 export class ActivityTabComponent {
   private readonly mentorshipAdminService = inject(MentorshipAdminService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly platformId = inject(PLATFORM_ID);
 
   public readonly programId = input.required<string>();
 
@@ -74,11 +77,18 @@ export class ActivityTabComponent {
   protected readonly expanded = signal<ReadonlySet<string>>(new Set());
   protected readonly fullText = signal<ReadonlySet<string>>(new Set());
   private readonly reloadCount = signal(0);
+  /** The time the labels are relative to, ticking in the browser so "Today" and "5 minutes ago" stay true. */
+  private readonly now = signal(new Date());
   private readonly customRangeValue = toSignal(this.customRange.valueChanges, { initialValue: this.customRange.value });
 
   /** The picked action with its group, "Term · Deleted", since several groups share a label. */
   protected readonly actionLabel = computed(() => getMentorshipActivityActionFilterLabel(this.action()));
-  protected readonly filtered = computed(() => this.action() !== MENTORSHIP_ACTIVITY_ALL_ACTIONS || this.datePreset() !== 'all');
+  /** The filters as the route takes them; the date range in the viewer's own time zone. */
+  protected readonly query: Signal<MentorshipActivityQuery> = this.initQuery();
+  /** A filter is in effect only when it is sent: Custom range with no day picked filters nothing. */
+  protected readonly actionFiltered = computed(() => this.query().action !== undefined);
+  protected readonly dateFiltered = computed(() => this.query().from !== undefined || this.query().to !== undefined);
+  protected readonly filtered = computed(() => this.actionFiltered() || this.dateFiltered());
   protected readonly days: Signal<MentorshipActivityDayView[]> = this.initDays();
   protected readonly truncated = computed(() => {
     const load = this.load();
@@ -91,6 +101,7 @@ export class ActivityTabComponent {
 
   public constructor() {
     this.initReads();
+    this.initClock();
   }
 
   protected onActionChange(value: string | null): void {
@@ -127,7 +138,7 @@ export class ActivityTabComponent {
   private initDays(): Signal<MentorshipActivityDayView[]> {
     return computed(() => {
       const load = this.load();
-      return load.status === 'loaded' ? toMentorshipActivityDayViews(load.rows.slice(0, this.visibleCount())) : [];
+      return load.status === 'loaded' ? toMentorshipActivityDayViews(load.rows.slice(0, this.visibleCount()), this.now()) : [];
     });
   }
 
@@ -155,12 +166,21 @@ export class ActivityTabComponent {
       });
   }
 
-  /** The filters as the route takes them; the date range in the viewer's own time zone. */
-  private query(): MentorshipActivityQuery {
-    const action = this.action();
-    const custom = this.customRangeValue();
-    const range = getMentorshipActivityDateRange(this.datePreset(), { from: custom.from ?? null, to: custom.to ?? null });
-    return { ...(isMentorshipActivityActionFilter(action) ? { action } : {}), ...range };
+  private initQuery(): Signal<MentorshipActivityQuery> {
+    return computed(() => {
+      const action = this.action();
+      const custom = this.customRangeValue();
+      const range = getMentorshipActivityDateRange(this.datePreset(), { from: custom.from ?? null, to: custom.to ?? null });
+      return { ...(isMentorshipActivityActionFilter(action) ? { action } : {}), ...range };
+    });
+  }
+
+  /** Moves `now` on every minute in the browser, until the tab is destroyed; never on the server. */
+  private initClock(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    interval(MENTORSHIP_ACTIVITY_CLOCK_TICK_MS)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.now.set(new Date()));
   }
 
   private toggled(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {

@@ -4,7 +4,7 @@
 <div class="flex flex-col gap-4" data-testid="mentorship-activity-tab">
   <div class="flex flex-wrap items-end gap-3" data-testid="mentorship-activity-tab-filters">
     <!-- An active filter gets a blue border, per the approved design. -->
-    <div class="w-64 rounded-md" [class.ring-1]="action() !== allActions" [class.ring-blue-500]="action() !== allActions">
+    <div class="w-64 rounded-md" [class.ring-1]="actionFiltered()" [class.ring-blue-500]="actionFiltered()">
       <lfx-ui-select
         size="small"
         prefixIcon="fa-light fa-filter"
@@ -23,7 +23,7 @@
         }
       </lfx-ui-select>
     </div>
-    <div class="w-48 rounded-md" [class.ring-1]="datePreset() !== 'all'" [class.ring-blue-500]="datePreset() !== 'all'">
+    <div class="w-48 rounded-md" [class.ring-1]="dateFiltered()" [class.ring-blue-500]="dateFiltered()">
       <lfx-ui-select
         size="small"
         prefixIcon="fa-light fa-calendar"
@@ -110,7 +110,7 @@
           {{ copy.TRUNCATED }}
         </p>
       }
-      @if (days().length === 0) {
+      @if (days().length === 0 && !truncated()) {
         @if (filtered()) {
           <div
             class="flex flex-col items-center gap-2 rounded-lg border border-gray-200 bg-white px-6 py-16 text-center"
