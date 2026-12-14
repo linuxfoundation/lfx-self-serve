@@ -219,11 +219,13 @@ export const TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH = 255;
 export const ORG_SEARCH_COMPANY_INFO_TOOLTIP = "Search for your company by name and choose it from the list. If it isn't there, choose Add to create it.";
 
 /**
- * A company website the Add Company dialog accepts: an optional http(s) scheme and `www.`, a domain, and an
- * optional path or simple query string.
+ * A company domain organization-service accepts (its `IsValidDomain` rule): labels of letters, digits and hyphens,
+ * ending in a top-level domain of at least two letters. Matched against the lowercase host `normalizeCompanyWebsite` returns.
  */
-export const ORG_SEARCH_COMPANY_WEBSITE_REGEX =
-  /^((http|https):\/\/)?(www.)?(?!.*(http|https|www.))[a-zA-Z0-9_-]+(\.[a-zA-Z]+)+((\/)[\w#_-]+)*(\/\w+\?[a-zA-Z0-9_-]+=\w+(&[a-zA-Z0-9_-]+=\w+)*)?\/*$/;
+export const ORG_SEARCH_COMPANY_DOMAIN_REGEX = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+
+/** The longest domain name DNS allows. */
+export const ORG_SEARCH_COMPANY_DOMAIN_MAX_LENGTH = 253;
 
 /** organization-service's `create-org` limits: Name is 2–100 characters and Website at most 255. */
 export const ORG_SEARCH_COMPANY_NAME_MIN_LENGTH = 2;
@@ -236,6 +238,10 @@ export const ORG_SEARCH_CREATE_ORG_DEFAULTS = {
   Source: 'External Data Source',
   Industry: 'Other',
 } as const;
+
+/** Companies one user can add from the Company field per window, so a script can't fill organization-service with records. */
+export const ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX = 10;
+export const ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 
 /** Shown in the Add Company dialog when organization-service answers 409: the company already exists. */
 export const ORG_SEARCH_ADD_COMPANY_EXISTS_MESSAGE = 'Company already exists please go back and select it';

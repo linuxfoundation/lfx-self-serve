@@ -931,18 +931,32 @@ export interface OrgSearchResponse {
 
 /**
  * Body of `POST /api/events/create-organization`: a company added from the visa letter or travel fund Company field.
- * `website` is the bare domain (`normalizeCompanyWebsite`).
+ * `website` is the company's lowercase host (`normalizeCompanyWebsite`).
  */
 export interface OrgCreateRequest {
   name: string;
   website: string;
 }
 
-/**
- * Why the Add Company dialog's last Add created nothing: `domain` names the company that already has the website's
- * domain, `exists` is organization-service's 409, and `failed` is any other failure.
- */
-export type AddCompanyDialogError = { kind: 'domain'; domain: string; company: string } | { kind: 'exists' } | { kind: 'failed' };
+/** The Add Company dialog's refusal when another company already has the website's domain: names that company. */
+export interface AddCompanyDomainTakenError {
+  kind: 'domain';
+  domain: string;
+  company: string;
+}
+
+/** The Add Company dialog's refusal when organization-service answers 409: the company already exists. */
+export interface AddCompanyExistsError {
+  kind: 'exists';
+}
+
+/** The Add Company dialog's message for any other failure of the domain check or the create. */
+export interface AddCompanyFailedError {
+  kind: 'failed';
+}
+
+/** Why the Add Company dialog's last Add created nothing. */
+export type AddCompanyDialogError = AddCompanyDomainTakenError | AddCompanyExistsError | AddCompanyFailedError;
 
 // ---------------------------------------------------------------------------
 // Salesforce ID

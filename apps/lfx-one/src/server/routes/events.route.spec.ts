@@ -40,6 +40,10 @@ vi.mock('../controllers/event-service-registration.controller', () => ({
   },
 }));
 let impersonatingStub = false;
+const { orgCreateRateLimiter } = vi.hoisted(() => ({
+  orgCreateRateLimiter: vi.fn((_req: unknown, _res: unknown, next: () => void) => next()),
+}));
+vi.mock('../middleware/rate-limit.middleware', () => ({ orgCreateRateLimiter }));
 vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => impersonatingStub }));
 vi.mock('../services/logger.service', () => ({
   logger: {
@@ -171,12 +175,13 @@ describe('events router — adding a company while impersonating', () => {
     expect(eventsHandler).not.toHaveBeenCalled();
   });
 
-  it('creates a company when not impersonating', async () => {
+  it('creates a company when not impersonating, through the per-user rate limit', async () => {
     impersonatingStub = false;
 
     const res = await fetch(`${baseUrl}/api/events/create-organization`, { method: 'POST' });
 
     expect(res.status).toBe(200);
+    expect(orgCreateRateLimiter).toHaveBeenCalledTimes(1);
     expect(eventsHandler).toHaveBeenCalledTimes(1);
   });
 

@@ -67,7 +67,11 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const { parseIsoDateAsUtcMidnight } = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/date-time.utils')>(
     '../../../../../packages/shared/src/utils/date-time.utils'
   );
-  return { parseIsoDateAsUtcMidnight };
+  // The real company website rule, so the controller refuses exactly what the dialog refuses.
+  const { isValidCompanyWebsite } = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/event.utils')>(
+    '../../../../../packages/shared/src/utils/event.utils'
+  );
+  return { isValidCompanyWebsite, parseIsoDateAsUtcMidnight };
 });
 vi.mock('../services/events.service', () => ({
   EventsService: class {
@@ -399,13 +403,22 @@ describe('EventsController adding a company (#7177)', () => {
     expect(res.json).toHaveBeenCalledWith({ data: [] });
   });
 
-  it.each([[''], ['not a website'], ['https://']])('refuses to check the website %j', async (website) => {
+  it.each([[''], ['not a website'], ['https://'], ['ftp://acme-motors.example']])('refuses to check the website %j', async (website) => {
     const next = vi.fn();
 
     await controller.findOrganizationsByDomain(buildReq({ website }), buildRes(), next);
 
     expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
     expect(findOrganizationsByDomain).not.toHaveBeenCalled();
+  });
+
+  it('accepts a website whose subdomain has a digit or a hyphen', async () => {
+    const next = vi.fn();
+
+    await controller.createOrganization(buildCreateReq({ name: 'Acme Motors Example', website: 'https://corp.k8s-lab.example' }), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(createOrganization).toHaveBeenCalledTimes(1);
   });
 
   it('creates the company with the trimmed name and website, and answers 201', async () => {

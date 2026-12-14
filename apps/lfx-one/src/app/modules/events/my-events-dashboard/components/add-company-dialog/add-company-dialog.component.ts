@@ -13,10 +13,10 @@ import {
   ORG_SEARCH_COMPANY_NAME_MAX_LENGTH,
   ORG_SEARCH_COMPANY_NAME_MIN_LENGTH,
   ORG_SEARCH_COMPANY_WEBSITE_MAX_LENGTH,
-  ORG_SEARCH_COMPANY_WEBSITE_REGEX,
 } from '@lfx-one/shared/constants';
 import { AddCompanyDialogError, OrgSearchResult } from '@lfx-one/shared/interfaces';
 import { normalizeCompanyWebsite } from '@lfx-one/shared/utils';
+import { companyWebsiteValidator, trimmedMinLengthValidator, trimmedRequired } from '@lfx-one/shared/validators';
 import { EventsService } from '@app/shared/services/events.service';
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
 import { map, of, startWith, switchMap } from 'rxjs';
@@ -44,11 +44,16 @@ export class AddCompanyDialogComponent {
   protected readonly form = new FormGroup({
     website: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(ORG_SEARCH_COMPANY_WEBSITE_MAX_LENGTH), Validators.pattern(ORG_SEARCH_COMPANY_WEBSITE_REGEX)],
+      validators: [Validators.required, Validators.maxLength(ORG_SEARCH_COMPANY_WEBSITE_MAX_LENGTH), companyWebsiteValidator()],
     }),
     name: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.required, Validators.minLength(ORG_SEARCH_COMPANY_NAME_MIN_LENGTH), Validators.maxLength(ORG_SEARCH_COMPANY_NAME_MAX_LENGTH)],
+      validators: [
+        Validators.required,
+        trimmedRequired(),
+        trimmedMinLengthValidator(ORG_SEARCH_COMPANY_NAME_MIN_LENGTH),
+        Validators.maxLength(ORG_SEARCH_COMPANY_NAME_MAX_LENGTH),
+      ],
     }),
   });
 
@@ -113,10 +118,13 @@ export class AddCompanyDialogComponent {
     );
   }
 
-  /** Shows why nothing was added and waits for an edit before Add can be chosen again. */
+  /** Shows why nothing was added; after a domain or "already exists" answer, waits for an edit before Add can be chosen again. */
   private refuse(error: AddCompanyDialogError): void {
     this.saving.set(false);
     this.error.set(error);
-    this.form.markAsPristine();
+    // A failure may be passing, so Add stays available to retry the same values.
+    if (error.kind !== 'failed') {
+      this.form.markAsPristine();
+    }
   }
 }

@@ -26,8 +26,6 @@ import {
   HEALTH_METRICS_PROJECT_SLUG_PATTERN,
   ORG_SEARCH_COMPANY_NAME_MAX_LENGTH,
   ORG_SEARCH_COMPANY_NAME_MIN_LENGTH,
-  ORG_SEARCH_COMPANY_WEBSITE_MAX_LENGTH,
-  ORG_SEARCH_COMPANY_WEBSITE_REGEX,
   TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
@@ -52,7 +50,7 @@ import {
   VisaRequestApplication,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
-import { parseIsoDateAsUtcMidnight } from '@lfx-one/shared/utils';
+import { isValidCompanyWebsite, parseIsoDateAsUtcMidnight } from '@lfx-one/shared/utils';
 import { EventsService } from '../services/events.service';
 import { PersonaDetectionService } from '../services/persona-detection.service';
 import { UserService } from '../services/user.service';
@@ -822,7 +820,7 @@ function validateCommunityEvent(community: TravelFundCommunityEvent | undefined)
 
 /** Refuses a company website the Add Company dialog would not accept, before it reaches organization-service. */
 function assertValidCompanyWebsite(req: Request, operation: string, website: string): void {
-  if (!website || website.length > ORG_SEARCH_COMPANY_WEBSITE_MAX_LENGTH || !ORG_SEARCH_COMPANY_WEBSITE_REGEX.test(website)) {
+  if (!isValidCompanyWebsite(website)) {
     throw ServiceValidationError.forField('website', 'website must be a valid URL', { operation, service: 'events_controller', path: req.path });
   }
 }

@@ -5,6 +5,7 @@ export * from './campaign-bid.validator';
 export * from './campaign-budget.validator';
 export * from './campaign-negative-keywords.validator';
 export * from './committee.validators';
+export * from './company-website.validator';
 export * from './date.validators';
 export * from './github-repo-url.validator';
 export * from './https-url.validator';

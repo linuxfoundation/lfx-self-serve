@@ -64,21 +64,31 @@ describe('AddCompanyDialogComponent', () => {
       fill(state, 'https://www.acme-motors.example', '');
       expect(state.canAdd()).toBe(false);
 
+      fill(state, 'https://www.acme-motors.example', '   ');
+      expect(state.canAdd()).toBe(false);
+
+      // The server trims the name before checking its length, so the dialog does too.
+      fill(state, 'https://www.acme-motors.example', ' A ');
+      expect(state.canAdd()).toBe(false);
+
       fill(state, 'https://www.acme-motors.example', 'Acme Motors Example');
       expect(state.canAdd()).toBe(true);
     });
 
-    it.each([['acme-motors.example'], ['http://acme-motors.example/'], ['www.acme-motors.example/about']])('accepts the website %s', async (website) => {
-      const state = await mountState();
-      fill(state, website, 'Acme Motors Example');
+    it.each([['acme-motors.example'], ['http://acme-motors.example/'], ['www.acme-motors.example/about'], ['corp.k8s.example'], ['blog.vendor-corp.example']])(
+      'accepts the website %s',
+      async (website) => {
+        const state = await mountState();
+        fill(state, website, 'Acme Motors Example');
 
-      expect(state.form.controls.website.valid).toBe(true);
-    });
+        expect(state.form.controls.website.valid).toBe(true);
+      }
+    );
   });
 
-  it('creates the company with the bare domain and closes with it', async () => {
+  it('creates the company with its lowercase host and closes with it', async () => {
     const state = await mountState();
-    fill(state, 'https://www.acme-motors.example/', '  Acme Motors Example ');
+    fill(state, 'https://www.Acme-Motors.example/about', '  Acme Motors Example ');
 
     state.add();
 
@@ -114,6 +124,8 @@ describe('AddCompanyDialogComponent', () => {
 
     expect(dialogRef.close).not.toHaveBeenCalled();
     expect(state.error()).toEqual(error);
+    // "Already exists" waits for an edit; any other failure may pass, so Add stays available to retry.
+    expect(state.canAdd()).toBe(error.kind === 'failed');
   });
 
   it('shows the failure when the domain check itself fails', async () => {

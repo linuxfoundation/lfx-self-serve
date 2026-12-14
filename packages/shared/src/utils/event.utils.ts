@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_SOURCE_BACKFILL } from '../constants/events.constants';
+import {
+  EVENT_SOURCE_BACKFILL,
+  ORG_SEARCH_COMPANY_DOMAIN_MAX_LENGTH,
+  ORG_SEARCH_COMPANY_DOMAIN_REGEX,
+  ORG_SEARCH_COMPANY_WEBSITE_MAX_LENGTH,
+} from '../constants/events.constants';
 import { toLocalDateOnlyString } from './date-time.utils';
 import { sanitizeFilename } from './file.utils';
 
@@ -143,21 +148,36 @@ export function buildVisaLetterFileName(eventName: string | null | undefined, at
 }
 
 /**
- * Reduces a company website to the bare domain organization-service stores and matches on: drops the
- * http(s) scheme, a `www.` prefix and one trailing slash, e.g. `https://www.acme.example/` → `acme.example`.
+ * Reduces a company website to the lowercase host organization-service stores and compares websites on: drops the
+ * scheme, a `www.` prefix, any port, path, query and fragment, e.g. `HTTPS://www.Acme.example/about` → `acme.example`.
  */
 export function normalizeCompanyWebsite(website: string): string {
-  let domain = website.trim();
-  const schemeIndex = domain.indexOf('://');
-  if (schemeIndex > -1) {
-    domain = domain.substring(schemeIndex + 3);
+  const trimmed = website.trim();
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let host: string;
+  try {
+    host = new URL(withScheme).hostname;
+  } catch {
+    host = trimmed.replace(/^https?:\/\//i, '').split(/[/?#]/)[0];
   }
-  const wwwIndex = domain.indexOf('www.');
-  if (wwwIndex > -1) {
-    domain = domain.substring(wwwIndex + 4);
+  return host.toLowerCase().replace(/^www\./, '');
+}
+
+/**
+ * True when `website` is an http(s) URL, or a bare domain, whose host organization-service accepts as a company domain
+ * (`ORG_SEARCH_COMPANY_DOMAIN_REGEX`). Shared by the Add Company dialog and the server, so both refuse the same values.
+ */
+export function isValidCompanyWebsite(website: string): boolean {
+  const trimmed = website.trim();
+  if (!trimmed || trimmed.length > ORG_SEARCH_COMPANY_WEBSITE_MAX_LENGTH || /\s/.test(trimmed)) {
+    return false;
   }
-  if (domain.endsWith('/')) {
-    domain = domain.slice(0, -1);
+  // Another scheme (ftp://, javascript://) is never a company website.
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
+    return false;
   }
-  return domain;
+  const domain = normalizeCompanyWebsite(trimmed);
+  return (
+    domain.length <= ORG_SEARCH_COMPANY_DOMAIN_MAX_LENGTH && ORG_SEARCH_COMPANY_DOMAIN_REGEX.test(domain) && !domain.startsWith('-') && !domain.endsWith('-')
+  );
 }

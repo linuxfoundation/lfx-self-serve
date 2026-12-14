@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { buildCertificateFileName, buildVisaLetterFileName, isBackfillEventSource, normalizeCompanyWebsite } from './event.utils';
+import { buildCertificateFileName, buildVisaLetterFileName, isBackfillEventSource, isValidCompanyWebsite, normalizeCompanyWebsite } from './event.utils';
 
 describe('isBackfillEventSource', () => {
   it('matches the canonical value', () => {
@@ -184,8 +184,31 @@ describe('normalizeCompanyWebsite', () => {
     ['http://acme-motors.example', 'acme-motors.example'],
     ['www.acme-motors.example', 'acme-motors.example'],
     ['acme-motors.example', 'acme-motors.example'],
-    ['  https://acme-motors.example/about  ', 'acme-motors.example/about'],
+    ['  https://acme-motors.example/about?x=1#top  ', 'acme-motors.example'],
+    ['HTTPS://WWW.Acme-Motors.example:8443/', 'acme-motors.example'],
+    ['corp.k8s.example/', 'corp.k8s.example'],
   ])('reduces %s to %s', (website, expected) => {
     expect(normalizeCompanyWebsite(website)).toBe(expected);
   });
+});
+
+describe('isValidCompanyWebsite', () => {
+  it.each([
+    ['acme-motors.example'],
+    ['https://www.acme-motors.example/about'],
+    ['blog.vendor-corp.example'],
+    ['corp.k8s.example'],
+    ['httpie.example'],
+    ['awwwards.example'],
+    ['HTTPS://Acme-Motors.example'],
+  ])('accepts %s', (website) => {
+    expect(isValidCompanyWebsite(website)).toBe(true);
+  });
+
+  it.each([[''], ['not a website'], ['https://'], ['acme-motors'], ['ftp://acme-motors.example'], ['-acme.example'], [`https://${'a'.repeat(250)}.example`]])(
+    'refuses %j',
+    (website) => {
+      expect(isValidCompanyWebsite(website)).toBe(false);
+    }
+  );
 });

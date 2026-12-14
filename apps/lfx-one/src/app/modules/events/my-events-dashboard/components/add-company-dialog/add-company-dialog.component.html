@@ -47,7 +47,7 @@
         data-testid="add-company-name" />
       @if (form.controls.name.invalid && form.controls.name.touched) {
         <span id="add-company-name-error" class="text-xs text-red-500" data-testid="add-company-name-error">
-          @if (form.controls.name.hasError('required')) {
+          @if (form.controls.name.hasError('required') || form.controls.name.hasError('trimmedRequired')) {
             Company Name is required
           } @else {
             Enter at least 2 characters
