@@ -99,6 +99,10 @@ export interface ProjectSettings {
   executive_director?: UserInfo | null;
   program_manager?: UserInfo | null;
   opportunity_owner?: UserInfo | null;
+  /** UID of the project's formation committee; absent or empty when not marked. */
+  formation_committee_uid?: string | null;
+  /** UID of the project's formation mailing list; absent or empty when not marked. */
+  formation_mailing_list_uid?: string | null;
   created_at: string;
   updated_at: string;
 }

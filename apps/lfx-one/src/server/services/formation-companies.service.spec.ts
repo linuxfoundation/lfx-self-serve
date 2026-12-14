@@ -15,6 +15,7 @@ const getListMembers = vi.fn();
 const getMeetings = vi.fn();
 const getPastMeetingParticipants = vi.fn();
 const getOrgLensAccountContext = vi.fn();
+const proxyRequest = vi.fn();
 
 vi.mock('./access-check.service', () => ({
   AccessCheckService: class {
@@ -43,7 +44,11 @@ vi.mock('./organization.service', () => ({
     public getOrgLensAccountContext = (...args: unknown[]) => getOrgLensAccountContext(...args);
   },
 }));
-vi.mock('./microservice-proxy.service', () => ({ MicroserviceProxyService: class {} }));
+vi.mock('./microservice-proxy.service', () => ({
+  MicroserviceProxyService: class {
+    public proxyRequest = (...args: unknown[]) => proxyRequest(...args);
+  },
+}));
 vi.mock('../helpers/query-service.helper', () => ({ fetchAllQueryResources: (...args: unknown[]) => fetchAllQueryResources(...args) }));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
@@ -79,6 +84,7 @@ function setUpstream(opts: {
   getMeetings.mockResolvedValue({ data: opts.meetings ?? [], page_token: undefined });
   getPastMeetingParticipants.mockImplementation(async (_req: unknown, id: string) => opts.participants?.[id] ?? []);
   getOrgLensAccountContext.mockResolvedValue(opts.accounts ?? []);
+  proxyRequest.mockResolvedValue({ resources: [] });
 }
 
 describe('FormationCompaniesService', () => {
@@ -432,5 +438,90 @@ describe('FormationCompaniesService', () => {
       'membership_level',
       'name',
     ]);
+  });
+
+  describe('formation markers in project settings', () => {
+    const setMarkers = (data: Record<string, unknown> | null): void => {
+      proxyRequest.mockResolvedValue({ resources: data ? [{ type: 'project_settings', id: 'p1', data }] : [] });
+    };
+
+    it('reads only the marked committee and mailing list when the settings name them', async () => {
+      getCommittees.mockResolvedValue([{ uid: 'c1' }, { uid: 'c2' }]);
+      getCommitteeMembers.mockImplementation(async (_req: unknown, uid: string) => [{ organization: { name: uid === 'c2' ? 'Formation Co' : 'Other Co' } }]);
+      fetchAllQueryResources.mockResolvedValue([{ uid: 'l1' }, { uid: 'l2' }]);
+      getListMembers.mockImplementation(async (_req: unknown, uid: string) => [{ organization: uid === 'l2' ? 'Formation Co' : 'Other Co' }]);
+      setMarkers({ formation_committee_uid: 'c2', formation_mailing_list_uid: 'l2' });
+
+      const result = await service.getCompanies(req, 'p1');
+
+      expect(getCommitteeMembers).toHaveBeenCalledTimes(1);
+      expect(getCommitteeMembers.mock.calls[0][1]).toBe('c2');
+      expect(getListMembers).toHaveBeenCalledTimes(1);
+      expect(getListMembers.mock.calls[0][1]).toBe('l2');
+      expect(result.rows.map((row) => row.name)).toEqual(['Formation Co']);
+      expect(proxyRequest).toHaveBeenCalledWith(
+        req,
+        'LFX_V2_SERVICE',
+        '/query/resources',
+        'GET',
+        expect.objectContaining({ type: 'project_settings', filters_or: ['uid:p1'] })
+      );
+    });
+
+    it('uses every committee and list when the settings carry no markers', async () => {
+      getCommittees.mockResolvedValue([{ uid: 'c1' }, { uid: 'c2' }]);
+      getCommitteeMembers.mockResolvedValue([]);
+      fetchAllQueryResources.mockResolvedValue([{ uid: 'l1' }, { uid: 'l2' }]);
+      getListMembers.mockResolvedValue([]);
+      setMarkers({ formation_committee_uid: '', formation_mailing_list_uid: null });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(getCommitteeMembers).toHaveBeenCalledTimes(2);
+      expect(getListMembers).toHaveBeenCalledTimes(2);
+    });
+
+    it('narrows each source independently', async () => {
+      getCommittees.mockResolvedValue([{ uid: 'c1' }, { uid: 'c2' }]);
+      getCommitteeMembers.mockResolvedValue([]);
+      fetchAllQueryResources.mockResolvedValue([{ uid: 'l1' }, { uid: 'l2' }]);
+      getListMembers.mockResolvedValue([]);
+      setMarkers({ formation_committee_uid: 'c1' });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(getCommitteeMembers).toHaveBeenCalledTimes(1);
+      expect(getListMembers).toHaveBeenCalledTimes(2);
+    });
+
+    it('falls back to everything, with a warning, when a marker matches no record on the project', async () => {
+      getCommittees.mockResolvedValue([{ uid: 'c1' }, { uid: 'c2' }]);
+      getCommitteeMembers.mockResolvedValue([]);
+      setMarkers({ formation_committee_uid: 'not-on-this-project' });
+
+      await service.getCompanies(req, 'p1');
+
+      expect(getCommitteeMembers).toHaveBeenCalledTimes(2);
+      expect(logger.warning).toHaveBeenCalledWith(req, 'get_formation_companies', expect.stringContaining('Marked formation record not found'), {
+        kind: 'committee',
+      });
+    });
+
+    it('falls back to everything and still returns the list when the settings read fails', async () => {
+      getCommittees.mockResolvedValue([{ uid: 'c1' }, { uid: 'c2' }]);
+      getCommitteeMembers.mockResolvedValue([{ organization: { name: 'Acme Corp' } }]);
+      proxyRequest.mockRejectedValue(new Error('query-service down'));
+
+      const result = await service.getCompanies(req, 'p1');
+
+      expect(getCommitteeMembers).toHaveBeenCalledTimes(2);
+      expect(result.rows.map((row) => row.name)).toEqual(['Acme Corp']);
+      expect(logger.warning).toHaveBeenCalledWith(
+        req,
+        'get_formation_companies',
+        expect.stringContaining('Formation markers lookup failed'),
+        expect.anything()
+      );
+    });
   });
 });
