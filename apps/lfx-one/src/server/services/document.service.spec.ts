@@ -352,6 +352,25 @@ describe('DocumentService.getMyDocuments — mailing list documents', () => {
     expect(unresolved?.mailingListUid).toBeUndefined();
   });
 
+  it('resolves a list synced from v1, whose title is blank and whose uid is the numeric group id, by its group name', async () => {
+    fetchAllQueryResourcesMock.mockImplementation(async (_req: Request, fetchPage: (pageToken?: string) => Promise<{ type?: string }>) => {
+      const { type } = await fetchPage();
+      if (type === 'groupsio_artifact') return [artifact('a1', 145863)];
+      if (type === 'groupsio_mailing_list') return [{ uid: '145863', group_id: 145863, group_name: 'technical-committee', title: '' }];
+      return [];
+    });
+    checkAccessMock.mockResolvedValue(new Map([['145863#writer', true]]));
+
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    expect(checkAccessMock).toHaveBeenCalledWith(req, [{ resource: 'groupsio_mailing_list', id: '145863', access: 'writer' }]);
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a1')).toMatchObject({
+      groupOrMeetingName: 'technical-committee',
+      mailingListUid: '145863',
+      mailingListWritable: true,
+    });
+  });
+
   it('shows a renamed document under its LFX name and an unrenamed one under its link', async () => {
     fetchAllQueryResourcesMock.mockImplementation(async (_req: Request, fetchPage: (pageToken?: string) => Promise<{ type?: string }>) => {
       const { type } = await fetchPage();

@@ -39,6 +39,8 @@ router.get('/programs/:programId/mentors', (req, res, next) => adminController.g
 // A read, so open while impersonating; POST only so the search, which can be an email, stays out of the logged URL.
 router.post('/programs/:programId/mentor-candidates', (req, res, next) => adminController.getMentorCandidates(req, res, next));
 router.get('/programs/:programId/terms', (req, res, next) => adminController.getProgramTerms(req, res, next));
+router.get('/programs/:programId/activity/access', (req, res, next) => adminController.getProgramActivityAccess(req, res, next));
+router.get('/programs/:programId/activity', (req, res, next) => adminController.getProgramActivity(req, res, next));
 router.get('/applications/:applicationId/tasks', (req, res, next) => adminController.getApplicationTasks(req, res, next));
 router.patch('/applications/:applicationId/status', blockDuringImpersonation, (req, res, next) => adminController.updateApplicationStatus(req, res, next));
 router.put('/applications/:applicationId/note', blockDuringImpersonation, (req, res, next) => adminController.updateApplicationNote(req, res, next));

@@ -20,8 +20,14 @@ import type {
   RedditKeywordsWindow,
   RedditKeywordsWindowOption,
 } from '../interfaces/campaign-optimize.interface';
-import type { CampaignMetricsWindow } from '../interfaces/campaign.interface';
-import { CAMPAIGN_METRICS_WINDOWS, CAMPAIGN_PLATFORM_SHORT_NAMES, isCanonicalPositiveInt64, MICROSOFT_KEYWORDS_WINDOWS } from './campaign.constants';
+import type { CampaignAdStrengthPanelState, CampaignMetricsWindow } from '../interfaces/campaign.interface';
+import {
+  CAMPAIGN_METRICS_WINDOWS,
+  CAMPAIGN_PLATFORM_SHORT_NAMES,
+  CAMPAIGN_STATUSES_NOT_REUSED,
+  isCanonicalPositiveInt64,
+  MICROSOFT_KEYWORDS_WINDOWS,
+} from './campaign.constants';
 
 // ---------------------------------------------------------------------------
 // Optimize-tab reads and levers proxied to lfx-v2-campaign-service
@@ -428,6 +434,66 @@ export const CAMPAIGN_LIVE_METRICS_READ_ERRORS: Readonly<Record<number, string>>
   500: 'The live counters could not be read because of a connection problem an administrator must fix.',
   503: 'The platform could not be reached, or answered with something LFX One could not trust. Try again.',
 };
+
+/** What the Ad Strength check (#7137) says when its read fails, by status; a 409 keeps campaign-service's own sentence. */
+export const CAMPAIGN_AD_STRENGTH_READ_ERRORS: Readonly<Record<number, string>> = {
+  400: 'Ad Strength is read for Google Ads campaigns only.',
+  403: 'You do not have permission to read this campaign.',
+  404: 'Ad Strength is not available here: this project has no Google Ads connection, or this deployment does not serve it.',
+  500: 'Ad Strength could not be read because of a connection problem an administrator must fix.',
+  503: 'Google could not be reached, or answered with something LFX One could not trust. Try again.',
+};
+
+/**
+ * The code on the BFF's own 404 when this deployment does not serve the Ad Strength route (its flag
+ * is off). campaign-service's 404s arrive as `NOT_FOUND`, so the client relays their sentence and
+ * shows the fixed one for this code.
+ */
+export const CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE = 'CAMPAIGN_AD_STRENGTH_NOT_SERVED';
+
+/** The Ad Strength panel before the operator asks for a read. */
+export const CAMPAIGN_AD_STRENGTH_PANEL_IDLE: CampaignAdStrengthPanelState = { status: 'idle', summary: null, message: '' };
+
+/**
+ * The statuses an "Already created" row can be abandoned from (#7148): campaign-service's
+ * reconciliation markers (`CampaignStatusNeedsReconciliation`), a create left unresolved. Abandon
+ * (`abandon-campaign`, lfx-v2-campaign-service#774) also needs the create's job to have finished;
+ * only campaign-service can see that, and it answers 409 when it has not. The same three markers a
+ * repeat create does not reuse (`CAMPAIGN_STATUSES_NOT_REUSED`), so the two cannot drift apart.
+ */
+export const CAMPAIGN_ABANDONABLE_STATUSES: readonly string[] = CAMPAIGN_STATUSES_NOT_REUSED;
+
+/**
+ * What the Abandon control (#7148) says when abandon fails, by status. A 409 keeps campaign-service's
+ * own sentence (not unresolved, or its create still running).
+ */
+export const CAMPAIGN_ABANDON_ERRORS: Readonly<Record<number, string>> = {
+  403: 'Only global marketing ops can abandon a campaign.',
+  404: 'Abandoning is not available here: this deployment does not serve it yet.',
+  412: 'This campaign changed since the list was read. Reload the list and try again.',
+  428: 'This campaign changed since the list was read. Reload the list and try again.',
+  503: 'campaign-service could not be reached, or could not check your access. Try again.',
+};
+
+/** A 409's fallback when the response carried no readable reason. */
+export const CAMPAIGN_ABANDON_CONFLICT_FALLBACK =
+  'This campaign cannot be abandoned now: its create is still running, or it is no longer unresolved. Reload the list and try again.';
+
+/** Any other failure. */
+export const CAMPAIGN_ABANDON_FALLBACK = 'The campaign could not be abandoned. Try again.';
+
+/**
+ * The code on the BFF's own 404 when this deployment does not serve abandon (its flag is off, or
+ * campaign-service predates the route).
+ */
+export const CAMPAIGN_ABANDON_NOT_SERVED_CODE = 'CAMPAIGN_ABANDON_NOT_SERVED';
+
+/** A 409's fallback when the response carried no readable reason. */
+export const CAMPAIGN_AD_STRENGTH_READ_CONFLICT_FALLBACK =
+  'Ad Strength cannot be read for this campaign: it is not created on Google yet, or belongs to a different ad account than this project now uses.';
+
+/** Any other failure. */
+export const CAMPAIGN_AD_STRENGTH_READ_FALLBACK = 'Ad Strength could not be read. Try again.';
 
 /** A 409's fallback when the response carried no readable reason. */
 export const CAMPAIGN_LIVE_METRICS_READ_CONFLICT_FALLBACK =

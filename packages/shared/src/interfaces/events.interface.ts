@@ -14,14 +14,14 @@ import type { EventRegistration } from './event-registration.interface';
  */
 export type EventStatusFilter = 'Active' | 'Planned' | 'Pending' | 'Completed' | 'coming-soon';
 
+/** The foundation events list's Type filter: the raw EVENT_CATEGORY values it can narrow to. */
+export type EventTypeFilter = 'Conference' | 'Project Event';
+
 /**
  * Canonical display values for a user's My Events registration status.
  * Derived from the {@link MY_EVENT_STATUS} constant so the union stays in sync with it.
  */
 export type MyEventStatus = (typeof MY_EVENT_STATUS)[keyof typeof MY_EVENT_STATUS];
-
-/** Registration view on the My Events Upcoming tab: only the user's registrations, or every upcoming event. */
-export type MyEventsUpcomingView = 'registered' | 'all';
 
 /**
  * Event item for the My Events dashboard
@@ -122,6 +122,13 @@ export interface MyEventRow {
   TRAVEL_FUND_END_TS: Date | string | null;
 }
 
+/** The action a Recommended-for-you row offers, named from the server-resolved registration mode. */
+export interface RecommendedEventAction {
+  label: string;
+  icon: string;
+  target: { href: string; internal: boolean };
+}
+
 /**
  * Paginated API response for my events
  */
@@ -171,6 +178,8 @@ export interface FoundationEvent {
   isPast: boolean;
   /** Number of attendees (only populated for past events) */
   attendees: number | null;
+  /** True only when the event workspace can open for this row: the shared Health Metrics service holds a record for the event id, and the caller may see it. */
+  hasWorkspace: boolean;
 }
 
 /**
@@ -321,6 +330,10 @@ export interface GetEventsParams {
   searchQuery?: string;
   /** Filter by event status. See {@link EventStatusFilter} for supported values. */
   status?: EventStatusFilter;
+  /** Narrow to one event category (Conference or Project Event). */
+  category?: EventTypeFilter;
+  /** The selected foundation's slug; with it the response marks which rows have an event workspace. */
+  foundationSlug?: string;
   sortField?: string;
   pageSize?: number;
   offset?: number;
@@ -600,6 +613,8 @@ export interface GetEventsOptions {
   searchQuery?: string;
   /** Filter by event status. See {@link EventStatusFilter} for supported values. */
   status?: EventStatusFilter;
+  /** Narrow to one event category (Conference or Project Event). */
+  category?: EventTypeFilter;
   sortField?: string;
   pageSize: number;
   offset: number;

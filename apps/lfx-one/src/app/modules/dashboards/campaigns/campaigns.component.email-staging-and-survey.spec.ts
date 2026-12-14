@@ -70,6 +70,7 @@ describe('CampaignsComponent — email delivery channel', () => {
     emailCopy: WritableSignal<EmailBriefCopy | null>;
     emailCtaDestination: Signal<string>;
     generatedDestinations: Signal<string[]>;
+    emailExtractedLinks: Signal<string[]>;
     emailBodyHtmlPreview: Signal<string>;
     emailCtaUnlinkedLabel: Signal<string>;
     emailHeroImageHost: Signal<string>;
@@ -1302,6 +1303,25 @@ describe('CampaignsComponent — email delivery channel', () => {
 
       const cfg = create.mock.calls[0][0].hubspotConfig;
       expect(cfg?.secondaryLinkUrls).toEqual(['https://kubecon.example/eu/cfp', 'https://training.linuxfoundation.org/venue']);
+    });
+
+    /**
+     * A survey email ends with campaign-service's standing disclosure block, whose Privacy Policy address
+     * has no event page to be published by. Without being vouched for here it lost its href in the preview
+     * and again in the staged draft. Event emails must not gain it.
+     */
+    it('vouches for the survey disclosure link on the survey surface only', STATE_ONLY, () => {
+      selectEmail();
+      expect(internals().emailExtractedLinks()).toEqual([]);
+
+      internals().selectorForm.controls.deliveryType.setValue('survey');
+      fixture.detectChanges();
+
+      expect(internals().emailExtractedLinks()).toEqual(['https://linuxfoundation.org/privacy']);
+      expect(internals().generatedDestinations()).toContain('https://linuxfoundation.org/privacy');
+
+      selectEmail();
+      expect(internals().emailExtractedLinks()).toEqual([]);
     });
 
     it('omits the CTA when the registration URL is not an http(s) URL', STATE_ONLY, async () => {
@@ -2893,6 +2913,39 @@ describe('CampaignsComponent — email delivery channel', () => {
 
       expect(seq().sequenceUnresolvedBriefIds()).toEqual(held ? ['brief-1'] : []);
       expect(seq().canStageSequence()).toBe(!held);
+    });
+
+    it('refuses to stage a series whose sends carry no copy, and allows the same series once written', STATE_ONLY, () => {
+      selectSurvey();
+      seq().emailBriefOutput.set(surveyBrief);
+      seq().selectedEmailTemplateId.set('hs-1');
+      seq().emailAudience.set({ id: 'aud-1', status: 'built' } as never);
+      const blank = { subject: '', preheader: '', body: '', cta: '', ctaUrl: '' } as EmailBriefCopy;
+      seq().surveySequenceSends.set([{ stage: 'Survey Promo', label: 'Survey Promotion', briefId: 'brief-1', copy: blank }]);
+
+      // Staged like this the create sends `subject` and `bodyHtml` up empty, upstream leaves the
+      // cloned template's own words in place, and the draft reads as another campaign's email.
+      expect(seq().canStageSequence(), 'stage a series with no copy').toBe(false);
+
+      // The ONLY thing changed between the two assertions is the copy, so nothing else can be
+      // what moved the guard.
+      seq().surveySequenceSends.set([{ stage: 'Survey Promo', label: 'Survey Promotion', briefId: 'brief-1', copy: copyFor('Survey Promo') }]);
+      expect(seq().canStageSequence(), 'stage the same series once written').toBe(true);
+    });
+
+    it.each([
+      ['a blank subject', { subject: '' }],
+      ['a body with no visible text', { body: '<p><span></span></p>' }],
+    ])('refuses the series when one send has %s: a blank field is staged as the template wrote it', STATE_ONLY, (_label, missing) => {
+      selectSurvey();
+      seq().emailBriefOutput.set(surveyBrief);
+      seq().selectedEmailTemplateId.set('hs-1');
+      seq().emailAudience.set({ id: 'aud-1', status: 'built' } as never);
+      seq().surveySequenceSends.set([
+        { stage: 'Survey Promo', label: 'Survey Promotion', briefId: 'brief-1', copy: { ...copyFor('Survey Promo'), ...missing } as EmailBriefCopy },
+      ]);
+
+      expect(seq().canStageSequence()).toBe(false);
     });
 
     it('does not hold a send of a series that was reset while its create was in flight', STATE_ONLY, async () => {

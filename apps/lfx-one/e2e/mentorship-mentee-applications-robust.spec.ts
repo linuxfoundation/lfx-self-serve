@@ -132,4 +132,55 @@ test.describe('Mentee applications — Robust Tests', () => {
       release();
     });
   });
+
+  test.describe('Completion letter', () => {
+    const GRADUATED_APPLICATION_ID = '2d8a3b4c-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+    const ACCEPTED_APPLICATION_ID = '1c7f2a3b-4d5e-4f6a-9b7c-8d9e0f1a2b3c';
+    const letterTestId = (id: string) => `mentee-overview-completion-letter-${id}`;
+    const application = (id: string, upstreamStatus: string) => ({
+      id,
+      programId: `prog-${id}`,
+      programName: 'Test Program',
+      term: { id: 'term-1', name: 'Fall 2026' },
+      upstreamStatus,
+      createdOn: '2026-06-01T10:00:00Z',
+      updatedOn: '2026-06-02T10:00:00Z',
+      tasks: [],
+    });
+
+    test.beforeEach(async ({ page }) => {
+      const data = [application(ACCEPTED_APPLICATION_ID, 'accepted'), application(GRADUATED_APPLICATION_ID, 'graduated')];
+      await stubMenteeApplications(page, 200, JSON.stringify({ data, total: data.length }));
+    });
+
+    test('Overview offers the completion letter on the graduated card only', async ({ page }) => {
+      await openMenteeTab(page, MENTEE_OVERVIEW_URL);
+
+      await expect(page.getByTestId('mentee-application-card')).toHaveCount(2, { timeout: MENTEE_PROFILE_LOAD_TIMEOUT });
+      await expect(page.locator('button[data-testid^="mentee-overview-completion-letter-"]')).toHaveCount(1);
+      await expect(page.getByTestId(letterTestId(ACCEPTED_APPLICATION_ID))).toHaveCount(0);
+      const letter = page.getByTestId(letterTestId(GRADUATED_APPLICATION_ID));
+      await expect(letter).toBeEnabled();
+      await expect(letter).toHaveAttribute('aria-busy', 'false');
+    });
+
+    test('Overview disables the completion letter and marks it busy while the send is in flight', async ({ page }) => {
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/api/mentorship/mentee/applications/*/completion-letter', async (route) => {
+        await held;
+        await route.fulfill({ status: 204, body: '' });
+      });
+
+      await openMenteeTab(page, MENTEE_OVERVIEW_URL);
+      const letter = page.getByTestId(letterTestId(GRADUATED_APPLICATION_ID));
+      await expect(letter).toBeVisible({ timeout: MENTEE_PROFILE_LOAD_TIMEOUT });
+
+      await letter.click();
+
+      await expect(letter).toBeDisabled();
+      await expect(letter).toHaveAttribute('aria-busy', 'true');
+      release();
+    });
+  });
 });

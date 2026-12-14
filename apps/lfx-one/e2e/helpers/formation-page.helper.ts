@@ -128,11 +128,11 @@ export async function gotoFormationsQueue(page: Page): Promise<void> {
   skipWhenAuthMissing(page);
 }
 
-/** Navigates straight to the queue's per-formation drill-down (LFXV2-3386) with `?project=` naming the foundation. */
+/** Opens a formation project's own Dashboard (#7083), which carries the status block and the formation cards. */
 export async function gotoFormationDetail(page: Page, slug: string): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   skipWhenAuthMissing(page);
-  await page.goto(`/foundation/formations/${slug}?project=${FOUNDATION_SLUG}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`/project/overview?project=${slug}`, { waitUntil: 'domcontentloaded' });
   skipWhenAuthMissing(page);
 }
 
@@ -189,7 +189,7 @@ export const FORMATION_ANNOUNCEMENT_DATE = MOCK_FORMATION_ANNOUNCEMENT_DATE;
 export const FORMATION_ANNOUNCEMENT_DATE_LABEL = 'Oct 25, 2026';
 
 /**
- * Mocks everything the formation page (`/foundation/formations/:slug`) reads. The page reads the project record only — there is no
+ * Mocks everything a formation project's Dashboard reads. The page reads the project record only — there is no
  * checklist read (#7028) — plus the pipeline summary (expected launch, Formation Lead) and the people card.
  */
 export async function mockFormationPageApis(
@@ -259,7 +259,7 @@ export async function mockFormationPageApis(
 }
 
 /**
- * Opens the formation page (`/foundation/formations/:slug`) as an auditor of the foundation: the flag, persona, lens items and the
+ * Opens a formation project's Dashboard as an auditor: the flag, persona, lens items and the
  * foundation project are stubbed first so the route's auditor guard and `?project=` seeding pass.
  */
 export async function gotoFormationPageAsAuditor(page: Page, slug: string): Promise<void> {

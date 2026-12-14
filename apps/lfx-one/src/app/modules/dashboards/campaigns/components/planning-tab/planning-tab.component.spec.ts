@@ -5913,6 +5913,7 @@ describe('PlanningTabComponent newsletter mode', () => {
     generate(): void;
     newsletterReferences: { set(v: unknown[]): void };
     newsletterReferencesState: { set(v: string): void };
+    newsletterBrandsState: { set(v: string): void };
     newsletterReferencesBrand: { set(v: string): void };
     selectedReferenceIds(): string[];
     onToggleNewsletterReference(id: string): void;
@@ -6024,6 +6025,29 @@ describe('PlanningTabComponent newsletter mode', () => {
 
     expect(internals().selectedReferenceIds()).toEqual([]);
     expect(internals().canGenerate()).toBe(false);
+  });
+
+  /**
+   * The portal reads behind the brand list and the previous issues take tens of seconds. The panel
+   * names the read that is running (product feedback, 2026-12-03); one panel at a time.
+   */
+  it('shows which portal read is running, in place of a loading line', () => {
+    const host = fixture.nativeElement as HTMLElement;
+    const states = (panel: Element | null): string[] =>
+      Array.from(panel?.querySelectorAll('[data-testid="campaigns-newsletter-progress-step"]') ?? []).map((step) => step.getAttribute('data-state') ?? '');
+
+    internals().newsletterBrandsState.set('loading');
+    fixture.detectChanges();
+    expect(states(host.querySelector('[data-testid="planning-newsletter-brands-loading"]'))).toEqual(['active', 'pending']);
+    expect(host.querySelector('[data-testid="planning-newsletter-references-loading"]')).toBeNull();
+
+    internals().newsletterBrandsState.set('loaded');
+    internals().newsletterReferencesState.set('loading');
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="planning-newsletter-brands-loading"]')).toBeNull();
+    expect(states(host.querySelector('[data-testid="planning-newsletter-references-loading"]'))).toEqual(['done', 'active']);
+    // The tab keeps its own sr-only live regions; within the newsletter section, the panel is the only one.
+    expect(host.querySelector('[data-testid="planning-newsletter-section"]')?.querySelectorAll('[role="status"]').length).toBe(1);
   });
 
   it('sends the issue, the notes and the ticked previous issues, newest first', async () => {

@@ -1,22 +1,29 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { NativeRegistrationStatus, RegistrationModeSource, RegistrationSetupReader } from '@lfx-one/shared/interfaces';
-import { RegistrationSetupService } from './registration-setup.service';
+import { EVENT_REGISTRATION_FLAG } from '@lfx-one/shared/constants';
+import { NativeRegistrationStatus, RegistrationModeSource } from '@lfx-one/shared/interfaces';
+import { Request } from 'express';
+
+import { LaunchDarklyServerService } from './launchdarkly-server.service';
 
 /**
- * `RegistrationModeSource` backed by the merged `RegistrationSetupService` (#6563): switch on + config entry + setup resolves.
- * Read-only; never writes to Cvent. Replace this class to move the native check to a separate events service.
+ * `RegistrationModeSource` backed by the `event-registration` user flag alone (#7136): LaunchDarkly decides WHO is offered Register in LFX, never
+ * WHICH events. A flagged person gets `native` for every event; the register page then asks the event service whether that event is served and
+ * shows the "not available yet" fallback when it is not. Anyone else is `off` and keeps the Cvent / event-page link. A flag that cannot be
+ * evaluated, or an unset `LFX_V2_EVENT_SERVICE`, is `off` (fail closed).
  */
-export class SetupBackedRegistrationModeSource implements RegistrationModeSource {
-  public constructor(private readonly setup: RegistrationSetupReader = new RegistrationSetupService()) {}
+export class FlagBackedRegistrationModeSource implements RegistrationModeSource {
+  public constructor(
+    private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance(),
+    private readonly env: NodeJS.ProcessEnv = process.env
+  ) {}
 
-  public async getNativeStatus(req: unknown, slug: string): Promise<NativeRegistrationStatus> {
-    const result = await this.setup.getSetup(req, slug);
-    if (result.status === 'disabled') return 'off';
-    if (result.status === 'unavailable') return 'unavailable';
-    // `mixed` = native config with at least one ticket whose price is not exactly zero (an unreadable, null price counts as priced). Native
-    // completes the $0 tickets; the register page (#6531) hands priced tickets off to the Cvent link.
-    return result.setup.tickets.some((ticket) => !ticket.isFree) ? 'mixed' : 'native';
+  public async getNativeStatus(req: unknown): Promise<NativeRegistrationStatus> {
+    // Without the event service the register page could only fail, so nobody is offered it (the person keeps the Cvent link).
+    if ((this.env['LFX_V2_EVENT_SERVICE'] ?? '').trim() === '') {
+      return 'off';
+    }
+    return (await this.flags.isFlagEnabled(req as Request, EVENT_REGISTRATION_FLAG, false)) ? 'native' : 'off';
   }
 }

@@ -11,7 +11,6 @@ import type {
   MyEventsResponse,
   EventsResponse,
   MyEventOrganizationsResponse,
-  MyEventsUpcomingView,
   MyEventStatus,
   TagSeverity,
   TravelFundAboutMe,
@@ -104,8 +103,20 @@ export const FOUNDATION_EVENT_STATUS_OPTIONS: FilterOption[] = [
   { label: 'Registration Open', value: 'Active' }, // raw DB value; displayed as 'Registration Open'
 ];
 
+/** Type filter on the foundation events list; the values are the raw EVENT_CATEGORY values, bound as SQL parameters. */
+export const FOUNDATION_EVENT_TYPE_OPTIONS: FilterOption[] = [
+  { label: 'All Types', value: null },
+  { label: 'Conferences', value: 'Conference' },
+  { label: 'Project events', value: 'Project Event' },
+];
+
+export const VALID_EVENT_TYPE_VALUES: ReadonlySet<string> = new Set(['Conference', 'Project Event']);
+
 /** Sentinel status value that maps server-side to `EVENT_STATUS IN ('Pending', 'Planned')`. */
 export const COMING_SOON_SENTINEL = 'coming-soon';
+
+/** SQL `LIKE` pattern (escape `!`) for the Gatewaze events-site ids, which repeat events the warehouse already holds. */
+export const GATEWAZE_EVENT_ID_LIKE = 'gatewaze!_%';
 
 export const VALID_EVENT_STATUS_VALUES: ReadonlySet<string> = new Set(['Active', 'Planned', 'Pending', 'Completed', COMING_SOON_SENTINEL]);
 export const VALID_MY_EVENT_STATUS_VALUES: ReadonlySet<string> = new Set(['registered', 'attended', 'not-registered']);
@@ -118,11 +129,11 @@ export const MY_EVENTS_TABS: (FilterPillOption & { id: EventTabId })[] = [
   { id: 'travel-funding', label: 'Travel Funding' },
 ];
 
-/** Upcoming-tab registration view pills in visible order. */
-export const MY_EVENTS_UPCOMING_VIEWS: (FilterPillOption & { id: MyEventsUpcomingView })[] = [
-  { id: 'registered', label: 'My Registrations' },
-  { id: 'all', label: 'All Events' },
-];
+/** Where "Discover events" on the Me lens card goes: the Events page of the Foundation lens. */
+export const DISCOVER_EVENTS_ROUTE = '/foundation/events';
+
+/** Upcoming events the Me lens "Recommended for you" card shows at most (#6536). */
+export const RECOMMENDED_EVENTS_LIMIT = 3;
 
 /** Default tab for the My Events dashboard when `?tab=` is absent or invalid. */
 export const DEFAULT_MY_EVENTS_TAB_ID: EventTabId = 'upcoming';
@@ -200,6 +211,13 @@ export const TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH = 750;
 export const TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH = 1000;
 /** Max length of the underrepresented group "Other" description */
 export const TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH = 255;
+
+/**
+ * Explains the Company search on the visa letter and travel fund forms: unlike the profile's Company
+ * list (`ORGANIZATION_INFO_TOOLTIP`), it searches organization-service, and only a match can be chosen.
+ */
+export const ORG_SEARCH_COMPANY_INFO_TOOLTIP =
+  "Search for your company by name and choose it from the list. The list comes from the Linux Foundation's records, so you can't add a new company here.";
 
 export const TRAVEL_FUND_STEP_ORDER: TravelFundStep[] = ['select-event', 'terms', 'about-me', 'expenses'];
 export const VIS_REQUEST_STEP_ORDER: VisaRequestStep[] = ['select-event', 'terms', 'apply'];

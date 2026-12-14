@@ -84,13 +84,10 @@
           <tr [attr.data-row-index]="rowIndex" [attr.data-testid]="'formations-table-row-' + row.formation_uid">
             <td>
               <div class="flex flex-col gap-0.5 min-w-0">
-                <!-- Opens the formation page in the FOUNDATION context (LFXV2-3386): the child
-                     rides the path param, and queryParamsHandling="preserve" keeps `?project=` naming
-                     the foundation — never `{ project: row.project_slug }`, which would hand the
-                     whole context to the child. -->
+                <!-- Opens the project's own Dashboard, which carries the formation status block (#7083). -->
                 <a
-                  [routerLink]="['/foundation/formations', row.project_slug]"
-                  queryParamsHandling="preserve"
+                  [routerLink]="['/project/overview']"
+                  [queryParams]="{ project: row.project_slug }"
                   class="lfx-table-name-link text-sm"
                   [attr.data-testid]="'formations-table-open-' + row.formation_uid">
                   {{ row.project_name }}

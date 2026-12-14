@@ -1,16 +1,72 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CampaignServiceAccountMonitorCampaign, CampaignServiceMonitorScope, MonitorSystemAccountRead } from '../interfaces/campaign.interface';
+import { MONITOR_DEFAULT_ACCOUNT_OPTION } from '../constants/campaign.constants';
+import {
+  CampaignServiceAccountMonitorCampaign,
+  CampaignServiceMonitorScope,
+  MonitorAccountPickerOption,
+  MonitorSystemAccountRead,
+} from '../interfaces/campaign.interface';
 
 /**
- * Which scope to ask for (#6209): `account` only while `LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR_ACCOUNT_SCOPE`
- * is on, the request opted in (the Monitor tab's `accountWide=true`; the Optimize tab never does), AND the
- * caller's project `global_marketing_ops` check came back granted. Anything else — flag off, no opt-in, a
- * denial, or a check that could not be made — keeps the project-scoped read, the narrower view.
+ * Which scope to ask for (#6209): `account` only while `LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR_ACCOUNT_SCOPE` is on and
+ * the request opted in (`accountWide=true`, sent by the Monitor and Optimize tabs). Every campaign manager of the
+ * project may read it (#7076; decided by the paid-marketing owners on 10–11 Dec, campaign-service#749 admits it on
+ * `campaign_manager`), so no further role is checked. Anything else keeps the project-scoped read.
  */
-export function campaignMonitorScope(flagOn: boolean, requested: boolean, marketingOps: 'granted' | 'denied' | 'unverified'): CampaignServiceMonitorScope {
-  return flagOn && requested && marketingOps === 'granted' ? 'account' : undefined;
+export function campaignMonitorScope(flagOn: boolean, requested: boolean): CampaignServiceMonitorScope {
+  return flagOn && requested ? 'account' : undefined;
+}
+
+/**
+ * An ad-account picker's entries (#7076): the project's own connection's account first, then every account listed for
+ * the platform, each once, by id. Blank ids are dropped, and a blank label shows the id. `withDefault` puts the
+ * "Default account" entry first (no `accountKey`; the server picks), for a panel that has no account of its own.
+ */
+export function monitorAccountPickerOptions(
+  own: MonitorAccountPickerOption | null,
+  listed: readonly MonitorAccountPickerOption[] | null | undefined,
+  withDefault = false
+): MonitorAccountPickerOption[] {
+  const options: MonitorAccountPickerOption[] = withDefault ? [MONITOR_DEFAULT_ACCOUNT_OPTION] : [];
+  const seen = new Set<string>();
+  for (const account of [...(own ? [own] : []), ...(listed ?? [])]) {
+    const key = account.key.trim();
+    if (key === '' || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    options.push({ key, label: account.label.trim() || key });
+  }
+  return options;
+}
+
+/** The picker's selection after its entries change: the current one while it is still offered, else the first entry. */
+export function monitorAccountPickerSelection(options: readonly MonitorAccountPickerOption[], current: string): string {
+  return options.some((option) => option.key === current) ? current : (options[0]?.key ?? '');
+}
+
+/**
+ * The project an Optimize action item's campaigns are managed under when that is NOT the selected project, else `null`
+ * (#7076). Action items name their campaigns only (Google's name several, the others one), so the item is joined to
+ * the read's rows by name: it is withheld only when every row of those names is managed under the same other project
+ * (`campaignMonitorManagedElsewhere`). A name no row carries, a row created outside LFX or by this project, or rows
+ * that disagree keep the item, so the adopt flow stays offered for campaigns created outside LFX.
+ */
+export function campaignMonitorActionItemManagedElsewhere(
+  campaignNames: readonly string[],
+  campaigns: readonly { name: string; recordedProjectId?: string | null }[],
+  selectedProject: string
+): string | null {
+  const owners = new Set(
+    campaigns.filter((c) => campaignNames.includes(c.name)).map((c) => campaignMonitorManagedElsewhere(c.recordedProjectId, selectedProject))
+  );
+  if (owners.size !== 1) {
+    return null;
+  }
+  const [owner] = owners;
+  return owner ?? null;
 }
 
 /**

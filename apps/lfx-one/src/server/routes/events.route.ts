@@ -3,6 +3,8 @@
 
 import { Router } from 'express';
 
+import { EventServiceRegistrationController } from '../controllers/event-service-registration.controller';
+import { EventPaymentsController } from '../controllers/event-payments.controller';
 import { EventsController } from '../controllers/events.controller';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 import { WalletPassController } from '../controllers/wallet-pass.controller';
@@ -10,8 +12,11 @@ import { WalletPassController } from '../controllers/wallet-pass.controller';
 const router = Router();
 const eventsController = new EventsController();
 const walletPassController = new WalletPassController();
+const registrationController = new EventServiceRegistrationController();
+const eventPaymentsController = new EventPaymentsController();
 
 router.get('/', (req, res, next) => eventsController.getMyEvents(req, res, next));
+router.get('/recommended', (req, res, next) => eventsController.getRecommendedEvents(req, res, next));
 router.get('/all', (req, res, next) => eventsController.getEvents(req, res, next));
 router.get('/organizations', (req, res, next) => eventsController.getEventOrganizations(req, res, next));
 router.get('/travel-fund-events', (req, res, next) => eventsController.getTravelFundEvents(req, res, next));
@@ -27,6 +32,18 @@ router.post('/travel-fund-applications', blockDuringImpersonation, (req, res, ne
 router.get('/search-organizations', (req, res, next) => eventsController.searchOrganizations(req, res, next));
 router.get('/certificate', (req, res, next) => eventsController.getCertificate(req, res, next));
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
+// Native registration through lfx-v2-event-service; the service enforces its own per-person rate limits and refuses impersonated sessions.
+// The setup and status reads are blocked too (`blockDuringImpersonation` refuses every method): they carry the target's confirmation number, a check-in credential.
+router.get('/:slug/register/setup', blockDuringImpersonation, (req, res, next) => registrationController.getSetup(req, res, next));
+router.post('/:slug/register', blockDuringImpersonation, (req, res, next) => registrationController.register(req, res, next));
+router.get('/:slug/register/status/:registrationUid', blockDuringImpersonation, (req, res, next) => registrationController.getStatus(req, res, next));
+// Stripe test-mode checkout (#7025), flag `event-payments-stripe`. Charging someone else's card on their behalf is not a thing under impersonation.
+router.get('/payments/reconciliation', (req, res, next) => eventPaymentsController.getReconciliation(req, res, next));
+router.post('/:slug/checkout', blockDuringImpersonation, (req, res, next) => eventPaymentsController.createCheckout(req, res, next));
+// A registered event whose row has no usable slug is keyed by its event id alone.
+router.get('/by-event/:eventId/my-pass', (req, res, next) => walletPassController.getMyPass(req, res, next));
+router.get('/by-event/:eventId/my-pass/apple', (req, res, next) => walletPassController.getApplePass(req, res, next));
+router.get('/by-event/:eventId/my-pass/google', (req, res, next) => walletPassController.getGooglePass(req, res, next));
 router.get('/:slug/my-pass', (req, res, next) => walletPassController.getMyPass(req, res, next));
 router.get('/:slug/my-pass/apple', (req, res, next) => walletPassController.getApplePass(req, res, next));
 router.get('/:slug/my-pass/google', (req, res, next) => walletPassController.getGooglePass(req, res, next));

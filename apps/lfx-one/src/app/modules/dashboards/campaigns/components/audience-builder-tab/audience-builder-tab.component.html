@@ -295,6 +295,30 @@
       }
     }
 
+    @if (pendingStartOver() === 'survey') {
+      <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-start-over-survey">
+        <p class="text-xs text-gray-800">
+          The survey or report text on Planning changed. Redrafting the audience from it replaces the criteria in the builder below, including any you edited.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            (click)="onConfirmStartOver()"
+            [disabled]="selectionLocked() || customCreating()"
+            class="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+            data-testid="campaigns-audience-start-over-survey-confirm">
+            Redraft the audience
+          </button>
+          <button
+            type="button"
+            (click)="onCancelStartOver()"
+            class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+            data-testid="campaigns-audience-start-over-survey-cancel">
+            Keep my audience
+          </button>
+        </div>
+      </div>
+    }
     <!-- One builder serves the Build tab, whether the draft came from the event page or a description. -->
     <div [class.hidden]="mode() === 'reuse'" data-testid="campaigns-audience-custom">
       <lfx-audience-custom-builder

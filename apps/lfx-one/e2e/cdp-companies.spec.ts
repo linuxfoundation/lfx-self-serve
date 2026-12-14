@@ -16,16 +16,17 @@
  *   global-org-auditors included: the audience is LF staff only) get exactly what the server gives an outsider; against
  *   the real BFF an unknown and a malformed id get identical status and body, and search answers an outsider 404.
  * - Navigation: sections the page marks `on` are links, every other Company Lens section is greyed with "Not available
- *   for CDP companies"; off and refused sections render their state; against the real BFF an off section is refused
- *   403 `SECTION_OFF_BY_DESIGN` and a low-activity company's sections 404; every CDP response, stubbed or real, carries
- *   only allow-listed keys (no person-level field).
+ *   for CDP companies"; off and refused sections render their state; against the real BFF every section is on and a
+ *   low-activity company's sections 404; every CDP response, stubbed or real, carries only allow-listed keys (no
+ *   person-level field).
  * - Overview: `/company/{CDP id}` opens `/company/{CDP id}/overview` (the Dashboard address redirects there), with the
  *   non-member page header and no CDP tag.
  * - Projects: the Company Lens Projects page, read-only (lfx-self-serve#6610): the default list with plain-text names
  *   and counts, no Add Project, row menu or More filters, the workspace selector and Employees filter shown disabled,
- *   and no account-only parameter sent; greyed in place while off; against the real BFF its people are anonymous placeholders.
- * - Meetings and Groups: off by design while their flag is off; with it on, rows for LF staff; against the real BFF the
- *   staff identity reads rows when the flag is on.
+ *   and no account-only parameter sent; greyed in place when the page marks it off; against the real BFF its people are
+ *   anonymous placeholders.
+ * - Meetings and Groups: off by design when the page marks them off; otherwise rows for LF staff; against the real BFF
+ *   the staff identity reads rows.
  * - Redirects: merged (CDP redirect, same section), B2B-linked (the company's Company Lens home), unknown, no-activity
  *   and not-enough-activity ids.
  *
@@ -687,7 +688,7 @@ test.describe('CDP companies — reduced page', () => {
       pages: { [OK_ID]: { status: 200, body: okPage('on') } },
       sections: {
         contributions: { status: 200, body: { rows: [] } },
-        events: { status: 403, body: { code: 'SECTION_OFF_BY_DESIGN' } },
+        events: { status: 503, body: { code: 'SECTION_COULD_NOT_VERIFY' } },
         training: { status: 503, body: { code: 'SECTION_COULD_NOT_LOAD' } },
       },
     });
@@ -696,14 +697,14 @@ test.describe('CDP companies — reduced page', () => {
     await expect(page.getByTestId('cdp-company-contributions-state')).toHaveAttribute('data-state', 'section-empty', { timeout: UI_TIMEOUT });
 
     await page.getByTestId('sidebar-cdp-events').click();
-    await expect(page.getByTestId('cdp-company-events-state')).toHaveAttribute('data-state', 'off-by-design', { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId('cdp-company-events-state')).toHaveAttribute('data-state', 'section-could-not-verify', { timeout: UI_TIMEOUT });
 
     await page.getByTestId('sidebar-cdp-training').click();
     await expect(page.getByTestId('cdp-company-training-state')).toHaveAttribute('data-state', 'section-could-not-load', { timeout: UI_TIMEOUT });
     await expect(page.getByTestId('cdp-company-training-retry')).toBeVisible();
   });
 
-  test('real BFF: an off section is refused, and every section answer is company-level only', async ({ page }) => {
+  test('real BFF: every section is on, and every section answer is company-level only', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
     test.skip((await realAudience(page)) !== 'available', 'The harness identity is outside the CDP audience');
@@ -712,50 +713,33 @@ test.describe('CDP companies — reduced page', () => {
     const companyPage = await realPage(page, cdpId);
     test.skip(companyPage.state !== 'ok', `${cdpId} is not a searchable company`);
 
+    expect(companyPage.sections.every((section) => section.state === 'on')).toBe(true);
     // The Overview and Projects read the account endpoints, not the section endpoint.
     for (const section of companyPage.sections.filter((entry) => !CDP_COMPANY_ACCOUNT_PAGE_KEYS.includes(entry.key))) {
       const response = await page.request.get(`/api/companies/${cdpId}/sections/${section.key}`, { failOnStatusCode: false });
       const body = await readJson(response);
       assertCompanyLevelOnly(body, `sections/${section.key}`, section.key === 'profile' && response.status() === 200);
-      if (section.state === 'off-by-design') {
-        expect(response.status(), `${section.key} is off`).toBe(403);
-        expect(body).toEqual({ code: 'SECTION_OFF_BY_DESIGN' });
-      }
     }
-    // The Overview follows its server flag (off by default): either state is valid, and its data follows it.
-    const overview = companyPage.sections.find((section) => section.key === 'overview')?.state;
-    expect(['on', 'off-by-design']).toContain(overview);
     const coverage = await page.request.get(`/api/analytics/org-foundation-coverage?accountId=${cdpId}`, { failOnStatusCode: false });
-    if (overview === 'on') {
-      expect(coverage.status()).toBe(200);
-      // The coverage response's own shape: the CDP id, a count (or null when unread) and foundation labels only.
-      const body = (await readJson(coverage)) as { accountId?: unknown; foundationCount?: unknown; foundations?: unknown };
-      expect(Object.keys(body).sort()).toEqual(['accountId', 'foundationCount', 'foundations']);
-      expect(body.accountId).toBe(cdpId);
-      expect(body.foundationCount === null || typeof body.foundationCount === 'number').toBe(true);
-      for (const foundation of Array.isArray(body.foundations) ? body.foundations : []) {
-        expect(Object.keys(foundation as object).sort()).toEqual(['foundationId', 'foundationName', 'foundationSlug']);
-      }
-    } else {
-      expect(coverage.status()).toBe(403);
-      expect(await readJson(coverage)).toEqual({ code: 'SECTION_OFF_BY_DESIGN' });
+    expect(coverage.status()).toBe(200);
+    // The coverage response's own shape: the CDP id, a count (or null when unread) and foundation labels only.
+    const coverageBody = (await readJson(coverage)) as { accountId?: unknown; foundationCount?: unknown; foundations?: unknown };
+    expect(Object.keys(coverageBody).sort()).toEqual(['accountId', 'foundationCount', 'foundations']);
+    expect(coverageBody.accountId).toBe(cdpId);
+    expect(coverageBody.foundationCount === null || typeof coverageBody.foundationCount === 'number').toBe(true);
+    for (const foundation of Array.isArray(coverageBody.foundations) ? coverageBody.foundations : []) {
+      expect(Object.keys(foundation as object).sort()).toEqual(['foundationId', 'foundationName', 'foundationSlug']);
     }
-    // Projects follows its server flag too; every listed person is an anonymous placeholder.
-    const projectsState = companyPage.sections.find((section) => section.key === 'projects')?.state;
+    // Every person the Projects page lists is an anonymous placeholder.
     const projects = await page.request.get(`/api/orgs/${encodeURIComponent(cdpId)}/lens/projects`, { failOnStatusCode: false });
-    if (projectsState === 'on') {
-      expect(projects.status()).toBe(200);
-      const body = (await readJson(projects)) as OrgLensProjectsResponse;
-      for (const project of body.projects) {
-        expect(project.maintainers).toEqual([]);
-        for (const person of [...project.contributors, ...project.participants]) {
-          expect(person.name).toBe('');
-          expect(person.avatarUrl).toBe('');
-        }
+    expect(projects.status()).toBe(200);
+    const projectsBody = (await readJson(projects)) as OrgLensProjectsResponse;
+    for (const project of projectsBody.projects) {
+      expect(project.maintainers).toEqual([]);
+      for (const person of [...project.contributors, ...project.participants]) {
+        expect(person.name).toBe('');
+        expect(person.avatarUrl).toBe('');
       }
-    } else {
-      expect(projects.status()).toBe(403);
-      expect(await readJson(projects)).toEqual({ code: 'SECTION_OFF_BY_DESIGN' });
     }
   });
 
@@ -781,7 +765,7 @@ test.describe('CDP companies — reduced page', () => {
 // ---------------------------------------------------------------------------------------------------------------
 
 test.describe('CDP companies — Meetings and Groups', () => {
-  test('flag off: both are off by design, greyed in the navigation', async ({ page }) => {
+  test('marked off by the page: both are off by design, greyed in the navigation', async ({ page }) => {
     await stubCdp(page, { availability: AVAILABLE, pages: STANDARD_PAGES });
     await page.goto(`/company/${OK_ID}/groups`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
@@ -790,7 +774,7 @@ test.describe('CDP companies — Meetings and Groups', () => {
     await expect(page.getByTestId('sidebar-cdp-off-groups')).toBeVisible();
   });
 
-  test('flag on: rows for LF staff', async ({ page }) => {
+  test('marked on: rows for LF staff', async ({ page }) => {
     await stubCdp(page, { availability: AVAILABLE, pages: { [OK_ID]: { status: 200, body: okPage('on') } } });
     await page.goto(`/company/${OK_ID}/meetings`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
@@ -799,7 +783,7 @@ test.describe('CDP companies — Meetings and Groups', () => {
     await expect(page.getByTestId('sidebar-cdp-meetings')).toHaveAttribute('href', `/company/${OK_ID}/meetings`);
   });
 
-  test('real BFF: with the flag on, the staff identity reads rows', async ({ page }) => {
+  test('real BFF: the staff identity reads rows', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
     test.skip((await realAudience(page)) !== 'available', 'The harness identity is outside the CDP audience');
@@ -810,16 +794,11 @@ test.describe('CDP companies — Meetings and Groups', () => {
     const cdpId = await realCompanyId(page);
     const companyPage = await realPage(page, cdpId);
     for (const key of ['meetings', 'groups'] as const) {
-      const state = companyPage.sections.find((section) => section.key === key)?.state;
+      expect(companyPage.sections.find((section) => section.key === key)?.state).toBe('on');
       const response = await page.request.get(`/api/companies/${cdpId}/sections/${key}`, { failOnStatusCode: false });
       const body = await readJson(response);
       assertCompanyLevelOnly(body, `sections/${key}`);
-      if (state !== 'on') {
-        expect(response.status()).toBe(403);
-        expect(body).toEqual({ code: 'SECTION_OFF_BY_DESIGN' });
-        continue;
-      }
-      expect(response.status(), `${key} with the flag on, as staff`).toBe(200);
+      expect(response.status(), `${key} as staff`).toBe(200);
       expect(Array.isArray(jsonField(body, 'rows'))).toBe(true);
     }
   });

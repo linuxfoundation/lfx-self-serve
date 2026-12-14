@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DRAFT_STAGE_SENTINEL } from '../constants/project-formation.constants';
 import { ProjectStage } from '../enums/project-stage.enum';
-import { computeIsFoundation, getFormationSubStageLabel, isFormationStage, isTestProjectName } from './project.utils';
+import { computeIsFoundation, getFormationSubStageLabel, isFormationBlockStage, isFormationStage, isTestProjectName } from './project.utils';
 import { TEST_PROJECT_NAMES } from '../constants/project-formation.constants';
 
 describe('isFormationStage', () => {
@@ -77,5 +77,22 @@ describe('test project names (#5619)', () => {
     for (const name of TEST_PROJECT_NAMES) {
       expect(computeIsFoundation({ name, stage: '', legal_entity_type: '', funding: undefined, funding_model: [] })).toBe(true);
     }
+  });
+});
+
+describe('isFormationBlockStage (#7083)', () => {
+  it.each([
+    [ProjectStage.Prospect, true],
+    [ProjectStage.FormationExploratory, true],
+    [ProjectStage.FormationEngaged, true],
+    [ProjectStage.FormationOnHold, true],
+    [ProjectStage.FormationConfidential, true],
+    [ProjectStage.FormationDisengaged, false],
+    [ProjectStage.Active, false],
+    [ProjectStage.Archived, false],
+    [undefined, false],
+    [null, false],
+  ])('%s -> %s', (stage, expected) => {
+    expect(isFormationBlockStage(stage)).toBe(expected);
   });
 });

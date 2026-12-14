@@ -5,7 +5,9 @@
 
 import {
   COMING_SOON_SENTINEL,
+  GATEWAZE_EVENT_ID_LIKE,
   DEFAULT_EVENT_SORT_FIELD,
+  RECOMMENDED_EVENTS_LIMIT,
   DEFAULT_VISA_REQUEST_SORT_FIELD,
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
@@ -100,6 +102,100 @@ export class EventsService {
   public constructor() {
     this.snowflakeService = SnowflakeService.getInstance();
     this.userService = new UserService();
+  }
+
+  /**
+   * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT upcoming events, not yet registered, that belong to a project the user contributes to.
+   * Projects are matched on project id (the slug is resolved to `PROJECT_ID` through `EVENT_REGISTRATIONS`; `SILVER_DIM.EVENTS` carries no slug column), never on the project name.
+   * One warehouse query. Each row's action is the #6530 resolver's `registration`; the list never decides it.
+   */
+  public async getRecommendedEvents(req: Request, registrant: EventRegistrantIdentity, affiliatedProjectSlugs: string[] = []): Promise<MyEventsResponse> {
+    const empty: MyEventsResponse = { data: [], total: 0, pageSize: RECOMMENDED_EVENTS_LIMIT, offset: 0 };
+    const slugs = affiliatedProjectSlugs.map((slug) => slug.toLowerCase());
+    if (slugs.length === 0) return empty;
+
+    const registrantFilter = registrantFilterSql(registrant);
+    const sources = [
+      ...(slugs.length > 0
+        ? [
+            `D.PROJECT_ID IN (
+              SELECT PROJECT_ID FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
+              WHERE LOWER(PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')}) AND PROJECT_ID IS NOT NULL
+            )`,
+          ]
+        : []),
+    ];
+    // Gatewaze/warehouse twins (same project, dates and city, one Gatewaze id and one not) are one event. The keys are nullable, so they
+    // are compared with EQUAL_NULL (two NULLs match) rather than `=`, which would never match a NULL city or project. A registration on either
+    // twin excludes the event (below); the collapse itself runs in QUALIFY, after the scope filter, so a Gatewaze row is dropped only when its
+    // warehouse twin is itself a candidate and not when the twin is out of scope.
+    const twinMatch = (alias: string): string => `(
+      ((${alias}.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!') <> (D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'))
+      AND EQUAL_NULL(${alias}.PROJECT_NAME, D.PROJECT_NAME)
+      AND EQUAL_NULL(${alias}.EVENT_START_DATE, D.EVENT_START_DATE)
+      AND EQUAL_NULL(${alias}.EVENT_END_DATE, D.EVENT_END_DATE)
+      AND EQUAL_NULL(LOWER(${alias}.EVENT_CITY), LOWER(D.EVENT_CITY))
+    )`;
+    const sql = `
+      SELECT
+        D.EVENT_ID,
+        D.EVENT_NAME,
+        D.EVENT_START_DATE,
+        D.EVENT_END_DATE,
+        D.EVENT_LOCATION,
+        D.EVENT_CITY,
+        D.EVENT_COUNTRY,
+        D.PROJECT_ID,
+        D.PROJECT_NAME,
+        NULL AS PROJECT_SLUG,
+        NULL AS ACCOUNT_NAME,
+        NULL AS ACCOUNT_LOGO_URL,
+        NULL AS EVENT_SOURCE,
+        D.EVENT_URL,
+        D.EVENT_REGISTRATION_URL,
+        NULL AS USER_ROLE,
+        NULL AS REGISTRATION_STATUS,
+        NULL AS TF_REQUEST_STATUS,
+        NULL AS VL_REQUEST_STATUS,
+        NULL AS GROSS_REVENUE,
+        NULL AS TAX_AMOUNT,
+        NULL AS NET_REVENUE,
+        NULL AS USER_ATTENDED,
+        FALSE AS IS_REGISTERED,
+        FALSE AS IS_PAST_EVENT,
+        NULL AS TRAVEL_FUND_END_TS,
+        1 AS TOTAL_RECORDS
+      FROM ANALYTICS.SILVER_DIM.EVENTS D
+      WHERE D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
+        AND D.EVENT_IS_PAST = FALSE
+        AND (${sources.join(' OR ')})
+        AND NOT EXISTS (
+          SELECT 1 FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS R
+          JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID
+          WHERE (T.EVENT_ID = D.EVENT_ID OR ${twinMatch('T')})
+            AND (COALESCE(R.IS_COLOCATED_EVENT, FALSE) OR (${registrantFilter.sql} AND R.REGISTRATION_STATUS = 'Accepted'))
+        )
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY D.EVENT_ID ORDER BY D.EVENT_START_DATE) = 1
+        AND NOT (
+          D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+          AND SUM(IFF(D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!', 0, 1)) OVER (
+            PARTITION BY D.PROJECT_NAME, D.EVENT_START_DATE, D.EVENT_END_DATE, LOWER(D.EVENT_CITY)
+          ) > 0
+        )
+      ORDER BY D.EVENT_START_DATE ASC, D.EVENT_ID ASC
+      LIMIT ${RECOMMENDED_EVENTS_LIMIT}
+    `;
+    const binds = [...slugs, ...registrantFilter.binds];
+
+    // A warehouse failure is rethrown, so the card shows "unavailable" rather than asserting there is nothing to recommend.
+    const { rows } = await this.snowflakeService.execute<MyEventRow>(sql, binds);
+
+    const fromWarehouse = await this.withRegistration(
+      req,
+      rows.map((row) => this.mapRowToEvent(row))
+    );
+    const data = fromWarehouse.slice(0, RECOMMENDED_EVENTS_LIMIT);
+    return { data, total: data.length, pageSize: RECOMMENDED_EVENTS_LIMIT, offset: 0 };
   }
 
   public async getMyEvents(req: Request, registrant: EventRegistrantIdentity, options: GetMyEventsOptions): Promise<MyEventsResponse> {
@@ -407,7 +503,9 @@ export class EventsService {
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
     const mapped = result.rows.map((row) => this.mapRowToEvent(row));
     // Past events never show Register, so they skip the (possibly Cvent-backed) resolution.
-    const data = isPast === true ? mapped : await this.withWalletPass(req, await this.withRegistration(req, mapped));
+    // The pass is only for the registered rows of the plain upcoming list: not past rows, and not the visa picker (isVisaRequestAccepted), whose ids are
+    // Salesforce ids. Travel funding has its own endpoint and never reaches this path.
+    const data = isPast === true ? mapped : await this.withWalletPass(req, await this.withRegistration(req, mapped), isVisaRequestAccepted === true);
 
     logger.debug(req, 'get_my_events', 'Fetched events', { count: data.length, total });
 
@@ -511,7 +609,7 @@ export class EventsService {
   }
 
   public async getEvents(req: Request, options: GetEventsOptions): Promise<EventsResponse> {
-    const { isPast, eventId, projectNames, searchQuery, status, sortField: rawSortField, pageSize, offset, sortOrder } = options;
+    const { isPast, eventId, projectNames, searchQuery, status, category, sortField: rawSortField, pageSize, offset, sortOrder } = options;
     const sortField = rawSortField && VALID_EVENT_SORT_FIELDS.has(rawSortField) ? rawSortField : DEFAULT_EVENT_SORT_FIELD;
     const normalizedSortOrder: EventSortOrder = sortOrder === 'DESC' ? 'DESC' : 'ASC';
     const normalizedPageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : 10;
@@ -532,6 +630,36 @@ export class EventsService {
     const eventIdFilter = eventId ? 'AND EVENT_ID = ?' : '';
     const projectNamesFilter = projectNames && projectNames.length > 0 ? `AND PROJECT_NAME IN (${projectNames.map(() => '?').join(', ')})` : '';
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
+    const categoryFilter = category ? 'AND EVENT_CATEGORY = ?' : '';
+    // One row per event: a Gatewaze row that repeats a warehouse row (same project, dates and city) is dropped here, in the
+    // query, so page size and total stay right. The warehouse row is the one that can have a workspace, so the Gatewaze row
+    // is dropped only when its twin passes the same list filters (search, status, type, past/upcoming); otherwise the
+    // twin would not be shown and the event would vanish. Names are not compared, since the two sources title the same
+    // event differently. A Gatewaze row with no twin stays.
+    let twinStatusFilter = '';
+    if (status === COMING_SOON_SENTINEL) {
+      twinStatusFilter = "AND D.EVENT_STATUS IN ('Pending', 'Planned')";
+    } else if (status) {
+      twinStatusFilter = 'AND D.EVENT_STATUS = ?';
+    }
+    const duplicateFilter = eventId
+      ? ''
+      : `AND NOT (
+          E.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+          AND EXISTS (
+            SELECT 1 FROM ANALYTICS.SILVER_DIM.EVENTS D
+            WHERE D.EVENT_ID NOT LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+              AND D.PROJECT_NAME = E.PROJECT_NAME
+              AND D.EVENT_START_DATE = E.EVENT_START_DATE
+              AND D.EVENT_END_DATE = E.EVENT_END_DATE
+              AND LOWER(D.EVENT_CITY) = LOWER(E.EVENT_CITY)
+              AND D.EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+              ${isPast !== undefined ? `AND D.EVENT_IS_PAST = ${isPast ? 'TRUE' : 'FALSE'}` : ''}
+              ${searchQuery ? 'AND D.EVENT_NAME ILIKE ?' : ''}
+              ${twinStatusFilter}
+              ${category ? 'AND D.EVENT_CATEGORY = ?' : ''}
+          )
+        )`;
     let statusFilter = '';
     if (status === COMING_SOON_SENTINEL) {
       statusFilter = "AND EVENT_STATUS IN ('Pending', 'Planned')";
@@ -565,6 +693,8 @@ export class EventsService {
         ${projectNamesFilter}
         ${searchQueryFilter}
         ${statusFilter}
+        ${categoryFilter}
+        ${duplicateFilter}
       GROUP BY
         E.EVENT_ID,
         EVENT_NAME,
@@ -585,6 +715,13 @@ export class EventsService {
     if (projectNames && projectNames.length > 0) binds.push(...projectNames);
     if (searchQuery) binds.push(`%${searchQuery}%`);
     if (status && status !== COMING_SOON_SENTINEL) binds.push(status);
+    if (category) binds.push(category);
+    if (!eventId) {
+      // The twin check repeats the list filters, in the order the duplicate predicate lists them.
+      if (searchQuery) binds.push(`%${searchQuery}%`);
+      if (status && status !== COMING_SOON_SENTINEL) binds.push(status);
+      if (category) binds.push(category);
+    }
 
     logger.debug(req, 'get_events', 'Executing events query', { bind_count: binds.length });
 
@@ -1469,24 +1606,29 @@ export class EventsService {
       status: row.EVENT_STATUS ?? null,
       isPast: row.IS_PAST_EVENT,
       attendees: row.ATTENDEES ?? null,
+      // Marked later by the controller, which alone knows the caller and the foundation.
+      hasWorkspace: false,
     };
   }
 
-  /** Marks the registered events that offer a wallet pass: the one flag is on and the registration lookup can serve the event. Evaluated on the server; any failure hides the action. */
-  private async withWalletPass(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
-    if (!events.some((event) => event.isRegistered)) {
+  /**
+   * Marks the registered events that offer a wallet pass: the one flag is on and the registration lookup can serve the event. Evaluated on the server; any
+   * failure hides the action. Only registration rows qualify: never in visa mode, never a row keyed by a Salesforce id (`platformEventId` is set when the
+   * row's id was swapped for one), and never a discovery row.
+   */
+  private async withWalletPass(req: Request, events: MyEvent[], visaMode: boolean): Promise<MyEvent[]> {
+    const registered = visaMode ? [] : events.filter((event) => event.isRegistered && !event.platformEventId);
+    if (registered.length === 0) {
       return events;
     }
     try {
-      const registered = events.filter((event) => event.isRegistered);
-      const available = await new WalletPassAvailability().availableSlugs(
+      // The event_uid is the EVENT_ID of the person's own registration row; the slug is only the route key and the config fallback.
+      const available = await new WalletPassAvailability().availableFor(
         req,
-        registered.map((event) => extractEventSlugFromUrl(event.url))
+        registered.map((event) => ({ slug: extractEventSlugFromUrl(event.url), eventId: event.id }))
       );
-      return events.map((event) => {
-        const slug = extractEventSlugFromUrl(event.url);
-        return { ...event, walletPassAvailable: event.isRegistered && slug !== null && available.has(slug) };
-      });
+      const availableById = new Map(registered.map((event, index) => [event.id, available[index]]));
+      return events.map((event) => ({ ...event, walletPassAvailable: event.isRegistered && availableById.get(event.id) === true }));
     } catch (error) {
       // Hiding the action is the safe fallback, but a systematic failure must be visible. The error carries no identity or pass data.
       logger.warning(req, 'get_my_events', 'Wallet pass availability failed; hiding the action', { err: error });

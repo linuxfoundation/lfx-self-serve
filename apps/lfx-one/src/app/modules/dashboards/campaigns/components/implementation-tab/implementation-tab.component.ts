@@ -262,7 +262,9 @@ import { extractFieldOrEnvelopeMessage, isBffValidationError, serverAuthoredMess
 import {
   catchError,
   concatMap,
+  distinctUntilChanged,
   filter,
+  forkJoin,
   from,
   map,
   merge,
@@ -356,6 +358,7 @@ import type {
   CreativeSlotAssignment,
   GoogleAdsAgeRange,
   GoogleAdsConversionActionOption,
+  GoogleConversionGoalNote,
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
   GoogleAdsGeoTargetType,
@@ -487,6 +490,7 @@ import {
   campaignBiddingError,
   campaignBiddingPayload,
   campaignBudgetOverview,
+  campaignEventYear,
   campaignFlightDays,
   campaignLabelColumns,
   campaignReusedCampaignNote,
@@ -504,6 +508,7 @@ import {
   googleAdsToUpperCode,
   googleBriefEventFacts,
   googleCallExtensionRefusal,
+  googleAudienceListsHeldLabel,
   googleCampaignAudienceSegmentFault,
   googleChannelDeviceAdjustmentRefusedSentence,
   googleChannelOffersManualCpc,
@@ -512,6 +517,7 @@ import {
   googleChannelTakesDeviceExclusionsOnly,
   googleConversionActionLabel,
   googleConversionActionsTextWithPicked,
+  googleConversionGoalNote,
   googleCreateNegativeKeywords,
   googleCreateNegativeKeywordsRefusal,
   googleCreativeFieldWidth,
@@ -860,7 +866,16 @@ import {
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
+import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
+import { isAdStrengthReadable } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
+import {
+  campaignExistingPlatformNotices,
+  campaignRemovedUpstream,
+  campaignsToCheckForUpstreamRemoval,
+} from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
 
+import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
+import { CampaignAdStrengthPanelComponent } from '../campaign-ad-strength-panel/campaign-ad-strength-panel.component';
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
 import { CampaignBudgetOverviewComponent } from '../campaign-budget-overview/campaign-budget-overview.component';
 import { CampaignCreateAnotherDialogComponent } from '../campaign-create-another-dialog/campaign-create-another-dialog.component';
@@ -959,6 +974,8 @@ let linkedInVariantKeySequence = 0;
   selector: 'lfx-implementation-tab',
   imports: [
     ReactiveFormsModule,
+    CampaignAbandonControlComponent,
+    CampaignAdStrengthPanelComponent,
     ButtonComponent,
     FileUploadComponent,
     AutocompleteComponent,
@@ -1825,6 +1842,9 @@ export class ImplementationTabComponent implements OnInit {
   /** Asks the parent to read the campaign list again after a failed read. */
   public readonly retryBriefCampaigns = output<void>();
 
+  /** Asks the parent to read the campaign list again after a row was abandoned (#7148). */
+  public readonly campaignAbandoned = output<void>();
+
   /**
    * A create job reached a terminal state, so the campaigns already created for this event may have
    * changed and the parent re-reads them. Emitted on every terminal outcome, failures included: a
@@ -1938,6 +1958,25 @@ export class ImplementationTabComponent implements OnInit {
    * this event." (#4983).
    */
   protected readonly existingPlatformNotices: Signal<CampaignExistingPlatformNotice[]> = this.initExistingPlatformNotices();
+
+  /**
+   * The listed campaigns the platform reports removed (#7107): Google Ads says `REMOVED`. The index keeps such a campaign as created, so without this the panel counted it as live. Read once per list
+   * through the live settings read; a read that fails otherwise marks nothing.
+   */
+  private readonly upstreamRemovedIds = signal<ReadonlySet<string>>(new Set());
+
+  /**
+   * Campaigns abandoned from this tab (#7148). Kept out of the panel even if the list read after the
+   * abandon still has them, because the search index had not dropped them yet.
+   */
+  private readonly abandonedIds = signal<ReadonlySet<string>>(new Set());
+
+  /** The brief's campaigns less those abandoned from this tab (#7148): what the panel, its notices and the slot lookup read. */
+  private readonly listedBriefCampaigns: Signal<CampaignIndexDoc[] | null> = computed(() => {
+    const campaigns = this.briefCampaigns();
+    const abandoned = this.abandonedIds();
+    return campaigns === null ? null : campaigns.filter((campaign) => !abandoned.has(campaign.id));
+  });
 
   /**
    * What Create Another would really do on a platform that already has a campaign (#4983), until a
@@ -3370,6 +3409,12 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleAudienceSegments = signal<string[]>([]);
   /**
+   * The user lists the Search campaign EXCLUDES (#7134), such as the event's registrant list, as full resource
+   * names, sent as `searchExcludedAudienceSegments` (lfx-v2-campaign-service#765). Picked from the same user list
+   * read as {@link googleAudienceSegments}; a list is in one of the two, never both. Nothing is pre-selected.
+   */
+  protected readonly googleSearchExcludedUserLists = signal<string[]>([]);
+  /**
    * The audience segment picker's type filter as chosen (#6558). A view choice only: it is not drafted or
    * sent, and it narrows the rows offered, never `googleAudienceSegments`. `googleUserListTypeInEffect` is
    * the value that applies.
@@ -4380,6 +4425,8 @@ export class ImplementationTabComponent implements OnInit {
   });
 
   protected readonly googleAudienceSegmentsFull = computed(() => this.googleAudienceSegments().length >= GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS);
+  /** The excluded picker's cap (#7134), upstream's same 20: at it the picker gives way to a note, as the observed one does. */
+  protected readonly googleSearchExclusionsFull = computed(() => this.googleSearchExcludedUserLists().length >= GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS);
 
   /** Rune length of the in-progress sitelink link text. Spread, not `.length` — as the callout. */
   protected readonly googleSitelinkTextLength = computed(() => [...googleAdsTrimSpace(this.googleSitelinkDraft().text)].length);
@@ -6085,9 +6132,12 @@ export class ImplementationTabComponent implements OnInit {
    * `unavailable` with a reason, and the typed box is the way in, exactly as before.
    */
   protected readonly googleUserListPicker: Signal<GoogleUserListPickerState> = this.initGoogleUserListPicker();
-  /** The listed user lists not yet among the segments: the rows the picker offers, so a list is never added twice. */
+  /**
+   * The listed user lists not yet observed or excluded: the rows both pickers offer, so a list is never added
+   * twice, nor observed and excluded at once (#7134).
+   */
   protected readonly googleUserListPickerOptions: Signal<GoogleUserListPickerOption[]> = computed(() =>
-    googleUnpickedUserLists(this.googleUserListPicker().lists, this.googleAudienceSegments())
+    googleUnpickedUserLists(this.googleUserListPicker().lists, [...this.googleAudienceSegments(), ...this.googleSearchExcludedUserLists()])
   );
   /**
    * The type filter's rows for the lists still to pick (#6558); empty, and the filter hidden, while they
@@ -6127,11 +6177,14 @@ export class ImplementationTabComponent implements OnInit {
    * a second combobox on the tab can never be the one cleared.
    */
   private readonly googleUserListCombobox = viewChild<UiComboboxComponent>('googleUserListCombobox');
+  private readonly googleExcludedUserListCombobox = viewChild<UiComboboxComponent>('googleExcludedUserListCombobox');
   /** The refusal beside Create Campaign, scrolled into view by `revealCreateMessage`. */
   private readonly createMessage = viewChild<ElementRef<HTMLElement>>('createMessage');
   /** Where focus goes when a pick hides the picker: the typed box below the cap, else the newest chip's Remove button. */
   private readonly googleAudienceSegmentAddInput = viewChild<ElementRef<HTMLInputElement>>('googleAudienceSegmentAddInput');
   private readonly googleAudienceSegmentRemoveButtons = viewChildren<ElementRef<HTMLButtonElement>>('googleAudienceSegmentRemove');
+  /** Where focus goes when an excluded pick hides the excluded picker: the newest excluded chip's Remove button. */
+  private readonly googleExcludedUserListRemoveButtons = viewChildren<ElementRef<HTMLButtonElement>>('googleExcludedUserListRemove');
   protected readonly userListPickerEmpty = GOOGLE_USER_LIST_PICKER_EMPTY;
   protected readonly userListPickerLoading = GOOGLE_USER_LIST_PICKER_LOADING;
   protected readonly userListPickerTruncated = GOOGLE_USER_LIST_PICKER_TRUNCATED;
@@ -6157,6 +6210,12 @@ export class ImplementationTabComponent implements OnInit {
    * for a switch back and not sent. One string feeds the visible notice and the live region.
    */
   protected readonly googleConversionActionsWithheldMessage: Signal<string> = this.initGoogleConversionActionsWithheldMessage();
+  /** Which conversion goal the conversion-action pick uses, an account goal or a custom goal (#7140), or null. */
+  protected readonly googleConversionGoalNote: Signal<GoogleConversionGoalNote | null> = computed(() => {
+    void this.campaignFormRevision();
+    const picker = this.googleConversionActionPicker();
+    return picker.status === 'loaded' ? googleConversionGoalNote(this.campaignForm.getRawValue().googleConversionActions, picker.actions) : null;
+  });
   /** The listed actions the free-text value names, which the picker shows as picked. */
   protected readonly googlePickedConversionActions: Signal<string[]> = this.initGooglePickedConversionActions();
   protected readonly googleBiddingError: Signal<string | null> = this.initGoogleBiddingError();
@@ -6393,6 +6452,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly displayMaxAdGroups = GOOGLE_DISPLAY_MAX_AD_GROUPS;
   protected readonly googleCreativeEmptyWarning: Signal<string | null> = this.initGoogleCreativeEmptyWarning();
   protected readonly redditNoAdWarning: Signal<string | null> = this.initRedditNoAdWarning();
+  /**
+   * The event's year, read from the brief's event dates (#7126), for the Google campaign name. The
+   * event's, not the flight's: a 2027 event's campaign can start in 2026. Empty when the dates name no year
+   * ({@link campaignEventYear}).
+   */
+  private readonly eventYear: Signal<string> = computed(() => campaignEventYear(this.briefData()?.eventDetails?.dates));
   /** The Google campaign name of each ticked type, as campaign-service will be sent it (#6508). */
   protected readonly campaignNames: Signal<string[]> = this.initCampaignNames();
 
@@ -6493,6 +6558,25 @@ export class ImplementationTabComponent implements OnInit {
       // happen to be listed — so this stays regardless of what `emitDraft` reads next.
       untracked(() => this.emitDraft());
     });
+
+    // Ask Google whether each listed Google campaign still exists (#7107), once per set of listed campaigns. A new list
+    // replaces the answer, so a campaign that leaves the list never stays marked.
+    // Keyed on the project too, so a list that arrives before the project context is checked once the context does.
+    toObservable(
+      computed(() => {
+        const projectSlug = this.activeFoundationSlug();
+        const campaigns = projectSlug ? campaignsToCheckForUpstreamRemoval(this.briefCampaigns() ?? []) : [];
+        return { projectSlug, campaigns, key: `${projectSlug}|${campaigns.map((c) => c.id).join('|')}` };
+      })
+    )
+      .pipe(
+        distinctUntilChanged((a, b) => a.key === b.key),
+        switchMap(({ projectSlug, campaigns }) =>
+          campaigns.length === 0 ? of([]) : forkJoin(campaigns.map((campaign) => this.readUpstreamRemoval(campaign, projectSlug)))
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((ids) => this.upstreamRemovedIds.set(new Set(ids.filter((id): id is string => id !== null))));
 
     // The LinkedIn events objective seed (#6881) waits for the rule read, and never runs on a document ad (LinkedIn offers
     // it no website objective); observed, like the Google seed below, so switching back from a document still seeds.
@@ -6801,6 +6885,12 @@ export class ImplementationTabComponent implements OnInit {
     }
     if (override !== null) return channels.includes(override) ? [override] : [];
     return channels;
+  }
+
+  /** A row was abandoned (#7148): stop listing it and ask the parent to read the list again. */
+  protected onCampaignAbandoned(campaignId: string): void {
+    this.abandonedIds.update((ids) => new Set([...ids, campaignId]));
+    this.campaignAbandoned.emit();
   }
 
   // No `Validators.required` on the pushed control, matching the array declaration: an added box
@@ -8422,6 +8512,8 @@ export class ImplementationTabComponent implements OnInit {
    *     the box with its warning beside it ({@link googleCampaignAudienceSegmentFault}).
    *   - REPEAT: declined quietly. Upstream collapses a repeat rather than refusing it, so a second
    *     chip would show the operator a segment the request does not carry twice.
+   *   - EXCLUDED: declined quietly. A list the Search campaign already excludes cannot also be
+   *     observed; the BFF refuses the pair (`googleSearchExcludedUserListsRefusal`, #7134).
    *
    * Trimmed with Go's rules ({@link googleAdsTrimSpace}), as the callout add is. The BOOLEAN keeps
    * the text in the box on a refusal, the same contract as {@link addGoogleCallout}.
@@ -8431,6 +8523,7 @@ export class ImplementationTabComponent implements OnInit {
     const trimmed = googleAdsTrimSpace(text);
     if (googleCampaignAudienceSegmentFault(trimmed) !== null) return false;
     if (this.googleAudienceSegments().includes(trimmed)) return false;
+    if (this.googleSearchExcludedUserLists().includes(trimmed)) return false;
     // The name first, as the Display pickers record theirs: the list's change emits the draft, which carries it.
     const name = this.googleUserListPicker().lists.find((list) => list.resourceName === trimmed)?.name;
     if (name !== undefined) this.googleAudienceSegmentAddedNames.update((names) => new Map(names).set(trimmed, name));
@@ -8459,11 +8552,39 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** The block's way out: drop every retained segment, the only action that never needs the read. */
+  /** The block's way out: drop every retained segment and excluded list, the only action that never needs the read. */
   protected onGoogleAudienceSegmentsRemoveAll(): void {
     this.googleAudienceSegments.set([]);
+    this.googleSearchExcludedUserLists.set([]);
     this.emitDraft();
   }
+
+  /**
+   * Exclude one picked user list from the Search campaign (#7134). The picker offers only lists not yet observed
+   * or excluded, so the add needs no check of its own beyond the shape every list entry gets.
+   */
+  protected onGoogleExcludedUserListPicked(resourceName: string | null): void {
+    if (resourceName === null) return;
+    const trimmed = googleAdsTrimSpace(resourceName);
+    this.googleExcludedUserListCombobox()?.writeValue(null);
+    if (this.googleSearchExclusionsFull()) return;
+    if (googleCampaignAudienceSegmentFault(trimmed) !== null) return;
+    if (this.googleSearchExcludedUserLists().includes(trimmed) || this.googleAudienceSegments().includes(trimmed)) return;
+    const name = this.googleUserListPicker().lists.find((list) => list.resourceName === trimmed)?.name;
+    if (name !== undefined) this.googleAudienceSegmentAddedNames.update((names) => new Map(names).set(trimmed, name));
+    this.googleSearchExcludedUserLists.update((lists) => [...lists, trimmed]);
+    this.emitDraft();
+    // The pick that takes the last list on offer or reaches the cap removes the picker while it holds focus.
+    if (this.googleUserListPickerOptions().length === 0 || this.googleSearchExclusionsFull()) {
+      afterNextRender(() => this.googleExcludedUserListRemoveButtons().at(-1)?.nativeElement.focus(), { injector: this.injector });
+    }
+  }
+
+  protected removeGoogleSearchExcludedUserList(index: number): void {
+    this.googleSearchExcludedUserLists.update((lists) => lists.filter((_, i) => i !== index));
+    this.emitDraft();
+  }
+
   /**
    * A Display user list picker's type filter select (#6591). Only a value that picker offers is taken, so it can
    * never narrow to a group its lists do not hold; the picks are left as they are.
@@ -9366,6 +9487,8 @@ export class ImplementationTabComponent implements OnInit {
       ...(another === undefined ? {} : { another }),
       eventName: form.eventName,
       eventSlug: slug,
+      // The Google campaign name's year (#7126); absent when the brief's dates name none.
+      ...(this.eventYear() === '' ? {} : { eventYear: this.eventYear() }),
       countryCode: form.countryCode,
       registrationUrl: form.registrationUrl,
       hsToken: this.briefHsToken() ?? undefined,
@@ -9671,7 +9794,7 @@ export class ImplementationTabComponent implements OnInit {
     // A type whose slot already holds a campaign is NOT refused: its create returns that campaign (`reused`), which
     // is what makes a retry after a partial failure safe. The progress log names those types before anything is sent.
     const existing = split.shares
-      .filter((share) => this.withGoogleChannel(share.channel, () => this.slotLatest('google-ads')) !== null)
+      .filter((share) => this.withGoogleChannel(share.channel, () => this.slotLatest('google-ads', true)) !== null)
       .map((share) => GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel]);
     for (const [i, share] of split.shares.entries()) {
       const label = GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel];
@@ -11590,6 +11713,9 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleAudienceSegments !== undefined) {
       this.googleAudienceSegments.set([...draft.googleAudienceSegments]);
     }
+    if (draft.googleSearchExcludedUserLists !== undefined) {
+      this.googleSearchExcludedUserLists.set([...draft.googleSearchExcludedUserLists]);
+    }
     // The names the segments were added under (#5493), string pairs only, as the Display names restore.
     if (draft.googleAudienceSegmentNames !== null && typeof draft.googleAudienceSegmentNames === 'object') {
       const names = Object.entries(draft.googleAudienceSegmentNames).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
@@ -12289,6 +12415,7 @@ export class ImplementationTabComponent implements OnInit {
       googleNegativeKeywordsText: this.googleNegativeKeywordsText(),
       googleNegativeKeywordMatchType: this.googleNegativeKeywordMatchType(),
       googleAudienceSegments: [...this.googleAudienceSegments()],
+      googleSearchExcludedUserLists: [...this.googleSearchExcludedUserLists()],
       googleAudienceSegmentNames: Object.fromEntries(this.googleAudienceSegmentAddedNames()),
       googleCallouts: [...this.googleCallouts()],
       // Entries copied too, for the reason the restore above gives in the other direction.
@@ -12948,6 +13075,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleNegativeKeywordsText.set('');
     this.googleNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType);
     this.googleAudienceSegments.set([]);
+    this.googleSearchExcludedUserLists.set([]);
     this.googleAudienceSegmentAddedNames.set(new Map());
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
@@ -13016,14 +13144,19 @@ export class ImplementationTabComponent implements OnInit {
    *
    * A version this tab saw counts until the list shows that very campaign deleted; campaign-service
    * compares against the latest LIVE slot, so expecting a deleted one would only ever return the older.
+   *
+   * `skipRemoved` also skips a campaign removed in Google Ads. Whether the slot holds a campaign a create would
+   * return asks that, since campaign-service retires such a campaign and creates anew (cs#739). The expected slot
+   * version does not: campaign-service checks it against its own row before it looks upstream (#7107).
    */
-  private slotLatest(platform: string): number | null {
+  private slotLatest(platform: string, skipRemoved = false): number | null {
     const variant = this.createVariant(platform);
     let seen = this.seenSlotVersions()[this.seenSlotKey(platform, variant)] ?? 0;
     let latest: CampaignIndexDoc | null = null;
-    for (const campaign of this.briefCampaigns() ?? []) {
+    for (const campaign of this.listedBriefCampaigns() ?? []) {
       if (!this.inSlot(campaign, platform, variant)) continue;
-      if (campaign.status === CAMPAIGN_STATUS_DELETED) {
+      // A campaign removed in Google Ads counts unless `skipRemoved` says otherwise (see above, #7107).
+      if (campaign.status === CAMPAIGN_STATUS_DELETED || (skipRemoved && this.upstreamRemovedIds().has(campaign.id))) {
         if ((campaign.slot_version ?? 1) === seen) seen = 0;
         continue;
       }
@@ -13089,7 +13222,9 @@ export class ImplementationTabComponent implements OnInit {
    * reported that the index does not show yet, so a create made moments ago is never missing (#4983).
    */
   private confirmationCampaigns(platforms: readonly string[]): CampaignExistingRow[] {
-    const listed = this.existingCampaigns().filter((campaign) => platforms.includes(campaign.platform));
+    // A campaign removed in Google Ads is not one campaign-service returns, so it is not listed (#7107).
+    const removed = this.upstreamRemovedIds();
+    const listed = this.existingCampaigns().filter((campaign) => platforms.includes(campaign.platform) && !removed.has(campaign.id));
     const docs = this.briefCampaigns() ?? [];
     const prefix = `${this.briefPersistence().briefId ?? ''}|`;
     const pending = Object.entries(this.seenCampaigns())
@@ -13140,6 +13275,21 @@ export class ImplementationTabComponent implements OnInit {
     };
   }
 
+  /**
+   * One campaign's removal check (#7107): its id when Google reports it `REMOVED`, `null` otherwise. A failed read
+   * marks nothing, not even a 404, which campaign-service also answers for an LFX row it cannot find; a removed Google
+   * campaign is still returned by the read, with status `REMOVED`.
+   */
+  private readUpstreamRemoval(campaign: CampaignIndexDoc, projectSlug: string): Observable<string | null> {
+    return this.campaignService.getCampaignSettings(projectSlug, campaign.brief_id, campaign.id).pipe(
+      map((readback) => (campaignRemovedUpstream(readback) ? campaign.id : null)),
+      catchError((err: unknown) => {
+        console.error('Failed to read the Google Ads campaign settings for the Already created panel:', err);
+        return of(null);
+      })
+    );
+  }
+
   /** A platform id as the panel names it: the picker's label, HubSpot email, or the id itself. */
   private existingPlatformLabel(platform: string): string {
     if (platform === CAMPAIGN_EMAIL_CHANNEL_PLATFORM) {
@@ -13163,7 +13313,7 @@ export class ImplementationTabComponent implements OnInit {
       // Google type. Under the override the selection is one type, so the override itself says a
       // multi-type run is checking it.
       if (this.googleMultiChannelCreate() || this.googleChannelOverride() !== null) return [];
-      return this.selectedPlatforms().filter((platform) => this.slotLatest(platform) !== null);
+      return this.selectedPlatforms().filter((platform) => this.slotLatest(platform, true) !== null);
     });
   }
 
@@ -13191,48 +13341,53 @@ export class ImplementationTabComponent implements OnInit {
 
   private initExistingCampaigns(): Signal<CampaignExistingRow[]> {
     return computed(() =>
-      (this.briefCampaigns() ?? [])
+      (this.listedBriefCampaigns() ?? [])
         .filter((campaign) => campaign.status !== CAMPAIGN_STATUS_DELETED)
         .map((campaign) => ({
           id: campaign.id,
           platform: campaign.platform,
           platformLabel: this.existingPlatformLabel(campaign.platform),
           name: campaign.campaign_name,
-          status: campaign.status.replace(/_/g, ' '),
+          status: this.upstreamRemovedIds().has(campaign.id)
+            ? `removed in ${this.existingPlatformLabel(campaign.platform)}`
+            : campaign.status.replace(/_/g, ' '),
           slot: typeof campaign.slot_version === 'number' ? String(campaign.slot_version) : CAMPAIGN_LABEL_ABSENT,
           labels: campaignLabelColumns(campaign, this.labelTimeZone),
+          briefId: campaign.brief_id,
+          adStrengthReadable: isAdStrengthReadable(campaign, this.upstreamRemovedIds()),
+          abandonEtag: campaignAbandonEtag(campaign),
         }))
     );
   }
 
   private initExistingPlatformNotices(): Signal<CampaignExistingPlatformNotice[]> {
-    return computed(() => {
-      const counts = new Map<string, number>();
-      for (const campaign of this.briefCampaigns() ?? []) {
-        if (campaign.status !== CAMPAIGN_STATUS_DELETED) {
-          counts.set(campaign.platform, (counts.get(campaign.platform) ?? 0) + 1);
-        }
-      }
-      return [...counts.entries()].map(([platform, count]) => {
-        const label = this.existingPlatformLabel(platform);
-        const noun = count === 1 ? 'campaign' : 'campaigns';
-        return { platform, label, count, message: `You already have ${count} ${label} ${noun} for this event.` };
-      });
-    });
+    return computed(() =>
+      campaignExistingPlatformNotices(this.listedBriefCampaigns() ?? [], this.upstreamRemovedIds(), (platform) => this.existingPlatformLabel(platform))
+    );
   }
 
   private initCreateAnotherNotice(): Signal<string | null> {
     return computed(() => {
       const platforms = new Set<string>();
       for (const campaign of this.briefCampaigns() ?? []) {
+        // A campaign removed in Google Ads is not returned: campaign-service frees its slot and creates anew (cs#739).
         const reusable =
-          !!campaign.platform_campaign_id && campaign.status !== CAMPAIGN_STATUS_DELETED && !CAMPAIGN_STATUSES_NOT_REUSED.includes(campaign.status);
+          !!campaign.platform_campaign_id &&
+          campaign.status !== CAMPAIGN_STATUS_DELETED &&
+          !CAMPAIGN_STATUSES_NOT_REUSED.includes(campaign.status) &&
+          !this.upstreamRemovedIds().has(campaign.id);
         if (reusable) {
           platforms.add(campaign.platform);
         }
       }
+      // A result for a campaign since found removed in Google Ads is not one campaign-service returns either (#7107).
+      const removedPlatformIds = new Set(
+        (this.briefCampaigns() ?? [])
+          .filter((campaign) => this.upstreamRemovedIds().has(campaign.id))
+          .map((campaign) => `${campaign.platform}|${campaign.platform_campaign_id}`)
+      );
       for (const result of this.platformResults()) {
-        if (result.ok) {
+        if (result.ok && !(result.campaignId && removedPlatformIds.has(`${result.platform}|${result.campaignId}`))) {
           platforms.add(result.platform);
         }
       }
@@ -13418,7 +13573,7 @@ export class ImplementationTabComponent implements OnInit {
       // will send; with none ticked yet it previews Search, the default type.
       const channels = this.selectedGoogleChannels();
       return (channels.length > 0 ? channels : (['search'] as const)).map((channel) =>
-        googleCampaignConventionName({ eventName: form.eventName, countryCode: form.countryCode, channel })
+        googleCampaignConventionName({ eventName: form.eventName, countryCode: form.countryCode, channel, eventYear: this.eventYear() })
       );
     });
   }
@@ -14454,9 +14609,8 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => {
       const channel = this.resolveGoogleChannel();
       if (channel === null || !(GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel)) return null;
-      const count = this.googleAudienceSegments().length;
-      if (count === 0 || this.googleAudienceSegmentsAvailable()) return null;
-      const held = `${count} audience segment${count === 1 ? '' : 's'}`;
+      const held = googleAudienceListsHeldLabel(this.googleAudienceSegments().length, this.googleSearchExcludedUserLists().length);
+      if (held === '' || this.googleAudienceSegmentsAvailable()) return null;
 
       if (this.googleCreativeEnabled() === false) {
         return {
@@ -14532,9 +14686,9 @@ export class ImplementationTabComponent implements OnInit {
   private initGoogleAudienceSegmentsWithheldWarning(): Signal<string | null> {
     return computed(() => {
       const channel = this.resolveGoogleChannel();
-      const count = this.googleAudienceSegments().length;
-      if (!channel || (GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel) || count === 0) return null;
-      return `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaigns do not take audience segments, so the ${count} you added will not be sent. Switch back to Search to keep them.`;
+      const held = googleAudienceListsHeldLabel(this.googleAudienceSegments().length, this.googleSearchExcludedUserLists().length);
+      if (!channel || (GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel) || held === '') return null;
+      return `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaigns do not take audience segments, so the ${held} you added will not be sent. Switch back to Search to keep them.`;
     });
   }
 
@@ -14995,7 +15149,8 @@ export class ImplementationTabComponent implements OnInit {
       if (picker.status === 'loading') return GOOGLE_CONVERSION_ACTION_PICKER_LOADING;
       if (picker.status === 'unavailable') return picker.reason ?? '';
       if (picker.status === 'loaded' && picker.actions.length === 0) return GOOGLE_CONVERSION_ACTION_PICKER_EMPTY;
-      return '';
+      // The goal note changes with the pick, so it is announced here too (#7140).
+      return this.googleConversionGoalNote()?.message ?? '';
     });
   }
 
@@ -15572,7 +15727,12 @@ export class ImplementationTabComponent implements OnInit {
   private googleAudienceSegmentsPayload(): Partial<CampaignCreateRequest> {
     if (!this.googleAudienceSegmentsAvailable()) return {};
     const segments = this.googleAudienceSegments();
-    return segments.length > 0 ? { campaignAudienceSegments: [...segments] } : {};
+    const excluded = this.googleSearchExcludedUserLists();
+    return {
+      ...(segments.length > 0 ? { campaignAudienceSegments: [...segments] } : {}),
+      // The Search campaign's excluded user lists (#7134), on the same gate.
+      ...(excluded.length > 0 ? { searchExcludedAudienceSegments: [...excluded] } : {}),
+    };
   }
 
   /**

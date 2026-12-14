@@ -47,6 +47,7 @@ export class DocumentationTabComponent {
   protected readonly fetchLoading = signal(true);
   protected readonly fetchError = signal(false);
   protected readonly agreements = signal<OrgMembershipAgreement[]>([]);
+  protected readonly showPast = signal(false);
 
   // 6. Complex computed/toSignal — declared via private init functions where pipelines are non-trivial
   /** View-model: agreements with the signed date pre-formatted so the template stays pure. */
@@ -56,6 +57,15 @@ export class DocumentationTabComponent {
       formattedSignedDate: this.formatSignedDate(agreement.signedDate),
     }))
   );
+
+  /** The single agreement in force (server flags at most one Current per account + foundation). */
+  protected readonly currentAgreement = computed(() => this.displayAgreements().find((a) => a.isCurrent) ?? null);
+
+  /** Everything that is not the current agreement, newest first (server order); shown collapsed. */
+  protected readonly pastAgreements = computed(() => {
+    const currentId = this.currentAgreement()?.id;
+    return this.displayAgreements().filter((a) => a.id !== currentId);
+  });
 
   protected readonly docsData: Signal<OrgMembershipDocumentsResponse | null> = this.initDocsData();
 
@@ -76,6 +86,10 @@ export class DocumentationTabComponent {
   protected readonly showCertificateCard: boolean = false;
 
   // 9. Protected methods
+  protected togglePast(): void {
+    this.showPast.update((v) => !v);
+  }
+
   protected retry(): void {
     this.retryTrigger.update((v) => v + 1);
   }

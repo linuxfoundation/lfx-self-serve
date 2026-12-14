@@ -13,7 +13,7 @@ import {
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
 import { MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH } from '@lfx-one/shared/constants';
-import { isUuid } from '@lfx-one/shared/utils';
+import { isMailingListId, isUuid } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
@@ -972,17 +972,18 @@ export class MailingListController {
   }
 
   /**
-   * Both ids are interpolated directly into the upstream request path, so anything that isn't a UUID is refused before it
-   * reaches the proxy layer. Calls `next(validationError)` and returns `false` when one is not.
+   * Both ids are interpolated directly into the upstream request path, so anything that isn't an id is refused before it
+   * reaches the proxy layer. The artifact id is a UUID; the mailing list id is a UUID or, for a list synced from v1, the numeric
+   * group id. Calls `next(validationError)` and returns `false` when one is not.
    */
   private validateArtifactIds(req: Request, next: NextFunction, operation: string): boolean {
     const { id, artifactId } = req.params;
-    const fields: [string, string, string][] = [
-      ['id', id, 'Mailing List ID must be a valid UUID'],
-      ['artifactId', artifactId, 'Artifact ID must be a valid UUID'],
+    const fields: [string, string, string, (value: string) => boolean][] = [
+      ['id', id, 'Mailing List ID must be a UUID or a numeric group id', isMailingListId],
+      ['artifactId', artifactId, 'Artifact ID must be a valid UUID', isUuid],
     ];
-    for (const [field, value, message] of fields) {
-      if (!value || !isUuid(value)) {
+    for (const [field, value, message, isValid] of fields) {
+      if (!value || !isValid(value)) {
         next(ServiceValidationError.forField(field, message, { operation, service: 'mailing_list_controller', path: req.path }));
         return false;
       }

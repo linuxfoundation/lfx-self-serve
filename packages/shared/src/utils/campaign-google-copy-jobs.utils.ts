@@ -9,7 +9,7 @@ import {
   GOOGLE_SEARCH_DESCRIPTION_REASONS,
   GOOGLE_SEARCH_HEADLINE_JOBS,
 } from '../constants/campaign.constants';
-import { GoogleDescriptionSpan } from '../interfaces/campaign.interface';
+import { GoogleBriefCampaignType, GoogleDescriptionSpan } from '../interfaces/campaign.interface';
 
 /**
  * The prompt lines that give each Search headline and description its job, for an event brief: the paid-media
@@ -52,7 +52,7 @@ export function googleDescriptionSpan(maxWidth: number): GoogleDescriptionSpan {
  * This asks for one sentence inside that span ({@link googleDescriptionSpan}). A line that still runs past the limit is
  * sent back once to be rewritten (`googleDescriptionsToRewrite`) before it is fitted.
  *
- * With `shortWidth` (Search), it also asks for one description of `shortWidth` or fewer, with its own word count, for
+ * With `shortWidth` (the ad {@link googleShortDescriptionAd} names), it also asks for one description of `shortWidth` or fewer, with its own word count, for
  * Performance Max's short slot. A one-sentence line has no earlier sentence end for `ensureShortGoogleDescription` to
  * cut back to, so the short line has to be asked for outright rather than left to that net.
  */
@@ -75,4 +75,14 @@ export function googleDemandGenEventCopyJobsPrompt(): string {
     `- Headlines, one job each, from: ${GOOGLE_DEMAND_GEN_HEADLINE_JOBS.join('; ')}. Exactly one headline names the event. Apart from the event name, no two headlines share two or more meaningful words.`,
     '- Descriptions: five different reasons to register, none restating a headline. They can echo the Search reasons (who it is for, what you will learn, logistics, team value).',
   ].join('\n');
+}
+
+/**
+ * Which planned Google ad is asked for Performance Max's short description (#7143): Demand Gen when the brief plans it,
+ * since it has five descriptions and the copy rules want all four Search lines at 80 to 88 characters; else Search, the
+ * only source left. `null` when neither is planned.
+ */
+export function googleShortDescriptionAd(googleTypes: readonly GoogleBriefCampaignType[]): GoogleBriefCampaignType | null {
+  if (googleTypes.includes('demand-gen')) return 'demand-gen';
+  return googleTypes.includes('search') ? 'search' : null;
 }

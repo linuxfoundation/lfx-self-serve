@@ -1063,8 +1063,8 @@ describe('UserService.getPendingActions formation items (retired in #7028)', () 
     const projectLens = await service.getPendingActions(req, 'project-1', email, 'acme-project');
 
     expect(getMyFormationWork).not.toHaveBeenCalled();
-    expect(meLens.some((action) => action.type === 'FormationItem')).toBe(false);
-    expect(projectLens.some((action) => action.type === 'FormationItem')).toBe(false);
+    expect(meLens.some((action) => (action.type as string) === 'FormationItem')).toBe(false);
+    expect(projectLens.some((action) => (action.type as string) === 'FormationItem')).toBe(false);
   });
 });
 

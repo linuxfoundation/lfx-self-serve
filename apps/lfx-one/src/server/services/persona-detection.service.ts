@@ -26,6 +26,7 @@ import { Request } from 'express';
 
 import { resolveRootProjectUid } from '../helpers/root-project.helper';
 import { ServerFeatureFlag, isServerFeatureEnabled } from '../helpers/server-feature-flag.helper';
+import { MicroserviceError } from '../errors';
 import { getEffectiveEmail, getEffectiveUsername } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
 import { logger } from './logger.service';
@@ -76,6 +77,23 @@ export class PersonaDetectionService {
         }
       }
     }, 60_000).unref();
+  }
+
+  /**
+   * Like getAffiliatedProjectSlugs, but a failed persona lookup throws instead of returning an empty list, for callers that must tell
+   * "no affiliations" from "could not look them up" (the Me lens Recommended card, #6536). It reads uncached so a failure cached as `[]` by the lenient
+   * variant cannot hide the error.
+   */
+  public async getAffiliatedProjectSlugsOrThrow(req: Request): Promise<string[]> {
+    const response = await this.fetchPersonaDetections(req, getEffectiveUsername(req) || '', getEffectiveEmail(req) || '');
+    if (response.error) {
+      throw new MicroserviceError('Failed to look up affiliated projects', 502, 'PERSONA_DETECTION_UNAVAILABLE', {
+        operation: 'get_affiliated_project_slugs_or_throw',
+        service: 'persona-detection',
+        errorBody: { code: response.error.code },
+      });
+    }
+    return [...new Set(response.projects.map((p) => p.project_slug?.toLowerCase()).filter(Boolean))];
   }
 
   /** Returns project slugs the user is affiliated with. Empty on error — callers degrade gracefully. */

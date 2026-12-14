@@ -6,7 +6,7 @@ import type { CdpCompanyServiceResult, CdpOverviewCompany, CdpProjectsRow, OrgLe
 import type { Request } from 'express';
 
 import { anonymousProjectPeople, latestOrgLensProjectsTimestamp, mapOrgLensProjectRow } from '../helpers/org-lens-project-row.helper';
-import { isMissingObjectError } from '../helpers/snowflake-error.helper';
+import { isInvalidIdentifierError, isMissingObjectError } from '../helpers/snowflake-error.helper';
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { CdpCompanyService } from './cdp-company.service';
 import { logger } from './logger.service';
@@ -18,12 +18,13 @@ const OPERATION = 'get_cdp_projects';
 
 /**
  * The Company Lens Projects page of a CDP company (lfx-self-serve#6610): the account page's `OrgLensProjectsResponse`,
- * read from `CDP_PROJECTS` keyed by the CDP id. The warehouse keeps LF projects only, the ones the Project lens lists
- * (Active or Archived, with a slug), ranked as the account page ranks them; the read takes the top 50 by that rank.
+ * read from `CDP_PROJECTS` keyed by the CDP id. The warehouse lists LF projects (the ones the Project lens lists) and
+ * projects outside the LF, ranked together as the account page ranks them; the read takes the top 50 by that rank.
  *
  * Runs behind the CDP key resolver: the caller is LF staff and the id a listed CDP company, so the cache entry
- * (`cdp-company:v1:<cdp id>:projects:v1`, the unfiltered rows) is read and filled only after that check. Per request a
- * row is kept only when the caller passes `project#viewer` on its project (one strict batch); a failed check answers
+ * (`cdp-company:v1:<cdp id>:projects:v2`, the unfiltered rows) is read and filled only after that check. Per request a
+ * row is kept only when the caller passes `project#viewer` on its project (one strict batch), except a project outside
+ * the LF that no v2 project has the slug of; a failed check answers
  * 503 `SECTION_COULD_NOT_VERIFY`. A table not built yet, or a failed read, answers 503 `SECTION_COULD_NOT_LOAD` and is
  * never stored: the page shows its error state, never an empty list that was not read.
  *
@@ -46,15 +47,19 @@ export class CdpProjectsService {
       return { ok: false, status: 503, code: CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_LOAD, outcome: 'could_not_load' };
     }
 
-    let viewable: Set<string>;
+    let access: { viewable: Set<string>; unresolved: Set<string> };
     try {
-      viewable = await this.cdpCompanyService.viewableProjectSlugs(req, [...new Set(rows.map((row) => row.PROJECT_SLUG))]);
+      access = await this.cdpCompanyService.projectViewAccess(req, [...new Set(rows.map((row) => row.PROJECT_SLUG))]);
     } catch (error) {
       logger.warning(req, OPERATION, 'Project viewer check failed; CDP Projects cannot be verified', { err: error });
       return { ok: false, status: 503, code: CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY, outcome: 'could_not_verify' };
     }
 
-    const kept = rows.filter((row) => viewable.has(row.PROJECT_SLUG));
+    // A project outside the LF (`IS_LF_PROJECT` false) is public on Insights and has no v2 project to gate, so it is kept
+    // when no v2 project has its slug. The slug lookup alone cannot prove that (a miss also covers a project hidden from the
+    // responder), so the warehouse lists a project as outside the LF only when no Salesforce project of any status has its
+    // slug. Anything else, including an unknown flag, needs `project#viewer`.
+    const kept = rows.filter((row) => access.viewable.has(row.PROJECT_SLUG) || (row.IS_LF_PROJECT === false && access.unresolved.has(row.PROJECT_SLUG)));
     return {
       ok: true,
       outcome: 'ok',
@@ -73,32 +78,44 @@ export class CdpProjectsService {
     };
   }
 
-  /** The company's rows in rank order, unfiltered and cached; `null` when the table does not exist yet (never stored). */
+  /**
+   * The company's rows in rank order, unfiltered and cached; `null` when the table does not exist yet (never stored).
+   * Until the warehouse build adds `IS_LF_PROJECT`, the table holds LF projects only: the rows are read without the
+   * column, with an unknown flag (so each one needs `project#viewer`, as before), and never stored, so the first read
+   * after the build serves projects outside the LF.
+   */
   private async readRows(cdpId: string): Promise<CdpProjectsRow[] | null> {
+    const entry = await valkeyService.withCache<{ rows: CdpProjectsRow[] | null; withoutLfFlag?: true }>(
+      buildCdpCompanyCacheKey(cdpId, 'projects:v2'),
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => {
+        try {
+          return { rows: await this.selectRows(cdpId, 'IS_LF_PROJECT') };
+        } catch (error) {
+          if (isMissingObjectError(error, TABLE)) return { rows: null };
+          if (!isInvalidIdentifierError(error, 'IS_LF_PROJECT')) throw error;
+          logger.warning(undefined, OPERATION, 'IS_LF_PROJECT is not in the warehouse yet; reading LF projects only, uncached', { err: error });
+          return { rows: await this.selectRows(cdpId, 'NULL AS IS_LF_PROJECT'), withoutLfFlag: true };
+        }
+      },
+      (value) => typeof value === 'object' && value !== null && 'rows' in value && Array.isArray(value.rows),
+      (value) => value.rows !== null && !value.withoutLfFlag
+    );
+    return entry.rows;
+  }
+
+  private async selectRows(cdpId: string, lfFlagColumn: 'IS_LF_PROJECT' | 'NULL AS IS_LF_PROJECT'): Promise<CdpProjectsRow[]> {
     const sql = `
       SELECT${ORG_LENS_PROJECT_ROW_COLUMNS_SQL},
         CONTRIBUTORS_COUNT,
-        PARTICIPANTS_COUNT
+        PARTICIPANTS_COUNT,
+        ${lfFlagColumn}
       FROM ${resolveLfxOnePlatinumSchema()}.${TABLE}
       WHERE CDP_ID = ?
       ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC
       LIMIT ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
     `;
-    const entry = await valkeyService.withCache<{ rows: CdpProjectsRow[] | null }>(
-      buildCdpCompanyCacheKey(cdpId, 'projects:v1'),
-      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      async () => {
-        try {
-          const result = await this.snowflakeService.execute<CdpProjectsRow>(sql, [cdpId], { expectMissingObject: TABLE });
-          return { rows: result.rows };
-        } catch (error) {
-          if (isMissingObjectError(error, TABLE)) return { rows: null };
-          throw error;
-        }
-      },
-      (value) => typeof value === 'object' && value !== null && 'rows' in value && Array.isArray(value.rows),
-      (value) => value.rows !== null
-    );
-    return entry.rows;
+    // A build that has not yet added IS_LF_PROJECT must not count toward the shared circuit breaker.
+    return (await this.snowflakeService.execute<CdpProjectsRow>(sql, [cdpId], { expectMissingObject: TABLE, expectInvalidIdentifier: 'IS_LF_PROJECT' })).rows;
   }
 }

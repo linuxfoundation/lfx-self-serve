@@ -4,7 +4,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { GOOGLE_DEMAND_GEN_HEADLINE_JOBS, GOOGLE_SEARCH_DESCRIPTION_REASONS, GOOGLE_SEARCH_HEADLINE_JOBS } from '../constants/campaign.constants';
-import { googleDemandGenEventCopyJobsPrompt, googleDescriptionLengthPrompt, googleSearchEventCopyJobsPrompt } from './campaign-google-copy-jobs.utils';
+import {
+  googleDemandGenEventCopyJobsPrompt,
+  googleDescriptionLengthPrompt,
+  googleSearchEventCopyJobsPrompt,
+  googleShortDescriptionAd,
+} from './campaign-google-copy-jobs.utils';
 
 /** The fewest and most headlines a job list asks for, from counts such as "1" and "1-2". */
 function headlineRange(): [number, number] {
@@ -63,5 +68,16 @@ describe('googleDescriptionLengthPrompt (#7031, #7088)', () => {
     expect(googleDescriptionLengthPrompt(90, 60)).toContain(
       'The one exception: at least ONE description must be ≤ 60 characters (9 words or fewer): Performance Max needs one for its short slot.'
     );
+  });
+});
+
+describe('googleShortDescriptionAd (#7143)', () => {
+  it.each([
+    [['search', 'demand-gen'], 'demand-gen'],
+    [['demand-gen'], 'demand-gen'],
+    [['search'], 'search'],
+    [[], null],
+  ] as const)('%j → %s', (types, expected) => {
+    expect(googleShortDescriptionAd(types)).toBe(expected);
   });
 });

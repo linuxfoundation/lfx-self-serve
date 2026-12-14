@@ -433,6 +433,7 @@ describe('toGoogleMonitorResponse', () => {
     expect(item).toEqual({
       eventName: 'KubeCon NA 2026',
       campaigns: ['KubeCon NA 2026'],
+      campaignId: '24183781329',
       campaignUrls: { 'KubeCon NA 2026': 'https://ads.google.com/aw/campaigns?campaignId=24183781329' },
       priority: 'MED',
       issue: 'Only spending 42%',

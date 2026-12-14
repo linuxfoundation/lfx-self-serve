@@ -63,6 +63,8 @@ export interface MicroserviceUrls {
   LFX_V2_CAMPAIGN_SERVICE: string;
   /** Formation-service base URL; defaults to LFX_V2_SERVICE. Override to route only `/formations/*` calls elsewhere (e.g. a locally-run formation-service, or dev while the BFF otherwise talks to prod). */
   LFX_V2_FORMATION_SERVICE: string;
+  /** Event-service base URL. No fallback: empty when `LFX_V2_EVENT_SERVICE` is unset, and the proxy refuses the call (the wallet pass then stays off). */
+  LFX_V2_EVENT_SERVICE: string;
 }
 
 /**

@@ -46,6 +46,12 @@ export const BRAND_KIT_ICON_HIGHLIGHT_INDEX = 2;
 /** The strip icons' ink, white: the strip's ground is the kit's dark. */
 export const BRAND_KIT_ICON_STRIP_INK = '#FFFFFF';
 
+/**
+ * The highlight's last resort, a light gray: used only when the rules name no other colour and the spark and the
+ * accent are the kit's dark or the strip's white ink, so the Global icon stays visible on the dark strip and apart from the white.
+ */
+export const BRAND_KIT_ICON_HIGHLIGHT_FALLBACK = '#C8CCD2';
+
 /** The eight sample icons, in the board's order, each with the label the tile shows beside it as text. */
 export const BRAND_KIT_ICON_SAMPLES = [
   {

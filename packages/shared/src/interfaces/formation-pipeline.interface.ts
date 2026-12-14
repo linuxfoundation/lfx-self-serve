@@ -169,11 +169,11 @@ export interface UpstreamPipelineSettings {
 /** Page tabs of the LF-root Formations page: the pipeline, plus the existing formations and proposals tabs. */
 export type FormationsQueuePageTab = 'pipeline' | ProjectApplicationTab;
 
-/** Where a pipeline row opens: the formation checklist when it has one, else the project's own dashboard. */
+/** Where a pipeline row opens: the project's own Dashboard. */
 export interface FormationPipelineRowLink {
   commands: string[];
-  /** Query params to set; `null` keeps the current ones (`queryParamsHandling="preserve"`). */
-  queryParams: Record<string, string> | null;
+  /** Query params to set: `project` names the project to open. */
+  queryParams: Record<string, string>;
 }
 
 /** A {@link FormationPipelineRow} with its display strings resolved once, for the table and the phone card list. */

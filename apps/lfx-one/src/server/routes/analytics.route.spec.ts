@@ -618,14 +618,6 @@ describe('analytics router — the Overview key resolver runs first on every Ove
       (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
     );
 
-  beforeEach(() => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it('finds the four Overview rows the page reads', () => {
     expect(overviewPaths.map((route) => route.path).sort()).toEqual(
       expect.arrayContaining([

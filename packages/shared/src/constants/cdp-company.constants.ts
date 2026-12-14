@@ -7,6 +7,7 @@
  * and never reaches the browser.
  */
 
+import type { CdpCompanySection } from '../interfaces/cdp-company.interface';
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
 
 /**
@@ -49,20 +50,19 @@ export const CDP_COMPANY_SEARCH_MAX_CHARS = 100;
  */
 export const CDP_COMPANY_SECTION_KEYS = ['overview', 'projects', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
+/** The sections a listed CDP company's page carries: every CDP section, all on. */
+export const CDP_COMPANY_PAGE_SECTIONS: CdpCompanySection[] = CDP_COMPANY_SECTION_KEYS.map((key) => ({ key, state: 'on' }));
+
 /**
  * The sections `GET /api/companies/:cdpId/sections/:section` serves: every page but the Overview and Projects, which
  * read the account endpoints with the CDP id (`/api/orgs/{CDP id}/lens/*`, `/api/analytics/org-*`).
  */
 export const CDP_COMPANY_DATA_SECTION_KEYS = ['contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
-/** Sections behind the `OrgLensCdpMeetingsGroups` server flag. */
-export const CDP_COMPANY_STAFF_SECTION_KEYS = ['meetings', 'groups'] as const;
-
 /** Refusal codes of the CDP company BFF. */
 export const CDP_COMPANY_ERROR_CODES = {
   NOT_FOUND: 'NOT_FOUND',
   ROLE_GRANTS_UNAVAILABLE: 'ROLE_GRANTS_UNAVAILABLE',
-  SECTION_OFF_BY_DESIGN: 'SECTION_OFF_BY_DESIGN',
   SECTION_COULD_NOT_VERIFY: 'SECTION_COULD_NOT_VERIFY',
   SECTION_COULD_NOT_LOAD: 'SECTION_COULD_NOT_LOAD',
 } as const;

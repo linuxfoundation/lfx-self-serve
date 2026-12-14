@@ -94,6 +94,34 @@ describe('PersonaDetectionService', () => {
     delete process.env[ServerFeatureFlag.MarketingOpsFga];
   });
 
+  describe('getAffiliatedProjectSlugsOrThrow', () => {
+    it('returns the deduplicated, lower-cased slugs of the affiliated projects', async () => {
+      natsRequest.mockResolvedValue({
+        data: JSON.stringify({
+          projects: [
+            { project_uid: 'u1', project_slug: 'Alpha', detections: [] },
+            { project_uid: 'u2', project_slug: 'alpha', detections: [] },
+          ],
+        }),
+      });
+
+      await expect(service.getAffiliatedProjectSlugsOrThrow(req)).resolves.toEqual(['alpha']);
+    });
+
+    it('throws when the persona lookup reports an error, where the lenient variant answers an empty list', async () => {
+      natsRequest.mockResolvedValue({ data: JSON.stringify({ projects: [], error: { code: 'upstream', message: 'down' } }) });
+
+      await expect(service.getAffiliatedProjectSlugsOrThrow(req)).rejects.toMatchObject({ statusCode: 502 });
+      await expect(service.getAffiliatedProjectSlugs(req)).resolves.toEqual([]);
+    });
+
+    it('throws when the NATS request itself fails', async () => {
+      natsRequest.mockRejectedValue(new Error('nats timeout'));
+
+      await expect(service.getAffiliatedProjectSlugsOrThrow(req)).rejects.toMatchObject({ statusCode: 502 });
+    });
+  });
+
   describe('checkLFStaff', () => {
     // Staff-only by decision: its consumers are the dashboard / ED / marketing bypasses, none of
     // which were extended to contractors — and `OrgLensEventsService`, where a `true` DISCLOSES the

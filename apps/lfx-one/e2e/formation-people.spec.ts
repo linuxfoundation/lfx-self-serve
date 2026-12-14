@@ -33,7 +33,7 @@ test.describe('Formation people card (#2724)', () => {
     await mockFormationPageApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG, { writer: true }) });
     await gotoFormationPageAsAuditor(page, FORMATION_PROJECT_SLUG);
 
-    const card = page.getByTestId('formation-detail-sidebar').getByTestId('formation-people-card');
+    const card = page.getByTestId('dashboard-sidebar').getByTestId('formation-people-card');
     await expect(card).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
     await expect(card).toContainText('People on this formation');
 
@@ -75,7 +75,7 @@ test.describe('Formation people card (#2724)', () => {
     await mockFormationPageApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG, { writer: true }) });
     await gotoFormationDetail(page, FORMATION_PROJECT_SLUG);
 
-    const card = page.getByTestId('formation-detail-sidebar').getByTestId('formation-people-card');
+    const card = page.getByTestId('dashboard-sidebar').getByTestId('formation-people-card');
     await expect(card).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
     await expect(card.getByTestId('formation-people-row-sam.chen')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
     await expect(card.getByTestId('formation-people-status-jordan.lee@partner-corp.example')).toHaveText('Invite Sent');

@@ -67,13 +67,12 @@ describe('FormationsTableComponent', () => {
   const cell = (testId: string): HTMLElement => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
   const text = (testId: string): string | undefined => cell(testId)?.textContent?.trim();
 
-  // LFXV2-3386: the row link opens the checklist drill-down in the foundation context — never
-  // `/project/overview?project=<child>`, which handed the whole project context to the child.
-  it('links the row name to the foundation formations drill-down for the row project', async () => {
+  // #7083: the row link opens the project's own Dashboard, which carries the formation status block.
+  it('links the row name to the project Dashboard for the row project', async () => {
     await render([buildRow({ formation_uid: 'formation:link' })]);
 
     const anchor = fixture.nativeElement.querySelector('[data-testid="formations-table-open-formation:link"]') as HTMLAnchorElement;
-    expect(anchor.getAttribute('href')).toBe('/foundation/formations/test-project');
+    expect(anchor.getAttribute('href')).toBe('/project/overview?project=test-project');
   });
 
   it('sorts by announcement date ascending by default, with rows lacking a date always last', async () => {
@@ -188,13 +187,13 @@ describe('FormationsTableComponent', () => {
     });
 
     // LFXV2-3386 again: the row click must preserve `?project=` exactly like the name link does.
-    it('navigates to the drill-down, preserving query params, when the row itself is clicked', async () => {
+    it('navigates to the project Dashboard when the row itself is clicked', async () => {
       await render([buildRow({ formation_uid: 'formation:click', project_slug: 'click-me' })]);
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
       cell('formations-table-stage-formation:click').dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-      expect(navigate).toHaveBeenCalledWith(['/foundation/formations', 'click-me'], { queryParamsHandling: 'preserve' });
+      expect(navigate).toHaveBeenCalledWith(['/project/overview'], { queryParams: { project: 'click-me' } });
     });
 
     it('labels the stage pills with the server-side counts, not the filtered row count', async () => {
