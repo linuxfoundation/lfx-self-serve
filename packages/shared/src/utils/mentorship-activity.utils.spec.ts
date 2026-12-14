@@ -12,6 +12,7 @@ import type { MentorshipHistoryAction, MentorshipHistoryEvent, MentorshipProgram
 import {
   findMentorshipActivityActionFilter,
   formatMentorshipActivityDate,
+  getMentorshipActivityActionFilterLabel,
   formatMentorshipActivityTime,
   getMentorshipActivityDateRange,
   getMentorshipActivityPhrase,
@@ -290,9 +291,15 @@ describe('getMentorshipActivityChanges', () => {
 
 describe('action filters', () => {
   it('resolves an option to its object type, label and upstream actions', () => {
-    expect(findMentorshipActivityActionFilter('term-deleted')).toEqual({ objectType: TERM, label: 'Deleted', actions: ['updated', 'deleted'] });
-    expect(findMentorshipActivityActionFilter('program-approved')).toEqual({ objectType: PROGRAM, label: 'Approved', actions: ['updated'] });
+    expect(findMentorshipActivityActionFilter('term-deleted')).toEqual({ group: 'Term', objectType: TERM, label: 'Deleted', actions: ['updated', 'deleted'] });
+    expect(findMentorshipActivityActionFilter('program-approved')).toEqual({ group: 'Program', objectType: PROGRAM, label: 'Approved', actions: ['updated'] });
     expect(findMentorshipActivityActionFilter('member-withdrew')).toBeUndefined();
+  });
+
+  it('labels the picked option with its group, and no option as All actions', () => {
+    expect(getMentorshipActivityActionFilterLabel('term-deleted')).toBe('Term · Deleted');
+    expect(getMentorshipActivityActionFilterLabel('member-request-approved')).toBe('Mentor or Program Admin · Request approved');
+    expect(getMentorshipActivityActionFilterLabel('')).toBe('All actions');
   });
 
   it('accepts only known option values', () => {

@@ -14,10 +14,16 @@ import {
   MENTORSHIP_ACTIVITY_ROWS_PER_REVEAL,
 } from '@lfx-one/shared/constants';
 import { MentorshipActivityDatePreset, MentorshipActivityDayView, MentorshipActivityLoad, MentorshipActivityQuery } from '@lfx-one/shared/interfaces';
-import { getMentorshipActivityDateRange, isMentorshipActivityActionFilter, toMentorshipActivityDayViews } from '@lfx-one/shared/utils';
+import {
+  getMentorshipActivityActionFilterLabel,
+  getMentorshipActivityDateRange,
+  isMentorshipActivityActionFilter,
+  toMentorshipActivityDayViews,
+} from '@lfx-one/shared/utils';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
 import { UiOptionGroupComponent } from '@shared/uikit/select/option-group.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
+import { UiSelectValueDirective } from '@shared/uikit/select/select-value.directive';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
@@ -30,7 +36,16 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
  */
 @Component({
   selector: 'lfx-mentorship-activity-tab',
-  imports: [AvatarComponent, ButtonComponent, EmptyStateComponent, UiSelectComponent, UiOptionGroupComponent, UiOptionComponent, UiSkeletonComponent],
+  imports: [
+    AvatarComponent,
+    ButtonComponent,
+    EmptyStateComponent,
+    UiSelectComponent,
+    UiSelectValueDirective,
+    UiOptionGroupComponent,
+    UiOptionComponent,
+    UiSkeletonComponent,
+  ],
   templateUrl: './activity-tab.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -54,6 +69,8 @@ export class ActivityTabComponent {
   protected readonly fullText = signal<ReadonlySet<string>>(new Set());
   private readonly reloadCount = signal(0);
 
+  /** The picked action with its group, "Term · Deleted", since several groups share a label. */
+  protected readonly actionLabel = computed(() => getMentorshipActivityActionFilterLabel(this.action()));
   protected readonly filtered = computed(() => this.action() !== MENTORSHIP_ACTIVITY_ALL_ACTIONS || this.datePreset() !== 'all');
   protected readonly days: Signal<MentorshipActivityDayView[]> = this.initDays();
   protected readonly truncated = computed(() => {

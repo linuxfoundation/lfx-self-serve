@@ -195,6 +195,7 @@ export const MENTORSHIP_ACTIVITY_COPY = {
   EMPTY_TITLE: 'No activity yet',
   EMPTY_SUBTITLE: 'Changes made to this program, its terms and its mentors will appear here.',
   NO_MATCH: 'No activity matches these filters',
+  NO_MATCH_HINT: 'Try another action type or a wider date range.',
   CLEAR_FILTERS: 'Clear filters',
   UNAVAILABLE: "Activity couldn't be loaded right now.",
   RETRY: 'Retry',
@@ -238,8 +239,12 @@ export const MENTORSHIP_ACTIVITY_SUBJECT_NOUNS = {
   'program-admin': 'Program Admin',
 } as const;
 
-/** The avatar of "System" and of other services: a gear on gray. */
-export const MENTORSHIP_ACTIVITY_SERVICE_AVATAR = { ICON: 'fa-light fa-gear', CLASS: '!bg-gray-100 !text-gray-600' } as const;
+/** The avatar of an actor that is not a person, on gray: a gear for "System", a robot for another service. */
+export const MENTORSHIP_ACTIVITY_SERVICE_AVATAR = {
+  SYSTEM_ICON: 'fa-light fa-gear',
+  SERVICE_ICON: 'fa-light fa-robot',
+  CLASS: '!bg-gray-100 !text-gray-600',
+} as const;
 
 /** The action select's value for "All actions": no action filter. */
 export const MENTORSHIP_ACTIVITY_ALL_ACTIONS = '';

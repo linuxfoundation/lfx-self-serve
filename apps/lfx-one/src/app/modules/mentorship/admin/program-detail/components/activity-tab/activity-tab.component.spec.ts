@@ -63,6 +63,7 @@ describe('ActivityTabComponent', () => {
     it('keeps changes collapsed until asked, and offers no toggle without changes', () => {
       expect(byTestId('mentorship-activity-tab-changes')).toBeNull();
       expect(allByTestId('mentorship-activity-tab-toggle-changes').length).toBe(1);
+      expect(text(byTestId('mentorship-activity-tab-toggle-changes'))).toBe('Show 1 change');
 
       byTestId('mentorship-activity-tab-toggle-changes')?.click();
       fixture.detectChanges();
@@ -118,6 +119,7 @@ describe('ActivityTabComponent', () => {
     settle();
 
     expect(byTestId('mentorship-activity-tab-no-match')).not.toBeNull();
+    expect(byTestId('mentorship-activity-tab-clear-filters-bar')).not.toBeNull();
     byTestId('mentorship-activity-tab-clear-filters')?.querySelector('button')?.click();
     settle();
 
@@ -130,7 +132,7 @@ describe('ActivityTabComponent', () => {
     expect(byTestId('mentorship-activity-tab-unavailable')).not.toBeNull();
 
     getProgramActivity.mockReturnValue(of({ data: [row('e1')] }));
-    byTestId('mentorship-activity-tab-retry')?.querySelector('button')?.click();
+    byTestId('mentorship-activity-tab-retry')?.click();
     settle();
 
     expect(getProgramActivity).toHaveBeenCalledTimes(2);

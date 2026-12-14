@@ -157,13 +157,15 @@ export interface MentorshipActivityRowView {
   actorName: string;
   actorAvatarUrl: string | null;
   actorInitials: string;
-  /** A gear for "System" and services, else empty: the avatar shows initials. */
+  /** A gear for "System", a robot for another service, else empty: the avatar shows initials. */
   actorIcon: string;
   actorAvatarClass: string;
   /** "Edited term", "Approved the program", "Request approved for mentor". */
   phrase: string;
   objectName: string | null;
   isEmailInvitation: boolean;
+  /** "Show 7 changes"; the toggle reads "Hide changes" once open. */
+  showChangesLabel: string;
   changes: MentorshipActivityChangeView[];
 }
 

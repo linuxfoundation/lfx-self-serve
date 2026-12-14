@@ -284,15 +284,21 @@ export function getMentorshipActivityChanges(event: MentorshipHistoryEvent): Men
   return changes;
 }
 
-/** The filter option for a value, with the object type and upstream actions that narrow the query-service read. */
+/** The filter option for a value, with its group, and the object type and upstream actions that narrow the read. */
 export function findMentorshipActivityActionFilter(
   value: string
-): { objectType: MentorshipActivityObjectType; label: string; actions: readonly MentorshipHistoryAction[] } | undefined {
+): { group: string; objectType: MentorshipActivityObjectType; label: string; actions: readonly MentorshipHistoryAction[] } | undefined {
   for (const group of MENTORSHIP_ACTIVITY_ACTION_FILTERS) {
     const option = group.options.find((candidate) => candidate.value === value);
-    if (option) return { objectType: group.objectType, label: option.label, actions: option.actions };
+    if (option) return { group: group.group, objectType: group.objectType, label: option.label, actions: option.actions };
   }
   return undefined;
+}
+
+/** What the action filter shows once picked: "Term · Deleted", or "All actions". */
+export function getMentorshipActivityActionFilterLabel(value: string | null | undefined): string {
+  const option = value ? findMentorshipActivityActionFilter(value) : undefined;
+  return option ? `${option.group} · ${option.label}` : MENTORSHIP_ACTIVITY_COPY.ALL_ACTIONS;
 }
 
 export function isMentorshipActivityActionFilter(value: unknown): value is MentorshipActivityActionFilter {
@@ -392,6 +398,12 @@ function changeText(change: MentorshipActivityFieldChange, value: string | null 
   return value ?? MENTORSHIP_ACTIVITY_COPY.EMPTY_VALUE;
 }
 
+function actorIcon(kind: MentorshipActivityActor['kind']): string {
+  if (kind === 'system') return MENTORSHIP_ACTIVITY_SERVICE_AVATAR.SYSTEM_ICON;
+  if (kind === 'service') return MENTORSHIP_ACTIVITY_SERVICE_AVATAR.SERVICE_ICON;
+  return '';
+}
+
 /** A row as the tab renders it: phrase, time labels, avatar and formatted change values. */
 export function toMentorshipActivityRowView(row: MentorshipProgramActivity, now: Date = new Date()): MentorshipActivityRowView {
   const isPerson = row.actor.kind === 'person';
@@ -408,11 +420,12 @@ export function toMentorshipActivityRowView(row: MentorshipProgramActivity, now:
     actorName: row.actor.displayName,
     actorAvatarUrl: row.actor.avatarUrl,
     actorInitials: isPerson ? mentorshipPersonInitials(row.actor.displayName) : '',
-    actorIcon: isPerson ? '' : MENTORSHIP_ACTIVITY_SERVICE_AVATAR.ICON,
+    actorIcon: actorIcon(row.actor.kind),
     actorAvatarClass: isPerson ? mentorshipPersonAvatarClass(row.actor.displayName) : MENTORSHIP_ACTIVITY_SERVICE_AVATAR.CLASS,
     phrase: getMentorshipActivityPhrase(row),
     objectName: row.objectName,
     isEmailInvitation: row.objectName === MENTORSHIP_ACTIVITY_EMAIL_INVITATION_NAME,
+    showChangesLabel: `Show ${changes.length} ${changes.length === 1 ? 'change' : 'changes'}`,
     changes,
   };
 }
