@@ -41,6 +41,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
   let showToast: ReturnType<typeof vi.fn>;
   let update: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<unknown>>>;
   let approve: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<unknown>>>;
+  let readEtag: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<string | null>>>;
   let copy: ReturnType<typeof vi.fn>;
   let download: ReturnType<typeof vi.fn>;
 
@@ -53,7 +54,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
       providers: [
         { provide: DIALOG_DATA, useValue: { row, summary, onChange, ...options } },
         { provide: DialogRef, useValue: { id: 'synthetic-dialog', close } },
-        { provide: MeetingService, useValue: { updatePastMeetingSummary: update, approvePastMeetingSummary: approve } },
+        { provide: MeetingService, useValue: { updatePastMeetingSummary: update, approvePastMeetingSummary: approve, getPastMeetingSummaryEtag: readEtag } },
         { provide: UiToastService, useValue: { show: showToast } },
         { provide: Clipboard, useValue: { copy } },
         { provide: MeetingsHomeExportService, useValue: { download } },
@@ -85,6 +86,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
     showToast = vi.fn();
     update = vi.fn().mockReturnValue(of({}));
     approve = vi.fn().mockReturnValue(of({}));
+    readEtag = vi.fn().mockReturnValue(of('4'));
     copy = vi.fn().mockReturnValue(true);
     download = vi.fn();
   });
@@ -236,7 +238,9 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
       editor.dispatchEvent(new Event('input'));
       await click(fixture, 'meetings-home-dialog-summary-save');
 
-      expect(update).toHaveBeenCalledWith('synthetic-meeting-occ', 's-1', { edited_content: 'New notes' });
+      // The ETag read when the second edit started is what the save carries.
+      expect(readEtag).toHaveBeenLastCalledWith('synthetic-meeting-occ', 's-1');
+      expect(update).toHaveBeenCalledWith('synthetic-meeting-occ', 's-1', { edited_content: 'New notes' }, '4');
       expect(onChange).toHaveBeenCalledWith({ ...summary, summary_data: { ...summary.summary_data, edited_content: 'New notes' } });
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Summary updated successfully' }));
       expect(query(fixture, 'meetings-home-dialog-summary-editor')).toBeNull();

@@ -5,6 +5,7 @@ import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular
 import { inject, Injectable, signal, Signal, WritableSignal } from '@angular/core';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import {
+  HTTP_HEADERS,
   LINKEDIN_PROFILE_PATTERN,
   MEETING_DETAIL_CACHE_TTL_MS,
   MEETING_PASSWORD_HEADER,
@@ -129,6 +130,13 @@ export class MeetingService {
   private readonly uploadQueue = inject(UploadQueueService);
   private readonly pastMeetingRecordingCache = new Map<string, { observable: Observable<PastMeetingRecording>; cachedAt: number }>();
   private readonly meetingDetailCache = new Map<string, { observable: Observable<Meeting>; cachedAt: number }>();
+  /**
+   * The ETag (the meeting's revision) of the last detail fetch per meeting id. The PUT answers with
+   * no new ETag, so it is dropped on every write attempt, success or failure: the next edit has to
+   * read the meeting again first. An id with no entry sends no `If-Match`, and the server then
+   * guards the write with a read of its own, so the write is never left worse off than before.
+   */
+  private readonly meetingEtags = new Map<string, string>();
   /**
    * Meeting ids this client created within `RECENTLY_CREATED_MEETING_WINDOW_MS`, keyed to the
    * create timestamp — see `getMeetingDetail` for why only these ids get `retryPropagationLag`.
@@ -434,9 +442,18 @@ export class MeetingService {
     }
     const createdAt = this.recentlyCreatedMeetingIds.get(id);
     const isRecentlyCreated = createdAt !== undefined && Date.now() - createdAt < RECENTLY_CREATED_MEETING_WINDOW_MS;
-    const request$ = this.http.get<Meeting>(`/api/meetings/${id}`).pipe(
+    const request$ = this.http.get<Meeting>(`/api/meetings/${id}`, { observe: 'response' }).pipe(
+      tap((response) => {
+        const etag = response.headers.get(HTTP_HEADERS.ETAG);
+        if (etag === null) {
+          this.meetingEtags.delete(id);
+        } else {
+          this.meetingEtags.set(id, etag);
+        }
+      }),
+      map((response) => response.body as Meeting),
       isRecentlyCreated ? retryPropagationLag() : identity,
-      tap({ error: () => this.meetingDetailCache.delete(id) }),
+      tap({ error: () => this.evictMeetingDetail(id) }),
       catchError((error) => {
         console.error(`Failed to load meeting ${id}:`, error);
         return throwError(() => error);
@@ -524,13 +541,13 @@ export class MeetingService {
   }
 
   public updateMeeting(id: string, meeting: UpdateMeetingRequest): Observable<void> {
-    return this.http.put<void>(`/api/meetings/${id}`, meeting).pipe(
+    return this.http.put<void>(`/api/meetings/${id}`, meeting, { headers: this.ifMatchHeaders(id) }).pipe(
       take(1),
       // Evict on error too, not just on success: a rejected write (e.g. the 409 LFXV2-3393's
       // conflict banner reacts to) means the cached payload may already be stale regardless of why
       // the write failed. Without this, reopening the composer within the cache's TTL right after a
       // failed save -- exactly what Reload does -- served the pre-conflict payload straight back.
-      tap({ next: () => this.meetingDetailCache.delete(id), error: () => this.meetingDetailCache.delete(id) }),
+      tap({ next: () => this.evictMeetingDetail(id), error: () => this.evictMeetingDetail(id) }),
       catchError((error) => {
         console.error(`Failed to update meeting ${id}:`, error);
         return throwError(() => error);
@@ -546,7 +563,7 @@ export class MeetingService {
     const body: CancelMeetingOccurrenceRequest | undefined = note ? { note } : undefined;
     return this.http.delete<void>(`/api/meetings/${encodeURIComponent(id)}`, { params, body }).pipe(
       take(1),
-      tap(() => this.meetingDetailCache.delete(id)),
+      tap(() => this.evictMeetingDetail(id)),
       catchError((error) => {
         console.error(`Failed to delete meeting ${id}:`, error);
         return throwError(() => error);
@@ -558,16 +575,21 @@ export class MeetingService {
     const body: CancelMeetingOccurrenceRequest | undefined = note ? { note } : undefined;
     return this.http.delete<void>(`/api/meetings/${meetingId}/occurrences/${occurrenceId}`, { body }).pipe(
       take(1),
-      tap(() => this.meetingDetailCache.delete(meetingId))
+      tap(() => this.evictMeetingDetail(meetingId))
     );
   }
 
   public updateOccurrence(meetingId: string, occurrenceId: string, payload: UpdateMeetingOccurrenceRequest): Observable<void> {
-    return this.http.put<void>(`/api/meetings/${encodeURIComponent(meetingId)}/occurrences/${encodeURIComponent(occurrenceId)}`, payload).pipe(
-      take(1),
-      // See updateMeeting's identical comment: evicts on error too, not just success.
-      tap({ next: () => this.meetingDetailCache.delete(meetingId), error: () => this.meetingDetailCache.delete(meetingId) })
-    );
+    // An occurrence has no revision of its own: the meeting's ETag guards it.
+    return this.http
+      .put<void>(`/api/meetings/${encodeURIComponent(meetingId)}/occurrences/${encodeURIComponent(occurrenceId)}`, payload, {
+        headers: this.ifMatchHeaders(meetingId),
+      })
+      .pipe(
+        take(1),
+        // See updateMeeting's identical comment: evicts on error too, not just success.
+        tap({ next: () => this.evictMeetingDetail(meetingId), error: () => this.evictMeetingDetail(meetingId) })
+      );
   }
 
   // ─── Meeting Attachment Methods ───────────────────────────────────────────
@@ -867,8 +889,28 @@ export class MeetingService {
     );
   }
 
-  public updatePastMeetingSummary(pastMeetingUid: string, summaryUid: string, updateData: UpdatePastMeetingSummaryRequest): Observable<PastMeetingSummary> {
-    return this.http.put<PastMeetingSummary>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`, updateData);
+  /**
+   * Reads a summary's ETag (its revision), for an edit that is about to start. Emits `null` when the
+   * server sent none, which leaves the save unconditional. Called only when an edit starts, not when a
+   * summary is listed, because the list comes from the query service and carries no ETag.
+   */
+  public getPastMeetingSummaryEtag(pastMeetingUid: string, summaryUid: string): Observable<string | null> {
+    return this.http
+      .get<PastMeetingSummary>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`, { observe: 'response' })
+      .pipe(map((response) => response.headers.get(HTTP_HEADERS.ETAG)));
+  }
+
+  /** `etag` is the one {@link getPastMeetingSummaryEtag} returned for the text being edited; without it the server guards the save with a read of its own. */
+  public updatePastMeetingSummary(
+    pastMeetingUid: string,
+    summaryUid: string,
+    updateData: UpdatePastMeetingSummaryRequest,
+    etag?: string | null
+  ): Observable<PastMeetingSummary> {
+    const headers = etag ? new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: etag }) : undefined;
+    return this.http.put<PastMeetingSummary>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`, updateData, {
+      headers,
+    });
   }
 
   public approvePastMeetingSummary(pastMeetingUid: string, summaryUid: string): Observable<PastMeetingSummary> {
@@ -1167,6 +1209,17 @@ export class MeetingService {
         return throwError(() => error);
       })
     );
+  }
+
+  /** `If-Match` from the meeting's last fetch, or no headers at all when that fetch carried no ETag. */
+  private ifMatchHeaders(meetingId: string): HttpHeaders | undefined {
+    const etag = this.meetingEtags.get(meetingId);
+    return etag === undefined ? undefined : new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: etag });
+  }
+
+  private evictMeetingDetail(meetingId: string): void {
+    this.meetingDetailCache.delete(meetingId);
+    this.meetingEtags.delete(meetingId);
   }
 
   // Opportunistic sweep on insert: entries otherwise linger for the whole session once their TTL lapses.

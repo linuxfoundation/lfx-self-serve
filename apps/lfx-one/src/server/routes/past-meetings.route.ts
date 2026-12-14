@@ -48,6 +48,9 @@ router.get('/:uid/transcript/content', (req, res, next) => pastMeetingController
 // Get past meeting summary by UID
 router.get('/:uid/summary', (req, res, next) => pastMeetingController.getPastMeetingSummary(req, res, next));
 
+// Get one past meeting summary with its ETag, read when someone starts editing it
+router.get('/:uid/summary/:summaryUid', (req, res, next) => pastMeetingController.getPastMeetingSummaryRecord(req, res, next));
+
 // Update past meeting summary
 router.put('/:uid/summary/:summaryUid', (req, res, next) => pastMeetingController.updatePastMeetingSummary(req, res, next));
 

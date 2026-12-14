@@ -3,6 +3,7 @@
 
 import { Clipboard } from '@angular/cdk/clipboard';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, Signal, signal } from '@angular/core';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
 import { MEETING_SUMMARY_EXPORT_FORMATS } from '@lfx-one/shared/constants';
@@ -64,6 +65,8 @@ export class MeetingsHomeSummaryDialogComponent {
   protected readonly draft = signal('');
   protected readonly saving = signal(false);
   protected readonly approving = signal(false);
+  /** The summary's ETag (its revision) as read when the current edit started; every write to it makes it stale. */
+  private summaryEtag: string | null = null;
   /** A blank summary is not saved. */
   protected readonly canSave: Signal<boolean> = computed(() => this.draft().trim() !== '');
   protected readonly content: Signal<string> = computed(() => getPastMeetingSummaryContent(this.reader, this.summary()) ?? '');
@@ -80,6 +83,17 @@ export class MeetingsHomeSummaryDialogComponent {
   protected edit(): void {
     this.draft.set(this.content());
     this.editing.set(true);
+
+    // The ETag is read only when an edit starts: the summary came from a list, which carries none. If
+    // this read fails or finishes after Save, the save goes out without one and the server guards it.
+    this.summaryEtag = null;
+    this.meetingService
+      .getPastMeetingSummaryEtag(this.data.row.key, this.summary().uid)
+      .pipe(take(1))
+      .subscribe({
+        next: (etag) => (this.summaryEtag = etag),
+        error: (error: unknown) => console.error('Failed to read the summary ETag:', error),
+      });
   }
 
   protected cancelEdit(): void {
@@ -92,10 +106,11 @@ export class MeetingsHomeSummaryDialogComponent {
     const editedContent = this.draft();
     this.saving.set(true);
     this.meetingService
-      .updatePastMeetingSummary(this.data.row.key, summary.uid, { edited_content: editedContent })
+      .updatePastMeetingSummary(this.data.row.key, summary.uid, { edited_content: editedContent }, this.summaryEtag)
       .pipe(take(1))
       .subscribe({
         next: () => {
+          this.summaryEtag = null;
           this.saving.set(false);
           this.editing.set(false);
           this.apply({ ...summary, summary_data: { ...summary.summary_data, edited_content: editedContent } });
@@ -103,8 +118,17 @@ export class MeetingsHomeSummaryDialogComponent {
         },
         error: (error: unknown) => {
           console.error('Failed to update summary:', error);
+          // A refused write leaves the ETag stale, and a retry must not replay it.
+          this.summaryEtag = null;
           this.saving.set(false);
-          this.toast.show({ variant: 'error', position: 'bottom-center', message: 'Failed to update summary' });
+          this.toast.show({
+            variant: 'error',
+            position: 'bottom-center',
+            message:
+              error instanceof HttpErrorResponse && error.status === 412
+                ? 'This summary was changed by someone else since you started editing. Close and reopen it to see the latest.'
+                : 'Failed to update summary',
+          });
         },
       });
   }
@@ -117,6 +141,8 @@ export class MeetingsHomeSummaryDialogComponent {
       .pipe(take(1))
       .subscribe({
         next: () => {
+          // Approving is a write too, so the ETag an open edit was started from is now stale.
+          this.summaryEtag = null;
           this.approving.set(false);
           this.apply({ ...summary, approved: true });
           this.toast.show({ variant: 'dark', message: 'Summary approved successfully' });

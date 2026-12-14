@@ -195,8 +195,9 @@ export class MeetingComposerFormService {
   public readonly submitting = signal<boolean>(false);
 
   /**
-   * Set when a save is rejected with 409: upstream now conditions a meeting write on the version read at
-   * the start of the request (PCC-1672/PCC-1676), so a second edit landing first means this one is stale.
+   * Set when a save is rejected as stale: a 409 (upstream conditions a meeting write on the version read at
+   * the start of the request, PCC-1672/PCC-1676) or a 412 (the `If-Match` the form was opened with no
+   * longer matches the meeting's revision). Either way a second edit landing first means this one is stale.
    * @description A host renders this as a dismissible prompt offering Reload, not a toast -- the form stays
    * on screen exactly as the organizer left it (LFXV2-3393: "don't drop the user's input silently") until
    * they choose to reload, which {@link reloadAfterConflict} does by reopening the composer through the
@@ -1023,7 +1024,7 @@ export class MeetingComposerFormService {
         // organizer has already moved on from (reloading would discard the *new* one they're on now,
         // not recover the old one), and a 409 on create means something else entirely (the meeting
         // already exists), not a version conflict this composer can resolve by reloading.
-        if (!isStale && wasEditMode && error instanceof HttpErrorResponse && error.status === 409) {
+        if (!isStale && wasEditMode && error instanceof HttpErrorResponse && (error.status === 409 || error.status === 412)) {
           this.saveConflict.set(true);
           return EMPTY;
         }
@@ -1883,7 +1884,7 @@ export class MeetingComposerFormService {
         const isStale = generation !== this.generation;
 
         // Same reasoning as submit()'s catchError: only a same-open conflict gets the reload prompt.
-        if (!isStale && error instanceof HttpErrorResponse && error.status === 409) {
+        if (!isStale && error instanceof HttpErrorResponse && (error.status === 409 || error.status === 412)) {
           this.saveConflict.set(true);
           return EMPTY;
         }

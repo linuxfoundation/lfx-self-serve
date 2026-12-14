@@ -83,6 +83,7 @@ vi.mock('@lfx-one/shared/enums', async (importOriginal) => ({
 // module-level bindings. Kept in sync with `MEETING_AGENDA_*`, `MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH`,
 // `MEETING_REGISTRANT_BATCH_*`, `MEETING_REMOVAL_SOURCE*` and `*_CUSTOM_DURATION` in the shared constants barrel.
 vi.mock('@lfx-one/shared/constants', () => ({
+  HTTP_HEADERS: { ETAG: 'ETag', IF_MATCH: 'If-Match' },
   MEETING_AGENDA_MAX_LENGTH: 2000,
   MEETING_AGENDA_PROMPT_MAX_LENGTH: 1000,
   MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH: 4000,
@@ -1289,8 +1290,22 @@ describe('MeetingController', () => {
       await controller.updateOccurrence(buildOccurrenceReq({ start_time: start, duration: 45, recurrence: { type: 2 } }), res, next);
 
       expect(next).not.toHaveBeenCalled();
-      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, { start_time: start, duration: 45 });
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, { start_time: start, duration: 45 }, undefined);
       expect(res.status).toHaveBeenCalledWith(204);
+    });
+
+    it('forwards the If-Match the client sent, which is the meeting ETag its form was built from', async () => {
+      const start = futureStart();
+
+      await controller.updateOccurrence(
+        buildReq({ params: { uid: MEETING_ID, occurrenceId: OCCURRENCE_ID }, body: { start_time: start, duration: 45 } } as Partial<Request>, {
+          'if-match': '3',
+        }),
+        buildRes(),
+        next
+      );
+
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, { start_time: start, duration: 45 }, '3');
     });
 
     it('forwards a trimmed title and agenda when they are sent', async () => {
@@ -1303,12 +1318,18 @@ describe('MeetingController', () => {
       );
 
       expect(next).not.toHaveBeenCalled();
-      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, {
-        start_time: start,
-        duration: 45,
-        title: 'Special session',
-        description: 'Demo day',
-      });
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(
+        expect.anything(),
+        MEETING_ID,
+        OCCURRENCE_ID,
+        {
+          start_time: start,
+          duration: 45,
+          title: 'Special session',
+          description: 'Demo day',
+        },
+        undefined
+      );
     });
 
     // Upstream drops an empty agenda, so accepting one would answer 204 for a change that never happens.
@@ -1331,11 +1352,17 @@ describe('MeetingController', () => {
       await controller.updateOccurrence(buildOccurrenceReq({ start_time: ownStart, duration: 30, title: 'Live demo' }, liveOccurrenceId), buildRes(), next);
 
       expect(next).not.toHaveBeenCalled();
-      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, liveOccurrenceId, {
-        start_time: ownStart,
-        duration: 30,
-        title: 'Live demo',
-      });
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(
+        expect.anything(),
+        MEETING_ID,
+        liveOccurrenceId,
+        {
+          start_time: ownStart,
+          duration: 30,
+          title: 'Live demo',
+        },
+        undefined
+      );
     });
 
     it('rejects a start time in the past without calling upstream', async () => {
@@ -1383,17 +1410,29 @@ describe('MeetingController', () => {
       await controller.updateOccurrence(buildOccurrenceReq({ start_time: start, duration: 30 }), buildRes(), next);
 
       expect(next).not.toHaveBeenCalled();
-      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, {
-        start_time: new Date(start).toISOString(),
-        duration: 30,
-      });
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(
+        expect.anything(),
+        MEETING_ID,
+        OCCURRENCE_ID,
+        {
+          start_time: new Date(start).toISOString(),
+          duration: 30,
+        },
+        undefined
+      );
     });
 
     it('accepts a 10-hour occurrence, the v2 composer maximum', async () => {
       await controller.updateOccurrence(buildOccurrenceReq({ start_time: futureStart(), duration: 600 }), buildRes(), next);
 
       expect(next).not.toHaveBeenCalled();
-      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(expect.anything(), MEETING_ID, OCCURRENCE_ID, expect.objectContaining({ duration: 600 }));
+      expect(meetingSvc.updateOccurrence).toHaveBeenCalledWith(
+        expect.anything(),
+        MEETING_ID,
+        OCCURRENCE_ID,
+        expect.objectContaining({ duration: 600 }),
+        undefined
+      );
     });
 
     it.each([[0], [4], [601], [30.5], ['30'], [undefined]])('rejects duration %s', async (duration) => {
