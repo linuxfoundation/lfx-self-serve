@@ -38,12 +38,21 @@ describe('MentorshipActivityService', () => {
   let isFlagEnabled: ReturnType<typeof vi.fn>;
   let service: InstanceType<typeof MentorshipActivityService>;
 
+  let natsRequest: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    MentorshipActivityService.clearNameCacheForTests();
+    natsRequest = vi.fn();
     proxyRequest = vi.fn();
     checkSingleAccessStrict = vi.fn(async () => true);
     isFlagEnabled = vi.fn(async () => true);
-    service = new MentorshipActivityService({ proxyRequest } as never, { checkSingleAccessStrict } as never, { isFlagEnabled } as never);
+    service = new MentorshipActivityService(
+      { proxyRequest } as never,
+      { checkSingleAccessStrict } as never,
+      { isFlagEnabled } as never,
+      { getCodec: () => ({ encode: (value: string) => value, decode: (value: string) => value }), request: natsRequest } as never
+    );
   });
 
   describe('canView', () => {
@@ -158,6 +167,65 @@ describe('MentorshipActivityService', () => {
 
       expect(proxyRequest).toHaveBeenCalledTimes(MENTORSHIP_ACTIVITY_MAX_PAGES);
       expect(logger.warning).toHaveBeenCalled();
+    });
+
+    it('lists the fields an edit changed', async () => {
+      proxyRequest.mockResolvedValue({
+        events: [{ ...termEvent('e1', 'open', 'open'), content: { before: { status: 'open', name: 'Old' }, after: { status: 'open', name: 'New' } } }],
+      } satisfies MentorshipHistoryPage);
+
+      const { data } = await service.getProgramActivity(req, PROGRAM_ID, {});
+
+      expect(data[0].changes).toEqual([{ field: 'name', label: 'Name', kind: 'value', before: 'Old', after: 'New' }]);
+    });
+
+    describe('member names', () => {
+      const member = (id: string, username: string | null): MentorshipHistoryEvent => ({
+        ...termEvent(id, '', ''),
+        resource: { type: 'mentorship_program_member', uid: `member-${id}` },
+        action: 'created',
+        attribution: { actor_ref: 'user:admin' },
+        content: { before: null, after: { member_type: 'mentor', status: 'invited', username } },
+      });
+      const metadata = (data: Record<string, unknown> | null, success = true) => ({ data: JSON.stringify({ success, data }) });
+
+      it('names each member once by their profile, and leaves an email invitation alone', async () => {
+        proxyRequest.mockResolvedValue({ events: [member('e1', 'slee'), member('e2', 'slee'), member('e3', null)] } satisfies MentorshipHistoryPage);
+        natsRequest.mockResolvedValue(metadata({ given_name: 'Sam', family_name: 'Lee' }));
+
+        const { data } = await service.getProgramActivity(req, PROGRAM_ID, {});
+
+        expect(data.map((row) => row.objectName)).toEqual(['Email invitation', 'Sam Lee', 'Sam Lee']);
+        expect(natsRequest).toHaveBeenCalledTimes(1);
+        expect(natsRequest).toHaveBeenCalledWith(expect.any(String), 'slee', expect.anything());
+      });
+
+      it('keeps the LF username when the lookup fails or finds no one, and warns about a failure', async () => {
+        proxyRequest.mockResolvedValue({ events: [member('e1', 'gone'), member('e2', 'down')] } satisfies MentorshipHistoryPage);
+        natsRequest.mockImplementation(async (_subject: string, username: string) => {
+          if (username === 'down') throw new Error('nats down');
+          return metadata(null, false);
+        });
+
+        const { data } = await service.getProgramActivity(req, PROGRAM_ID, {});
+
+        expect(data.map((row) => row.objectName)).toEqual(['down', 'gone']);
+        expect(logger.warning).toHaveBeenCalled();
+      });
+
+      it('reuses a looked-up name on the next request, and retries a failed one', async () => {
+        proxyRequest.mockResolvedValue({ events: [member('e1', 'slee'), member('e2', 'down')] } satisfies MentorshipHistoryPage);
+        natsRequest.mockImplementation(async (_subject: string, username: string) => {
+          if (username === 'down') throw new Error('nats down');
+          return metadata({ name: 'Sam Lee' });
+        });
+
+        await service.getProgramActivity(req, PROGRAM_ID, {});
+        await service.getProgramActivity(req, PROGRAM_ID, {});
+
+        expect(natsRequest.mock.calls.filter(([, username]) => username === 'slee')).toHaveLength(1);
+        expect(natsRequest.mock.calls.filter(([, username]) => username === 'down')).toHaveLength(2);
+      });
     });
 
     it('passes an upstream failure through', async () => {

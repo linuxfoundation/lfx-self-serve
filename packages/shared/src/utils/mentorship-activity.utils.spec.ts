@@ -12,6 +12,7 @@ import type { MentorshipHistoryAction, MentorshipHistoryEvent } from '../interfa
 import {
   findMentorshipActivityActionFilter,
   getMentorshipActivityActor,
+  getMentorshipActivityChanges,
   getMentorshipActivityLabel,
   isHiddenMentorshipActivity,
   isMentorshipActivityActionFilter,
@@ -147,8 +148,12 @@ describe('toMentorshipProgramActivity', () => {
       action: 'updated',
       label: 'Edited',
       actor: { kind: 'person', displayName: 'admin', avatarUrl: null },
-      changes: [],
+      changes: [{ field: 'name', label: 'Name', kind: 'value', before: '2027 Term 1', after: '2027 Spring' }],
     });
+  });
+
+  it('lists no changes for a creation', () => {
+    expect(toMentorshipProgramActivity(historyEvent(TERM, 'created', null, { status: 'open', name: '2027 Spring' }))?.changes).toEqual([]);
   });
 
   it('names a member by LF username, an email invitation as such, and a Program Admin by subject', () => {
@@ -175,6 +180,84 @@ describe('toMentorshipProgramActivity', () => {
     expect(toMentorshipProgramActivity(historyEvent(PROGRAM, 'updated', null, null))).toBeNull();
     expect(toMentorshipProgramActivity(historyEvent('committee', 'created', null, { status: 'open' }))).toBeNull();
     expect(toMentorshipProgramActivity(historyEvent(MEMBER, 'updated', mentor('requested'), mentor('withdrawn'), 'user:slee'))).toBeNull();
+  });
+});
+
+describe('getMentorshipActivityChanges', () => {
+  it('lists a term date change for the tab to format, and leaves status to the label', () => {
+    const event = historyEvent(
+      TERM,
+      'updated',
+      { status: 'open', application_end_date: '2027-01-10T00:00:00Z' },
+      { status: 'closed', application_end_date: '2027-01-24T00:00:00Z' }
+    );
+    expect(getMentorshipActivityChanges(event)).toEqual([
+      {
+        field: 'application_end_date',
+        label: 'Applications close',
+        kind: 'value',
+        format: 'date',
+        before: '2027-01-10T00:00:00Z',
+        after: '2027-01-24T00:00:00Z',
+      },
+    ]);
+  });
+
+  it('shows a description as plain text, and a markup-only change as changed', () => {
+    const edited = historyEvent(PROGRAM, 'updated', { description: '<p>Old <b>text</b></p>' }, { description: '<p>New &amp; better</p>' });
+    expect(getMentorshipActivityChanges(edited)).toEqual([
+      { field: 'description', label: 'Description', kind: 'text', before: 'Old text', after: 'New & better' },
+    ]);
+
+    const restyled = historyEvent(PROGRAM, 'updated', { description: '<p>Same</p>' }, { description: '<div>Same</div>' });
+    expect(getMentorshipActivityChanges(restyled)).toEqual([{ field: 'description', label: 'Description', kind: 'changed-only' }]);
+  });
+
+  it('lists skills and technologies added and removed, ignoring case, blanks and order', () => {
+    const event = historyEvent(
+      PROGRAM,
+      'updated',
+      { skills: ['Go', 'Perl'], industry: 'Cloud, AI' },
+      { skills: ['go', 'Rust'], industry: 'AI,  , Kubernetes' }
+    );
+    expect(getMentorshipActivityChanges(event)).toEqual([
+      { field: 'skills', label: 'Skills', kind: 'set', added: ['Rust'], removed: ['Perl'] },
+      { field: 'industry', label: 'Technologies', kind: 'set', added: ['Kubernetes'], removed: ['Cloud'] },
+    ]);
+  });
+
+  it('says only that the logo, code of conduct, task templates and project changed', () => {
+    const event = historyEvent(
+      PROGRAM,
+      'updated',
+      { logo_url: 'a.png', code_of_conduct: 'x', task_templates: [{ name: 'A' }], project_uid: 'p1' },
+      { logo_url: 'b.png', code_of_conduct: 'y', task_templates: [{ name: 'B' }], project_uid: 'p2' }
+    );
+    expect(getMentorshipActivityChanges(event).map((change) => [change.label, change.kind])).toEqual([
+      ['Code of conduct', 'changed-only'],
+      ['Logo', 'changed-only'],
+      ['Task templates', 'changed-only'],
+      ['Project', 'changed-only'],
+    ]);
+  });
+
+  it('shows booleans as Yes or No, a cleared value as empty, and a member type by its name', () => {
+    expect(
+      getMentorshipActivityChanges(
+        historyEvent(PROGRAM, 'updated', { is_paid: false, website_url: 'https://example.org' }, { is_paid: true, website_url: null })
+      )
+    ).toEqual([
+      { field: 'website_url', label: 'Website', kind: 'value', before: 'https://example.org', after: null },
+      { field: 'is_paid', label: 'Paid program', kind: 'value', before: 'No', after: 'Yes' },
+    ]);
+    expect(getMentorshipActivityChanges(historyEvent(MEMBER, 'updated', mentor('approved'), { ...mentor('approved'), member_type: 'program_admin' }))).toEqual([
+      { field: 'member_type', label: 'Role', kind: 'value', before: 'Mentor', after: 'Program Admin' },
+    ]);
+  });
+
+  it('lists nothing for an unchanged snapshot or an unknown type', () => {
+    expect(getMentorshipActivityChanges(historyEvent(TERM, 'updated', { name: 'A' }, { name: 'A' }))).toEqual([]);
+    expect(getMentorshipActivityChanges(historyEvent('committee', 'updated', { name: 'A' }, { name: 'B' }))).toEqual([]);
   });
 });
 

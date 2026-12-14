@@ -4,16 +4,19 @@
 import {
   MENTORSHIP_ACTIVITY_ACTION_FILTERS,
   MENTORSHIP_ACTIVITY_EMAIL_INVITATION_NAME,
+  MENTORSHIP_ACTIVITY_FIELDS,
   MENTORSHIP_ACTIVITY_LABELS,
   MENTORSHIP_ACTIVITY_OBJECT_TYPES,
   MENTORSHIP_ACTIVITY_SELF_SERVICE_LABELS,
   MENTORSHIP_ACTIVITY_SNAPSHOT_VALUES,
   MENTORSHIP_ACTIVITY_SYSTEM_ACTOR_NAME,
   MENTORSHIP_ACTIVITY_SYSTEM_ACTOR_REF,
+  MENTORSHIP_ACTIVITY_VALUE_LABELS,
 } from '../constants/mentorship-activity.constants';
 import type {
   MentorshipActivityActionFilter,
   MentorshipActivityActor,
+  MentorshipActivityFieldChange,
   MentorshipActivityObjectType,
   MentorshipActivitySubject,
   MentorshipHistoryAction,
@@ -21,6 +24,7 @@ import type {
   MentorshipHistoryEvent,
   MentorshipProgramActivity,
 } from '../interfaces/mentorship-activity.interface';
+import { stripHtml } from './html-utils';
 
 const USER_REF_PREFIX = 'user:';
 const SERVICE_REF_PREFIX = 'service:';
@@ -167,8 +171,84 @@ export function toMentorshipProgramActivity(event: MentorshipHistoryEvent): Ment
     action: event.action,
     label,
     actor: getMentorshipActivityActor(event.attribution),
-    changes: [],
+    changes: event.action === 'updated' ? getMentorshipActivityChanges(event) : [],
   };
+}
+
+/** A stored scalar as the tab shows it: member types and booleans by their label, other values as text; null when empty. */
+function displayValue(value: unknown): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  const text = String(value);
+  return MENTORSHIP_ACTIVITY_VALUE_LABELS[text] ?? text;
+}
+
+/** The distinct, non-blank items of a stored list, or of a comma-separated string kept as one (Technologies). */
+function setItems(value: unknown, commaSeparated: boolean): string[] {
+  const raw = commaSeparated ? String(value ?? '').split(',') : Array.isArray(value) ? value : [];
+  const seen = new Set<string>();
+  const items: string[] = [];
+  for (const entry of raw) {
+    const item = typeof entry === 'string' ? entry.trim() : '';
+    if (item && !seen.has(item.toLowerCase())) {
+      seen.add(item.toLowerCase());
+      items.push(item);
+    }
+  }
+  return items;
+}
+
+function setChange(field: string, label: string, before: unknown, after: unknown, commaSeparated: boolean): MentorshipActivityFieldChange | null {
+  const beforeItems = setItems(before, commaSeparated);
+  const afterItems = setItems(after, commaSeparated);
+  const lowered = (items: string[]): Set<string> => new Set(items.map((item) => item.toLowerCase()));
+  const beforeKeys = lowered(beforeItems);
+  const afterKeys = lowered(afterItems);
+  const added = afterItems.filter((item) => !beforeKeys.has(item.toLowerCase()));
+  const removed = beforeItems.filter((item) => !afterKeys.has(item.toLowerCase()));
+  return added.length || removed.length ? { field, label, kind: 'set', added, removed } : null;
+}
+
+/**
+ * The fields an update changed, in display order (contracts/activity-tab.md, mapping rule 3), compared from the before and
+ * after snapshots. `status` is not listed: the row's label says what it became.
+ */
+export function getMentorshipActivityChanges(event: MentorshipHistoryEvent): MentorshipActivityFieldChange[] {
+  const fields = MENTORSHIP_ACTIVITY_FIELDS[event.resource.type as MentorshipActivityObjectType] ?? [];
+  const before = event.content?.before ?? {};
+  const after = event.content?.after ?? {};
+  const changes: MentorshipActivityFieldChange[] = [];
+  for (const { field, label, diff } of fields) {
+    const from = before[field];
+    const to = after[field];
+    if (JSON.stringify(from ?? null) === JSON.stringify(to ?? null)) continue;
+    let change: MentorshipActivityFieldChange | null;
+    switch (diff) {
+      case 'set':
+      case 'technologies':
+        change = setChange(field, label, from, to, diff === 'technologies');
+        break;
+      case 'changed-only':
+        change = { field, label, kind: 'changed-only' };
+        break;
+      case 'text': {
+        // History strings are never rendered as HTML; a change to the markup alone reads as changed.
+        const beforeText = stripHtml(typeof from === 'string' ? from : null);
+        const afterText = stripHtml(typeof to === 'string' ? to : null);
+        change =
+          beforeText === afterText
+            ? { field, label, kind: 'changed-only' }
+            : { field, label, kind: 'text', before: beforeText || null, after: afterText || null };
+        break;
+      }
+      case 'date':
+        change = { field, label, kind: 'value', format: 'date', before: displayValue(from), after: displayValue(to) };
+        break;
+      default:
+        change = { field, label, kind: 'value', before: displayValue(from), after: displayValue(to) };
+    }
+    if (change) changes.push(change);
+  }
+  return changes;
 }
 
 /** The filter option for a value, with the object type and upstream actions that narrow the query-service read. */

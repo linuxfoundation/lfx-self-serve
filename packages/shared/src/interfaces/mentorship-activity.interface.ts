@@ -74,6 +74,8 @@ export interface MentorshipActivityFieldChange {
   field: string;
   label: string;
   kind: 'value' | 'text' | 'changed-only' | 'set';
+  /** `date`: `before` and `after` are ISO dates for the tab to format in the viewer's locale. */
+  format?: 'date';
   before?: string | null;
   after?: string | null;
   added?: string[];
@@ -85,7 +87,10 @@ export interface MentorshipProgramActivity {
   id: string;
   occurredAt: string;
   subject: MentorshipActivitySubject;
-  /** The term's name, or the member's LF username; "Email invitation" for a member with none; null for the program. */
+  /**
+   * The term's name, or the member's display name (their LF username when it cannot be looked up); "Email invitation" for a
+   * member with no username; null for the program.
+   */
   objectName: string | null;
   action: MentorshipHistoryAction;
   label: string;
