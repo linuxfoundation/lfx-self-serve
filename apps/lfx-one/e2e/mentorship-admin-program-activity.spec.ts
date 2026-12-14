@@ -17,7 +17,7 @@ import { expect, Page, test } from '@playwright/test';
 
 import { skipWhenAuthMissing } from './helpers/auth.helper';
 import { MENTOR_PAGE_LOAD_TIMEOUT, openMentorPage } from './helpers/mentor-profile.helper';
-import { ACTIVITY_ROWS, setActivityFlag, stubActivity, stubActivityAccess } from './helpers/mentorship-admin-activity.helper';
+import { ACTIVITY_NOW, ACTIVITY_ROWS, setActivityFlag, stubActivity, stubActivityAccess } from './helpers/mentorship-admin-activity.helper';
 import {
   ADMIN_OPEN_TERM_NAME,
   ADMIN_PROGRAM_URL,
@@ -89,6 +89,9 @@ test.describe('Admin program detail — Activity tab', () => {
     await expect(row(page, 2)).toContainText('Added mentor Test Mentor');
     await expect(row(page, 3)).toContainText('Invited mentor');
     await expect(row(page, 3)).toContainText('Email invitation');
+    await expect(row(page, 4)).toContainText('Test Invitee');
+    await expect(row(page, 4)).toContainText('Declined invitation for mentor');
+    await expect(row(page, 4)).toContainText('Email invitation');
   });
 
   test('keeps an edit collapsed, then shows its changes', async ({ page }) => {
@@ -124,5 +127,38 @@ test.describe('Admin program detail — Activity tab', () => {
 
     await expect(row(page, 0)).toBeVisible();
     expect(queries[queries.length - 1].get('action')).toBeNull();
+  });
+
+  test("does not offer a mentor's own membership actions as filters", async ({ page }) => {
+    await openActivity(page);
+
+    await page.getByTestId('mentorship-activity-tab-action-filter').click();
+
+    await expect(page.getByRole('option', { name: 'Archived', exact: true })).toBeVisible();
+    for (const label of ['Asked to join', 'Withdrew', 'Accepted invitation', 'Declined invitation']) {
+      await expect(page.getByRole('option', { name: label, exact: true })).toHaveCount(0);
+    }
+  });
+
+  test('reads again from the start of the chosen range, and clears it', async ({ page }) => {
+    const queries: URLSearchParams[] = [];
+    await openActivity(page, queries);
+    expect(queries[queries.length - 1].get('from')).toBeNull();
+
+    await page.getByTestId('mentorship-activity-tab-date-filter').click();
+    await page.getByRole('option', { name: 'Last 7 days', exact: true }).click();
+
+    // The browser's clock is pinned to ACTIVITY_NOW, so the range reaches back exactly seven local days from it.
+    const weekAgo = new Date(ACTIVITY_NOW);
+    weekAgo.setDate(weekAgo.getDate() - 7);
+    await expect.poll(() => queries[queries.length - 1].get('from')).toBe(weekAgo.toISOString());
+    expect(queries[queries.length - 1].get('to')).toBeNull();
+    await expect(page.getByTestId('mentorship-activity-tab-date-filter')).toContainText('Last 7 days');
+    await expect(row(page, 0)).toBeVisible();
+
+    await page.getByTestId('mentorship-activity-tab-clear-filters-bar').click();
+
+    await expect.poll(() => queries[queries.length - 1].get('from')).toBeNull();
+    await expect(page.getByTestId('mentorship-activity-tab-date-filter')).toContainText('All time');
   });
 });

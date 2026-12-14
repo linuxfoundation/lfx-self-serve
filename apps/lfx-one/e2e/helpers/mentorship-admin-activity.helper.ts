@@ -35,7 +35,11 @@ export const hoursAgo = (hours: number): string => new Date(ACTIVITY_NOW.getTime
 
 export const activityRowId = (n: number): string => `a${String(n).padStart(7, '0')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
 
-/** A program edit, a term closed by Mentorship's own job, a mentor added and an email invitation, newest first. */
+/**
+ * A program edit, a term closed by Mentorship's own job, a mentor added, an email invitation and its decline, newest first.
+ * A decline of an email invitation is shown: only a mentor's own actions on their own membership are hidden, and an email
+ * invitation has no LF username to hide it by.
+ */
 export const ACTIVITY_ROWS: MentorshipProgramActivity[] = [
   {
     id: activityRowId(1),
@@ -79,6 +83,16 @@ export const ACTIVITY_ROWS: MentorshipProgramActivity[] = [
     action: 'created',
     label: 'Invited',
     actor: { kind: 'person', displayName: 'Test Admin', avatarUrl: null },
+    changes: [],
+  },
+  {
+    id: activityRowId(5),
+    occurredAt: hoursAgo(2.5),
+    subject: 'mentor',
+    objectName: 'Email invitation',
+    action: 'updated',
+    label: 'Declined invitation',
+    actor: { kind: 'person', displayName: 'Test Invitee', avatarUrl: null },
     changes: [],
   },
 ];
