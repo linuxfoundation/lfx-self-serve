@@ -57,8 +57,9 @@ import { FormationRecordEditDrawerComponent } from '../formation-record-edit-dra
  * `Readable` is false for a caller who is neither writer nor auditor — the date block is omitted
  * rather than rendered as "Not set" or as a load error (GH-2794).
  *
- * The `auditor` gate needs its own fetch either way: it requires a flag neither source carries, so
- * `initIsAuditorState` makes a dedicated `getProject(uid, false, { auditor: true })` call.
+ * The `auditor` gate reads `initIsAuditorState`'s `getProject(uid, false, { auditor: true })` lookup.
+ * For the active project, that replays the shared `PROJECT_ACCESS_LOOKUP` entry (#6980); a different
+ * uid, such as a drill-down child, gets its own fetch.
  *
  * `isAuditor`/`sfid` are derived from uid-tagged resolved state (`isAuditorState`/`sfidState`),
  * not read directly off the raw `toSignal` result: during a project switch, `activeProject` (and
@@ -240,8 +241,10 @@ export class FormationCardComponent {
     });
   }
 
-  // Dedicated `auditor` FGA check (GH-1955) — independent of `ProjectContextService.activeProject`,
-  // which doesn't request this flag. `writer === true` is load-bearing, not redundant: the server
+  // `auditor` FGA check (GH-1955). For the active project this replays the shared
+  // `PROJECT_ACCESS_LOOKUP` entry `ProjectContextService.activeProject` already fetched (its uid alias
+  // covers this `{ auditor: true }` lookup, #6980), so it only makes its own request for a different
+  // uid, such as a drill-down child project. `writer === true` is load-bearing, not redundant: the server
   // skips the auditor check entirely once a caller is already a writer (a strict superset of
   // access), so a writer's `auditor` field comes back `undefined` — without the OR, a project
   // writer would be wrongly denied this deep link.

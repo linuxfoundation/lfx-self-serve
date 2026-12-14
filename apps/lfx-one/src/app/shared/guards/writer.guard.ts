@@ -1,6 +1,6 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
-import { COMMITTEE_WRITE_FEATURES } from '@lfx-one/shared/constants';
+import { COMMITTEE_WRITE_FEATURES, PROJECT_ACCESS_LOOKUP } from '@lfx-one/shared/constants';
 import type { EntityWithProject } from '@lfx-one/shared/interfaces';
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
@@ -182,7 +182,10 @@ export const writerGuard: CanActivateFn = (route: ActivatedRouteSnapshot) => {
 
       // getProjectStrict (not getProject): it propagates the HttpErrorResponse so a transient
       // BFF failure classifies as `_notice=error` instead of a mislabeled "Access Denied".
-      return projectService.getProjectStrict(slug, { meetingCoordinator: writeFeature === 'meetings' }).pipe(
+      // PROJECT_ACCESS_LOOKUP (#6980) is the same entry the selected-project guards and
+      // ProjectContextService request on page load, so this leg rides their request. It carries
+      // the meeting_coordinator answer every write feature may read, though only 'meetings' does.
+      return projectService.getProjectStrict(slug, PROJECT_ACCESS_LOOKUP).pipe(
         retryTransientHttpError(),
         switchMap((project) => {
           if (project.writer === true) {

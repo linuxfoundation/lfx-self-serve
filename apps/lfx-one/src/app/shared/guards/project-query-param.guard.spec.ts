@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, RedirectCommand, Router, UrlTree } from '@angular/router';
-import { TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
+import { PROJECT_ACCESS_LOOKUP, TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
 import { ProjectContextService } from '@shared/services/project-context.service';
 import { ProjectRecoveryService } from '@shared/services/project-recovery.service';
 import { ProjectService } from '@shared/services/project.service';
@@ -101,7 +101,7 @@ describe('projectQueryParamGuard', () => {
   it('sets the project context and allows navigation when the slug resolves (project lens)', async () => {
     const result = await runGuard(makeRoute('my-project', 'project'));
 
-    expect(getProjectStrict).toHaveBeenCalledWith('my-project');
+    expect(getProjectStrict).toHaveBeenCalledWith('my-project', PROJECT_ACCESS_LOOKUP);
     expect(setProject).toHaveBeenCalledWith({
       uid: REGULAR_PROJECT.uid,
       name: REGULAR_PROJECT.name,
@@ -118,7 +118,7 @@ describe('projectQueryParamGuard', () => {
 
     const result = await runGuard(makeRoute('my-foundation', 'foundation'));
 
-    expect(getProjectStrict).toHaveBeenCalledWith('my-foundation');
+    expect(getProjectStrict).toHaveBeenCalledWith('my-foundation', PROJECT_ACCESS_LOOKUP);
     expect(setFoundation).toHaveBeenCalledWith({
       uid: FOUNDATION_PROJECT.uid,
       name: FOUNDATION_PROJECT.name,
@@ -154,7 +154,7 @@ describe('projectQueryParamGuard', () => {
 
     const result = await runGuard(makeRoute('s2c2f', 'project'));
 
-    expect(getProjectStrict).toHaveBeenCalledWith('s2c2f');
+    expect(getProjectStrict).toHaveBeenCalledWith('s2c2f', PROJECT_ACCESS_LOOKUP);
     // Must use RedirectCommand with skipLocationChange so the browser retains the
     // original URL and the server emits HTTP 404 at the requested path — not a 302.
     expect(result).toBeInstanceOf(RedirectCommand);

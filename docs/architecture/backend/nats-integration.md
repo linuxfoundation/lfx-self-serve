@@ -135,6 +135,14 @@ caches it separately from ordinary lookups, and evicts failed entries so Retry
 can issue a fresh check. The group page uses this mode for weekly-brief email
 sharing; the send endpoint's authorization and recipients are unchanged.
 
+`?meeting_coordinator=true` and `?auditor=true` add the `meetingCoordinator` and
+`auditor` fields for non-writers; writers skip both checks. The requested checks go
+out as one `checkAccessStrict` batch (#6980). A failed or incomplete batch leaves
+every requested field undefined (unknown), never `false`. On the frontend, a page
+load's guards and `ProjectContextService` share one `PROJECT_ACCESS_LOOKUP` request
+that asks for both, and the `ProjectService` cache answers narrower lookups for
+the same project from it.
+
 The legacy `ProjectService.getProjectIdBySlug` NATS helper remains available to its
 other callers. Its contract is ambiguous: the upstream responder sends an empty
 reply for both missing projects and internal failures, and the helper also maps

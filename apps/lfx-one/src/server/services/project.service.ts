@@ -493,43 +493,47 @@ export class ProjectService {
       if (writerProject.writer) {
         return writerProject;
       }
-      let result = writerProject;
-      // Only run the meeting_coordinator FGA check when the caller explicitly requests it.
-      // This field is consumed by exactly one branch of writer.guard.ts; running it on every
-      // GET /api/projects/:slug call would add a second sequential access-check round-trip
-      // for all non-writer callers (guards, components, etc.) that never read the field.
-      // Uses the Strict variant, which propagates upstream failures instead of degrading to
-      // `false` — checkSingleAccess's fallback would otherwise report a transient outage as a
-      // definitive "not a meeting coordinator", which the field's documented undefined-on-failure
-      // semantics promise not to do.
+      // Only run the meeting_coordinator / auditor_guard FGA checks the caller explicitly requests —
+      // the client's shared page-load lookup (PROJECT_ACCESS_LOOKUP) asks for both, other lookups for
+      // neither. Requested checks go out as ONE batched access-check call (#6980) instead of one
+      // sequential round trip each. Uses the Strict variant, which propagates upstream failures
+      // instead of degrading to `false` — checkAccess's fallback would otherwise report a transient
+      // outage as a definitive "no role", which the fields' documented undefined-on-failure semantics
+      // promise not to do. A rejected batch (including an incomplete response) leaves every requested
+      // field undefined and logs each field's warning; the client evicts that shape and retries.
+      const roleChecks: AccessCheckRequest[] = [];
       if (includeMeetingCoordinator) {
-        const isMeetingCoordinator = await this.accessCheckService
-          .checkSingleAccessStrict(req, { resource: 'project', id: project.uid, access: 'meeting_coordinator' })
-          .catch((error) => {
-            logger.warning(req, 'get_project_by_id', 'meeting coordinator check failed, skipping field', {
-              project_uid: project.uid,
-              err: error,
-            });
-            // Return undefined rather than false — false implies the check ran clean and found no
-            // role; undefined preserves the "unknown" semantics documented on Project.meetingCoordinator.
-            return undefined;
-          });
-        result = { ...result, meetingCoordinator: isMeetingCoordinator };
+        roleChecks.push({ resource: 'project', id: project.uid, access: 'meeting_coordinator' });
       }
-      // Only run the auditor FGA check when the caller explicitly requests it (FormationCardComponent's
-      // admin-link guard) — same rationale, and the same Strict variant, as meeting_coordinator above.
       if (includeAuditor) {
-        const isAuditor = await this.accessCheckService
-          .checkSingleAccessStrict(req, { resource: 'project', id: project.uid, access: 'auditor_guard' })
-          .catch((error) => {
-            logger.warning(req, 'get_project_by_id', 'auditor check failed, skipping field', {
-              project_uid: project.uid,
-              err: error,
-            });
-            // Return undefined rather than false — see meeting_coordinator comment above.
-            return undefined;
+        roleChecks.push({ resource: 'project', id: project.uid, access: 'auditor_guard' });
+      }
+      if (roleChecks.length === 0) {
+        return writerProject;
+      }
+      const roles = await this.accessCheckService.checkAccessStrict(req, roleChecks).catch((error) => {
+        if (includeMeetingCoordinator) {
+          logger.warning(req, 'get_project_by_id', 'meeting coordinator check failed, skipping field', {
+            project_uid: project.uid,
+            err: error,
           });
-        result = { ...result, auditor: isAuditor };
+        }
+        if (includeAuditor) {
+          logger.warning(req, 'get_project_by_id', 'auditor check failed, skipping field', {
+            project_uid: project.uid,
+            err: error,
+          });
+        }
+        // undefined rather than false — false implies the check ran clean and found no role;
+        // undefined preserves the "unknown" semantics documented on Project.meetingCoordinator/auditor.
+        return undefined;
+      });
+      let result = writerProject;
+      if (includeMeetingCoordinator) {
+        result = { ...result, meetingCoordinator: roles?.get(`${project.uid}#meeting_coordinator`) };
+      }
+      if (includeAuditor) {
+        result = { ...result, auditor: roles?.get(`${project.uid}#auditor_guard`) };
       }
       return result;
     }

@@ -2440,6 +2440,7 @@ describe('ProjectService — getProjectById / getProjectBySlug (GH-1955 auditor/
     proxyRequest.mockReset();
     addProjectWriterToResource.mockReset();
     checkSingleAccessStrict.mockReset();
+    checkAccessStrict.mockReset();
     warning.mockReset();
     service = new ProjectService();
   });
@@ -2504,22 +2505,113 @@ describe('ProjectService — getProjectById / getProjectBySlug (GH-1955 auditor/
     const result = await service.getProjectById(req, 'p1', true, true, true);
 
     expect(checkSingleAccessStrict).not.toHaveBeenCalled();
+    expect(checkAccessStrict).not.toHaveBeenCalled();
     expect(result.meetingCoordinator).toBeUndefined();
     expect(result.auditor).toBeUndefined();
   });
 
-  it('leaves auditor undefined and warns when the strict FGA check rejects, rather than reporting false', async () => {
+  it('runs both requested role checks for a non-writer in one batched strict access check (#6980)', async () => {
     proxyRequest.mockResolvedValueOnce({ uid: 'p1', slug: 'p1' });
     addProjectWriterToResource.mockResolvedValueOnce({ uid: 'p1', slug: 'p1', writer: false });
-    checkSingleAccessStrict.mockRejectedValueOnce(new Error('fga unavailable'));
+    checkAccessStrict.mockResolvedValueOnce(
+      new Map([
+        ['p1#meeting_coordinator', true],
+        ['p1#auditor_guard', false],
+      ])
+    );
+
+    const result = await service.getProjectById(req, 'p1', true, true, true);
+
+    expect(checkAccessStrict).toHaveBeenCalledOnce();
+    expect(checkAccessStrict).toHaveBeenCalledWith(req, [
+      { resource: 'project', id: 'p1', access: 'meeting_coordinator' },
+      { resource: 'project', id: 'p1', access: 'auditor_guard' },
+    ]);
+    expect(checkSingleAccessStrict).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ writer: false, meetingCoordinator: true, auditor: false });
+  });
+
+  it.each([
+    ['meeting_coordinator', true, false, 'meetingCoordinator', 'auditor'],
+    ['auditor_guard', false, true, 'auditor', 'meetingCoordinator'],
+  ] as const)('checks only %s when only that role is requested', async (access, includeMeetingCoordinator, includeAuditor, field, otherField) => {
+    proxyRequest.mockResolvedValueOnce({ uid: 'p1', slug: 'p1' });
+    addProjectWriterToResource.mockResolvedValueOnce({ uid: 'p1', slug: 'p1', writer: false });
+    checkAccessStrict.mockResolvedValueOnce(new Map([[`p1#${access}`, true]]));
+
+    const result = await service.getProjectById(req, 'p1', true, includeMeetingCoordinator, includeAuditor);
+
+    expect(checkAccessStrict).toHaveBeenCalledExactlyOnceWith(req, [{ resource: 'project', id: 'p1', access }]);
+    expect(result[field]).toBe(true);
+    expect(result).not.toHaveProperty(otherField);
+  });
+
+  it('makes no role check when neither role is requested', async () => {
+    proxyRequest.mockResolvedValueOnce({ uid: 'p1', slug: 'p1' });
+    addProjectWriterToResource.mockResolvedValueOnce({ uid: 'p1', slug: 'p1', writer: false });
+
+    const result = await service.getProjectById(req, 'p1');
+
+    expect(checkAccessStrict).not.toHaveBeenCalled();
+    expect(checkSingleAccessStrict).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty('meetingCoordinator');
+    expect(result).not.toHaveProperty('auditor');
+  });
+
+  it('leaves both fields undefined and logs both warnings when the batch rejects, rather than reporting false', async () => {
+    proxyRequest.mockResolvedValueOnce({ uid: 'p1', slug: 'p1' });
+    addProjectWriterToResource.mockResolvedValueOnce({ uid: 'p1', slug: 'p1', writer: false });
+    checkAccessStrict.mockRejectedValueOnce(new Error('fga unavailable'));
+
+    const result = await service.getProjectById(req, 'p1', true, true, true);
+
+    expect(result.meetingCoordinator).toBeUndefined();
+    expect(result.auditor).toBeUndefined();
+    expect(warning).toHaveBeenCalledWith(req, 'get_project_by_id', 'meeting coordinator check failed, skipping field', {
+      project_uid: 'p1',
+      err: expect.any(Error),
+    });
+    expect(warning).toHaveBeenCalledWith(req, 'get_project_by_id', 'auditor check failed, skipping field', {
+      project_uid: 'p1',
+      err: expect.any(Error),
+    });
+  });
+
+  it('leaves auditor undefined and warns only for auditor when an auditor-only batch rejects', async () => {
+    proxyRequest.mockResolvedValueOnce({ uid: 'p1', slug: 'p1' });
+    addProjectWriterToResource.mockResolvedValueOnce({ uid: 'p1', slug: 'p1', writer: false });
+    checkAccessStrict.mockRejectedValueOnce(new Error('fga unavailable'));
 
     const result = await service.getProjectById(req, 'p1', true, false, true);
 
-    expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'project', id: 'p1', access: 'auditor_guard' });
+    expect(checkAccessStrict).toHaveBeenCalledWith(req, [{ resource: 'project', id: 'p1', access: 'auditor_guard' }]);
     expect(result.auditor).toBeUndefined();
     expect(warning).toHaveBeenCalledWith(req, 'get_project_by_id', 'auditor check failed, skipping field', {
       project_uid: 'p1',
       err: expect.any(Error),
+    });
+    expect(warning).not.toHaveBeenCalledWith(req, 'get_project_by_id', 'meeting coordinator check failed, skipping field', expect.anything());
+  });
+
+  it('turns an incomplete batched response into unknown fields, not a denial', async () => {
+    // Exercise the real project -> access-check boundary: an upstream answer missing a requested
+    // relation must surface as undefined (unknown), never as false.
+    const { AccessCheckService } = await vi.importActual<typeof import('./access-check.service')>('./access-check.service');
+    Reflect.set(service, 'accessCheckService', new AccessCheckService());
+    proxyRequest
+      .mockResolvedValueOnce({ uid: 'p1', slug: 'p1' })
+      .mockResolvedValueOnce({ results: ['project:p1#writer_guard@user:synthetic-viewer\tfalse'] })
+      .mockResolvedValueOnce({ results: ['project:p1#meeting_coordinator@user:synthetic-viewer\ttrue'] });
+
+    const result = await service.getProjectById(req, 'p1', true, true, true);
+
+    expect(proxyRequest).toHaveBeenCalledTimes(3);
+    expect(result.writer).toBe(false);
+    expect(result.meetingCoordinator).toBeUndefined();
+    expect(result.auditor).toBeUndefined();
+    expect(warning).toHaveBeenCalledWith(req, 'get_project_by_id', 'auditor check failed, skipping field', {
+      project_uid: 'p1',
+      err: expect.objectContaining({ code: 'ACCESS_CHECK_INCOMPLETE' }),
     });
   });
 

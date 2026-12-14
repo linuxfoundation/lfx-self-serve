@@ -5,7 +5,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ApplicationRef, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, convertToParamMap, RedirectCommand, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
-import { TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
+import { PROJECT_ACCESS_LOOKUP, TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
 import { Project, ProjectContext } from '@lfx-one/shared/interfaces';
 import { PersonaService } from '@shared/services/persona.service';
 import { ProjectContextService } from '@shared/services/project-context.service';
@@ -367,7 +367,7 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route({ query: { project: 'query-slug' } }));
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('query-slug');
+    expect(getProjectStrict).toHaveBeenCalledWith('query-slug', PROJECT_ACCESS_LOOKUP);
     expect(getProject).not.toHaveBeenCalledWith('ctx-slug', false);
   });
 
@@ -414,6 +414,6 @@ describe('newsletterAccessGuard', () => {
     projectsByKey['aaif'] = { slug: 'aaif', writer: false };
     const result = await runGuard(route({ query: { project: 'aaif' }, lens: 'foundation' }));
     expect(result).toEqual({ denied: '/foundation/overview', opts: { queryParams: { project: 'aaif' } } });
-    expect(getProjectStrict).toHaveBeenCalledWith('aaif');
+    expect(getProjectStrict).toHaveBeenCalledWith('aaif', PROJECT_ACCESS_LOOKUP);
   });
 });
