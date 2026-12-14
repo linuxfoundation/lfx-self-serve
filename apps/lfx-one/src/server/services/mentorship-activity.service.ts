@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MENTORSHIP_ACTIVITY_HISTORY_PAGE_SIZE, MENTORSHIP_ACTIVITY_LOG_FLAG, MENTORSHIP_ACTIVITY_MAX_PAGES } from '@lfx-one/shared/constants';
+import {
+  MENTORSHIP_ACTIVITY_HISTORY_PAGE_SIZE,
+  MENTORSHIP_ACTIVITY_HISTORY_PATH,
+  MENTORSHIP_ACTIVITY_LOG_FLAG,
+  MENTORSHIP_ACTIVITY_MAX_PAGES,
+  MENTORSHIP_ACTIVITY_OPERATION,
+} from '@lfx-one/shared/constants';
 import {
   MentorshipActivityQuery,
   MentorshipActivityResponse,
@@ -17,9 +23,6 @@ import { AccessCheckService } from './access-check.service';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
-
-const HISTORY_PATH = '/query/resources/history';
-const OPERATION = 'get_mentorship_program_activity';
 
 /**
  * The program Activity tab (lfx-mentorship#503): Mentorship's audit history for one program, read from query-service
@@ -55,7 +58,11 @@ export class MentorshipActivityService {
    */
   public async getProgramActivity(req: Request, programId: string, query: MentorshipActivityQuery): Promise<MentorshipActivityResponse> {
     if (!(await this.flags.isFlagEnabled(req, MENTORSHIP_ACTIVITY_LOG_FLAG, false))) {
-      throw new ResourceNotFoundError('Program activity', programId, { operation: OPERATION, service: 'mentorship_activity_service', path: req.path });
+      throw new ResourceNotFoundError('Program activity', programId, {
+        operation: MENTORSHIP_ACTIVITY_OPERATION,
+        service: 'mentorship_activity_service',
+        path: req.path,
+      });
     }
     await this.assertAuditor(req, programId);
 
@@ -77,7 +84,12 @@ export class MentorshipActivityService {
       .filter((row): row is MentorshipProgramActivity => row !== null && (!filter || row.label === filter.label))
       .reverse();
 
-    logger.debug(req, OPERATION, 'Program activity built', { programId, event_count: events.length, row_count: rows.length, action: query.action });
+    logger.debug(req, MENTORSHIP_ACTIVITY_OPERATION, 'Program activity built', {
+      programId,
+      event_count: events.length,
+      row_count: rows.length,
+      action: query.action,
+    });
     return truncated ? { data: rows, truncated } : { data: rows };
   }
 
@@ -94,7 +106,7 @@ export class MentorshipActivityService {
     let pageToken: string | undefined;
     let pages = 0;
     do {
-      const page = await this.microserviceProxy.proxyRequest<MentorshipHistoryPage>(req, 'LFX_V2_SERVICE', HISTORY_PATH, 'GET', {
+      const page = await this.microserviceProxy.proxyRequest<MentorshipHistoryPage>(req, 'LFX_V2_SERVICE', MENTORSHIP_ACTIVITY_HISTORY_PATH, 'GET', {
         ...upstreamQuery,
         ...(pageToken ? { page_token: pageToken } : {}),
       });
@@ -104,7 +116,11 @@ export class MentorshipActivityService {
     } while (pageToken && pages < MENTORSHIP_ACTIVITY_MAX_PAGES);
 
     if (pageToken) {
-      logger.warning(req, OPERATION, 'Program history exceeds the page limit; showing the oldest part only', { programId, pages, event_count: events.length });
+      logger.warning(req, MENTORSHIP_ACTIVITY_OPERATION, 'Program history exceeds the page limit; showing the oldest part only', {
+        programId,
+        pages,
+        event_count: events.length,
+      });
       return { events, truncated: true };
     }
     return { events };
@@ -119,9 +135,9 @@ export class MentorshipActivityService {
     try {
       hasAccess = await this.accessCheckService.checkSingleAccessStrict(req, { resource: 'mentorship_program', id: programId, access: 'auditor' });
     } catch (error) {
-      logger.warning(req, OPERATION, 'Access-check lookup failed; cannot verify program auditor access', { programId, err: error });
+      logger.warning(req, MENTORSHIP_ACTIVITY_OPERATION, 'Access-check lookup failed; cannot verify program auditor access', { programId, err: error });
       throw new MicroserviceError("Couldn't verify your access to this program's activity right now. Please try again.", 503, 'ACCESS_CHECK_UNAVAILABLE', {
-        operation: OPERATION,
+        operation: MENTORSHIP_ACTIVITY_OPERATION,
         service: 'LFX_V2_SERVICE',
         path: '/access-check',
         originalError: error instanceof Error ? error : undefined,
@@ -129,7 +145,7 @@ export class MentorshipActivityService {
     }
     if (!hasAccess) {
       throw new MicroserviceError("You do not have access to this program's activity.", 403, 'FORBIDDEN', {
-        operation: OPERATION,
+        operation: MENTORSHIP_ACTIVITY_OPERATION,
         service: 'LFX_V2_SERVICE',
         path: '/access-check',
       });

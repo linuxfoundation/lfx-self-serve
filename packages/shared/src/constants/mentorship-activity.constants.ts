@@ -23,6 +23,12 @@ export const MENTORSHIP_ACTIVITY_SYSTEM_ACTOR_NAME = 'System';
 /** The name of a member with no LF username: an invitation sent by email, since snapshots hold no email address. */
 export const MENTORSHIP_ACTIVITY_EMAIL_INVITATION_NAME = 'Email invitation';
 
+/** The query-service endpoint the Activity tab reads (lfx-v2-query-service `docs/audit-history-query.md`). */
+export const MENTORSHIP_ACTIVITY_HISTORY_PATH = '/query/resources/history';
+
+/** The log operation of the program activity read, shared by its logs and errors. */
+export const MENTORSHIP_ACTIVITY_OPERATION = 'get_mentorship_program_activity';
+
 /** Raw history hits per query-service page; 100 is the endpoint's maximum. */
 export const MENTORSHIP_ACTIVITY_HISTORY_PAGE_SIZE = 100;
 
