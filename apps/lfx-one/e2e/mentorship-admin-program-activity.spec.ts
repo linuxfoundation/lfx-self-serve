@@ -71,7 +71,10 @@ test.describe('Admin program detail — Activity tab', () => {
   });
 
   test('is not listed for a viewer who cannot audit the program, such as a mentor', async ({ page }) => {
+    // The tab is hidden until the access answer arrives, so wait for it: a check before then would pass regardless.
+    const answered = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/activity/access'));
     await openProgram(page, { canView: false });
+    await answered;
     await expect(page.getByTestId('mentorship-program-detail-tab-terms')).toBeVisible();
     await expect(page.getByTestId('mentorship-program-detail-tab-activity')).toHaveCount(0);
   });

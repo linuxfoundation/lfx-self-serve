@@ -10,17 +10,28 @@
  * the server, where `mentorship-activity.service.spec.ts` covers them.
  */
 
-import { FEATURE_FLAG_OVERRIDE_STORAGE_KEY, MENTORSHIP_ACTIVITY_LOG_FLAG } from '@lfx-one/shared/constants';
+import { MENTORSHIP_ACTIVITY_LOG_FLAG } from '@lfx-one/shared/constants';
 import { MentorshipActivityAccess, MentorshipActivityResponse, MentorshipProgramActivity } from '@lfx-one/shared/interfaces';
 import { Page } from '@playwright/test';
 
+import { pinFlag } from './meetings-redesign-flag.helper';
 import { ADMIN_OPEN_TERM_NAME, ADMIN_PROGRAM_ID, fulfillAdminJson } from './mentorship-admin-program.helper';
 
 const ACTIVITY_PATH = `/api/mentorship/admin/programs/${ADMIN_PROGRAM_ID}/activity`;
 const ACCESS_PATH = `${ACTIVITY_PATH}/access`;
 
-/** An ISO time `hours` before now, so rows land under "Today" whatever the run's clock. */
-export const hoursAgo = (hours: number): string => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+/**
+ * The browser's pinned time: midday of the run's local day. The tab groups rows by local day, so fixtures a few hours
+ * before it always land under "Today", even when the run starts just after midnight.
+ */
+export const ACTIVITY_NOW = ((): Date => {
+  const midday = new Date();
+  midday.setHours(12, 0, 0, 0);
+  return midday;
+})();
+
+/** An ISO time `hours` before {@link ACTIVITY_NOW}. */
+export const hoursAgo = (hours: number): string => new Date(ACTIVITY_NOW.getTime() - hours * 60 * 60 * 1000).toISOString();
 
 export const activityRowId = (n: number): string => `a${String(n).padStart(7, '0')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
 
@@ -76,15 +87,10 @@ export const ACTIVITY_ROWS: MentorshipProgramActivity[] = [
 export const manyActivityRows = (count: number): MentorshipProgramActivity[] =>
   Array.from({ length: count }, (_, index) => ({ ...ACTIVITY_ROWS[2], id: activityRowId(100 + index), occurredAt: hoursAgo(0.01 * (index + 1)) }));
 
-/** Turns `mentorship-activity-log` on (or off) in the browser before the app boots. */
+/** Turns `mentorship-activity-log` on (or off) in the browser before the app boots, and pins its clock to {@link ACTIVITY_NOW}. */
 export async function setActivityFlag(page: Page, enabled = true): Promise<void> {
-  await page.addInitScript(
-    ([storageKey, flagKey, value]) => {
-      const current = JSON.parse(window.localStorage.getItem(storageKey as string) ?? '{}');
-      window.localStorage.setItem(storageKey as string, JSON.stringify({ ...current, [flagKey as string]: value }));
-    },
-    [FEATURE_FLAG_OVERRIDE_STORAGE_KEY, MENTORSHIP_ACTIVITY_LOG_FLAG, enabled] as const
-  );
+  await page.clock.setFixedTime(ACTIVITY_NOW);
+  await pinFlag(page, MENTORSHIP_ACTIVITY_LOG_FLAG, enabled);
 }
 
 /** Answers the access check, and records each time it was asked. */
