@@ -33,6 +33,7 @@ import {
   isVoteCalendarEventPast,
   resolveMeetingCalendarColors,
   resolveSurveyCalendarColors,
+  resolveUpcomingMeetingDurationMinutes,
   resolveVoteCalendarColors,
 } from './meeting.utils';
 import { getPastMeetingResourceId, getPastMeetingStartTimeMs, isPastMeetingCalendarRow } from './past-meeting.utils';
@@ -47,7 +48,7 @@ import { getPastMeetingResourceId, getPastMeetingStartTimeMs, isPastMeetingCalen
 export function meetingToCalendarEvents(meeting: Meeting | PastMeeting, contextProjectUid?: string): MeetingCalendarEventInput[] {
   const projectPrefix = getCalendarProjectPrefix(meeting, contextProjectUid);
   if (meeting.occurrences && meeting.occurrences.length > 0) {
-    return meeting.occurrences.map((occ) => {
+    const events = meeting.occurrences.map((occ) => {
       const occurrenceDuration = occ.duration ?? meeting.duration;
       const isCancelled = isMeetingOccurrenceCancelled(occ, meeting.cancelled_occurrences);
       const isPast = !isCancelled && hasMeetingEnded(meeting, { ...occ, duration: occurrenceDuration });
@@ -78,11 +79,13 @@ export function meetingToCalendarEvents(meeting: Meeting | PastMeeting, contextP
         },
       };
     });
+    const missingNextOccurrence = buildMissingNextOccurrenceEvent(meeting, events, projectPrefix);
+    return missingNextOccurrence ? [...events, missingNextOccurrence] : events;
   }
 
   const pastRow = isPastMeetingCalendarRow(meeting);
   const startTimeMs = pastRow ? getPastMeetingStartTimeMs(meeting) : null;
-  const startTime = startTimeMs !== null ? new Date(startTimeMs).toISOString() : meeting.start_time;
+  const startTime = startTimeMs !== null ? new Date(startTimeMs).toISOString() : (meeting.next_occurrence_start_time ?? meeting.start_time);
   const isPast = isOccurrencePast(startTime, meeting.duration);
   const colors = resolveMeetingCalendarColors(false, isPast);
   const pastResourceId = pastRow ? getPastMeetingResourceId(meeting) : undefined;
@@ -112,6 +115,62 @@ export function meetingToCalendarEvents(meeting: Meeting | PastMeeting, contextP
       },
     },
   ];
+}
+
+/**
+ * Synthesizes a calendar event for the upstream-resolved `next_occurrence_start_time` when it falls on
+ * a date the cached `occurrences` array doesn't cover.
+ *
+ * That array isn't guaranteed to carry every future occurrence (LFXV2-2054) — the same gap
+ * {@link hasUpcomingOccurrenceEnded} already works around for the Upcoming list via this same field.
+ * Without this, a series the list correctly shows as upcoming today renders no event at all on the
+ * calendar, because `meetingToCalendarEvents` otherwise draws exclusively from `occurrences`.
+ */
+function buildMissingNextOccurrenceEvent(
+  meeting: Meeting | PastMeeting,
+  existingEvents: MeetingCalendarEventInput[],
+  projectPrefix: string
+): MeetingCalendarEventInput | null {
+  const nextStart = meeting.next_occurrence_start_time;
+  if (!nextStart) {
+    return null;
+  }
+  const nextStartMs = Date.parse(nextStart);
+  if (Number.isNaN(nextStartMs)) {
+    return null;
+  }
+  const alreadyCovered = existingEvents.some((event) => typeof event.start === 'string' && Date.parse(event.start) === nextStartMs);
+  if (alreadyCovered) {
+    return null;
+  }
+
+  const duration = resolveUpcomingMeetingDurationMinutes(meeting);
+  const isPast = isOccurrencePast(nextStart, duration);
+  const colors = resolveMeetingCalendarColors(false, isPast);
+  const classNames = ['meeting-event'];
+  if (isPast) {
+    classNames.push('meeting-event-past');
+  }
+
+  return {
+    id: `${meeting.id}-next-occurrence`,
+    title: projectPrefix + meeting.title,
+    start: nextStart,
+    end: addMinutesToDate(nextStart, duration).toISOString(),
+    backgroundColor: colors.bg,
+    borderColor: colors.border,
+    textColor: colors.text,
+    display: 'block',
+    classNames,
+    extendedProps: {
+      type: 'meeting',
+      meetingId: meeting.id,
+      cancelled: false,
+      password: meeting.password ?? undefined,
+      startTime: nextStart,
+      durationMinutes: duration,
+    },
+  };
 }
 
 /**
