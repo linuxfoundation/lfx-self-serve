@@ -673,11 +673,15 @@ export class MeetingsDashboardComponent {
               ...this.rollupQueryOptions(),
               pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
             })
-            // Per-page, so one failed page can't wipe out pages already fetched, and the cursor it
-            // was fetched with survives for a retry via loadMore() instead of being lost in toArray().
-            .pipe(catchError(() => of<PaginatedResponse<Meeting>>({ data: [], page_token: pageToken })));
+            .pipe(
+              map((r) => ({ ...r, failed: false })),
+              // Per-page, so one failed page can't wipe out pages already fetched, and the cursor it
+              // was fetched with survives for loadMore() to retry instead of being lost in toArray().
+              // `failed` stops expand from immediately re-requesting the same failing page in a loop.
+              catchError(() => of({ data: [] as Meeting[], page_token: pageToken, failed: true }))
+            );
         return fetchPage().pipe(
-          expand((response) => (response.page_token ? fetchPage(response.page_token) : EMPTY)),
+          expand((response) => (response.page_token && !response.failed ? fetchPage(response.page_token) : EMPTY)),
           take(10),
           toArray(),
           map(
@@ -705,13 +709,18 @@ export class MeetingsDashboardComponent {
         this.loadingMore.set(true);
         const searchName = this.debouncedSearchQuery() || undefined;
         const filters = this.buildMeetingTypeFilters(this.meetingTypeFilter());
-        return this.meetingService.getMeetingsByProjectPaginated(projectUid, undefined, pageToken, searchName, filters, this.rollupQueryOptions()).pipe(
-          map((r): PageResult<Meeting> => ({ ...r, reset: false })),
-          catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: false })),
-          // After catchError, so a late failure for an older query is dropped too and cannot clear the new cursor.
-          filter(() => version === this.upcomingQueryVersion),
-          finalize(() => this.loadingMore.set(false))
-        );
+        return this.meetingService
+          .getMeetingsByProjectPaginated(projectUid, undefined, pageToken, searchName, filters, {
+            ...this.rollupQueryOptions(),
+            pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
+          })
+          .pipe(
+            map((r): PageResult<Meeting> => ({ ...r, reset: false })),
+            catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: false })),
+            // After catchError, so a late failure for an older query is dropped too and cannot clear the new cursor.
+            filter(() => version === this.upcomingQueryVersion),
+            finalize(() => this.loadingMore.set(false))
+          );
       })
     );
 

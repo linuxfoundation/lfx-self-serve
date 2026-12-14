@@ -869,9 +869,7 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       expect(ids(component)).toEqual(['scoped-first']);
       expect(component.hasMore()).toBe(true);
       component.loadMore();
-      http
-        .expectOne((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next')
-        .flush({ data: [scopedRows[1]] });
+      http.expectOne((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next').flush({ data: [scopedRows[1]] });
       flush();
     }
     expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
@@ -1123,7 +1121,9 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       expect(component.hasMore()).toBe(false);
     });
 
-    it('falls back to an empty page when the fetch errors mid-pagination, without crashing (#7179)', () => {
+    it('keeps pages already fetched and preserves the cursor when a later page errors mid-pagination, without crashing (#7179)', () => {
+      // catchError is per-page (not after toArray()), so a failing page no longer wipes out pages
+      // already fetched, and its own page_token is echoed back so the cursor survives for retry.
       const component = mount();
       openScope(component);
       const late = new Subject<PaginatedResponse<Meeting>>();
@@ -1135,8 +1135,8 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       late.error(new Error('page fetch failed'));
       flush();
 
-      expect(ids(component)).toEqual([]);
-      expect(component.hasMore()).toBe(false);
+      expect(ids(component)).toEqual(['fresh']);
+      expect(component.hasMore()).toBe(true);
     });
 
     it('offers only the groups and group types of the selected projects and type, and clears a group they no longer offer', () => {
