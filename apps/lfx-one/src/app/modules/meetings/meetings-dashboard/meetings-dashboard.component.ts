@@ -42,12 +42,14 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   countMeetingDatesBefore,
+  getActiveOccurrences,
   getApplicableMeetingRsvp,
   getCurrentOrNextOccurrence,
   getLargestSessionShareUrl,
   getPastMeetingResourceId,
   getPastMeetingStartTimeMs,
   getPublicProjectCalendarPath,
+  getUpcomingMeetingStartTime,
   hasMeetingEnded,
   isMeetingAccepted,
   isMeetingHiddenAsDeclined,
@@ -903,10 +905,13 @@ export class MeetingsDashboardComponent {
     // and linuxfoundation/lfx-self-serve-ops#1471), so this client-side, occurrence-aware check is the only
     // filter: it excludes a meeting once every occurrence (or the meeting itself, if non-recurring) has
     // ended, and keeps a recurring series whose root start_time is in the past but that still has future
-    // occurrences (#6770).
+    // occurrences (#6770). getActiveOccurrences honors both of the list endpoint's cancellation signals
+    // (meeting.cancelled_occurrences and a per-occurrence status: 'cancel' — see LFXV2-2057), so a cancelled
+    // occurrence can't masquerade as the meeting's only active one and sink the whole series.
     const activeMeetings = meetings.filter((meeting) => {
       if (meeting.occurrences && meeting.occurrences.length > 0) {
-        return meeting.occurrences.some((occurrence) => occurrence.status !== 'cancel' && !hasMeetingEnded(meeting, occurrence));
+        const activeOccurrences = getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences);
+        return activeOccurrences.some((occurrence) => !hasMeetingEnded(meeting, occurrence));
       }
       return !hasMeetingEnded(meeting);
     });
@@ -914,8 +919,11 @@ export class MeetingsDashboardComponent {
     return activeMeetings.sort((a, b) => {
       const occurrenceA = getCurrentOrNextOccurrence(a);
       const occurrenceB = getCurrentOrNextOccurrence(b);
-      const timeA = occurrenceA ? new Date(occurrenceA.start_time).getTime() : new Date(a.start_time).getTime();
-      const timeB = occurrenceB ? new Date(occurrenceB.start_time).getTime() : new Date(b.start_time).getTime();
+      // getUpcomingMeetingStartTime falls back through next_occurrence_start_time before the series' own
+      // start_time, which can be months in the past for a long-running recurring meeting (GH-2907) — sorting
+      // on the raw start_time here would sink such a series to the top of the list instead of its true place.
+      const timeA = new Date(getUpcomingMeetingStartTime(a, occurrenceA) ?? a.start_time).getTime();
+      const timeB = new Date(getUpcomingMeetingStartTime(b, occurrenceB) ?? b.start_time).getTime();
       return timeA - timeB;
     });
   }
