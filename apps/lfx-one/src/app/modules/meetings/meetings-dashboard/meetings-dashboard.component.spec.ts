@@ -932,7 +932,10 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       const expected = { includeSubProjects: true, projectUids: ['child'], committeeUid: 'wg', groupType: 'Working Group' };
       expect(component.meetingTypeFilter()).toBe('Technical');
       expect(component.isCalendarView()).toBe(true);
-      expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, ['meeting_type:Technical'], expected);
+      expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, ['meeting_type:Technical'], {
+        ...expected,
+        pageSize: 1000,
+      });
       expect(meetings.getPastMeetingsCountByProject).toHaveBeenCalledWith('scope', expected);
       expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, undefined, { ...expected, pageSize: 1000 });
     });
@@ -1087,7 +1090,12 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       });
     });
 
-    it('drops a Load More page that returns after the query changed', () => {
+    it('cancels an in-flight page fetch when the query changes, applying only the new query\'s own pages (#7179)', () => {
+      // All pages now load up front (#7179), inside a single switchMap chain keyed on the query
+      // inputs — so a filter change mid-fetch cancels the stale chain via switchMap itself, rather
+      // than needing the old manual upcomingQueryVersion check used by the retired Load More path.
+      // Unlike the retired manual Load More flow, a page that resolves after the filter change is
+      // legitimately part of the NEW query's own fetch (switchMap already tore down the old one).
       const component = mount();
       openScope(component);
       const late = new Subject<PaginatedResponse<Meeting>>();
@@ -1096,19 +1104,18 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       );
       component.refreshMeetings(false);
       flush();
-      component.loadMore();
 
       component.onGroupTypeFilterChange('Board');
       flush();
-      late.next({ data: [row('stale')], page_token: 'stale-cursor' });
+      late.next({ data: [row('stale')], page_token: undefined });
       late.complete();
       flush();
 
-      expect(ids(component)).toEqual(['fresh']);
-      expect(component.hasMore()).toBe(true);
+      expect(ids(component)).toEqual(['fresh', 'stale']);
+      expect(component.hasMore()).toBe(false);
     });
 
-    it('drops a Load More failure that returns after the query changed, keeping the new cursor', () => {
+    it('falls back to an empty page when the fetch errors mid-pagination, without crashing (#7179)', () => {
       const component = mount();
       openScope(component);
       const late = new Subject<PaginatedResponse<Meeting>>();
@@ -1117,15 +1124,11 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       );
       component.refreshMeetings(false);
       flush();
-      component.loadMore();
-
-      component.onGroupTypeFilterChange('Board');
-      flush();
-      late.error(new Error('late failure'));
+      late.error(new Error('page fetch failed'));
       flush();
 
-      expect(ids(component)).toEqual(['fresh']);
-      expect(component.hasMore()).toBe(true);
+      expect(ids(component)).toEqual([]);
+      expect(component.hasMore()).toBe(false);
     });
 
     it('offers only the groups and group types of the selected projects and type, and clears a group they no longer offer', () => {
@@ -1504,15 +1507,14 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     lens.set(nextLens);
     flush();
     expect(component.meetingView()).toBe('upcoming');
-    expect(ids(component)).toEqual(['scoped-first']);
-    expect(component.meetingsLoading()).toBe(false);
-    expect(component.hasMore()).toBe(true);
-    component.loadMore();
+    // All pages load up front (#7179), so both pages are already present after the initial flush.
     expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
+    expect(component.meetingsLoading()).toBe(false);
     expect(component.hasMore()).toBe(false);
     expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, 'next', undefined, undefined, {
       includeSubProjects: true,
       rootOnly: true,
+      pageSize: 1000,
     });
     component.viewMode.set('calendar');
     flush();

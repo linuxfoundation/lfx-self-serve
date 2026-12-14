@@ -663,13 +663,22 @@ export class MeetingsDashboardComponent {
 
         this.meetingsLoading.set(true);
         const filters = this.buildMeetingTypeFilters(meetingType);
-        return this.meetingService
-          .getMeetingsByProjectPaginated(project.uid, undefined, undefined, searchQuery || undefined, filters, this.rollupQueryOptions())
-          .pipe(
-            map((r): PageResult<Meeting> => ({ ...r, reset: true })),
-            catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: true })),
-            finalize(() => this.meetingsLoading.set(false))
-          );
+        // Load every page up front (matching initializeRawFpUpcomingMeetings): the query-service has
+        // no date sort, so a project with >1 page of meetings can have today's meetings sorted past
+        // page 1 and invisible until "Load More" fetched further pages. (#7179, #6770)
+        const fetchPage = (pageToken?: string) =>
+          this.meetingService.getMeetingsByProjectPaginated(project.uid, undefined, pageToken, searchQuery || undefined, filters, {
+            ...this.rollupQueryOptions(),
+            pageSize: QUERY_SERVICE_MAX_PAGE_SIZE,
+          });
+        return fetchPage().pipe(
+          expand((response) => (response.page_token ? fetchPage(response.page_token) : EMPTY)),
+          take(10),
+          toArray(),
+          map((responses): PageResult<Meeting> => ({ data: responses.flatMap((r) => r.data), page_token: undefined, reset: true })),
+          catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: true })),
+          finalize(() => this.meetingsLoading.set(false))
+        );
       })
     );
 
