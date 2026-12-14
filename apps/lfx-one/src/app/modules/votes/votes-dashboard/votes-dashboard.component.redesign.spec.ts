@@ -7,7 +7,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { VOTE_STATUS_COUNT_TRACK_MAX } from '@lfx-one/shared/constants';
-import { PollStatus, VoteResponseStatus } from '@lfx-one/shared/enums';
+import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared/enums';
 import { Lens, ProjectContext, Vote } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
@@ -136,6 +136,24 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(read<{ value: string; highlightCount?: boolean }[]>('redesignTabs').find((tab) => tab.value === 'needs-vote')?.highlightCount).toBe(true);
     });
 
+    it('narrows the Me lens rows and counts to any of several groups', () => {
+      call('onRedesignFiltersChange', { groups: ['Alpha Group', 'Beta Group'] });
+      call('onRedesignTabChange', 'all');
+
+      const names = read<Vote[]>('redesignMeRows').map((row) => row.committee_name);
+      expect(new Set(names)).toEqual(new Set(['Alpha Group', 'Beta Group']));
+      expect(tabCounts()['all']).toBe(names.length);
+      expect(read<boolean>('redesignFiltersActive')).toBe(true);
+    });
+
+    it('applies search and Voting Type to both the rows and the counts', () => {
+      call('onRedesignFiltersChange', { search: '  soon ', pollType: PollType.GENERIC });
+      call('onRedesignTabChange', 'all');
+
+      expect(read<Vote[]>('redesignMeRows').map((row) => row.uid)).toEqual(['soon']);
+      expect(tabCounts()['all']).toBe(1);
+    });
+
     it('shows Drafts and allows Create only to vote managers in a project or foundation', async () => {
       await management();
       expect(read<string>('redesignTab')).toBe('active');
@@ -226,6 +244,94 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
         expect(counts).toHaveBeenLastCalledWith('project-b', undefined, undefined, null);
         expect(tabCounts()['active']).toBe(4);
       });
+
+      for (const excludedBy of [{ groups: ['Beta Group'] }, { pollType: PollType.INSTANT_RUNOFF_VOTE }]) {
+        it(`keeps unrelated filtered counts visible after a close in ${lens}: ${JSON.stringify(excludedBy)}`, async () => {
+          let indexedStatus: PollStatus | null = PollStatus.ACTIVE;
+          const counts = vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: { 'closed-a': indexedStatus } }));
+          voteService['getVoteStatusCountsByProject'] = counts;
+          await management(lens);
+          call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED, name: 'Alpha ballot', poll_type: PollType.GENERIC }));
+          await settle();
+          expect(tabCounts()['active']).toBeUndefined();
+
+          // A successful narrowed drain cannot provide reconciliation evidence for Alpha.
+          indexedStatus = null;
+          call('onRedesignFiltersChange', excludedBy);
+          await settle();
+          expect(tabCounts()['active']).toBe(4);
+          expect(counts.mock.lastCall).toHaveLength(4); // no unrelated closed ID requested
+          call('refreshVotes');
+          await settle();
+          expect(tabCounts()['all']).toBe(9);
+
+          // Exclusion is not retirement: returning must still reject the stale Alpha index.
+          indexedStatus = PollStatus.ACTIVE;
+          call('onRedesignFiltersChange', { groups: [], search: '', pollType: null });
+          await settle();
+          expect(tabCounts()['active']).toBeUndefined();
+          expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null, ['closed-a']);
+
+          indexedStatus = PollStatus.ENDED;
+          call('refreshVotes');
+          await settle();
+          expect(tabCounts()['active']).toBe(4);
+          expect(tabCounts()['ended']).toBe(3);
+          call('refreshVotes');
+          await settle();
+          expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null);
+        });
+      }
+
+      for (const search of ['budget alpha', 'Alpha bud', 'unrelated']) {
+        it(`retains search-filtered close reconciliation in ${lens}: ${search}`, async () => {
+          let indexedStatus: PollStatus | null = PollStatus.ACTIVE;
+          const counts = vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: { 'closed-a': indexedStatus } }));
+          voteService['getVoteStatusCountsByProject'] = counts;
+          await management(lens);
+          call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED, name: 'Alpha budget' }));
+          await settle();
+          call('onRedesignFiltersChange', { search });
+          await settle();
+          expect(counts.mock.lastCall?.at(-1)).toEqual(['closed-a']);
+          expect(tabCounts()['active']).toBeUndefined();
+
+          indexedStatus = null;
+          call('refreshVotes');
+          await settle();
+          expect(tabCounts()['active']).toBeUndefined();
+
+          indexedStatus = PollStatus.ENDED;
+          call('refreshVotes');
+          await settle();
+          expect(tabCounts()['active']).toBe(4);
+        });
+      }
+
+      for (const filter of [{ groups: ['Alpha Group'] }, { pollType: PollType.INSTANT_RUNOFF_VOTE }]) {
+        it(`keeps counts unavailable when close membership is unknown in ${lens}: ${JSON.stringify(filter)}`, async () => {
+          let indexedStatus: PollStatus | null = null;
+          const counts = vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: { 'closed-a': indexedStatus } }));
+          voteService['getVoteStatusCountsByProject'] = counts;
+          await management(lens);
+          call('onRedesignFiltersChange', filter);
+          await settle();
+          call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED, committee_name: undefined, poll_type: undefined }));
+          await settle();
+
+          expect(counts.mock.lastCall?.at(-1)).toEqual(['closed-a']);
+          expect(tabCounts()['active']).toBeUndefined(); // null could mean unknown, not exclusion
+          indexedStatus = PollStatus.ACTIVE;
+          call('refreshVotes');
+          await settle();
+          expect(tabCounts()['active']).toBeUndefined();
+
+          indexedStatus = PollStatus.ENDED;
+          call('refreshVotes');
+          await settle();
+          expect(tabCounts()['active']).toBe(4);
+        });
+      }
     }
 
     it("tracks a close that finishes after a project switch under the vote's own project", async () => {
@@ -273,20 +379,97 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(voteService['getVoteStatusCountsByProject']).toHaveBeenLastCalledWith('project-a', undefined, undefined, null);
     });
 
+    it('sends several groups as filters_or clauses to the list, total and tab counts', async () => {
+      await management();
+      call('onRedesignFiltersChange', { groups: ['Alpha Group', 'Beta Group'] });
+      await settle();
+
+      const orClauses = ['committee_name:Alpha Group', 'committee_name:Beta Group'];
+      expect((voteService['getVotesByProjectPaginated'] as ReturnType<typeof vi.fn>).mock.lastCall?.[7]).toEqual(orClauses);
+      expect((voteService['getVotesCountByProject'] as ReturnType<typeof vi.fn>).mock.lastCall?.[3]).toEqual(orClauses);
+      expect((voteService['getVoteStatusCountsByProject'] as ReturnType<typeof vi.fn>).mock.lastCall?.[2]).toEqual(['Alpha Group', 'Beta Group']);
+    });
+
+    it('keeps one group as a single filters clause', async () => {
+      await management();
+      call('onRedesignFiltersChange', { groups: ['Alpha Group'] });
+      await settle();
+
+      const lastCall = (voteService['getVotesByProjectPaginated'] as ReturnType<typeof vi.fn>).mock.lastCall;
+      expect(lastCall?.[4]).toEqual([`status:${PollStatus.ACTIVE}`, 'committee_name:Alpha Group']);
+      expect(lastCall?.[7]).toBeUndefined();
+    });
+
     it('never asks for the summary the redesigned shell does not show', async () => {
       await management();
 
       expect(voteService['getVotesSummaryByProject']).not.toHaveBeenCalled();
     });
+
+    for (const lens of ['project', 'foundation'] as const) {
+      for (const total of [0, 2, undefined]) {
+        it(`classifies filtered empty ${lens} tabs with total ${total}`, async () => {
+          voteService['getVotesByProjectPaginated'] = vi.fn(() => of({ data: [], page_token: undefined }));
+          voteService['getVoteStatusCountsByProject'] = vi.fn(() =>
+            total === undefined ? throwError(() => new Error('Synthetic count failure')) : of({ all: total, active: 0, disabled: 0, ended: total })
+          );
+          await management(lens);
+          call('onRedesignFiltersChange', { groups: ['Alpha Group'], search: 'budget', pollType: PollType.GENERIC });
+          await settle();
+          expect(read<string | null>('redesignEmptyState')).toBe(total === 0 ? 'no-matches' : 'tab-empty');
+        });
+      }
+    }
+
+    it('picks the empty state from the filters, the tab and the feed', () => {
+      call('onRedesignFiltersChange', { search: 'no such vote' });
+      expect(read<string | null>('redesignEmptyState')).toBe('no-matches');
+
+      call('clearRedesignFilters');
+      expect(read<string | null>('redesignEmptyState')).toBeNull();
+    });
   });
 
   describe('state, Me lens feed edge cases', () => {
+    for (const filters of [{ groups: ['Alpha Group'] }, { search: 'budget' }, { pollType: PollType.GENERIC }]) {
+      it(`keeps other-tab matches distinct from no matches: ${JSON.stringify(filters)}`, async () => {
+        myFeed = [vote('closed', 2, { name: 'Alpha budget', status: PollStatus.ENDED, poll_type: PollType.GENERIC })];
+        await setup({ stateOnly: STATE_ONLY });
+        call('onRedesignTabChange', 'active');
+        call('onRedesignFiltersChange', filters);
+        expect(tabCounts()['all']).toBe(1);
+        expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+        call('onRedesignTabChange', 'needs-vote');
+        expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+        expect(read<Vote[]>('redesignMeRows')).toEqual([]);
+      });
+    }
+
+    it('uses fully filtered Me totals, not summary tiles, for no matches', async () => {
+      myFeed = [vote('closed', 2, { name: 'Alpha budget', status: PollStatus.ENDED, poll_type: PollType.GENERIC })];
+      await setup({ stateOnly: STATE_ONLY });
+      call('onRedesignFiltersChange', { pollType: PollType.INSTANT_RUNOFF_VOTE });
+      expect(read<Vote[]>('myVotesSummaryScope')).toHaveLength(1);
+      expect(read<string | null>('redesignEmptyState')).toBe('no-matches');
+    });
+
     it('is caught up when nothing awaits a ballot', async () => {
       myFeed = [vote('done', 2, { response_status: VoteResponseStatus.RESPONDED })];
       await setup({ stateOnly: STATE_ONLY });
 
       expect(read<string | null>('redesignEmptyState')).toBe('caught-up');
       expect(read<{ value: string; highlightCount?: boolean }[]>('redesignTabs')[0].highlightCount).toBe(false);
+    });
+
+    it('is caught up on Needs your vote when the unfiltered feed contains only closed votes', async () => {
+      myFeed = [vote('closed', -2, { status: PollStatus.ENDED, response_status: undefined })];
+      await setup({ stateOnly: STATE_ONLY });
+
+      expect(read<boolean>('redesignFiltersActive')).toBe(false);
+      expect(read<Vote[]>('redesignMeRows')).toEqual([]);
+      expect(tabCounts()['all']).toBe(1);
+      expect(tabCounts()['needs-vote']).toBe(0);
+      expect(read<string | null>('redesignEmptyState')).toBe('caught-up');
     });
 
     for (const withSubmittedVote of [false, true]) {
@@ -406,10 +589,11 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
   });
 
   describe('rendered', () => {
-    it('renders the new header and row-only table with the flag on, and no stat cards', async () => {
+    it('renders the new header, toolbar and row-only table with the flag on, and no stat cards', async () => {
       await setup();
 
       expect(element('votes-page-title')?.textContent?.trim()).toBe('Votes');
+      expect(element('votes-toolbar')).not.toBeNull();
       expect(element('votes-me-stats')).toBeNull();
       expect(element('votes-status-tabs')).toBeNull();
       const table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance as VotesTableComponent;
@@ -520,6 +704,55 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(element('votes-redesign-retry')).not.toBeNull();
       expect(element('votes-redesign-empty')).toBeNull();
     });
+
+    it('clears the filters from the no-matches state', async () => {
+      await setup();
+      call('onRedesignFiltersChange', { search: 'no such vote' });
+      await settle();
+
+      const clear = element('votes-empty-clear-filters')?.querySelector('button') as HTMLButtonElement;
+      expect(element('votes-empty-no-matches')).not.toBeNull();
+      clear.focus();
+      clear.click();
+      await settle();
+
+      expect(element('votes-empty-no-matches')).toBeNull();
+      expect(read<{ search: string }>('filters').search).toBe('');
+      expect(document.activeElement).toBe(element('votes-toolbar-search')!.querySelector('input'));
+    });
+
+    it.each(['votes-toolbar-clear-all', 'votes-empty-clear-filters'])(
+      'drops pending search through %s and restores rows/counts without changing tab/sort',
+      async (action) => {
+        await setup();
+        call('onRedesignTabChange', 'all');
+        call('onRedesignFiltersChange', { sort: VoteSort.CREATED_OLDEST });
+        await settle();
+        const originalRows = read<Vote[]>('redesignMeRows').map((row) => row.uid);
+        const originalCounts = tabCounts();
+        call('onRedesignFiltersChange', { groups: ['No matching group'], pollType: PollType.MAJORITY });
+        await settle();
+        expect(read<Vote[]>('redesignMeRows')).toEqual([]);
+
+        const search = element('votes-toolbar-search')!.querySelector('input') as HTMLInputElement;
+        search.value = 'budget';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        fixture.detectChanges();
+        TestBed.tick();
+        await vi.advanceTimersByTimeAsync(299);
+
+        (element(action)!.querySelector('button') as HTMLButtonElement).click();
+        await settle();
+        await settle();
+
+        expect(search.value).toBe('');
+        expect(read('filters')).toMatchObject({ search: '', groups: [], pollType: null, sort: VoteSort.CREATED_OLDEST });
+        expect(read<string>('redesignTab')).toBe('all');
+        expect(read<Vote[]>('redesignMeRows').map((row) => row.uid)).toEqual(originalRows);
+        expect(tabCounts()).toEqual(originalCounts);
+        expect(element('votes-empty-no-matches')).toBeNull();
+      }
+    );
 
     it('shows skeleton rows while the feed loads', async () => {
       (voteService['getMyVotes'] as ReturnType<typeof vi.fn>).mockReturnValue(NEVER);

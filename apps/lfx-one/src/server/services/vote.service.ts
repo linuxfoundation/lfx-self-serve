@@ -330,8 +330,21 @@ export class VoteService {
     const scopedVotes = votes.filter((vote) => matchesVotePollTypeFilter(vote, pollType));
     const counts = countVotesByStatus(scopedVotes);
     if (closedVoteUids.length === 0) return counts;
-    // Metadata only: caller-supplied IDs never change scope or totals and cannot expose votes outside this authorized index drain.
-    const indexedStatuses = new Map(scopedVotes.map((vote) => [vote.uid, normalizePollStatus(vote.status)]));
+    // Keep totals search-filtered, but a search-excluded close still needs authoritative index evidence.
+    // Reuse the snapshot when it contains every tracked ID; otherwise drain the same authorized membership without name search.
+    let reconciliationVotes = scopedVotes;
+    if (name && closedVoteUids.some((uid) => !scopedVotes.some((vote) => vote.uid === uid))) {
+      const membershipVotes = await this.fetchScopedIndexedVotes(req, {
+        parent,
+        ...(filters && { filters }),
+        ...(filtersOr && { filters_or: filtersOr }),
+      });
+      // Counts and statuses for matching IDs must describe the same snapshot; supplement only missing IDs.
+      const searchedUids = new Set(scopedVotes.map((vote) => vote.uid));
+      reconciliationVotes = [...scopedVotes, ...membershipVotes.filter((vote) => !searchedUids.has(vote.uid) && matchesVotePollTypeFilter(vote, pollType))];
+    }
+    // Caller-supplied IDs never modify totals or expose votes outside this authorized membership.
+    const indexedStatuses = new Map(reconciliationVotes.map((vote) => [vote.uid, normalizePollStatus(vote.status)]));
     return { ...counts, indexed_statuses: Object.fromEntries(closedVoteUids.map((uid) => [uid, indexedStatuses.get(uid) ?? null])) };
   }
 

@@ -195,7 +195,7 @@ export const MEETINGS_REDESIGN_FLAG = 'meetings-redesign';
  */
 export const GROUPS_REDESIGN_FLAG = 'groups-redesign';
 /**
- * Dark-launch gate for the redesigned Votes page shell (#6219): sticky header and status tabs with counts (#7005 adds the toolbar and filter chips).
+ * Dark-launch gate for the redesigned Votes page shell (#6219): sticky header, status tabs with counts, toolbar and filter chips.
  * Default false: a missing LaunchDarkly flag keeps everyone on the existing votes dashboard. It covers the flat `/votes` route in
  * the Me lens and the `/project/votes` and `/foundation/votes` lists; the org lens stays on the existing page.
  *

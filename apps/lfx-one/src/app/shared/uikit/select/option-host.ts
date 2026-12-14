@@ -27,6 +27,8 @@ export abstract class UiOptionHost {
   public isVisible?(option: UiOption): boolean;
   /** The part of the option's label to emphasise, as `[start, end)`, or `null` for none. Only a row that shows its plain label is emphasised. */
   public matchRange?(option: UiOption): [number, number] | null;
+  /** True when the option cannot be picked right now (a multi-value list at its `maxValues`); its checkbox is disabled but its Only action stays. */
+  public isLocked?(option: UiOption): boolean;
   /** Picks this option and drops every other one, for the "Only" action of a multi-value list. A disabled option is ignored. */
   public only?(option: UiOption): void;
 }

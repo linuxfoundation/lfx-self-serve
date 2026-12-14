@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="votes-table-card">
-  <!-- rows chrome (#6219): the host renders the tabs, loading and empty states and owns the filters; this card holds only the rows. -->
+  <!-- rows chrome (#6219): the host renders the tabs, toolbar, loading and empty states; this card holds only the rows. -->
   @if (!rowsChrome()) {
     <lfx-card-tabs-bar [options]="statusTabOptions()" [selectedFilter]="statusTab()" (filterChange)="onStatusTabChange($event)" data-testid="votes-status-tabs">
     </lfx-card-tabs-bar>

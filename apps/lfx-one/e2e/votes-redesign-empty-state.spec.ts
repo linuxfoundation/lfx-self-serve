@@ -57,7 +57,8 @@ async function openVotes(page: Page, origin: string, options: { total?: number; 
   await page.route(
     (url) => url.pathname === '/api/votes' || url.pathname.startsWith('/api/votes/'),
     (route) => {
-      const pathname = new URL(route.request().url()).pathname;
+      const url = new URL(route.request().url());
+      const pathname = url.pathname;
       if (pathname === '/api/votes') {
         if (options.failList && !failed) {
           failed = true;
@@ -66,7 +67,10 @@ async function openVotes(page: Page, origin: string, options: { total?: number; 
         return fulfillJson(route, { data: [], total_records: 0 });
       }
       if (pathname === '/api/votes/count') return fulfillJson(route, { count: 0 });
-      if (pathname === '/api/votes/status-counts') return fulfillJson(route, { all: options.total ?? 0, active: 0, disabled: 0, ended: options.total ?? 0 });
+      if (pathname === '/api/votes/status-counts') {
+        const total = url.searchParams.get('name') ? 0 : (options.total ?? 0);
+        return fulfillJson(route, { all: total, active: 0, disabled: 0, ended: total });
+      }
       if (pathname === '/api/votes/my-votes') return fulfillJson(route, { votes: [], complete: true });
       return route.fallback();
     }
@@ -101,6 +105,19 @@ test.describe('Votes redesigned empty states', () => {
     await expect(page.getByTestId('votes-empty-tab')).toContainText('No open votes', { timeout: PAGE_LOAD_TIMEOUT });
     await expect(page.getByTestId('votes-empty-tab')).toContainText('Select All to see the rest.');
     await expect(page.getByTestId('votes-empty-no-votes')).toHaveCount(0);
+  });
+
+  test('shows no matches for a search and restores the unfiltered tab on Clear filters', async ({ page, baseURL }) => {
+    await openVotes(page, new URL(baseURL!).origin, { total: 2 });
+    await expect(page.getByTestId('votes-empty-tab')).toBeVisible();
+    const search = page.getByTestId('votes-toolbar-search').getByRole('searchbox');
+    await search.fill('no matching synthetic vote');
+    await expect(page.getByTestId('votes-empty-no-matches')).toContainText('No votes match these filters');
+    await page.getByTestId('votes-empty-clear-filters').getByRole('button').click();
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await expect(page.getByTestId('votes-empty-no-matches')).toHaveCount(0);
+    await expect(page.getByTestId('votes-empty-tab')).toBeVisible();
   });
 
   test('shows a load error instead of an absence, then recovers on Retry', async ({ page, baseURL }) => {

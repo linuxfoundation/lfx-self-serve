@@ -1,0 +1,64 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values (14px root). Wraps under 641px: search on its own row, the dropdowns sharing the next ones. -->
+<div class="flex flex-wrap items-center gap-[8px]" role="search" [attr.aria-label]="filterLabel" data-testid="votes-toolbar">
+  <lfx-ui-search-input
+    class="!min-w-0 flex-[1_1_220px]"
+    [placeholder]="searchLabel"
+    [ariaLabel]="searchLabel"
+    [value]="searchText()"
+    (valueChange)="searchText.set($event)"
+    data-testid="votes-toolbar-search" />
+  <lfx-ui-multi-select
+    class="min-w-0 flex-[1_1_160px] min-[641px]:w-[200px] min-[641px]:flex-none"
+    label="Groups"
+    size="small"
+    searchable
+    searchPlaceholder="Search groups"
+    [maxValues]="maxGroups"
+    [values]="groupValues()"
+    (valuesChange)="groupsChange.emit($event)"
+    data-testid="votes-toolbar-groups">
+    @for (option of groupChoices(); track option.value) {
+      <lfx-ui-option [value]="option.value" [label]="option.label" />
+    }
+  </lfx-ui-multi-select>
+  <lfx-ui-select
+    class="min-w-0 flex-[1_1_160px] min-[641px]:w-[200px] min-[641px]:flex-none"
+    ariaLabel="Voting type"
+    size="small"
+    [value]="pollType() ?? allTypes"
+    (valueChange)="onPollTypeChange($event)"
+    data-testid="votes-toolbar-type">
+    @for (option of pollTypeOptions; track option.label) {
+      <lfx-ui-option [value]="option.value ?? allTypes" [label]="option.label" />
+    }
+  </lfx-ui-select>
+  <lfx-ui-select
+    class="min-w-0 flex-[1_1_160px] min-[641px]:w-[180px] min-[641px]:flex-none"
+    [ariaLabel]="sortLabel"
+    size="small"
+    prefixIcon="fa-light fa-arrow-down-wide-short"
+    [value]="sort()"
+    (valueChange)="onSortChange($event)"
+    data-testid="votes-toolbar-sort">
+    @for (option of sortOptions; track option.value) {
+      <lfx-ui-option [value]="option.value" [label]="option.label" />
+    }
+  </lfx-ui-select>
+</div>
+
+@if (hasChips()) {
+  <div class="flex flex-wrap items-center gap-[6px]" data-testid="votes-toolbar-chips">
+    <lfx-ui-chip-group ariaLabel="Applied filters" [fallbackFocus]="searchInput()">
+      @for (group of groups(); track group) {
+        <lfx-ui-chip prefix="Group" [label]="group" tone="neutral" (dismissed)="removeGroup(group)" />
+      }
+      @if (pollType() !== null) {
+        <lfx-ui-chip prefix="Type" [label]="pollTypeLabel()" tone="neutral" (dismissed)="pollTypeChange.emit(null)" />
+      }
+    </lfx-ui-chip-group>
+    <lfx-ui-button variant="tertiary-accent" size="tiny" (click)="onClearAll()" data-testid="votes-toolbar-clear-all">Clear all</lfx-ui-button>
+  </div>
+}
