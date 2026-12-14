@@ -5,7 +5,7 @@
 // which needs the JIT compiler under vitest.
 import '@angular/compiler';
 
-import { MENTORSHIP_ACTIVITY_LOG_FLAG, MENTORSHIP_ACTIVITY_MAX_PAGES } from '@lfx-one/shared/constants';
+import { MENTORSHIP_ACTIVITY_MAX_PAGES } from '@lfx-one/shared/constants';
 import type { MentorshipHistoryEvent, MentorshipHistoryPage } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ vi.mock('./logger.service', () => ({
 }));
 
 const { MentorshipActivityService } = await import('./mentorship-activity.service');
-const { MicroserviceError, ResourceNotFoundError } = await import('../errors');
+const { MicroserviceError } = await import('../errors');
 const { logger } = await import('./logger.service');
 
 const PROGRAM_ID = '00000000-0000-4000-8000-000000000001';
@@ -35,7 +35,6 @@ function termEvent(id: string, before: string, after: string, actorRef = 'user:j
 describe('MentorshipActivityService', () => {
   let proxyRequest: ReturnType<typeof vi.fn>;
   let checkSingleAccessStrict: ReturnType<typeof vi.fn>;
-  let isFlagEnabled: ReturnType<typeof vi.fn>;
   let service: InstanceType<typeof MentorshipActivityService>;
 
   let natsRequest: ReturnType<typeof vi.fn>;
@@ -46,26 +45,17 @@ describe('MentorshipActivityService', () => {
     natsRequest = vi.fn();
     proxyRequest = vi.fn();
     checkSingleAccessStrict = vi.fn(async () => true);
-    isFlagEnabled = vi.fn(async () => true);
     service = new MentorshipActivityService(
       { proxyRequest } as never,
       { checkSingleAccessStrict } as never,
-      { isFlagEnabled } as never,
       { getCodec: () => ({ encode: (value: string) => value, decode: (value: string) => value }), request: natsRequest } as never
     );
   });
 
   describe('canView', () => {
-    it('is true for an auditor while the flag is on', async () => {
+    it('is true for an auditor', async () => {
       await expect(service.canView(req, PROGRAM_ID)).resolves.toBe(true);
-      expect(isFlagEnabled).toHaveBeenCalledWith(req, MENTORSHIP_ACTIVITY_LOG_FLAG, false);
       expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'mentorship_program', id: PROGRAM_ID, access: 'auditor' });
-    });
-
-    it('is false while the flag is off, without an access check', async () => {
-      isFlagEnabled.mockResolvedValue(false);
-      await expect(service.canView(req, PROGRAM_ID)).resolves.toBe(false);
-      expect(checkSingleAccessStrict).not.toHaveBeenCalled();
     });
 
     it('is false for a viewer who is not an auditor, such as a mentor', async () => {
@@ -81,13 +71,6 @@ describe('MentorshipActivityService', () => {
   });
 
   describe('getProgramActivity', () => {
-    it('is not found while the flag is off, and calls nothing upstream', async () => {
-      isFlagEnabled.mockResolvedValue(false);
-      await expect(service.getProgramActivity(req, PROGRAM_ID, {})).rejects.toBeInstanceOf(ResourceNotFoundError);
-      expect(checkSingleAccessStrict).not.toHaveBeenCalled();
-      expect(proxyRequest).not.toHaveBeenCalled();
-    });
-
     it('refuses a viewer who is not an auditor with 403, without reading the history', async () => {
       checkSingleAccessStrict.mockResolvedValue(false);
       await expect(service.getProgramActivity(req, PROGRAM_ID, {})).rejects.toMatchObject({ statusCode: 403 });
