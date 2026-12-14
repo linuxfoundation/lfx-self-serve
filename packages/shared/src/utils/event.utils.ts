@@ -141,3 +141,23 @@ export function buildVisaLetterFileName(eventName: string | null | undefined, at
 
   return sanitizeFilename(`${parts.join('-')}${CERTIFICATE_EXTENSION}`, MAX_FILENAME_LENGTH);
 }
+
+/**
+ * Reduces a company website to the bare domain organization-service stores and matches on: drops the
+ * http(s) scheme, a `www.` prefix and one trailing slash, e.g. `https://www.acme.example/` → `acme.example`.
+ */
+export function normalizeCompanyWebsite(website: string): string {
+  let domain = website.trim();
+  const schemeIndex = domain.indexOf('://');
+  if (schemeIndex > -1) {
+    domain = domain.substring(schemeIndex + 3);
+  }
+  const wwwIndex = domain.indexOf('www.');
+  if (wwwIndex > -1) {
+    domain = domain.substring(wwwIndex + 4);
+  }
+  if (domain.endsWith('/')) {
+    domain = domain.slice(0, -1);
+  }
+  return domain;
+}

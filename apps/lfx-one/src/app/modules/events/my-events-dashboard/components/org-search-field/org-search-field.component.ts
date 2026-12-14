@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { EventsService } from '@app/shared/services/events.service';
@@ -10,8 +10,11 @@ import { ORG_SEARCH_COMPANY_INFO_TOOLTIP } from '@lfx-one/shared/constants';
 import { OrgSearchResult } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
+import { DialogService } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
-import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, debounceTime, map, of, startWith, switchMap, take } from 'rxjs';
+
+import { AddCompanyDialogComponent } from '../add-company-dialog/add-company-dialog.component';
 
 @Component({
   selector: 'lfx-org-search-field',
@@ -22,6 +25,9 @@ import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
 export class OrgSearchFieldComponent {
   private readonly eventsService = inject(EventsService);
   private readonly messageService = inject(MessageService);
+  private readonly dialogService = inject(DialogService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly autocomplete = viewChild(AutocompleteComponent);
 
   /** The parent FormGroup — must contain 'company' and 'organizationID' controls */
   public readonly form = input.required<FormGroup>();
@@ -72,6 +78,25 @@ export class OrgSearchFieldComponent {
     this.orgSearchQuery.set('');
   }
 
+  /** Opens the Add Company dialog from the dropdown's "+ Add" option and selects the company it creates. */
+  public onAddCompany(): void {
+    this.autocomplete()?.hide();
+
+    const dialogRef = this.dialogService.open(AddCompanyDialogComponent, {
+      header: 'Add Company',
+      width: 'min(640px, 94vw)',
+      modal: true,
+      closable: true,
+      focusOnShow: true,
+    });
+
+    dialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((company: OrgSearchResult | undefined) => {
+      if (company) {
+        this.selectCompany(company);
+      }
+    });
+  }
+
   public onOrgBlur(): void {
     const orgValue = this.orgForm.get('company')?.value;
     if (!orgValue) {
@@ -92,6 +117,14 @@ export class OrgSearchFieldComponent {
     if (id && name && !picker.value && picker.pristine) {
       picker.setValue({ id, name }, { emitEvent: false });
     }
+  }
+
+  /** Puts a company the picker didn't list (one just added) in both the picker and the parent form. */
+  private selectCompany(company: OrgSearchResult): void {
+    const picker = this.orgForm.controls.company;
+    picker.setValue(company);
+    picker.markAsDirty();
+    this.form().patchValue({ company: company.name, organizationID: company.id });
   }
 
   private initOrgSuggestions(): Signal<OrgSearchResult[]> {

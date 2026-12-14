@@ -929,6 +929,21 @@ export interface OrgSearchResponse {
   data: OrgSearchResult[];
 }
 
+/**
+ * Body of `POST /api/events/create-organization`: a company added from the visa letter or travel fund Company field.
+ * `website` is the bare domain (`normalizeCompanyWebsite`).
+ */
+export interface OrgCreateRequest {
+  name: string;
+  website: string;
+}
+
+/**
+ * Why the Add Company dialog's last Add created nothing: `domain` names the company that already has the website's
+ * domain, `exists` is organization-service's 409, and `failed` is any other failure.
+ */
+export type AddCompanyDialogError = { kind: 'domain'; domain: string; company: string } | { kind: 'exists' } | { kind: 'failed' };
+
 // ---------------------------------------------------------------------------
 // Salesforce ID
 // ---------------------------------------------------------------------------

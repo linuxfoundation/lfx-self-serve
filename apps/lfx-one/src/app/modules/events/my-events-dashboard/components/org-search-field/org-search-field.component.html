@@ -31,7 +31,17 @@
     (completeMethod)="onOrgSearch($event)"
     (onSelect)="onOrgSelect($event)"
     (onClear)="onOrgClear()"
-    (onBlur)="onOrgBlur()" />
+    (onBlur)="onOrgBlur()">
+    <ng-template #footer>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-blue-600 hover:bg-gray-50 border-t border-gray-100"
+        (click)="onAddCompany()"
+        data-testid="org-search-company-add">
+        <i class="fa-light fa-plus" aria-hidden="true"></i> Add
+      </button>
+    </ng-template>
+  </lfx-autocomplete>
   @if (isCompanyInvalid()) {
     <span class="text-xs text-red-500" data-testid="org-search-company-error">Company is required</span>
   }

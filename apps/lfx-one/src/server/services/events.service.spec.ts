@@ -33,6 +33,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     EVENT_SOURCE_BACKFILL: 'backfill',
     GITHUB_PRIMARY_SUB_PREFIX: 'github|',
     MY_EVENT_STATUS: { ATTENDED: 'Attended', REGISTERED: 'Registered', NOT_REGISTERED: 'Not Registered' },
+    ORG_SEARCH_CREATE_ORG_DEFAULTS: actual.ORG_SEARCH_CREATE_ORG_DEFAULTS,
     TRAVEL_FUND_EVENTS_TABLE,
     // Real travel fund question rules, so the payload and validation tests check the shipped values
     TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH: actual.TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
@@ -69,6 +70,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
   return {
     ...profileUtils,
     isBackfillEventSource: eventUtils.isBackfillEventSource,
+    normalizeCompanyWebsite: eventUtils.normalizeCompanyWebsite,
     extractEventSlugFromUrl: linkUtils.extractEventSlugFromUrl,
     canonicalEventPageIdentity: linkUtils.canonicalEventPageIdentity,
     toSafeHttpsUrl: linkUtils.toSafeHttpsUrl,
@@ -2110,5 +2112,72 @@ describe('EventsService.getEvents duplicate rows', () => {
     const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
     expect(sql).not.toContain("ESCAPE '!'");
     expect(binds).toEqual(['gatewaze_abc']);
+  });
+});
+
+describe('EventsService adding a company (#7177)', () => {
+  let service: InstanceType<typeof EventsService>;
+  const fetchMock = vi.fn();
+  const req = { apiGatewayToken: 'token' } as never;
+
+  function respond(status: number, body: unknown): void {
+    fetchMock.mockResolvedValueOnce({
+      ok: status >= 200 && status < 300,
+      status,
+      statusText: '',
+      text: () => Promise.resolve(JSON.stringify(body)),
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('API_GW_AUDIENCE', 'https://api-gw.example/');
+    vi.stubGlobal('fetch', fetchMock);
+    service = new EventsService();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('looks companies up by the bare domain', async () => {
+    respond(200, { Data: [{ ID: 'org-1', Name: 'Acme Motors Example' }, { Name: 'No ID' }] });
+
+    const response = await service.findOrganizationsByDomain(req, 'https://www.acme-motors.example/');
+
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api-gw.example/organization-service/v1/orgs?domain=acme-motors.example&pageSize=10');
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer token');
+    expect(response).toEqual({ data: [{ id: 'org-1', name: 'Acme Motors Example' }] });
+  });
+
+  it('creates the company with the bare domain and the fixed fields, and returns it as a search result', async () => {
+    respond(201, { ID: 'lf-new-company', Name: 'Acme Motors Example' });
+
+    const created = await service.createOrganization(req, { name: 'Acme Motors Example', website: 'https://www.acme-motors.example/' });
+
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api-gw.example/organization-service/v1/orgs');
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      Name: 'Acme Motors Example',
+      Website: 'acme-motors.example',
+      Type: 'Prospect',
+      Source: 'External Data Source',
+      Industry: 'Other',
+      Description: 'Acme Motors Example',
+    });
+    expect(created).toEqual({ id: 'lf-new-company', name: 'Acme Motors Example' });
+  });
+
+  it("passes organization-service's 409 through, so the dialog can say the company exists", async () => {
+    respond(409, { Code: '409', Message: 'website already exists' });
+
+    await expect(service.createOrganization(req, { name: 'Acme Motors Example', website: 'acme-motors.example' })).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it('refuses a created company with no ID', async () => {
+    respond(201, { Name: 'Acme Motors Example' });
+
+    await expect(service.createOrganization(req, { name: 'Acme Motors Example', website: 'acme-motors.example' })).rejects.toMatchObject({ statusCode: 502 });
   });
 });

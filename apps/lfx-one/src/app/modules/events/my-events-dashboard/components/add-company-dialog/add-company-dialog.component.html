@@ -1,0 +1,95 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="onAdd()" data-testid="add-company-dialog">
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <div class="flex flex-col gap-1">
+      <label for="add-company-website-input" class="text-sm font-medium text-gray-700">Company URL <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="website"
+        inputId="add-company-website-input"
+        type="url"
+        size="small"
+        autocomplete="off"
+        styleClass="w-full"
+        [maxlength]="websiteMaxLength"
+        [required]="true"
+        [invalid]="form.controls.website.invalid && form.controls.website.touched"
+        [describedBy]="form.controls.website.invalid && form.controls.website.touched ? 'add-company-website-error' : null"
+        dataTest="add-company-website"
+        data-testid="add-company-website" />
+      @if (form.controls.website.invalid && form.controls.website.touched) {
+        <span id="add-company-website-error" class="text-xs text-red-500" data-testid="add-company-website-error">
+          @if (form.controls.website.hasError('required')) {
+            Company URL is required
+          } @else {
+            Enter a valid URL
+          }
+        </span>
+      }
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label for="add-company-name-input" class="text-sm font-medium text-gray-700">Company Name <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="name"
+        inputId="add-company-name-input"
+        size="small"
+        autocomplete="off"
+        styleClass="w-full"
+        [maxlength]="nameMaxLength"
+        [required]="true"
+        [invalid]="form.controls.name.invalid && form.controls.name.touched"
+        [describedBy]="form.controls.name.invalid && form.controls.name.touched ? 'add-company-name-error' : null"
+        dataTest="add-company-name"
+        data-testid="add-company-name" />
+      @if (form.controls.name.invalid && form.controls.name.touched) {
+        <span id="add-company-name-error" class="text-xs text-red-500" data-testid="add-company-name-error">
+          @if (form.controls.name.hasError('required')) {
+            Company Name is required
+          } @else {
+            Enter at least 2 characters
+          }
+        </span>
+      }
+    </div>
+  </div>
+
+  @if (error(); as error) {
+    <p class="text-sm text-red-500" role="alert" data-testid="add-company-error">
+      @switch (error.kind) {
+        @case ('domain') {
+          The domain <b>{{ error.domain }}</b> is already associated with <b>{{ error.company }}</b
+          >. Please check that the website URL is accurate or go back and enter the correct company name.
+        }
+        @case ('exists') {
+          {{ existsMessage }}
+        }
+        @default {
+          {{ failedMessage }}
+        }
+      }
+    </p>
+  }
+
+  <div class="flex justify-end gap-2">
+    <lfx-button
+      size="small"
+      label="Cancel"
+      severity="secondary"
+      [outlined]="true"
+      [disabled]="saving()"
+      (click)="onCancel()"
+      data-testid="add-company-cancel" />
+    <lfx-button
+      size="small"
+      label="Add"
+      type="submit"
+      severity="info"
+      [disabled]="!canAdd() || saving()"
+      [loading]="saving()"
+      data-testid="add-company-submit" />
+  </div>
+</form>

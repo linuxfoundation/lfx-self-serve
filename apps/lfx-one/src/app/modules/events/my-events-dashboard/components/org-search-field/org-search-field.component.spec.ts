@@ -8,11 +8,14 @@ import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { ORG_SEARCH_COMPANY_INFO_TOOLTIP } from '@lfx-one/shared/constants';
+import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
 import { MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
 import { Tooltip } from 'primeng/tooltip';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AddCompanyDialogComponent } from '../add-company-dialog/add-company-dialog.component';
 import { OrgSearchFieldComponent } from './org-search-field.component';
 
 /** State only: the picker's form, with no template to compile (`.claude/rules/unit-test-cost.md`). */
@@ -20,12 +23,15 @@ import { OrgSearchFieldComponent } from './org-search-field.component';
 class OrgSearchFieldStateComponent extends OrgSearchFieldComponent {}
 
 async function mount(company = '', organizationID = '', component: typeof OrgSearchFieldComponent = OrgSearchFieldStateComponent) {
+  const dialogClosed = new Subject<unknown>();
+  const dialogService = { open: vi.fn(() => ({ onClose: dialogClosed })) };
   await TestBed.configureTestingModule({
     imports: [component],
     providers: [
       provideNoopAnimations(),
       { provide: EventsService, useValue: { searchOrganizations: vi.fn(() => of({ data: [] })) } },
       { provide: MessageService, useValue: { add: vi.fn() } },
+      { provide: DialogService, useValue: dialogService },
     ],
   }).compileComponents();
 
@@ -33,7 +39,7 @@ async function mount(company = '', organizationID = '', component: typeof OrgSea
   const fixture = TestBed.createComponent(component);
   fixture.componentRef.setInput('form', parent);
   fixture.detectChanges();
-  return { field: fixture.componentInstance, parent, fixture };
+  return { field: fixture.componentInstance, parent, fixture, dialogService, dialogClosed };
 }
 
 describe('OrgSearchFieldComponent', () => {
@@ -73,6 +79,37 @@ describe('OrgSearchFieldComponent', () => {
     parent.patchValue({ company: 'Acme Motors Example' });
 
     expect(field.orgForm.controls.company.value).toBe('Vendor');
+  });
+
+  describe('adding a company', () => {
+    it('opens the Add Company dialog and selects the company it creates', async () => {
+      const { field, parent, dialogService, dialogClosed } = await mount();
+
+      field.onAddCompany();
+
+      expect(dialogService.open).toHaveBeenCalledWith(AddCompanyDialogComponent, expect.objectContaining({ header: 'Add Company', modal: true }));
+
+      dialogClosed.next({ id: 'lf-new-company', name: 'Acme Motors Example' });
+
+      expect(field.orgForm.controls.company.value).toEqual({ id: 'lf-new-company', name: 'Acme Motors Example' });
+      expect(parent.getRawValue()).toEqual({ company: 'Acme Motors Example', organizationID: 'lf-new-company' });
+    });
+
+    it('keeps the field as it was when the dialog is cancelled', async () => {
+      const { field, parent, dialogClosed } = await mount('Vendor Corp Example', 'org-2');
+
+      field.onAddCompany();
+      dialogClosed.next(undefined);
+
+      expect(parent.getRawValue()).toEqual({ company: 'Vendor Corp Example', organizationID: 'org-2' });
+    });
+
+    it('gives the dropdown an Add option', async () => {
+      const { fixture } = await mount('', '', OrgSearchFieldComponent);
+
+      const autocomplete = fixture.debugElement.query(By.directive(AutocompleteComponent)).componentInstance as AutocompleteComponent;
+      expect(autocomplete.footerTemplate).toBeDefined();
+    });
   });
 
   describe('company help', () => {

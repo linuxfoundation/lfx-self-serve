@@ -25,6 +25,8 @@ vi.mock('../controllers/events.controller', () => ({
     public getTravelFundOnlinePresence = eventsHandler;
     public getTravelFundEmails = eventsHandler;
     public submitTravelFundApplication = eventsHandler;
+    public findOrganizationsByDomain = eventsHandler;
+    public createOrganization = eventsHandler;
   },
 }));
 const registrationHandler = vi.fn((_req: express.Request, res: express.Response) => {
@@ -157,5 +159,31 @@ describe('events router — native registration while impersonating', () => {
 
     expect(res.status).toBe(200);
     expect(registrationHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('events router — adding a company while impersonating', () => {
+  // The company is created in organization-service under the caller's identity, so an impersonated session can't add one (#7177).
+  it('refuses to create a company while impersonating', async () => {
+    const res = await fetch(`${baseUrl}/api/events/create-organization`, { method: 'POST' });
+
+    expect(res.status).not.toBe(200);
+    expect(eventsHandler).not.toHaveBeenCalled();
+  });
+
+  it('creates a company when not impersonating', async () => {
+    impersonatingStub = false;
+
+    const res = await fetch(`${baseUrl}/api/events/create-organization`, { method: 'POST' });
+
+    expect(res.status).toBe(200);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the domain check open while impersonating, since it only reads', async () => {
+    const res = await fetch(`${baseUrl}/api/events/organizations-by-domain?website=acme-motors.example`);
+
+    expect(res.status).toBe(200);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
   });
 });

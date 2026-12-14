@@ -14,7 +14,7 @@ import {
 } from '@lfx-one/shared/constants';
 import type { MyEvent, TravelFundAboutMe, TravelFundPendingApplication, TravelFundRestoredApplication } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
-import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { DialogService, DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -52,6 +52,8 @@ function providers(data: Record<string, unknown> = {}, events: MyEvent[] = [], i
       },
     },
     { provide: MessageService, useValue: { add: vi.fn() } },
+    // The About Me step's Company field opens its Add Company dialog through DialogService, which the app provides at the root.
+    { provide: DialogService, useValue: { open: vi.fn() } },
   ];
 }
 
