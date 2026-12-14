@@ -597,16 +597,28 @@ describe('hasUpcomingOccurrenceEnded', () => {
     vi.useRealTimers();
   });
 
-  it('is true for a one-off meeting whose start_time has already ended', () => {
-    const ended = buildMeetingFixture({ id: 'ended', start_time: '2026-09-01T15:00:00Z', duration: 60 });
-
-    expect(hasUpcomingOccurrenceEnded(ended)).toBe(true);
-  });
-
-  it('is false for a one-off meeting whose start_time is still upcoming', () => {
-    const upcoming = buildMeetingFixture({ id: 'upcoming', start_time: '2026-10-01T15:00:00Z', duration: 60 });
+  it('is false for a meeting whose next_occurrence_start_time is still upcoming', () => {
+    const upcoming = buildMeetingFixture({
+      id: 'upcoming',
+      start_time: '2020-01-01T10:00:00Z',
+      duration: 30,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      next_occurrence_start_time: '2026-10-01T15:00:00Z',
+    });
 
     expect(hasUpcomingOccurrenceEnded(upcoming)).toBe(false);
+  });
+
+  it('is true for a meeting whose next_occurrence_start_time has already ended', () => {
+    const ended = buildMeetingFixture({
+      id: 'ended',
+      start_time: '2020-01-01T10:00:00Z',
+      duration: 60,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      next_occurrence_start_time: '2026-09-01T15:00:00Z',
+    });
+
+    expect(hasUpcomingOccurrenceEnded(ended)).toBe(true);
   });
 
   it('is false for a series with a past origin start_time but a future next_occurrence_start_time (PR #7158 review)', () => {
@@ -621,15 +633,27 @@ describe('hasUpcomingOccurrenceEnded', () => {
     expect(hasUpcomingOccurrenceEnded(series)).toBe(false);
   });
 
-  it('falls back to the stale series start_time, and is true, when next_occurrence_start_time is absent', () => {
-    const stale = buildMeetingFixture({
-      id: 'stale',
+  it('is true (not rescued) when next_occurrence_start_time is absent, even if the stale start_time is a future placeholder', () => {
+    // Regression coverage for PR #7158 review (greptile-apps, cursor, copilot-pull-request-reviewer): when
+    // every cached occurrence is cancelled, start_time is frequently the very occurrence that was cancelled,
+    // so it must never be used to rescue the meeting here — only a genuine next_occurrence_start_time can.
+    const staleFuturePlaceholder = buildMeetingFixture({
+      id: 'stale-future-placeholder',
+      start_time: '2099-01-01T10:00:00Z',
+      duration: 30,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+    });
+    const stalePast = buildMeetingFixture({
+      id: 'stale-past',
       start_time: '2020-01-01T10:00:00Z',
       duration: 30,
       recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
     });
+    const oneOff = buildMeetingFixture({ id: 'one-off', start_time: '2099-01-01T10:00:00Z', duration: 30 });
 
-    expect(hasUpcomingOccurrenceEnded(stale)).toBe(true);
+    expect(hasUpcomingOccurrenceEnded(staleFuturePlaceholder)).toBe(true);
+    expect(hasUpcomingOccurrenceEnded(stalePast)).toBe(true);
+    expect(hasUpcomingOccurrenceEnded(oneOff)).toBe(true);
   });
 });
 

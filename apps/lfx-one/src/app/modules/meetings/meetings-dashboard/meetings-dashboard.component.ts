@@ -921,7 +921,10 @@ export class MeetingsDashboardComponent {
       // The cached occurrences array found nothing still active (it's empty, or every cached entry is
       // cancelled) — that array isn't guaranteed to carry every future occurrence (LFXV2-2054), so fall
       // back to the upstream-resolved next_occurrence_start_time before concluding the series has really
-      // ended, instead of sinking a long-running series on a stale/narrow cached array (PR #7158 review).
+      // ended, instead of sinking a long-running series on a stale/narrow cached array. This never rescues
+      // a one-off meeting (it has no next_occurrence_start_time) or a series whose every cached occurrence
+      // is cancelled with no further next_occurrence_start_time — hasUpcomingOccurrenceEnded deliberately
+      // does not fall back to the series' own (possibly-cancelled) start_time (PR #7158 review).
       return !hasUpcomingOccurrenceEnded(meeting);
     });
 

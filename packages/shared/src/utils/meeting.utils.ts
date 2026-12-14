@@ -719,18 +719,22 @@ export function hasMeetingEnded(meeting: Meeting, occurrence?: MeetingOccurrence
 export const MEETING_END_BUFFER_MS = 40 * 60_000;
 
 /**
- * Whether a meeting's upstream-resolved upcoming occurrence (see {@link getUpcomingMeetingStartTime})
- * has already ended.
+ * Whether a meeting's upstream-resolved `next_occurrence_start_time` has already ended.
  *
  * Used as a fallback when a meeting's cached `occurrences` array yields no still-active entry — either
- * because it's empty, or because every cached occurrence is cancelled. The cached array isn't guaranteed
+ * because it's empty, or because every cached occurrence is cancelled. That cached array isn't guaranteed
  * to carry every future occurrence (LFXV2-2054), so before treating such a series as ended, this checks
- * `next_occurrence_start_time` (and the series `start_time` as the final fallback), the same resolution
- * {@link getUpcomingMeetingStartTime} already uses for display and sorting. A missing/unparseable start is
- * treated as ended, matching the existing exclude-by-default behavior of {@link hasMeetingEnded}.
+ * the upstream-resolved `next_occurrence_start_time`.
+ *
+ * Deliberately does NOT fall back further to the series' own `start_time` the way
+ * {@link getUpcomingMeetingStartTime} does for display/sort: `start_time` is the series' origin date, and
+ * when every cached occurrence is cancelled that origin is frequently the very date that was cancelled —
+ * falling back to it would resurrect a cancelled/ended series into Upcoming (PR #7158 review: greptile-apps,
+ * cursor, copilot-pull-request-reviewer all flagged this). A missing `next_occurrence_start_time` is
+ * therefore treated as ended/not-rescued, matching the exclude-by-default behavior of {@link hasMeetingEnded}.
  */
 export function hasUpcomingOccurrenceEnded(meeting: Meeting): boolean {
-  const start = getUpcomingMeetingStartTime(meeting);
+  const start = meeting?.next_occurrence_start_time;
   const startMs = start ? Date.parse(start) : Number.NaN;
   if (Number.isNaN(startMs)) {
     return true;
