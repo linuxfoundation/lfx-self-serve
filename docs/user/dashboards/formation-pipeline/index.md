@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-11
+last_updated: 2026-12-14
 intercom_collection: Dashboards
 ---
 
@@ -73,7 +73,7 @@ Open a project from the pipeline and, below its items, formation team members se
 
 Each row shows the company, where it was found (**Committee**, **Meetings**, **Mailing list**), how many of its people are subscribed to the project's lists, how many of the last six meetings someone from the company attended, and its LF membership. Companies are matched by their account when one is known and otherwise by name, ignoring case, punctuation and endings such as Inc or LLC, so two differently spelled names show as two rows.
 
-LF membership shows **Member** when it is known and a dash otherwise. A dash means unknown, not "not a member". The section reads every committee and mailing list of the project, and it is read-only.
+LF membership shows **Member** when it is known and a dash otherwise. A dash means unknown, not "not a member". When the formation team has marked the project's formation committee, the section reads only that committee; when it has marked the formation mailing list, it reads only that list. A source with no marker, or whose marker matches nothing on the project, reads all of its committees or mailing lists. The section is read-only.
 
 Search by company, filter by where a company was found or by LF membership, and use **Export CSV** to download the rows you are looking at (company names and counts only). Only formation team members see this section; everyone else sees the page without it.
 

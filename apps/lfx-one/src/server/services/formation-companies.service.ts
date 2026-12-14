@@ -14,6 +14,7 @@ import type {
   FormationCompanyRow,
   GroupsIOMailingList,
   PastMeeting,
+  ProjectSettings,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import { countFormationCompanies, isPlaceholderAccountId, isSfidShaped, normalizeAccountSfid, normalizeCompanyName } from '@lfx-one/shared/utils';
@@ -58,10 +59,15 @@ export class FormationCompaniesService {
       });
     }
 
+    // The meeting read does not use the markers, so it starts now rather than after the settings read. The no-op catch only marks an early
+    // rejection as handled while the settings read is pending; the Promise.all below still receives and throws it.
+    const meetingPromise = this.collectMeetingOrgs(req, projectUid);
+    meetingPromise.catch(() => undefined);
+    const markers = await this.fetchFormationMarkers(req, projectUid);
     const [committeeOrgs, listOrgs, meetingResult] = await Promise.all([
-      this.collectCommitteeOrgs(req, projectUid),
-      this.collectMailingListOrgs(req, projectUid),
-      this.collectMeetingOrgs(req, projectUid),
+      this.collectCommitteeOrgs(req, projectUid, markers.committeeUid),
+      this.collectMailingListOrgs(req, projectUid, markers.mailingListUid),
+      meetingPromise,
     ]);
 
     const keyOf = this.buildKeyResolver(committeeOrgs);
@@ -152,13 +158,51 @@ export class FormationCompaniesService {
     };
   }
 
-  /** Organizations of every committee member on the project, one entry per member with an organization. */
-  private async collectCommitteeOrgs(req: Request, projectUid: string): Promise<{ name: string; accountId: string | null }[]> {
-    const committees = await this.committeeService.getCommittees(
+  /**
+   * The committee and mailing list the formation team marked in the project's settings (`type=project_settings`), or null for
+   * each one that is not marked. An unreadable settings document leaves both unmarked and the sources use everything, so a failed
+   * read never blocks the list; it can only show more companies, never fewer.
+   */
+  private async fetchFormationMarkers(req: Request, projectUid: string): Promise<{ committeeUid: string | null; mailingListUid: string | null }> {
+    try {
+      const response = await this.microserviceProxy.proxyRequest<
+        QueryServiceResponse<Pick<ProjectSettings, 'formation_committee_uid' | 'formation_mailing_list_uid'>>
+      >(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { type: 'project_settings', filters_or: [`uid:${projectUid}`], page_size: 2 });
+      const settings = response.resources?.[0]?.data;
+      return {
+        committeeUid: settings?.formation_committee_uid?.trim() || null,
+        mailingListUid: settings?.formation_mailing_list_uid?.trim() || null,
+      };
+    } catch (error) {
+      logger.warning(req, 'get_formation_companies', 'Formation markers lookup failed; using all committees and mailing lists', { err: error });
+      return { committeeUid: null, mailingListUid: null };
+    }
+  }
+
+  /**
+   * Narrows the project's own records to the one the formation team marked. The marker is matched against what the project
+   * already returned, so a marker for another project's record or a stale one matches nothing; that falls back to every record.
+   */
+  private narrowToMarked<T extends { uid: string }>(req: Request, items: T[], markedUid: string | null, kind: 'committee' | 'mailing_list'): T[] {
+    if (!markedUid) {
+      return items;
+    }
+    const marked = items.filter((item) => item.uid === markedUid);
+    if (marked.length === 0) {
+      logger.warning(req, 'get_formation_companies', 'Marked formation record not found on the project; using all', { kind });
+      return items;
+    }
+    return marked;
+  }
+
+  /** Organizations of every committee member on the project (or only its marked formation committee), one entry per member with an organization. */
+  private async collectCommitteeOrgs(req: Request, projectUid: string, markedUid: string | null): Promise<{ name: string; accountId: string | null }[]> {
+    const allCommittees = await this.committeeService.getCommittees(
       req,
       { tags: `project_uid:${projectUid}` },
       { skipMailingListEnrichment: true, requireComplete: true }
     );
+    const committees = this.narrowToMarked(req, allCommittees, markedUid, 'committee');
     const perCommittee = await this.mapWithConcurrency(committees, async (committee) =>
       this.committeeService.getCommitteeMembers(req, committee.uid, { require_complete: 'true' })
     );
@@ -179,9 +223,9 @@ export class FormationCompaniesService {
     return normalizeAccountSfid(id);
   }
 
-  /** Organization names of every subscriber on the project's mailing lists, one entry per subscriber with an organization. */
-  private async collectMailingListOrgs(req: Request, projectUid: string): Promise<{ name: string }[]> {
-    const lists = await fetchAllQueryResources<GroupsIOMailingList>(
+  /** Organization names of every subscriber on the project's mailing lists (or only its marked formation list), one entry per subscriber with an organization. */
+  private async collectMailingListOrgs(req: Request, projectUid: string, markedUid: string | null): Promise<{ name: string }[]> {
+    const allLists = await fetchAllQueryResources<GroupsIOMailingList>(
       req,
       (pageToken) =>
         this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOMailingList>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
@@ -191,6 +235,7 @@ export class FormationCompaniesService {
         }),
       { failOnPartial: true }
     );
+    const lists = this.narrowToMarked(req, allLists, markedUid, 'mailing_list');
     const perList = await this.mapWithConcurrency(lists, async (list) => this.mailingListService.getMembers(req, list.uid));
     // One entry per person per company: someone on several of the project's lists counts once. The email is used to tell people apart
     // here and goes no further; a subscriber with no email cannot be told apart, so each counts.
