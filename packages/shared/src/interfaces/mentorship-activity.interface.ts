@@ -1,0 +1,114 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import type { MENTORSHIP_ACTIVITY_ACTION_FILTERS, MENTORSHIP_ACTIVITY_OBJECT_TYPES } from '../constants/mentorship-activity.constants';
+
+/** An audited Mentorship type as query-service names it. */
+export type MentorshipActivityObjectType = (typeof MENTORSHIP_ACTIVITY_OBJECT_TYPES)[keyof typeof MENTORSHIP_ACTIVITY_OBJECT_TYPES];
+
+/** The upstream action of a history entry. */
+export type MentorshipHistoryAction = 'created' | 'updated' | 'deleted';
+
+/**
+ * A user actor's profile in a query-service history entry (lfx-v2-query-service `docs/audit-history-query.md`). `name` and
+ * `avatar_url` come from a best-effort live lookup and are null when it fails; `username` is the retained identity.
+ */
+export interface MentorshipHistoryActorProfile {
+  availability: 'available' | 'deleted' | 'unavailable';
+  name: string | null;
+  avatar_url: string | null;
+  email: string | null;
+  username: string | null;
+}
+
+/** Who made a change: `user:<principal>` or `service:<client>`. Service actors have no profile. */
+export interface MentorshipHistoryAttribution {
+  actor_ref: string;
+  effective_actor_ref?: string;
+  actor_profile?: MentorshipHistoryActorProfile;
+  actor_verified?: boolean;
+}
+
+/** The before and after snapshots of a mutation. A projection-only entry has none. */
+export interface MentorshipHistoryContent {
+  schema?: string;
+  representation?: string;
+  before?: Record<string, unknown> | null;
+  after?: Record<string, unknown> | null;
+}
+
+/** One entry of `GET /query/resources/history`. */
+export interface MentorshipHistoryEvent {
+  event_id: string;
+  resource: { type: string; uid: string };
+  action: MentorshipHistoryAction;
+  occurred_at: string;
+  resource_revision?: number;
+  attribution: MentorshipHistoryAttribution;
+  content?: MentorshipHistoryContent | null;
+}
+
+/** One page of `GET /query/resources/history`, oldest first; `page_token` is present while more hits remain. */
+export interface MentorshipHistoryPage {
+  events?: MentorshipHistoryEvent[];
+  page_token?: string;
+}
+
+/** What a row is about, which the tab words as "the program", "term", "mentor" or "Program Admin". */
+export type MentorshipActivitySubject = 'program' | 'term' | 'mentor' | 'program-admin';
+
+export type MentorshipActivityActorKind = 'person' | 'service' | 'system';
+
+/** Who made a change, as the tab shows them. */
+export interface MentorshipActivityActor {
+  kind: MentorshipActivityActorKind;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+/**
+ * One changed field of an edit. `value` has `before` and `after`; `text` has the full plain text of both; `changed-only`
+ * says only that it changed; `set` lists what was `added` and `removed`.
+ */
+export interface MentorshipActivityFieldChange {
+  field: string;
+  label: string;
+  kind: 'value' | 'text' | 'changed-only' | 'set';
+  before?: string | null;
+  after?: string | null;
+  added?: string[];
+  removed?: string[];
+}
+
+/** One row of the program Activity tab. */
+export interface MentorshipProgramActivity {
+  id: string;
+  occurredAt: string;
+  subject: MentorshipActivitySubject;
+  /** The term's name, or the member's LF username; "Email invitation" for a member with none; null for the program. */
+  objectName: string | null;
+  action: MentorshipHistoryAction;
+  label: string;
+  actor: MentorshipActivityActor;
+  changes: MentorshipActivityFieldChange[];
+}
+
+/** A value of the action filter, such as `term-closed`. */
+export type MentorshipActivityActionFilter = (typeof MENTORSHIP_ACTIVITY_ACTION_FILTERS)[number]['options'][number]['value'];
+
+/** The Activity tab's filters. `from` and `to` are inclusive RFC 3339 instants, which the browser derives from local dates. */
+export interface MentorshipActivityQuery {
+  action?: MentorshipActivityActionFilter;
+  from?: string;
+  to?: string;
+}
+
+/** `GET /api/mentorship/admin/programs/:programId/activity`: the matching rows, newest first. */
+export interface MentorshipActivityResponse {
+  data: MentorshipProgramActivity[];
+}
+
+/** `GET /api/mentorship/admin/programs/:programId/activity/access`. */
+export interface MentorshipActivityAccess {
+  canView: boolean;
+}

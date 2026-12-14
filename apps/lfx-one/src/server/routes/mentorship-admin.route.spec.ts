@@ -52,6 +52,14 @@ const enrollTemplateHandler = vi.fn((_req: express.Request, res: express.Respons
   res.json({ name: 'Example Program' });
 });
 
+const activityHandler = vi.fn((_req: express.Request, res: express.Response) => {
+  res.json({ data: [] });
+});
+
+const activityAccessHandler = vi.fn((_req: express.Request, res: express.Response) => {
+  res.json({ canView: true });
+});
+
 // Records what the raw parser left on `req.body`, which is what the real controller's 415 and empty-body checks read.
 const logoHandler = vi.fn((req: express.Request, res: express.Response) => {
   res.status(201).json({ isBuffer: Buffer.isBuffer(req.body), length: Buffer.isBuffer(req.body) ? req.body.byteLength : 0 });
@@ -64,6 +72,8 @@ vi.mock('../controllers/mentorship-admin.controller', () => ({
     public hideProgram = hideProgramHandler;
     public unhideProgram = unhideProgramHandler;
     public getEnrollTemplate = enrollTemplateHandler;
+    public getProgramActivity = activityHandler;
+    public getProgramActivityAccess = activityAccessHandler;
     public uploadProgramLogo = logoHandler;
     public updateApplicationNote = noteHandler;
     public updateProgramMentor = mentorHandler;
@@ -285,6 +295,18 @@ describe('mentorship admin router — GET /programs/:programId/enroll-template',
 
     expect(res.status).toBe(200);
     expect(enrollTemplateHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('mentorship admin router — GET /programs/:programId/activity', () => {
+  it('reaches each activity read while impersonating, the access route on its own handler', async () => {
+    const access = await fetch(`${baseUrl}/api/mentorship/admin/programs/${PROGRAM_ID}/activity/access`);
+    const activity = await fetch(`${baseUrl}/api/mentorship/admin/programs/${PROGRAM_ID}/activity?action=term-closed`);
+
+    expect(access.status).toBe(200);
+    expect(activity.status).toBe(200);
+    expect(activityAccessHandler).toHaveBeenCalledTimes(1);
+    expect(activityHandler).toHaveBeenCalledTimes(1);
   });
 });
 

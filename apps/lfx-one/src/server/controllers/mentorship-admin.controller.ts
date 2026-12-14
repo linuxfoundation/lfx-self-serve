@@ -33,10 +33,12 @@ import {
   MentorshipAdminMentorStatus,
   MentorshipAdminMentorStatusUpdate,
   MentorshipAdminProgramListOptions,
+  MentorshipActivityAccess,
+  MentorshipActivityQuery,
   MentorshipAttendanceType,
   MentorshipProgramVisibilityAction,
 } from '@lfx-one/shared/interfaces';
-import { isUuid, isValidEmail } from '@lfx-one/shared/utils';
+import { isMentorshipActivityActionFilter, isUuid, isValidEmail } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
@@ -47,11 +49,13 @@ import { parseMentorshipEnrollCreateRequest, parseMentorshipEnrollUpdateRequest 
 import { parseMentorshipAdminPaging, parseTrimmedString } from '../helpers/mentorship-params.helper';
 import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
 import { isMentorshipProgramStatus, MentorshipAdminService } from '../services/mentorship-admin.service';
+import { MentorshipActivityService } from '../services/mentorship-activity.service';
 import { logger } from '../services/logger.service';
 import { getUsernameFromAuth } from '../utils/auth-helper';
 
 export class MentorshipAdminController {
   private readonly mentorshipAdminService = new MentorshipAdminService();
+  private readonly mentorshipActivityService = new MentorshipActivityService();
 
   // GET /api/mentorship/admin/programs
   public async getPrograms(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -304,6 +308,50 @@ export class MentorshipAdminController {
 
       logger.success(req, operation, startTime, { programId, offset, limit, result_count: terms.data.length, total: terms.total });
       res.json(terms);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/mentorship/admin/programs/:programId/activity/access
+  public async getProgramActivityAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_mentorship_admin_program_activity_access';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation });
+      }
+
+      const programId = this.requireUuidParam(req, 'programId', operation);
+      const canView = await this.mentorshipActivityService.canView(req, programId);
+
+      logger.success(req, operation, startTime, { programId, can_view: canView });
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ canView } satisfies MentorshipActivityAccess);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/mentorship/admin/programs/:programId/activity
+  public async getProgramActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_mentorship_admin_program_activity';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation });
+      }
+
+      const programId = this.requireUuidParam(req, 'programId', operation);
+      const query = this.parseActivityQuery(req, operation);
+      const activity = await this.mentorshipActivityService.getProgramActivity(req, programId, query);
+
+      logger.success(req, operation, startTime, { programId, action: query.action, from: query.from, to: query.to, result_count: activity.data.length });
+      // History is personal data the viewer was authorized for; it must not be kept by a shared cache.
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json(activity);
     } catch (error) {
       next(error);
     }
@@ -771,6 +819,33 @@ export class MentorshipAdminController {
     });
 
     return { search, status, offset, limit };
+  }
+
+  /**
+   * The Activity tab's filters: `action` is one filter option value; `from` and `to` are inclusive instants the browser
+   * derives from the user's local dates. Normalized to millisecond RFC 3339, the finest query-service accepts.
+   */
+  private parseActivityQuery(req: Request, operation: string): MentorshipActivityQuery {
+    const action = getStrictStringQueryParam(req, 'action', operation);
+    if (action !== undefined && !isMentorshipActivityActionFilter(action)) {
+      throw ServiceValidationError.forField('action', 'action must be one of the activity filter options', { operation });
+    }
+    const from = this.parseActivityInstant(req, 'from', operation);
+    const to = this.parseActivityInstant(req, 'to', operation);
+    if (from && to && from > to) {
+      throw ServiceValidationError.forField('from', 'from must not be later than to', { operation });
+    }
+    return { action, from, to };
+  }
+
+  private parseActivityInstant(req: Request, name: 'from' | 'to', operation: string): string | undefined {
+    const value = getStrictStringQueryParam(req, name, operation);
+    if (value === undefined) return undefined;
+    const instant = new Date(value);
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(value) || Number.isNaN(instant.getTime())) {
+      throw ServiceValidationError.forField(name, `${name} must be an RFC 3339 date and time`, { operation });
+    }
+    return instant.toISOString();
   }
 
   private requireUuidParam(req: Request, name: 'programId' | 'applicationId' | 'termId' | 'memberId' | 'taskId' | 'projectUid', operation: string): string {
