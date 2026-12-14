@@ -8,9 +8,16 @@ import {
   MENTORSHIP_ACTIVITY_SELF_SERVICE_LABELS,
   MENTORSHIP_ACTIVITY_SYSTEM_ACTOR_REF,
 } from '../constants/mentorship-activity.constants';
-import type { MentorshipHistoryAction, MentorshipHistoryEvent } from '../interfaces/mentorship-activity.interface';
+import type { MentorshipHistoryAction, MentorshipHistoryEvent, MentorshipProgramActivity } from '../interfaces/mentorship-activity.interface';
 import {
   findMentorshipActivityActionFilter,
+  formatMentorshipActivityDate,
+  getMentorshipActivityActionFilterLabel,
+  formatMentorshipActivityTime,
+  getMentorshipActivityDateRange,
+  getMentorshipActivityPhrase,
+  groupMentorshipActivityByDay,
+  toMentorshipActivityRowView,
   getMentorshipActivityActor,
   getMentorshipActivityChanges,
   getMentorshipActivityLabel,
@@ -285,9 +292,15 @@ describe('getMentorshipActivityChanges', () => {
 
 describe('action filters', () => {
   it('resolves an option to its object type, label and upstream actions', () => {
-    expect(findMentorshipActivityActionFilter('term-deleted')).toEqual({ objectType: TERM, label: 'Deleted', actions: ['updated', 'deleted'] });
-    expect(findMentorshipActivityActionFilter('program-approved')).toEqual({ objectType: PROGRAM, label: 'Approved', actions: ['updated'] });
+    expect(findMentorshipActivityActionFilter('term-deleted')).toEqual({ group: 'Term', objectType: TERM, label: 'Deleted', actions: ['updated', 'deleted'] });
+    expect(findMentorshipActivityActionFilter('program-approved')).toEqual({ group: 'Program', objectType: PROGRAM, label: 'Approved', actions: ['updated'] });
     expect(findMentorshipActivityActionFilter('member-withdrew')).toBeUndefined();
+  });
+
+  it('labels the picked option with its group, and no option as All actions', () => {
+    expect(getMentorshipActivityActionFilterLabel('term-deleted')).toBe('Term · Deleted');
+    expect(getMentorshipActivityActionFilterLabel('member-request-approved')).toBe('Mentor or Program Admin · Request approved');
+    expect(getMentorshipActivityActionFilterLabel('')).toBe('All actions');
   });
 
   it('accepts only known option values', () => {
@@ -300,5 +313,116 @@ describe('action filters', () => {
     const options = MENTORSHIP_ACTIVITY_ACTION_FILTERS.flatMap((group): readonly { value: string; label: string }[] => group.options);
     expect(options.filter((option) => MENTORSHIP_ACTIVITY_SELF_SERVICE_LABELS.includes(option.label))).toEqual([]);
     expect(new Set(options.map((option) => option.value)).size).toBe(options.length);
+  });
+});
+
+describe('getMentorshipActivityPhrase', () => {
+  it.each([
+    ['program', 'Approved', 'Approved the program'],
+    ['term', 'Edited', 'Edited term'],
+    ['mentor', 'Added', 'Added mentor'],
+    ['mentor', 'Request approved', 'Request approved for mentor'],
+    ['mentor', 'Declined invitation', 'Declined invitation for mentor'],
+    ['program-admin', 'Removed', 'Removed Program Admin'],
+  ] as const)('words a %s row labelled %s as "%s"', (subject, label, phrase) => {
+    expect(getMentorshipActivityPhrase({ subject, label })).toBe(phrase);
+  });
+});
+
+describe('getMentorshipActivityDateRange', () => {
+  const now = new Date(2026, 11, 14, 15, 30);
+
+  it('sends nothing for all time, and reaches back from now for a preset', () => {
+    expect(getMentorshipActivityDateRange('all', {}, now)).toEqual({});
+    expect(getMentorshipActivityDateRange('7d', {}, now)).toEqual({ from: new Date(2026, 11, 7, 15, 30).toISOString() });
+    expect(getMentorshipActivityDateRange('12m', {}, now)).toEqual({ from: new Date(2025, 11, 14, 15, 30).toISOString() });
+    expect(getMentorshipActivityDateRange('12m', {}, new Date(2028, 1, 29, 15, 30))).toEqual({ from: new Date(2027, 1, 28, 15, 30).toISOString() });
+    expect(getMentorshipActivityDateRange('12m', {}, new Date(2027, 2, 31, 9, 0))).toEqual({ from: new Date(2026, 2, 31, 9, 0).toISOString() });
+  });
+
+  it('covers whole local days for a custom range, either end optional, and swaps an inverted one', () => {
+    const expected = { from: new Date(2026, 11, 1).toISOString(), to: new Date(2026, 11, 9, 23, 59, 59, 999).toISOString() };
+    expect(getMentorshipActivityDateRange('custom', { from: new Date(2026, 11, 1), to: new Date(2026, 11, 9) }, now)).toEqual(expected);
+    expect(getMentorshipActivityDateRange('custom', { from: new Date(2026, 11, 9, 13), to: new Date(2026, 11, 1) }, now)).toEqual(expected);
+    expect(getMentorshipActivityDateRange('custom', { from: new Date(2026, 11, 1) }, now)).toEqual({ from: new Date(2026, 11, 1).toISOString() });
+    expect(getMentorshipActivityDateRange('custom', {}, now)).toEqual({});
+  });
+});
+
+describe('groupMentorshipActivityByDay', () => {
+  it('groups rows under Today, Yesterday and earlier dates, keeping their order', () => {
+    const now = new Date(2026, 11, 14, 15, 0);
+    const row = (id: string, at: Date) => ({
+      ...(toMentorshipProgramActivity(historyEvent(TERM, 'created', null, { status: 'open', name: id })) as MentorshipProgramActivity),
+      id,
+      occurredAt: at.toISOString(),
+    });
+    const groups = groupMentorshipActivityByDay(
+      [row('a', new Date(2026, 11, 14, 13)), row('b', new Date(2026, 11, 14, 9)), row('c', new Date(2026, 11, 13, 16)), row('d', new Date(2026, 11, 1, 10))],
+      now
+    );
+
+    expect(groups.map((group) => [group.label, group.rows.map((r) => r.id)])).toEqual([
+      ['Today', ['a', 'b']],
+      ['Yesterday', ['c']],
+      ['Dec 1, 2026', ['d']],
+    ]);
+  });
+});
+
+describe('formatMentorshipActivityTime', () => {
+  const now = new Date(2026, 11, 14, 15, 0);
+
+  it('is relative today and a clock time before', () => {
+    expect(formatMentorshipActivityTime(new Date(2026, 11, 14, 13, 0).toISOString(), now)).toBe('2 hours ago');
+    expect(formatMentorshipActivityTime(new Date(2026, 11, 14, 14, 55).toISOString(), now)).toBe('5 minutes ago');
+    expect(formatMentorshipActivityTime(new Date(2026, 11, 13, 16, 32).toISOString(), now)).toBe('4:32 PM');
+  });
+});
+
+describe('formatMentorshipActivityDate', () => {
+  it('formats a stored UTC date without shifting it, and shows an empty value as a dash', () => {
+    expect(formatMentorshipActivityDate('2027-01-24T00:00:00Z')).toBe('Jan 24, 2027');
+    expect(formatMentorshipActivityDate(null)).toBe('—');
+  });
+});
+
+describe('toMentorshipActivityRowView', () => {
+  const now = new Date(2026, 11, 14, 15, 0);
+  const base: MentorshipProgramActivity = {
+    id: 'e1',
+    occurredAt: new Date(2026, 11, 14, 13, 0).toISOString(),
+    subject: 'term',
+    objectName: '2027 Spring',
+    action: 'updated',
+    label: 'Edited',
+    actor: { kind: 'person', displayName: 'Jamie Rivera', avatarUrl: null },
+    changes: [{ field: 'application_end_date', label: 'Applications close', kind: 'value', format: 'date', before: null, after: '2027-01-24T00:00:00Z' }],
+  };
+
+  it('formats a date change, and an empty side as a dash', () => {
+    const [change] = toMentorshipActivityRowView(base, now).changes;
+    expect([change.beforeText, change.afterText]).toEqual(['—', 'Jan 24, 2027']);
+  });
+
+  it('gives a person initials, System a gear and another service a robot, both on gray', () => {
+    expect(toMentorshipActivityRowView(base, now)).toMatchObject({ actorInitials: 'JR', actorIcon: '', phrase: 'Edited term', timeLabel: '2 hours ago' });
+    expect(toMentorshipActivityRowView({ ...base, actor: { kind: 'system', displayName: 'System', avatarUrl: null } }, now)).toMatchObject({
+      actorInitials: '',
+      actorIcon: 'fa-light fa-gear',
+      actorAvatarClass: '!bg-gray-100 !text-gray-600',
+    });
+    expect(toMentorshipActivityRowView({ ...base, actor: { kind: 'service', displayName: 'mentorship-sync', avatarUrl: null } }, now)).toMatchObject({
+      actorIcon: 'fa-light fa-robot',
+      actorAvatarClass: '!bg-gray-100 !text-gray-600',
+    });
+  });
+
+  it('marks an email invitation, and counts the changes in the toggle', () => {
+    const invitation = { ...base, subject: 'mentor' as const, objectName: 'Email invitation', label: 'Invited', changes: [] };
+    expect(toMentorshipActivityRowView(invitation, now).isEmailInvitation).toBe(true);
+    expect(toMentorshipActivityRowView(base, now).showChangesLabel).toBe('Show 1 change');
+    const three = { ...base, changes: [base.changes[0], { ...base.changes[0], field: 'a' }, { ...base.changes[0], field: 'b' }] };
+    expect(toMentorshipActivityRowView(three, now).showChangesLabel).toBe('Show 3 changes');
   });
 });

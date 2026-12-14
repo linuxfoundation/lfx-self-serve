@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, provideRouter, Router } from '@angular/router';
@@ -13,6 +14,7 @@ import {
   MENTORSHIP_PROGRAM_VISIBILITY_FAILED_MESSAGE,
 } from '@lfx-one/shared/constants';
 import { MentorshipAdminMenteesResponse, MentorshipAdminProgramPage, MentorshipProgramApplicant } from '@lfx-one/shared/interfaces';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
 import { MentorshipService } from '@services/mentorship.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -62,8 +64,18 @@ describe('ProgramDetailComponent', () => {
   let getProgramMentees: ReturnType<typeof vi.fn>;
   let setProgramVisibility: ReturnType<typeof vi.fn>;
   let routeParams: BehaviorSubject<Map<string, string>>;
+  let getProgramActivityAccess: ReturnType<typeof vi.fn>;
 
-  const buildWith = (options: { page?: Observable<MentorshipAdminProgramPage>; visibility?: Observable<void>; lens?: 'me' | 'project' } = {}): void => {
+  const buildWith = (
+    options: {
+      page?: Observable<MentorshipAdminProgramPage>;
+      visibility?: Observable<void>;
+      lens?: 'me' | 'project';
+      activityFlag?: boolean;
+      canViewActivity?: boolean;
+    } = {}
+  ): void => {
+    getProgramActivityAccess = vi.fn().mockReturnValue(of(options.canViewActivity ?? false));
     getProgram = vi.fn().mockReturnValue(options.page ?? of(programPage()));
     setProgramVisibility = vi.fn().mockReturnValue(options.visibility ?? of(undefined));
     getProgramMentees = vi.fn().mockReturnValue(of(menteesPage()));
@@ -86,12 +98,15 @@ describe('ProgramDetailComponent', () => {
             getProgramTerms: vi.fn().mockReturnValue(of({ data: [], total: 0 })),
             getApplicationTasks: vi.fn().mockReturnValue(of([])),
             setProgramVisibility,
+            getProgramActivityAccess,
+            getProgramActivity: vi.fn().mockReturnValue(of({ data: [] })),
           },
         },
         // The tab's task writes go through the shared mentorship service; no test here sends one.
         { provide: MentorshipService, useValue: { createTasks: vi.fn(), updateTask: vi.fn() } },
         { provide: ActivatedRoute, useValue: { paramMap: routeParams as never, snapshot: { data: { lens: options.lens ?? 'me' } } } },
         { provide: ProjectContextService, useValue: { activeContext: () => ({ uid: 'project-uid', slug: 'gridflow' }) } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(options.activityFlag ?? false) } },
       ],
     });
 
@@ -128,6 +143,34 @@ describe('ProgramDetailComponent', () => {
       element().querySelector<HTMLButtonElement>('[data-testid="mentorship-program-detail-edit"] button')!.click();
 
       expect(navigate).toHaveBeenCalledWith(['/project/mentorship', 'enroll'], { queryParams: { project: 'gridflow', programId: 'mp_example_fall26' } });
+    });
+  });
+
+  describe('the Activity tab', () => {
+    const tabValues = (): (string | null)[] =>
+      Array.from(element().querySelectorAll('[data-testid^="mentorship-program-detail-tab-"]'))
+        .map((tab) => tab.getAttribute('data-testid'))
+        .filter((id) => id !== 'mentorship-program-detail-tab-panel')
+        .map((id) => id?.replace('mentorship-program-detail-tab-', '') ?? null);
+
+    it('asks nothing and lists no Activity tab while the flag is off', () => {
+      buildWith({ activityFlag: false, canViewActivity: true });
+      expect(getProgramActivityAccess).not.toHaveBeenCalled();
+      expect(tabValues()).not.toContain('activity');
+    });
+
+    it('lists Activity last, with no count, for an auditor while the flag is on', () => {
+      buildWith({ activityFlag: true, canViewActivity: true });
+      expect(getProgramActivityAccess).toHaveBeenCalledWith('mp_example_fall26');
+      expect(tabValues()).toEqual(['current-mentees', 'past-mentees', 'mentors', 'terms', 'activity']);
+      expect(tabText('activity')).toBe('Activity');
+      showTab('activity');
+      expect(element().querySelector('[data-testid="mentorship-activity-tab"]')).not.toBeNull();
+    });
+
+    it('lists no Activity tab for a viewer who is not an auditor, such as a mentor', () => {
+      buildWith({ activityFlag: true, canViewActivity: false });
+      expect(tabValues()).not.toContain('activity');
     });
   });
 

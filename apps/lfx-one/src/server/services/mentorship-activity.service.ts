@@ -5,7 +5,6 @@ import {
   MENTORSHIP_ACTIVITY_EMAIL_INVITATION_NAME,
   MENTORSHIP_ACTIVITY_HISTORY_PAGE_SIZE,
   MENTORSHIP_ACTIVITY_HISTORY_PATH,
-  MENTORSHIP_ACTIVITY_LOG_FLAG,
   MENTORSHIP_ACTIVITY_MAX_PAGES,
   MENTORSHIP_ACTIVITY_NAME_CACHE_MAX_ENTRIES,
   MENTORSHIP_ACTIVITY_NAME_CACHE_TTL_MS,
@@ -26,10 +25,9 @@ import {
 import { findMentorshipActivityActionFilter, toMentorshipProgramActivity } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
-import { MicroserviceError, ResourceNotFoundError } from '../errors';
+import { MicroserviceError } from '../errors';
 import { BatchDeadlineExceededError, settleInBatches } from '../helpers/settle-in-batches.helper';
 import { AccessCheckService } from './access-check.service';
-import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { NatsService } from './nats.service';
@@ -38,6 +36,9 @@ import { NatsService } from './nats.service';
  * The program Activity tab (lfx-mentorship#503): Mentorship's audit history for one program, read from query-service
  * with the user's token. Query-service hides every entry the caller may not audit, so a mentor (who reaches the admin
  * page through `manager`) would see an empty list; the tab is therefore gated here on `mentorship_program#auditor`.
+ *
+ * The `mentorship-activity-log` flag gates the tab in the browser only, as `mentorship-enabled` gates the Mentorship
+ * sidebar entries: these routes stay open, and the `auditor` check is the authorization boundary.
  */
 export class MentorshipActivityService {
   /**
@@ -51,7 +52,6 @@ export class MentorshipActivityService {
   public constructor(
     private readonly microserviceProxy: MicroserviceProxyService = new MicroserviceProxyService(),
     private readonly accessCheckService: AccessCheckService = new AccessCheckService(),
-    private readonly flags: LaunchDarklyServerService = LaunchDarklyServerService.getInstance(),
     private readonly natsService: NatsService = new NatsService()
   ) {}
 
@@ -61,11 +61,10 @@ export class MentorshipActivityService {
   }
 
   /**
-   * Whether the viewer sees the Activity tab: the flag is on and they hold `mentorship_program#auditor`. A failed access
-   * check reads as false, which hides the tab; the activity route itself reports the failure.
+   * Whether the viewer may see the Activity tab: they hold `mentorship_program#auditor`. A failed access check reads as
+   * false, which hides the tab; the activity route itself reports the failure.
    */
   public async canView(req: Request, programId: string): Promise<boolean> {
-    if (!(await this.flags.isFlagEnabled(req, MENTORSHIP_ACTIVITY_LOG_FLAG, false))) return false;
     try {
       return await this.accessCheckService.checkSingleAccessStrict(req, { resource: 'mentorship_program', id: programId, access: 'auditor' });
     } catch (error) {
@@ -77,17 +76,10 @@ export class MentorshipActivityService {
   /**
    * The program's activity, newest first. Narrows the query-service read by the filters it supports (object type,
    * upstream action, date), follows `page_token` to the end, then keeps the rows whose label matches the action filter:
-   * several labels share one upstream action. 404 while the flag is off, 403 without `auditor`, 503 when that cannot be
-   * checked; upstream errors pass through as they are.
+   * several labels share one upstream action. 403 without `auditor`, 503 when that cannot be checked; upstream errors pass
+   * through as they are.
    */
   public async getProgramActivity(req: Request, programId: string, query: MentorshipActivityQuery): Promise<MentorshipActivityResponse> {
-    if (!(await this.flags.isFlagEnabled(req, MENTORSHIP_ACTIVITY_LOG_FLAG, false))) {
-      throw new ResourceNotFoundError('Program activity', programId, {
-        operation: MENTORSHIP_ACTIVITY_OPERATION,
-        service: 'mentorship_activity_service',
-        path: req.path,
-      });
-    }
     await this.assertAuditor(req, programId);
 
     const filter = query.action ? findMentorshipActivityActionFilter(query.action) : undefined;

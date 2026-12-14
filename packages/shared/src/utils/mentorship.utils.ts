@@ -297,9 +297,15 @@ export function splitMentorshipTechnologies(industry: string | null | undefined)
   return technologies;
 }
 
-/** The admin program-detail tabs a program shows: a pending program has no mentees or mentors yet, so only Terms. */
-export function getMentorshipProgramDetailTabs(status: MentorshipProgramStatus): readonly MentorshipProgramDetailTabDefinition[] {
-  return status === 'pending-review' ? MENTORSHIP_PROGRAM_DETAIL_TABS.filter((tab) => tab.value === 'terms') : MENTORSHIP_PROGRAM_DETAIL_TABS;
+/**
+ * The admin program-detail tabs a program shows: a pending program has no mentees or mentors yet, so only Terms.
+ * Activity is added, last, only when `showActivity` is set: the flag is on and the viewer can read the history.
+ */
+export function getMentorshipProgramDetailTabs(status: MentorshipProgramStatus, showActivity = false): readonly MentorshipProgramDetailTabDefinition[] {
+  return MENTORSHIP_PROGRAM_DETAIL_TABS.filter((tab) => {
+    if (tab.value === 'activity') return showActivity;
+    return status !== 'pending-review' || tab.value === 'terms';
+  });
 }
 
 export function isMentorshipLogoFileName(fileName: string): boolean {

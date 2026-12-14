@@ -10,6 +10,9 @@ import {
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
 } from '@lfx-one/shared/constants';
 import {
+  MentorshipActivityAccess,
+  MentorshipActivityQuery,
+  MentorshipActivityResponse,
   MentorshipAdminApplicationStatusUpdate,
   MentorshipAdminDeclinePendingResponse,
   MentorshipAdminMentorCandidatesRequest,
@@ -37,7 +40,7 @@ import {
   MentorshipProgramTermRow,
   MentorshipProgramVisibilityAction,
 } from '@lfx-one/shared/interfaces';
-import { catchError, Observable, retry, take, throwError, timer } from 'rxjs';
+import { catchError, map, Observable, of, retry, take, throwError, timer } from 'rxjs';
 
 import { strictHttpParams } from '../utils/http-params.utils';
 
@@ -102,6 +105,30 @@ export class MentorshipAdminService {
     return this.http
       .get(`/api/mentorship/admin/programs/${encodeURIComponent(programId)}/mentees/export`, { params: httpParams, responseType: 'blob', observe: 'response' })
       .pipe(this.logFailure('exportProgramMentees'));
+  }
+
+  /** The program's activity, newest first, filtered by action and date on the server (lfx-mentorship#503). */
+  public getProgramActivity(programId: string, query: MentorshipActivityQuery): Observable<MentorshipActivityResponse> {
+    let httpParams = strictHttpParams();
+    if (query.action) httpParams = httpParams.set('action', query.action);
+    if (query.from) httpParams = httpParams.set('from', query.from);
+    if (query.to) httpParams = httpParams.set('to', query.to);
+
+    return this.http
+      .get<MentorshipActivityResponse>(`/api/mentorship/admin/programs/${encodeURIComponent(programId)}/activity`, { params: httpParams })
+      .pipe(this.logFailure('getProgramActivity'));
+  }
+
+  /**
+   * Whether the viewer can audit the program, which the Activity tab requires; the page checks the flag itself. A failed
+   * check reads as false, which hides the tab rather than showing one that cannot load.
+   */
+  public getProgramActivityAccess(programId: string): Observable<boolean> {
+    return this.http.get<MentorshipActivityAccess>(`/api/mentorship/admin/programs/${encodeURIComponent(programId)}/activity/access`).pipe(
+      this.logFailure<MentorshipActivityAccess>('getProgramActivityAccess'),
+      map((access) => access.canView === true),
+      catchError(() => of(false))
+    );
   }
 
   /** One page of a program's mentors, filtered and searched upstream. */

@@ -1,7 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { MENTORSHIP_ACTIVITY_ACTION_FILTERS, MENTORSHIP_ACTIVITY_OBJECT_TYPES } from '../constants/mentorship-activity.constants';
+import type {
+  MENTORSHIP_ACTIVITY_ACTION_FILTERS,
+  MENTORSHIP_ACTIVITY_DATE_PRESETS,
+  MENTORSHIP_ACTIVITY_OBJECT_TYPES,
+} from '../constants/mentorship-activity.constants';
 
 /** An audited Mentorship type as query-service names it. */
 export type MentorshipActivityObjectType = (typeof MENTORSHIP_ACTIVITY_OBJECT_TYPES)[keyof typeof MENTORSHIP_ACTIVITY_OBJECT_TYPES];
@@ -125,3 +129,52 @@ export interface MentorshipActivityResponse {
 export interface MentorshipActivityAccess {
   canView: boolean;
 }
+
+/** A value of the Activity tab's date filter. */
+export type MentorshipActivityDatePreset = (typeof MENTORSHIP_ACTIVITY_DATE_PRESETS)[number]['value'];
+
+/** The rows of one local day, under its heading ("Today", "Yesterday", or the date). */
+export interface MentorshipActivityDayGroup {
+  key: string;
+  label: string;
+  rows: MentorshipProgramActivity[];
+}
+
+/** A changed field as the tab shows it, with its old and new values already formatted. */
+export interface MentorshipActivityChangeView extends MentorshipActivityFieldChange {
+  beforeText: string;
+  afterText: string;
+}
+
+/** One Activity row as the tab renders it: everything precomputed, so the template only reads values. */
+export interface MentorshipActivityRowView {
+  id: string;
+  occurredAt: string;
+  /** "2 hours ago" today, the clock time on earlier days. */
+  timeLabel: string;
+  /** The full date and time, for the hover title. */
+  timeTitle: string;
+  actorName: string;
+  actorAvatarUrl: string | null;
+  actorInitials: string;
+  /** A gear for "System", a robot for another service, else empty: the avatar shows initials. */
+  actorIcon: string;
+  actorAvatarClass: string;
+  /** "Edited term", "Approved the program", "Request approved for mentor". */
+  phrase: string;
+  objectName: string | null;
+  isEmailInvitation: boolean;
+  /** "Show 7 changes"; the toggle reads "Hide changes" once open. */
+  showChangesLabel: string;
+  changes: MentorshipActivityChangeView[];
+}
+
+/** One day of rows under its heading. */
+export interface MentorshipActivityDayView {
+  key: string;
+  label: string;
+  rows: MentorshipActivityRowView[];
+}
+
+/** What the Activity tab has to show: a read in flight, a failed read, or the rows. */
+export type MentorshipActivityLoad = { status: 'loading' } | { status: 'error' } | { status: 'loaded'; rows: MentorshipProgramActivity[]; truncated: boolean };

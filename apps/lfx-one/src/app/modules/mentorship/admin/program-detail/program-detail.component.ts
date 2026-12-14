@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, linkedSignal, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { serverAuthoredMessage } from '@app/shared/utils/http-error.utils';
@@ -10,6 +10,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { RouteLoadingComponent } from '@components/loading/route-loading.component';
 import {
+  MENTORSHIP_ACTIVITY_LOG_FLAG,
   MENTORSHIP_ADMIN_PROGRAM_LOAD_ERROR_MESSAGE,
   MENTORSHIP_ADMIN_PROGRAM_NO_ACCESS_MESSAGE,
   MENTORSHIP_ADMIN_PROGRAM_NO_ACCESS_TITLE,
@@ -29,11 +30,13 @@ import {
   MentorshipProgramVisibilityAction,
 } from '@lfx-one/shared/interfaces';
 import { getMentorshipAdminBasePath, getMentorshipLensQueryParams, getMentorshipProgramDetailTabs } from '@lfx-one/shared/utils';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
-import { catchError, map, of, switchMap, take, tap } from 'rxjs';
+import { catchError, map, of, startWith, switchMap, take, tap } from 'rxjs';
 
+import { ActivityTabComponent } from './components/activity-tab/activity-tab.component';
 import { CurrentMenteesTabComponent } from './components/current-mentees-tab/current-mentees-tab.component';
 import { MentorsTabComponent } from './components/mentors-tab/mentors-tab.component';
 import { PastMenteesTabComponent } from './components/past-mentees-tab/past-mentees-tab.component';
@@ -61,6 +64,7 @@ type ProgramPageError = 'no-access' | 'not-found' | 'failed';
     PastMenteesTabComponent,
     MentorsTabComponent,
     TermsTabComponent,
+    ActivityTabComponent,
   ],
   templateUrl: './program-detail.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -72,6 +76,7 @@ export class ProgramDetailComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly messageService = inject(MessageService);
   private readonly projectContextService = inject(ProjectContextService);
+  private readonly featureFlagService = inject(FeatureFlagService);
 
   protected readonly isLoading = signal(true);
   protected readonly page = signal<MentorshipAdminProgramPage | null>(null);
@@ -91,6 +96,11 @@ export class ProgramDetailComponent {
   private pageRequest = 0;
 
   protected readonly programId = toSignal(this.route.paramMap.pipe(map((params) => params.get('programId') ?? '')), { initialValue: '' });
+  /**
+   * Whether the Activity tab is listed: the flag is on and the access route says the viewer can read the program's history
+   * (`auditor`). Read once per program. A mentor reaches this page as a manager but is not an auditor, so they never see it.
+   */
+  protected readonly showActivity: Signal<boolean> = this.initShowActivity();
   protected readonly terms = computed(() => this.page()?.terms ?? []);
   /** Upstream `published` programs are the only ones whose people have public pages. */
   protected readonly programPublished = computed(() => {
@@ -98,10 +108,13 @@ export class ProgramDetailComponent {
     return status !== undefined && MENTORSHIP_PROGRAM_PUBLISHED_STATUSES.includes(status);
   });
   protected readonly tabCounts = computed(() => this.page()?.tabCounts ?? { currentMentees: null, pastMentees: null, mentors: null, terms: null });
-  /** The loaded program and the tabs it shows: all four, or Terms only for a pending program. */
+  /** The loaded program and the tabs it shows: all four, or Terms only for a pending program, then Activity when listed. */
   private readonly tabSource = computed<MentorshipProgramDetailTabSource>(() => {
     const page = this.page();
-    return { programId: page?.program.id ?? '', tabs: getMentorshipProgramDetailTabs(page?.program.status ?? 'in-progress').map((tab) => tab.value) };
+    return {
+      programId: page?.program.id ?? '',
+      tabs: getMentorshipProgramDetailTabs(page?.program.status ?? 'in-progress', this.showActivity()).map((tab) => tab.value),
+    };
   });
   /**
    * Opens on the program's first tab: Current Mentees, or Terms for a pending program. A read of the same program keeps
@@ -175,6 +188,20 @@ export class ProgramDetailComponent {
         },
         error: () => undefined,
       });
+  }
+
+  private initShowActivity(): Signal<boolean> {
+    const activityFlag = this.featureFlagService.getBooleanFlag(MENTORSHIP_ACTIVITY_LOG_FLAG, false);
+    const source = computed(() => ({ programId: this.programId(), enabled: activityFlag() }));
+    return toSignal(
+      toObservable(source).pipe(
+        switchMap(({ programId, enabled }) =>
+          // Hidden until this program's answer arrives, so a reused page never lists the tab on the last program's access.
+          enabled && programId ? this.mentorshipAdminService.getProgramActivityAccess(programId).pipe(startWith(false)) : of(false)
+        )
+      ),
+      { initialValue: false }
+    );
   }
 
   /** Reads the page for the route's program, again on a retry; a read still in flight is dropped. */
