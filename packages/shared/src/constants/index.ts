@@ -117,6 +117,7 @@ export * from './due-date.constants';
 export * from './akrites.constants';
 export * from './crowdfunding.constants';
 export * from './mentorship.constants';
+export * from './mentorship-activity.constants';
 export * from './mentorship-enroll.constants';
 export * from './mentorship-lfx-profile-card.constants';
 export * from './mentorship-mentee.constants';

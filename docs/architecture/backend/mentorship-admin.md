@@ -9,34 +9,36 @@ The program list and the program page (header, tab counts and its tabs) read the
 
 ## Routes
 
-| Method | Path                                                                      | Controller method         | Page                                                      |
-| ------ | ------------------------------------------------------------------------- | ------------------------- | --------------------------------------------------------- |
-| GET    | `/api/mentorship/admin/programs`                                          | `getPrograms`             | Admin program list, and the import picker on Enroll       |
-| GET    | `/api/mentorship/admin/projects/:projectUid/programs`                     | `getProjectPrograms`      | Projects and Foundation lens Mentorship Programs list     |
-| GET    | `/api/mentorship/admin/programs/:programId`                               | `getProgram`              | Admin program detail (header, tab counts, term list)      |
-| GET    | `/api/mentorship/admin/programs/:programId/mentees`                       | `getProgramMentees`       | Current and Past Mentees tabs (one server-paged page)     |
-| GET    | `/api/mentorship/admin/programs/:programId/mentees/export`                | `exportProgramMentees`    | Download By Status on Current and Past Mentees            |
-| GET    | `/api/mentorship/admin/programs/:programId/mentors`                       | `getProgramMentors`       | Mentors tab (one server-paged page of rows)               |
-| POST   | `/api/mentorship/admin/programs/:programId/mentor-candidates`             | `getMentorCandidates`     | Invite a mentor dialog search (a read, body `{ search }`) |
-| GET    | `/api/mentorship/admin/programs/:programId/terms`                         | `getProgramTerms`         | Terms tab (term rows with application counts)             |
-| GET    | `/api/mentorship/admin/applications/:applicationId/tasks`                 | `getApplicationTasks`     | View Tasks on a Current Mentees row                       |
-| PATCH  | `/api/mentorship/admin/applications/:applicationId/status`                | `updateApplicationStatus` | Accept, Decline and Graduate on a Current Mentees row     |
-| POST   | `/api/mentorship/admin/applications/:applicationId/withdraw`              | `withdrawApplication`     | Withdraw on a Current Mentees row                         |
-| POST   | `/api/mentorship/admin/programs/:programId/terms/:termId/decline-pending` | `declinePendingForTerm`   | Decline by Term on the Current Mentees toolbar            |
-| PUT    | `/api/mentorship/admin/applications/:applicationId/note`                  | `updateApplicationNote`   | Note on a Current Mentees row                             |
-| POST   | `/api/mentorship/admin/programs/:programId/mentors`                       | `inviteProgramMentor`     | Send invite in the Invite a mentor dialog                 |
-| PATCH  | `/api/mentorship/admin/programs/:programId/mentors/:memberId`             | `updateProgramMentor`     | Accept, Decline, Revoke invite and Remove on a mentor     |
-| POST   | `/api/mentorship/admin/programs`                                          | `createProgram`           | Enroll wizard, create step                                |
-| PATCH  | `/api/mentorship/admin/programs/:programId`                               | `updateProgram`           | Enroll wizard in edit mode, Update                        |
-| POST   | `/api/mentorship/admin/programs/:programId/hide`                          | `hideProgram`             | Hide Program in the program header's `…` menu             |
-| POST   | `/api/mentorship/admin/programs/:programId/unhide`                        | `unhideProgram`           | Unhide Program in the program header's `…` menu           |
-| POST   | `/api/mentorship/admin/programs/:programId/logo`                          | `uploadProgramLogo`       | Enroll wizard after create; Add logo on a list card       |
-| GET    | `/api/mentorship/admin/programs/:programId/enroll-template`               | `getEnrollTemplate`       | Enroll wizard, import from an existing program            |
-| POST   | `/api/mentorship/admin/programs/:programId/terms`                         | `createTerm`              | Add Term on the Terms tab                                 |
-| PATCH  | `/api/mentorship/admin/programs/:programId/terms/:termId`                 | `updateTerm`              | Edit on a term row                                        |
-| POST   | `/api/mentorship/admin/programs/:programId/terms/:termId/close`           | `closeTerm`               | Close on a term row                                       |
-| POST   | `/api/mentorship/admin/programs/:programId/terms/:termId/reopen`          | `reopenTerm`              | Re-Open on a term row                                     |
-| DELETE | `/api/mentorship/admin/programs/:programId/terms/:termId`                 | `deleteTerm`              | Delete on a term row                                      |
+| Method | Path                                                                      | Controller method          | Page                                                      |
+| ------ | ------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------- |
+| GET    | `/api/mentorship/admin/programs`                                          | `getPrograms`              | Admin program list, and the import picker on Enroll       |
+| GET    | `/api/mentorship/admin/projects/:projectUid/programs`                     | `getProjectPrograms`       | Projects and Foundation lens Mentorship Programs list     |
+| GET    | `/api/mentorship/admin/programs/:programId`                               | `getProgram`               | Admin program detail (header, tab counts, term list)      |
+| GET    | `/api/mentorship/admin/programs/:programId/mentees`                       | `getProgramMentees`        | Current and Past Mentees tabs (one server-paged page)     |
+| GET    | `/api/mentorship/admin/programs/:programId/mentees/export`                | `exportProgramMentees`     | Download By Status on Current and Past Mentees            |
+| GET    | `/api/mentorship/admin/programs/:programId/mentors`                       | `getProgramMentors`        | Mentors tab (one server-paged page of rows)               |
+| POST   | `/api/mentorship/admin/programs/:programId/mentor-candidates`             | `getMentorCandidates`      | Invite a mentor dialog search (a read, body `{ search }`) |
+| GET    | `/api/mentorship/admin/programs/:programId/terms`                         | `getProgramTerms`          | Terms tab (term rows with application counts)             |
+| GET    | `/api/mentorship/admin/programs/:programId/activity/access`               | `getProgramActivityAccess` | Activity tab visibility (flag `mentorship-activity-log`)  |
+| GET    | `/api/mentorship/admin/programs/:programId/activity`                      | `getProgramActivity`       | Activity tab rows (flag `mentorship-activity-log`)        |
+| GET    | `/api/mentorship/admin/applications/:applicationId/tasks`                 | `getApplicationTasks`      | View Tasks on a Current Mentees row                       |
+| PATCH  | `/api/mentorship/admin/applications/:applicationId/status`                | `updateApplicationStatus`  | Accept, Decline and Graduate on a Current Mentees row     |
+| POST   | `/api/mentorship/admin/applications/:applicationId/withdraw`              | `withdrawApplication`      | Withdraw on a Current Mentees row                         |
+| POST   | `/api/mentorship/admin/programs/:programId/terms/:termId/decline-pending` | `declinePendingForTerm`    | Decline by Term on the Current Mentees toolbar            |
+| PUT    | `/api/mentorship/admin/applications/:applicationId/note`                  | `updateApplicationNote`    | Note on a Current Mentees row                             |
+| POST   | `/api/mentorship/admin/programs/:programId/mentors`                       | `inviteProgramMentor`      | Send invite in the Invite a mentor dialog                 |
+| PATCH  | `/api/mentorship/admin/programs/:programId/mentors/:memberId`             | `updateProgramMentor`      | Accept, Decline, Revoke invite and Remove on a mentor     |
+| POST   | `/api/mentorship/admin/programs`                                          | `createProgram`            | Enroll wizard, create step                                |
+| PATCH  | `/api/mentorship/admin/programs/:programId`                               | `updateProgram`            | Enroll wizard in edit mode, Update                        |
+| POST   | `/api/mentorship/admin/programs/:programId/hide`                          | `hideProgram`              | Hide Program in the program header's `…` menu             |
+| POST   | `/api/mentorship/admin/programs/:programId/unhide`                        | `unhideProgram`            | Unhide Program in the program header's `…` menu           |
+| POST   | `/api/mentorship/admin/programs/:programId/logo`                          | `uploadProgramLogo`        | Enroll wizard after create; Add logo on a list card       |
+| GET    | `/api/mentorship/admin/programs/:programId/enroll-template`               | `getEnrollTemplate`        | Enroll wizard, import from an existing program            |
+| POST   | `/api/mentorship/admin/programs/:programId/terms`                         | `createTerm`               | Add Term on the Terms tab                                 |
+| PATCH  | `/api/mentorship/admin/programs/:programId/terms/:termId`                 | `updateTerm`               | Edit on a term row                                        |
+| POST   | `/api/mentorship/admin/programs/:programId/terms/:termId/close`           | `closeTerm`                | Close on a term row                                       |
+| POST   | `/api/mentorship/admin/programs/:programId/terms/:termId/reopen`          | `reopenTerm`               | Re-Open on a term row                                     |
+| DELETE | `/api/mentorship/admin/programs/:programId/terms/:termId`                 | `deleteTerm`               | Delete on a term row                                      |
 
 `programId`, `applicationId`, `termId`, `memberId` and `projectUid` must be UUIDs; anything else is a 400. The list accepts `search`, `status`, `offset` and `limit` (1–50, default 12). A malformed, blank, repeated or out-of-range `offset` or `limit` is a 400, and so is a repeated `search` or `status`. The project list takes the same query, plus `includeSubprojects` (`true` or `false`; anything else, or a repeat, is a 400). The mentees route requires `type` (`current` for open terms, `past` for closed ones), and accepts `status`, `termId`, `search`, `offset` and `limit` (1–50); a bad value is a 400. `status` must be one of `MENTORSHIP_ADMIN_MENTEE_STATUS_FILTERS[type]`: the display statuses on `current` (`applied`, `tasks-completed`, `accepted`, `declined`, `withdrawn`, `graduated`) and the wire statuses on `past` (`pending`, `accepted`, `declined`, `withdrawn`, `graduated`). The mentors route accepts `status` (`requested`, `pending`, `invited`, `approved`, `declined`, `withdrawn`), `search`, `offset` and `limit` (1–50, default 10). The terms route accepts `offset` and `limit` (1–50, default 10). The mentor-candidates route takes `{ search }` in its body: a string of 2 to 254 characters (code points, as upstream counts runes) once trimmed (`MENTORSHIP_ADMIN_MENTOR_CANDIDATES_MIN_SEARCH_LENGTH`, `…_MAX_SEARCH_LENGTH`); anything else is a 400.
 
@@ -163,6 +165,16 @@ Create task on an accepted Current Mentees row, and Edit and the status select o
 - The tab sends one application per create. While another write of the tab is in flight it shows "Please wait", opens no form and sends nothing, and `MentorshipTaskCreateService.isCreating(id)` keeps a mentee's form shut while a create that outlived an earlier tab is still running.
 - A create that settles, created or not, reloads the current page and has the program page read its tab counts again, as every decision does: a failure may still have created the task, and its message sends the admin to the mentee's row. The tasks cache is cleared with the reload, so a row that was collapsed reads no tasks. A row that was expanded stays expanded and reads its tasks once, after the reload lands; every other row collapses.
 - A saved task is written into that row's cached tasks (`patchSavedTask`), so an edit or status change reads no list again. It also moves the row's `tasksSubmitted` by the change in submitted or completed tasks, because Graduate's warning reads that count and a reload is not made. A save that lands while the row's tasks are cleared or being re-read after a table reload is dropped, since that read brings the newer tasks.
+
+## Program activity
+
+The Activity tab (linuxfoundation/lfx-mentorship#503) lists who changed a program, its terms and its mentors and Program Admins, newest first. `MentorshipActivityService` reads the program's audit history from query-service (`GET /query/resources/history?parent=mentorship_program:<uid>`) with the user's token. Mentorship records the history; the BFF only reads it. Both routes are dark-launched behind `MENTORSHIP_ACTIVITY_LOG_FLAG` (`mentorship-activity-log`).
+
+- **Access.** Both routes check `mentorship_program#auditor` with `AccessCheckService.checkSingleAccessStrict`. Query-service already hides entries the caller may not audit, but a mentor reaches the admin page through `manager` and would see an empty tab, so the BFF gates the tab itself. `activity/access` answers `{ canView }`: false while the flag is off, for a viewer without `auditor`, and when the check fails. `activity` answers 404 while the flag is off, 403 without `auditor`, and 503 when the check cannot be made; it does not call query-service in any of those cases.
+- **Reading.** Query-service returns entries oldest first and has no sort option, so the service follows `page_token` to the end, 100 entries a page, and reverses the list. It stops after `MENTORSHIP_ACTIVITY_MAX_PAGES` (50) pages and answers `truncated: true`: the newest entries are the ones missing. Every filter change reads again.
+- **Mapping.** `toMentorshipProgramActivity` (`@lfx-one/shared/utils`) turns an entry into a row: the actor (a person, a service, or "System" for Mentorship's own jobs), a label ("Approved", "Closed", "Request approved" and so on), and the term or member it concerns. It skips entries with no snapshots, and a mentor's own request, withdrawal or answer to an invitation (lfx-mentorship spec FR-011).
+- **Filters.** `action` takes one `MENTORSHIP_ACTIVITY_ACTION_FILTERS` value and `from` and `to` take RFC 3339 instants with an offset; anything else is a 400. Query-service can narrow only by object type, by `created`, `updated` or `deleted`, and by `occurred_at`, so the service sends those and then keeps the rows whose label matches: several labels share one upstream action, and a term deletion or a removed mentor can arrive as `updated`.
+- Both answers are `Cache-Control: private, no-store`.
 
 ## Program list sourcing
 

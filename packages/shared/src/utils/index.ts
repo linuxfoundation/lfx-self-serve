@@ -99,6 +99,7 @@ export * from './lens.utils';
 export * from './nav-default-selection.utils';
 export * from './crowdfunding.utils';
 export * from './mentorship.utils';
+export * from './mentorship-activity.utils';
 export * from './persona.utils';
 export * from './metric-trend.utils';
 export * from './org-meetings-insights.utils';
