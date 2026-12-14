@@ -213,6 +213,18 @@ describe('MentorshipActivityService', () => {
         expect(logger.warning).toHaveBeenCalled();
       });
 
+      it('remembers the provider "does not exist" reply as a miss', async () => {
+        proxyRequest.mockResolvedValue({ events: [member('e1', 'gone')] } satisfies MentorshipHistoryPage);
+        natsRequest.mockResolvedValue(metadata(null, false, 'The user does not exist.'));
+
+        const first = await service.getProgramActivity(req, PROGRAM_ID, {});
+        await service.getProgramActivity(req, PROGRAM_ID, {});
+
+        expect(first.data[0].objectName).toBe('gone');
+        expect(logger.warning).not.toHaveBeenCalled();
+        expect(natsRequest).toHaveBeenCalledTimes(1);
+      });
+
       it('does not remember an unsuccessful reply that is not a miss', async () => {
         proxyRequest.mockResolvedValue({ events: [member('e1', 'slee')] } satisfies MentorshipHistoryPage);
         natsRequest.mockResolvedValueOnce(metadata(null, false, 'failed to reach the identity provider')).mockResolvedValueOnce(metadata({ name: 'Sam Lee' }));
