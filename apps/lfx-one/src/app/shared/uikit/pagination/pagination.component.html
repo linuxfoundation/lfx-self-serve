@@ -39,6 +39,8 @@
         (click)="step(1)"
         data-testid="ui-pagination-next" />
     </nav>
-    <span class="label-12 text-ui-neutral-400" data-testid="ui-pagination-info">{{ info() }}</span>
+    @if (showInfo()) {
+      <span class="label-12 text-ui-neutral-400" data-testid="ui-pagination-info">{{ info() }}</span>
+    }
   </div>
 }

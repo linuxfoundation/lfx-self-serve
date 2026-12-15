@@ -378,6 +378,8 @@ describe('VotesTableComponent — rows chrome', () => {
     it('preserves the focused pager through a management reload and ignores repeat requests', async () => {
       await render({ chrome: 'rows', lazy: true, totalRecords: 35, rowsPerPage: 10, votes: DEADLINE_VOTES, externalFilters: filters() });
       const pager = fixture.nativeElement.querySelector('[data-testid="ui-pagination"]') as HTMLElement;
+      expect(pager.classList).toContain('px-5');
+      expect(pager.classList).toContain('pb-5');
       const buttons = pager.querySelectorAll<HTMLButtonElement>('[data-testid="ui-pagination-page"] button');
       const selected = buttons[1];
       const pages: number[] = [];
@@ -393,6 +395,7 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="ui-pagination"]')).toBe(pager);
       expect(document.activeElement).toBe(selected);
       expect(has('votes-list-loading')).toBe(true);
+      expect(pager.querySelector('[data-testid="ui-pagination-info"]')).toBeNull();
       buttons[2].click();
       fixture.detectChanges();
       expect(pages).toEqual([10]);
@@ -404,6 +407,23 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(document.activeElement).toBe(selected);
       expect(pager.querySelector('button[aria-current="page"]')).toBe(selected);
       expect(has('votes-list')).toBe(true);
+    });
+
+    it('hides the old scope total after rows settle while a replacement count is pending', async () => {
+      await render({ chrome: 'rows', lazy: true, totalRecords: 35, rowsPerPage: 10, votes: DEADLINE_VOTES, externalFilters: filters() });
+      const pager = fixture.nativeElement.querySelector('[data-testid="ui-pagination"]') as HTMLElement;
+      fixture.componentRef.setInput('paginationLoading', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(has('votes-list')).toBe(true);
+      expect(pager.querySelector('[data-testid="ui-pagination-info"]')).toBeNull();
+
+      fixture.componentRef.setInput('totalRecords', 25);
+      fixture.componentRef.setInput('paginationLoading', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(fixture.nativeElement.querySelector('[data-testid="ui-pagination"]')).toBe(pager);
+      expect(pager.querySelector('[data-testid="ui-pagination-info"]')?.textContent).toContain('of 25');
     });
 
     it('renders no pager for an unpaged Me lens list', async () => {

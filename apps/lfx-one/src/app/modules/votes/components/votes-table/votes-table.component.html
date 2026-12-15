@@ -325,10 +325,11 @@
     <!-- Keep keyboard focus in the pager while foreground reloads replace the rows. -->
     <lfx-ui-pagination
       #listPager
-      class="mt-[22px]"
+      class="mt-[22px] px-5 pb-5"
       [total]="totalRecords()"
       [pageSize]="rowsPerPage()"
       [page]="listPage()"
+      [showInfo]="!paginationLoading()"
       [attr.aria-disabled]="loading() || paginationLoading()"
       (pageChange)="onListPageChange($event, listPager)" />
   }
