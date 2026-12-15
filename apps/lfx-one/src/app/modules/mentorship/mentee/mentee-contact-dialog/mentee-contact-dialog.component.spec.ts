@@ -107,14 +107,14 @@ describe('MenteeContactDialogComponent', () => {
   });
 
   describe('state', () => {
-    it('reads the contacts for the application and lists mentors first, then the Program Admin by role', () => {
+    it('reads the contacts for the application and lists the Program Admin by role first, then the mentors', () => {
       bootstrap();
 
       expect(menteeService.getMenteeApplicationContacts).toHaveBeenCalledWith('app-1');
       expect(dialog().options()).toEqual([
+        { label: 'Program Admin', value: MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE },
         { label: 'Ada Lovelace', value: MENTOR_1 },
         { label: 'Grace Hopper', value: MENTOR_2 },
-        { label: 'Program Admin', value: MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE },
       ]);
       expect(dialog().form.controls.recipients.value).toEqual([]);
     });

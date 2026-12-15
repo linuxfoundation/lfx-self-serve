@@ -172,11 +172,9 @@ export class MenteeContactDialogComponent {
     return computed(() => {
       const contacts = this.contacts();
       if (!contacts) return [];
-      const options: MentorshipMenteeContactOption[] = contacts.mentors.map((mentor) => ({ label: mentor.name, value: mentor.memberId }));
-      if (contacts.hasProgramAdmin) {
-        options.push({ label: MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_LABEL, value: MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE });
-      }
-      return options;
+      const mentors: MentorshipMenteeContactOption[] = contacts.mentors.map((mentor) => ({ label: mentor.name, value: mentor.memberId }));
+      if (!contacts.hasProgramAdmin) return mentors;
+      return [{ label: MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_LABEL, value: MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE }, ...mentors];
     });
   }
 

@@ -822,7 +822,7 @@ export const EMPTY_MENTORSHIP_MENTEE_PROFILE_RESPONSE: MentorshipMenteeProfileRe
 };
 
 /** Opens the contact dialog from an accepted or graduated application card (lfx-mentorship#509). */
-export const MENTORSHIP_MENTEE_CONTACT_LABEL = 'Contact mentors or Program Admin';
+export const MENTORSHIP_MENTEE_CONTACT_LABEL = 'Contact Mentors/Admin';
 export const MENTORSHIP_MENTEE_CONTACT_DIALOG_HEADER = 'Contact mentors or Program Admin';
 export const MENTORSHIP_MENTEE_CONTACT_DIALOG_WIDTH = '36rem';
 export const MENTORSHIP_MENTEE_CONTACT_INTRO = 'Your message is emailed with your name and email address, so they can reply to you directly.';

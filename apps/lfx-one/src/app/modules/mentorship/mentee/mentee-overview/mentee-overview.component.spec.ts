@@ -383,9 +383,9 @@ describe('MenteeOverviewComponent', () => {
     expect(button().getAttribute('aria-busy')).toBe('false');
   });
 
-  // ---- Contact mentors or Program Admin ---------------------------------------
+  // ---- Contact Mentors/Admin -----------------------------------------------------------------
 
-  it('offers Contact mentors or Program Admin on accepted and graduated cards only', async () => {
+  it('offers Contact Mentors/Admin on accepted and graduated cards only', async () => {
     await bootstrap({
       applications: [
         menteeTestApplication({ id: 'accepted', upstreamStatus: 'accepted' }),

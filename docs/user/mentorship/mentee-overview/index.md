@@ -29,7 +29,7 @@ Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee 
    | Accepted and running, or graduated            | **Tasks**              |
 
 4. On a **Graduated** card, choose **Email me my completion letter** to get your completion letter again (see [Get your completion letter again](#get-your-completion-letter-again)).
-5. On an **Active** or **Graduated** card, choose **Contact mentors or Program Admin** to send them a message (see [Contact your mentors or Program Admin](#contact-your-mentors-or-program-admin)).
+5. On an **Active** or **Graduated** card, choose **Contact Mentors/Admin** to message its mentors or Program Admin (see [Contact your mentors or Program Admin](#contact-your-mentors-or-program-admin)).
 6. Scroll to **Past Applications** for applications that did not lead to a place, or whose mentorship ended without graduating, and their outcomes.
 
 ## Status badges
@@ -69,9 +69,9 @@ When you graduate, LFX Mentorship emails you a completion letter that certifies 
 
 ## Contact your mentors or Program Admin
 
-Once you have a place on a program, you can message its mentors or its Program Admin without opening a support ticket. Choose **Contact mentors or Program Admin** on an **Active** or **Graduated** card.
+Once you have a place on a program, you can message its mentors or its Program Admin without opening a support ticket. Choose **Contact Mentors/Admin** on an **Active** or **Graduated** card.
 
-1. In **To**, choose who gets the message. The list shows the program's mentors by name, then **Program Admin**. Nothing is chosen for you, and you can choose more than one.
+1. In **To**, choose who gets the message. The list shows **Program Admin** first, then the program's mentors by name. Nothing is chosen for you, and you can choose more than one.
 2. Write your message in **Message**. It is plain text, up to 2,000 characters; the count below the box shows how many you have used.
 3. Choose **Send**. It stays disabled until you have chosen someone and written a message.
 
