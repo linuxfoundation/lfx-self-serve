@@ -2129,13 +2129,16 @@ export interface MeekStvEliminatedStep {
  * @description `surplusMoves` and `transferMoves` are the votes each option received this round from the surplus of the
  * previous round's elected options (`surplusFrom`) and from the previous round's eliminated options (`transferFrom`).
  * The source lists are empty when the previous round elected or eliminated nobody. `electedWithoutQuota` names, on the
- * final step only, the winners the count seated when it ended without their reaching the quota.
+ * final step only, the winners the count seated when it ended without their reaching the quota. `eliminatedInTieBreak`
+ * is true when the round also elected an option, so its eliminated options reached the quota but lost the tie-break for
+ * the remaining seats rather than having the fewest votes (#7244).
  */
 export interface MeekStvRoundStep {
   roundNumber: number;
   quota: number;
   elected: MeekStvElectedStep[];
   eliminated: MeekStvEliminatedStep[];
+  eliminatedInTieBreak: boolean;
   electedWithoutQuota: string[];
   surplusFrom: string[];
   surplusMoves: MeekStvRedistribution[];

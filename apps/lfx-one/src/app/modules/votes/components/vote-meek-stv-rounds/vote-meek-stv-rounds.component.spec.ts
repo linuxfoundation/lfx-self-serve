@@ -53,6 +53,7 @@ function step(roundNumber: number, overrides: Partial<MeekStvRoundStep> = {}): M
     quota: 4,
     elected: [],
     eliminated: [],
+    eliminatedInTieBreak: false,
     electedWithoutQuota: [],
     surplusFrom: [],
     surplusMoves: [],
@@ -225,6 +226,64 @@ describe('VoteMeekStvRoundsComponent', () => {
       'Round 2:',
       'Candidate B and Candidate C were elected to the remaining seats when the count ended, without reaching the quota.',
     ]);
+  });
+
+  it('says an option that reached the quota was eliminated in a tie-break for the remaining seat', () => {
+    const el = render({
+      ...VIEW,
+      steps: [
+        step(1, {
+          elected: [{ choiceText: 'Candidate A', votes: 4, surplus: 0 }],
+          eliminated: [{ choiceText: 'Candidate B', votes: 4 }],
+          eliminatedInTieBreak: true,
+        }),
+      ],
+    });
+
+    expect(stepParts(el, 1)).toEqual([
+      'Round 1:',
+      'Candidate A reached the quota of 4 and was elected (Candidate A with 4, surplus 0).',
+      'Candidate B reached the quota but was eliminated in a tie-break for the remaining seat (Candidate B with 4).',
+    ]);
+    expect(textOf(el.querySelector('[data-testid="vote-meek-stv-rounds-step-1"]'))).not.toContain('fewest votes');
+  });
+
+  it('names several tie-break losers for the remaining seats', () => {
+    const el = render({
+      ...VIEW,
+      steps: [
+        step(1, {
+          quota: 2.5,
+          elected: [
+            { choiceText: 'Candidate A', votes: 2.5, surplus: 0 },
+            { choiceText: 'Candidate B', votes: 2.5, surplus: 0 },
+          ],
+          eliminated: [
+            { choiceText: 'Candidate C', votes: 2.5 },
+            { choiceText: 'Candidate D', votes: 2.5 },
+          ],
+          eliminatedInTieBreak: true,
+        }),
+      ],
+    });
+
+    expect(stepParts(el, 1)[2]).toBe(
+      'Candidate C and Candidate D reached the quota but were eliminated in a tie-break for the remaining seats (Candidate C with 2.5; Candidate D with 2.5).'
+    );
+  });
+
+  it('keeps the fewest-votes sentence for an ordinary elimination, even at a count equal to the quota', () => {
+    const el = render({ ...VIEW, steps: [step(1, { eliminated: [{ choiceText: 'Candidate D', votes: 4 }] })] });
+
+    expect(stepParts(el, 1)).toEqual(['Round 1:', 'Candidate D had the fewest votes and was eliminated (Candidate D with 4).']);
+  });
+
+  it('explains in the introduction that a tie-break settles more quota winners than seats', () => {
+    const intro = textOf(render(VIEW).querySelector('section > p'));
+
+    expect(intro).toContain(
+      'If more options reach the quota than there are seats left, a tie-break decides which of them are elected, and the others are eliminated.'
+    );
   });
 
   it('says when a round neither elected nor eliminated anyone', () => {
