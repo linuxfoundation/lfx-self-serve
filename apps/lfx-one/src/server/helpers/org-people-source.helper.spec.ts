@@ -116,7 +116,7 @@ describe('OrgPeopleCdpSeatsService', () => {
         seat({}),
         seat({ SEAT_KEY: 'seat-2', COMMITTEE_ID: 'c-2', COMMITTEE_UID: 'c-uid-2', COMMITTEE_NAME: 'Outreach WG', COMMITTEE_TYPE: 'Working Group' }),
         seat({ PERSON_KEY: 'person-2', MEMBER_NAME: 'Grace Hopper', SEAT_KEY: 'seat-3', IS_BOARD: true, COMMITTEE_ID: 'b-1', COMMITTEE_UID: 'b-uid-1' }),
-        seat({ PERSON_KEY: 'person-3', MEMBER_NAME: 'someone@posthog.com', SEAT_KEY: 'seat-4' }),
+        seat({ PERSON_KEY: 'person-3', MEMBER_NAME: 'someone@example.com', SEAT_KEY: 'seat-4' }),
       ],
     });
   });
