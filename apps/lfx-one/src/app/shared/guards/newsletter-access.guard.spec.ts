@@ -175,7 +175,7 @@ describe('newsletterAccessGuard', () => {
 
     expect(result).toBe(true);
     expect(getProjectStrict).toHaveBeenCalledWith('uid-a');
-    expect(getProject).not.toHaveBeenCalledWith('stale-slug', false);
+    expect(getProject).not.toHaveBeenCalled();
   });
 
   it('resolves :projectUid from the child snapshot when the guard runs at the lens mount', async () => {
@@ -196,7 +196,7 @@ describe('newsletterAccessGuard', () => {
 
     expect(result).toBe(true);
     expect(getProjectStrict).toHaveBeenCalledWith('uid-gone');
-    expect(getProject).toHaveBeenCalledWith('ctx-slug', false);
+    expect(getProject).toHaveBeenCalledWith('ctx-slug', false, PROJECT_ACCESS_LOOKUP);
   });
 
   it('redirects to the overview when the uid lookup fails and no slug context exists to fall back to', async () => {
@@ -368,7 +368,7 @@ describe('newsletterAccessGuard', () => {
 
     expect(result).toBe(true);
     expect(getProjectStrict).toHaveBeenCalledWith('query-slug', PROJECT_ACCESS_LOOKUP);
-    expect(getProject).not.toHaveBeenCalledWith('ctx-slug', false);
+    expect(getProject).not.toHaveBeenCalled();
   });
 
   it('falls back to the active context slug when the URL carries no project hint', async () => {
@@ -378,7 +378,7 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route());
 
     expect(result).toBe(true);
-    expect(getProject).toHaveBeenCalledWith('ctx-slug', false);
+    expect(getProject).toHaveBeenCalledWith('ctx-slug', false, PROJECT_ACCESS_LOOKUP);
   });
 
   it('denies fail-closed when the legacy-chain project lookup fails', async () => {

@@ -174,6 +174,8 @@ export class ProjectService {
    *   their `writer` comes from a failure-preserving check the ordinary lookup doesn't make.
    * - **Aliasing.** A successful entry is also registered under the project's `uid` and `slug` with
    *   the same role-check suffix, when those keys are free, so a slug lookup answers a later uid one.
+   *   Only an entry still cached under its own key aliases: a response that lands after an eviction
+   *   (e.g. a formation-record write) serves its waiting subscribers but re-registers nothing.
    * - **Eviction.** A source error or a failed requested role check (a requested field absent on
    *   HTTP 200) drops every key pointing at the entry, upstream of `shareReplay`, so a transient
    *   failure retries on the next lookup instead of replaying for the session.
@@ -186,6 +188,7 @@ export class ProjectService {
     }
 
     const params = this.buildRoleCheckParams(options);
+    const cacheKey = `${slugOrUid}${suffix}`;
     const project$: Observable<Project> = this.http.get<Project>(`/api/projects/${encodeURIComponent(slugOrUid)}`, { params }).pipe(
       // Evict on source error, before shareReplay pins it — shareReplay keeps its source
       // subscription alive after downstream unsubscribes (refCount: false), so a canceled
@@ -199,8 +202,13 @@ export class ProjectService {
           this.evictEntry(project$);
           return;
         }
-        // Register the same entry under the other identifier only on success, so an alias never
+        // Register the same entry under the other identifier only on success, and only while it is
+        // still cached under its own key — evictProjectCaches may have cleared it mid-flight, and
+        // re-registering then would replay the pre-write record for the session. So an alias never
         // outlives or poisons its source; evictEntry drops every key that points at it.
+        if (this.projectCache.get(cacheKey) !== project$) {
+          return;
+        }
         for (const alias of [project.uid, project.slug]) {
           const aliasKey = `${alias}${suffix}`;
           if (alias && !this.projectCache.has(aliasKey)) {
@@ -210,7 +218,7 @@ export class ProjectService {
       }),
       shareReplay(1)
     );
-    this.projectCache.set(`${slugOrUid}${suffix}`, project$);
+    this.projectCache.set(cacheKey, project$);
     return project$;
   }
 

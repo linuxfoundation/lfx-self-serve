@@ -519,6 +519,25 @@ describe('ProjectService unified project cache (#6980)', () => {
     expect(httpGet).toHaveBeenCalledTimes(2);
     expect(httpGet.mock.calls[1][0]).toBe('/api/projects/uid-a');
   });
+
+  it('registers no key from a lookup that was still in flight when a formation-record write cleared the cache', () => {
+    const inFlight = new Subject<Project>();
+    httpGet.mockReturnValueOnce(inFlight);
+    let stale: Project | null | undefined;
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe((p) => (stale = p));
+    service.updateFormationRecord('uid-a', {}).subscribe();
+    inFlight.next(checked);
+    inFlight.complete();
+
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+    service.getProject('uid-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+
+    // The pre-write response still reaches its own subscriber, but neither restores the slug key
+    // nor aliases the uid: the slug lookup refetches, and its success aliases uid-a.
+    expect(stale).toEqual(checked);
+    expect(httpGet).toHaveBeenCalledTimes(2);
+    expect(httpGet.mock.calls[1][0]).toBe('/api/projects/slug-a');
+  });
 });
 
 describe('ProjectService.updateProjectDocument', () => {

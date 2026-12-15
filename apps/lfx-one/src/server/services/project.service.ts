@@ -494,7 +494,8 @@ export class ProjectService {
         return writerProject;
       }
       // Only run the meeting_coordinator / auditor_guard FGA checks the caller explicitly requests —
-      // the client's shared page-load lookup (PROJECT_ACCESS_LOOKUP) asks for both, other lookups for
+      // the client's shared page-load lookup (PROJECT_ACCESS_LOOKUP) asks for both, FormationCardComponent's
+      // drill-down auditor probe (a uid no shared entry aliases) for auditor only, other lookups for
       // neither. Requested checks go out as ONE batched access-check call (#6980) instead of one
       // sequential round trip each. Uses the Strict variant, which propagates upstream failures
       // instead of degrading to `false` — checkAccess's fallback would otherwise report a transient

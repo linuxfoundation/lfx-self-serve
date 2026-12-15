@@ -4,6 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { ActivatedRouteSnapshot, CanActivateFn, RedirectCommand, Router, UrlTree } from '@angular/router';
+import { PROJECT_ACCESS_LOOKUP } from '@lfx-one/shared/constants';
 import { catchError, defer, map, Observable, of } from 'rxjs';
 
 import { PersonaService } from '../services/persona.service';
@@ -90,8 +91,11 @@ export const newsletterAccessGuard: CanActivateFn = (route: ActivatedRouteSnapsh
   const overviewPath = routeLens === 'foundation' ? '/foundation/overview' : '/project/overview';
 
   const querySlug = route.queryParamMap.get('project');
+  // Both branches ride the shared PROJECT_ACCESS_LOOKUP entry (#6980) — the query slug through
+  // ProjectRecoveryService, the context slug directly — so the guard and ProjectContextService's
+  // activeProject send one request. The guard itself reads only `writer`.
   const checkWriterAccess = (slug: string): Observable<boolean | UrlTree | RedirectCommand> =>
-    (querySlug === slug ? projectRecoveryService.resolve(slug) : projectService.getProject(slug, false)).pipe(
+    (querySlug === slug ? projectRecoveryService.resolve(slug) : projectService.getProject(slug, false, PROJECT_ACCESS_LOOKUP)).pipe(
       map((project) => {
         if (project?.writer !== true) {
           // Legacy list/create denial — plain redirect, no `_notice` toast: GH-1570 requires
