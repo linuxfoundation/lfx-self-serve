@@ -83,7 +83,7 @@ The block shows:
 
 Some parts depend on who you are:
 
-- The formation team sees a company list under the block, and **Edit formation stage and legal entity** when they can also edit the project.
+- The formation team sees a company list under the block, and **Edit formation stage and legal entity** when they can also edit the project. The same drawer sets which committee and mailing list the company list reads.
 - People who can read the project's settings see a people card on the right. If you can edit the project, it has an **Invite** button.
 
 ## Recent Progress

@@ -73,7 +73,11 @@ Open a project from the pipeline and, below its items, formation team members se
 
 Each row shows the company, where it was found (**Committee**, **Meetings**, **Mailing list**), how many of its people are subscribed to the project's lists, how many of the last six meetings someone from the company attended, and its LF membership. Companies are matched by their account when one is known and otherwise by name, ignoring case, punctuation and endings such as Inc or LLC, so two differently spelled names show as two rows.
 
-LF membership shows **Member** when it is known and a dash otherwise. A dash means unknown, not "not a member". When the formation team has marked the project's formation committee, the section reads only that committee; when it has marked the formation mailing list, it reads only that list. A source with no marker, or whose marker matches nothing on the project, reads all of its committees or mailing lists. The section is read-only.
+LF membership shows **Member** when it is known and a dash otherwise. A dash means unknown, not "not a member". When the formation team has marked the project's formation committee, the section reads only that committee; when it has marked the formation mailing list, it reads only that list. A source with no marker, or whose marker matches nothing on the project, reads all of its committees or mailing lists. The section itself is read-only; to choose the markers, see below.
+
+### Choose the committee and mailing list to read
+
+Formation team members who can edit the project set the markers from the project dashboard. In the **Project in formation** block, select **Edit stage and legal entity** and use the **Formation committee** and **Formation mailing list** pickers. Each lists only the project's own committees or mailing lists, and **Not set** goes back to reading all of them. Select **Save** to apply the markers together with any stage or legal entity change. If one part saves and the other fails, the drawer stays open and says which one saved, so you can retry the other.
 
 Search by company, filter by where a company was found or by LF membership, and use **Export CSV** to download the rows you are looking at (company names and counts only). Only formation team members see this section; everyone else sees the page without it.
 
