@@ -297,6 +297,8 @@ When you open the **Implement** tab for a brief, some fields start with values f
 - **Flight dates**: the **Start Date** is today. The **End Date** is the event's first day when the brief gives an event date after today, and otherwise 30 days from today. The Google daily budget starts at Google's share of the brief's total budget, divided by the days from today through the end date, both days counted. The total is split evenly across the brief's selected Google Ads, LinkedIn, Meta and Reddit platforms, so Google alone takes all of it, and a note under the budget says so until you change it. The budget never starts below 1 a day. If the total would give less than that:
   - When Google Ads is the brief's only platform, the **End Date** is brought forward to the last day the total covers at 1 a day, so the flight stays within the brief's total. A total too small to cover two days gets a two-day flight at 1 a day.
   - When the brief has other platforms too, the **End Date** is kept, because their campaigns share it, and the Google budget starts at 1 a day.
+  - When LinkedIn is on the brief and its share can't cover LinkedIn's $10 a day up to the event, the **End Date** starts on the last day the share covers, for every platform, and the Google budget is divided over that shorter flight.
+- **Google campaign name**: **Campaign Details** shows the name each ticked Google campaign type will get. It shows only while Google Ads is selected, because LinkedIn, Meta and Reddit campaigns are named when they are created.
 
   When the flight spends more than the brief's share for Google, a note under the Google budget says so. Lower the daily budget or shorten the flight to stay within the plan.
 
