@@ -46,8 +46,8 @@ import { catchError, finalize, of, switchMap, tap } from 'rxjs';
 
 /**
  * Lets an accepted or graduated mentee email their program's approved mentors and/or its Program Admin
- * (lfx-mentorship#509). The recipients come from upstream each time the dialog opens: mentors by name, then
- * "Program Admin" with no name; no email address is ever shown. Nothing is pre-selected, and Send needs a recipient
+ * (lfx-mentorship#509). The recipients come from upstream each time the dialog opens: "Program Admin" first, with
+ * no name, then the mentors by name; no email address is ever shown. Nothing is pre-selected, and Send needs a recipient
  * and a message. With nobody to contact it shows the Support line instead of the form.
  *
  * The dialog sends the message itself and toasts the outcome. Success closes it with `true`. A 404 or 409, on the
@@ -96,7 +96,7 @@ export class MenteeContactDialogComponent {
   protected readonly contacts: Signal<MentorshipMenteeContacts | null> = this.initContacts();
   private readonly formSnapshot = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
 
-  /** Mentors by name, then the Program Admin by role only. */
+  /** The Program Admin by role only, then the mentors by name. */
   protected readonly options: Signal<MentorshipMenteeContactOption[]> = this.initOptions();
   protected readonly nobodyToContact = computed(() => this.contacts() !== null && this.options().length === 0);
   protected readonly messageLength = computed(() => codePointLength((this.formSnapshot().message ?? '').trim()));
