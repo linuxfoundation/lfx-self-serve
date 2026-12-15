@@ -17,6 +17,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { finalize, Observable, take } from 'rxjs';
 
 import { MeetingArtifactDeleteService } from '../../services/meeting-artifact-delete.service';
+import { MeetingArtifactRestoreService } from '../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 
@@ -36,6 +37,7 @@ export class MeetingHomeArtifactsComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly dialogs = inject(MeetingsHomeDialogsService);
   private readonly artifactDelete = inject(MeetingArtifactDeleteService);
+  private readonly artifactRestore = inject(MeetingArtifactRestoreService);
   private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly store = inject(MeetingsHomeStore);
@@ -46,9 +48,14 @@ export class MeetingHomeArtifactsComponent {
   // Comes with the feed so the copy runs within the click; no link (or a failed lookup) hides the button.
   protected readonly recordingUrl: Signal<string | null> = computed(() => {
     const meeting: Partial<PastMeeting> = this.row().meeting;
-    return this.store.isArtifactDeleted(this.row(), 'recording') ? null : meeting.recording_share_url || null;
+    if (this.store.isArtifactDeleted(this.row(), 'recording')) return null;
+    // A recording restored this session: the feed row lacks its link until it is re-indexed.
+    return meeting.recording_share_url || this.store.restoredRecordingUrl(this.row().key);
   });
   protected readonly recordingDeleted: Signal<boolean> = computed(() => this.store.isArtifactDeleted(this.row(), 'recording'));
+  /** True while the recording's restore runs. */
+  protected readonly restoringRecording: Signal<boolean> = computed(() => this.artifactRestore.isRestoring('recording', this.row().key));
+
   protected readonly summaryDeleted: Signal<boolean> = computed(() => this.store.isArtifactDeleted(this.row(), 'summary'));
   protected readonly hasSummary: Signal<boolean> = computed(() => {
     const meeting: Meeting | PastMeeting = this.row().meeting;
@@ -95,6 +102,15 @@ export class MeetingHomeArtifactsComponent {
     // The store outlives this row, so the deletion lands even if the row is gone when the delete finishes.
     const store = this.store;
     this.artifactDelete.delete(row.key, kind, summaryUid, () => store.applyArtifactDeleted(row.key, kind));
+  }
+
+  /** Organizer only: restores the recording, then the row shows its buttons again. */
+  protected restoreRecording(): void {
+    const row = this.row();
+    if (!this.organizer()) return;
+    // The store outlives this row, so the restore lands even if the row is gone when it finishes.
+    const store = this.store;
+    this.artifactRestore.restore(row.key, 'recording', () => store.applyArtifactRestored(row.key, 'recording'));
   }
 
   protected openSummary(): void {

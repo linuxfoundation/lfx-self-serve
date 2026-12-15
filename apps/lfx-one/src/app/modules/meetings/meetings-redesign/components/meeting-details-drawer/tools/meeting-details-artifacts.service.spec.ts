@@ -22,6 +22,7 @@ describe('MeetingDetailsArtifactsService', () => {
   let meetingService: Record<string, ReturnType<typeof vi.fn>>;
   let consoleError: ReturnType<typeof vi.spyOn>;
   let hostDeleted: WritableSignal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>>;
+  let hostRestored: WritableSignal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>>;
 
   const create = async (overrides: Partial<Meeting> = {}, dateState: MeetingDetailsState = 'ended'): Promise<MeetingDetailsArtifactsService> => {
     meeting.set({ ...MEETING, ...overrides });
@@ -41,6 +42,7 @@ describe('MeetingDetailsArtifactsService', () => {
     };
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     hostDeleted = signal(new Map());
+    hostRestored = signal(new Map());
     const row = computed(() => ({ key: meeting().id, meeting: meeting() }) as MeetingHomeRow);
     const context = {
       row,
@@ -57,7 +59,10 @@ describe('MeetingDetailsArtifactsService', () => {
         MeetingDetailsArtifactsService,
         { provide: MeetingDetailsContext, useValue: context },
         { provide: MeetingService, useValue: meetingService },
-        { provide: MeetingDetailsSource, useValue: { deletedArtifactsOf: (key: string) => hostDeleted().get(key) } },
+        {
+          provide: MeetingDetailsSource,
+          useValue: { deletedArtifactsOf: (key: string) => hostDeleted().get(key), restoredArtifactsOf: (key: string) => hostRestored().get(key) },
+        },
       ],
     });
   });
@@ -77,6 +82,48 @@ describe('MeetingDetailsArtifactsService', () => {
     expect(service.flags()).toEqual({ recording: true, transcript: false, summary: false });
     expect(consoleError).toHaveBeenCalledTimes(1);
     expect(consoleError).toHaveBeenCalledWith('Failed to load the past meeting summary:', expect.any(HttpErrorResponse));
+  });
+
+  it('lets a restore outrank a tombstone the index has not dropped yet, and fetches the artifacts again on reload', async () => {
+    meetingService['getPastMeetingRecording'].mockReturnValue(of({ deleted_at: '2026-12-07T12:00:00Z', sessions: [] }));
+    const service = await create();
+    expect(service.recordingDeleted()).toBe(true);
+
+    hostRestored.set(new Map([['synthetic-meeting-1762362000000', new Set<PastMeetingArtifactKind>(['recording'])]]));
+    expect(service.recordingDeleted()).toBe(false);
+
+    meetingService['getPastMeetingRecording'].mockReturnValue(of({ sessions: [{ total_size: 1, share_url: 'https://zoom.example/back' }] }));
+    service.reload();
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(meetingService['getPastMeetingRecording']).toHaveBeenCalledTimes(2);
+    expect(service.artifacts()?.recordingUrl).toBe('https://zoom.example/back');
+    expect(service.flags()?.recording).toBe(true);
+  });
+
+  it('remembers a restore of its own, so a tombstone the standalone page still gets does not bring the deleted state back', async () => {
+    meetingService['getPastMeetingTranscript'].mockReturnValue(of({ deleted_at: '2026-12-07T12:00:00Z' }));
+    const service = await create();
+    expect(service.transcriptDeleted()).toBe(true);
+
+    service.markRestored('synthetic-meeting-1762362000000', 'transcript');
+    service.reload();
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(service.artifacts()?.transcriptDeleted).toBe(true);
+    expect(service.transcriptDeleted()).toBe(false);
+
+    service.clearRestored('synthetic-meeting-1762362000000', 'transcript');
+    expect(service.transcriptDeleted()).toBe(true);
+  });
+
+  it('ignores a restore recorded for another date', async () => {
+    meetingService['getPastMeetingTranscript'].mockReturnValue(of({ deleted_at: '2026-12-07T12:00:00Z' }));
+    const service = await create();
+
+    service.markRestored('another-date', 'transcript');
+
+    expect(service.transcriptDeleted()).toBe(true);
   });
 
   it('shows artifacts deleted from the list behind the drawer as deleted before the index has the tombstones', async () => {

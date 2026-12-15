@@ -1207,6 +1207,26 @@ describe('MeetingsHomeStore', () => {
       expect(store.lastMeetingSummary()?.approved).toBe(false);
     });
 
+    it('refetches only the recording after a restore, so a saved summary edit is not overwritten', () => {
+      const store = create();
+      latestPast$.next([buildPastMeeting('b', inDays(-1))]);
+      TestBed.tick();
+      const key = store.lastMeeting()?.key ?? '';
+      summary$.next(summary);
+      store.applySummaryChange(key, { ...summary, approved: false });
+      const summarySpy = meetingService['getPastMeetingSummary'] as ReturnType<typeof vi.fn>;
+      const recordingSpy = meetingService['getPastMeetingRecording'] as ReturnType<typeof vi.fn>;
+      const summaryCalls = summarySpy.mock.calls.length;
+      const recordingCalls = recordingSpy.mock.calls.length;
+
+      store.applyArtifactRestored(key, 'recording');
+      TestBed.tick();
+
+      expect(summarySpy).toHaveBeenCalledTimes(summaryCalls);
+      expect(recordingSpy.mock.calls.length).toBeGreaterThan(recordingCalls);
+      expect(store.lastMeetingSummary()?.approved).toBe(false);
+    });
+
     it('lets an approval confirmed this session outrank the index, for that summary only', () => {
       const store = create();
       latestPast$.next([buildPastMeeting('b', inDays(-1))]);
@@ -2346,6 +2366,46 @@ describe('MeetingsHomeStore', () => {
       TestBed.tick();
 
       expect(past).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('artifact restore', () => {
+    type Row = Parameters<MeetingsHomeStore['isArtifactDeleted']>[0];
+    const deletedRow = { key: 'pm-1', meeting: { id: 'pm-1', recording_deleted: true } } as unknown as Row;
+
+    it('stops counting a restored artifact as deleted whatever the feed says, until it is deleted again', () => {
+      const store = create();
+      expect(store.isArtifactDeleted(deletedRow, 'recording')).toBe(true);
+
+      store.applyArtifactRestored('pm-1', 'recording');
+      expect(store.isArtifactDeleted(deletedRow, 'recording')).toBe(false);
+      expect(store.restoredArtifacts().get('pm-1')?.has('recording')).toBe(true);
+
+      store.applyArtifactDeleted('pm-1', 'recording');
+      expect(store.isArtifactDeleted(deletedRow, 'recording')).toBe(true);
+      expect(store.restoredArtifacts().get('pm-1')?.has('recording')).toBe(false);
+    });
+
+    it('moves a restore out of the session deletes, one artifact at a time', () => {
+      const store = create();
+      store.applyArtifactDeleted('pm-1', 'recording');
+      store.applyArtifactDeleted('pm-1', 'transcript');
+
+      store.applyArtifactRestored('pm-1', 'transcript');
+
+      expect(store.deletedArtifacts().get('pm-1')).toEqual(new Set(['recording']));
+    });
+
+    it("keeps a restored recording's link from a fresh lookup, and drops it when the recording is deleted again", () => {
+      const store = create();
+      expect(store.restoredRecordingUrl('pm-1')).toBeNull();
+
+      store.applyArtifactRestored('pm-1', 'recording');
+      expect(meetingService['getPastMeetingRecording']).toHaveBeenCalledWith('pm-1');
+      expect(store.restoredRecordingUrl('pm-1')).toBe('https://zoom.example/large');
+
+      store.applyArtifactDeleted('pm-1', 'recording');
+      expect(store.restoredRecordingUrl('pm-1')).toBeNull();
     });
   });
 });

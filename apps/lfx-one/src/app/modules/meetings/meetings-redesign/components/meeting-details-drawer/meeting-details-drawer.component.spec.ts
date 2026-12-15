@@ -100,7 +100,10 @@ describe('MeetingDetailsDrawerComponent', () => {
     getMeetingDetail.mockReturnValue(detail$);
     const page = Injector.create({
       providers: [
-        { provide: MeetingsHomeStore, useValue: { now, selfInviteOf: () => undefined, deletedArtifacts: signal(new Map()) } },
+        {
+          provide: MeetingsHomeStore,
+          useValue: { now, selfInviteOf: () => undefined, deletedArtifacts: signal(new Map()), restoredArtifacts: signal(new Map()) },
+        },
         { provide: MeetingsHomeEditService, useValue: { edit, duplicate } },
         { provide: MeetingsHomeDeleteService, useValue: { cancelOccurrence, delete: deleteMeeting } },
       ],

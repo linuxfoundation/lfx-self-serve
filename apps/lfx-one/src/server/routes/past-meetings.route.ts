@@ -39,11 +39,17 @@ router.get('/:uid/recording', (req, res, next) => pastMeetingController.getPastM
 // DELETE /past-meetings/:uid/recording - delete a past meeting's recording (organizer only)
 router.delete('/:uid/recording', (req, res, next) => pastMeetingController.deletePastMeetingRecording(req, res, next));
 
+// POST /past-meetings/:uid/recording/restore - restore a deleted recording from Zoom's trash (organizer only)
+router.post('/:uid/recording/restore', (req, res, next) => pastMeetingController.restorePastMeetingRecording(req, res, next));
+
 // Get past meeting transcript metadata by UID
 router.get('/:uid/transcript', (req, res, next) => pastMeetingController.getPastMeetingTranscript(req, res, next));
 
 // DELETE /past-meetings/:uid/transcript - delete a past meeting's transcript (organizer only)
 router.delete('/:uid/transcript', (req, res, next) => pastMeetingController.deletePastMeetingTranscript(req, res, next));
+
+// POST /past-meetings/:uid/transcript/restore - restore a deleted transcript from Zoom's trash (organizer only)
+router.post('/:uid/transcript/restore', (req, res, next) => pastMeetingController.restorePastMeetingTranscript(req, res, next));
 
 // Get past meeting transcript content (WebVTT) by UID
 router.get('/:uid/transcript/content', (req, res, next) => pastMeetingController.getPastMeetingTranscriptContent(req, res, next));

@@ -169,6 +169,18 @@
             <i class="fa-light fa-play text-gray-300 text-sm"></i>
             <span class="text-sm font-medium text-gray-400">Watch Recording</span>
           </span>
+          @if (meeting.organizer) {
+            <lfx-button
+              icon="fa-light fa-rotate-left"
+              label="Restore recording"
+              severity="secondary"
+              size="small"
+              [text]="true"
+              [loading]="recordingRestoring()"
+              data-testid="past-meeting-details-recording-restore"
+              (onClick)="restoreRecording()">
+            </lfx-button>
+          }
         } @else if (hasRecording()) {
           <div
             class="bg-white border border-gray-200 rounded-lg px-4 py-3 flex items-center gap-3 cursor-pointer hover:border-gray-300 transition-colors"

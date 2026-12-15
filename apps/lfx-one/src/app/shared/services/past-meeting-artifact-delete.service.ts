@@ -23,6 +23,8 @@ export class PastMeetingArtifactDeleteService {
   private readonly pending = signal<ReadonlySet<string>>(new Set());
   // Deletes that succeeded this session, same keys; kept here so a dialog closed mid-delete still reports it
   private readonly deleted = signal<ReadonlySet<string>>(new Set());
+  // Artifacts restored this session, same keys; they override a deleted marker the feed or a fetched tombstone still carries
+  private readonly restored = signal<ReadonlySet<string>>(new Set());
 
   /** Whether the artifact's delete is in flight; reads a signal, so templates and computeds track it. */
   public isDeleting(kind: PastMeetingArtifactKind, pastMeetingUid: string): boolean {
@@ -32,6 +34,22 @@ export class PastMeetingArtifactDeleteService {
   /** Whether the artifact was deleted this session, wherever the delete was confirmed; reads a signal. */
   public isDeleted(kind: PastMeetingArtifactKind, pastMeetingUid: string): boolean {
     return this.deleted().has(this.key(kind, pastMeetingUid));
+  }
+
+  /** Whether the artifact was restored this session, so it is no longer deleted whatever a lagging feed or tombstone says; reads a signal. */
+  public isRestored(kind: PastMeetingArtifactKind, pastMeetingUid: string): boolean {
+    return this.restored().has(this.key(kind, pastMeetingUid));
+  }
+
+  /** Records a restore: the artifact stops counting as deleted this session, until it is deleted again. */
+  public markRestored(kind: PastMeetingArtifactKind, pastMeetingUid: string): void {
+    const key = this.key(kind, pastMeetingUid);
+    this.restored.update((keys) => new Set(keys).add(key));
+    this.deleted.update((keys) => {
+      const next = new Set(keys);
+      next.delete(key);
+      return next;
+    });
   }
 
   /**
@@ -77,6 +95,11 @@ export class PastMeetingArtifactDeleteService {
       .subscribe({
         next: () => {
           this.deleted.update((keys) => new Set(keys).add(key));
+          this.restored.update((keys) => {
+            const next = new Set(keys);
+            next.delete(key);
+            return next;
+          });
           this.messageService.add({ severity: 'success', summary: 'Deleted', detail: `${copy.title} deleted` });
           onDeleted(request.kind);
         },
