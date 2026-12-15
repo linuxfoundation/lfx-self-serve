@@ -75,6 +75,12 @@ export class MultiSelectComponent {
 
   private readonly multiSelect = viewChild(MultiSelect);
 
+  /** PrimeNG pass-through that names every option row for RUM, when `optionActionName` is set. */
+  protected readonly optionPt = computed(() => {
+    const name = this.optionActionName();
+    return name ? { option: { 'data-dd-action-name': name } } : undefined;
+  });
+
   /**
    * Whether the bound control holds any value — read off PrimeNG's own `modelValue`, the signal its
    * template tests before appending its own placeholder after a `#selecteditems` template, so the two
@@ -82,11 +88,6 @@ export class MultiSelectComponent {
    * still reach PrimeNG through the value accessor; nor the template's `selectedOptions`, which drops
    * values missing from `options` (still loading, or no longer listed).
    */
-  protected readonly optionPt = computed(() => {
-    const name = this.optionActionName();
-    return name ? { option: { 'data-dd-action-name': name } } : undefined;
-  });
-
   protected readonly hasValue: Signal<boolean> = computed(() => (this.multiSelect()?.modelValue()?.length ?? 0) > 0);
 
   /** Optional custom option template (mirrors `lfx-select`'s `itemTemplate`) for richer rows — project as `<ng-template let-option #item>`; takes precedence over the built-in layout. */
