@@ -1255,7 +1255,7 @@ describe('CampaignController.createCampaign cutover', () => {
 
   it.each([
     ['search', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU'],
-    ['demand-gen', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | DG Display | CNCF | MoFU'],
+    ['demand-gen', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | DG Display | CNCF | MoFU'],
   ])('sends the convention campaign name on a %s create (#6508)', async (channel, expected) => {
     createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
     legacyCreate.mockResolvedValue({ jobId: 'job_1' });
@@ -1264,6 +1264,23 @@ describe('CampaignController.createCampaign cutover', () => {
     await controller.createCampaign(buildReq(body, { project: 'tlf', brief_id: 'b-1' }), res, next);
 
     expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['campaignName']).toBe(expected);
+  });
+
+  it("puts the create's targeting choice in the convention name (#7193)", async () => {
+    createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+    legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+
+    const body = googleBody({
+      campaignTypes: ['demand-gen'],
+      eventName: 'KubeCon + CloudNativeCon Europe 2027',
+      countryCode: 'ES',
+      googleTargeting: 'retargeting',
+    });
+    await controller.createCampaign(buildReq(body, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['campaignName']).toBe(
+      'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Retargeting | DG Display | CNCF | MoFU'
+    );
   });
 
   it('adds the event year to a convention name whose event name has none (#7126)', async () => {

@@ -96,6 +96,9 @@ import {
   CAMPAIGN_FUNNEL_STAGE_SHORT_LABELS,
   CAMPAIGN_STATUS_DELETED,
   CAMPAIGN_TACTIC_OPTIONS,
+  GOOGLE_CAMPAIGN_TARGETING_DEFAULT,
+  GOOGLE_CAMPAIGN_TARGETING_OPTIONS,
+  GOOGLE_CAMPAIGN_TARGETINGS,
   CAMPAIGN_STATUSES_NOT_REUSED,
   GOOGLE_ADS_BIDDING_BOUNDS,
   GOOGLE_ADS_CONVERSION_ACTION_PATTERN,
@@ -387,6 +390,7 @@ import type {
   GoogleCreativeFieldSpec,
   GoogleCreativeGroup,
   GoogleDemandGenAdFormat,
+  GoogleCampaignTargeting,
   GoogleDemandGenAd,
   GoogleDemandGenAdControls,
   GoogleDemandGenAdDraft,
@@ -528,6 +532,7 @@ import {
   googleDemandGenAdGroupsRefusal,
   googleDemandGenAdsRefusal,
   googleDemandGenAudiencesRefusal,
+  googleDemandGenNoAudienceWarning,
   googleDemandGenDemographicsLeftOut,
   googleDemandGenDemographicsRefusal,
   googleDemandGenSingleAdGroupName,
@@ -1871,6 +1876,8 @@ export class ImplementationTabComponent implements OnInit {
   /** The funnel-stage and tactic choices for a "create another" (#4983, "ss-3"). */
   protected readonly funnelStageOptions = [...CAMPAIGN_FUNNEL_STAGE_OPTIONS];
   protected readonly tacticOptions = [...CAMPAIGN_TACTIC_OPTIONS];
+  /** The Targeting choices for the Google campaign names (#7193). */
+  protected readonly googleTargetingOptions = [...GOOGLE_CAMPAIGN_TARGETING_OPTIONS];
   protected readonly funnelStageShortLabels = CAMPAIGN_FUNNEL_STAGE_SHORT_LABELS;
 
   /**
@@ -2222,6 +2229,9 @@ export class ImplementationTabComponent implements OnInit {
     demandGenCreative: this.buildCreativeGroup('demand-gen'),
     performanceMaxCreative: this.buildCreativeGroup('performance-max'),
     displayCreative: this.buildCreativeGroup('display'),
+    // The Targeting segment of every Google convention name the create sends (#7193): the naming doc's
+    // Prospecting, Retargeting or Other, Prospecting by default.
+    googleTargeting: this.fb.nonNullable.control<GoogleCampaignTargeting>(GOOGLE_CAMPAIGN_TARGETING_DEFAULT),
     // The Search campaign's ad images, business logo and business name (#5262), on the same terms.
     searchAssets: this.buildCreativeGroup('search'),
     // Demand Gen's second creative, the video ad (#5226), and the choice between the two. Both groups
@@ -6252,6 +6262,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleAudiencePickerAnnouncement: Signal<string> = this.initGoogleAudiencePickerAnnouncement();
   /** Why Create is held for a Demand Gen audience the create would carry, or `null` (#5244). */
   protected readonly demandGenAudienceError: Signal<string | null> = this.initDemandGenAudienceError();
+  /** The warning that a Demand Gen create reaches no defined audience (#7193), or `null`. Never holds Create. */
+  protected readonly demandGenNoAudienceWarning: Signal<string | null> = this.initDemandGenNoAudienceWarning();
   /**
    * The audiences {@link demandGenAudienceBlock} holds, each named by its ad group, listed in the block
    * while Demand Gen's creative section is not on screen, so the selection stays visible there too.
@@ -9489,6 +9501,8 @@ export class ImplementationTabComponent implements OnInit {
       eventSlug: slug,
       // The Google campaign name's year (#7126); absent when the brief's dates name none.
       ...(this.eventYear() === '' ? {} : { eventYear: this.eventYear() }),
+      // The Google names' Targeting segment (#7193); absent at the default, which the BFF reads as Prospecting.
+      ...(form.googleTargeting === GOOGLE_CAMPAIGN_TARGETING_DEFAULT ? {} : { googleTargeting: form.googleTargeting }),
       countryCode: form.countryCode,
       registrationUrl: form.registrationUrl,
       hsToken: this.briefHsToken() ?? undefined,
@@ -11557,6 +11571,10 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.demandGenAdFormat === 'image' || draft.demandGenAdFormat === 'video') {
       this.campaignForm.controls.demandGenAdFormat.setValue(draft.demandGenAdFormat);
     }
+    // Present-only, and only one of the three choices: an older draft keeps the default (#7193).
+    if ((GOOGLE_CAMPAIGN_TARGETINGS as readonly unknown[]).includes(draft.googleTargeting)) {
+      this.campaignForm.controls.googleTargeting.setValue(draft.googleTargeting as GoogleCampaignTargeting);
+    }
     // The placement exclusions box (#462), restored only as a string. Emitting, not silent, for the
     // format's reason: `googleExcludedPlacementsError` and the held message re-read the control only
     // when `campaignFormRevision` moves, so the revision must move AFTER the box holds its restored
@@ -12349,6 +12367,7 @@ export class ImplementationTabComponent implements OnInit {
       // Display copy the moment they look away.
       googleCreatives: this.googleCreativeSnapshot(),
       demandGenAdFormat: this.campaignForm.controls.demandGenAdFormat.value,
+      googleTargeting: this.campaignForm.controls.googleTargeting.value,
       // The split and every group, both formats raw, on the same terms (#5226).
       demandGenAdGroupsSplit: this.campaignForm.controls.demandGenAdGroupsSplit.value,
       demandGenAdGroups: this.campaignForm.controls.demandGenAdGroups.controls.map((group) => ({
@@ -13036,6 +13055,7 @@ export class ImplementationTabComponent implements OnInit {
       this.creativeGroup(groupName).reset();
     }
     this.campaignForm.controls.demandGenAdFormat.reset();
+    this.campaignForm.controls.googleTargeting.reset();
     this.campaignForm.controls.demandGenAdGroupsSplit.reset();
     this.campaignForm.controls.demandGenAdGroups.clear();
     this.campaignForm.controls.demandGenAdName.reset();
@@ -13573,7 +13593,13 @@ export class ImplementationTabComponent implements OnInit {
       // will send; with none ticked yet it previews Search, the default type.
       const channels = this.selectedGoogleChannels();
       return (channels.length > 0 ? channels : (['search'] as const)).map((channel) =>
-        googleCampaignConventionName({ eventName: form.eventName, countryCode: form.countryCode, channel, eventYear: this.eventYear() })
+        googleCampaignConventionName({
+          eventName: form.eventName,
+          countryCode: form.countryCode,
+          channel,
+          eventYear: this.eventYear(),
+          targeting: form.googleTargeting,
+        })
       );
     });
   }
@@ -16500,6 +16526,25 @@ export class ImplementationTabComponent implements OnInit {
   private googleDemandGenAudiencePayload(): { demandGenAudience?: string } {
     const audience = this.campaignForm.controls.demandGenAudience.value.trim();
     return this.demandGenAdsShown() && audience !== '' ? { demandGenAudience: audience } : {};
+  }
+
+  /**
+   * {@link demandGenNoAudienceWarning}: the shared judge over what the create would send, while Demand Gen's
+   * section is on screen, for every creator; its advice names the Audience picker only when it is offered.
+   */
+  private initDemandGenNoAudienceWarning(): Signal<string | null> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      if (!(this.demandGenAdsShown() || this.demandGenAdGroupsActive())) return null;
+      return googleDemandGenNoAudienceWarning(
+        {
+          ...this.googleDemandGenAudiencePayload(),
+          ...this.googleDemandGenDemographicsPayload(),
+          ...this.googleDemandGenAdGroupsPayload(),
+        },
+        this.googleDemandGenAudienceEnabled() === true
+      );
+    });
   }
 
   /**

@@ -7095,6 +7095,27 @@ export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
 } as const;
 
 /**
+ * The Targeting segment of a Google convention campaign name (#7193): the marketing naming doc's list,
+ * `Prospecting | Retargeting | Other`, chosen on the Google create. Prospecting is the default, because
+ * it is what an event campaign does unless told otherwise; the name used to say `Intent` on every type
+ * but Search, a value the doc does not list.
+ */
+export const GOOGLE_CAMPAIGN_TARGETINGS = ['prospecting', 'retargeting', 'other'] as const;
+
+/** The default Targeting segment (#7193). */
+export const GOOGLE_CAMPAIGN_TARGETING_DEFAULT = 'prospecting';
+
+/** Each Targeting choice's label, which is also its name segment (#7193). */
+export const GOOGLE_CAMPAIGN_TARGETING_LABELS = {
+  prospecting: 'Prospecting',
+  retargeting: 'Retargeting',
+  other: 'Other',
+} as const;
+
+/** The Targeting choices as the Implement tab's picker offers them (#7193), in the naming doc's order. */
+export const GOOGLE_CAMPAIGN_TARGETING_OPTIONS = GOOGLE_CAMPAIGN_TARGETINGS.map((id) => ({ id, label: GOOGLE_CAMPAIGN_TARGETING_LABELS[id] }));
+
+/**
  * The Google channels whose creative this application can COLLECT and send.
  *
  * `search` is here for its campaign assets alone (#5262): the ad images, business logo and business
@@ -7774,6 +7795,21 @@ export const GOOGLE_DEMAND_GEN_AUDIENCE_RESOURCE_PATTERN = /^customers\/([0-9]+)
 /** Why the single ad group's Audience is refused beside named ad groups, as campaign-service refuses it. */
 export const GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS =
   'The Demand Gen audience for the single ad group cannot be sent with named ad groups. Pick an audience on each ad group instead.';
+
+/**
+ * The warning when a Demand Gen create names no audience (#7193): no Audience and no demographics on the
+ * single ad group, or on a named ad group. It does not hold Create; a campaign may rely on optimized
+ * targeting on purpose.
+ */
+export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING =
+  "No audience is set, so Google's optimized targeting alone decides who sees these ads. Pick an Audience or set demographics if this campaign should reach a defined audience.";
+
+/**
+ * {@link GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING} for a creator the Audience picker is not offered to (#7193):
+ * anyone who can create the campaign can set demographics, so the advice names only those.
+ */
+export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY =
+  "No audience is set, so Google's optimized targeting alone decides who sees these ads. Set demographics if this campaign should reach a defined audience.";
 
 /** The note under the split when the single ad group's Audience is kept but not sent because the campaign is split (#5244). */
 export const GOOGLE_DEMAND_GEN_AUDIENCE_HELD_WHILE_SPLIT =

@@ -3,7 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { campaignEventYear, campaignNameEvent, campaignNameFoundation, campaignNameRegion, googleCampaignConventionName } from './campaign-google-name.utils';
+import {
+  campaignEventYear,
+  campaignNameEvent,
+  campaignNameFoundation,
+  campaignNameRegion,
+  campaignNameTargeting,
+  googleCampaignConventionName,
+} from './campaign-google-name.utils';
 
 describe('googleCampaignConventionName', () => {
   it.each([
@@ -17,12 +24,26 @@ describe('googleCampaignConventionName', () => {
       'KubeCon + CloudNativeCon Europe 2027',
       'ES',
       'demand-gen',
-      'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | DG Display | CNCF | MoFU',
+      'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | DG Display | CNCF | MoFU',
     ],
-    ['Open Source Summit North America', 'US', 'display', 'Events | Open Source Summit North America | NA | Conversions | Intent | Display | LF Events | MoFU'],
-    ['A | B Summit', 'ZZ', 'performance-max', 'Events | A - B Summit | Global | Conversions | Intent | PMax | LF Events | MoFU'],
+    [
+      'Open Source Summit North America',
+      'US',
+      'display',
+      'Events | Open Source Summit North America | NA | Conversions | Prospecting | Display | LF Events | MoFU',
+    ],
+    ['A | B Summit', 'ZZ', 'performance-max', 'Events | A - B Summit | Global | Conversions | Prospecting | PMax | LF Events | MoFU'],
   ] as const)('names %s in %s on %s', (eventName, countryCode, channel, expected) => {
     expect(googleCampaignConventionName({ eventName, countryCode, channel })).toBe(expected);
+  });
+
+  it('puts the chosen targeting in the Targeting segment on every type (#7193)', () => {
+    expect(googleCampaignConventionName({ eventName: 'ArgoCon', countryCode: 'US', channel: 'demand-gen', targeting: 'retargeting' })).toBe(
+      'Events | ArgoCon | NA | Conversions | Retargeting | DG Display | LF Events | MoFU'
+    );
+    expect(googleCampaignConventionName({ eventName: 'ArgoCon', countryCode: 'US', channel: 'search', targeting: 'other' })).toContain(
+      '| Conversions | Other | Search |'
+    );
   });
 
   it('gives no name without an event name, and Global without a country', () => {
@@ -91,5 +112,19 @@ describe('campaignNameFoundation', () => {
     ['Kubeconish Meetup', 'LF Events'],
   ])('%s is %s', (event, foundation) => {
     expect(campaignNameFoundation(event)).toBe(foundation);
+  });
+});
+
+describe('campaignNameTargeting (#7193)', () => {
+  it.each([
+    ['prospecting', 'Prospecting'],
+    ['retargeting', 'Retargeting'],
+    ['other', 'Other'],
+  ] as const)('labels %s as %s', (choice, label) => {
+    expect(campaignNameTargeting(choice)).toBe(label);
+  });
+
+  it.each([undefined, null, '', 'intent', 'Retargeting', 'toString', 7])('reads %s as Prospecting', (value) => {
+    expect(campaignNameTargeting(value)).toBe('Prospecting');
   });
 });
