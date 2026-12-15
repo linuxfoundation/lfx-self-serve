@@ -41,6 +41,7 @@ import {
   isMeetingHomeRowPendingRsvp,
   isMeetingPendingRsvp,
   mergeEndedMeetingHomeRows,
+  resolveMeetingHomeRowOccurrence,
   toCancelledSeriesHomeRow,
   toPastMeetingHomeRow,
   toUpcomingMeetingHomeRow,
@@ -310,6 +311,64 @@ describe('toUpcomingMeetingHomeRow', () => {
   it('keys a one-time meeting by its id and returns null without a valid start', () => {
     expect(toUpcomingMeetingHomeRow(buildMeeting(), null)?.key).toBe('m-1');
     expect(toUpcomingMeetingHomeRow(buildMeeting({ start_time: 'nope' }), null)).toBeNull();
+  });
+});
+
+describe('resolveMeetingHomeRowOccurrence', () => {
+  const past = occurrence(local(9, 24));
+  const shown = occurrence(local(10, 8));
+  const later = occurrence(local(10, 15));
+  // A rule that cannot be expanded, so the row keeps a null occurrence and takes its date from `next_occurrence_start_time`.
+  const series = (overrides: Partial<Meeting> = {}): Meeting =>
+    buildMeeting({
+      recurrence: { ...WEEKLY, end_date_time: local(9, 25).toISOString() },
+      start_time: local(9, 3).toISOString(),
+      next_occurrence_start_time: shown.start_time,
+      ...overrides,
+    });
+  const rowOf = (meeting: Meeting): MeetingHomeRow => {
+    const rows = expandMeetingOccurrences([meeting], NOW);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].occurrence).toBeNull();
+    return rows[0];
+  };
+
+  it.each([
+    ['missing', undefined],
+    ['empty', []],
+    ['outdated', [past]],
+  ])('builds the shown date when the occurrence list is %s', (_case, occurrences) => {
+    expect(resolveMeetingHomeRowOccurrence(rowOf(series({ occurrences })))).toEqual({
+      occurrence_id: seconds(local(10, 8)),
+      start_time: shown.start_time,
+      duration: 60,
+    });
+  });
+
+  it("takes the shown date from a fresher meeting, with that date's own fields", () => {
+    const titled = { ...shown, title: 'Special session' };
+    const row = rowOf(series({ occurrences: [] }));
+
+    expect(resolveMeetingHomeRowOccurrence(row, series({ occurrences: [titled, later] }))).toBe(titled);
+  });
+
+  it("keeps the row's own occurrence", () => {
+    const meeting = series({ occurrences: [shown, later] });
+    const row = expandMeetingOccurrences([meeting], NOW)[1];
+
+    expect(resolveMeetingHomeRowOccurrence(row)).toBe(later);
+  });
+
+  it.each([
+    ['its id is in cancelled_occurrences', series({ occurrences: [], cancelled_occurrences: [shown.occurrence_id] })],
+    ['its own status says so', series({ occurrences: [{ ...shown, status: 'cancel' }, later] })],
+  ])('is null once the shown date is cancelled: %s', (_case, fresh) => {
+    expect(resolveMeetingHomeRowOccurrence(rowOf(series({ occurrences: [] })), fresh)).toBeNull();
+    expect(resolveMeetingHomeRowOccurrence({ ...rowOf(series({ occurrences: [] })), occurrence: shown }, fresh)).toBeNull();
+  });
+
+  it('is null for a one-time meeting', () => {
+    expect(resolveMeetingHomeRowOccurrence(rowOf(buildMeeting()))).toBeNull();
   });
 });
 

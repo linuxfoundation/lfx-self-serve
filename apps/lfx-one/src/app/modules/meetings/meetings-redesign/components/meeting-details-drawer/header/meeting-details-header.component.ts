@@ -6,8 +6,8 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { environment } from '@environments/environment';
 import { PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
-import { MeetingHomeRowProject } from '@lfx-one/shared/interfaces';
-import { getMeetingHomeRowProject, getMeetingShareUrl, isPastMeetingCalendarRow } from '@lfx-one/shared/utils';
+import { MeetingHomeRowProject, MeetingOccurrence } from '@lfx-one/shared/interfaces';
+import { getMeetingHomeRowProject, getMeetingShareUrl, isPastMeetingCalendarRow, resolveMeetingHomeRowOccurrence } from '@lfx-one/shared/utils';
 import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
 import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -70,15 +70,12 @@ export class MeetingDetailsHeaderComponent {
   protected readonly canDelete: Signal<boolean> = computed(
     () => this.context.organizer() && this.context.state() !== 'ended' && !isPastMeetingCalendarRow(this.context.row().meeting)
   );
-  /** Organizer on an upcoming date of a series (the meeting page's rule); never a past row, as Edit. */
-  protected readonly canCancel: Signal<boolean> = computed(
-    () =>
-      this.context.organizer() &&
-      !!this.context.meeting().recurrence &&
-      this.context.state() !== 'ended' &&
-      !!this.context.occurrence() &&
-      !isPastMeetingCalendarRow(this.context.row().meeting)
+  /** The shown date of a series, also when the list left out its occurrence; null hides Cancel Occurrence. */
+  protected readonly cancellableOccurrence: Signal<MeetingOccurrence | null> = computed(() =>
+    this.canDelete() ? resolveMeetingHomeRowOccurrence({ ...this.context.shownRow(), occurrence: this.context.occurrence() }, this.context.meeting()) : null
   );
+  /** Whoever can delete an upcoming series can also cancel the shown date. */
+  protected readonly canCancel: Signal<boolean> = computed(() => !!this.cancellableOccurrence());
 
   /** Message Guests and Resend Invites: an organizer on an upcoming, not cancelled date; never a past row (#6840). */
   protected readonly canMessage: Signal<boolean> = computed(() =>
@@ -144,7 +141,7 @@ export class MeetingDetailsHeaderComponent {
   }
 
   protected cancelOccurrence(): void {
-    const occurrence = this.context.occurrence();
+    const occurrence = this.cancellableOccurrence();
     if (!occurrence) return;
     // The drawer closes on a date that no longer exists; a page moves on to another one.
     this.deleteService

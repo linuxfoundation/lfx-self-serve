@@ -7,11 +7,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { MeetingDashboardView, MeetingHomeRow, MeetingOccurrence } from '@lfx-one/shared/interfaces';
 import {
-  getCurrentOrNextOccurrence,
   getMeetingOwnResendQuestion,
   getMeetingSelfRemovalNotes,
   getMeetingSelfRemovalQuestion,
   getPastMeetingResourceId,
+  resolveMeetingHomeRowOccurrence,
 } from '@lfx-one/shared/utils';
 import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
 import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
@@ -77,9 +77,9 @@ export class MeetingHomeActionsComponent {
   );
   /** Upcoming only: a past row would delete its whole parent meeting, possibly a live series. */
   protected readonly canDelete: Signal<boolean> = computed(() => this.view() === 'upcoming' && this.row().meeting.organizer === true);
-  /** The row's date of a recurring meeting, else its next one; null hides Cancel Occurrence. */
+  /** The row's date of a recurring meeting, also when the list left out its occurrence; null hides Cancel Occurrence. */
   protected readonly cancellableOccurrence: Signal<MeetingOccurrence | null> = computed(() =>
-    this.canDelete() && this.row().meeting.recurrence ? (this.row().occurrence ?? getCurrentOrNextOccurrence(this.row().meeting)) : null
+    this.canDelete() ? resolveMeetingHomeRowOccurrence(this.row()) : null
   );
   /** Message Guests and Resend Invites: an organizer on an upcoming, not cancelled date (#6840). */
   protected readonly canMessage: Signal<boolean> = computed(() =>
