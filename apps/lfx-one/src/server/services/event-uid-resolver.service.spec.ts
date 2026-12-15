@@ -48,13 +48,13 @@ const notFound = () => upstream(404, { code: 'not_found' });
 describe('EventUidResolver', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('uses the warehouse EVENT_ID, never the slug, and never selects a column the table lacks', async () => {
+  it('with the event service down, uses the warehouse EVENT_ID, never the slug, and never selects a column the table lacks', async () => {
     const { resolver, execute } = setup([row('abc123', 'https://events.linuxfoundation.org/agntcon/')]);
     expect(await resolver.resolve(req, 'agntcon')).toEqual({ eventUid: 'abc123' });
     expect((execute.mock.calls[0] as unknown[])[0]).not.toContain('PROJECT_SLUG');
   });
 
-  it('is null for an event with no warehouse row: nothing outside the warehouse supplies an event_uid', async () => {
+  it('with the event service down, is null for an event with no warehouse row', async () => {
     expect(await setup([]).resolver.resolve(req, 'nope')).toBeNull();
   });
 

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { EVENT_SERVICE_LINK_CODE_HOST, EVENT_SERVICE_LINK_CODE_PATTERN } from '../constants/event-service-registration.constants';
 import {
   CVENT_REGISTRATION_HOSTS,
   REGISTRATION_DEFAULT_UTM_MEDIUM,
@@ -9,7 +10,6 @@ import {
   REGISTRATION_TRACKING_VALUE_MAX_LENGTH,
 } from '../constants/event-registration.constants';
 import { SHARE_KIT_SLUG_PATTERN } from '../constants/share-kit.constants';
-import { EVENT_SERVICE_LINK_CODE_HOST, EVENT_SERVICE_LINK_CODE_PATTERN } from '../constants/wallet-pass.constants';
 import type { EventRegistration, RegisterTarget } from '../interfaces/event-registration.interface';
 import { normalizeToUrl } from './url.utils';
 

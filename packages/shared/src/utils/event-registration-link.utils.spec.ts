@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { EVENT_SERVICE_LINK_CODE_HOST } from '../constants/wallet-pass.constants';
+import { EVENT_SERVICE_LINK_CODE_HOST } from '../constants/event-service-registration.constants';
 
 import {
   canonicalEventPageIdentity,

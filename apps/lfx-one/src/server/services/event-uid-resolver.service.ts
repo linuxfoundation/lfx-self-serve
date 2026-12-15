@@ -24,7 +24,10 @@ import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { SnowflakeService } from './snowflake.service';
 
-interface CacheEntry<T> { expires: number; value: T }
+interface CacheEntry<T> {
+  expires: number;
+  value: T;
+}
 
 /**
  * The one place that turns an event slug into the event service's `event_uid` (an opaque key that must equal the key of the event's entry in
@@ -42,7 +45,10 @@ interface CacheEntry<T> { expires: number; value: T }
 export class EventUidResolver {
   /** Warehouse answers only (a hit, a miss or an ambiguity): they say nothing about the person. */
   private readonly cache = new Map<string, CacheEntry<WarehouseEventUidAnswer>>();
-  /** Event service answers per `slug:<slug>` / `link_code:<code>`. Never an outage, a rejected request or a malformed answer. */
+  /**
+   * Event service answers per `slug:<slug>` / `link_code:<code>`. Never an outage, a rejected request or a malformed answer. Shared across callers
+   * on purpose: it assumes `/events/resolve` answers identically for every authenticated caller (the contract says it says nothing about the caller).
+   */
   private readonly serviceCache = new Map<string, CacheEntry<EventServiceResolveAnswer>>();
 
   public constructor(
@@ -180,7 +186,11 @@ export class EventUidResolver {
         AND RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
       ORDER BY EVENT_START_DATE DESC
     `;
-    interface Row { EVENT_ID: string | null; EVENT_URL: string | null; EVENT_REGISTRATION_URL: string | null }
+    interface Row {
+      EVENT_ID: string | null;
+      EVENT_URL: string | null;
+      EVENT_REGISTRATION_URL: string | null;
+    }
     let rows: Row[];
     try {
       rows = (await this.warehouse.execute<Row>(sql, [`%/${slug}`])).rows;
