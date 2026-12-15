@@ -204,7 +204,7 @@ describe('writerGuard', () => {
     expect(getCommittee).not.toHaveBeenCalled();
   });
 
-  it('redirects with an error notice when the project fetch fails transiently', async () => {
+  it('redirects with an error notice when the project fetch still fails after the shared lookup retry', async () => {
     vi.useFakeTimers();
     getMeetingDetail.mockReturnValue(of({ uid: MEETING_UID, project_uid: 'p-uid', project_slug: MEETING_SLUG } as unknown as Meeting));
     let fetchSubscriptions = 0;
@@ -215,7 +215,8 @@ describe('writerGuard', () => {
     await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS);
     const result = await resultPromise;
 
-    expect(fetchSubscriptions).toBe(2);
+    // ProjectService retries inside the shared PROJECT_ACCESS_LOOKUP entry (#6980); the guard does not resubscribe.
+    expect(fetchSubscriptions).toBe(1);
     expect(router.createUrlTree).toHaveBeenCalledWith(['/project/overview'], { queryParams: { project: MEETING_SLUG, _notice: 'error' } });
     expect(result).toEqual({ denied: '/project/overview', opts: { queryParams: { project: MEETING_SLUG, _notice: 'error' } } });
     expect(getCommittee).not.toHaveBeenCalled();

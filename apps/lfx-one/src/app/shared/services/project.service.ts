@@ -176,9 +176,13 @@ export class ProjectService {
    *   the same role-check suffix, when those keys are free, so a slug lookup answers a later uid one.
    *   Only an entry still cached under its own key aliases: a response that lands after an eviction
    *   (e.g. a formation-record write) serves its waiting subscribers but re-registers nothing.
-   * - **Eviction.** A source error or a failed requested role check (a requested field absent on
-   *   HTTP 200) drops every key pointing at the entry, upstream of `shareReplay`, so a transient
-   *   failure retries on the next lookup instead of replaying for the session.
+   * - **Recovery before sharing.** One transient-error retry (`retryTransientHttpError`) runs
+   *   upstream of `shareReplay`, so every subscriber of a shared entry — the retrying guard and the
+   *   null-mapping `getProject` page lookups alike — receives the recovered answer. Callers must not
+   *   add their own retry on top: it would only resubscribe an already-retried, evicted entry.
+   * - **Eviction.** A source error that outlives that retry, or a failed requested role check (a
+   *   requested field absent on HTTP 200), drops every key pointing at the entry, upstream of
+   *   `shareReplay`, so the failure retries on the next lookup instead of replaying for the session.
    */
   public getProjectStrict(slugOrUid: string, options?: ProjectRoleCheckOptions): Observable<Project> {
     const suffix = this.roleCheckCacheSuffix(options);
@@ -190,7 +194,10 @@ export class ProjectService {
     const params = this.buildRoleCheckParams(options);
     const cacheKey = `${slugOrUid}${suffix}`;
     const project$: Observable<Project> = this.http.get<Project>(`/api/projects/${encodeURIComponent(slugOrUid)}`, { params }).pipe(
-      // Evict on source error, before shareReplay pins it — shareReplay keeps its source
+      // Recover a transient blip before sharing (#6980): a guard and a page lookup that share this
+      // request must both see the retried answer, not only the subscriber that retried.
+      retryTransientHttpError(),
+      // Evict on source error (after the retry), before shareReplay pins it — shareReplay keeps its source
       // subscription alive after downstream unsubscribes (refCount: false), so a canceled
       // navigation can let the request fail with zero subscribers — a downstream eviction
       // tap would never run and the entry would replay the error for the session.

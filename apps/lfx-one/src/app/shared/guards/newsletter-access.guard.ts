@@ -5,13 +5,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { ActivatedRouteSnapshot, CanActivateFn, RedirectCommand, Router, UrlTree } from '@angular/router';
 import { PROJECT_ACCESS_LOOKUP } from '@lfx-one/shared/constants';
-import { catchError, defer, map, Observable, of } from 'rxjs';
+import { catchError, map, Observable, of } from 'rxjs';
 
 import { PersonaService } from '../services/persona.service';
 import { ProjectContextService } from '../services/project-context.service';
 import { ProjectRecoveryService } from '../services/project-recovery.service';
 import { ProjectService } from '../services/project.service';
-import { isTransientHttpError, retryTransientHttpError } from '../utils/http-error.utils';
+import { isTransientHttpError } from '../utils/http-error.utils';
 
 /**
  * Route guard for the newsletters feature.
@@ -72,9 +72,9 @@ export const newsletterAccessGuard: CanActivateFn = (route: ActivatedRouteSnapsh
   // is never denied here.
   if (personaService.currentPersona() === 'executive-director') {
     if (projectUid) {
-      // Same shareReplay-cached strict lookup as the writer path below, so the ED
-      // deep link also resolves the route project with the one shared request.
-      return projectService.getProjectStrict(projectUid).pipe(
+      // Same shareReplay-cached PROJECT_ACCESS_LOOKUP entry as the writer path below (#6980), so the ED
+      // deep link resolves the route project with the one request reconciliation and the context reuse.
+      return projectService.getProjectStrict(projectUid, PROJECT_ACCESS_LOOKUP).pipe(
         catchError((error: unknown) => {
           const status = error instanceof HttpErrorResponse ? error.status : 0;
           // Bounded diagnostics (uid + status only) before the fail-open fallback — §14.6.
@@ -127,11 +127,11 @@ export const newsletterAccessGuard: CanActivateFn = (route: ActivatedRouteSnapsh
     // re-check the writer bit against the possibly-stale contextSlug, reintroducing
     // the wrong-context authorization this guard removed (GH-1570). The lookup is
     // shareReplay-cached, so this guard's mount- and child-route invocations and
-    // reconcileRouteProjectContext share the one request per deep link.
-    // Re-enter the service on retry: the first error evicts its cache entry, so
-    // resubscribing to that old observable would leave recovery uncached.
-    return defer(() => projectService.getProjectStrict(projectUid)).pipe(
-      retryTransientHttpError(),
+    // reconcileRouteProjectContext share the one request per deep link. It requests
+    // PROJECT_ACCESS_LOOKUP (#6980): the successful uid entry also registers the slug alias that
+    // ProjectContextService's activeProject requests next, so the deep link makes one project read.
+    // The one transient retry runs inside that shared entry (ProjectService.getProjectStrict).
+    return projectService.getProjectStrict(projectUid, PROJECT_ACCESS_LOOKUP).pipe(
       map((resolved): boolean | UrlTree => {
         // The uid lookup already returned the project entity, so check writer
         // directly on it; the resolved slug is only needed for the denial redirect.

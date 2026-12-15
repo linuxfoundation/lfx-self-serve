@@ -1,11 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { PROJECT_ACCESS_LOOKUP } from '@lfx-one/shared/constants';
+import { PROJECT_ACCESS_LOOKUP, TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
 import { Project } from '@lfx-one/shared/interfaces';
-import { of, Subject, throwError } from 'rxjs';
+import { defer, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectService } from './project.service';
@@ -495,6 +495,72 @@ describe('ProjectService unified project cache (#6980)', () => {
     expect(recovered).toEqual(checked);
     expect(httpGet).toHaveBeenCalledTimes(3);
     errorSpy.mockRestore();
+  });
+
+  describe('transient recovery inside the shared entry', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('delivers a retried success to every subscriber sharing the request — the guard and the page lookup alike', async () => {
+      vi.useFakeTimers();
+      const attempt = vi
+        .fn()
+        .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+        .mockReturnValueOnce(of(checked));
+      httpGet.mockReturnValueOnce(defer(attempt));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      // projectQueryParamGuard's recovery lookup and ProjectContextService's activeProject, concurrently.
+      let guard: Project | undefined;
+      service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe((p) => (guard = p));
+      let page: Project | null | undefined;
+      service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe((p) => (page = p));
+      expect(page).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS);
+
+      expect(guard).toEqual(checked);
+      expect(page).toEqual(checked);
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(attempt).toHaveBeenCalledTimes(2);
+      // The recovered entry stays cached and aliased, so later lookups (e.g. meetingWriteAccessFor) reuse it.
+      service.getProject('uid-a', false, { meetingCoordinator: true }).subscribe();
+      expect(httpGet).toHaveBeenCalledTimes(1);
+      errorSpy.mockRestore();
+    });
+
+    it('evicts only after the retry fails too, then fails every sharing subscriber', async () => {
+      vi.useFakeTimers();
+      const attempt = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 503 })));
+      httpGet.mockReturnValueOnce(defer(attempt));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      let guardError: unknown;
+      service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe({ error: (e) => (guardError = e) });
+      let page: Project | null | undefined;
+      service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe((p) => (page = p));
+
+      await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS);
+
+      expect(guardError).toBeInstanceOf(HttpErrorResponse);
+      expect(page).toBeNull();
+      expect(attempt).toHaveBeenCalledTimes(2);
+      service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+      expect(httpGet).toHaveBeenCalledTimes(2);
+      errorSpy.mockRestore();
+    });
+
+    it('does not retry a non-transient failure', () => {
+      const attempt = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 })));
+      httpGet.mockReturnValueOnce(defer(attempt));
+
+      let error: unknown;
+      service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe({ error: (e) => (error = e) });
+
+      expect((error as HttpErrorResponse).status).toBe(404);
+      expect(attempt).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('writes the active-project state only for getProject(current = true), even when the entry came from getProjectStrict', () => {

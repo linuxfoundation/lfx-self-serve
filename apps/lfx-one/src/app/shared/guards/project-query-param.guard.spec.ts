@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, RedirectCommand, Router, UrlTree } from '@angular/router';
 import { PROJECT_ACCESS_LOOKUP, TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
@@ -166,13 +166,15 @@ describe('projectQueryParamGuard', () => {
     expect(setFoundation).not.toHaveBeenCalled();
   });
 
-  it('allows the intended page after one silent retry succeeds', async () => {
+  it('allows the intended page after the shared lookup entry silently retries one blip (#6980)', async () => {
     vi.useFakeTimers();
+    // The real ProjectService owns the one transient retry, inside the entry the page shares.
     const lookup = vi
       .fn()
       .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
       .mockReturnValueOnce(of(REGULAR_PROJECT));
-    getProjectStrict.mockReturnValue(defer(lookup));
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get: () => defer(lookup) } }] });
+    TestBed.overrideProvider(ProjectService, { useFactory: () => new ProjectService() });
     const result = runGuard(makeRoute('my-project', 'project'));
 
     expect(lookup).toHaveBeenCalledTimes(1);
@@ -186,7 +188,7 @@ describe('projectQueryParamGuard', () => {
     expect(parseUrl).not.toHaveBeenCalled();
   });
 
-  it.each([0, 408, 429, 500, 503])('shows the retry view in-place after HTTP %s persists through one retry', async (status) => {
+  it.each([0, 408, 429, 500, 503])('shows the retry view in-place when HTTP %s outlives the shared lookup retry', async (status) => {
     vi.useFakeTimers();
     const lookup = vi.fn(() => throwError(() => new HttpErrorResponse({ status })));
     getProjectStrict.mockReturnValue(defer(lookup));
@@ -198,7 +200,8 @@ describe('projectQueryParamGuard', () => {
     expect(cmd.navigationBehaviorOptions?.skipLocationChange).toBe(true);
     expect(parseUrl).toHaveBeenCalledWith('/unavailable');
     expect(TestBed.inject(ProjectRecoveryService).retryUrl).toBe('/project/groups?project=my-project#section');
-    expect(lookup).toHaveBeenCalledTimes(2);
+    // ProjectService already spent the one retry inside the shared entry; the guard adds none.
+    expect(lookup).toHaveBeenCalledTimes(1);
     expect(setProject).not.toHaveBeenCalled();
     expect(setFoundation).not.toHaveBeenCalled();
   });
