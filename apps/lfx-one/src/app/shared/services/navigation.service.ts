@@ -486,8 +486,10 @@ export class NavigationService {
     return this.fetchPage(lens, term, pageToken, selectedUid, favoritedUids, trigger).pipe(
       map((response) => ({ page: this.toLensPage(response, reset), generation, term, trigger })),
       tap(clearLoadingIfActive),
-      catchError(() => {
-        // Reset failures emit an empty page so handleEmptyLensResponse can redirect; scroll-triggered failures stay silent.
+      catchError((error: unknown) => {
+        // Reset failures emit an empty page so handleEmptyLensResponse can redirect; scroll-triggered failures show no toast.
+        // Either way the failure is logged, so a failed load-more is not invisible (frontend-checklist §14.6).
+        console.error('[navigation] lens-items load failed', { lens, trigger, reset, error });
         clearLoadingIfActive();
         if (reset) {
           return of({

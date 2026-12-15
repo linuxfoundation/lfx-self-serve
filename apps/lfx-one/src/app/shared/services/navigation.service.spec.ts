@@ -8,7 +8,7 @@ import { provideRouter, Router } from '@angular/router';
 import { NAV_LENS_ITEMS_CACHE_TTL_MS, NAV_LENS_ITEMS_ROUTE_HEADER, NAV_LENS_ITEMS_TRIGGER_HEADER, NAV_SEARCH_DEBOUNCE_MS } from '@lfx-one/shared/constants';
 import { LensItemsResponse, LensOption, ProjectContext } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
-import { Observable, of, Subject } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FavoriteProjectsService } from './favorite-projects.service';
@@ -393,6 +393,31 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('search');
     expect(t.messageService.add).not.toHaveBeenCalled();
   }, 10000);
+
+  it('logs a failed request: a failed open toasts, a failed load-more stays silent', () => {
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue(undefined);
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ items: projectPage().items, next_page_token: 'cursor-2' })) });
+    const service = t.create();
+    service.requestLoad('project', 'open');
+
+    t.http.get.mockReturnValue(throwError(() => new Error('network')));
+    service.loadNextPage('project');
+    expect(consoleError).toHaveBeenCalledWith(
+      '[navigation] lens-items load failed',
+      expect.objectContaining({ lens: 'project', trigger: 'more', reset: false })
+    );
+    expect(t.messageService.add).not.toHaveBeenCalled();
+    expect(service.loading('project')()).toBe(false);
+
+    t.projectContext.selectedProject.set({ uid: 'p-outside', name: 'Outside', slug: 'outside' });
+    service.requestLoad('project', 'open');
+    expect(consoleError).toHaveBeenCalledWith(
+      '[navigation] lens-items load failed',
+      expect.objectContaining({ lens: 'project', trigger: 'open', reset: true })
+    );
+    expect(t.messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Unable to load' }));
+    consoleError.mockRestore();
+  });
 
   it('keeps the default-pick failure path: toast and back to the Me lens', () => {
     const t = setup({ response: () => of(page({ upstream_failed: true })) });
