@@ -4,7 +4,7 @@ description: How to find meetings, filter by your RSVP, and subscribe to a proje
 audience: [all]
 product_area: Meetings
 tags: [meetings, dashboard, filters, rsvp, calendar, subscribe, upcoming, past]
-last_updated: 2026-11-30
+last_updated: 2026-12-15
 intercom_collection: Meetings
 ---
 
@@ -49,7 +49,7 @@ Use the controls above the list to narrow it:
 - **All Types** limits the list to one meeting type.
 - In the Me lens, you can also filter by foundation or project.
 - In the Foundation or Project lens, you can also choose which of its projects' meetings to show:
-  - The project filter starts on the foundation or project alone, shown as, for example, **FINOS only**. Pick one or more projects to show theirs instead, such as the foundation and a few of its sub-projects, or select all of them. It appears when there are sub-projects. A very large foundation, with more than 150 projects, can show at most 150 projects at a time: picking more, or all of them, shows the foundation's own meetings only.
+  - The project filter starts with nothing picked, rolling up the whole project tree, shown as **All projects**. Pick one or more projects to narrow the view, such as just the foundation itself or a few of its sub-projects. It appears when there are sub-projects. A very large foundation, with more than 150 projects, can show at most 150 projects at a time: picking more than that falls back to the foundation's own meetings only.
   - Your project choice is remembered for you, for each foundation or project, the next time you open its meetings. It doesn't change what other people see.
   - If the foundation or project has no meetings of its own, the page says so and offers **Show all projects**, which selects every project.
   - **All groups** limits the list to one group. A group from a sub-project shows that project's name in brackets.
@@ -59,7 +59,7 @@ Use the controls above the list to narrow it:
 
 The filters combine, and they apply to both the list and the calendar. In the Foundation or Project lens, the page address keeps your filters and your **List** or **Calendar** choice, so you can bookmark a filtered view or share its link. A link's project choice applies when someone opens it, instead of their own remembered choice. A link shows each person only the meetings they have access to.
 
-**Reset filters** also returns the project filter to the foundation or project alone.
+**Reset filters** also returns the project filter to its default, rolling up the whole project tree again.
 
 Your search and meeting type stay selected when you switch between **Upcoming** and **Past**. Your foundation or project, response, and organizer choices reset when you switch.
 

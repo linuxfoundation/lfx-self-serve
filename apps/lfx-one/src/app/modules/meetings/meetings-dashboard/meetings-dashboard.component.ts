@@ -181,8 +181,8 @@ export class MeetingsDashboardComponent {
   public foundationOptions: Signal<{ label: string; value: string | null }[]>;
   public projectOptions: Signal<{ label: string; value: string | null }[]>;
   // Roll-up filters (foundation/project lens, GH-5566), seeded from the URL so a filtered view can be shared.
-  // The project selection starts on the root alone (its own meetings) unless a link names projects; the
-  // user's saved choice is applied once known (see seedRollupProjects).
+  // The project selection starts empty (the whole tree, like "all projects") unless a link names projects;
+  // the user's saved choice is applied once known (see seedRollupProjects).
   private readonly urlRollupProjects: string[] | null = this.readRollupProjectsQueryParam();
   public readonly rollupProjectsFilter = signal<string[]>(this.initialRollupProjects());
   public readonly groupFilter = signal<string | null>(this.route.snapshot.queryParamMap.get('group'));
@@ -193,10 +193,11 @@ export class MeetingsDashboardComponent {
   private scopedGroups: Signal<MeetingRollupGroupOption[]>;
   public groupTypeOptions: Signal<{ label: string; value: string }[]>;
   // What every foundation/project fetch sends: the roll-up plus the filters above.
-  // What the project selection means: nothing checked is the default (the root's own meetings), every
-  // project checked is the whole roll-up (no subset sent, which also keeps a large tree's "select all"
-  // under the server's project_uids cap), anything else is that subset. The picker keeps showing exactly
-  // what the user checked.
+  // What the project selection means: nothing checked is the default, which rolls up the whole tree just
+  // like every project checked (no subset sent, which also keeps a large tree's "select all" under the
+  // server's project_uids cap); anything else is that subset. The picker keeps showing exactly what the
+  // user checked — the default still shows an empty picker, distinct from "all projects" checking every
+  // box, even though both send the same query.
   // "All projects" chosen by a link or a saved choice before the options (and so the checkboxes) are known:
   // the requests already cover every project, even if the options never load.
   private readonly rollupAllProjects = signal<boolean>(this.urlRollupProjects?.includes(MEETING_ROLLUP_ALL_PROJECTS) ?? false);
@@ -210,13 +211,12 @@ export class MeetingsDashboardComponent {
     const wholeTree = this.rollupFilterOptions().complete;
     return wholeTree && all.length > 0 && all.every((option) => selected.includes(option.value)) ? 'all' : 'subset';
   });
-  // The project picker's label while nothing is checked: the default view, the root's own meetings.
-  protected readonly rollupProjectsPlaceholder: Signal<string> = computed(() => `${this.project()?.name ?? 'This project'} only`);
-  // The default view of a tree with sub-projects: an empty list there points to the project filter.
+  // An explicit choice of only the root project narrows the view to its own meetings; the empty-state
+  // hint then points back to the project filter. The default (nothing checked) rolls up the whole tree,
+  // like "all projects", so it doesn't need this hint.
   protected readonly showRootOnlyHint: Signal<boolean> = computed(() => {
     const selected = this.rollupProjectsFilter();
-    // Checking only the root is the same view as the default.
-    const rootOnly = this.rollupProjectsMode() === 'default' || (selected.length === 1 && selected[0] === this.project()?.uid);
+    const rootOnly = selected.length === 1 && selected[0] === this.project()?.uid;
     return this.activeLens() !== 'me' && rootOnly && this.rollupProjectOptions().length > 1;
   });
   protected readonly rootOnlyEmptyTitle: Signal<string> = computed(
@@ -233,7 +233,7 @@ export class MeetingsDashboardComponent {
       const oversized = mode === 'subset' && projectUids.length > MEETING_ROLLUP_QUERY_MAX_PROJECTS;
       return {
         includeSubProjects: true,
-        ...((mode === 'default' || oversized) && { rootOnly: true }),
+        ...(oversized && { rootOnly: true }),
         ...(mode === 'subset' && !oversized && { projectUids }),
         ...(committeeUid && { committeeUid }),
         ...(groupType && { groupType }),
@@ -1323,15 +1323,16 @@ export class MeetingsDashboardComponent {
     );
   }
 
-  /** Groups of the selected projects: the root's own by default, every project's when all are selected. */
+  /** Groups of the selected projects: every project's by default or when all are selected, otherwise a subset. */
   private initScopedGroups(): Signal<MeetingRollupGroupOption[]> {
     return computed(() => {
       const { groups, projects } = this.rollupFilterOptions();
       const mode = this.rollupProjectsMode();
+      if (mode === 'default') return groups;
       // More projects than one query takes fall back to the root's own meetings (here and on the server),
-      // so, like the default, only the root's own groups can match.
+      // so only the root's own groups can match.
       const selectedCount = mode === 'all' ? projects.length : this.rollupProjectsFilter().length;
-      const rootOnly = mode === 'default' || selectedCount > MEETING_ROLLUP_QUERY_MAX_PROJECTS;
+      const rootOnly = selectedCount > MEETING_ROLLUP_QUERY_MAX_PROJECTS;
       if (mode === 'all' && !rootOnly) return groups;
       const selected = new Set(rootOnly ? [this.project()?.uid] : this.rollupProjectsFilter());
       return groups.filter((group) => selected.has(group.project_uid));
@@ -1445,9 +1446,9 @@ export class MeetingsDashboardComponent {
 
   /**
    * Seeds the project selection each time the page lands on a foundation or project (GH-5566): a link's
-   * `projects` param on the first one, else the root alone (its own meetings) straight away, then the
+   * `projects` param on the first one, else the default (empty picker, whole tree) straight away, then the
    * user's saved choice once it and the options are known. A saved or linked "all" checks every project;
-   * saved projects no longer in the tree are dropped, falling back to the root. A change the user makes
+   * saved projects no longer in the tree are dropped, falling back to the default. A change the user makes
    * meanwhile wins over a late saved choice.
    */
   private seedRollupProjects(): void {
@@ -1534,7 +1535,7 @@ export class MeetingsDashboardComponent {
     this.clearGroupOutsideOptions();
   }
 
-  /** "Reset filters" returns the selection to the default (the root alone), and saves that as the user's choice. */
+  /** "Reset filters" returns the selection to the default (empty picker, whole tree), and saves that as the user's choice. */
   private resetRollupProjectsToDefault(): void {
     this.rollupAllProjects.set(false);
     this.rollupProjectsFilter.set([]);
@@ -1545,14 +1546,14 @@ export class MeetingsDashboardComponent {
     }
   }
 
-  /** The choice to save for a root: the root alone for the default, empty for all projects, else the subset. */
+  /** The choice to save for a root: the root alone represents the default (an empty picker), empty represents all projects (every box checked), else the subset. */
   private savedRollupProjects(rootUid: string): string[] {
     const mode = this.rollupProjectsMode();
     if (mode === 'default') return [rootUid];
     return mode === 'all' ? [] : this.rollupProjectsFilter();
   }
 
-  /** The `projects` URL param: absent for the default (the root alone), `all` for every project, else the UIDs. */
+  /** The `projects` URL param: absent for the default (empty picker), `all` for every project, else the UIDs. */
   private rollupProjectsQueryParam(): string | null {
     const mode = this.rollupProjectsMode();
     if (mode === 'default') return null;
@@ -1580,7 +1581,7 @@ export class MeetingsDashboardComponent {
     return value && Object.values(MEETING_TYPE_CONFIGS).some((config) => config.label === value) ? value : null;
   }
 
-  /** Whether the project selection is a subset other than the root alone (the default) or all projects. */
+  /** Whether the project selection is a subset other than just the root alone (treated like the default) or all projects. */
   private isRollupProjectsNarrowed(): boolean {
     const selected = this.rollupProjectsFilter();
     return this.rollupProjectsMode() === 'subset' && !(selected.length === 1 && selected[0] === this.project()?.uid);
