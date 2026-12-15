@@ -16,8 +16,12 @@
       tooltipStyleClass="text-xs max-w-xs"
       data-testid="org-search-company-info"></i>
   </div>
+  <!-- The list opens over the page, not inside the dialog's scrolling form: there the form's edge cut it off, and
+       scrolling the form to see the rest closed it. Wheeling past its last option doesn't scroll the dialog either. -->
   <lfx-autocomplete
     [form]="orgForm"
+    appendTo="body"
+    panelStyleClass="[&_.p-autocomplete-list-container]:overscroll-contain"
     control="company"
     [inputId]="inputId()"
     [suggestions]="orgSuggestions()"
