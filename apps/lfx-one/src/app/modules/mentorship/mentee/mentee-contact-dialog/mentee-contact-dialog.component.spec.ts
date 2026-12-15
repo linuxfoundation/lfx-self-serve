@@ -4,6 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import {
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
@@ -22,6 +23,7 @@ import {
 import { MentorshipMenteeContactOption, MentorshipMenteeContacts } from '@lfx-one/shared/interfaces';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { MessageService } from 'primeng/api';
+import { MultiSelect } from 'primeng/multiselect';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -286,6 +288,34 @@ describe('MenteeContactDialogComponent', () => {
     it('masks the dialog from Session Replay, since the message is private', () => {
       render();
       expect(byTestId('mentee-contact-dialog')?.getAttribute('data-dd-privacy')).toBe('mask');
+    });
+
+    it('masks the detached recipient list and names its option clicks, so mentor names stay out of Datadog', async () => {
+      window.matchMedia ??= ((query: string) =>
+        ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList) as typeof window.matchMedia;
+      render();
+      const multiSelect = fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect;
+      multiSelect.show();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const panel = document.body.querySelector<HTMLElement>('.p-multiselect-overlay');
+      expect(panel?.classList.contains('dd-privacy-mask')).toBe(true);
+      const rows = Array.from(document.body.querySelectorAll<HTMLElement>('li[role="option"]'));
+      expect(rows).toHaveLength(3);
+      for (const row of rows) expect(row.getAttribute('data-dd-action-name')).toBe('Mentee contact recipient option');
+      expect(byTestId('mentee-contact-recipients')?.getAttribute('data-dd-action-name')).toBe('Mentee contact recipients');
+      multiSelect.hide();
     });
 
     it('shows the Support line and keeps Send disabled when there is nobody to contact', () => {

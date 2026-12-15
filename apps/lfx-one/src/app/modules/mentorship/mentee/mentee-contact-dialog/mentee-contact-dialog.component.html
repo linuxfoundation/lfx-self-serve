@@ -31,7 +31,12 @@
   } @else {
     <div class="flex flex-col gap-1">
       <label for="mentee-contact-recipients" class="text-sm font-medium text-gray-700"> <span class="text-red-500">*</span> {{ recipientsLabel }} </label>
+      <!-- The dropdown list is appended to <body>, outside the dialog's mask: dd-privacy-mask on the panel keeps the mentor
+           names out of Session Replay, and the action names keep them out of RUM click actions. -->
       <lfx-multi-select
+        data-dd-action-name="Mentee contact recipients"
+        panelStyleClass="dd-privacy-mask"
+        optionActionName="Mentee contact recipient option"
         [form]="form"
         control="recipients"
         [options]="options()"

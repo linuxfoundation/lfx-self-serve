@@ -42,6 +42,12 @@ export class MultiSelectComponent {
   public readonly size = input<'small' | 'large'>('small');
   public readonly styleClass = input<string>('w-full');
   public readonly panelStyleClass = input<string | undefined>(undefined);
+  /**
+   * Fixed Datadog RUM action name for every option row. RUM names a click from the clicked element's text unless it or an
+   * ancestor carries `data-dd-action-name`, and PrimeNG takes the click on the row itself, so this goes on the row (via
+   * PrimeNG pass-through) to keep a sensitive option label out of the action name. Mirrors `lfx-select`'s input.
+   */
+  public readonly optionActionName = input<string | undefined>(undefined);
   public readonly scrollHeight = input<string>('14rem');
   /** Show a spinner on the trigger while an async (e.g. server-side) option load is in flight. */
   public readonly loading = input<boolean>(false);
@@ -76,6 +82,11 @@ export class MultiSelectComponent {
    * still reach PrimeNG through the value accessor; nor the template's `selectedOptions`, which drops
    * values missing from `options` (still loading, or no longer listed).
    */
+  protected readonly optionPt = computed(() => {
+    const name = this.optionActionName();
+    return name ? { option: { 'data-dd-action-name': name } } : undefined;
+  });
+
   protected readonly hasValue: Signal<boolean> = computed(() => (this.multiSelect()?.modelValue()?.length ?? 0) > 0);
 
   /** Optional custom option template (mirrors `lfx-select`'s `itemTemplate`) for richer rows — project as `<ng-template let-option #item>`; takes precedence over the built-in layout. */
