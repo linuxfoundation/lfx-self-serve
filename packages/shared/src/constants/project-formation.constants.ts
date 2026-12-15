@@ -106,6 +106,12 @@ export const FORMATION_RECORD_ERROR_MESSAGES = {
 /** Keys `PUT /api/formations/:projectUid/sources` accepts (#7190). An empty string clears a marker. */
 export const FORMATION_SOURCES_EDITABLE_KEYS = ['formation_committee_uid', 'formation_mailing_list_uid'] as const;
 
+/**
+ * Shape of a formation mailing list uid. It is not always a UUID: lists synced from v1 carry the numeric Groups.io id (e.g. `157996`),
+ * while lists created in v2 carry a UUID. Committees are v2-native, so the formation committee uid is still checked as a UUID.
+ */
+export const FORMATION_MAILING_LIST_UID_REGEX = /^[A-Za-z0-9._-]{1,128}$/;
+
 /** `code` on the 400 when a picked committee or mailing list is not one of the project's own. */
 export const INVALID_FORMATION_SOURCE_CODE = 'INVALID_FORMATION_SOURCE';
 
