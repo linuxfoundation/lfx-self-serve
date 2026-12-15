@@ -783,5 +783,24 @@ describe('expandRecurrenceDates', () => {
         expect(hour).toBe(10);
       }
     });
+
+    it('biweekly: does not skip dates when series is several intervals old', () => {
+      // Biweekly Thursday at 17:00 UTC, started 6 months ago; should produce dates in the near future
+      const sixMonthsAgo = new Date(NOW.getTime() - 180 * 24 * 60 * 60 * 1000);
+      const seriesStart = sixMonthsAgo.toISOString();
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 2, weekly_days: '5' } as MeetingRecurrence;
+      const results = expandRecurrenceDates(seriesStart, recurrence, 60, [], NOW, 'UTC');
+      expect(results.length).toBeGreaterThan(0);
+
+      const firstDate = new Date(results[0].start_time);
+      const twoWeeksFromNow = new Date(NOW.getTime() + 14 * 24 * 60 * 60 * 1000);
+      expect(firstDate.getTime()).toBeLessThan(twoWeeksFromNow.getTime());
+    });
+
+    it('falls back to UTC for empty timezone string', () => {
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '4' } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-01-07T17:00:00Z', recurrence, 60, [], NOW, '');
+      expect(results.length).toBeGreaterThan(0);
+    });
   });
 });

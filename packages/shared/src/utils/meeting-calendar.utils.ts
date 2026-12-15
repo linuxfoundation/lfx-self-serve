@@ -567,7 +567,11 @@ function localToUtc(year: number, month: number, day: number, hour: number, minu
   const guess = new Date(target);
   const local = getLocalParts(guess, timezone);
   const localMs = Date.UTC(local.year, local.month, local.day, local.hour, local.minute, local.second);
-  return new Date(target + (target - localMs));
+  const result = new Date(target + (target - localMs));
+  const check = getLocalParts(result, timezone);
+  const checkMs = Date.UTC(check.year, check.month, check.day, check.hour, check.minute, check.second);
+  if (checkMs !== target) return new Date(result.getTime() + (target - checkMs));
+  return result;
 }
 
 /**
@@ -591,6 +595,12 @@ export function expandRecurrenceDates(
   const start = new Date(seriesStart);
   if (isNaN(start.getTime())) return [];
   if (!recurrence.repeat_interval || recurrence.repeat_interval < 1 || !Number.isFinite(recurrence.repeat_interval)) return [];
+
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: timezone });
+  } catch {
+    timezone = 'UTC';
+  }
 
   const endByDate = recurrence.end_date_time ? new Date(recurrence.end_date_time) : null;
   const horizon = new Date(now.getTime() + RECURRENCE_EXPANSION_HORIZON_MS);
@@ -647,13 +657,13 @@ function expandDailyDates(seriesStart: Date, interval: number, from: Date, to: D
 function expandWeeklyDates(seriesStart: Date, interval: number, weeklyDaysStr: string | undefined, from: Date, to: Date, timezone: string): Date[] {
   const dates: Date[] = [];
   const local = getLocalParts(seriesStart, timezone);
-  const targetDays = weeklyDaysStr ? parseWeeklyDays(weeklyDaysStr) : [local.weekday];
+  const targetDays = weeklyDaysStr ? parseWeeklyDays(weeklyDaysStr).sort((a, b) => a - b) : [local.weekday];
   if (!targetDays.length) return [];
 
   const weekMs = 7 * 24 * 60 * 60 * 1000;
   const diff = Math.max(0, from.getTime() - seriesStart.getTime());
   const skipWeeks = Math.max(0, Math.floor(diff / (weekMs * interval)) * interval - interval);
-  let cursorDay = local.day - local.weekday + skipWeeks * 7 * interval;
+  let cursorDay = local.day - local.weekday + skipWeeks * 7;
 
   for (let iter = 0; iter < 500; iter++) {
     for (const jsDay of targetDays) {
