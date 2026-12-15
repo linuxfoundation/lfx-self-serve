@@ -149,6 +149,19 @@ export type EventServiceResolveAnswer =
   | { kind: 'not_served'; cventEventId?: string; registrationUrl?: string }
   | { kind: 'not_found' };
 
+/** One remembered answer of `EventUidResolver`, valid until `expires` (epoch ms). */
+export interface EventUidCacheEntry<T> {
+  expires: number;
+  value: T;
+}
+
+/** The columns `EventUidResolver` reads from `ANALYTICS.SILVER_DIM.EVENTS`. */
+export interface WarehouseEventRow {
+  EVENT_ID: string | null;
+  EVENT_URL: string | null;
+  EVENT_REGISTRATION_URL: string | null;
+}
+
 /** `GET /events/{event_uid}/settings` of lfx-v2-event-service. */
 export interface EventServiceSettingsResponse {
   native_registration?: boolean;

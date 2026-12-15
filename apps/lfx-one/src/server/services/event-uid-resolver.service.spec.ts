@@ -191,9 +191,28 @@ describe('EventUidResolver', () => {
       expect(proxyRequest).toHaveBeenCalledTimes(1);
     });
 
-    it('falls back when the service answers 200 without a usable event_uid', async () => {
-      const { resolver } = setup([ROW], () => ({ event_uid: '../etc' }));
-      expect(await resolver.resolve(req, 'summit')).toEqual({ eventUid: 'wh-id' });
+    it('falls back when the service answers 200 without an event_uid (missing or blank)', async () => {
+      for (const body of [{}, { event_uid: '   ' }, { event_uid: 7 }]) {
+        const { resolver } = setup([ROW], () => body as never);
+        expect(await resolver.resolve(req, 'summit')).toEqual({ eventUid: 'wh-id' });
+      }
+    });
+
+    it('accepts any non-blank key the service owns, such as one with a dot or past 64 characters', async () => {
+      for (const key of ['summit.2027', 'k'.repeat(100)]) {
+        const { resolver, execute } = setup([], () => ({ event_uid: key }));
+        expect(await resolver.resolve(req, 'summit')).toEqual({ eventUid: key });
+        expect(execute).not.toHaveBeenCalled();
+      }
+    });
+
+    it('does not remember a 404 whose body is unreadable or carries no known code, and falls back', async () => {
+      for (const reply of [() => upstream(404), () => upstream(404, { code: 'something_else' }), () => upstream(404, 'not json')] as ServiceReplies[]) {
+        const { resolver, proxyRequest } = setup([ROW], reply);
+        expect(await resolver.resolve(req, 'summit')).toEqual({ eventUid: 'wh-id' });
+        await resolver.resolve(req, 'summit');
+        expect(proxyRequest).toHaveBeenCalledTimes(2);
+      }
     });
 
     it('still throws when the service gave no answer and the warehouse cannot be read', async () => {
