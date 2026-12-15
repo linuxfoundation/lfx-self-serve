@@ -15,7 +15,9 @@ import {
   MENTORSHIP_MENTEE_CONTACT_RECIPIENTS_CHANGED,
   MENTORSHIP_MENTEE_CONTACT_STALE_ERROR_MESSAGES,
   MENTORSHIP_MENTEE_CONTACT_SUCCESS_SUMMARY,
+  MENTORSHIP_MENTEE_CONTACT_TOO_SOON,
   MENTORSHIP_MENTEE_CONTACT_UNAVAILABLE,
+  MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_DETAIL,
 } from '@lfx-one/shared/constants';
 import { MentorshipMenteeContactOption, MentorshipMenteeContacts } from '@lfx-one/shared/interfaces';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
@@ -140,6 +142,14 @@ describe('MenteeContactDialogComponent', () => {
       expect(dialog().canSend()).toBe(true);
     });
 
+    it('counts the trimmed message, as the send and the BFF do', () => {
+      bootstrap();
+      fill([MENTOR_1], 'x'.repeat(MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX) + '\n  ');
+
+      expect(dialog().messageLength()).toBe(MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX);
+      expect(dialog().canSend()).toBe(true);
+    });
+
     it('counts an emoji as one character, as upstream counts runes', () => {
       bootstrap();
       fill([MENTOR_1], '😀'.repeat(MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX));
@@ -221,6 +231,21 @@ describe('MenteeContactDialogComponent', () => {
     });
 
     it.each([
+      ['no response', 0, null],
+      ['a gateway timeout', 504, null],
+      ['a BFF transport failure', 503, { error: 'Upstream timed out', transport: true }],
+    ])('warns that delivery is unconfirmed and closes on %s, rather than inviting a duplicate', (_label, status, error) => {
+      bootstrap();
+      menteeService.sendMenteeContactMessage.mockReturnValue(failWith(status, error));
+      fill([MENTOR_1], 'Hi');
+      dialog().onSend();
+
+      expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_DETAIL }));
+      expect(close).toHaveBeenCalledWith();
+    });
+
+    it.each([
+      ['a 429', 429, null, MENTORSHIP_MENTEE_CONTACT_TOO_SOON],
       ['a 503', 503, null, MENTORSHIP_MENTEE_CONTACT_UNAVAILABLE],
       [
         'the impersonation guard',
@@ -256,6 +281,11 @@ describe('MenteeContactDialogComponent', () => {
 
       fill([MENTOR_1], 'Hello');
       expect(sendButton()?.disabled).toBe(false);
+    });
+
+    it('masks the dialog from Session Replay, since the message is private', () => {
+      render();
+      expect(byTestId('mentee-contact-dialog')?.getAttribute('data-dd-privacy')).toBe('mask');
     });
 
     it('shows the Support line and keeps Send disabled when there is nobody to contact', () => {

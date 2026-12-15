@@ -19,7 +19,7 @@ import {
   MentorshipMenteeTaskStatusUpdateRequest,
   MentorshipMenteeUpdatableTaskStatus,
 } from '@lfx-one/shared/interfaces';
-import { catchError, Observable, of, shareReplay, take, tap, throwError } from 'rxjs';
+import { catchError, defer, finalize, Observable, of, shareReplay, take, tap, throwError } from 'rxjs';
 
 /** Talks to the LFX One BFF's `/api/mentorship/mentee/*` endpoints. */
 @Injectable({ providedIn: 'root' })
@@ -46,6 +46,14 @@ export class MentorshipMenteeService {
    * off this signal, so a Retry in one tab also refreshes the shell's badge and the other tab.
    */
   public readonly menteeApplicationsRevision = this.menteeApplicationsRevisionSignal.asReadonly();
+
+  private readonly contactSendingIdsSignal = signal<ReadonlySet<string>>(new Set());
+
+  /**
+   * The applications with a contact message in flight. A send outlives its dialog, so the Overview reads this to keep
+   * a second dialog from sending the same message while the first is still on its way.
+   */
+  public readonly contactSendingIds = this.contactSendingIdsSignal.asReadonly();
 
   /** Checks whether the signed-in user already has a mentee profile. */
   public hasMenteeProfile(): Observable<MentorshipMenteeHasProfileResponse> {
@@ -116,11 +124,23 @@ export class MentorshipMenteeService {
 
   /**
    * Emails the signed-in mentee's message to the chosen mentors and Program Admin of one of their accepted or graduated
-   * applications. Nothing cached changes, so no cache is cleared. A failure is left to the caller, which decides
-   * whether the list is stale.
+   * applications. Nothing cached changes, so no cache is cleared. While the request is in flight the application is in
+   * `contactSendingIds`. A failure is left to the caller, which decides whether the list is stale.
    */
   public sendMenteeContactMessage(applicationId: string, request: MentorshipMenteeContactMessageRequest): Observable<void> {
-    return this.http.post<void>(`/api/mentorship/mentee/applications/${encodeURIComponent(applicationId)}/contacts/message`, request).pipe(take(1));
+    return defer(() => {
+      this.contactSendingIdsSignal.update((ids) => new Set(ids).add(applicationId));
+      return this.http.post<void>(`/api/mentorship/mentee/applications/${encodeURIComponent(applicationId)}/contacts/message`, request);
+    }).pipe(
+      take(1),
+      finalize(() =>
+        this.contactSendingIdsSignal.update((ids) => {
+          const next = new Set(ids);
+          next.delete(applicationId);
+          return next;
+        })
+      )
+    );
   }
 
   /**

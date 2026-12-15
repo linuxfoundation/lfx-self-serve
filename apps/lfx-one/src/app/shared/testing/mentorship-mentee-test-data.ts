@@ -58,5 +58,6 @@ export function menteeServiceTestDouble(applications: MentorshipMenteeApplicatio
     menteeApplicationsRevision: revision.asReadonly(),
     getMenteeApplications: vi.fn((): Observable<MentorshipMenteeApplicationsResponse> => of({ data: applications, total: applications.length })),
     clearMenteeCaches: vi.fn(() => revision.update((value) => value + 1)),
+    contactSendingIds: signal<ReadonlySet<string>>(new Set()),
   };
 }

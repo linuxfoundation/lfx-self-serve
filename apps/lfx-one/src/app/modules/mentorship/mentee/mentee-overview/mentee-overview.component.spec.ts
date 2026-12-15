@@ -409,6 +409,21 @@ describe('MenteeOverviewComponent', () => {
     );
   });
 
+  it('disables Contact while a message for that application is still sending, so it is not sent twice', async () => {
+    await bootstrap({ applications: [menteeTestApplication({ id: 'accepted', upstreamStatus: 'accepted' })] });
+    const button = (): HTMLButtonElement => byTestId('mentee-overview-contact-accepted') as HTMLButtonElement;
+    expect(button().disabled).toBe(false);
+
+    menteeService.contactSendingIds.set(new Set(['accepted']));
+    await settle();
+    expect(button().disabled).toBe(true);
+    expect(button().getAttribute('aria-busy')).toBe('true');
+
+    menteeService.contactSendingIds.set(new Set());
+    await settle();
+    expect(button().disabled).toBe(false);
+  });
+
   // ---- Past applications ----------------------------------------------------
 
   it('hides the past applications table when there are none', async () => {

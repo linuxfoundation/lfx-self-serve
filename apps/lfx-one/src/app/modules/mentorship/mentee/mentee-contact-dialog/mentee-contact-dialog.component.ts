@@ -31,7 +31,11 @@ import {
   MENTORSHIP_MENTEE_CONTACT_SUCCESS_DETAIL,
   MENTORSHIP_MENTEE_CONTACT_SUCCESS_SUMMARY,
   MENTORSHIP_MENTEE_CONTACT_TOAST_LIFE,
+  MENTORSHIP_MENTEE_CONTACT_TOO_SOON,
   MENTORSHIP_MENTEE_CONTACT_UNAVAILABLE,
+  MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_DETAIL,
+  MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_STATUSES,
+  MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_SUMMARY,
 } from '@lfx-one/shared/constants';
 import { MentorshipMenteeContactDialogData, MentorshipMenteeContactOption, MentorshipMenteeContacts } from '@lfx-one/shared/interfaces';
 import { codePointLength } from '@lfx-one/shared/utils';
@@ -48,8 +52,10 @@ import { catchError, finalize, of, switchMap, tap } from 'rxjs';
  *
  * The dialog sends the message itself and toasts the outcome. Success closes it with `true`. A 404 or 409, on the
  * contacts read or the send, means the application changed: it toasts that, re-reads the applications and closes. A
- * 400 on the send means the recipients changed: it re-reads them and keeps the message. Any other failure keeps the
- * dialog open so the mentee can try again. The message length counts code points, as upstream counts runes.
+ * 400 on the send means the recipients changed: it re-reads them and keeps the message. A lost connection or timeout
+ * leaves delivery unknown: it warns that the message may have gone and closes, rather than inviting a duplicate. A 429
+ * (one message per application every 2 minutes) and any other failure keep the dialog open. The message length counts
+ * the trimmed message in code points, as the BFF and upstream do.
  */
 @Component({
   selector: 'lfx-mentorship-mentee-contact-dialog',
@@ -93,7 +99,7 @@ export class MenteeContactDialogComponent {
   /** Mentors by name, then the Program Admin by role only. */
   protected readonly options: Signal<MentorshipMenteeContactOption[]> = this.initOptions();
   protected readonly nobodyToContact = computed(() => this.contacts() !== null && this.options().length === 0);
-  protected readonly messageLength = computed(() => codePointLength(this.formSnapshot().message ?? ''));
+  protected readonly messageLength = computed(() => codePointLength((this.formSnapshot().message ?? '').trim()));
   protected readonly messageTooLong = computed(() => this.messageLength() > MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX);
   protected readonly canSend: Signal<boolean> = this.initCanSend();
 
@@ -198,6 +204,15 @@ export class MenteeContactDialogComponent {
     if (this.closeIfStale(err)) {
       return;
     }
+    if (this.deliveryUnconfirmed(err)) {
+      this.toast('warn', MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_SUMMARY, MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_DETAIL);
+      this.close();
+      return;
+    }
+    if (err.status === 429) {
+      this.toast('error', MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY, MENTORSHIP_MENTEE_CONTACT_TOO_SOON);
+      return;
+    }
     if (err.status === 400) {
       this.toast('error', MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY, MENTORSHIP_MENTEE_CONTACT_RECIPIENTS_CHANGED);
       this.onRetry();
@@ -218,6 +233,12 @@ export class MenteeContactDialogComponent {
     this.menteeService.clearMenteeCaches();
     this.close();
     return true;
+  }
+
+  /** No response, a gateway timeout, or a BFF transport failure: the email may or may not have gone. */
+  private deliveryUnconfirmed(err: HttpErrorResponse): boolean {
+    const transport = (err.error as { transport?: boolean } | null | undefined)?.transport === true;
+    return transport || MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_STATUSES.includes(err.status);
   }
 
   /** After a re-read, drops any chosen recipient that is no longer listed, so a send never names one upstream refuses. */
@@ -243,7 +264,7 @@ export class MenteeContactDialogComponent {
     }
   }
 
-  private toast(severity: 'success' | 'error', summary: string, detail: string): void {
+  private toast(severity: 'success' | 'warn' | 'error', summary: string, detail: string): void {
     this.messageService.add({ severity, summary, detail, life: MENTORSHIP_MENTEE_CONTACT_TOAST_LIFE });
   }
 }

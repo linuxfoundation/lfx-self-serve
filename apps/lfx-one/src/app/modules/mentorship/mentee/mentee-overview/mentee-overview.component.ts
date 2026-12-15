@@ -81,6 +81,8 @@ export class MenteeOverviewComponent {
   protected readonly withdrawingId = this.withdrawService.withdrawingId;
   protected readonly sendingLetterId = this.completionLetterService.sendingId;
   protected readonly sentLetterIds = this.completionLetterService.sentIds;
+  /** Applications with a contact message still on its way; their Contact button stays disabled so it is not sent twice. */
+  protected readonly contactSendingIds = this.menteeService.contactSendingIds;
 
   protected readonly overview: Signal<MentorshipMenteeOverview | null> = this.initOverview();
 
@@ -111,6 +113,7 @@ export class MenteeOverviewComponent {
   }
 
   protected onContact(app: MentorshipMenteeApplicationView): void {
+    if (this.contactSendingIds().has(app.id)) return;
     const data: MentorshipMenteeContactDialogData = { applicationId: app.id, programName: app.programName };
     // The dialog sends and toasts its own outcome, so nothing is read from its close. A second click while it is open opens nothing.
     this.dialogService.open(MenteeContactDialogComponent, {

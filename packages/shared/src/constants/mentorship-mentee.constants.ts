@@ -850,6 +850,18 @@ export const MENTORSHIP_MENTEE_CONTACT_ERROR_FALLBACK = 'Something went wrong. P
 /** A 400 after the dialog validated the form means the recipients changed since the dialog loaded them. */
 export const MENTORSHIP_MENTEE_CONTACT_RECIPIENTS_CHANGED = 'Who you can contact has changed. Please check the recipients and send again.';
 export const MENTORSHIP_MENTEE_CONTACT_UNAVAILABLE = 'The email could not be sent. Please try again later.';
+/** Upstream accepts one message per application every 2 minutes and answers a repeat with 429. */
+export const MENTORSHIP_MENTEE_CONTACT_TOO_SOON =
+  'You sent a message about this application a moment ago. Please wait a couple of minutes before sending another.';
+/**
+ * A lost connection, a timeout (status 0, 504, or a BFF error with `transport: true`) leaves delivery unknown: the email
+ * may already have gone. The dialog warns instead of inviting a retry that could email the recipients twice.
+ */
+export const MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_SUMMARY = 'Message not confirmed';
+export const MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_DETAIL =
+  "We couldn't confirm your message was sent. Please check with the recipients before sending it again.";
+/** HTTP statuses that leave a send's delivery unknown: no response at all (0) or a gateway timeout (504). */
+export const MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_STATUSES: readonly number[] = [0, 504];
 export const MENTORSHIP_MENTEE_CONTACT_TOAST_LIFE = 5000;
 
 /**

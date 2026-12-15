@@ -78,6 +78,8 @@ Once you have a place on a program, you can message its mentors or its Program A
 - Each person you chose gets an email with your message, your name and email address, the program, the term, your application status, and who else it went to. They reply to your email address directly.
 - No email address is shown to you, and **Program Admin** reaches the program's admins without naming them.
 - A message confirms it was sent. Your message is not saved in LFX, and replies come to your email, not to this page.
+- You can send one message per application every 2 minutes.
+- If the connection drops while sending, you'll see **Message not confirmed**. The message may still have gone out, so check with the recipients before sending it again.
 - If the program has no mentors or Program Admin to contact, the dialog says so and asks you to contact Support instead.
 
 ## After completing

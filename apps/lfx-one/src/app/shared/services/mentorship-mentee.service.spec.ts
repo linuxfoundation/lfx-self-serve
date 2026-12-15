@@ -270,6 +270,26 @@ describe('MentorshipMenteeService — contacts', () => {
     expect(service.menteeApplicationsRevision()).toBe(before);
   });
 
+  it('marks the application as sending until the request settles', () => {
+    const body = { mentorMemberIds: [], programAdmin: true, message: 'Hello' };
+    const sending = service.sendMenteeContactMessage(APPLICATION_ID, body);
+    expect(service.contactSendingIds().has(APPLICATION_ID)).toBe(false);
+
+    sending.subscribe();
+    expect(service.contactSendingIds().has(APPLICATION_ID)).toBe(true);
+
+    http.expectOne(`${CONTACTS_URL}/message`).flush(null, { status: 204, statusText: 'No Content' });
+    expect(service.contactSendingIds().has(APPLICATION_ID)).toBe(false);
+  });
+
+  it('clears the sending mark when the send fails', () => {
+    service.sendMenteeContactMessage(APPLICATION_ID, { mentorMemberIds: [], programAdmin: true, message: 'Hello' }).subscribe({ error: () => undefined });
+
+    http.expectOne(`${CONTACTS_URL}/message`).flush({ error: 'unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+
+    expect(service.contactSendingIds().has(APPLICATION_ID)).toBe(false);
+  });
+
   it('passes a failed send on to the caller', () => {
     let status = 0;
     service
