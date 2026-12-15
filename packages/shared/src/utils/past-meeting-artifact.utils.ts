@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { PAST_MEETING_ARTIFACT_COPY, PAST_MEETING_ARTIFACT_ORDER } from '../constants/past-meeting-artifact.constants';
-import type { PastMeetingArtifactDeleteConfirmation, PastMeetingArtifactKind, PastMeetingArtifactTombstone } from '../interfaces/meeting.interface';
+import type {
+  PastMeetingArtifactDeleteConfirmation,
+  PastMeetingArtifactKind,
+  PastMeetingArtifactRestoreKind,
+  PastMeetingArtifactTombstone,
+} from '../interfaces/meeting.interface';
 
 /** Whether the organizer deleted this past meeting artifact. */
 export function isPastMeetingArtifactDeleted(artifact: PastMeetingArtifactTombstone | null | undefined): boolean {
@@ -35,4 +40,26 @@ export function getPastMeetingArtifactDeleteConfirmation(kind: PastMeetingArtifa
     message: `This permanently deletes the ${noun} of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. This can't be undone.`,
     acceptLabel: `Delete ${noun}`,
   };
+}
+
+/** Whether an organizer can restore a deleted artifact of this kind; Zoom has no restore for an AI summary. */
+export function isPastMeetingArtifactRestorable(kind: PastMeetingArtifactKind): kind is PastMeetingArtifactRestoreKind {
+  return kind === 'recording' || kind === 'transcript';
+}
+
+/** Toast copy once a restore succeeded; the index can take a moment to bring the artifact's links back. */
+export function getPastMeetingArtifactRestoredMessage(kind: PastMeetingArtifactRestoreKind): { title: string; detail: string } {
+  const { title, noun } = PAST_MEETING_ARTIFACT_COPY[kind];
+  return { title: `${title} restored`, detail: `The ${noun} is back. It can take a minute to show up again.` };
+}
+
+/**
+ * Toast copy for a failed restore, by the response's HTTP status.
+ * @description 409 means Zoom no longer has the files in its trash (after 30 days, or once the trash was emptied), so a retry cannot help.
+ */
+export function getPastMeetingArtifactRestoreError(kind: PastMeetingArtifactRestoreKind, status: number | null): string {
+  const { noun } = PAST_MEETING_ARTIFACT_COPY[kind];
+  if (status === 403) return `Only the meeting organizer can restore the ${noun}.`;
+  if (status === 409) return `The ${noun} can't be restored: Zoom no longer has it in its trash.`;
+  return `We couldn't restore the ${noun}. Please try again.`;
 }
