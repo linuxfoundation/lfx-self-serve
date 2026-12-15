@@ -3,9 +3,9 @@
 
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { COMMITTEE_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
+import { COMMITTEE_DETAIL_CACHE_TTL_MS, COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS } from '@lfx-one/shared/constants';
 import type { Committee, CommitteeMember } from '@lfx-one/shared/interfaces';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeService } from './committee.service';
@@ -232,6 +232,7 @@ describe('CommitteeService.lookupMemberAccount (#7229)', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     TestBed.resetTestingModule();
   });
@@ -265,6 +266,21 @@ describe('CommitteeService.lookupMemberAccount (#7229)', () => {
 
     expect(received).toBeNull();
     expect(consoleError).toHaveBeenCalledWith('Error looking up member account:', { status, code });
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain(EMAIL);
+  });
+
+  it('gives up on a directory that never answers once the budget is spent, resolving null', () => {
+    vi.useFakeTimers();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    http.post.mockReturnValueOnce(NEVER);
+    let received: unknown = 'unset';
+    service.lookupMemberAccount(UID, EMAIL).subscribe((value) => (received = value));
+
+    vi.advanceTimersByTime(COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS - 1);
+    expect(received).toBe('unset');
+
+    vi.advanceTimersByTime(1);
+    expect(received).toBeNull();
     expect(JSON.stringify(consoleError.mock.calls)).not.toContain(EMAIL);
   });
 });

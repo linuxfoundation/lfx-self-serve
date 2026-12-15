@@ -369,14 +369,31 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     expect(results).toEqual([]);
   });
 
-  it('shows one row when the person is also in a visible group', async () => {
+  it('shows one row when the person is also in a visible group, labelled LF Account through the lookup', async () => {
     const groupRow = row({ uid: 'member-1', email: 'Ada@Acme-Motors.example', first_name: 'Ada', last_name: 'Lovelace', job_title: 'Engineer' });
     const { search } = await setup({ groupRows: [groupRow] });
 
     const results = search(OUTSIDER_EMAIL);
 
     expect(results).toHaveLength(1);
-    expect(results[0]).toMatchObject({ uid: 'member-1', job_title: 'Engineer' });
+    expect(results[0]).toMatchObject({ uid: 'member-1', job_title: 'Engineer', username: 'ada-lovelace', lfAccount: true });
+  });
+
+  it('keeps a visible-group row’s own username over the lookup’s', async () => {
+    const groupRow = row({ uid: 'member-1', email: OUTSIDER_EMAIL, username: 'ada-group-record' });
+    const { search } = await setup({ groupRows: [groupRow] });
+
+    const results = search(OUTSIDER_EMAIL);
+
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ uid: 'member-1', username: 'ada-group-record', lfAccount: true });
+  });
+
+  it('marks a visible-group row Already member when the lookup’s username belongs to a member who joined with another email', async () => {
+    const groupRow = row({ uid: 'member-1', email: OUTSIDER_EMAIL, username: null });
+    const { search } = await setup({ groupRows: [groupRow], existingMembers: [{ email: 'ada.primary@acme-motors.example', username: 'Ada-Lovelace' }] });
+
+    expect(search(OUTSIDER_EMAIL)).toEqual([expect.objectContaining({ uid: 'member-1', alreadyMember: true, lfAccount: true })]);
   });
 
   it('puts the account row first, ahead of other group rows', async () => {

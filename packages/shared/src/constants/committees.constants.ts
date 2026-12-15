@@ -956,3 +956,12 @@ export const COMMITTEE_INVITE_EXPIRY_TICK_MS = 60 * 1000;
  */
 export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX = 30;
+
+/**
+ * Wall-clock budget for one Add Member exact-email LF account lookup (#7229). The BFF answers only after
+ * auth-service `email_to_username` and then `user_metadata.read`, each of which can wait up to
+ * `NATS_CONFIG.REQUEST_TIMEOUT` when the responder is slow, and the dialog shows its group search results
+ * only once the lookup settles. Past the budget the lookup resolves `null`, so the group rows still render
+ * (same pattern as `FORMATION_PEOPLE_ENRICHMENT_BUDGET_MS`).
+ */
+export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS = 4000;

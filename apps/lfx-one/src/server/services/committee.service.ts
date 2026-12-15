@@ -1017,7 +1017,8 @@ export class CommitteeService {
    * Reuses `ProjectService.getUserInfo`: auth-service `email_to_username` matches only an account's
    * primary email or a verified linked email, never an unverified or partial address. The row carries
    * the typed (normalized) email, never the account's other addresses, so a manager learns nothing
-   * beyond "this exact address belongs to an LF account named X".
+   * beyond "this exact address belongs to the LF account with this name and LFID username" (the
+   * username drives the dialog's LF Account label and its Already member check).
    *
    * @returns the row, or `null` on an explicit directory miss
    * @throws MicroserviceError 503 when the directory answer is lost, 502 on an unusable reply

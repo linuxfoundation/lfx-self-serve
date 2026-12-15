@@ -894,8 +894,10 @@ export class AddMemberDialogComponent {
 
   /**
    * Group search, plus — for a writer typing a full email — the exact-email LF account lookup (#7229).
-   * The lookup row comes first unless a group row already has the same email; the lookup itself
-   * resolves `null` on any failure, so the group rows always show.
+   * The lookup row comes first unless a group row already has the same email. That richer group row
+   * is kept, but takes the account's username when it has none, so it still gets the LF Account label,
+   * the username-based Already member check and the employer prefill. The lookup itself resolves
+   * `null` on any failure or once its budget is spent, so the group rows always show.
    */
   private searchWithAccountLookup(query: string): Observable<UserSearchResult[]> {
     const groupSearch = this.searchService.searchUsers(query, 'committee_member');
@@ -907,10 +909,17 @@ export class AddMemberDialogComponent {
     return forkJoin([groupSearch, this.committeeService.lookupMemberAccount(committeeUid, query)]).pipe(
       map(([users, account]) => {
         const accountEmail = (account?.email ?? '').toLowerCase();
-        if (!account || !accountEmail || users.some((user) => (user.email ?? '').toLowerCase() === accountEmail)) {
+        if (!account || !accountEmail) {
           return users;
         }
-        return [account, ...users];
+        const groupRow = users.find((user) => (user.email ?? '').toLowerCase() === accountEmail);
+        if (!groupRow) {
+          return [account, ...users];
+        }
+        if (hasLfAccount(groupRow)) {
+          return users;
+        }
+        return users.map((user) => (user === groupRow ? { ...user, username: account.username } : user));
       })
     );
   }
