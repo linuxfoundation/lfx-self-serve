@@ -3515,6 +3515,12 @@ export class MeetingService {
     };
   }
 
+  /** A caller-supplied `If-Match`, trimmed; a weak `W/"…"` value is Express's body hash, not a revision, so it is dropped. */
+  private callerEtag(value: string | undefined): string | undefined {
+    const etag = value?.trim();
+    return etag && !etag.startsWith('W/') ? etag : undefined;
+  }
+
   /**
    * Reads the ETag off an upstream response's headers.
    * @description The value is the record's revision, passed on exactly as upstream sent it: `0` is a
@@ -3523,12 +3529,6 @@ export class MeetingService {
    * sends none until its ITX revision change is deployed, which is how callers know to leave the
    * write unconditional.
    */
-  /** A caller-supplied `If-Match`, trimmed; a weak `W/"…"` value is Express's body hash, not a revision, so it is dropped. */
-  private callerEtag(value: string | undefined): string | undefined {
-    const etag = value?.trim();
-    return etag && !etag.startsWith('W/') ? etag : undefined;
-  }
-
   private readEtag(headers: Record<string, string> | undefined): string | undefined {
     const etag = headers?.[HTTP_HEADERS.ETAG.toLowerCase()] ?? headers?.[HTTP_HEADERS.ETAG];
     return etag === undefined || etag === '' ? undefined : etag;

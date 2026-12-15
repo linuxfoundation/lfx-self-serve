@@ -21,7 +21,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiModalComponent } from '@shared/uikit/modal/modal.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { take } from 'rxjs';
+import { Subscription, take } from 'rxjs';
 
 import { MeetingArtifactDeleteService } from '../../services/meeting-artifact-delete.service';
 import { MeetingsHomeExportService } from '../../services/meetings-home-export.service';
@@ -67,6 +67,10 @@ export class MeetingsHomeSummaryDialogComponent {
   protected readonly approving = signal(false);
   /** The summary's ETag (its revision) as read when the current edit started; every write to it makes it stale. */
   private summaryEtag: string | null = null;
+  /** The pending edit-start read, dropped when the edit ends or a new one starts so an older read cannot land late. */
+  private editRead?: Subscription;
+  /** False until the edit-start read has seeded both the text and its ETag; the editor cannot be saved before then. */
+  protected readonly editReady = signal(false);
   /** A blank summary is not saved. */
   protected readonly canSave: Signal<boolean> = computed(() => this.draft().trim() !== '');
   protected readonly content: Signal<string> = computed(() => getPastMeetingSummaryContent(this.reader, this.summary()) ?? '');
@@ -81,33 +85,39 @@ export class MeetingsHomeSummaryDialogComponent {
   );
 
   protected edit(): void {
-    const seed = this.content();
-    this.draft.set(seed);
+    this.editRead?.unsubscribe();
+    this.summaryEtag = null;
+    this.draft.set(this.content());
+    this.editReady.set(false);
     this.editing.set(true);
 
-    // The text and its ETag are read together when an edit starts (the list carries no ETag), so the
-    // revision guards the text the editor shows. If the read fails, or the user has already typed
-    // by the time it lands, the save goes out without an ETag and the server guards it instead.
-    this.summaryEtag = null;
-    this.meetingService
+    // The text and its ETag are read together when an edit starts (the list carries no ETag) and the
+    // editor stays locked until they land, so the revision always guards the text shown. A failed read
+    // closes the editor; opening it again retries. No ETag in a successful read is the rollout case.
+    this.editRead = this.meetingService
       .getPastMeetingSummaryForEdit(this.data.row.key, this.summary().uid)
       .pipe(take(1))
       .subscribe({
         next: ({ summary, etag }) => {
-          if (!this.editing() || this.draft() !== seed) return;
-          this.draft.set(getPastMeetingSummaryContent(this.reader, summary) ?? seed);
+          this.draft.set(getPastMeetingSummaryContent(this.reader, summary) ?? this.draft());
           this.summaryEtag = etag;
+          this.editReady.set(true);
         },
-        error: (error: unknown) => console.error('Failed to read the summary for editing:', error),
+        error: (error: unknown) => {
+          console.error('Failed to read the summary for editing:', error);
+          this.editing.set(false);
+          this.toast.show({ variant: 'error', position: 'bottom-center', message: 'Could not load the latest summary. Please try editing again.' });
+        },
       });
   }
 
   protected cancelEdit(): void {
+    this.editRead?.unsubscribe();
     this.editing.set(false);
   }
 
   protected save(): void {
-    if (!this.canSave()) return;
+    if (!this.canSave() || !this.editReady()) return;
     const summary = this.summary();
     const editedContent = this.draft();
     this.saving.set(true);
@@ -124,8 +134,7 @@ export class MeetingsHomeSummaryDialogComponent {
         },
         error: (error: unknown) => {
           console.error('Failed to update summary:', error);
-          // A refused write leaves the ETag stale, and a retry must not replay it.
-          this.summaryEtag = null;
+          // The ETag is kept: after a 412 a retry of this stale draft must be refused again, not go out unconditional.
           this.saving.set(false);
           this.toast.show({
             variant: 'error',

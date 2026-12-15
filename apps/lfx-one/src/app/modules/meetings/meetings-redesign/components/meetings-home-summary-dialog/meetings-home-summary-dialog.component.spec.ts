@@ -3,11 +3,12 @@
 
 import { Clipboard } from '@angular/cdk/clipboard';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Meeting, MeetingHomeRow, MeetingSummaryDialogData, PastMeetingSummary } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeExportService } from '../../services/meetings-home-export.service';
@@ -257,6 +258,49 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
       await click(fixture, 'meetings-home-dialog-summary-save');
 
       expect(update).toHaveBeenCalledWith('synthetic-meeting-occ', 's-1', { edited_content: 'Newer text' }, '9');
+    });
+
+    it('keeps the editor locked until the edit-start read lands', async () => {
+      const read$ = new Subject<{ summary: unknown; etag: string | null }>();
+      readEtag.mockReturnValue(read$);
+      const fixture = await render(buildRow(true), buildSummary());
+
+      await click(fixture, 'meetings-home-dialog-summary-edit');
+      const save = query(fixture, 'meetings-home-dialog-summary-save')?.querySelector('button') as HTMLButtonElement;
+      expect(save.disabled).toBe(true);
+      save.click();
+      expect(update).not.toHaveBeenCalled();
+
+      read$.next({ summary: buildSummary(), etag: '4' });
+      await fixture.whenStable();
+      expect(save.disabled).toBe(false);
+    });
+
+    it('closes the editor with an error toast when the edit-start read fails', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      readEtag.mockReturnValue(throwError(() => new Error('boom')));
+      const fixture = await render(buildRow(true), buildSummary());
+
+      await click(fixture, 'meetings-home-dialog-summary-edit');
+
+      expect(query(fixture, 'meetings-home-dialog-summary-editor')).toBeNull();
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }));
+      consoleError.mockRestore();
+    });
+
+    it('keeps the ETag after a 412 so a retry of the stale draft is refused again', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      update.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
+      const fixture = await render(buildRow(true), buildSummary());
+
+      await click(fixture, 'meetings-home-dialog-summary-edit');
+      await click(fixture, 'meetings-home-dialog-summary-save');
+      await click(fixture, 'meetings-home-dialog-summary-save');
+
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(update.mock.calls[0][3]).toBe('4');
+      expect(update.mock.calls[1][3]).toBe('4');
+      consoleError.mockRestore();
     });
 
     it('does not save a blank summary', async () => {

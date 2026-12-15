@@ -283,6 +283,9 @@ export class MeetingController {
       });
       if (etag !== undefined) {
         res.set(HTTP_HEADERS.ETAG, etag);
+        // The body is enriched with fields that change without a write to the record (for example host-key
+        // visibility), so the revision tag must never let a browser revalidate and reuse an old body.
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
       }
 
       // Log the success

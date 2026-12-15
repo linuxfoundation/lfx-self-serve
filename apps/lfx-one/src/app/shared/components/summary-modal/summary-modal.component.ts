@@ -13,7 +13,7 @@ import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifac
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { take } from 'rxjs';
+import { Subscription, take } from 'rxjs';
 
 @Component({
   selector: 'lfx-summary-modal',
@@ -53,6 +53,10 @@ export class SummaryModalComponent {
   private readonly wasUpdated: WritableSignal<boolean> = signal(false);
   /** The summary's ETag (its revision) as read when the current edit started; every write to it makes it stale. */
   private summaryEtag: string | null = null;
+  /** The pending edit-start read, dropped when the edit ends or a new one starts so an older read cannot land late. */
+  private editRead?: Subscription;
+  /** False until the edit-start read has seeded both the text and its ETag; the editor cannot be saved before then. */
+  public readonly editReady: WritableSignal<boolean> = signal(false);
 
   // Reactive form for editing
   public readonly editForm: FormGroup = new FormGroup({
@@ -64,36 +68,49 @@ export class SummaryModalComponent {
 
   // Public methods
   public enterEditMode(): void {
-    this.editForm.get('content')?.setValue(this.originalContent() || '');
+    this.editRead?.unsubscribe();
+    this.summaryEtag = null;
+    const control = this.editForm.get('content');
+    control?.setValue(this.originalContent() || '');
     this.isEditMode.set(true);
 
-    // The text and its ETag are read together when an edit starts (the list carries no ETag), so the
-    // revision guards the text the editor shows. If the read fails, or the user has already typed by
-    // the time it lands, the save goes out without an ETag and the server guards it instead.
-    this.summaryEtag = null;
-    if (this.summaryUid && this.pastMeetingUid) {
-      const seed = this.originalContent() || '';
-      this.meetingService
-        .getPastMeetingSummaryForEdit(this.pastMeetingUid, this.summaryUid)
-        .pipe(take(1))
-        .subscribe({
-          next: ({ summary, etag }) => {
-            const control = this.editForm.get('content');
-            if (!this.isEditMode() || control?.value !== seed) return;
-            control.setValue(summary.summary_data?.edited_content || summary.summary_data?.content || seed);
-            this.summaryEtag = etag;
-          },
-          error: (error: unknown) => console.error('Failed to read the summary for editing:', error),
-        });
+    // The text and its ETag are read together when an edit starts (the list carries no ETag) and the
+    // editor stays locked until they land, so the revision always guards the text shown. A failed read
+    // closes the editor; opening it again retries. No ETag in a successful read is the rollout case.
+    if (!this.summaryUid || !this.pastMeetingUid) {
+      this.editReady.set(true);
+      return;
     }
+    this.editReady.set(false);
+    control?.disable();
+    this.editRead = this.meetingService
+      .getPastMeetingSummaryForEdit(this.pastMeetingUid, this.summaryUid)
+      .pipe(take(1))
+      .subscribe({
+        next: ({ summary, etag }) => {
+          control?.enable();
+          control?.setValue(summary.summary_data?.edited_content || summary.summary_data?.content || (control.value as string));
+          this.summaryEtag = etag;
+          this.editReady.set(true);
+        },
+        error: (error: unknown) => {
+          console.error('Failed to read the summary for editing:', error);
+          control?.enable();
+          this.isEditMode.set(false);
+          this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Could not load the latest summary. Please try editing again.' });
+        },
+      });
   }
 
   public cancelEdit(): void {
+    this.editRead?.unsubscribe();
+    this.editForm.get('content')?.enable();
     this.editForm.get('content')?.setValue(this.originalContent() || '');
     this.isEditMode.set(false);
   }
 
   public saveEdit(): void {
+    if (!this.editReady()) return;
     this.isSaving.set(true);
     const editedContent = this.editForm.get('content')?.value || '';
 
@@ -115,8 +132,7 @@ export class SummaryModalComponent {
           this.onSummaryUpdated?.({ content: editedContent, approved: this.isApproved() });
         },
         error: (error: unknown) => {
-          // A refused write leaves the ETag stale, and a retry must not replay it.
-          this.summaryEtag = null;
+          // The ETag is kept: after a 412 a retry of this stale draft must be refused again, not go out unconditional.
           this.messageService.add({
             severity: 'error',
             summary: 'Error',

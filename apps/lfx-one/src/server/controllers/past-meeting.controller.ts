@@ -724,6 +724,8 @@ export class PastMeetingController {
       const { summary, etag } = await this.meetingService.getPastMeetingSummaryWithEtag(req, uid, summaryUid);
       if (etag !== undefined) {
         res.set(HTTP_HEADERS.ETAG, etag);
+        // The ETag is a revision to send back as If-Match, not a cache validator: never let a browser reuse an old body.
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
       }
 
       logger.success(req, 'get_past_meeting_summary_record', startTime, {

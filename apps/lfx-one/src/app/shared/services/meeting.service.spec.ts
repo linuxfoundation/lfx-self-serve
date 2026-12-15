@@ -1144,7 +1144,7 @@ describe('MeetingService sends the meeting ETag as If-Match', () => {
     expect(sentIfMatch(1)).toBeUndefined();
   });
 
-  it('drops the ETag when the write is refused as stale, so the retry cannot replay it', async () => {
+  it('keeps the ETag when the write is refused as stale, so a retry of the stale draft is refused again', async () => {
     get.mockReturnValue(of(detailResponse({ id: MEETING_UID }, '3')));
     put.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -1153,7 +1153,8 @@ describe('MeetingService sends the meeting ETag as If-Match', () => {
     await expect(firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest))).rejects.toBeInstanceOf(HttpErrorResponse);
     await firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest));
 
-    expect(sentIfMatch(1)).toBeUndefined();
+    expect(sentIfMatch(0)).toBe('3');
+    expect(sentIfMatch(1)).toBe('3');
     consoleError.mockRestore();
   });
 

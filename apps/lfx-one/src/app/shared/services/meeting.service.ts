@@ -132,8 +132,9 @@ export class MeetingService {
   private readonly meetingDetailCache = new Map<string, { observable: Observable<Meeting>; cachedAt: number }>();
   /**
    * The ETag (the meeting's revision) of the last detail fetch per meeting id. The PUT answers with
-   * no new ETag, so it is dropped after every meeting or occurrence update attempt (success or
-   * failure) and after a successful delete or cancel: the next edit has to read the meeting again first. An id with no entry sends no `If-Match`, and the server then
+   * no new ETag, so it is dropped after a successful update, delete or cancel: the next edit has to read
+   * the meeting again first. A failed update keeps it, so a retry of the same stale draft is refused
+   * with another 412 instead of going out unconditional; only a fresh fetch replaces it. An id with no entry sends no `If-Match`, and the server then
    * guards the write with a read of its own, so the write is never left worse off than before.
    */
   private readonly meetingEtags = new Map<string, string>();
@@ -547,7 +548,7 @@ export class MeetingService {
       // conflict banner reacts to) means the cached payload may already be stale regardless of why
       // the write failed. Without this, reopening the composer within the cache's TTL right after a
       // failed save -- exactly what Reload does -- served the pre-conflict payload straight back.
-      tap({ next: () => this.evictMeetingDetail(id), error: () => this.evictMeetingDetail(id) }),
+      tap({ next: () => this.evictMeetingDetail(id), error: () => this.meetingDetailCache.delete(id) }),
       catchError((error) => {
         console.error(`Failed to update meeting ${id}:`, error);
         return throwError(() => error);
@@ -588,7 +589,7 @@ export class MeetingService {
       .pipe(
         take(1),
         // See updateMeeting's identical comment: evicts on error too, not just success.
-        tap({ next: () => this.evictMeetingDetail(meetingId), error: () => this.evictMeetingDetail(meetingId) })
+        tap({ next: () => this.evictMeetingDetail(meetingId), error: () => this.meetingDetailCache.delete(meetingId) })
       );
   }
 

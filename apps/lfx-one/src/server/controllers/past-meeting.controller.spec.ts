@@ -513,6 +513,7 @@ describe('PastMeetingController.getPastMeetingSummaryRecord — ETag', () => {
 
     expect(meetingSvc.getPastMeetingSummaryWithEtag).toHaveBeenCalledWith(req, PAST_MEETING_UID, 'sum-1');
     expect(res.set).toHaveBeenCalledWith('ETag', '0');
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
     expect(res.json).toHaveBeenCalledWith({ uid: 'sum-1' });
   });
 
