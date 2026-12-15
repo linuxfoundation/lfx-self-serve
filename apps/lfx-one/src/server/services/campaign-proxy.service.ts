@@ -89,7 +89,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
-import { campaignNameEvent, campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import { campaignNameEvent, campaignNameRegion, campaignNameTargeting } from '@lfx-one/shared/utils/campaign-google-name.utils';
 import {
   googleDemandGenEventCopyJobsPrompt,
   googleDescriptionLengthPrompt,
@@ -4254,7 +4254,8 @@ function sanitizeDelimiter(value: string): string {
 export function buildCampaignName(body: CampaignCreateRequest, campaignType: string): string {
   const region = campaignNameRegion(body.countryCode);
   const adFormat = campaignType === 'Search' ? 'Search' : 'DG Display';
-  const targeting = campaignType === 'Search' ? 'Prospecting' : 'Intent';
+  // The create's Targeting choice (#7193), as the campaign-service path names it.
+  const targeting = campaignNameTargeting(body.googleTargeting);
   const funnel = campaignType === 'Search' ? 'BoFU' : 'MoFU';
   const project = sanitizeDelimiter(body.project || 'Linux Foundation');
   // Sanitized first, so a missing event name still throws before any budget is created, and trimmed,

@@ -16529,12 +16529,6 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * {@link demandGenAudienceError}: over exactly what the create sends, the shared judge the BFF refuses
-   * on, here with the account the picker read, so another account's Audience is refused too. The account
-   * is not judged until the list has loaded. Only for a caller answered yes: any other answer, `null`
-   * included, is {@link demandGenAudienceBlock}'s, which tells a denial from a check still to be made.
-   */
-  /**
    * {@link demandGenNoAudienceWarning}: the shared judge over what the create would send, while Demand Gen's
    * section is on screen and its audience picker is offered, so the advice it gives can be followed.
    */
@@ -16550,6 +16544,12 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
+  /**
+   * {@link demandGenAudienceError}: over exactly what the create sends, the shared judge the BFF refuses
+   * on, here with the account the picker read, so another account's Audience is refused too. The account
+   * is not judged until the list has loaded. Only for a caller answered yes: any other answer, `null`
+   * included, is {@link demandGenAudienceBlock}'s, which tells a denial from a check still to be made.
+   */
   private initDemandGenAudienceError(): Signal<string | null> {
     return computed(() => {
       void this.campaignFormRevision();

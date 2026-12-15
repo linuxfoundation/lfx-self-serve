@@ -7796,7 +7796,6 @@ export const GOOGLE_DEMAND_GEN_AUDIENCE_RESOURCE_PATTERN = /^customers\/([0-9]+)
 export const GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS =
   'The Demand Gen audience for the single ad group cannot be sent with named ad groups. Pick an audience on each ad group instead.';
 
-/** The note under the split when the single ad group's Audience is kept but not sent because the campaign is split (#5244). */
 /**
  * The warning when a Demand Gen create names no audience (#7193): no Audience and no demographics on the
  * single ad group, or on a named ad group. It does not hold Create; a campaign may rely on optimized
@@ -7805,6 +7804,7 @@ export const GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS =
 export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING =
   "No audience is set, so Google's optimized targeting alone decides who sees these ads. Pick an Audience or set demographics if this campaign should reach a defined audience.";
 
+/** The note under the split when the single ad group's Audience is kept but not sent because the campaign is split (#5244). */
 export const GOOGLE_DEMAND_GEN_AUDIENCE_HELD_WHILE_SPLIT =
   'The audience you picked for the single ad group is kept but not sent while the campaign is split into ad groups. Pick an audience on each ad group, or turn the split off to send it.';
 

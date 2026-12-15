@@ -4261,6 +4261,12 @@ describe('buildCampaignName (#7126)', () => {
     expect(buildCampaignName(body, 'Search').startsWith(prefix)).toBe(true);
   });
 
+  it("names the targeting segment from the create's choice, Prospecting by default (#7193)", () => {
+    const body = { eventName: 'KubeCon EU 2027', countryCode: 'ES', startDate: '2027-01-05' } as unknown as Parameters<typeof buildCampaignName>[0];
+    expect(buildCampaignName(body, 'Demand Gen')).toContain('| Conversions | Prospecting | DG Display |');
+    expect(buildCampaignName({ ...body, googleTargeting: 'retargeting' }, 'Demand Gen')).toContain('| Conversions | Retargeting | DG Display |');
+  });
+
   it('still refuses a missing event name when a year is sent', () => {
     const body = { eventYear: '2027', countryCode: 'ES' } as unknown as Parameters<typeof buildCampaignName>[0];
     expect(() => buildCampaignName(body, 'Search')).toThrow();
