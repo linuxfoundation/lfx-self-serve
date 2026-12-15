@@ -54,6 +54,7 @@ describe('VoteManageComponent', () => {
     getVote: Mock;
     fetchVote: Mock;
     createVote: Mock;
+    getVoteEtag: Mock;
     updateVote: Mock;
     enableVote: Mock;
     beginSpeculativeCreate: Mock;
@@ -134,6 +135,7 @@ describe('VoteManageComponent', () => {
       getVote: vi.fn().mockImplementation((id: string) => fetchVote(id)),
       fetchVote,
       createVote: vi.fn().mockReturnValue(of(unenrichedVote())),
+      getVoteEtag: vi.fn().mockReturnValue(null),
       updateVote: vi.fn().mockReturnValue(of(unenrichedVote())),
       enableVote: vi.fn().mockReturnValue(of({ uid: VOTE_UID, status: 'active' })),
       beginSpeculativeCreate: vi.fn().mockReturnValue(of(unenrichedVote())),
@@ -434,7 +436,7 @@ describe('VoteManageComponent', () => {
       expect(voteServiceMock.beginSpeculativeCreate).not.toHaveBeenCalled();
       expect(voteServiceMock.confirmSpeculativeVote).not.toHaveBeenCalled();
       expect(capturedConfirmation).toBeNull(); // no confirmation dialog in edit mode
-      expect(voteServiceMock.updateVote).toHaveBeenCalledWith(VOTE_UID, expect.objectContaining({ project_uid: PROJECT_UID }));
+      expect(voteServiceMock.updateVote).toHaveBeenCalledWith(VOTE_UID, expect.objectContaining({ project_uid: PROJECT_UID }), null);
       expect(voteServiceMock.enableVote).toHaveBeenCalledWith(VOTE_UID);
       expect(voteServiceMock.markVoteOpened).toHaveBeenCalledWith(VOTE_UID);
       expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
@@ -1648,6 +1650,20 @@ describe('VoteManageComponent', () => {
       expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: VOTE_STALE_WRITE_MESSAGE }));
       expect(voteServiceMock.enableVote).not.toHaveBeenCalled();
       expect(fixture.componentInstance.submitting()).toBe(false);
+    });
+
+    it('sends the ETag the vote was loaded with as If-Match, 0 included, even if the vote is read again before saving', async () => {
+      setRouteMode(VOTE_UID);
+      fetchVote.mockReturnValue(of(rankedVote()));
+      getProject.mockReturnValue(of({ uid: PROJECT_UID, writer: true }));
+      voteServiceMock.getVoteEtag.mockReturnValue('0');
+      const fixture = await createComponent();
+      voteServiceMock.getVoteEtag.mockReturnValue('9'); // a later read of the same vote must not change what this form sends
+
+      fixture.componentInstance.onSaveAsDraft();
+
+      expect(voteServiceMock.getVoteEtag).toHaveBeenCalledWith(VOTE_UID);
+      expect(voteServiceMock.updateVote).toHaveBeenCalledWith(VOTE_UID, expect.anything(), '0');
     });
 
     it('requires a complete roster before counting eligible voters for an existing Condorcet draft', async () => {

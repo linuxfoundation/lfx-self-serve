@@ -102,6 +102,8 @@ import { resolveEntityWriteSlug } from '@shared/utils/write-access.util';
 export class VoteManageComponent {
   // Private injections
   private readonly router = inject(Router);
+  /** The vote's ETag as read together with the body the form was built from; sent as `If-Match` so a save after someone else's is refused. */
+  private voteEtag: string | null = null;
   private readonly route = inject(ActivatedRoute);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly messageService = inject(MessageService);
@@ -301,7 +303,7 @@ export class VoteManageComponent {
 
     if (this.isEditMode() && this.voteId()) {
       const updateRequest = buildDraftUpdateVoteRequest(formValue, projectUid, this.vote()?.num_winners);
-      this.voteService.updateVote(this.voteId()!, updateRequest).subscribe({
+      this.voteService.updateVote(this.voteId()!, updateRequest, this.voteEtag).subscribe({
         next: () => {
           this.messageService.add({
             severity: 'success',
@@ -315,10 +317,7 @@ export class VoteManageComponent {
           this.messageService.add({
             severity: 'error',
             summary: 'Error',
-            detail:
-              error?.status === 412
-                ? VOTE_STALE_WRITE_MESSAGE
-                : `Failed to update ${this.voteLabel.singular.toLowerCase()}: ${error.message || 'Unknown error'}`,
+            detail: this.updateErrorDetail(error),
           });
           this.submitting.set(false);
         },
@@ -460,6 +459,11 @@ export class VoteManageComponent {
 
   // Private methods
 
+  /** The toast text for a refused update: a 412 means someone else saved the vote after this form was built, so nothing was saved. */
+  private updateErrorDetail(error: { status?: number; message?: string }): string {
+    return error?.status === 412 ? VOTE_STALE_WRITE_MESSAGE : `Failed to update ${this.voteLabel.singular.toLowerCase()}: ${error?.message || 'Unknown error'}`;
+  }
+
   /** Navigates back to the committee votes tab or the main votes page. */
   private navigateBack(): void {
     const ctx = this.committeeContext();
@@ -526,7 +530,7 @@ export class VoteManageComponent {
     if (this.isEditMode() && this.voteId()) {
       const updateRequest = buildUpdateVoteRequest(formValue, projectUid);
       // Update the vote first, then enable it to open immediately
-      this.voteService.updateVote(this.voteId()!, updateRequest).subscribe({
+      this.voteService.updateVote(this.voteId()!, updateRequest, this.voteEtag).subscribe({
         next: () => {
           this.voteService.enableVote(this.voteId()!).subscribe({
             next: () => {
@@ -554,10 +558,7 @@ export class VoteManageComponent {
           this.messageService.add({
             severity: 'error',
             summary: 'Error',
-            detail:
-              error?.status === 412
-                ? VOTE_STALE_WRITE_MESSAGE
-                : `Failed to update ${this.voteLabel.singular.toLowerCase()}: ${error.message || 'Unknown error'}`,
+            detail: this.updateErrorDetail(error),
           });
           this.submitting.set(false);
         },
@@ -765,6 +766,8 @@ export class VoteManageComponent {
             return this.voteService.getVote(voteId).pipe(
               tap((vote) => {
                 this.loading.set(false);
+                // Taken with the body the form is built from, so a later read of the same vote cannot change what a save sends.
+                this.voteEtag = this.voteService.getVoteEtag(voteId);
                 this.patchFormWithVote(vote);
               }),
               catchError(() => {

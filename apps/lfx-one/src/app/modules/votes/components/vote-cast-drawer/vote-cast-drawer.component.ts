@@ -126,6 +126,8 @@ export class VoteCastDrawerComponent {
   private readonly messageService = inject(MessageService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
+  /** The ballot's ETag as read together with the ballot the change editor shows; sent as `If-Match` so a change after someone else's is refused. */
+  private ballotEtag: string | null = null;
   private readonly platformId = inject(PLATFORM_ID);
   private readonly document = inject(DOCUMENT);
 
@@ -560,6 +562,8 @@ export class VoteCastDrawerComponent {
                 this.ballotError.set(true);
                 return null;
               }
+              // Taken with the ballot the editor shows, so a later read of the same ballot cannot change what a change sends.
+              this.ballotEtag = this.voteService.getBallotEtag(id);
               return ballot;
             }),
             catchError(() => {
@@ -800,7 +804,7 @@ export class VoteCastDrawerComponent {
     commentResponses: CommentResponseInput[] | undefined
   ): void {
     this.voteService
-      .updateMyResponse(voteUid, { abstain, user_vote_content: userVoteContent, comment_responses: commentResponses ?? [] })
+      .updateMyResponse(voteUid, { abstain, user_vote_content: userVoteContent, comment_responses: commentResponses ?? [] }, this.ballotEtag)
       .pipe(
         takeUntil(this.cancelSubmit$),
         takeUntilDestroyed(this.destroyRef),

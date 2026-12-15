@@ -740,48 +740,50 @@ describe('VoteService', () => {
   describe('vote ETag (If-Match on edit)', () => {
     const body = { name: 'Updated ballot' } as never;
 
-    it('sends the ETag the shared detail read returned as If-Match on the update, 0 included, and drops it once the update lands', () => {
+    it('sends the ETag it is handed as If-Match on the update, 0 included, and drops the remembered one once the update lands', () => {
       http.get.mockReturnValue(of(detailResponse(buildVote(), '0')));
       http.put.mockReturnValue(of(buildVote()));
 
       service.getVote('vote-1').subscribe();
       expect(service.getVoteEtag('vote-1')).toBe('0');
-      service.updateVote('vote-1', body).subscribe();
-      service.updateVote('vote-1', body).subscribe();
+      service.updateVote('vote-1', body, '0').subscribe();
 
       expect(http.put.mock.calls[0][2].headers.get('If-Match')).toBe('0');
       expect(service.getVoteEtag('vote-1')).toBeNull();
-      expect(http.put.mock.calls[1][2].headers).toBeUndefined();
     });
 
-    it('keeps the ETag after a refused update so a retry of the stale form is refused again, but drops the cached body', () => {
+    it('keeps the remembered ETag after a refused update, but drops the cached body', () => {
       http.get.mockReturnValue(of(detailResponse(buildVote(), '4')));
       http.put.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
 
       service.getVote('vote-1').subscribe();
-      service.updateVote('vote-1', body).subscribe({ error: () => undefined });
-      service.updateVote('vote-1', body).subscribe({ error: () => undefined });
+      service.updateVote('vote-1', body, '4').subscribe({ error: () => undefined });
 
       expect(http.put.mock.calls[0][2].headers.get('If-Match')).toBe('4');
-      expect(http.put.mock.calls[1][2].headers.get('If-Match')).toBe('4');
+      expect(service.getVoteEtag('vote-1')).toBe('4');
       service.getVote('vote-1').subscribe();
       expect(http.get).toHaveBeenCalledTimes(2);
     });
 
-    it('sends no If-Match when upstream sent no ETag, a weak one, or the read never happened', () => {
+    it('sends no If-Match when no ETag is handed over, or a weak or blank one', () => {
       http.put.mockReturnValue(of(buildVote()));
 
-      service.updateVote('never-read', body).subscribe();
-      http.get.mockReturnValue(of(detailResponse(buildVote({ uid: 'plain' }))));
-      service.getVote('plain').subscribe();
-      service.updateVote('plain', body).subscribe();
-      http.get.mockReturnValue(of(detailResponse(buildVote({ uid: 'weak' }), 'W/"abc"')));
-      service.getVote('weak').subscribe();
-      service.updateVote('weak', body).subscribe();
+      service.updateVote('a', body).subscribe();
+      service.updateVote('b', body, null).subscribe();
+      service.updateVote('c', body, 'W/"abc"').subscribe();
+      service.updateVote('d', body, '  ').subscribe();
 
       for (const call of http.put.mock.calls) {
         expect(call[2].headers).toBeUndefined();
       }
+    });
+
+    it('does not take a weak ETag from the shared read', () => {
+      http.get.mockReturnValue(of(detailResponse(buildVote({ uid: 'weak' }), 'W/"abc"')));
+
+      service.getVote('weak').subscribe();
+
+      expect(service.getVoteEtag('weak')).toBeNull();
     });
 
     it('does not take an ETag from the uncached or writer reads, so a poll cannot change what an open edit sends', () => {
@@ -1043,47 +1045,40 @@ describe('VoteService', () => {
       expect(next).toHaveBeenCalledWith(ballot);
     });
 
-    it('sends the ballot ETag read for the editor as If-Match on the change, and drops it once the change lands', () => {
+    it('exposes the ballot ETag read for the editor, 0 included, and sends the one it is handed as If-Match on the change', () => {
       const ballot = { vote_response_uid: 'vr-1', vote_uid: 'vote-1', abstained: false, poll_answers: [], comment_responses: [] };
       http.get.mockReturnValue(of(new HttpResponse({ body: ballot, headers: new HttpHeaders({ ETag: '0' }) })));
       http.put.mockReturnValue(of(undefined));
       const body = { abstain: false, user_vote_content: answers, comment_responses: [] };
 
       service.getMyVoteBallot('vote-1').subscribe();
-      service.updateMyResponse('vote-1', body).subscribe();
-      service.updateMyResponse('vote-1', body).subscribe();
+      expect(service.getBallotEtag('vote-1')).toBe('0');
+      service.updateMyResponse('vote-1', body, '0').subscribe();
 
       expect(http.put.mock.calls[0][2].headers.get('If-Match')).toBe('0');
-      expect(http.put.mock.calls[1][2].headers).toBeUndefined();
     });
 
-    it('keeps the ballot ETag after a refused change, so a retry of the stale ballot is refused again', () => {
-      http.get.mockReturnValue(of(new HttpResponse({ body: {}, headers: new HttpHeaders({ ETag: '4' }) })));
-      http.put.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
-      const body = { abstain: true, comment_responses: [] };
-
-      service.getMyVoteBallot('vote-1').subscribe();
-      service.updateMyResponse('vote-1', body).subscribe({ error: () => undefined });
-      service.updateMyResponse('vote-1', body).subscribe({ error: () => undefined });
-
-      expect(http.put.mock.calls[0][2].headers.get('If-Match')).toBe('4');
-      expect(http.put.mock.calls[1][2].headers.get('If-Match')).toBe('4');
-    });
-
-    it('sends no If-Match when the ballot read carried no ETag or a weak one', () => {
+    it('sends no If-Match on the change when no ETag, a weak one or a blank one is handed over', () => {
       http.put.mockReturnValue(of(undefined));
       const body = { abstain: true, comment_responses: [] };
 
-      http.get.mockReturnValue(of(new HttpResponse({ body: {} })));
-      service.getMyVoteBallot('vote-1').subscribe();
       service.updateMyResponse('vote-1', body).subscribe();
+      service.updateMyResponse('vote-1', body, null).subscribe();
+      service.updateMyResponse('vote-1', body, 'W/"abc"').subscribe();
 
+      for (const call of http.put.mock.calls) {
+        expect(call[2].headers).toBeUndefined();
+      }
+    });
+
+    it('does not remember a weak or missing ballot ETag', () => {
       http.get.mockReturnValue(of(new HttpResponse({ body: {}, headers: new HttpHeaders({ ETag: 'W/"abc"' }) })));
       service.getMyVoteBallot('vote-1').subscribe();
-      service.updateMyResponse('vote-1', body).subscribe();
+      expect(service.getBallotEtag('vote-1')).toBeNull();
 
-      expect(http.put.mock.calls[0][2].headers).toBeUndefined();
-      expect(http.put.mock.calls[1][2].headers).toBeUndefined();
+      http.get.mockReturnValue(of(new HttpResponse({ body: {} })));
+      service.getMyVoteBallot('vote-1').subscribe();
+      expect(service.getBallotEtag('vote-1')).toBeNull();
     });
 
     it('returns the accepted ballot when a bounded 404 retry observes index convergence', async () => {

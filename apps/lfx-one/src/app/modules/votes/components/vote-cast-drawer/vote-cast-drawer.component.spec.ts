@@ -73,7 +73,10 @@ async function setup(getVoteImpl: ReturnType<typeof vi.fn>, voteServiceOverrides
       provideNoopAnimations(),
       provideRouter([]),
       // The last-voter check (#4726) defaults to "not the last voter" so first submissions go straight through.
-      { provide: VoteService, useValue: { getVote, getMyWouldEndVote: vi.fn().mockReturnValue(of(false)), ...voteServiceOverrides } },
+      {
+        provide: VoteService,
+        useValue: { getVote, getMyWouldEndVote: vi.fn().mockReturnValue(of(false)), getBallotEtag: vi.fn().mockReturnValue(null), ...voteServiceOverrides },
+      },
       { provide: MessageService, useValue: { add: vi.fn() } },
       { provide: UserService, useValue: { impersonating } },
     ],
@@ -931,11 +934,15 @@ describe('VoteCastDrawerComponent — change mode and final notice (#4723)', () 
       expect(submitButton()?.disabled).toBe(false);
       submitButton()!.click();
       const answer = ranked ? { question_id: 'q1', ranked_choices: [{ choice_id: 'c1', choice_rank: 1 }] } : { question_id: 'q1', choice_ids: ['c1'] };
-      expect(updateMyResponse).toHaveBeenCalledWith(vote.uid, {
-        abstain: false,
-        user_vote_content: [answer],
-        comment_responses: [{ prompt_id: 'p1', comment_text: 'Draft revision' }],
-      });
+      expect(updateMyResponse).toHaveBeenCalledWith(
+        vote.uid,
+        {
+          abstain: false,
+          user_vote_content: [answer],
+          comment_responses: [{ prompt_id: 'p1', comment_text: 'Draft revision' }],
+        },
+        null
+      );
     }
   );
 
@@ -994,11 +1001,15 @@ describe('VoteCastDrawerComponent — change mode and final notice (#4723)', () 
     expect(component.commentForm.get('p1')?.value).toBe('Draft after fallback');
     expect(submitButton()?.disabled).toBe(false);
     submitButton()!.click();
-    expect(updateMyResponse).toHaveBeenCalledWith(vote.uid, {
-      abstain: false,
-      user_vote_content: [{ question_id: 'q1', ranked_choices: [{ choice_id: 'c1', choice_rank: 1 }] }],
-      comment_responses: [{ prompt_id: 'p1', comment_text: 'Draft after fallback' }],
-    });
+    expect(updateMyResponse).toHaveBeenCalledWith(
+      vote.uid,
+      {
+        abstain: false,
+        user_vote_content: [{ question_id: 'q1', ranked_choices: [{ choice_id: 'c1', choice_rank: 1 }] }],
+        comment_responses: [{ prompt_id: 'p1', comment_text: 'Draft after fallback' }],
+      },
+      null
+    );
   });
 
   it('prefills the submitted ballot, keeps it editable, and saves the change with PUT', async () => {
@@ -1024,11 +1035,15 @@ describe('VoteCastDrawerComponent — change mode and final notice (#4723)', () 
 
     expect(submitMyResponse).not.toHaveBeenCalled();
     // A cleared comment is sent as an empty list so it replaces the stored one.
-    expect(updateMyResponse).toHaveBeenCalledExactlyOnceWith(VOTE.uid, {
-      abstain: false,
-      user_vote_content: [{ question_id: 'q1', choice_ids: ['c1'] }],
-      comment_responses: [],
-    });
+    expect(updateMyResponse).toHaveBeenCalledExactlyOnceWith(
+      VOTE.uid,
+      {
+        abstain: false,
+        user_vote_content: [{ question_id: 'q1', choice_ids: ['c1'] }],
+        comment_responses: [],
+      },
+      null
+    );
     expect(TestBed.inject(MessageService).add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', summary: 'Vote updated' }));
     expect(emitted).toEqual([VOTE.uid]);
     expect(component.visible()).toBe(false);
@@ -1065,7 +1080,8 @@ describe('VoteCastDrawerComponent — change mode and final notice (#4723)', () 
       expect.objectContaining({
         abstain: false,
         user_vote_content: [{ question_id: 'q1', choice_ids: ['c1'] }],
-      })
+      }),
+      null
     );
   });
 
@@ -1082,11 +1098,15 @@ describe('VoteCastDrawerComponent — change mode and final notice (#4723)', () 
     expect(submitButton()?.disabled).toBe(false);
     submitButton()!.click();
 
-    expect(updateMyResponse).toHaveBeenCalledExactlyOnceWith(VOTE.uid, {
-      abstain: false,
-      user_vote_content: [{ question_id: 'q1', choice_ids: ['c2'] }],
-      comment_responses: BALLOT.comment_responses,
-    });
+    expect(updateMyResponse).toHaveBeenCalledExactlyOnceWith(
+      VOTE.uid,
+      {
+        abstain: false,
+        user_vote_content: [{ question_id: 'q1', choice_ids: ['c2'] }],
+        comment_responses: BALLOT.comment_responses,
+      },
+      null
+    );
   });
 
   it.each([
@@ -1154,11 +1174,15 @@ describe('VoteCastDrawerComponent — change mode and final notice (#4723)', () 
     component.abstainControl.setValue(true);
     component['onSubmit']();
 
-    expect(updateMyResponse).toHaveBeenCalledWith(VOTE.uid, {
-      abstain: true,
-      user_vote_content: undefined,
-      comment_responses: [{ prompt_id: 'p1', comment_text: 'Needs a second reading' }],
-    });
+    expect(updateMyResponse).toHaveBeenCalledWith(
+      VOTE.uid,
+      {
+        abstain: true,
+        user_vote_content: undefined,
+        comment_responses: [{ prompt_id: 'p1', comment_text: 'Needs a second reading' }],
+      },
+      null
+    );
   });
 
   it.each([
@@ -1253,11 +1277,15 @@ describe('VoteCastDrawerComponent — change mode and final notice (#4723)', () 
     expect(submitButton()?.disabled).toBe(false);
     submitButton()!.click();
 
-    expect(updateMyResponse).toHaveBeenCalledExactlyOnceWith(VOTE.uid, {
-      abstain: false,
-      user_vote_content: [{ question_id: 'q1', ranked_choices: expected.map((choiceId, index) => ({ choice_id: choiceId, choice_rank: index + 1 })) }],
-      comment_responses: [{ prompt_id: 'p1', comment_text: 'Comment correction' }],
-    });
+    expect(updateMyResponse).toHaveBeenCalledExactlyOnceWith(
+      VOTE.uid,
+      {
+        abstain: false,
+        user_vote_content: [{ question_id: 'q1', ranked_choices: expected.map((choiceId, index) => ({ choice_id: choiceId, choice_rank: index + 1 })) }],
+        comment_responses: [{ prompt_id: 'p1', comment_text: 'Comment correction' }],
+      },
+      null
+    );
   });
 
   it.each(['single_choice', 'multiple_choice'] as const)('does not populate a recorded ranked %s abstention on a comment-only save', async (type) => {
@@ -1283,11 +1311,15 @@ describe('VoteCastDrawerComponent — change mode and final notice (#4723)', () 
     (component.commentForm.get('p1') as unknown as FormControl<string>).setValue('Comment correction');
     component['onSubmit']();
     expect(component.form.get('q1')?.value).toEqual([]);
-    expect(updateMyResponse).toHaveBeenCalledExactlyOnceWith(VOTE.uid, {
-      abstain: true,
-      user_vote_content: undefined,
-      comment_responses: [{ prompt_id: 'p1', comment_text: 'Comment correction' }],
-    });
+    expect(updateMyResponse).toHaveBeenCalledExactlyOnceWith(
+      VOTE.uid,
+      {
+        abstain: true,
+        user_vote_content: undefined,
+        comment_responses: [{ prompt_id: 'p1', comment_text: 'Comment correction' }],
+      },
+      null
+    );
   });
   it('disables an emptied recorded ranking until the voter explicitly adds a choice', async () => {
     const ranked = {
@@ -1453,6 +1485,17 @@ describe('VoteCastDrawerComponent — change mode and final notice (#4723)', () 
     expect(el('vote-cast-submit-button')).toBeNull();
     component['onSubmit']();
     expect(updateMyResponse).toHaveBeenCalledOnce();
+  });
+
+  it('sends the ETag the ballot was loaded with as If-Match, 0 included, when the change is submitted', async () => {
+    const updateMyResponse = vi.fn().mockReturnValue(of(undefined));
+    const getBallotEtag = vi.fn().mockReturnValue('0');
+    await open(CHANGE_VOTE, { getMyVoteBallot: vi.fn().mockReturnValue(of(BALLOT)), getBallotEtag, updateMyResponse }, { changeMode: true });
+
+    fixture.componentInstance['onSubmit']();
+
+    expect(getBallotEtag).toHaveBeenCalledWith(VOTE.uid);
+    expect(updateMyResponse).toHaveBeenCalledWith(VOTE.uid, expect.anything(), '0');
   });
 
   it('closes with a reopen hint, without locking review, when the ballot changed after the editor read it (412)', async () => {

@@ -69,11 +69,12 @@ export class VoteService {
   private readonly voteDetailCache = new Map<string, { observable: Observable<Vote>; cachedAt: number }>();
   /**
    * A vote's ETag (its revision) as read by the shared detail request, kept beside the cached body so the two never
-   * disagree. Sent as `If-Match` on the vote's PUT. A failed update keeps it, so a retry of the same stale form is
-   * refused again; a successful write drops it, since the PUT returns no new ETag and the next edit reads the vote again.
+   * disagree. An editor takes it with `getVoteEtag` when it builds its form and sends that value back as `If-Match`, so
+   * a later read of the same vote cannot change what a form already open will send. A successful write drops it, since
+   * the PUT returns no new ETag and the next edit reads the vote again.
    */
   private readonly voteEtags = new Map<string, string>();
-  /** The caller's own ballot ETag as read for the change-ballot editor, keyed by vote uid; same lifecycle as `voteEtags`. */
+  /** The caller's own ballot ETag as last read for a vote, keyed by vote uid; an editor takes it with `getBallotEtag`. */
   private readonly ballotEtags = new Map<string, string>();
   private readonly recentlyOpenedVotes: WritableSignal<Map<string, number>> = signal(new Map());
   // Status a fetched row already confirmed past Draft for a just-opened vote still awaiting its invitation count
@@ -351,17 +352,26 @@ export class VoteService {
     return this.speculativeVote?.state === 'pending';
   }
 
-  /** The vote's ETag as last read for an edit, or null when upstream sent none (the write is then unconditional). */
+  /** The vote's ETag as last read, or null when upstream sent none (the write is then unconditional). Read it when the form is built. */
   public getVoteEtag(voteUid: string): string | null {
     return this.voteEtags.get(voteUid) ?? null;
   }
 
-  public updateVote(voteUid: string, voteData: UpdateVoteRequest): Observable<Vote> {
-    return this.http.put<Vote>(`/api/votes/${encodeURIComponent(voteUid)}`, voteData, { headers: this.ifMatchHeaders(this.voteEtags.get(voteUid)) }).pipe(
+  /** The caller's own ballot ETag as last read, or null when upstream sent none. Read it when the editor loads the ballot. */
+  public getBallotEtag(voteUid: string): string | null {
+    return this.ballotEtags.get(voteUid) ?? null;
+  }
+
+  /**
+   * Updates a vote. `ifMatch` is the ETag the edit form was built from (`getVoteEtag` at that moment); upstream refuses the
+   * write with 412 if the vote changed since. A refused write leaves the caller's ETag alone, so a retry of the same stale
+   * form is refused again; only the cached body goes, so the next read sees what changed.
+   */
+  public updateVote(voteUid: string, voteData: UpdateVoteRequest, ifMatch: string | null = null): Observable<Vote> {
+    return this.http.put<Vote>(`/api/votes/${encodeURIComponent(voteUid)}`, voteData, { headers: this.ifMatchHeaders(ifMatch) }).pipe(
       take(1),
       tap({
         next: () => this.evictVoteDetail(voteUid),
-        // The ETag stays so a retry is refused again; only the cached body goes, so the next read sees what changed.
         error: () => this.voteDetailCache.delete(voteUid),
       })
     );
@@ -762,14 +772,8 @@ export class VoteService {
   }
 
   /** Changes the caller's own submitted ballot (#4723); the BFF resolves which ballot from the caller's identity. */
-  public updateMyResponse(voteUid: string, body: UpdateMyVoteResponseRequest): Observable<void> {
-    return this.http
-      .put<void>(`/api/votes/${encodeURIComponent(voteUid)}/my-response`, body, { headers: this.ifMatchHeaders(this.ballotEtags.get(voteUid)) })
-      .pipe(
-        take(1),
-        // Dropped on success only: a refused write keeps it so a retry of the same stale ballot is refused again.
-        tap(() => this.ballotEtags.delete(voteUid))
-      );
+  public updateMyResponse(voteUid: string, body: UpdateMyVoteResponseRequest, ifMatch: string | null = null): Observable<void> {
+    return this.http.put<void>(`/api/votes/${encodeURIComponent(voteUid)}/my-response`, body, { headers: this.ifMatchHeaders(ifMatch) }).pipe(take(1));
   }
 
   /**
@@ -1000,8 +1004,9 @@ export class VoteService {
   }
 
   /** `If-Match` for a write guarded by an ETag read earlier; `0` is a real revision, so only a missing one omits the header. */
-  private ifMatchHeaders(etag: string | undefined): HttpHeaders | undefined {
-    return etag === undefined ? undefined : new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: etag });
+  private ifMatchHeaders(etag: string | null): HttpHeaders | undefined {
+    const value = etag?.trim();
+    return value && !value.startsWith('W/') ? new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: value }) : undefined;
   }
 
   private evictVoteDetail(voteUid: string): void {
