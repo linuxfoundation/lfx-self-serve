@@ -566,9 +566,9 @@ describe('expandRecurrenceDates', () => {
   });
 
   it.each([0, -1, NaN, Infinity])('returns empty for invalid repeat_interval=%s', (interval) => {
-    expect(
-      expandRecurrenceDates('2026-10-01T10:00:00Z', { type: RecurrenceType.DAILY, repeat_interval: interval } as MeetingRecurrence, 60, [], NOW)
-    ).toEqual([]);
+    expect(expandRecurrenceDates('2026-10-01T10:00:00Z', { type: RecurrenceType.DAILY, repeat_interval: interval } as MeetingRecurrence, 60, [], NOW)).toEqual(
+      []
+    );
   });
 
   it('never emits a date before the series start', () => {
