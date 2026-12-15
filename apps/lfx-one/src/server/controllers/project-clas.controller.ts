@@ -67,7 +67,7 @@ export class ProjectClasController {
       });
       res.setHeader('Cache-Control', 'no-store');
       res.json(detail);
-    } catch (error) {
+    } catch (error: unknown) {
       next(error);
     }
   }

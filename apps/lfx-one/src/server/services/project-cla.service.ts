@@ -3,6 +3,7 @@
 
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, SALESFORCE_ID_PATTERN } from '@lfx-one/shared/constants';
 import type { ProjectClaGroup, ProjectClaGroupDetail, ProjectClaGroupProject } from '@lfx-one/shared/interfaces';
+import { isHttpsUrl } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
 import type { EasyClaGroupProject, EasyClaGroupSummary, EasyClaGroupSummaryList, EasyClaTemplate } from '../types/cla.types';
@@ -67,16 +68,6 @@ export function toProjectClaGroup(group: EasyClaGroupSummary): ProjectClaGroup {
   };
 }
 
-/** Only an https address leaves the server, so the lens never binds another scheme into a link. */
-function templatePdfUrl(value: string | undefined): string | null {
-  if (!value) return null;
-  try {
-    return new URL(value).protocol === 'https:' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -117,15 +108,14 @@ export class ProjectClaService {
     return (await this.listClaGroupSummaries(req, projectSfid)).map(toProjectClaGroup);
   }
 
-  /** Template PDF addresses go to LF staff only: EasyCLA stores the files as public objects, so the address is the access. */
   public async getClaGroupDetail(req: Request, summary: EasyClaGroupSummary): Promise<ProjectClaGroupDetail> {
     const group = toProjectClaGroup(summary);
     const [templateName, isLfStaff] = await Promise.all([this.getTemplateName(req, group.templateId), this.projectClaAccessService.isLfStaff(req)]);
     return {
       ...group,
       templateName,
-      iclaPdfUrl: isLfStaff ? templatePdfUrl(summary.icla_pdf_url) : null,
-      cclaPdfUrl: isLfStaff ? templatePdfUrl(summary.ccla_pdf_url) : null,
+      iclaPdfUrl: isLfStaff && isHttpsUrl(summary.icla_pdf_url) ? (summary.icla_pdf_url ?? null) : null,
+      cclaPdfUrl: isLfStaff && isHttpsUrl(summary.ccla_pdf_url) ? (summary.ccla_pdf_url ?? null) : null,
     };
   }
 
@@ -156,7 +146,6 @@ export class ProjectClaService {
     return upstream?.list ?? [];
   }
 
-  /** A failed lookup leaves the name empty: the page still shows the group, and the name is not worth an error. */
   private async getTemplateName(req: Request, templateId: string): Promise<string> {
     if (!templateId) return '';
     const operation = 'get_project_cla_template_name';

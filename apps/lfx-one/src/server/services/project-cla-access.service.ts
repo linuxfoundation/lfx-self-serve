@@ -48,7 +48,6 @@ export class ProjectClaAccessService {
     }
   }
 
-  /** Fails closed: a failed read answers `false`. */
   public async isLfStaff(req: Request): Promise<boolean> {
     const operation = 'check_project_cla_lf_staff';
     try {
