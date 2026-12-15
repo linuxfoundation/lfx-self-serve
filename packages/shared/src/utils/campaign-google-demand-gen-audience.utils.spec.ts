@@ -3,12 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS } from '../constants/campaign.constants';
+import { GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS, GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING } from '../constants/campaign.constants';
 import {
   googleDemandGenAudienceCarried,
   googleDemandGenAudienceRefusal,
-  googleDemandGenAudiencesRefusal,
   googleDemandGenAudienceTypeRefusal,
+  googleDemandGenAudiencesRefusal,
+  googleDemandGenNoAudienceWarning,
 } from './campaign-google-demand-gen-audience.utils';
 
 const OWNER = 'The Demand Gen audience';
@@ -101,5 +102,34 @@ describe('googleDemandGenAudienceTypeRefusal', () => {
     expect(googleDemandGenAudienceTypeRefusal(AUDIENCE, [{ audience: AUDIENCE }, { audience: 7 }, { audience: ['x'] }])).toBe(
       'The audience of Demand Gen ad group 2 must be a Google Ads Audience resource name.'
     );
+  });
+});
+
+describe('googleDemandGenNoAudienceWarning (#7193)', () => {
+  const audience = 'customers/123/audiences/456';
+
+  it('warns when the single ad group has neither an Audience nor demographics', () => {
+    expect(googleDemandGenNoAudienceWarning({})).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING);
+    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: '  ', demandGenDemographics: { ageRanges: [] } })).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING);
+  });
+
+  it('is silent when the single ad group has an Audience or demographics that name a value', () => {
+    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: audience })).toBeNull();
+    expect(googleDemandGenNoAudienceWarning({ demandGenDemographics: { ageRanges: ['AGE_RANGE_25_34'] } })).toBeNull();
+  });
+
+  it('with named ad groups, warns when any group reaches no audience, whatever the single group holds', () => {
+    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: audience, demandGenAdGroups: [{ name: 'A', audience }, { name: 'B' }] })).toBe(
+      GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING
+    );
+    expect(
+      googleDemandGenNoAudienceWarning({
+        demandGenAdGroups: [
+          { name: 'A', audience },
+          { name: 'B', demographics: { genders: ['FEMALE'] } },
+        ],
+      })
+    ).toBeNull();
+    expect(googleDemandGenNoAudienceWarning({ demandGenAdGroups: [null] })).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING);
   });
 });

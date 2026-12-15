@@ -31,6 +31,7 @@ import type {
   GOOGLE_BIDDING_STRATEGIES,
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_CAMPAIGN_CHANNELS,
+  GOOGLE_CAMPAIGN_TARGETINGS,
   GOOGLE_CHANNELS_WITH_CREATIVE,
   GOOGLE_USER_LIST_TYPE_FILTER_ALL,
   GOOGLE_USER_LIST_TYPE_GROUPS,
@@ -129,6 +130,9 @@ export type CampaignStatus = 'draft' | 'paused' | 'enabled' | 'removed' | 'limit
 export type CampaignType = 'search' | 'demand-gen' | 'performance-max' | 'video' | 'display' | 'sponsored' | 'social';
 
 export type GoogleCampaignChannel = (typeof GOOGLE_CAMPAIGN_CHANNELS)[number];
+
+/** The Targeting segment chosen for a Google create's convention names (#7193). */
+export type GoogleCampaignTargeting = (typeof GOOGLE_CAMPAIGN_TARGETINGS)[number];
 
 /** One ticked Google channel's share of the daily budget when several are created together. */
 export interface GoogleChannelBudgetShare {
@@ -2252,6 +2256,8 @@ export interface CampaignImplementationDraft {
    * one the create would send. Absent restores the default, `image`.
    */
   demandGenAdFormat?: GoogleDemandGenAdFormat;
+  /** The Targeting segment chosen for the Google campaign names (#7193). Absent restores the default, Prospecting. */
+  googleTargeting?: GoogleCampaignTargeting;
   /**
    * Whether the Demand Gen campaign is split into named ad groups (#5226). Absent restores the
    * default, off, which sends the single ad exactly as before.
@@ -7269,6 +7275,11 @@ export interface CampaignCreateRequest {
    * year the dates write when no start day can be placed. Absent when the dates name no year.
    */
   eventYear?: string;
+  /**
+   * The Targeting segment of the Google campaign names (#7193): Prospecting, Retargeting or Other. The
+   * BFF reads an absent or unknown value as Prospecting.
+   */
+  googleTargeting?: GoogleCampaignTargeting;
   countryCode: string;
   registrationUrl: string;
   hsToken?: string;

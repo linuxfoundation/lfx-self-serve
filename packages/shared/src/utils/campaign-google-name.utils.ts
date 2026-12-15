@@ -1,8 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CAMPAIGN_NAME_REGION_BY_COUNTRY, GOOGLE_CAMPAIGN_NAME_TOKENS } from '../constants/campaign.constants';
-import { GoogleCampaignChannel } from '../interfaces/campaign.interface';
+import {
+  CAMPAIGN_NAME_REGION_BY_COUNTRY,
+  GOOGLE_CAMPAIGN_NAME_TOKENS,
+  GOOGLE_CAMPAIGN_TARGETING_DEFAULT,
+  GOOGLE_CAMPAIGN_TARGETING_LABELS,
+  GOOGLE_CAMPAIGN_TARGETINGS,
+} from '../constants/campaign.constants';
+import { GoogleCampaignChannel, GoogleCampaignTargeting } from '../interfaces/campaign.interface';
 import { campaignEventStartDate } from './campaign.utils';
 
 /** A request body is untrusted, so anything but a string reads as empty rather than throwing. */
@@ -52,10 +58,24 @@ export function campaignNameEvent(eventName: string, eventYear: unknown): string
 }
 
 /**
+ * The Targeting segment (#7193): the label of the choice made on the create, `Prospecting`,
+ * `Retargeting` or `Other` as the naming doc lists them. Absent, or anything that is not one of the
+ * three, reads as Prospecting, since a request body is untrusted and an event campaign prospects unless
+ * told otherwise.
+ */
+export function campaignNameTargeting(targeting: unknown): string {
+  const key = (GOOGLE_CAMPAIGN_TARGETINGS as readonly unknown[]).includes(targeting)
+    ? (targeting as GoogleCampaignTargeting)
+    : GOOGLE_CAMPAIGN_TARGETING_DEFAULT;
+  return GOOGLE_CAMPAIGN_TARGETING_LABELS[key];
+}
+
+/**
  * A Google campaign's name in the marketing convention (#6508), with no date:
  * `Events | <event> | <region> | Conversions | <targeting> | <ad format> | <foundation> | <funnel>`.
- * Targeting and funnel follow the convention the team already reports on: Search is `Prospecting`
- * and `BoFU`, every other type `Intent` and `MoFU`. A `|` in the event name becomes `-`, so it cannot
+ * Targeting is the choice made on the create ({@link campaignNameTargeting}, #7193), Prospecting unless
+ * another was chosen. Funnel follows the convention the team already reports on: Search is `BoFU`,
+ * every other type `MoFU`. A `|` in the event name becomes `-`, so it cannot
  * add a segment. campaign-service adds a short brief id to keep the name unique in the account
  * (linuxfoundation/lfx-v2-campaign-service#697). With no event name there is no name to give, so it
  * is `''`, and campaign-service keeps its own; a missing country is `Global`. A value that is not a
@@ -63,7 +83,13 @@ export function campaignNameEvent(eventName: string, eventYear: unknown): string
  * year when the name has none ({@link campaignNameEvent}, #7126); the year is the event's, never the
  * campaign's start, since a 2027 event's campaign can start in 2026.
  */
-export function googleCampaignConventionName(input: { eventName: unknown; countryCode: unknown; channel: GoogleCampaignChannel; eventYear?: unknown }): string {
+export function googleCampaignConventionName(input: {
+  eventName: unknown;
+  countryCode: unknown;
+  channel: GoogleCampaignChannel;
+  eventYear?: unknown;
+  targeting?: unknown;
+}): string {
   const eventName = text(input.eventName).replace(/\|/g, '-').trim();
   if (eventName === '') return '';
   const search = input.channel === 'search';
@@ -72,7 +98,7 @@ export function googleCampaignConventionName(input: { eventName: unknown; countr
     campaignNameEvent(eventName, input.eventYear),
     campaignNameRegion(input.countryCode),
     'Conversions',
-    search ? 'Prospecting' : 'Intent',
+    campaignNameTargeting(input.targeting),
     GOOGLE_CAMPAIGN_NAME_TOKENS[input.channel],
     campaignNameFoundation(eventName),
     search ? 'BoFU' : 'MoFU',

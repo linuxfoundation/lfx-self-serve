@@ -134,6 +134,17 @@ describe('ImplementationTabComponent demand gen audience', () => {
     expect((await requestOf(c))['demandGenAudience']).toBe(AUDIENCE_A);
   });
 
+  it('warns, without holding Create, while the Demand Gen campaign has no audience, and clears on a pick (#7193)', async () => {
+    await setup();
+    const c = seedDemandGen();
+    expect(query('implementation-demand-gen-no-audience-warning')?.textContent).toContain("Google's optimized targeting alone");
+    expect(c['canSubmit']()).toBe(true);
+
+    c['onDemandGenAudiencePicked'](null, AUDIENCE_B);
+    fixture.detectChanges();
+    expect(query('implementation-demand-gen-no-audience-warning')).toBeNull();
+  });
+
   it('picks through the combobox itself', async () => {
     await setup();
     const c = seedDemandGen();
