@@ -202,6 +202,16 @@ describe('ProjectApplicationFormComponent field labels, tooltips and mission pre
     );
   });
 
+  it('says the mission is required, not to complete it, when the field is empty', async () => {
+    await render(null, 'create');
+    form().patchValue({ ...VALID, mission_statement: '' });
+    submit();
+    fixture.detectChanges();
+    const message = fixture.nativeElement.querySelector('[data-testid="project-application-form-mission-error"]')?.textContent ?? '';
+    expect(message).toContain('Mission statement is required.');
+    expect(message).not.toContain('opening words');
+  });
+
   it('accepts a mission written after the prefix', async () => {
     await render(null, 'create');
     form().patchValue({ ...VALID, mission_statement: 'The mission of the project is to build shared tooling.' });
