@@ -8,6 +8,7 @@ import { outputFromObservable, takeUntilDestroyed, toObservable, toSignal } from
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { CampaignService } from '@services/campaign.service';
 import {
+  attachExceedsCombinedCap,
   buildCampaignSurveyAudiencePlan,
   campaignEventPageKey,
   campaignUpcomingEventDates,
@@ -32,6 +33,7 @@ import {
 } from 'rxjs';
 
 import {
+  AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS,
   AUDIENCE_ATTACH_MAX_LIST_IDS,
   AUDIENCE_BUILD_MODES,
   AUDIENCE_DESCRIBE_DEBOUNCE_MS,
@@ -1033,7 +1035,7 @@ export class AudienceBuilderTabComponent {
   protected readonly registrantsEvent = computed(() => (this.registrantsRow() === null ? '' : this.loadedRegistrantsEdition()));
 
   /** The existing registrants list id, which goes up as the edition rather than as a plain id. */
-  private readonly registrantsSentId = computed(() => {
+  protected readonly registrantsSentId = computed(() => {
     const row = this.registrantsRow();
     return this.registrantsEvent() !== '' && row !== null ? row.listId : '';
   });
@@ -1904,14 +1906,30 @@ export class AudienceBuilderTabComponent {
    * exclusions this attach records are the ones ticked from that fetch, so attaching while it is in
    * flight or failed records a send with no GDPR/CASL suppression.
    */
-  protected readonly canUseSelectionDirectly = computed(() => this.canUseExistingMaster() && this.inclusion().size > 0 && this.listLimitMessage() === '');
+  protected readonly canUseSelectionDirectly = computed(() => this.canUseExistingMaster() && this.inclusion().size > 0 && this.directUseLimitMessage() === '');
 
   /**
-   * Why direct use is off when the only obstacle is the selection's size; '' otherwise. The BFF
-   * refuses more than AUDIENCE_ATTACH_MAX_LIST_IDS include ids, so offering the action past that
-   * only produced a failed attach.
+   * Why direct use is off when the only obstacle is the selection's size; '' otherwise. Two bounds
+   * apply, and offering the action past either only produced a failed attach: the per-array cap
+   * (`listLimitMessage`, AUDIENCE_ATTACH_MAX_LIST_IDS selected or excluded), and campaign-service's
+   * cap on include lists and suppressions together (AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS), which
+   * applies only when several lists go up as include ids -- a single list is sent as the master,
+   * which that cap does not cover -- and counts the exclusions the attach actually posts.
    */
-  protected readonly directUseLimitMessage = computed(() => this.listLimitMessage());
+  protected readonly directUseLimitMessage = computed(() => {
+    const perArray = this.listLimitMessage();
+    if (perArray !== '') {
+      return perArray;
+    }
+    // A direct attach is also capped on both sides together (compose is not), so only this action
+    // checks it, on what it posts: several lists as include ids, and `sentExcludeIds` (the
+    // registrants list goes up as its edition, outside the count).
+    const includes = this.inclusion().size;
+    if (attachExceedsCombinedCap(includes > 1 ? includes : 0, this.sentExcludeIds().length)) {
+      return `Select and exclude at most ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS} lists together. One attach can carry at most ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS}.`;
+    }
+    return '';
+  });
 
   /**
    * Why a compose or a direct attach of the current selection would be refused by the BFF's
@@ -4102,6 +4120,11 @@ export class AudienceBuilderTabComponent {
     const sentExclusions = requestedExclusions;
     if (sentExclusions.length > AUDIENCE_ATTACH_MAX_LIST_IDS) {
       this.attachError.set(`At most ${AUDIENCE_ATTACH_MAX_LIST_IDS} lists can be excluded from one send.`);
+      return;
+    }
+    // One include goes up as the master, which campaign-service does not cap together.
+    if (attachExceedsCombinedCap(includes.length > 1 ? includes.length : 0, sentExclusions.length)) {
+      this.attachError.set(`One attach can name at most ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS} lists, sent to and excluded together.`);
       return;
     }
     if (sentExclusions.length === 0) {

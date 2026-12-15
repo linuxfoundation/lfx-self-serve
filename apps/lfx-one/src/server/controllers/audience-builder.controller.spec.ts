@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { AUDIENCE_CUSTOM_OPERATORS, AUDIENCE_SPEAKER_SCOPES } from '@lfx-one/shared/constants';
+import {
+  AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS,
+  AUDIENCE_ATTACH_MAX_LIST_IDS,
+  AUDIENCE_CUSTOM_OPERATORS,
+  AUDIENCE_PREVIEW_MAX_LIST_IDS,
+  AUDIENCE_SPEAKER_SCOPES,
+} from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -587,8 +593,12 @@ describe('composeMaster', () => {
   // compose shares the array helper with attach, so the bound is pinned at BOTH callers -- a cap
   // on one leaves the other as the way in, and compose is the one that CREATES a HubSpot list.
   it.each([
-    ['too many ids', { listIds: Array.from({ length: 51 }, (_unused, i) => `${i}`) }, 'listIds'],
-    ['too many exclusions', { listIds: ['10'], excludeListIds: Array.from({ length: 51 }, (_unused, i) => `${i}`) }, 'excludeListIds'],
+    ['too many ids', { listIds: Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS + 1 }, (_unused, i) => `${i}`) }, 'listIds'],
+    [
+      'too many exclusions',
+      { listIds: ['10'], excludeListIds: Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS + 1 }, (_unused, i) => `${i}`) },
+      'excludeListIds',
+    ],
     ['an over-long exclusion id', { listIds: ['10'], excludeListIds: ['5'.repeat(65)] }, 'excludeListIds'],
     // `?? []` replaced an explicit null before validation, so it composed with no exclusions.
     ['a null exclusion list', { listIds: ['10'], excludeListIds: null }, 'excludeListIds'],
@@ -779,6 +789,14 @@ describe('composeMaster payload', () => {
   });
 });
 
+describe('previewCount bound', () => {
+  it('keeps preview-count at its own 50-list bound, not the 200 attach cap', async () => {
+    const ids = Array.from({ length: AUDIENCE_PREVIEW_MAX_LIST_IDS + 1 }, (_, i) => String(1000 + i));
+    await controller.previewCount(buildReq({ listIds: ids }), buildRes(), next);
+    expect(nextError(next).toResponse()['errors']).toMatchObject([{ field: 'listIds' }]);
+  });
+});
+
 describe('attachExisting', () => {
   const attached = {
     master: { listId: '501', name: 'Prospects', hubspotUrl: 'u' },
@@ -810,6 +828,47 @@ describe('attachExisting', () => {
     expect(nextError(next).toResponse()['errors']).toMatchObject([{ field: 'currentRegistrantsEvent' }]);
   });
 
+  it("accepts campaign-service's own per-array bound, not a narrower one", async () => {
+    proxyMethods.attachExisting.mockResolvedValue(attached);
+    const ids = (from: number, n: number) => Array.from({ length: n }, (_, i) => String(from + i));
+    // 150 includes and 50 suppressions: each under the per-array cap, exactly the combined cap.
+    await controller.attachExisting(
+      buildReq({ briefId: 'brief-1', includeListIds: ids(1000, 150), suppressionListIds: ids(5000, AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 150) }),
+      buildRes(),
+      next
+    );
+    expect(next).not.toHaveBeenCalled();
+    expect(proxyMethods.attachExisting).toHaveBeenCalledTimes(1);
+    expect(AUDIENCE_ATTACH_MAX_LIST_IDS).toBe(200);
+  });
+
+  it('refuses includes and suppressions that together pass the combined cap, before the upstream call', async () => {
+    const ids = (from: number, n: number) => Array.from({ length: n }, (_, i) => String(from + i));
+    await controller.attachExisting(
+      buildReq({ briefId: 'brief-1', includeListIds: ids(1000, 150), suppressionListIds: ids(5000, AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 149) }),
+      buildRes(),
+      next
+    );
+    expect(proxyMethods.attachExisting).not.toHaveBeenCalled();
+    expect(nextError(next).toResponse()['errors']).toMatchObject([{ field: 'suppressionListIds' }]);
+    expect(JSON.stringify(nextError(next).toResponse())).toContain(`together cannot name more than ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS}`);
+  });
+
+  it('does not apply the combined cap to the single-master form, which campaign-service does not cap together', async () => {
+    proxyMethods.attachExisting.mockResolvedValue(attached);
+    const sup = Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS }, (_, i) => String(5000 + i));
+    await controller.attachExisting(buildReq({ briefId: 'brief-1', masterListId: '501', suppressionListIds: sup }), buildRes(), next);
+    expect(next).not.toHaveBeenCalled();
+    expect(proxyMethods.attachExisting).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts distinct ids on each side for the combined cap, as campaign-service does', async () => {
+    proxyMethods.attachExisting.mockResolvedValue(attached);
+    const sup = Array.from({ length: AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 1 }, (_, i) => String(5000 + i));
+    await controller.attachExisting(buildReq({ briefId: 'brief-1', includeListIds: ['1000', '1000'], suppressionListIds: sup }), buildRes(), next);
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it('forwards a trimmed registrants edition on attach, and leaves a blank one out', async () => {
     proxyMethods.attachExisting.mockResolvedValue(attached);
 
@@ -839,7 +898,11 @@ describe('attachExisting', () => {
   // is an unbounded upstream payload reachable by any campaign manager. REFUSED, not truncated:
   // dropping ids past a cap would record a send with less suppression than was asked for.
   it.each([
-    ['too many suppression ids', { suppressionListIds: Array.from({ length: 51 }, (_unused, i) => `${i}`) }, 'suppressionListIds'],
+    [
+      'too many suppression ids',
+      { suppressionListIds: Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS + 1 }, (_unused, i) => `${i}`) },
+      'suppressionListIds',
+    ],
     ['an over-long suppression id', { suppressionListIds: ['2'.repeat(65)] }, 'suppressionListIds'],
     ['an over-long master list id', { masterListId: '5'.repeat(65) }, 'masterListId'],
     ['an over-long inclusion summary', { suppressionListIds: ['201'], inclusionSummary: 'x'.repeat(2_001) }, 'inclusionSummary'],
@@ -925,7 +988,7 @@ describe('attachExisting', () => {
     ['neither a master nor include lists', {}, 'masterListId'],
     ['an empty include list', { includeListIds: [] }, 'includeListIds'],
     ['a blank include id', { includeListIds: ['101', ' '] }, 'includeListIds'],
-    ['too many include ids', { includeListIds: Array.from({ length: 51 }, (_unused, i) => `${i}`) }, 'includeListIds'],
+    ['too many include ids', { includeListIds: Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS + 1 }, (_unused, i) => `${i}`) }, 'includeListIds'],
   ])('refuses %s', async (_label, overrides, field) => {
     await controller.attachExisting(buildReq({ briefId: 'brief-1', ...overrides }), buildRes(), next);
 
