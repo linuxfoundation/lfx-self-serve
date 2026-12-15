@@ -11,87 +11,229 @@ import { EventUidResolver } from './event-uid-resolver.service';
 interface Row {
   EVENT_ID: string | null;
   EVENT_URL: string | null;
+  EVENT_REGISTRATION_URL: string | null;
 }
 
-function setup(rows: Row[] | Error) {
+const req = {} as never;
+const upstream = (statusCode: number, errorBody?: unknown) => Object.assign(new Error('upstream'), { statusCode, errorBody });
+/** What the proxy does for one `GET /events/resolve` call: an answer, or an error to throw. */
+type ServiceReply = { event_uid: string } | Error;
+type ServiceReplies = (query: Record<string, string>) => ServiceReply;
+
+/** A proxy that has no event service behind it: every call fails like a network error, so these cases run on the warehouse alone. */
+const networkDown: ServiceReplies = () => new Error('connect ECONNREFUSED');
+
+function setup(rows: Row[] | Error, replies: ServiceReplies = networkDown) {
   const execute = vi.fn(async () => {
     if (rows instanceof Error) throw rows;
     return { rows };
   });
+  const proxyRequest = vi.fn(async (_req: unknown, _service: string, _path: string, _method: string, query: Record<string, string>) => {
+    const reply = replies(query);
+    if (reply instanceof Error) throw reply;
+    return reply;
+  });
   let clock = 0;
-  const resolver = new EventUidResolver({ execute } as never, () => clock);
-  return { resolver, execute, advance: (ms: number) => (clock += ms) };
+  const resolver = new EventUidResolver({ execute } as never, () => clock, { proxyRequest } as never);
+  return { resolver, execute, proxyRequest, advance: (ms: number) => (clock += ms) };
 }
 
-const row = (id: string, url: string): Row => ({ EVENT_ID: id, EVENT_URL: url });
+const row = (id: string, url: string, registrationUrl: string | null = null): Row => ({
+  EVENT_ID: id,
+  EVENT_URL: url,
+  EVENT_REGISTRATION_URL: registrationUrl,
+});
+const notFound = () => upstream(404, { code: 'not_found' });
 
 describe('EventUidResolver', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('uses the warehouse EVENT_ID, never the slug, and never selects a column the table lacks', async () => {
     const { resolver, execute } = setup([row('abc123', 'https://events.linuxfoundation.org/agntcon/')]);
-    expect(await resolver.resolve(undefined, 'agntcon')).toEqual({ eventUid: 'abc123' });
+    expect(await resolver.resolve(req, 'agntcon')).toEqual({ eventUid: 'abc123' });
     expect((execute.mock.calls[0] as unknown[])[0]).not.toContain('PROJECT_SLUG');
   });
 
   it('is null for an event with no warehouse row: nothing outside the warehouse supplies an event_uid', async () => {
-    expect(await setup([]).resolver.resolve(undefined, 'nope')).toBeNull();
+    expect(await setup([]).resolver.resolve(req, 'nope')).toBeNull();
   });
 
   it('is null when the slug is ambiguous: two pages, or two ids for one page', async () => {
     const twoPages = setup([row('a', 'https://one.example/events/x'), row('b', 'https://two.example/events/x')]);
-    expect(await twoPages.resolver.resolve(undefined, 'x')).toBeNull();
+    expect(await twoPages.resolver.resolve(req, 'x')).toBeNull();
     const twoIds = setup([row('a', 'https://one.example/events/x'), row('b', 'https://one.example/events/x/')]);
-    expect(await twoIds.resolver.resolve(undefined, 'x')).toBeNull();
+    expect(await twoIds.resolver.resolve(req, 'x')).toBeNull();
   });
 
   it('throws when the warehouse cannot be read, so "no such event" and "could not look" differ', async () => {
-    await expect(setup(new Error('snowflake down')).resolver.resolve(undefined, 'x')).rejects.toThrow('snowflake down');
+    await expect(setup(new Error('snowflake down')).resolver.resolve(req, 'x')).rejects.toThrow('snowflake down');
   });
 
   it('rejects a value that is not a slug without a query', async () => {
     const { resolver, execute } = setup([]);
-    expect(await resolver.resolve(undefined, "x'; DROP")).toBeNull();
-    expect(await resolver.resolve(undefined, '../x')).toBeNull();
+    expect(await resolver.resolve(req, "x'; DROP")).toBeNull();
+    expect(await resolver.resolve(req, '../x')).toBeNull();
     expect(execute).not.toHaveBeenCalled();
   });
 
   it('remembers a warehouse answer for a while, then asks again; a failed query is never remembered', async () => {
     const hit = setup([row('abc', 'https://e.example/x')]);
-    await hit.resolver.resolve(undefined, 'x');
-    await hit.resolver.resolve(undefined, 'x');
+    await hit.resolver.resolve(req, 'x');
+    await hit.resolver.resolve(req, 'x');
     expect(hit.execute).toHaveBeenCalledTimes(1);
     hit.advance(5 * 60 * 1000 + 1);
-    await hit.resolver.resolve(undefined, 'x');
+    await hit.resolver.resolve(req, 'x');
     expect(hit.execute).toHaveBeenCalledTimes(2);
 
     const failing = setup(new Error('down'));
-    await failing.resolver.resolve(undefined, 'x').catch(() => undefined);
-    await failing.resolver.resolve(undefined, 'x').catch(() => undefined);
+    await failing.resolver.resolve(req, 'x').catch(() => undefined);
+    await failing.resolver.resolve(req, 'x').catch(() => undefined);
     expect(failing.execute).toHaveBeenCalledTimes(2);
   });
 
   it('caps the cache: past the limit the oldest answer goes first and the newest stays', async () => {
     const { resolver, execute } = setup([]);
     for (let i = 0; i <= 1000; i++) {
-      await resolver.resolve(undefined, `slug-${i}`);
+      await resolver.resolve(req, `slug-${i}`);
     }
     expect(execute).toHaveBeenCalledTimes(1001);
     expect((resolver as unknown as { cache: Map<string, unknown> }).cache.size).toBe(1000);
 
-    await resolver.resolve(undefined, 'slug-1000'); // still remembered
+    await resolver.resolve(req, 'slug-1000'); // still remembered
     expect(execute).toHaveBeenCalledTimes(1001);
-    await resolver.resolve(undefined, 'slug-0'); // evicted, asked again
+    await resolver.resolve(req, 'slug-0'); // evicted, asked again
     expect(execute).toHaveBeenCalledTimes(1002);
   });
 
   it('prunes expired answers whenever a new one is written', async () => {
     const { resolver, advance } = setup([]);
     for (let i = 0; i < 5; i++) {
-      await resolver.resolve(undefined, `old-${i}`);
+      await resolver.resolve(req, `old-${i}`);
     }
     advance(5 * 60 * 1000 + 1);
-    await resolver.resolve(undefined, 'fresh');
+    await resolver.resolve(req, 'fresh');
     expect((resolver as unknown as { cache: Map<string, unknown> }).cache.size).toBe(1);
+  });
+
+  describe('event service /events/resolve', () => {
+    const ROW = row('wh-id', 'https://events.example/summit', 'https://register.linuxfoundation.org/d/abc123/4W');
+
+    it('uses the event_uid the service answers for the slug, without touching the warehouse', async () => {
+      const { resolver, execute, proxyRequest } = setup([ROW], () => ({ event_uid: 'svc-id' }));
+      expect(await resolver.resolve(req, 'summit')).toEqual({ eventUid: 'svc-id' });
+      expect(execute).not.toHaveBeenCalled();
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/resolve', 'GET', { slug: 'summit' });
+    });
+
+    it('reports not_served with the Cvent registration page, and never asks the warehouse', async () => {
+      const { resolver, execute } = setup([ROW], () =>
+        upstream(404, { code: 'not_served', cvent_event_id: 'cvent-1', registration_url: 'https://register.linuxfoundation.org/d/abc123/4W' })
+      );
+      expect(await resolver.resolveDetailed(req, 'summit')).toEqual({
+        kind: 'not_served',
+        cventEventId: 'cvent-1',
+        registrationUrl: 'https://register.linuxfoundation.org/d/abc123/4W',
+      });
+      expect(await resolver.resolve(req, 'summit')).toBeNull();
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('drops a not_served registration_url that is not https, and still reports not_served', async () => {
+      const { resolver } = setup([], () => upstream(404, { code: 'not_served', cvent_event_id: 'cvent-1', registration_url: 'javascript:alert(1)' }));
+      expect(await resolver.resolveDetailed(req, 'summit')).toEqual({ kind: 'not_served', cventEventId: 'cvent-1' });
+    });
+
+    it('slug not_found, then the warehouse link code, resolves by link_code', async () => {
+      const { resolver, proxyRequest } = setup([ROW], (query) => (query['link_code'] === 'abc123' ? { event_uid: 'by-code' } : notFound()));
+      expect(await resolver.resolve(req, 'summit')).toEqual({ eventUid: 'by-code' });
+      expect(proxyRequest.mock.calls.map((c) => c[4])).toEqual([{ slug: 'summit' }, { link_code: 'abc123' }]);
+    });
+
+    it('link_code not_served is reported as not_served', async () => {
+      const { resolver } = setup([ROW], (query) =>
+        query['link_code'] ? upstream(404, { code: 'not_served', registration_url: 'https://cvent.example/d/abc123' }) : notFound()
+      );
+      expect(await resolver.resolveDetailed(req, 'summit')).toEqual({ kind: 'not_served', registrationUrl: 'https://cvent.example/d/abc123' });
+    });
+
+    it('slug and link_code both not_found fall to the warehouse EVENT_ID', async () => {
+      const { resolver, proxyRequest } = setup([ROW], notFound);
+      expect(await resolver.resolve(req, 'summit')).toEqual({ eventUid: 'wh-id' });
+      expect(proxyRequest).toHaveBeenCalledTimes(2);
+    });
+
+    it('slug not_found and no link code on the warehouse row goes straight to the warehouse EVENT_ID', async () => {
+      const { resolver, proxyRequest } = setup([row('wh-id', 'https://events.example/summit')], notFound);
+      expect(await resolver.resolve(req, 'summit')).toEqual({ eventUid: 'wh-id' });
+      expect(proxyRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not read a link code from a host other than register.linuxfoundation.org, nor Cvent's own event code", async () => {
+      const { resolver, proxyRequest } = setup([row('wh-id', 'https://events.example/summit', 'https://other.example/d/abc123')], notFound);
+      await resolver.resolve(req, 'summit');
+      expect(proxyRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['400 invalid_request (a bug on our side)', () => upstream(400, { code: 'invalid_request' })],
+      ['503 upstream_unavailable', () => upstream(503, { code: 'upstream_unavailable' })],
+      ['500', () => upstream(500)],
+      ['a network error', () => new Error('connect ECONNREFUSED')],
+    ])('%s falls back to the warehouse and never errors', async (_name, reply) => {
+      const { resolver, execute } = setup([ROW], reply);
+      expect(await resolver.resolve(req, 'summit')).toEqual({ eventUid: 'wh-id' });
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask for a link_code after a failed slug call (only after not_found)', async () => {
+      const { resolver, proxyRequest } = setup([ROW], () => upstream(503));
+      await resolver.resolve(req, 'summit');
+      expect(proxyRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back when the service answers 200 without a usable event_uid', async () => {
+      const { resolver } = setup([ROW], () => ({ event_uid: '../etc' }));
+      expect(await resolver.resolve(req, 'summit')).toEqual({ eventUid: 'wh-id' });
+    });
+
+    it('still throws when the service gave no answer and the warehouse cannot be read', async () => {
+      await expect(setup(new Error('snowflake down'), () => upstream(503)).resolver.resolve(req, 'summit')).rejects.toThrow('snowflake down');
+    });
+
+    it('remembers found, not_served and not_found answers for a while, then asks again', async () => {
+      for (const reply of [() => ({ event_uid: 'svc-id' }), () => upstream(404, { code: 'not_served' }), notFound] as ServiceReplies[]) {
+        const { resolver, proxyRequest, advance } = setup([], reply);
+        await resolver.resolve(req, 'summit');
+        await resolver.resolve(req, 'summit');
+        expect(proxyRequest.mock.calls.filter((c) => (c[4] as Record<string, string>)['slug']).length).toBe(1);
+        advance(5 * 60 * 1000 + 1);
+        await resolver.resolve(req, 'summit');
+        expect(proxyRequest.mock.calls.filter((c) => (c[4] as Record<string, string>)['slug']).length).toBe(2);
+      }
+    });
+
+    it('never remembers a 503, a 400 or a network error', async () => {
+      for (const reply of [() => upstream(503), () => upstream(400), () => new Error('down')] as ServiceReplies[]) {
+        const { resolver, proxyRequest } = setup([], reply);
+        await resolver.resolve(req, 'summit');
+        await resolver.resolve(req, 'summit');
+        expect(proxyRequest).toHaveBeenCalledTimes(2);
+        expect((resolver as unknown as { serviceCache: Map<string, unknown> }).serviceCache.size).toBe(0);
+      }
+    });
+
+    it('caches by link_code too, and caps the service cache', async () => {
+      const { resolver, proxyRequest } = setup([ROW], (query) => (query['link_code'] ? { event_uid: 'by-code' } : notFound()));
+      await resolver.resolve(req, 'summit');
+      const cache = (resolver as unknown as { serviceCache: Map<string, unknown> }).serviceCache;
+      expect([...cache.keys()].sort()).toEqual(['link_code:abc123', 'slug:summit']);
+      expect(proxyRequest).toHaveBeenCalledTimes(2);
+
+      const capped = setup([], notFound);
+      for (let i = 0; i <= 1000; i++) {
+        await capped.resolver.resolve(req, `slug-${i}`);
+      }
+      expect((capped.resolver as unknown as { serviceCache: Map<string, unknown> }).serviceCache.size).toBe(1000);
+    });
   });
 });
