@@ -300,9 +300,6 @@
               </ul>
             </section>
           }
-          @if (lazy() && !paginationLoading()) {
-            <lfx-ui-pagination [total]="totalRecords()" [pageSize]="rowsPerPage()" [page]="listPage()" (pageChange)="onListPageChange($event)" />
-          }
           @if (displayedVotes().length > 0) {
             <div class="flex flex-wrap items-center justify-between gap-2 px-[2px] text-[12px] text-gray-500" data-testid="votes-list-footer">
               @if (!paginationLoading() && !listPaged() && resultsComplete()) {
@@ -323,6 +320,17 @@
         subtitle="Votes you've been invited to participate in will appear here.">
       </lfx-empty-state>
     </div>
+  }
+  @if (chrome() === 'rows' && lazy()) {
+    <!-- Keep keyboard focus in the pager while foreground reloads replace the rows. -->
+    <lfx-ui-pagination
+      #listPager
+      class="mt-[22px]"
+      [total]="totalRecords()"
+      [pageSize]="rowsPerPage()"
+      [page]="listPage()"
+      [attr.aria-disabled]="loading() || paginationLoading()"
+      (pageChange)="onListPageChange($event, listPager)" />
   }
 </lfx-card>
 

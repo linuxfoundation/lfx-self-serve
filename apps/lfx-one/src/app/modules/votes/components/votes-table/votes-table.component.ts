@@ -429,7 +429,11 @@ export class VotesTableComponent {
   }
 
   /** `rows` chrome pager: the same page event the table's own paginator emits. */
-  protected onListPageChange(page: number): void {
+  protected onListPageChange(page: number, pager: UiPaginationComponent): void {
+    if (this.loading() || this.paginationLoading()) {
+      pager.page.set(this.listPage());
+      return;
+    }
     this.pageChange.emit({ first: page * this.rowsPerPage(), rows: this.rowsPerPage() });
   }
 

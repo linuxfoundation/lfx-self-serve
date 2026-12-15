@@ -365,7 +365,7 @@ describe('VotesTableComponent — rows chrome', () => {
       fixture.componentInstance.pageChange.subscribe((event) => pages.push(event));
 
       // One count line: the visible pager's own replaces the footer count; the time-zone line stays.
-      const pager = fixture.nativeElement.querySelector('[data-testid="votes-list"] [data-testid="ui-pagination"]') as HTMLElement;
+      const pager = fixture.nativeElement.querySelector('[data-testid="ui-pagination"]') as HTMLElement;
       expect(pager.querySelector('[data-testid="ui-pagination-info"]')!.textContent!.trim()).toBe('Showing 1 to 10 of 25');
       expect(has('votes-list-footer-count')).toBe(false);
       expect(has('votes-list-footer-zone')).toBe(true);
@@ -373,6 +373,37 @@ describe('VotesTableComponent — rows chrome', () => {
       fixture.detectChanges();
 
       expect(pages).toEqual([{ first: 10, rows: 10 }]);
+    });
+
+    it('preserves the focused pager through a management reload and ignores repeat requests', async () => {
+      await render({ chrome: 'rows', lazy: true, totalRecords: 35, rowsPerPage: 10, votes: DEADLINE_VOTES, externalFilters: filters() });
+      const pager = fixture.nativeElement.querySelector('[data-testid="ui-pagination"]') as HTMLElement;
+      const buttons = pager.querySelectorAll<HTMLButtonElement>('[data-testid="ui-pagination-page"] button');
+      const selected = buttons[1];
+      const pages: number[] = [];
+      fixture.componentInstance.pageChange.subscribe((event) => pages.push(event.first));
+      selected.focus();
+      selected.click();
+      fixture.componentRef.setInput('first', 10);
+      fixture.componentRef.setInput('loading', true);
+      fixture.componentRef.setInput('paginationLoading', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(fixture.nativeElement.querySelector('[data-testid="ui-pagination"]')).toBe(pager);
+      expect(document.activeElement).toBe(selected);
+      expect(has('votes-list-loading')).toBe(true);
+      buttons[2].click();
+      fixture.detectChanges();
+      expect(pages).toEqual([10]);
+
+      fixture.componentRef.setInput('loading', false);
+      fixture.componentRef.setInput('paginationLoading', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(selected);
+      expect(pager.querySelector('button[aria-current="page"]')).toBe(selected);
+      expect(has('votes-list')).toBe(true);
     });
 
     it('renders no pager for an unpaged Me lens list', async () => {
