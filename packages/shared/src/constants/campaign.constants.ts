@@ -8961,7 +8961,7 @@ export const GOOGLE_SEARCH_DESCRIPTION_REASONS: readonly string[] = [
  * ("Event Ad Copy Rules for Google Ads").
  */
 export const GOOGLE_DEMAND_GEN_DIRECT_RESPONSE_PROMPT =
-  'Direct response: these ads reach people who have not heard of the event, so every headline and long headline is specific to this event (a format, speaker group, topic or community it offers, in concrete words) and gives a reason to register. Never generic positioning such as "The Premier Event" or "Where Innovation Happens". At least one long headline is a plain invitation to register that names the event, its city and its dates.';
+  'Direct response: these ads reach people who have not heard of the event, so every headline and long headline says something concrete that only this event offers (a format, speaker group, topic or community, in concrete words; this does not mean naming the event in more headlines) and gives a reason to register. Never generic positioning such as "The Premier Event" or "Where Innovation Happens". At least one long headline is a plain invitation to register that names the event and its dates, and its city, or that it is online for a virtual event.';
 
 /**
  * The Demand Gen ad's five headlines take one job each from this list (#7002): short forms of
