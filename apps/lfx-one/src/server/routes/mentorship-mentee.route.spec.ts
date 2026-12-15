@@ -11,7 +11,7 @@ import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Router-level coverage for the task file upload and delete, and the completion letter send. The impersonation gate,
+ * Router-level coverage for the task file upload and delete, the completion letter send and the contact message. The impersonation gate,
  * the `express.raw()` type and size limit, and the 413 conversion all live on the route registration, not in the
  * controller, so a controller unit test would keep passing if that wiring were dropped.
  */
@@ -29,11 +29,21 @@ const completionLetterHandler = vi.fn((_req: express.Request, res: express.Respo
   res.status(204).end();
 });
 
+const contactsHandler = vi.fn((_req: express.Request, res: express.Response) => {
+  res.status(200).json({ mentors: [], hasProgramAdmin: false });
+});
+
+const contactMessageHandler = vi.fn((_req: express.Request, res: express.Response) => {
+  res.status(204).end();
+});
+
 vi.mock('../controllers/mentorship-mentee.controller', () => ({
   MentorshipMenteeController: class {
     public uploadMenteeTaskFile = uploadHandler;
     public deleteMenteeTaskFile = deleteHandler;
     public sendMenteeCompletionLetter = completionLetterHandler;
+    public getMenteeApplicationContacts = contactsHandler;
+    public sendMenteeContactMessage = contactMessageHandler;
   },
 }));
 let impersonatingStub = false;
@@ -164,5 +174,40 @@ describe('mentorship mentee router — POST /applications/:applicationId/complet
 
     expect(res.status).toBe(204);
     expect(completionLetterHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('mentorship mentee router — contacts', () => {
+  const contactsUrl = (): string => `${baseUrl}/api/mentorship/mentee/applications/6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f/contacts`;
+  const send = (): Promise<Response> =>
+    fetch(`${contactsUrl()}/message`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ programAdmin: true, message: 'Hi' }),
+    });
+
+  it('reads the contacts while impersonating, since nothing is written', async () => {
+    impersonatingStub = true;
+
+    const res = await fetch(contactsUrl());
+
+    expect(res.status).toBe(200);
+    expect(contactsHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses the message with 403 while impersonating and never reaches the controller', async () => {
+    impersonatingStub = true;
+
+    const res = await send();
+
+    expect(res.status).toBe(403);
+    expect(contactMessageHandler).not.toHaveBeenCalled();
+  });
+
+  it('admits the message when not impersonating', async () => {
+    const res = await send();
+
+    expect(res.status).toBe(204);
+    expect(contactMessageHandler).toHaveBeenCalledTimes(1);
   });
 });

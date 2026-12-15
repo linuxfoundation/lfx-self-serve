@@ -648,6 +648,91 @@ describe('MentorshipMenteeService.sendMenteeCompletionLetter', () => {
   });
 });
 
+describe('MentorshipMenteeService.getMenteeApplicationContacts', () => {
+  const applicationId = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+  let service: InstanceType<typeof MentorshipMenteeService>;
+  let proxyRequest: MockInstance<InstanceType<typeof MicroserviceProxyService>['proxyRequest']>;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    proxyRequest = vi.spyOn(MicroserviceProxyService.prototype, 'proxyRequest');
+    service = new MentorshipMenteeService();
+  });
+
+  it('reads the application contacts and maps them to camelCase', async () => {
+    proxyRequest.mockResolvedValueOnce({ mentors: [{ member_id: 'member-1', name: 'Ada Lovelace' }], has_program_admin: true });
+
+    await expect(service.getMenteeApplicationContacts(buildReq(), applicationId)).resolves.toEqual({
+      mentors: [{ memberId: 'member-1', name: 'Ada Lovelace' }],
+      hasProgramAdmin: true,
+    });
+    expect(proxyRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      'LFX_V2_SERVICE',
+      `${APPLICATIONS_PATH}/${applicationId}/contacts`,
+      'GET',
+      undefined,
+      undefined
+    );
+  });
+
+  it('reads a null mentor list as none', async () => {
+    proxyRequest.mockResolvedValueOnce({ mentors: null, has_program_admin: false });
+
+    await expect(service.getMenteeApplicationContacts(buildReq(), applicationId)).resolves.toEqual({ mentors: [], hasProgramAdmin: false });
+  });
+
+  it.each([403, 404, 409])('propagates an upstream %i', async (status) => {
+    const error = upstreamError(status, { error: 'refused' });
+    proxyRequest.mockRejectedValueOnce(error);
+
+    await expect(service.getMenteeApplicationContacts(buildReq(), applicationId)).rejects.toBe(error);
+  });
+});
+
+describe('MentorshipMenteeService.sendMenteeContactMessage', () => {
+  const applicationId = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+  let service: InstanceType<typeof MentorshipMenteeService>;
+  let proxyRequest: MockInstance<InstanceType<typeof MicroserviceProxyService>['proxyRequest']>;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    proxyRequest = vi.spyOn(MicroserviceProxyService.prototype, 'proxyRequest');
+    service = new MentorshipMenteeService();
+  });
+
+  it('posts the snake_case body to the contacts message route', async () => {
+    proxyRequest.mockResolvedValueOnce(undefined);
+
+    await expect(
+      service.sendMenteeContactMessage(buildReq(), applicationId, { mentorMemberIds: ['member-1'], programAdmin: true, message: 'Hello' })
+    ).resolves.toBeUndefined();
+    expect(proxyRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      'LFX_V2_SERVICE',
+      `${APPLICATIONS_PATH}/${applicationId}/contacts/message`,
+      'POST',
+      undefined,
+      { mentor_member_ids: ['member-1'], program_admin: true, message: 'Hello' }
+    );
+  });
+
+  it('never logs the message', async () => {
+    proxyRequest.mockResolvedValueOnce(undefined);
+
+    await service.sendMenteeContactMessage(buildReq(), applicationId, { mentorMemberIds: [], programAdmin: true, message: 'Private words' });
+
+    expect(JSON.stringify(vi.mocked(logger.debug).mock.calls.map((call) => call.slice(1)))).not.toContain('Private words');
+  });
+
+  it.each([400, 404, 409, 503])('propagates an upstream %i', async (status) => {
+    const error = upstreamError(status, { error: 'refused' });
+    proxyRequest.mockRejectedValueOnce(error);
+
+    await expect(service.sendMenteeContactMessage(buildReq(), applicationId, { mentorMemberIds: [], programAdmin: true, message: 'Hi' })).rejects.toBe(error);
+  });
+});
+
 describe('MentorshipMenteeService.updateMenteeProfile', () => {
   const MENTEE_PROFILE_PATH = `${PROFILES_PATH}/mentee`;
   let service: InstanceType<typeof MentorshipMenteeService>;

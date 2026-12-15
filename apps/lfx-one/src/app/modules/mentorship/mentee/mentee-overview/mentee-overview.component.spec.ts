@@ -6,17 +6,24 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { environment } from '@environments/environment';
-import { MENTORSHIP_MENTEE_APPLICANT_BANNER_LIMIT_SUFFIX, MENTORSHIP_MENTEE_OVERVIEW_LOAD_ERROR } from '@lfx-one/shared/constants';
+import {
+  MENTORSHIP_MENTEE_APPLICANT_BANNER_LIMIT_SUFFIX,
+  MENTORSHIP_MENTEE_CONTACT_DIALOG_HEADER,
+  MENTORSHIP_MENTEE_CONTACT_LABEL,
+  MENTORSHIP_MENTEE_OVERVIEW_LOAD_ERROR,
+} from '@lfx-one/shared/constants';
 import { MentorshipMenteeApplication, MentorshipMenteeApplicationsResponse } from '@lfx-one/shared/interfaces';
 import { buildMentorshipProgramsUrl } from '@lfx-one/shared/utils';
 import { MenteeApplicationWithdrawService } from '@modules/mentorship/services/mentee-application-withdraw.service';
 import { MenteeCompletionLetterService } from '@modules/mentorship/services/mentee-completion-letter.service';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { ConfirmationService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
 import { menteeServiceTestDouble, menteeTestApplication, menteeTestTask } from '@shared/testing/mentorship-mentee-test-data';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MenteeContactDialogComponent } from '../mentee-contact-dialog/mentee-contact-dialog.component';
 import { MenteeOverviewComponent } from './mentee-overview.component';
 
 describe('MenteeOverviewComponent', () => {
@@ -28,6 +35,7 @@ describe('MenteeOverviewComponent', () => {
   let sendingLetterId: ReturnType<typeof signal<string | null>>;
   let sentLetterIds: ReturnType<typeof signal<ReadonlySet<string>>>;
   let navigate: ReturnType<typeof vi.fn>;
+  let openDialog: ReturnType<typeof vi.fn>;
 
   const element = (): HTMLElement => fixture.nativeElement as HTMLElement;
   const byTestId = (id: string): Element | null => element().querySelector(`[data-testid="${id}"]`);
@@ -56,6 +64,7 @@ describe('MenteeOverviewComponent', () => {
     sendingLetterId = signal<string | null>(null);
     sentLetterIds = signal<ReadonlySet<string>>(new Set());
     navigate = vi.fn();
+    openDialog = vi.fn(() => ({ onClose: of(undefined) }));
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -63,6 +72,7 @@ describe('MenteeOverviewComponent', () => {
       providers: [
         { provide: MentorshipMenteeService, useValue: menteeService },
         { provide: Router, useValue: { navigate } },
+        { provide: DialogService, useValue: { open: openDialog } },
       ],
     });
     // The withdraw and completion letter flows are provided on the component, so their stand-ins go there too.
@@ -371,6 +381,47 @@ describe('MenteeOverviewComponent', () => {
     await settle();
     expect(button().disabled).toBe(true);
     expect(button().getAttribute('aria-busy')).toBe('false');
+  });
+
+  // ---- Contact Mentors/Admin -----------------------------------------------------------------
+
+  it('offers Contact Mentors/Admin on accepted and graduated cards only', async () => {
+    await bootstrap({
+      applications: [
+        menteeTestApplication({ id: 'accepted', upstreamStatus: 'accepted' }),
+        menteeTestApplication({ id: 'graduated', upstreamStatus: 'graduated' }),
+        menteeTestApplication({ id: 'pending' }),
+      ],
+    });
+    expect(element().querySelectorAll('button[data-testid^="mentee-overview-contact-"]')).toHaveLength(2);
+    expect(text(byTestId('mentee-overview-contact-accepted'))).toBe(MENTORSHIP_MENTEE_CONTACT_LABEL);
+    expect(byTestId('mentee-overview-contact-graduated')).toBeTruthy();
+    expect(byTestId('mentee-overview-contact-pending')).toBeNull();
+  });
+
+  it('opens the contact dialog for the card application', async () => {
+    await bootstrap({ applications: [menteeTestApplication({ id: 'accepted', programName: 'Kernel Dev', upstreamStatus: 'accepted' })] });
+    (byTestId('mentee-overview-contact-accepted') as HTMLButtonElement).click();
+
+    expect(openDialog).toHaveBeenCalledWith(
+      MenteeContactDialogComponent,
+      expect.objectContaining({ header: MENTORSHIP_MENTEE_CONTACT_DIALOG_HEADER, data: { applicationId: 'accepted', programName: 'Kernel Dev' } })
+    );
+  });
+
+  it('disables Contact while a message for that application is still sending, so it is not sent twice', async () => {
+    await bootstrap({ applications: [menteeTestApplication({ id: 'accepted', upstreamStatus: 'accepted' })] });
+    const button = (): HTMLButtonElement => byTestId('mentee-overview-contact-accepted') as HTMLButtonElement;
+    expect(button().disabled).toBe(false);
+
+    menteeService.contactSendingIds.set(new Set(['accepted']));
+    await settle();
+    expect(button().disabled).toBe(true);
+    expect(button().getAttribute('aria-busy')).toBe('true');
+
+    menteeService.contactSendingIds.set(new Set());
+    await settle();
+    expect(button().disabled).toBe(false);
   });
 
   // ---- Past applications ----------------------------------------------------

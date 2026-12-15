@@ -224,6 +224,84 @@ describe('MentorshipMenteeService — withdrawMenteeApplication', () => {
   });
 });
 
+describe('MentorshipMenteeService — contacts', () => {
+  let service: MentorshipMenteeService;
+  let http: HttpTestingController;
+
+  const APPLICATION_ID = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+  const CONTACTS_URL = `/api/mentorship/mentee/applications/${APPLICATION_ID}/contacts`;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [MentorshipMenteeService, provideHttpClient(), provideHttpClientTesting()],
+    });
+    service = TestBed.inject(MentorshipMenteeService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+  });
+
+  it('reads the contacts for the application', () => {
+    const contacts = { mentors: [{ memberId: 'member-1', name: 'Ada Lovelace' }], hasProgramAdmin: true };
+    let result: unknown;
+    service.getMenteeApplicationContacts(APPLICATION_ID).subscribe((value) => (result = value));
+
+    const req = http.expectOne(CONTACTS_URL);
+    expect(req.request.method).toBe('GET');
+    req.flush(contacts);
+
+    expect(result).toEqual(contacts);
+  });
+
+  it('posts the message and leaves the cached applications alone', () => {
+    const before = service.menteeApplicationsRevision();
+    const body = { mentorMemberIds: ['member-1'], programAdmin: true, message: 'Hello' };
+    let done = false;
+    service.sendMenteeContactMessage(APPLICATION_ID, body).subscribe({ complete: () => (done = true) });
+
+    const req = http.expectOne(`${CONTACTS_URL}/message`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual(body);
+    req.flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(done).toBe(true);
+    expect(service.menteeApplicationsRevision()).toBe(before);
+  });
+
+  it('marks the application as sending until the request settles', () => {
+    const body = { mentorMemberIds: [], programAdmin: true, message: 'Hello' };
+    const sending = service.sendMenteeContactMessage(APPLICATION_ID, body);
+    expect(service.contactSendingIds().has(APPLICATION_ID)).toBe(false);
+
+    sending.subscribe();
+    expect(service.contactSendingIds().has(APPLICATION_ID)).toBe(true);
+
+    http.expectOne(`${CONTACTS_URL}/message`).flush(null, { status: 204, statusText: 'No Content' });
+    expect(service.contactSendingIds().has(APPLICATION_ID)).toBe(false);
+  });
+
+  it('clears the sending mark when the send fails', () => {
+    service.sendMenteeContactMessage(APPLICATION_ID, { mentorMemberIds: [], programAdmin: true, message: 'Hello' }).subscribe({ error: () => undefined });
+
+    http.expectOne(`${CONTACTS_URL}/message`).flush({ error: 'unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+
+    expect(service.contactSendingIds().has(APPLICATION_ID)).toBe(false);
+  });
+
+  it('passes a failed send on to the caller', () => {
+    let status = 0;
+    service
+      .sendMenteeContactMessage(APPLICATION_ID, { mentorMemberIds: [], programAdmin: true, message: 'Hello' })
+      .subscribe({ error: (err: { status: number }) => (status = err.status) });
+
+    http.expectOne(`${CONTACTS_URL}/message`).flush({ error: 'unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+
+    expect(status).toBe(503);
+  });
+});
+
 describe('MentorshipMenteeService — updateMenteeTaskStatus', () => {
   let service: MentorshipMenteeService;
   let http: HttpTestingController;
