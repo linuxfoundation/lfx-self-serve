@@ -6,7 +6,8 @@
      title and actions over participation and deadline. The 44px title target applies below 861px (drawer-pattern.md).
      Below 861px the title, group and project wrap, as the v1 phone card does; wider rows truncate them with a full-text tooltip (#groupCell). -->
 <!-- A click outside the row's own controls opens the vote (#7201). The title button is the keyboard target: the row is deliberately not
-     focusable, since a focusable link or button role wrapping links and buttons would be nested-interactive. -->
+     focusable, since a focusable link or button role wrapping links and buttons would be nested-interactive.
+     Project, group and date tooltip notes are information, not actions: clicking them intentionally opens the row too. -->
 @let row = view().row;
 @let middle = view().middle;
 <div

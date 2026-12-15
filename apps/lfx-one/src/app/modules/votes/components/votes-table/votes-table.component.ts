@@ -454,11 +454,7 @@ export class VotesTableComponent {
 
   /** `rows` chrome (#7201): a click on a row outside its controls opens it like a table row click, an ended vote on its results. */
   protected openListRow(row: VoteTableRow): void {
-    if (row.status === PollStatus.ENDED) {
-      this.viewResults.emit(row.uid);
-    } else {
-      this.viewVote.emit(row.uid);
-    }
+    this.onRowSelect({ data: row });
   }
 
   /** Opens the row "More" menu without selecting the row, which would open a drawer. */

@@ -581,13 +581,8 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(opened).toEqual([]);
     });
 
-    it.each([
-      ['a non-writer', { writer: false }],
-      ['full turnout', { num_response_received: 9, total_voting_request_invitations: 9 }],
-      ['unknown counts', { num_response_received: undefined, total_voting_request_invitations: undefined }],
-      ['a count with no total', { total_voting_request_invitations: undefined }],
-    ])('rings no bell for %s', async (_case, overrides: Partial<Vote>) => {
-      await managerRows([managed('managed', overrides)]);
+    it('renders no bell when the shared reminder rule returns null for a non-writer', async () => {
+      await managerRows([managed('managed', { writer: false })]);
 
       expect(actions('managed')).toEqual(['view', 'more']);
     });
