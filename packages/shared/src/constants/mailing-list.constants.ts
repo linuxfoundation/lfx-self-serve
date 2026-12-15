@@ -120,6 +120,14 @@ export const MAILING_LIST_DETAIL_CACHE_TTL_MS = 10 * 1000;
 export const MY_MAILING_LISTS_CACHE_TTL_MS = 60 * 1000;
 
 /**
+ * How long after a successful member write a fetched My Mailing Lists result is not reused from the
+ * cache. Join and subscription changes return before the query-service index reflects them, so a
+ * fetch in this window can still return the old memberships. The window is longer than the server's
+ * default index-poll budget (about 8 s) (#6982).
+ */
+export const MY_MAILING_LISTS_WRITE_SETTLE_MS = 10 * 1000;
+
+/**
  * Delay before re-fetching membership after a self-service join, giving the query-service index
  * time to catch up with the write (PR #3211 review).
  */

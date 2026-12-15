@@ -1129,7 +1129,7 @@ export class MailingListService {
         ).catch((error) => {
           logger.warning(req, 'enrich_mailing_list_services', 'Batched service fetch failed; continuing without service data', {
             batch_size: batch.length,
-            error: error instanceof Error ? error.message : String(error),
+            err: error,
           });
           return [] as GroupsIOService[];
         })

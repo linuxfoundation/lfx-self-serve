@@ -22,7 +22,7 @@ import {
   UpdateMailingListArtifactRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
-import { HTTP_HEADERS, MAILING_LIST_DETAIL_CACHE_TTL_MS, MY_MAILING_LISTS_CACHE_TTL_MS } from '@lfx-one/shared/constants';
+import { HTTP_HEADERS, MAILING_LIST_DETAIL_CACHE_TTL_MS, MY_MAILING_LISTS_CACHE_TTL_MS, MY_MAILING_LISTS_WRITE_SETTLE_MS } from '@lfx-one/shared/constants';
 import { MailingListSyncDirection } from '@lfx-one/shared/enums';
 import { map, Observable, shareReplay, take, tap } from 'rxjs';
 
@@ -38,6 +38,7 @@ export class MailingListService {
   private readonly baseUrl = '/api/mailing-lists';
   private readonly mailingListDetailCache = new Map<string, { observable: Observable<GroupsIOMailingList>; cachedAt: number }>();
   private myMailingListsCache: { observable: Observable<MyMailingList[]>; cachedAt: number } | null = null;
+  private myMailingListsLastWriteAt = Number.NEGATIVE_INFINITY;
 
   public getMailingListsByProject(projectUid: string): Observable<GroupsIOMailingList[]> {
     const params = new HttpParams().set('tags', `project_uid:${projectUid}`);
@@ -59,10 +60,13 @@ export class MailingListService {
    *
    * Single-entry short-TTL cache shared by every lens (#6982): a failed request is evicted, member
    * writes (createMember/updateMember/deleteMember) evict it, and `skipCache` forces a fresh fetch.
+   * A result fetched within MY_MAILING_LISTS_WRITE_SETTLE_MS of a member write is never reused, so a
+   * read that beat the query-service index cannot keep the old memberships for the whole TTL.
    */
   public getMyMailingLists(options?: { skipCache?: boolean }): Observable<MyMailingList[]> {
     const cached = this.myMailingListsCache;
-    if (!options?.skipCache && cached && Date.now() - cached.cachedAt < MY_MAILING_LISTS_CACHE_TTL_MS) {
+    const fetchedAfterWriteSettled = !!cached && cached.cachedAt - this.myMailingListsLastWriteAt >= MY_MAILING_LISTS_WRITE_SETTLE_MS;
+    if (!options?.skipCache && cached && fetchedAfterWriteSettled && Date.now() - cached.cachedAt < MY_MAILING_LISTS_CACHE_TTL_MS) {
       return cached.observable;
     }
     const request$: Observable<MyMailingList[]> = this.http.get<MyMailingList[]>(`${this.baseUrl}/my-mailing-lists`).pipe(
@@ -246,6 +250,7 @@ export class MailingListService {
   private evictMemberCaches(mailingListId: string): void {
     this.mailingListDetailCache.delete(mailingListId);
     this.myMailingListsCache = null;
+    this.myMailingListsLastWriteAt = Date.now();
   }
 
   private pruneExpiredMailingListDetailCache(): void {

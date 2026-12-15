@@ -4,6 +4,7 @@
 import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import type { GroupsIOMailingList, MailingListMember, MyMailingList } from '@lfx-one/shared/interfaces';
+import { MY_MAILING_LISTS_WRITE_SETTLE_MS } from '@lfx-one/shared/constants';
 import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -293,6 +294,24 @@ describe('MailingListService my mailing lists cache', () => {
     service.getMyMailingLists().subscribe();
 
     expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reuse a result fetched while a join may still be indexing, then caches again once it settles', () => {
+    vi.useFakeTimers();
+    const writtenAt = Date.now();
+    http.post.mockReturnValue(of({} as MailingListMember));
+    service.createMember('ml-2', { email: 'member@example.com' }).subscribe();
+
+    // This read can race the query-service index, so a lens switch a moment later must refetch
+    service.getMyMailingLists().subscribe();
+    vi.setSystemTime(writtenAt + 1_000);
+    service.getMyMailingLists().subscribe();
+    expect(http.get).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(writtenAt + MY_MAILING_LISTS_WRITE_SETTLE_MS);
+    service.getMyMailingLists().subscribe();
+    service.getMyMailingLists().subscribe();
+    expect(http.get).toHaveBeenCalledTimes(3);
   });
 
   it('does not evict when a member write fails', () => {

@@ -895,7 +895,11 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
     expect(result.map((row) => row.uid)).toEqual(['list-0', 'list-1']);
     expect(result.every((row) => row.service === undefined)).toBe(true);
     expect(req.log.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ operation: 'enrich_mailing_list_services', data: expect.objectContaining({ batch_size: 2 }) }),
+      expect.objectContaining({
+        operation: 'enrich_mailing_list_services',
+        err: expect.objectContaining({ message: 'query service down' }),
+        data: { batch_size: 2 },
+      }),
       expect.any(String)
     );
   });
