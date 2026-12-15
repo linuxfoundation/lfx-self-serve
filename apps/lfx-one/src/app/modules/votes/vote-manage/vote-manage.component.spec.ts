@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { ApplicationRef, ChangeDetectionStrategy, Component, PLATFORM_ID, signal } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { FormArray, FormControl, FormGroup } from '@angular/forms';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, NavigationEnd, Router } from '@angular/router';
+import { VOTE_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { CommitteeMemberVotingStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
 import { CommitteeMember, Vote } from '@lfx-one/shared/interfaces';
 import { getDefaultVoteCloseDate, toZonedDateCarrier } from '@lfx-one/shared/utils';
@@ -1633,6 +1634,20 @@ describe('VoteManageComponent', () => {
       expect(voteServiceMock.updateVote.mock.calls[0][1].poll_questions.map((question: { type: string }) => question.type)).toEqual(['multiple_choice']);
       expect(voteServiceMock.enableVote).toHaveBeenCalledWith(VOTE_UID);
       expect(voteServiceMock.beginSpeculativeCreate).not.toHaveBeenCalled();
+    });
+
+    it.each(['onSaveAsDraft', 'onSubmit'] as const)('tells the user the vote changed, and saves nothing, when %s is refused as stale (412)', async (action) => {
+      setRouteMode(VOTE_UID);
+      fetchVote.mockReturnValue(of(rankedVote()));
+      getProject.mockReturnValue(of({ uid: PROJECT_UID, writer: true }));
+      voteServiceMock.updateVote.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+      const fixture = await createComponent();
+
+      fixture.componentInstance[action]();
+
+      expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: VOTE_STALE_WRITE_MESSAGE }));
+      expect(voteServiceMock.enableVote).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.submitting()).toBe(false);
     });
 
     it('requires a complete roster before counting eligible voters for an existing Condorcet draft', async () => {

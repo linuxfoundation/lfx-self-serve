@@ -11,6 +11,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import {
   VOTE_BALLOT_ENDED_STATE,
+  VOTE_BALLOT_STALE_STATE,
   VOTE_BALLOT_NOT_FOUND,
   VOTE_BALLOT_REMOVED_STATE,
   VOTE_LAST_VOTER_CONFIRMATION,
@@ -1452,6 +1453,22 @@ describe('VoteCastDrawerComponent — change mode and final notice (#4723)', () 
     expect(el('vote-cast-submit-button')).toBeNull();
     component['onSubmit']();
     expect(updateMyResponse).toHaveBeenCalledOnce();
+  });
+
+  it('closes with a reopen hint, without locking review, when the ballot changed after the editor read it (412)', async () => {
+    const updateMyResponse = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+    await open(CHANGE_VOTE, { getMyVoteBallot: vi.fn().mockReturnValue(of(BALLOT)), updateMyResponse }, { changeMode: true });
+    const component = fixture.componentInstance;
+    const success = vi.fn();
+    component.voteSubmitted.subscribe(success);
+
+    component['onSubmit']();
+
+    expect(TestBed.inject(MessageService).add).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'warn', summary: 'Ballot changed', detail: VOTE_BALLOT_STALE_STATE })
+    );
+    expect(component.visible()).toBe(false);
+    expect(success).not.toHaveBeenCalled();
   });
 
   it('closes and refreshes the host without locking review when the submitted ballot is not found (#5964)', async () => {

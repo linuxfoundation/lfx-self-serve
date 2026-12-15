@@ -17,6 +17,7 @@ import { PollType } from '@lfx-one/shared';
 import {
   INVITATION_NOT_FOUND,
   VOTE_BALLOT_ENDED_STATE,
+  VOTE_BALLOT_STALE_STATE,
   VOTE_BALLOT_FINAL_NOTICE,
   VOTE_BALLOT_FINAL_STATE,
   VOTE_BALLOT_NOT_FOUND,
@@ -853,6 +854,12 @@ export class VoteCastDrawerComponent {
           }
           if (status === 429) {
             this.messageService.add({ severity: 'warn', summary: 'Too many requests', detail: VOTE_RATE_LIMITED_MESSAGE, life: 5000 });
+            return;
+          }
+          // The ballot changed after this editor read it. Reopening reads it again; a retry from here would be refused again.
+          if (status === 412) {
+            this.messageService.add({ severity: 'warn', summary: 'Ballot changed', detail: VOTE_BALLOT_STALE_STATE, life: 5000 });
+            this.visible.set(false);
             return;
           }
           this.messageService.add({

@@ -24,6 +24,7 @@ import {
   VOTE_MEEK_STV_MAX_SEATS,
   VOTE_MEEK_STV_MIN_SEATS,
   VOTE_QUESTION_MIN_LENGTH,
+  VOTE_STALE_WRITE_MESSAGE,
   VOTE_TITLE_MAX_LENGTH,
   VOTE_TOTAL_STEPS,
 } from '@lfx-one/shared/constants';
@@ -314,7 +315,10 @@ export class VoteManageComponent {
           this.messageService.add({
             severity: 'error',
             summary: 'Error',
-            detail: `Failed to update ${this.voteLabel.singular.toLowerCase()}: ${error.message || 'Unknown error'}`,
+            detail:
+              error?.status === 412
+                ? VOTE_STALE_WRITE_MESSAGE
+                : `Failed to update ${this.voteLabel.singular.toLowerCase()}: ${error.message || 'Unknown error'}`,
           });
           this.submitting.set(false);
         },
@@ -550,7 +554,10 @@ export class VoteManageComponent {
           this.messageService.add({
             severity: 'error',
             summary: 'Error',
-            detail: `Failed to update ${this.voteLabel.singular.toLowerCase()}: ${error.message || 'Unknown error'}`,
+            detail:
+              error?.status === 412
+                ? VOTE_STALE_WRITE_MESSAGE
+                : `Failed to update ${this.voteLabel.singular.toLowerCase()}: ${error.message || 'Unknown error'}`,
           });
           this.submitting.set(false);
         },
