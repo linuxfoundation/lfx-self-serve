@@ -43,8 +43,8 @@ describe('googleAdGroupNameKey', () => {
 });
 
 describe('googleDemandGenAdGroupName', () => {
-  it('composes "<event> - Display | <name>", trimming the event and sanitizing the name', () => {
-    expect(googleDemandGenAdGroupName('  KubeCon NA ', ' Retargeting|EU ')).toBe('KubeCon NA - Display | Retargeting EU');
+  it('composes "<event> - Demand Gen | <name>", trimming the event and sanitizing the name', () => {
+    expect(googleDemandGenAdGroupName('  KubeCon NA ', ' Retargeting|EU ')).toBe('KubeCon NA - Demand Gen | Retargeting EU');
   });
 });
 
@@ -61,7 +61,7 @@ describe('googleDemandGenAdGroupsRefusal', () => {
   it('accepts five groups and a full name of exactly 255 characters', () => {
     const groups = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, creative: IMAGE }));
     expect(googleDemandGenAdGroupsRefusal('KubeCon', groups)).toBeNull();
-    const event = 'E'.repeat(255 - ' - Display | x'.length);
+    const event = 'E'.repeat(255 - ' - Demand Gen | x'.length);
     expect(googleDemandGenAdGroupsRefusal(event, [{ name: 'x', creative: IMAGE }])).toBeNull();
   });
 
@@ -91,12 +91,12 @@ describe('googleDemandGenAdGroupsRefusal', () => {
   });
 
   it('refuses a full name one character past 255', () => {
-    const event = 'E'.repeat(255 - ' - Display | x'.length);
+    const event = 'E'.repeat(255 - ' - Demand Gen | x'.length);
     expect(googleDemandGenAdGroupsRefusal(event, [{ name: 'xy', creative: IMAGE }])).toContain('is 256 characters');
   });
 
   it("holds a video group's full name to 244, so its video ad's name fits 255, and an image group's to 255", () => {
-    const event = 'E'.repeat(255 - ' - Display | x'.length - ' - Video ad'.length);
+    const event = 'E'.repeat(255 - ' - Demand Gen | x'.length - ' - Video ad'.length);
     expect(googleDemandGenAdGroupsRefusal(event, [{ name: 'x', videoCreative: VIDEO }])).toBeNull();
     expect(googleDemandGenAdGroupsRefusal(event, [{ name: 'xy', videoCreative: VIDEO }])).toBe(
       'Demand Gen ad group 1\'s video ad is named after the ad group, then " - Video ad", which makes 256 characters, over Google\'s limit of 255. Shorten its name or the event name.'
@@ -124,8 +124,8 @@ describe('googleDemandGenAdGroupsRefusal', () => {
 });
 
 describe('googleDemandGenSingleAdGroupName', () => {
-  it('composes "<event> - Display", trimming the event as demandGenAdGroupName does', () => {
-    expect(googleDemandGenSingleAdGroupName('  KubeCon NA ')).toBe('KubeCon NA - Display');
+  it('composes "<event> - Demand Gen", trimming the event as demandGenAdGroupName does', () => {
+    expect(googleDemandGenSingleAdGroupName('  KubeCon NA ')).toBe('KubeCon NA - Demand Gen');
   });
 });
 
@@ -139,7 +139,7 @@ describe('googleDemandGenAdNameKey', () => {
 
 describe('googleDemandGenAdsRefusal', () => {
   const OWNER = 'the Demand Gen ad group';
-  const GROUP = 'KubeCon NA - Display';
+  const GROUP = 'KubeCon NA - Demand Gen';
 
   it('accepts five named ads, image and video mixed', () => {
     const ads = ['a', 'b', 'c', 'd', 'e'].map((name, i) => (i % 2 ? { name, videoCreative: VIDEO } : { name, creative: IMAGE }));
@@ -227,7 +227,7 @@ describe('googleDemandGenAdGroupsRefusal with ads', () => {
   });
 
   it("holds a group's video ad name, the group's full name then \" - \" and the ad's, to 255", () => {
-    const event = 'E'.repeat(255 - ' - Display | g - a'.length);
+    const event = 'E'.repeat(255 - ' - Demand Gen | g - a'.length);
     expect(googleDemandGenAdGroupsRefusal(event, [{ name: 'g', ads: [{ name: 'a', videoCreative: VIDEO }] }])).toBeNull();
     expect(googleDemandGenAdGroupsRefusal(event, [{ name: 'g', ads: [{ name: 'ab', videoCreative: VIDEO }] }])).toContain('which makes 256 characters');
   });

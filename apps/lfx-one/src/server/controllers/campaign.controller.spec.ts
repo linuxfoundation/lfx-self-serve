@@ -1315,6 +1315,8 @@ describe('CampaignController.createCampaign cutover', () => {
       channel: 'demand-gen',
       startDate: '2026-04-01',
       endDate: '2026-04-30',
+      // The single ad group named by the default Targeting, Prospecting (#7206).
+      demandGenAdGroupName: 'Prospecting',
     });
   });
 
@@ -1378,6 +1380,8 @@ describe('CampaignController.createCampaign cutover', () => {
       channel: 'demand-gen',
       startDate: '2026-04-01',
       endDate: '2026-04-30',
+      // The single ad group named by the default Targeting, Prospecting (#7206).
+      demandGenAdGroupName: 'Prospecting',
     });
   });
 
@@ -7348,6 +7352,30 @@ describe('CampaignController.createCampaign cutover', () => {
     });
   });
 
+  describe('Demand Gen ad group named by Targeting (#7206)', () => {
+    const IMAGE = { headlines: ['Join us'] };
+    const create = async (fields: Record<string, unknown>): Promise<void> => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007206', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['demand-gen'], ...fields } as never), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+    };
+    const config = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+
+    it("sends the Targeting label as the single ad group's name, and none beside named ad groups", async () => {
+      await create({ demandGenCreative: IMAGE, googleTargeting: 'retargeting' });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['demandGenAdGroupName']).toBe('Retargeting');
+      createCampaigns.mockClear();
+
+      await create({ googleTargeting: 'retargeting', demandGenAdGroups: [{ name: 'EU', creative: IMAGE }] });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()).not.toHaveProperty('demandGenAdGroupName');
+    });
+  });
+
   describe('Demand Gen audiences (#5244)', () => {
     const AUDIENCE = 'customers/1234567890/audiences/42';
     const IMAGE = { headlines: ['Join us'] };
@@ -7937,8 +7965,8 @@ describe('CampaignController.createCampaign cutover', () => {
       ['two creatives in one ad', { demandGenAds: [{ name: 'a', creative: { headlines: ['Join us'] }, videoCreative: VIDEO }] }, 'image ad and a video ad'],
       ["an ad's video ad that fails its rules", { demandGenAds: [{ name: 'a', videoCreative: { ...VIDEO, logoImages: [] } }] }, 'exactly one logo'],
       [
-        'a video ad\'s name over 255, the event\'s " - Display - " and its own',
-        { eventName: 'E'.repeat(255 - ' - Display - ab'.length), demandGenAds: [{ name: 'abc', videoCreative: VIDEO }] },
+        'a video ad\'s name over 255, the event\'s " - Demand Gen - " and its own',
+        { eventName: 'E'.repeat(255 - ' - Demand Gen - ab'.length), demandGenAds: [{ name: 'abc', videoCreative: VIDEO }] },
         'which makes 256 characters',
       ],
       [
@@ -7964,7 +7992,7 @@ describe('CampaignController.createCampaign cutover', () => {
         storedEventName,
       });
       const ADS = { demandGenAds: [{ name: 'abc', videoCreative: VIDEO }] };
-      const LONG = 'E'.repeat(255 - ' - Display - ab'.length);
+      const LONG = 'E'.repeat(255 - ' - Demand Gen - ab'.length);
 
       it('refuses on a stored name that makes 256, though the request names a short event, reading the brief once', async () => {
         loadBriefById.mockResolvedValue(stored(LONG));
@@ -7994,6 +8022,21 @@ describe('CampaignController.createCampaign cutover', () => {
         expect(refusalFrom()).toMatchObject({ field: 'demandGenAdGroups', message: expect.stringContaining('over Google') });
       });
 
+      it('bounds by the whole "<stored> - Demand Gen | <Targeting>" group name when no event name gives a convention name (#7206)', async () => {
+        loadBriefById.mockResolvedValue(stored('E'.repeat(255 - ' - Demand Gen | Prospecting - ab'.length)));
+
+        await create(ADS);
+
+        expect(createCampaigns).not.toHaveBeenCalled();
+        expect(refusalFrom()).toMatchObject({ field: 'demandGenAds', message: expect.stringContaining('which makes 256 characters') });
+        vi.mocked(next).mockClear();
+        createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007207', error: null });
+
+        await create({ demandGenAds: [{ name: 'ab', videoCreative: VIDEO }] });
+
+        expect(next).not.toHaveBeenCalled();
+      });
+
       it("keeps the request's name when the brief cannot be read", async () => {
         await create({ eventName: LONG, ...ADS });
 
@@ -8005,7 +8048,7 @@ describe('CampaignController.createCampaign cutover', () => {
     it("accepts a video ad's name of exactly 255", async () => {
       createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000005231', error: null });
 
-      await create({ eventName: 'E'.repeat(255 - ' - Display - ab'.length), demandGenAds: [{ name: 'ab', videoCreative: VIDEO }] });
+      await create({ eventName: 'E'.repeat(255 - ' - Demand Gen - ab'.length), demandGenAds: [{ name: 'ab', videoCreative: VIDEO }] });
 
       expect(next).not.toHaveBeenCalled();
     });
@@ -9380,6 +9423,8 @@ describe('CampaignController.createCampaign cutover', () => {
       channel: 'demand-gen',
       startDate: '2026-04-01',
       endDate: '2026-04-30',
+      // The single ad group named by the default Targeting, Prospecting (#7206).
+      demandGenAdGroupName: 'Prospecting',
       sitelinks: [
         { text: 'Register', finalUrl: 'https://events.example.org/register' },
         { text: 'Agenda', description1: 'Talks', description2: 'Workshops', finalUrl: 'https://events.example.org/agenda' },

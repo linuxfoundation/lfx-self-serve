@@ -9,6 +9,7 @@ import {
   GOOGLE_CAMPAIGN_TARGETINGS,
 } from '../constants/campaign.constants';
 import { GoogleCampaignChannel, GoogleCampaignTargeting } from '../interfaces/campaign.interface';
+import { googleDemandGenAdGroupName, googleDemandGenSingleAdGroupName } from './campaign-google-demand-gen-ad-groups.utils';
 import { campaignEventStartDate } from './campaign.utils';
 
 /** A request body is untrusted, so anything but a string reads as empty rather than throwing. */
@@ -68,6 +69,30 @@ export function campaignNameTargeting(targeting: unknown): string {
     ? (targeting as GoogleCampaignTargeting)
     : GOOGLE_CAMPAIGN_TARGETING_DEFAULT;
   return GOOGLE_CAMPAIGN_TARGETING_LABELS[key];
+}
+
+/**
+ * The single Demand Gen ad group's name a video ad's name is length-checked against (#7206). On a
+ * convention-named campaign campaign-service names the group by its Targeting label alone, so the longer
+ * `<event name> - Demand Gen` stays the bound. Without a convention name (no event name on the create)
+ * it names the group `<event name> - Demand Gen | <Targeting label>`, with the event name it reads from
+ * the stored brief, so that whole name is the bound.
+ */
+export function googleDemandGenSingleAdGroupBoundName(eventName: string, conventionNamed: boolean, targeting: unknown): string {
+  return conventionNamed ? googleDemandGenSingleAdGroupName(eventName) : googleDemandGenAdGroupName(eventName, campaignNameTargeting(targeting));
+}
+
+/**
+ * The single Demand Gen ad group's name to send as `googleAdsConfig.demandGenAdGroupName` (#7206): the
+ * create's Targeting label ({@link campaignNameTargeting}), so LF Ads can tell ad groups apart by
+ * targeting type. campaign-service (lfx-v2-campaign-service#781) names the group by the label alone on
+ * a convention-named campaign. `{}` when the campaign is split into named ad groups (a non-empty
+ * `demandGenAdGroups`), where each group keeps the name the operator typed and campaign-service refuses
+ * the field beside the list. Spread-ready.
+ */
+export function googleDemandGenAdGroupNameField(targeting: unknown, demandGenAdGroups: unknown): { demandGenAdGroupName?: string } {
+  if (Array.isArray(demandGenAdGroups) && demandGenAdGroups.length > 0) return {};
+  return { demandGenAdGroupName: campaignNameTargeting(targeting) };
 }
 
 /**
