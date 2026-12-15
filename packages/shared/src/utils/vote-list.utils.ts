@@ -130,8 +130,15 @@ export function isVoteNew(vote: Vote, nowMs: number): boolean {
  * `timeZone` and, when the vote allows changes, "you can change it until it closes". Otherwise known counts read "X of Y voted",
  * with a turnout bar only for a manager's open vote, and unknown counts fall back to the participation label (e.g. "Unavailable").
  * @param participation - The row's `computeVoteRowParticipation` summary, which owns the count rules
+ * @param ballotReadOnly - Suppress edit guidance for read-only viewers, including Admin Mode impersonation
  */
-export function getVoteListRowMiddle(vote: Vote, participation: VoteRowParticipation, meLens: boolean, timeZone: string): VoteListRowMiddle {
+export function getVoteListRowMiddle(
+  vote: Vote,
+  participation: VoteRowParticipation,
+  meLens: boolean,
+  timeZone: string,
+  ballotReadOnly = false
+): VoteListRowMiddle {
   const status = normalizePollStatus(vote.status);
   const plain = { secondary: null, percent: null, ariaLabel: null };
   if (status === PollStatus.DISABLED) {
@@ -144,7 +151,12 @@ export function getVoteListRowMiddle(vote: Vote, participation: VoteRowParticipa
     return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.WAITING, primary: VOTE_LIST_WAITING_LABEL, secondary };
   }
   if (meLens && isVoteBallotReviewable(vote)) {
-    return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.VOTED, primary: VOTE_LIST_YOU_VOTED_LABEL, secondary: votedSecondaryLine(vote, timeZone) };
+    return {
+      ...plain,
+      kind: VOTE_LIST_ROW_MIDDLE_KIND.VOTED,
+      primary: VOTE_LIST_YOU_VOTED_LABEL,
+      secondary: votedSecondaryLine(vote, timeZone, ballotReadOnly),
+    };
   }
 
   if (counts) {
@@ -163,8 +175,7 @@ export function getVoteListRowMiddle(vote: Vote, participation: VoteRowParticipa
  */
 export function getVoteListDeadlineMs(vote: Vote, nowMs: number): number | null {
   if (normalizePollStatus(vote.status) === PollStatus.ENDED) {
-    const closedMs = voteActualClosureMs(vote, nowMs);
-    if (closedMs !== null) return closedMs;
+    return voteActualClosureMs(vote, nowMs);
   }
   const endMs = Date.parse(vote.end_time);
   return Number.isFinite(endMs) ? endMs : null;
@@ -223,9 +234,9 @@ function formatInZone(ms: number, timeZone: string, format: string): string | nu
 }
 
 /** "Dec 7 · you can change it until it closes", "Dec 7", "You can change it until it closes", or null. */
-function votedSecondaryLine(vote: Vote, timeZone: string): string | null {
+function votedSecondaryLine(vote: Vote, timeZone: string, ballotReadOnly: boolean): string | null {
   const date = formatVoteListBallotDate(vote.response_submitted_at, timeZone);
-  const changeAllowed = isVoteChangeAllowed(vote);
+  const changeAllowed = !ballotReadOnly && isVoteChangeAllowed(vote);
   if (date && changeAllowed) return `${date} · ${VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL}`;
   if (date) return date;
   if (changeAllowed) return VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL.charAt(0).toUpperCase() + VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL.slice(1);

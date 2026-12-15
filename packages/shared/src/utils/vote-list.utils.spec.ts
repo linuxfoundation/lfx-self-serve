@@ -332,6 +332,14 @@ describe('getVoteListRowMiddle (#7101)', () => {
     });
   });
 
+  it.each([
+    ['a saved date', '2026-05-30T15:00:00Z', 'May 30'],
+    ['no date', undefined, null],
+  ])('omits the change promise for a read-only voter with %s', (_case, response_submitted_at, secondary) => {
+    const row = vote({ response_status: VoteResponseStatus.RESPONDED, allow_vote_change: true, response_submitted_at });
+    expect(getVoteListRowMiddle(row, computeVoteRowParticipation(row), true, 'UTC', true).secondary).toBe(secondary);
+  });
+
   it("dates the viewer's ballot in the viewer's time zone", () => {
     const voted = vote({ response_status: VoteResponseStatus.RESPONDED, response_submitted_at: '2026-05-31T02:00:00Z', allow_vote_change: false });
     expect(middle(voted, true, 'America/New_York').secondary).toBe('May 30');
@@ -392,6 +400,8 @@ describe('getVoteListDeadlineMs (#7101)', () => {
       Date.parse('2026-05-30T09:00:00Z'),
     ],
     ['a vote closed on time', vote({ status: PollStatus.ENDED, end_time: '2026-05-30T12:00:00Z' }), Date.parse('2026-05-30T12:00:00Z')],
+    ['an ended vote with a future scheduled deadline', vote({ status: PollStatus.ENDED, end_time: '2026-06-03T12:00:00Z' }), null],
+    ['an ended vote with an invalid early closure', vote({ status: PollStatus.ENDED, end_time: '2026-05-30T12:00:00Z', early_end_time: 'not-a-date' }), null],
     ['an unparseable deadline', vote({ end_time: 'soon' }), null],
   ])('%s', (_case, row, expected) => {
     expect(getVoteListDeadlineMs(row, NOW)).toBe(expected);

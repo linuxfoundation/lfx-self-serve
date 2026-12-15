@@ -66,6 +66,8 @@ apps/lfx-one/src/app/modules/
 > **Meetings page**: the flat `/meetings` route loads `MeetingsEntryComponent`, a thin wrapper that renders a loading state on the server and until LaunchDarkly is ready, then either `MeetingsDashboardComponent` or, when `MEETINGS_REDESIGN_FLAG` is on, the active lens is `me` and the URL is the flat `/meetings`, the `@defer`-loaded `MeetingsRedesignComponent`. The same routes are mounted at `/foundation/meetings` and `/project/meetings`, where the wrapper renders the dashboard immediately (server included) with no loader or flag wait.
 >
 > **Groups page**: the flat `/groups` route loads `GroupsEntryComponent`, which works like `MeetingsEntryComponent`: a loading state on the server and until LaunchDarkly is ready, then `CommitteeDashboardComponent` or, when `GROUPS_REDESIGN_FLAG` is on in the Me lens, the `@defer`-loaded `GroupsRedesignComponent`. `/foundation/groups` and `/project/groups` render the dashboard immediately.
+>
+> **Redesigned Votes rows**: the dashboard keeps `VotesTableComponent` mounted during foreground reloads so confirmed row overrides survive; its rows chrome shows loading feedback instead of stale rows and actions. The table passes the Me-lens viewer's impersonation state into the shared row-middle helper, which retains the ballot date but suppresses the change-until-close note for read-only Admin Mode viewers. Early-close information is limited to ended votes, and an unknown trusted closure stays unknown rather than displaying the scheduled deadline as an actual closure.
 
 ### Key Principles
 

@@ -42,7 +42,7 @@ describe('VotesTableComponent — rows chrome', () => {
         { provide: VoteService, useValue: { isAwaitingInvitationCount: () => false, cancellingVoteUids: signal(new Set<string>()) } },
         { provide: MessageService, useValue: {} },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
+        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }), impersonating: signal(false) } },
         { provide: MailingListService, useValue: {} },
       ],
     }).compileComponents();
@@ -137,6 +137,58 @@ describe('VotesTableComponent — rows chrome', () => {
       listNowMs: NOW,
       externalFilters: filters({ sort: VoteSort.CLOSING_SOONEST }),
       ...inputs,
+    });
+
+    it('replaces existing rows and actions with loading feedback until the reload settles', async () => {
+      await render(meLens({ listTab: 'active' }));
+      const component = fixture.componentInstance;
+      const before = rows();
+      expect(before.length).toBeGreaterThan(0);
+
+      fixture.componentRef.setInput('loading', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(has('votes-list-loading')).toBe(true);
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-loading"]').getAttribute('aria-busy')).toBe('true');
+      expect(has('votes-list')).toBe(false);
+      expect(rows()).toEqual([]);
+      expect(fixture.componentInstance).toBe(component);
+
+      fixture.componentRef.setInput('loading', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(has('votes-list-loading')).toBe(false);
+      expect(rows()).toEqual(before);
+    });
+
+    it('updates ballot edit guidance when Admin Mode impersonation changes', async () => {
+      const responded = groupedVote('responded', DAY, {
+        response_status: VoteResponseStatus.RESPONDED,
+        response_submitted_at: '2026-05-30T15:00:00Z',
+        allow_vote_change: true,
+      });
+      await render(meLens({ votes: [responded], listTab: 'active' }));
+      expect(fixture.nativeElement.textContent).toContain('you can change it until it closes');
+
+      TestBed.inject(UserService).impersonating.set(true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).toContain('You voted');
+      expect(fixture.nativeElement.textContent).not.toContain('you can change it until it closes');
+    });
+
+    it.each([PollStatus.ACTIVE, PollStatus.DISABLED, PollStatus.ENDED])('shows early-close information only for ended votes (%s)', async (status) => {
+      const early = groupedVote('early', DAY, { status, early_end_time: '2026-05-30T15:00:00Z' });
+      await render({
+        chrome: 'rows',
+        lazy: true,
+        votes: [early],
+        statusTab: status,
+        listTab: 'all',
+        listNowMs: NOW,
+      });
+      expect(has('votes-ended-early-info-early')).toBe(status === PollStatus.ENDED);
     });
 
     it.each(['needs-vote', 'active'])('groups the %s tab by deadline, soonest first, with an urgent Closes today header', async (listTab) => {

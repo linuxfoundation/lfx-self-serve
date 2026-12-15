@@ -251,6 +251,11 @@
             }
           </ng-template>
         </lfx-table>
+      } @else if (loading()) {
+        <div class="flex items-center justify-center gap-2 py-8" role="status" aria-busy="true" data-testid="votes-list-loading">
+          <lfx-ui-spinner [size]="20" aria-hidden="true" />
+          <span>Loading {{ voteLabel.plural.toLowerCase() }}…</span>
+        </div>
       } @else {
         <!-- Redesigned grouped rows (#7101). Exact [Npx] design values (votes-list-modern-v3 .sections/.shead/.list/.foot): rem undershoots at the 14px root. -->
         <!-- The @container sizes each row's columns; the actions, ⋮ menu and dialogs are this table's own, projected into the row. -->
@@ -453,7 +458,8 @@
 
 <!-- Shared by the table's Due cell and the redesigned row's deadline column (#7101). -->
 <ng-template #endedEarlyInfo let-vote>
-  @if (vote.endedEarlyTooltip; as earlyCloseTooltip) {
+  @if (vote.status === PollStatus.ENDED && vote.endedEarlyTooltip) {
+    @let earlyCloseTooltip = vote.endedEarlyTooltip;
     <button
       type="button"
       (click)="$event.stopPropagation()"

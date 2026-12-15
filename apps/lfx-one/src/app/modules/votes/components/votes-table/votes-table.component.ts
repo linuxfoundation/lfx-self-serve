@@ -83,6 +83,7 @@ import { PollStatusSeverityPipe } from '@pipes/poll-status-severity.pipe';
 import { VoteDeadlinePipe } from '@pipes/vote-deadline.pipe';
 import { ClipboardShareService } from '@services/clipboard-share.service';
 import { MailingListService } from '@services/mailing-list.service';
+import { UserService } from '@services/user.service';
 import { VoteSummarySendService } from '@services/vote-summary-send.service';
 import { VoteService } from '@services/vote.service';
 import { UiPaginationComponent } from '@shared/uikit/pagination/pagination.component';
@@ -136,6 +137,7 @@ export class VotesTableComponent {
   private readonly confirmationService = inject(ConfirmationService);
   private readonly messageService = inject(MessageService);
   private readonly voteService = inject(VoteService);
+  private readonly userService = inject(UserService);
   private readonly summarySendService = inject(VoteSummarySendService);
   private readonly clipboardShare = inject(ClipboardShareService);
   private readonly dialogService = inject(DialogService);
@@ -881,7 +883,7 @@ export class VotesTableComponent {
         return {
           row,
           isNew: isVoteNew(row, nowMs),
-          middle: getVoteListRowMiddle(row, row.participation, meLens, timeZone),
+          middle: getVoteListRowMiddle(row, row.participation, meLens, timeZone, meLens && this.userService.impersonating()),
           deadline: getVoteDeadlineLabel(row, nowMs, timeZone),
           deadlineDate: formatVoteListDeadlineDate(deadlineMs, timeZone),
           deadlineAt: deadlineMs === null ? null : new Date(deadlineMs).toISOString(),
