@@ -101,6 +101,31 @@ describe('MeetingDetailsArtifactsService', () => {
     expect(service.flags()?.recording).toBe(true);
   });
 
+  it('remembers a restore of its own, so a tombstone the standalone page still gets does not bring the deleted state back', async () => {
+    meetingService['getPastMeetingTranscript'].mockReturnValue(of({ deleted_at: '2026-12-07T12:00:00Z' }));
+    const service = await create();
+    expect(service.transcriptDeleted()).toBe(true);
+
+    service.markRestored('synthetic-meeting-1762362000000', 'transcript');
+    service.reload();
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(service.artifacts()?.transcriptDeleted).toBe(true);
+    expect(service.transcriptDeleted()).toBe(false);
+
+    service.clearRestored('synthetic-meeting-1762362000000', 'transcript');
+    expect(service.transcriptDeleted()).toBe(true);
+  });
+
+  it('ignores a restore recorded for another date', async () => {
+    meetingService['getPastMeetingTranscript'].mockReturnValue(of({ deleted_at: '2026-12-07T12:00:00Z' }));
+    const service = await create();
+
+    service.markRestored('another-date', 'transcript');
+
+    expect(service.transcriptDeleted()).toBe(true);
+  });
+
   it('shows artifacts deleted from the list behind the drawer as deleted before the index has the tombstones', async () => {
     meetingService['getPastMeetingSummary'].mockReturnValue(of({ uid: 's-1', summary_data: { content: 'Notes', edited_content: '' } }));
     const service = await create();

@@ -365,7 +365,7 @@ export class MeetingsHomeStore {
   private readonly deletedArtifactsState: WritableSignal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>> = signal(new Map());
   private readonly restoredArtifactsState: WritableSignal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>> = signal(new Map());
   private readonly restoredRecordingUrlsState: WritableSignal<ReadonlyMap<string, string>> = signal(new Map());
-  // Bumped when the last meeting's recording is restored, so its artifacts are fetched again.
+  // Bumped when the last meeting's recording is restored, so the recording is fetched again.
   private readonly lastMeetingArtifactRefresh: WritableSignal<number> = signal(0);
   /** Artifacts an organizer deleted this session, by row key; the feed lags until re-indexed. */
   public readonly deletedArtifacts: Signal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>> = this.deletedArtifactsState.asReadonly();
@@ -382,8 +382,10 @@ export class MeetingsHomeStore {
       return { ...summary, approved: true };
     return summary;
   });
-  private readonly fetchedLastMeetingRecording: Signal<PastMeetingRecording | null | undefined> = this.initLastMeetingArtifact((id) =>
-    this.meetingService.getPastMeetingRecording(id)
+  // Only the recording is fetched again after a restore, so the summary keeps edits saved this session.
+  private readonly fetchedLastMeetingRecording: Signal<PastMeetingRecording | null | undefined> = this.initLastMeetingArtifact(
+    (id) => this.meetingService.getPastMeetingRecording(id),
+    this.lastMeetingArtifactRefresh
   );
   /** Share URL of the last meeting's recording: undefined while loading, null when there is none or the lookup failed. */
   public readonly lastMeetingRecordingUrl: Signal<string | null | undefined> = computed(() => {
@@ -1022,10 +1024,10 @@ export class MeetingsHomeStore {
   }
 
   /** Loads one artifact of the last meeting, again whenever it changes; a missing or failed lookup reads as null. */
-  private initLastMeetingArtifact<T>(load: (pastMeetingId: string) => Observable<T>): Signal<T | null | undefined> {
+  private initLastMeetingArtifact<T>(load: (pastMeetingId: string) => Observable<T>, refresh?: Signal<number>): Signal<T | null | undefined> {
     return toSignal(
       toObservable(
-        computed(() => ({ id: this.lastMeeting()?.key ?? null, refresh: this.lastMeetingArtifactRefresh() }), {
+        computed(() => ({ id: this.lastMeeting()?.key ?? null, refresh: refresh?.() ?? 0 }), {
           equal: (a, b) => a.id === b.id && a.refresh === b.refresh,
         })
       ).pipe(

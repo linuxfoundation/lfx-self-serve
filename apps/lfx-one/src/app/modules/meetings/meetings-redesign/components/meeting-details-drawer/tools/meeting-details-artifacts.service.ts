@@ -30,6 +30,8 @@ export class MeetingDetailsArtifactsService {
 
   // Bumped after a restore, so the artifacts are fetched again with their links back.
   private readonly refresh = signal(0);
+  // Restores confirmed here, keyed `pastMeetingId:kind`; the standalone page has no host list to remember them.
+  private readonly restoredHere = signal<ReadonlySet<string>>(new Set());
 
   /** Undefined while loading, null before the date ends or without access. */
   public readonly artifacts: Signal<MeetingDetailsArtifactData | null | undefined> = this.initArtifacts();
@@ -71,10 +73,24 @@ export class MeetingDetailsArtifactsService {
     this.refresh.update((count) => count + 1);
   }
 
-  /** Restored this session from the host's list, which outranks a tombstone the index has not dropped yet. */
+  /** Remembers a restore of date `pastMeetingId`, so a tombstone the index has not dropped yet does not bring the deleted state back. */
+  public markRestored(pastMeetingId: string, kind: PastMeetingArtifactKind): void {
+    this.restoredHere.update((keys) => new Set(keys).add(`${pastMeetingId}:${kind}`));
+  }
+
+  /** Forgets a restore, as when the artifact is deleted again. */
+  public clearRestored(pastMeetingId: string, kind: PastMeetingArtifactKind): void {
+    this.restoredHere.update((keys) => {
+      const next = new Set(keys);
+      next.delete(`${pastMeetingId}:${kind}`);
+      return next;
+    });
+  }
+
+  /** Restored this session here or from the host's list, which outranks a tombstone the index has not dropped yet. */
   private restoredInHost(kind: PastMeetingArtifactKind): boolean {
     const pastMeetingId = this.context.pastMeetingId();
-    return !!pastMeetingId && !!this.source.restoredArtifactsOf?.(pastMeetingId)?.has(kind);
+    return !!pastMeetingId && (this.restoredHere().has(`${pastMeetingId}:${kind}`) || !!this.source.restoredArtifactsOf?.(pastMeetingId)?.has(kind));
   }
 
   /** Deleted this session from the host's list, which the fetched artifacts miss until the index has the tombstone. */

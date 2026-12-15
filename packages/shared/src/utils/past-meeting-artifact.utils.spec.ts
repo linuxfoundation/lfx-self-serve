@@ -36,9 +36,14 @@ describe('past-meeting-artifact utils', () => {
     const copy = getPastMeetingArtifactDeleteConfirmation('transcript');
     expect(copy.header).toBe('Delete transcript?');
     expect(copy.message).toBe(
-      "This permanently deletes the transcript of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. This can't be undone."
+      "This deletes the transcript of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. You can restore it from the same button for 30 days."
     );
     expect(copy.acceptLabel).toBe('Delete transcript');
+  });
+
+  it('says an AI summary delete cannot be undone, but a recording or transcript can be restored', () => {
+    expect(getPastMeetingArtifactDeleteConfirmation('summary').message).toContain("This can't be undone.");
+    expect(getPastMeetingArtifactDeleteConfirmation('recording').message).toContain('You can restore it from the same button for 30 days.');
   });
 
   it('offers a restore for a recording and a transcript, never an AI summary', () => {

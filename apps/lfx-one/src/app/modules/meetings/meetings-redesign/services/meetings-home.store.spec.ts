@@ -1207,6 +1207,26 @@ describe('MeetingsHomeStore', () => {
       expect(store.lastMeetingSummary()?.approved).toBe(false);
     });
 
+    it('refetches only the recording after a restore, so a saved summary edit is not overwritten', () => {
+      const store = create();
+      latestPast$.next([buildPastMeeting('b', inDays(-1))]);
+      TestBed.tick();
+      const key = store.lastMeeting()?.key ?? '';
+      summary$.next(summary);
+      store.applySummaryChange(key, { ...summary, approved: false });
+      const summarySpy = meetingService['getPastMeetingSummary'] as ReturnType<typeof vi.fn>;
+      const recordingSpy = meetingService['getPastMeetingRecording'] as ReturnType<typeof vi.fn>;
+      const summaryCalls = summarySpy.mock.calls.length;
+      const recordingCalls = recordingSpy.mock.calls.length;
+
+      store.applyArtifactRestored(key, 'recording');
+      TestBed.tick();
+
+      expect(summarySpy).toHaveBeenCalledTimes(summaryCalls);
+      expect(recordingSpy.mock.calls.length).toBeGreaterThan(recordingCalls);
+      expect(store.lastMeetingSummary()?.approved).toBe(false);
+    });
+
     it('lets an approval confirmed this session outrank the index, for that summary only', () => {
       const store = create();
       latestPast$.next([buildPastMeeting('b', inDays(-1))]);

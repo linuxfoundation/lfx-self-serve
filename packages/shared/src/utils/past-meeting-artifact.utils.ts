@@ -32,12 +32,16 @@ export function getPastMeetingArtifactsDeletedNote(kinds: PastMeetingArtifactKin
   return `${list} deleted`;
 }
 
-/** Confirmation copy before deleting an artifact; the delete also removes it from Zoom and from every other LFX surface, and cannot be undone. */
+/**
+ * Confirmation copy before deleting an artifact; the delete also removes it from every other LFX surface.
+ * @description A recording or transcript can be restored from Zoom's trash for 30 days; an AI summary cannot be restored.
+ */
 export function getPastMeetingArtifactDeleteConfirmation(kind: PastMeetingArtifactKind): PastMeetingArtifactDeleteConfirmation {
   const { noun } = PAST_MEETING_ARTIFACT_COPY[kind];
+  const outcome = isPastMeetingArtifactRestorable(kind) ? `You can restore it from the same button for 30 days.` : `This can't be undone.`;
   return {
     header: `Delete ${noun}?`,
-    message: `This permanently deletes the ${noun} of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. This can't be undone.`,
+    message: `This deletes the ${noun} of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. ${outcome}`,
     acceptLabel: `Delete ${noun}`,
   };
 }
