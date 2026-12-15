@@ -19,6 +19,8 @@ import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 export class MeetingDownloadMenuComponent {
   /** Menu items, in order. */
   public readonly formats = input.required<readonly MeetingExportFormatOption[]>();
+  /** While a file is being generated: the button shows a spinner and takes no clicks. */
+  public readonly busy = input(false);
   /** The chosen format. */
   public readonly selected = output<MeetingExportFormatOption>();
 }
