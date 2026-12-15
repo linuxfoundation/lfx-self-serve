@@ -732,3 +732,45 @@ describe('ProjectContextService — project query param sync', () => {
     expect(param('event')).toBe('https://events.example.com/newer');
   });
 });
+
+describe('ProjectContextService — marketing-only foundation seed (#6980)', () => {
+  const foundation = {
+    uid: 'tlf-uid',
+    slug: 'tlf',
+    name: 'The Linux Foundation',
+    logo_url: '',
+    stage: 'Active',
+    writer: false,
+    meetingCoordinator: false,
+    auditor: false,
+  } as unknown as Project;
+
+  it('reuses the seed lookup for activeProject, so the seeded foundation costs one project read', () => {
+    const httpGet = vi.fn((url: string) => (url === '/api/projects/tlf' ? of(foundation) : of({})));
+    TestBed.configureTestingModule({
+      providers: [
+        // The real ProjectService cache, so the seed → activeProject reuse is what the assertion measures.
+        { provide: HttpClient, useValue: { get: httpGet, post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() } },
+        { provide: SsrCookieService, useValue: { get: vi.fn(), set: vi.fn(), delete: vi.fn() } },
+        { provide: CookieRegistryService, useValue: { registerCookie: vi.fn(), unregisterCookie: vi.fn() } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(true) } },
+        { provide: LensService, useValue: { activeLens: signal('foundation'), menuLens: signal('foundation'), previewingMenuLens: signal(false) } },
+        {
+          provide: PersonaService,
+          useValue: { isMarketingAuditor: signal(true), isCampaignManager: signal(false), marketingGrantSlug: signal(null), currentPersona: signal(null) },
+        },
+        { provide: Router, useValue: { getCurrentNavigation: () => null, parseUrl: vi.fn(), serializeUrl: vi.fn(), url: '/' } },
+        { provide: Location, useValue: { replaceState: vi.fn(), path: () => '/' } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
+      ],
+    });
+    TestBed.inject(UserService).authenticated.set(true);
+    const service = TestBed.inject(ProjectContextService);
+    TestBed.inject(ApplicationRef).tick();
+    TestBed.inject(ApplicationRef).tick();
+
+    expect(service.activeContext()?.slug).toBe('tlf');
+    expect(service.activeProject()).toEqual(foundation);
+    expect(httpGet.mock.calls.filter(([url]) => url === '/api/projects/tlf')).toHaveLength(1);
+  });
+});

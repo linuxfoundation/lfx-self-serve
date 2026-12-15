@@ -249,10 +249,14 @@ export class ProjectContextService {
     // project-context.service.ts: a stale `projectSelection` can seed an unrelated/unauthorized
     // foundation, and unconditionally seeding TLF can trigger a re-probe that legitimately
     // overwrites an already-confirmed project-scoped grant with TLF's unrelated `false` result).
+    // PROJECT_ACCESS_LOOKUP (#6980): the seeded foundation becomes the active context, so
+    // activeProject's lookup for the same slug replays this entry instead of a second read.
     toObservable(this.hasMarketingOnlyGrant)
       .pipe(
         filter((hasGrant) => hasGrant && !this.foundationSelection()),
-        switchMap(() => this.projectService.getProject(this.personaService.marketingGrantSlug() || MARKETING_ONLY_DEFAULT_FOUNDATION_SLUG, false)),
+        switchMap(() =>
+          this.projectService.getProject(this.personaService.marketingGrantSlug() || MARKETING_ONLY_DEFAULT_FOUNDATION_SLUG, false, PROJECT_ACCESS_LOOKUP)
+        ),
         filter((project): project is NonNullable<typeof project> => !!project && !this.foundationSelection())
       )
       .subscribe((project) => {
