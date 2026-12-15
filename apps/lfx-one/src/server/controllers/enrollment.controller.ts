@@ -3,6 +3,7 @@
 
 // Generated with [Claude Code](https://claude.ai/code)
 
+import { SALESFORCE_ID_PATTERN } from '@lfx-one/shared/constants';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
@@ -36,6 +37,18 @@ export class EnrollmentController {
         operation: 'update_individual_enrollment_auto_renew',
       })
     ) {
+      return;
+    }
+
+    // The id goes into the upstream path, so a dot segment would retarget the owner-scoped PATCH.
+    if (!SALESFORCE_ID_PATTERN.test(membershipId)) {
+      next(
+        ServiceValidationError.forField('id', 'id must be a membership identifier', {
+          operation: 'update_individual_enrollment_auto_renew',
+          service: 'enrollment_controller',
+          path: req.path,
+        })
+      );
       return;
     }
 
