@@ -57,7 +57,7 @@ function httpError(status: number, code: string): HttpErrorResponse {
 }
 
 describe('ProjectClaGroupDetailComponent (#7227)', () => {
-  const activeProject = signal<{ uid: string; name: string; stage: string } | null>(null);
+  const activeProject = signal<{ uid: string; name: string; slug: string; stage: string } | null>(null);
   const activeContextUid = signal('');
   const activeProjectStageResolved = signal(false);
   const activeProjectStage = signal<string | null>(null);
@@ -79,7 +79,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
   };
 
   beforeEach(async () => {
-    activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', stage: ProjectStage.Active });
+    activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', slug: 'synthetic-project', stage: ProjectStage.Active });
     activeContextUid.set(PROJECT_UID);
     activeProjectStageResolved.set(true);
     activeProjectStage.set(ProjectStage.Active);
@@ -130,8 +130,8 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     expect(text('project-cla-group-detail-no-projects')).toBe(PROJECT_CLA_DETAIL_COPY.noProjects);
   });
 
-  it('breadcrumbs back to the EasyCLA list, keeping the selected project', async () => {
-    await render(`${DETAIL_URL}?project=synthetic-project`);
+  it('breadcrumbs back to the EasyCLA list for the selected project, not a stale one in the address', async () => {
+    await render(`${DETAIL_URL}?project=previous-project`);
 
     const links = Array.from(query('project-cla-group-detail-breadcrumb')?.querySelectorAll('a') ?? []) as HTMLAnchorElement[];
     expect(links[0]?.getAttribute('href')).toBe('/project/easycla?project=synthetic-project');
@@ -145,10 +145,30 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     await harness.fixture.whenStable();
     harness.detectChanges();
 
-    expect(TestBed.inject(Router).url).toBe(`${DETAIL_URL}?tab=template`);
+    expect(TestBed.inject(Router).url).toBe(`${DETAIL_URL}?tab=template&project=synthetic-project`);
     expect(query('project-cla-group-detail-panel-template')).not.toBeNull();
     expect(query('project-cla-template')).not.toBeNull();
     expect(query('project-cla-group-detail-panel-projects')).toBeNull();
+  });
+
+  it('names the selected project when switching tab, so a stale one in the address is not put back', async () => {
+    await render(`${DETAIL_URL}?project=previous-project`);
+
+    query('project-cla-group-detail-tab-template')?.click();
+    await harness.fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe(`${DETAIL_URL}?project=synthetic-project&tab=template`);
+  });
+
+  it('moves between the tabs with the arrow keys', async () => {
+    await render();
+
+    query('project-cla-group-detail-tab-projects')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(query('project-cla-group-detail-tab-template')?.getAttribute('aria-selected')).toBe('true');
+    expect(query('project-cla-group-detail-panel-template')).not.toBeNull();
   });
 
   it('opens on the Template tab from the address', async () => {
@@ -218,7 +238,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
   });
 
   it('tells an inactive project that EasyCLA is only for active projects, without asking anything', async () => {
-    activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', stage: ProjectStage.Archived });
+    activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', slug: 'synthetic-project', stage: ProjectStage.Archived });
 
     await render();
 

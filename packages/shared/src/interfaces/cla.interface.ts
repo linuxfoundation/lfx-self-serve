@@ -1575,10 +1575,18 @@ export type ProjectClaDetailTab = 'projects' | 'template';
 
 export type ProjectClaTemplateType = 'icla' | 'ccla';
 
+export type ProjectClaFailureState = { kind: 'loading' } | { kind: 'not-available' } | { kind: 'no-access' } | { kind: 'unavailable' };
+
+export interface ProjectClaGroupDetailReadyState {
+  kind: 'ready';
+  group: ProjectClaGroupDetail;
+  isLfStaff: boolean;
+}
+
 export type ProjectClaGroupDetailPageState =
   | Exclude<ProjectEasyclaPageState, { kind: 'empty' } | { kind: 'ready' }>
   | { kind: 'not-found' }
-  | { kind: 'ready'; group: ProjectClaGroupDetail; isLfStaff: boolean };
+  | ProjectClaGroupDetailReadyState;
 
 export interface ProjectClaAccess {
   projectUid: string;

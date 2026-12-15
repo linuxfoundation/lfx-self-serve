@@ -4,7 +4,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { Params, RouterLink } from '@angular/router';
 import { PROJECT_CLA_ERROR_MESSAGES, PROJECT_CLA_PAGE_COPY, PROJECT_EASYCLA_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type { Project, ProjectClaGroup, ProjectEasyclaPageState } from '@lfx-one/shared/interfaces';
@@ -56,6 +56,8 @@ export class ProjectEasyclaComponent {
 
   protected readonly claGroups = computed((): ProjectClaGroup[] => this.initClaGroups());
 
+  protected readonly projectQueryParams = computed((): Params => this.initProjectQueryParams());
+
   protected retry(): void {
     const projectUid = this.project()?.uid;
     if (projectUid) {
@@ -73,6 +75,11 @@ export class ProjectEasyclaComponent {
       ),
       { initialValue: LOADING }
     );
+  }
+
+  private initProjectQueryParams(): Params {
+    const slug = this.project()?.slug;
+    return slug ? { project: slug } : {};
   }
 
   private initClaGroups(): ProjectClaGroup[] {

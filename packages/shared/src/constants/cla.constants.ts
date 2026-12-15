@@ -1171,6 +1171,10 @@ export const PROJECT_CLA_GROUP_CARD_COPY = {
 
 export const PROJECT_CLA_GROUP_DETAIL_LOADING_STATE: ProjectClaGroupDetailPageState = { kind: 'loading' };
 
+export const PROJECT_EASYCLA_LIST_ROUTE = ['/project/easycla'];
+
+export const PROJECT_CLA_NOT_FOUND_CODES: ReadonlySet<string> = new Set([PROJECT_CLA_ERROR_CODES.claGroupNotInProject, PROJECT_CLA_ERROR_CODES.notFound]);
+
 export const PROJECT_CLA_DETAIL_TAB_PARAM = 'tab';
 
 export const PROJECT_CLA_DETAIL_TABS: ReadonlyArray<{ id: ProjectClaDetailTab; label: string }> = [

@@ -50,7 +50,7 @@ function httpError(status: number, code: string): HttpErrorResponse {
 }
 
 describe('ProjectEasyclaComponent', () => {
-  const activeProject = signal<{ uid: string; name: string; stage: string } | null>(null);
+  const activeProject = signal<{ uid: string; name: string; slug: string; stage: string } | null>(null);
   const activeContextUid = signal('');
   const activeProjectStageResolved = signal(false);
   const activeProjectStage = signal<string | null>(null);
@@ -71,7 +71,7 @@ describe('ProjectEasyclaComponent', () => {
   };
 
   beforeEach(async () => {
-    activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', stage: ProjectStage.Active });
+    activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', slug: 'synthetic-project', stage: ProjectStage.Active });
     activeContextUid.set(PROJECT_UID);
     activeProjectStageResolved.set(true);
     activeProjectStage.set(ProjectStage.Active);
@@ -105,7 +105,7 @@ describe('ProjectEasyclaComponent', () => {
   it.each([ProjectStage.Archived, ProjectStage.FormationEngaged])(
     'tells a %s project that EasyCLA is only for active projects, without asking anything',
     async (stage) => {
-      activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', stage });
+      activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', slug: 'synthetic-project', stage });
 
       await render();
 
@@ -191,7 +191,7 @@ describe('ProjectEasyclaComponent', () => {
 
     const link = query(`project-easycla-cla-group-link-${GROUP_A_ID}`);
     expect(link?.tagName).toBe('A');
-    expect(link?.getAttribute('href')).toBe(`/project/easycla/cla-groups/${GROUP_A_ID}`);
+    expect(link?.getAttribute('href')).toBe(`/project/easycla/cla-groups/${GROUP_A_ID}?project=synthetic-project`);
     expect(link?.querySelector(`[data-testid="project-cla-group-card-${GROUP_A_ID}"]`)).not.toBeNull();
   });
 

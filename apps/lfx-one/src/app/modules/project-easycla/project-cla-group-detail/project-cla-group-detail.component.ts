@@ -13,9 +13,10 @@ import {
   PROJECT_CLA_GROUP_CARD_COPY,
   PROJECT_CLA_GROUP_DETAIL_LOADING_STATE as LOADING,
   PROJECT_CLA_PAGE_COPY,
+  PROJECT_EASYCLA_LIST_ROUTE,
 } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { Project, ProjectClaDetailTab, ProjectClaGroupDetailPageState } from '@lfx-one/shared/interfaces';
+import type { Project, ProjectClaDetailTab, ProjectClaGroupDetailPageState, ProjectClaGroupDetailReadyState } from '@lfx-one/shared/interfaces';
 import { MenuItem } from 'primeng/api';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
@@ -27,14 +28,6 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
 
 import { ProjectClaGroupTemplateComponent } from '../components/project-cla-group-template/project-cla-group-template.component';
 import { projectClaGroupDetailFailureState } from '../project-easycla.utils';
-
-const LIST_ROUTE = ['/project/easycla'];
-
-type ReadyState = Extract<ProjectClaGroupDetailPageState, { kind: 'ready' }>;
-
-function isDetailTab(value: string | null): value is ProjectClaDetailTab {
-  return PROJECT_CLA_DETAIL_TABS.some((tab) => tab.id === value);
-}
 
 @Component({
   selector: 'lfx-project-cla-group-detail',
@@ -54,7 +47,7 @@ export class ProjectClaGroupDetailComponent {
   protected readonly pageCopy = PROJECT_CLA_PAGE_COPY;
   protected readonly typeCopy = PROJECT_CLA_GROUP_CARD_COPY;
   protected readonly tabs = PROJECT_CLA_DETAIL_TABS;
-  protected readonly listRoute = LIST_ROUTE;
+  protected readonly listRoute = PROJECT_EASYCLA_LIST_ROUTE;
   protected readonly unavailableSubtitle = PROJECT_CLA_ERROR_MESSAGES.unavailable;
 
   private readonly claGroupId = toSignal(this.route.paramMap.pipe(map((params) => params.get('claGroupId') ?? '')), {
@@ -63,10 +56,8 @@ export class ProjectClaGroupDetailComponent {
 
   private readonly queryParams = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
 
-  /** `activeProject` keeps the previous project's record until a switch's lookup answers, so it only counts once its uid matches. */
   private readonly project = computed((): Project | null => this.initProject());
 
-  /** The selected project's lookup has answered with no record, which `activeProject` alone cannot tell from loading. */
   private readonly projectLookupFailed = computed((): boolean => this.initProjectLookupFailed());
 
   protected readonly state: Signal<ProjectClaGroupDetailPageState> = this.initState();
@@ -77,12 +68,12 @@ export class ProjectClaGroupDetailComponent {
 
   protected readonly detail = computed((): string => this.initDetail());
 
-  protected readonly ready = computed((): ReadyState | null => this.initReady());
+  protected readonly ready = computed((): ProjectClaGroupDetailReadyState | null => this.initReady());
 
   protected selectTab(tab: ProjectClaDetailTab): void {
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { [PROJECT_CLA_DETAIL_TAB_PARAM]: tab },
+      queryParams: { [PROJECT_CLA_DETAIL_TAB_PARAM]: tab, project: this.project()?.slug || null },
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
@@ -129,7 +120,7 @@ export class ProjectClaGroupDetailComponent {
     );
   }
 
-  private initReady(): ReadyState | null {
+  private initReady(): ProjectClaGroupDetailReadyState | null {
     const state = this.state();
     return state.kind === 'ready' ? state : null;
   }
@@ -150,12 +141,12 @@ export class ProjectClaGroupDetailComponent {
 
   private initActiveTab(): ProjectClaDetailTab {
     const requested = this.queryParams().get(PROJECT_CLA_DETAIL_TAB_PARAM);
-    return isDetailTab(requested) ? requested : 'projects';
+    return this.tabs.find((tab) => tab.id === requested)?.id ?? 'projects';
   }
 
   private initBreadcrumbItems(): MenuItem[] {
-    const slug = this.queryParams().get('project');
-    const root: MenuItem = { label: this.copy.breadcrumbRoot, routerLink: LIST_ROUTE, ...(slug ? { queryParams: { project: slug } } : {}) };
+    const slug = this.project()?.slug;
+    const root: MenuItem = { label: this.copy.breadcrumbRoot, routerLink: PROJECT_EASYCLA_LIST_ROUTE, ...(slug ? { queryParams: { project: slug } } : {}) };
     const ready = this.ready();
     return ready ? [root, { label: ready.group.claGroupName }] : [root];
   }
