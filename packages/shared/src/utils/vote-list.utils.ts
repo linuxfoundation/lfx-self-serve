@@ -18,6 +18,7 @@ import {
   VOTE_LIST_NEW_WINDOW_HOURS,
   VOTE_LIST_NOT_SENT_LABEL,
   VOTE_LIST_OPEN_VOTED_LABEL,
+  VOTE_LIST_ROW_ACTION,
   VOTE_LIST_ROW_MIDDLE_KIND,
   VOTE_LIST_WAITING_LABEL,
   VOTE_LIST_YOU_VOTED_LABEL,
@@ -32,6 +33,8 @@ import type {
   VoteListGroup,
   VoteListGroupingContext,
   VoteListGroupKey,
+  VoteListRowActionContext,
+  VoteListRowActionKind,
   VoteListRowMiddle,
   VoteRowParticipation,
 } from '../interfaces/poll.interface';
@@ -167,6 +170,43 @@ export function getVoteListRowMiddle(
   }
 
   return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.UNAVAILABLE, primary: participation.label, secondary: participation.secondaryLabel };
+}
+
+/**
+ * Primary action button of a redesigned votes-list row (#7201).
+ * @description Managers: a draft is Edit, an open vote View, anything else Results. Voters: a closed vote is Results; in the Me lens an
+ * open vote awaiting the viewer's ballot is Vote, and one they voted on is Change vote when the ballot permits changes
+ * (`isVoteChangeAllowed`) and the viewer isn't read-only, else Review. Other open votes are View; a draft or unknown status has none.
+ * The Me lens gate matches `getVoteListRowMiddle`, so the button and the middle column tell the same story.
+ */
+export function getVoteListRowAction(vote: Vote, context: VoteListRowActionContext): VoteListRowActionKind {
+  const status = normalizePollStatus(vote.status);
+  if (context.manager) {
+    if (status === PollStatus.DISABLED) return VOTE_LIST_ROW_ACTION.EDIT;
+    if (status === PollStatus.ACTIVE) return VOTE_LIST_ROW_ACTION.VIEW;
+    return VOTE_LIST_ROW_ACTION.RESULTS;
+  }
+
+  if (status === PollStatus.ENDED) return VOTE_LIST_ROW_ACTION.RESULTS;
+  if (status !== PollStatus.ACTIVE) return VOTE_LIST_ROW_ACTION.NONE;
+  if (context.meLens && isVoteAwaitingMyBallot(vote)) return VOTE_LIST_ROW_ACTION.VOTE;
+  if (context.meLens && isVoteBallotReviewable(vote)) {
+    return !context.ballotReadOnly && isVoteChangeAllowed(vote) ? VOTE_LIST_ROW_ACTION.CHANGE_VOTE : VOTE_LIST_ROW_ACTION.REVIEW;
+  }
+  return VOTE_LIST_ROW_ACTION.VIEW;
+}
+
+/**
+ * How many voters the reminder bell of a redesigned votes-list row names (#7201), or null for no bell.
+ * @description Only for a manager on an open vote they can write (`writer === true`, the gate of the row menu's Send reminder), with
+ * known counts (`PROGRESS`) and at least one invited voter who hasn't voted. Unknown counts leave Send reminder in the row menu only.
+ * @param participation - The row's `computeVoteRowParticipation` summary
+ */
+export function getVoteListRowRemindCount(vote: Vote, participation: VoteRowParticipation, manager: boolean): number | null {
+  if (!manager || vote.writer !== true || normalizePollStatus(vote.status) !== PollStatus.ACTIVE) return null;
+  if (participation.state !== VoteRowParticipationState.PROGRESS || participation.invited === null || participation.responses === null) return null;
+  const remaining = participation.invited - participation.responses;
+  return remaining > 0 ? remaining : null;
 }
 
 /**

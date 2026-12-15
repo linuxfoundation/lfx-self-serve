@@ -6,11 +6,11 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { PollStatus } from '@lfx-one/shared';
-import { VOTE_DEADLINE_TONE, VOTE_LIST_ROW_MIDDLE_KIND } from '@lfx-one/shared/constants';
+import { VOTE_DEADLINE_TONE, VOTE_LIST_ROW_ACTION, VOTE_LIST_ROW_MIDDLE_KIND } from '@lfx-one/shared/constants';
 import { PollType, VoteRowParticipationState } from '@lfx-one/shared/enums';
 import { GroupLinkState, VoteDeadlineTone, VoteListRowMiddle, VoteListRowView, VoteTableRow } from '@lfx-one/shared/interfaces';
 import { Tooltip } from 'primeng/tooltip';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VoteListRowComponent } from './vote-list-row.component';
 
@@ -56,6 +56,9 @@ const rowView = (overrides: Partial<VoteListRowView<VoteTableRow>> = {}): VoteLi
   deadline: { text: 'Closes in 2 days', tone: VOTE_DEADLINE_TONE.SOON },
   deadlineDate: 'Mon, Dec 7 · 5:12 PM',
   deadlineAt: '2026-12-07T22:12:00Z',
+  action: VOTE_LIST_ROW_ACTION.VIEW,
+  remindCount: null,
+  needsBallot: false,
   ...overrides,
 });
 
@@ -77,12 +80,14 @@ describe('VoteListRowComponent', () => {
   let fixture: ComponentFixture<HostComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [HostComponent], providers: [provideRouter([])] }).compileComponents();
+    // A catch-all route lets a clicked group link navigate without an unmatched-route error.
+    await TestBed.configureTestingModule({ imports: [HostComponent], providers: [provideRouter([{ path: '**', children: [] }])] }).compileComponents();
   });
 
   afterEach(() => {
     fixture?.destroy();
     TestBed.resetTestingModule();
+    vi.restoreAllMocks();
   });
 
   async function render(view: VoteListRowView<VoteTableRow> = rowView()): Promise<void> {
@@ -238,6 +243,56 @@ describe('VoteListRowComponent', () => {
 
     expect(el('votes-deadline-label-v1')).toBeNull();
     expect(text('votes-deadline-date-v1')).toBe('Mon, Dec 7 · 5:12 PM');
+  });
+
+  describe('whole-row open (#7201)', () => {
+    it('opens the vote once from a click on the row outside its controls', async () => {
+      await render();
+
+      el('votes-participation-v1')!.click();
+      el('votes-row-v1')!.click();
+      expect(fixture.componentInstance.viewed).toEqual(['v1', 'v1']);
+    });
+
+    it('opens the vote once from the title, which handles its own click', async () => {
+      await render();
+
+      el('votes-name-v1')!.click();
+      expect(fixture.componentInstance.viewed).toEqual(['v1']);
+    });
+
+    it.each(['votes-group-link-v1', 'projected-action', 'projected-link', 'projected-link-icon', 'projected-deadline-suffix'])(
+      'leaves a click on %s to that control',
+      async (testId) => {
+        await render();
+
+        el(testId)!.click();
+        await fixture.whenStable();
+        expect(fixture.componentInstance.viewed).toEqual([]);
+      }
+    );
+
+    it('does not open the vote when the click ends a text selection', async () => {
+      await render();
+      vi.spyOn(document, 'getSelection').mockReturnValue({ toString: () => 'Synthetic board' } as Selection);
+
+      el('votes-participation-v1')!.click();
+      expect(fixture.componentInstance.viewed).toEqual([]);
+    });
+
+    it.each([
+      [true, true],
+      [false, false],
+    ])('shows the blue accent bar only on a row needing the ballot (needsBallot %s)', async (needsBallot, shown) => {
+      await render(rowView({ needsBallot }));
+
+      const row = el('votes-row-v1')!;
+      expect(row.classList.contains('before:bg-blue-500')).toBe(shown);
+      expect(row.classList.contains('before:w-[3px]')).toBe(shown);
+      // The static layout classes stay alongside the accent binding.
+      expect(row.classList).toContain('cursor-pointer');
+      expect(row.classList).toContain('grid');
+    });
   });
 
   it('projects the title suffix, the deadline suffix and the actions', async () => {

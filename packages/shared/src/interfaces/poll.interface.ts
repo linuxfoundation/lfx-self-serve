@@ -6,6 +6,7 @@ import type {
   VOTE_DEADLINE_GROUP,
   VOTE_DEADLINE_TONE,
   VOTE_DETAIL_SUMMARY_CARD_ACTIONS,
+  VOTE_LIST_ROW_ACTION,
   VOTE_LIST_ROW_MIDDLE_KIND,
   VOTE_STATUS_GROUP,
 } from '../constants/vote.constants';
@@ -426,6 +427,19 @@ export interface VoteListRowMiddle {
   ariaLabel: string | null;
 }
 
+/** Primary action of a redesigned votes-list row (#7201), derived from `VOTE_LIST_ROW_ACTION`. */
+export type VoteListRowActionKind = (typeof VOTE_LIST_ROW_ACTION)[keyof typeof VOTE_LIST_ROW_ACTION];
+
+/** Who is looking at a redesigned votes-list row, which decides its primary action (#7201). */
+export interface VoteListRowActionContext {
+  /** The viewer manages the list's votes (the table's `hasPMOAccess`) */
+  manager: boolean;
+  /** Me lens: the row shows the viewer's own ballot state */
+  meLens: boolean;
+  /** The viewer can't change a ballot here, e.g. Admin Mode impersonation */
+  ballotReadOnly: boolean;
+}
+
 /** Precomputed display of one redesigned votes-list row (#7101), rebuilt on each clock tick. */
 export interface VoteListRowView<T extends Vote = Vote> {
   row: T;
@@ -438,6 +452,12 @@ export interface VoteListRowView<T extends Vote = Vote> {
   deadlineDate: string | null;
   /** The instant `deadlineDate` shows, as ISO 8601, so its time-zone tooltip names the zone in effect then; null with no instant */
   deadlineAt: string | null;
+  /** The row's primary action button (#7201) */
+  action: VoteListRowActionKind;
+  /** Non-voters the reminder bell names, or null for no bell (#7201) */
+  remindCount: number | null;
+  /** The row awaits the viewer's ballot in the Me lens, so it carries the blue accent (#7201) */
+  needsBallot: boolean;
 }
 
 /** One rendered section of the redesigned votes list (#7101); a flat list is one section with a null key and label. */

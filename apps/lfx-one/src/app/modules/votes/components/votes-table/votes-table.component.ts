@@ -25,6 +25,7 @@ import {
   VOTE_CLOSE_CONFIRMATION,
   VOTE_DELETE_ENDED,
   VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_LIST_ROW_ACTION,
   VOTE_POLL_TYPE_FILTER_OPTIONS,
   VOTE_SORT_DEFAULT_BY_TAB,
   VOTE_SORT_OPTIONS,
@@ -61,10 +62,13 @@ import {
   getVoteDeadlineLabel,
   getVoteEndedEarlyDetailTooltip,
   getVoteListDeadlineMs,
+  getVoteListRowAction,
   getVoteListRowMiddle,
+  getVoteListRowRemindCount,
   groupVotesForList,
   isMailtoSafeEmail,
   isMyVotesResponseTab,
+  isVoteAwaitingMyBallot,
   isVoteNew,
   parseVoteClosureTime,
   matchesMyVotesQuickFilter,
@@ -153,6 +157,8 @@ export class VotesTableComponent {
   protected readonly PollStatus = PollStatus;
   protected readonly VoteResponseStatus = VoteResponseStatus;
   protected readonly VoteRowParticipationState = VoteRowParticipationState;
+  /** `rows` chrome (#7201): the persona action kinds the `#listRowActions` template switches on. */
+  protected readonly rowAction = VOTE_LIST_ROW_ACTION;
   // Every recognized method, not only those offered for new votes (#6361).
   protected readonly pollTypeOptions = VOTE_POLL_TYPE_FILTER_OPTIONS;
 
@@ -443,6 +449,15 @@ export class VotesTableComponent {
       this.viewResults.emit(vote.uid);
     } else {
       this.viewVote.emit(vote.uid);
+    }
+  }
+
+  /** `rows` chrome (#7201): a click on a row outside its controls opens it like a table row click, an ended vote on its results. */
+  protected openListRow(row: VoteTableRow): void {
+    if (row.status === PollStatus.ENDED) {
+      this.viewResults.emit(row.uid);
+    } else {
+      this.viewVote.emit(row.uid);
     }
   }
 
@@ -880,6 +895,9 @@ export class VotesTableComponent {
       if (!this.rowsChrome()) return [];
       const nowMs = this.listNowMs() ?? Date.now();
       const meLens = this.isMeLens();
+      const manager = this.hasPMOAccess();
+      // Admin Mode impersonation reads the viewer's ballot without being able to change it.
+      const ballotReadOnly = meLens && this.userService.impersonating();
       const timeZone = this.viewerTimezone;
       const toView = (row: VoteTableRow): VoteListRowView<VoteTableRow> => {
         // An early-closed vote shows its closure, which can sit on the other side of a DST change from `end_time`.
@@ -887,10 +905,14 @@ export class VotesTableComponent {
         return {
           row,
           isNew: isVoteNew(row, nowMs),
-          middle: getVoteListRowMiddle(row, row.participation, meLens, timeZone, meLens && this.userService.impersonating()),
+          middle: getVoteListRowMiddle(row, row.participation, meLens, timeZone, ballotReadOnly),
           deadline: getVoteDeadlineLabel(row, nowMs, timeZone),
           deadlineDate: formatVoteListDeadlineDate(deadlineMs, timeZone),
           deadlineAt: deadlineMs === null ? null : new Date(deadlineMs).toISOString(),
+          // Persona actions, the reminder bell and the Needs-your-vote accent (#7201).
+          action: getVoteListRowAction(row, { manager, meLens, ballotReadOnly }),
+          remindCount: getVoteListRowRemindCount(row, row.participation, manager),
+          needsBallot: meLens && isVoteAwaitingMyBallot(row),
         };
       };
       const rows = this.displayedVotes();

@@ -6,16 +6,32 @@ import '@angular/compiler';
 
 import { describe, expect, it } from 'vitest';
 
-import { VOTE_DEADLINE_GROUP, VOTE_DEADLINE_TONE, VOTE_LIST_OPEN_VOTED_LABEL, VOTE_LIST_ROW_MIDDLE_KIND, VOTE_STATUS_GROUP } from '../constants/vote.constants';
+import {
+  VOTE_DEADLINE_GROUP,
+  VOTE_DEADLINE_TONE,
+  VOTE_LIST_OPEN_VOTED_LABEL,
+  VOTE_LIST_ROW_ACTION,
+  VOTE_LIST_ROW_MIDDLE_KIND,
+  VOTE_STATUS_GROUP,
+} from '../constants/vote.constants';
 import { PollStatus, VoteResponseStatus, VoteSort } from '../enums/poll.enum';
-import type { Vote, VoteListGroupingContext, VoteListRowMiddle, VotesListTab } from '../interfaces/poll.interface';
+import type {
+  Vote,
+  VoteListGroupingContext,
+  VoteListRowActionContext,
+  VoteListRowActionKind,
+  VoteListRowMiddle,
+  VotesListTab,
+} from '../interfaces/poll.interface';
 import {
   formatVoteListBallotDate,
   formatVoteListDeadlineDate,
   getVoteDeadlineGroup,
   getVoteDeadlineLabel,
   getVoteListDeadlineMs,
+  getVoteListRowAction,
   getVoteListRowMiddle,
+  getVoteListRowRemindCount,
   groupVotesForList,
   isVoteNew,
 } from './vote-list.utils';
@@ -405,6 +421,70 @@ describe('getVoteListDeadlineMs (#7101)', () => {
     ['an unparseable deadline', vote({ end_time: 'soon' }), null],
   ])('%s', (_case, row, expected) => {
     expect(getVoteListDeadlineMs(row, NOW)).toBe(expected);
+  });
+});
+
+describe('getVoteListRowAction (#7201)', () => {
+  const voter: VoteListRowActionContext = { manager: false, meLens: true, ballotReadOnly: false };
+  const manager: VoteListRowActionContext = { manager: true, meLens: false, ballotReadOnly: false };
+  const responded = { response_status: VoteResponseStatus.RESPONDED };
+
+  it.each<[string, Partial<Vote>, VoteListRowActionContext, VoteListRowActionKind]>([
+    ['an open vote awaiting the ballot', { response_status: VoteResponseStatus.AWAITING_RESPONSE }, voter, VOTE_LIST_ROW_ACTION.VOTE],
+    ['a voted ballot that allows changes', { ...responded, allow_vote_change: true }, voter, VOTE_LIST_ROW_ACTION.CHANGE_VOTE],
+    ['a voted ballot without the setting (legacy, allowed)', { ...responded }, voter, VOTE_LIST_ROW_ACTION.CHANGE_VOTE],
+    ['a voted ballot that is final', { ...responded, allow_vote_change: false }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
+    [
+      'a voted ballot seen read-only (impersonation)',
+      { ...responded, allow_vote_change: true },
+      { ...voter, ballotReadOnly: true },
+      VOTE_LIST_ROW_ACTION.REVIEW,
+    ],
+    ['an open vote with no response status', {}, voter, VOTE_LIST_ROW_ACTION.VIEW],
+    ['an awaiting vote outside the Me lens', { response_status: VoteResponseStatus.AWAITING_RESPONSE }, { ...voter, meLens: false }, VOTE_LIST_ROW_ACTION.VIEW],
+    ['a closed vote', { status: PollStatus.ENDED, ...responded }, voter, VOTE_LIST_ROW_ACTION.RESULTS],
+    ['a closed vote in mixed case', { status: 'Ended' as PollStatus }, voter, VOTE_LIST_ROW_ACTION.RESULTS],
+    ['a draft', { status: PollStatus.DISABLED }, voter, VOTE_LIST_ROW_ACTION.NONE],
+    ['an unknown status', { status: 'archived' as PollStatus }, voter, VOTE_LIST_ROW_ACTION.NONE],
+    ['a manager draft', { status: PollStatus.DISABLED }, manager, VOTE_LIST_ROW_ACTION.EDIT],
+    ['a manager open vote', {}, manager, VOTE_LIST_ROW_ACTION.VIEW],
+    ['a manager closed vote', { status: PollStatus.ENDED }, manager, VOTE_LIST_ROW_ACTION.RESULTS],
+    ['a manager unknown status', { status: 'archived' as PollStatus }, manager, VOTE_LIST_ROW_ACTION.RESULTS],
+  ])('%s', (_case, overrides, actionContext, expected) => {
+    expect(getVoteListRowAction(vote(overrides), actionContext)).toBe(expected);
+  });
+
+  it('never offers Change vote on a final ballot, whoever is looking', () => {
+    const final = vote({ ...responded, allow_vote_change: false });
+    for (const ballotReadOnly of [true, false]) {
+      expect(getVoteListRowAction(final, { ...voter, ballotReadOnly })).not.toBe(VOTE_LIST_ROW_ACTION.CHANGE_VOTE);
+    }
+  });
+});
+
+describe('getVoteListRowRemindCount (#7201)', () => {
+  const counted = { num_response_received: 3, total_voting_request_invitations: 9 };
+  const remind = (overrides: Partial<Vote>, isManager = true): number | null => {
+    const row = vote({ writer: true, ...overrides });
+    return getVoteListRowRemindCount(row, computeVoteRowParticipation(row), isManager);
+  };
+
+  it('names the non-voters of a writer manager open vote', () => {
+    expect(remind(counted)).toBe(6);
+  });
+
+  it.each<[string, Partial<Vote>, boolean]>([
+    ['full turnout', { num_response_received: 9, total_voting_request_invitations: 9 }, true],
+    ['a count with no total (count only)', { num_response_received: 3 }, true],
+    ['unavailable counts', {}, true],
+    ['no one invited', { num_response_received: 0, total_voting_request_invitations: 0 }, true],
+    ['a non-writer', { ...counted, writer: false }, true],
+    ['a missing writer flag', { ...counted, writer: undefined }, true],
+    ['a non-manager', counted, false],
+    ['a closed vote', { ...counted, status: PollStatus.ENDED }, true],
+    ['a draft', { ...counted, status: PollStatus.DISABLED }, true],
+  ])('has no bell for %s', (_case, overrides, isManager) => {
+    expect(remind(overrides, isManager)).toBeNull();
   });
 });
 
