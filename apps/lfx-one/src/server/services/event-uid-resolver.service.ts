@@ -195,12 +195,7 @@ export class EventUidResolver {
         AND RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
       ORDER BY EVENT_START_DATE DESC
     `;
-    interface Row {
-      EVENT_ID: string | null;
-      EVENT_URL: string | null;
-      EVENT_REGISTRATION_URL: string | null;
-    }
-    let rows: Row[];
+    let rows: WarehouseEventRow[];
     try {
       rows = (await this.warehouse.execute<WarehouseEventRow>(sql, [`%/${slug}`])).rows;
     } catch (error) {
