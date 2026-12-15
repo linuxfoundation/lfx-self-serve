@@ -53,13 +53,35 @@ describe('AutocompleteComponent', () => {
   // `suggestions` array at `focusedOptionIndex`, not by the row the user actually arrow-keyed onto.
   // A row focused before a debounced search response replaces `suggestions` must lose that focus —
   // otherwise Enter can commit a different option than the one highlighted.
-  it('passes the base z-index to PrimeNG so the panel can open above a CDK modal', async () => {
+  // PrimeNG 20's p-autocomplete never forwards its own [baseZIndex] to p-overlay, which reads only
+  // its options, so the z-index has to travel in overlayOptions (#7255).
+  it('passes the base z-index through overlayOptions so the panel can open above a CDK modal', async () => {
     await render(new FormGroup({ org: new FormControl('') }));
-    expect(queryAutoComplete().baseZIndex).toBe(0);
+    expect(queryAutoComplete().overlayOptions).toBeUndefined();
 
     fixture.componentRef.setInput('baseZIndex', 10000);
     await fixture.whenStable();
-    expect(queryAutoComplete().baseZIndex).toBe(10000);
+    expect(queryAutoComplete().overlayOptions).toEqual({ baseZIndex: 10000 });
+  });
+
+  it("merges the base z-index into the caller's overlayOptions", async () => {
+    await render(new FormGroup({ org: new FormControl('') }));
+
+    fixture.componentRef.setInput('overlayOptions', { appendTo: 'body', autoZIndex: true });
+    fixture.componentRef.setInput('baseZIndex', 10000);
+    await fixture.whenStable();
+
+    expect(queryAutoComplete().overlayOptions).toEqual({ appendTo: 'body', autoZIndex: true, baseZIndex: 10000 });
+  });
+
+  it("passes the caller's overlayOptions through unchanged when no base z-index is set", async () => {
+    await render(new FormGroup({ org: new FormControl('') }));
+
+    const overlayOptions = { appendTo: 'body', autoZIndex: true };
+    fixture.componentRef.setInput('overlayOptions', overlayOptions);
+    await fixture.whenStable();
+
+    expect(queryAutoComplete().overlayOptions).toBe(overlayOptions);
   });
 
   it('resets the focused option index when suggestions change while the panel is open', async () => {
