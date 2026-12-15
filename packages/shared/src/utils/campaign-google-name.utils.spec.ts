@@ -119,12 +119,13 @@ describe('campaignNameTargeting (#7193)', () => {
   it.each([
     ['prospecting', 'Prospecting'],
     ['retargeting', 'Retargeting'],
+    ['intent', 'Intent'],
     ['other', 'Other'],
   ] as const)('labels %s as %s', (choice, label) => {
     expect(campaignNameTargeting(choice)).toBe(label);
   });
 
-  it.each([undefined, null, '', 'intent', 'Retargeting', 'toString', 7])('reads %s as Prospecting', (value) => {
+  it.each([undefined, null, '', 'Intent', 'Retargeting', 'toString', 7])('reads %s as Prospecting', (value) => {
     expect(campaignNameTargeting(value)).toBe('Prospecting');
   });
 });

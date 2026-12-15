@@ -59,8 +59,8 @@ export function campaignNameEvent(eventName: string, eventYear: unknown): string
 
 /**
  * The Targeting segment (#7193): the label of the choice made on the create, `Prospecting`,
- * `Retargeting` or `Other` as the naming doc lists them. Absent, or anything that is not one of the
- * three, reads as Prospecting, since a request body is untrusted and an event campaign prospects unless
+ * `Retargeting` or `Other` as the naming doc lists them, or `Intent` for both at once (#7198). Absent,
+ * or anything that is not one of the four, reads as Prospecting, since a request body is untrusted and an event campaign prospects unless
  * told otherwise.
  */
 export function campaignNameTargeting(targeting: unknown): string {
