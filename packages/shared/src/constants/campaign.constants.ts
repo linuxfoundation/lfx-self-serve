@@ -8958,6 +8958,14 @@ export const GOOGLE_SEARCH_DESCRIPTION_REASONS: readonly string[] = [
 ];
 
 /**
+ * The direct-response line of an event brief's Demand Gen copy prompt (#7218): LF Ads asked for stronger, event-specific
+ * headlines for the prospecting audience Demand Gen reaches. Concrete lines beat positioning claims by far on click rate
+ * ("Event Ad Copy Rules for Google Ads").
+ */
+export const GOOGLE_DEMAND_GEN_DIRECT_RESPONSE_PROMPT =
+  'Direct response: these ads reach people who have not heard of the event, so every headline and long headline says something concrete that only this event offers (a format, speaker group, topic or community, in concrete words; this does not mean naming the event in more headlines) and gives a reason to register. Never generic positioning such as "The Premier Event" or "Where Innovation Happens". At least one long headline is a plain invitation to register that names the event and its dates, and its city, or that it is online for a virtual event.';
+
+/**
  * The Demand Gen ad's five headlines take one job each from this list (#7002): short forms of
  * {@link GOOGLE_SEARCH_HEADLINE_JOBS}, keep the two in step. These reach people who are not searching for the event, so
  * only one names it.
