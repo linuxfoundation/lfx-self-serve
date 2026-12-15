@@ -545,6 +545,31 @@ describe('MeetingDetailsDrawerComponent', () => {
         expect(requestClose).toHaveBeenCalledTimes(closes);
       });
 
+      it.each([
+        ['from the refreshed meeting', [{ ...OCCURRENCE, title: 'Own title' }], { ...OCCURRENCE, title: 'Own title' }],
+        ['built from the row', [], { occurrence_id: '1793901600', start_time: OCCURRENCE.start_time, duration: 60 }],
+      ])('cancels the shown date when the list left out its occurrence, %s (#7232)', async (_case, occurrences, expected) => {
+        cancelOccurrence.mockReturnValue(of(true));
+        const listed = { ...series().meeting, occurrences: [] } as Meeting;
+        const seriesRow = row(listed, { occurrenceId: '1793901600', startTime: OCCURRENCE.start_time });
+        await render(seriesRow, 'agenda', of({ ...listed, occurrences } as Meeting));
+        await click('meeting-details-more');
+        menuItem('meeting-details-cancel-occurrence')?.click();
+        await settle();
+
+        expect(cancelOccurrence).toHaveBeenCalledWith(seriesRow, expected, 'drawer');
+        expect(requestClose).toHaveBeenCalledTimes(1);
+      });
+
+      it('is not offered once the refreshed meeting says the shown date is cancelled', async () => {
+        const seriesRow = series();
+        await render(seriesRow, 'agenda', of({ ...seriesRow.meeting, occurrences: [{ ...OCCURRENCE, status: 'cancel' }] } as Meeting));
+        await click('meeting-details-more');
+
+        expect(menuItem('meeting-details-delete')).not.toBeNull();
+        expect(menuItem('meeting-details-cancel-occurrence')).toBeNull();
+      });
+
       it('offers it without Edit Meeting when the meeting has no project', async () => {
         await render(series({ project_slug: undefined }));
         await click('meeting-details-more');

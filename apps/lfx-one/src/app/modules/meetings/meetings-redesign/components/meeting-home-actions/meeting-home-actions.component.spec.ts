@@ -364,6 +364,14 @@ describe('MeetingHomeActionsComponent', () => {
 
       expect(cancelOccurrence).toHaveBeenCalledWith(value, NEXT);
     });
+
+    it('cancels the shown date when the list left out its occurrence (#7232)', async () => {
+      const value = row({ ...SERIES, occurrences: [] } as Meeting, { occurrenceId: '2524640400', startTime: '2050-01-01T09:00:00.000Z', durationMinutes: 45 });
+      await render(value);
+      await choose('meetings-home-row-actions-cancel-occurrence');
+
+      expect(cancelOccurrence).toHaveBeenCalledWith(value, { occurrence_id: '2524640400', start_time: '2050-01-01T09:00:00.000Z', duration: 45 });
+    });
   });
 
   describe('Copy Link', () => {
