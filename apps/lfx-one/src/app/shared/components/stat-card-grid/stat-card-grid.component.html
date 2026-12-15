@@ -60,12 +60,20 @@
           [class.bg-blue-50]="card.selected"
           [disabled]="loading() || card.disabled"
           [attr.aria-pressed]="card.selected === undefined ? null : card.selected"
+          [pTooltip]="card.tooltip"
+          tooltipPosition="top"
+          tooltipEvent="hover"
           [attr.data-testid]="'stat-card-' + action"
           (click)="actionClick.emit(action)">
           <ng-container [ngTemplateOutlet]="cellContent" />
         </button>
       } @else {
-        <div class="flex items-center gap-3 p-4" [attr.data-testid]="'stat-card-' + card.label">
+        <div
+          class="flex items-center gap-3 p-4"
+          [pTooltip]="card.tooltip"
+          tooltipPosition="top"
+          tooltipEvent="hover"
+          [attr.data-testid]="'stat-card-' + card.label">
           <ng-container [ngTemplateOutlet]="cellContent" />
         </div>
       }

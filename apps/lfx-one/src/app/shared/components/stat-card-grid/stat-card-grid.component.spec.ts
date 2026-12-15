@@ -126,4 +126,21 @@ describe('StatCardGridComponent', () => {
       expect(caption?.classList.contains('text-gray-400')).toBe(false);
     });
   });
+
+  describe('tooltip', () => {
+    it('shows the tooltip only on hover of a card that sets one', async () => {
+      const el = await render([baseCard({ tooltip: 'Explains the number' }), baseCard({ label: 'Other' })]);
+      const [withTip, without] = [el.querySelector('[data-testid="stat-card-Sample"]'), el.querySelector('[data-testid="stat-card-Other"]')];
+
+      expect(document.body.textContent).not.toContain('Explains the number');
+
+      without?.dispatchEvent(new MouseEvent('mouseenter'));
+      fixture.detectChanges();
+      expect(document.querySelector('.p-tooltip')).toBeNull();
+
+      withTip?.dispatchEvent(new MouseEvent('mouseenter'));
+      fixture.detectChanges();
+      expect(document.querySelector('.p-tooltip')?.textContent).toContain('Explains the number');
+    });
+  });
 });
