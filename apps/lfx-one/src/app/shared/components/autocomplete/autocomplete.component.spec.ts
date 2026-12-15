@@ -49,10 +49,6 @@ describe('AutocompleteComponent', () => {
 
   const queryAutoComplete = (): AutoComplete => fixture.debugElement.query(By.directive(AutoComplete)).componentInstance as AutoComplete;
 
-  // PrimeNG commits a keyboard selection (Enter/Tab) by indexing into the live
-  // `suggestions` array at `focusedOptionIndex`, not by the row the user actually arrow-keyed onto.
-  // A row focused before a debounced search response replaces `suggestions` must lose that focus —
-  // otherwise Enter can commit a different option than the one highlighted.
   // PrimeNG 20's p-autocomplete never forwards its own [baseZIndex] to p-overlay, which reads only
   // its options, so the z-index has to travel in overlayOptions (#7255).
   it('passes the base z-index through overlayOptions so the panel can open above a CDK modal', async () => {
@@ -84,6 +80,10 @@ describe('AutocompleteComponent', () => {
     expect(queryAutoComplete().overlayOptions).toBe(overlayOptions);
   });
 
+  // PrimeNG commits a keyboard selection (Enter/Tab) by indexing into the live
+  // `suggestions` array at `focusedOptionIndex`, not by the row the user actually arrow-keyed onto.
+  // A row focused before a debounced search response replaces `suggestions` must lose that focus —
+  // otherwise Enter can commit a different option than the one highlighted.
   it('resets the focused option index when suggestions change while the panel is open', async () => {
     const form = new FormGroup({ org: new FormControl<string | null>(null) });
     await render(form);
