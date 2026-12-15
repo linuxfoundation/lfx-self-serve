@@ -72,7 +72,9 @@ export class MeetingDetailsHeaderComponent {
   );
   /** The shown date of a series, also when the list left out its occurrence; null hides Cancel Occurrence. */
   protected readonly cancellableOccurrence: Signal<MeetingOccurrence | null> = computed(() =>
-    this.canDelete() ? resolveMeetingHomeRowOccurrence({ ...this.context.shownRow(), occurrence: this.context.occurrence() }, this.context.meeting()) : null
+    this.canDelete()
+      ? resolveMeetingHomeRowOccurrence({ ...this.context.shownRow(), occurrence: this.context.occurrence() }, this.context.meeting(), this.context.now())
+      : null
   );
   /** Whoever can delete an upcoming series can also cancel the shown date. */
   protected readonly canCancel: Signal<boolean> = computed(() => !!this.cancellableOccurrence());

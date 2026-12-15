@@ -338,7 +338,7 @@ describe('resolveMeetingHomeRowOccurrence', () => {
     ['empty', []],
     ['outdated', [past]],
   ])('builds the shown date when the occurrence list is %s', (_case, occurrences) => {
-    expect(resolveMeetingHomeRowOccurrence(rowOf(series({ occurrences })))).toEqual({
+    expect(resolveMeetingHomeRowOccurrence(rowOf(series({ occurrences })), undefined, NOW)).toEqual({
       occurrence_id: seconds(local(10, 8)),
       start_time: shown.start_time,
       duration: 60,
@@ -350,6 +350,16 @@ describe('resolveMeetingHomeRowOccurrence', () => {
     const row = rowOf(series({ occurrences: [] }));
 
     expect(resolveMeetingHomeRowOccurrence(row, series({ occurrences: [titled, later] }))).toBe(titled);
+  });
+
+  it('is null when a fresher meeting lists open dates without the shown one, which was moved or removed', () => {
+    expect(resolveMeetingHomeRowOccurrence(rowOf(series({ occurrences: [] })), series({ occurrences: [later] }), NOW)).toBeNull();
+  });
+
+  it('keeps a picked date past the end of the meeting list', () => {
+    const picked = { ...rowOf(series({ occurrences: [] })), occurrence: later };
+
+    expect(resolveMeetingHomeRowOccurrence(picked, series({ occurrences: [shown] }), NOW)).toBe(later);
   });
 
   it("keeps the row's own occurrence", () => {

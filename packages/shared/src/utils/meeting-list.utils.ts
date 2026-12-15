@@ -144,17 +144,17 @@ export function toUpcomingMeetingHomeRow(meeting: Meeting, occurrence: MeetingOc
 /**
  * The occurrence of the date a row shows, for acting on exactly that date; null for a one-time meeting or a cancelled date.
  * @description The list can return a series with missing or outdated `occurrences` (LFXV2-2054), so the row shows the next date with a null
- * `occurrence`. That date is then taken from `meeting`, else built from the row, as an occurrence id is its start in Unix seconds.
+ * `occurrence`. That date is then taken from `meeting`, else built from the row while the meeting lists no open date either.
  * A row without a usable id falls back to the meeting's next date.
  * @param meeting A fresher copy of the row's meeting, when there is one.
  */
-export function resolveMeetingHomeRowOccurrence(row: MeetingHomeRow, meeting: Meeting = row.meeting): MeetingOccurrence | null {
+export function resolveMeetingHomeRowOccurrence(row: MeetingHomeRow, meeting: Meeting = row.meeting, now: Date = new Date()): MeetingOccurrence | null {
   if (!meeting.recurrence) return null;
   const startMs = Date.parse(row.occurrence?.start_time ?? row.startTime);
   const listed = meeting.occurrences?.find((occurrence) => Date.parse(occurrence.start_time) === startMs);
   // The meeting's own copy knows about a cancellation the row's copy can miss.
   if (listed && isMeetingOccurrenceCancelled(listed, meeting.cancelled_occurrences)) return null;
-  const occurrence = row.occurrence ?? listed ?? buildRowOccurrence(row) ?? getCurrentOrNextOccurrence(meeting);
+  const occurrence = row.occurrence ?? listed ?? resolveUnlistedRowOccurrence(row, meeting, now);
   return occurrence && !isMeetingOccurrenceCancelled(occurrence, meeting.cancelled_occurrences) ? occurrence : null;
 }
 
@@ -596,9 +596,13 @@ function isOccurrenceOpen(meeting: Meeting, occurrence: MeetingOccurrence, nowMs
   return !Number.isNaN(startMs) && startMs + (occurrence.duration || meeting.duration || 0) * MINUTE_MS + MEETING_END_BUFFER_MS >= nowMs;
 }
 
-function buildRowOccurrence(row: MeetingHomeRow): MeetingOccurrence | null {
+/** The date of a row without an occurrence, when the meeting does not list it: an occurrence id is its start in Unix seconds. */
+function resolveUnlistedRowOccurrence(row: MeetingHomeRow, meeting: Meeting, now: Date): MeetingOccurrence | null {
   const occurrenceId = occurrenceIdToSeconds(row.occurrenceId);
-  return occurrenceId ? { occurrence_id: occurrenceId, start_time: row.startTime, duration: row.durationMinutes } : null;
+  if (!occurrenceId) return getCurrentOrNextOccurrence(meeting);
+  // A list with open dates is usable, so a date it lacks was moved or removed.
+  if (meeting.occurrences?.some((occurrence) => isOccurrenceOpen(meeting, occurrence, now.getTime()))) return null;
+  return { occurrence_id: occurrenceId, start_time: row.startTime, duration: row.durationMinutes };
 }
 
 function buildUpcomingRow(meeting: Meeting, occurrence: MeetingOccurrence | null, isNextDate: boolean): MeetingHomeRow | null {
