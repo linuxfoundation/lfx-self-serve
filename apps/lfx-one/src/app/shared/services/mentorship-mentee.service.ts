@@ -8,6 +8,8 @@ import {
   MentorshipMenteeApplicationsResponse,
   MentorshipMenteeApplyIds,
   MentorshipMenteeApplyTarget,
+  MentorshipMenteeContactMessageRequest,
+  MentorshipMenteeContacts,
   MentorshipMenteeHasProfileResponse,
   MentorshipMenteeProfileResponse,
   MentorshipMenteeRegisterRequest,
@@ -101,6 +103,24 @@ export class MentorshipMenteeService {
    */
   public sendMenteeCompletionLetter(applicationId: string): Observable<void> {
     return this.http.post<void>(`/api/mentorship/mentee/applications/${encodeURIComponent(applicationId)}/completion-letter`, null).pipe(take(1));
+  }
+
+  /**
+   * Who the signed-in mentee may message about one of their accepted or graduated applications: the program's
+   * approved mentors by name, and whether it has a Program Admin. Not cached: the contact dialog reads it each time it
+   * opens. A failure is left to the caller.
+   */
+  public getMenteeApplicationContacts(applicationId: string): Observable<MentorshipMenteeContacts> {
+    return this.http.get<MentorshipMenteeContacts>(`/api/mentorship/mentee/applications/${encodeURIComponent(applicationId)}/contacts`).pipe(take(1));
+  }
+
+  /**
+   * Emails the signed-in mentee's message to the chosen mentors and Program Admin of one of their accepted or graduated
+   * applications. Nothing cached changes, so no cache is cleared. A failure is left to the caller, which decides
+   * whether the list is stale.
+   */
+  public sendMenteeContactMessage(applicationId: string, request: MentorshipMenteeContactMessageRequest): Observable<void> {
+    return this.http.post<void>(`/api/mentorship/mentee/applications/${encodeURIComponent(applicationId)}/contacts/message`, request).pipe(take(1));
   }
 
   /**

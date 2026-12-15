@@ -784,3 +784,56 @@ export interface MentorshipUpstreamMenteeProfileUpdate {
   socioeconomics?: MentorshipUpstreamMenteeSocioeconomics;
   address?: MentorshipUpstreamMenteeAddress;
 }
+
+/** An approved mentor the mentee may message, as upstream `GET /applications/{id}/contacts` lists it. No email address. */
+export interface MentorshipUpstreamApplicationContactMentor {
+  member_id: string;
+  name: string;
+}
+
+/**
+ * Upstream `GET /applications/{id}/contacts`: who an accepted or graduated mentee may message — the program's
+ * approved mentors, and whether it has an approved Program Admin. The admin is never named.
+ */
+export interface MentorshipUpstreamApplicationContacts {
+  mentors: MentorshipUpstreamApplicationContactMentor[] | null;
+  has_program_admin: boolean;
+}
+
+/** Upstream `POST /applications/{id}/contacts/message` body. */
+export interface MentorshipUpstreamApplicationContactMessage {
+  mentor_member_ids: string[];
+  program_admin: boolean;
+  message: string;
+}
+
+/** An approved mentor the mentee may message: the `program_members` row ID and a display name. */
+export interface MentorshipMenteeContactMentor {
+  memberId: string;
+  name: string;
+}
+
+/** BFF `GET /api/mentorship/mentee/applications/:applicationId/contacts` response. */
+export interface MentorshipMenteeContacts {
+  mentors: MentorshipMenteeContactMentor[];
+  hasProgramAdmin: boolean;
+}
+
+/** BFF `POST /api/mentorship/mentee/applications/:applicationId/contacts/message` body. */
+export interface MentorshipMenteeContactMessageRequest {
+  mentorMemberIds: string[];
+  programAdmin: boolean;
+  message: string;
+}
+
+/** One recipient option in the contact dialog's dropdown: a mentor's member ID, or the Program Admin value. */
+export interface MentorshipMenteeContactOption {
+  label: string;
+  value: string;
+}
+
+/** Data the mentee Overview passes to the contact dialog. */
+export interface MentorshipMenteeContactDialogData {
+  applicationId: string;
+  programName: string;
+}

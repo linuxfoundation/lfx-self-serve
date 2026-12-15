@@ -258,6 +258,110 @@ describe('MentorshipMenteeController', () => {
     });
   });
 
+  describe('getMenteeApplicationContacts', () => {
+    const applicationId = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+    const buildContactsReq = (params: Record<string, unknown>): Request => ({ params, query: {} }) as unknown as Request;
+
+    it('returns the contacts for the trimmed application id', async () => {
+      const contacts = { mentors: [{ memberId: 'member-1', name: 'Ada Lovelace' }], hasProgramAdmin: true };
+      const read = vi.spyOn(MentorshipMenteeService.prototype, 'getMenteeApplicationContacts').mockResolvedValue(contacts);
+
+      await controller.getMenteeApplicationContacts(buildContactsReq({ applicationId: ` ${applicationId} ` }), res, next);
+
+      expect(read).toHaveBeenCalledWith(expect.anything(), applicationId);
+      expect(res.json).toHaveBeenCalledWith(contacts);
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('rejects a non-UUID application id before calling the service', async () => {
+      const read = vi.spyOn(MentorshipMenteeService.prototype, 'getMenteeApplicationContacts');
+
+      await controller.getMenteeApplicationContacts(buildContactsReq({ applicationId: 'app-1' }), res, next);
+
+      expect(read).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+    });
+
+    it('passes an upstream failure to the error handler', async () => {
+      const error = new Error('not accepted');
+      vi.spyOn(MentorshipMenteeService.prototype, 'getMenteeApplicationContacts').mockRejectedValue(error);
+
+      await controller.getMenteeApplicationContacts(buildContactsReq({ applicationId }), res, next);
+
+      expect(res.json).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(error);
+    });
+
+    it('requires an authenticated user', async () => {
+      vi.mocked(getUsernameFromAuth).mockResolvedValueOnce(null as unknown as string);
+      const read = vi.spyOn(MentorshipMenteeService.prototype, 'getMenteeApplicationContacts');
+
+      await controller.getMenteeApplicationContacts(buildContactsReq({ applicationId }), res, next);
+
+      expect(read).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(AuthenticationError));
+    });
+  });
+
+  describe('sendMenteeContactMessage', () => {
+    const applicationId = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+    const mentorId = '11111111-1111-4111-8111-111111111111';
+    const buildMessageReq = (params: Record<string, unknown>, body: unknown): Request => ({ params, body, query: {} }) as unknown as Request;
+
+    beforeEach(() => {
+      res = { json: vi.fn(), status: vi.fn(), send: vi.fn() } as unknown as Response;
+      vi.mocked(res.status).mockReturnValue(res);
+    });
+
+    it('sends the parsed message and answers 204 without logging the message', async () => {
+      const send = vi.spyOn(MentorshipMenteeService.prototype, 'sendMenteeContactMessage').mockResolvedValue(undefined);
+
+      await controller.sendMenteeContactMessage(
+        buildMessageReq({ applicationId }, { mentorMemberIds: [mentorId], programAdmin: true, message: '  Private words  ' }),
+        res,
+        next
+      );
+
+      expect(send).toHaveBeenCalledWith(expect.anything(), applicationId, { mentorMemberIds: [mentorId], programAdmin: true, message: 'Private words' });
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(next).not.toHaveBeenCalled();
+      expect(JSON.stringify(vi.mocked(logger.success).mock.calls.map((call) => call.slice(1)))).not.toContain('Private words');
+    });
+
+    it.each([
+      [{ applicationId: 'app-1' }, { programAdmin: true, message: 'Hi' }],
+      [{ applicationId }, { programAdmin: true, message: '  ' }],
+      [{ applicationId }, { mentorMemberIds: [], programAdmin: false, message: 'Hi' }],
+    ])('rejects params %j with body %j before calling the service', async (params, body) => {
+      const send = vi.spyOn(MentorshipMenteeService.prototype, 'sendMenteeContactMessage');
+
+      await controller.sendMenteeContactMessage(buildMessageReq(params, body), res, next);
+
+      expect(send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+    });
+
+    it('passes an upstream failure to the error handler', async () => {
+      const error = new Error('upstream unavailable');
+      vi.spyOn(MentorshipMenteeService.prototype, 'sendMenteeContactMessage').mockRejectedValue(error);
+
+      await controller.sendMenteeContactMessage(buildMessageReq({ applicationId }, { programAdmin: true, message: 'Hi' }), res, next);
+
+      expect(res.status).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(error);
+    });
+
+    it('requires an authenticated user', async () => {
+      vi.mocked(getUsernameFromAuth).mockResolvedValueOnce(null as unknown as string);
+      const send = vi.spyOn(MentorshipMenteeService.prototype, 'sendMenteeContactMessage');
+
+      await controller.sendMenteeContactMessage(buildMessageReq({ applicationId }, { programAdmin: true, message: 'Hi' }), res, next);
+
+      expect(send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(AuthenticationError));
+    });
+  });
+
   describe('updateMenteeTaskStatus', () => {
     const taskId = '7a9b1c3d-5e6f-4a8b-9c0d-1e2f3a4b5c6d';
     const buildTaskReq = (params: Record<string, unknown>, body?: unknown): Request => ({ params, body, query: {} }) as unknown as Request;
