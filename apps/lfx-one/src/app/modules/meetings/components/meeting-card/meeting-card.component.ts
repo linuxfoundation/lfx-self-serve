@@ -282,6 +282,10 @@ export class MeetingCardComponent implements OnInit {
   );
   /** An organizer's delete of the recording is in flight. */
   public readonly recordingDeleting: Signal<boolean> = computed(() => this.artifactDelete.isDeleting('recording', this.pastMeetingResourceId()));
+  /** The recording was restored this session but the search index has not returned its link yet. */
+  public readonly recordingLinkPending: Signal<boolean> = computed(
+    () => this.artifactDelete.isRestored('recording', this.pastMeetingResourceId()) && this.recordingShareUrl() === null
+  );
   /** An organizer's restore of the recording is in flight. */
   public readonly recordingRestoring: Signal<boolean> = computed(() => this.artifactRestore.isRestoring('recording', this.pastMeetingResourceId()));
   /** An organizer's delete of the AI summary is in flight. */

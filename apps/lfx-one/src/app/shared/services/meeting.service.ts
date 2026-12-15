@@ -18,6 +18,8 @@ import {
   PAST_MEETING_SORT,
   QUERY_SERVICE_MAX_PAGE_SIZE,
   RECENTLY_CREATED_MEETING_WINDOW_MS,
+  RESTORED_RECORDING_LINK_RETRIES,
+  RESTORED_RECORDING_LINK_RETRY_MS,
   USER_MEETINGS_INCLUDE_ATTENDANCE,
   USER_PAST_MEETINGS_INCLUDE_ARTIFACTS,
 } from '@lfx-one/shared/constants';
@@ -84,11 +86,41 @@ import {
   UpdateMeetingRequest,
   UpdatePastMeetingSummaryRequest,
 } from '@lfx-one/shared/interfaces';
-import { isBatchRegistrantOperationResponse, mergeBatchRegistrantResponses, parseContentDispositionFilename } from '@lfx-one/shared/utils';
-import { catchError, concatMap, EMPTY, expand, from, identity, map, Observable, of, reduce, shareReplay, take, tap, throwError, toArray } from 'rxjs';
+import {
+  getLargestSessionShareUrl,
+  isBatchRegistrantOperationResponse,
+  mergeBatchRegistrantResponses,
+  parseContentDispositionFilename,
+} from '@lfx-one/shared/utils';
+import {
+  catchError,
+  concatMap,
+  defer,
+  EMPTY,
+  expand,
+  from,
+  identity,
+  map,
+  Observable,
+  of,
+  reduce,
+  retry,
+  shareReplay,
+  take,
+  tap,
+  throwError,
+  toArray,
+} from 'rxjs';
 
 import { extractErrorMessage, retryPropagationLag } from '@shared/utils/http-error.utils';
 import { UploadQueueService } from './upload-queue.service';
+
+/** A restored recording's lookup that still has no link, because the search index serves the old deleted record. */
+class RestoredRecordingLinkPending extends Error {
+  public constructor(public readonly recording: PastMeetingRecording) {
+    super('The restored recording has no link yet');
+  }
+}
 
 @Injectable({
   providedIn: 'root',
@@ -132,6 +164,8 @@ export class MeetingService {
 
   private readonly http = inject(HttpClient);
   private readonly uploadQueue = inject(UploadQueueService);
+  /** Recordings restored in this session whose link the search index may not return yet; their lookup waits for it. */
+  private readonly restoredRecordingUids = new Set<string>();
   private readonly pastMeetingRecordingCache = new Map<string, { observable: Observable<PastMeetingRecording>; cachedAt: number }>();
   private readonly meetingDetailCache = new Map<string, { observable: Observable<Meeting>; cachedAt: number }>();
   /**
@@ -838,9 +872,11 @@ export class MeetingService {
     if (cached) {
       this.pastMeetingRecordingCache.delete(pastMeetingUid);
     }
-    const recording$ = this.http
-      .get<PastMeetingRecording>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`)
-      .pipe(tap({ error: () => this.pastMeetingRecordingCache.delete(pastMeetingUid) }), shareReplay(1));
+    const request$ = this.http.get<PastMeetingRecording>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`);
+    const recording$ = (this.restoredRecordingUids.has(pastMeetingUid) ? this.waitForRestoredRecordingLink(pastMeetingUid, request$) : request$).pipe(
+      tap({ error: () => this.pastMeetingRecordingCache.delete(pastMeetingUid) }),
+      shareReplay(1)
+    );
     this.pastMeetingRecordingCache.set(pastMeetingUid, { observable: recording$, cachedAt: Date.now() });
     return recording$;
   }
@@ -970,7 +1006,10 @@ export class MeetingService {
   public restorePastMeetingRecording(pastMeetingUid: string): Observable<void> {
     return this.http.post<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording/restore`, null).pipe(
       take(1),
-      tap(() => this.pastMeetingRecordingCache.delete(pastMeetingUid))
+      tap(() => {
+        this.pastMeetingRecordingCache.delete(pastMeetingUid);
+        this.restoredRecordingUids.add(pastMeetingUid);
+      })
     );
   }
 
@@ -1422,6 +1461,28 @@ export class MeetingService {
       ),
       toArray(),
       map((responses) => mergeBatchRegistrantResponses(responses))
+    );
+  }
+
+  /**
+   * Asks again until a restored recording has its link back, since the search index serves the old deleted record for a while.
+   * @description Gives the last answer after `RESTORED_RECORDING_LINK_RETRIES` tries, so a slow index never fails the lookup.
+   */
+  private waitForRestoredRecordingLink(pastMeetingUid: string, request$: Observable<PastMeetingRecording>): Observable<PastMeetingRecording> {
+    return defer(() => request$).pipe(
+      map((recording) => {
+        if (getLargestSessionShareUrl(recording)) {
+          this.restoredRecordingUids.delete(pastMeetingUid);
+          return recording;
+        }
+        throw new RestoredRecordingLinkPending(recording);
+      }),
+      retry({ count: RESTORED_RECORDING_LINK_RETRIES, delay: RESTORED_RECORDING_LINK_RETRY_MS }),
+      catchError((error) => {
+        if (!(error instanceof RestoredRecordingLinkPending)) return throwError(() => error);
+        this.restoredRecordingUids.delete(pastMeetingUid);
+        return of(error.recording);
+      })
     );
   }
 }
