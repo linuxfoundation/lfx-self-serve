@@ -101,6 +101,7 @@ import {
   isHostKeyVisible,
   isMeetingAttendeeListShared,
   isMeetingInviteResponsesEnabled,
+  isSameOccurrenceId,
   reconcileOptimisticPad,
   selectApplicableRsvp,
 } from '@lfx-one/shared/utils';
@@ -258,6 +259,8 @@ export class MeetingJoinComponent implements OnInit {
   public canJoinMeeting: Signal<boolean>;
   public fetchedJoinUrl: Signal<string | undefined>;
   public isLoadingJoinUrl: WritableSignal<boolean> = signal<boolean>(false);
+  /** True while the edit-start read for the Edit Occurrence dialog is in flight. */
+  protected readonly isOpeningReschedule: WritableSignal<boolean> = signal<boolean>(false);
   public joinUrlError: WritableSignal<string | null> = signal<string | null>(null);
   public joinUrlErrorCode: WritableSignal<string | null> = signal<string | null>(null);
   public attachments: Signal<MeetingAttachment[]>;
@@ -780,35 +783,60 @@ export class MeetingJoinComponent implements OnInit {
     });
   }
 
-  /** Opens the edit dialog (time, duration, title, agenda) for the occurrence this page is showing. */
+  /**
+   * Opens the edit dialog (time, duration, title, agenda) for the occurrence this page is showing.
+   * @description The page's own meeting comes from the public endpoint, which carries no ETag, so the
+   * dialog is seeded from a fresh detail read instead. That read stores the meeting's ETag, and the
+   * occurrence PUT sends it as `If-Match`, so the fields the organizer edits and the revision guarding
+   * Save come from the same snapshot. Without it a stale draft could overwrite another organizer's change.
+   */
   public rescheduleCurrentOccurrence(): void {
-    const meeting = this.meeting();
-    const occurrence = this.currentOccurrence();
-    if (!occurrence) {
+    const occurrenceId = this.currentOccurrence()?.occurrence_id;
+    if (!occurrenceId || this.isOpeningReschedule()) {
       return;
     }
 
-    const dialogRef = this.dialogService.open(RescheduleOccurrenceDialogComponent, {
-      header: 'Edit Occurrence',
-      width: '520px',
-      modal: true,
-      closable: true,
-      dismissableMask: false,
-      data: { meeting, occurrence, maxDuration: MAX_MEETING_DURATION },
-    }) as DynamicDialogRef;
+    // This page stays mounted across /meetings/:id and ?occurrence= changes, so a late read must not open
+    // (or report on) an editor for a meeting or occurrence the organizer has already left.
+    const meetingId = this.meeting().id;
+    const isStillShown = (): boolean => {
+      const shown = this.currentOccurrence()?.occurrence_id;
+      return this.meeting()?.id === meetingId && !!shown && (shown === occurrenceId || isSameOccurrenceId(shown, occurrenceId));
+    };
 
-    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: MeetingRescheduleOccurrenceResult | undefined) => {
-      if (!result?.confirmed || !result.start_time) {
-        return;
-      }
-
-      this.messageService.add({
-        severity: 'success',
-        summary: 'Occurrence updated',
-        detail: 'Only this occurrence was changed. The rest of the series is unchanged.',
+    this.isOpeningReschedule.set(true);
+    this.meetingService
+      .getMeetingDetail(meetingId, { skipCache: true })
+      .pipe(
+        take(1),
+        finalize(() => this.isOpeningReschedule.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (detail) => {
+          if (!isStillShown()) {
+            return;
+          }
+          const occurrence = detail.occurrences?.find(
+            (candidate) => candidate.occurrence_id === occurrenceId || isSameOccurrenceId(candidate.occurrence_id, occurrenceId)
+          );
+          if (!occurrence) {
+            // Someone moved or cancelled it since this page loaded, so editing the old slot would fail anyway.
+            this.messageService.add({
+              severity: 'warn',
+              summary: 'Occurrence changed',
+              detail: 'This occurrence was changed or removed by someone else. Reload the page to see the latest.',
+            });
+            return;
+          }
+          this.openRescheduleDialog(detail, occurrence);
+        },
+        error: () => {
+          if (isStillShown()) {
+            this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Could not load the occurrence to edit. Please try again.' });
+          }
+        },
       });
-      this.showOccurrenceAfterChange(new Date(result.start_time).getTime());
-    });
   }
 
   /** Opens the cancel confirmation for the occurrence this page is showing. */
@@ -1143,6 +1171,30 @@ export class MeetingJoinComponent implements OnInit {
     const pastMeetingUid = this.artifactResourceId();
     if (!this.canDeleteArtifacts() || !pastMeetingUid || !isPastMeetingArtifactRestorable(kind)) return;
     this.artifactRestore.restore({ kind, pastMeetingUid }, () => this.pastMeetingArtifactsRefresh$.next());
+  }
+
+  private openRescheduleDialog(meeting: Meeting, occurrence: MeetingOccurrence): void {
+    const dialogRef = this.dialogService.open(RescheduleOccurrenceDialogComponent, {
+      header: 'Edit Occurrence',
+      width: '520px',
+      modal: true,
+      closable: true,
+      dismissableMask: false,
+      data: { meeting, occurrence, maxDuration: MAX_MEETING_DURATION },
+    }) as DynamicDialogRef;
+
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: MeetingRescheduleOccurrenceResult | undefined) => {
+      if (!result?.confirmed || !result.start_time) {
+        return;
+      }
+
+      this.messageService.add({
+        severity: 'success',
+        summary: 'Occurrence updated',
+        detail: 'Only this occurrence was changed. The rest of the series is unchanged.',
+      });
+      this.showOccurrenceAfterChange(new Date(result.start_time).getTime());
+    });
   }
 
   private initializeAutoJoin(): void {

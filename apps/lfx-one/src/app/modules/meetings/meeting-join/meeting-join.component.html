@@ -149,6 +149,7 @@
                     severity="secondary"
                     [text]="true"
                     ariaLabel="Edit this occurrence"
+                    [loading]="isOpeningReschedule()"
                     (onClick)="rescheduleCurrentOccurrence()"
                     data-testid="meeting-reschedule-occurrence-button"
                     tooltip="Edit this occurrence">

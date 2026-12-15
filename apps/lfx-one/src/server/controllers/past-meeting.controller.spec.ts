@@ -31,6 +31,7 @@ const {
     deletePastMeetingRecording: vi.fn(),
     deletePastMeetingTranscript: vi.fn(),
     deletePastMeetingSummary: vi.fn(),
+    getPastMeetingSummaryWithEtag: vi.fn(),
     restorePastMeetingRecording: vi.fn(),
     restorePastMeetingTranscript: vi.fn(),
   },
@@ -114,7 +115,7 @@ function buildReq(authenticated: boolean): any {
 }
 
 function buildRes(): any {
-  return { json: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
+  return { json: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn(), set: vi.fn() };
 }
 
 function buildPastMeeting(overrides: Record<string, unknown> = {}): any {
@@ -519,5 +520,50 @@ describe('PastMeetingController artifact deletes', () => {
     await controller.deletePastMeetingSummary(req, buildRes(), vi.fn());
 
     expect(meetingSvc.deletePastMeetingSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe('PastMeetingController.getPastMeetingSummaryRecord — ETag', () => {
+  let controller: PastMeetingController;
+  const req = { ...buildReq(true), params: { uid: PAST_MEETING_UID, summaryUid: 'sum-1' } };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    validateUidParameterMock.mockReturnValue(true);
+    controller = new PastMeetingController();
+  });
+
+  it('answers the summary with its ETag header when upstream sent one', async () => {
+    meetingSvc.getPastMeetingSummaryWithEtag.mockResolvedValueOnce({ summary: { uid: 'sum-1' }, etag: '0' });
+    const res = buildRes();
+
+    await controller.getPastMeetingSummaryRecord(req, res, vi.fn());
+
+    expect(meetingSvc.getPastMeetingSummaryWithEtag).toHaveBeenCalledWith(req, PAST_MEETING_UID, 'sum-1');
+    expect(res.set).toHaveBeenCalledWith('ETag', '0');
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(res.json).toHaveBeenCalledWith({ uid: 'sum-1' });
+  });
+
+  it('sets no ETag header when upstream sent none', async () => {
+    meetingSvc.getPastMeetingSummaryWithEtag.mockResolvedValueOnce({ summary: { uid: 'sum-1' }, etag: undefined });
+    const res = buildRes();
+
+    await controller.getPastMeetingSummaryRecord(req, res, vi.fn());
+
+    expect(res.set).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ uid: 'sum-1' });
+  });
+
+  it('stops before the service when a uid fails validation, and forwards upstream errors', async () => {
+    validateUidParameterMock.mockReturnValueOnce(false);
+    await controller.getPastMeetingSummaryRecord(req, buildRes(), vi.fn());
+    expect(meetingSvc.getPastMeetingSummaryWithEtag).not.toHaveBeenCalled();
+
+    const forbidden = Object.assign(new Error('Forbidden'), { statusCode: 403 });
+    meetingSvc.getPastMeetingSummaryWithEtag.mockRejectedValueOnce(forbidden);
+    const next = vi.fn();
+    await controller.getPastMeetingSummaryRecord(req, buildRes(), next);
+    expect(next).toHaveBeenCalledWith(forbidden);
   });
 });
