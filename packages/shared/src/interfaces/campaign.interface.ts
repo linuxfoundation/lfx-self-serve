@@ -7276,8 +7276,9 @@ export interface CampaignCreateRequest {
    */
   eventYear?: string;
   /**
-   * The Targeting segment of the Google campaign names (#7193): Prospecting, Retargeting or Other. The
-   * BFF reads an absent or unknown value as Prospecting.
+   * The Targeting segment of the Google campaign names (#7193): one of `GOOGLE_CAMPAIGN_TARGETINGS`,
+   * Prospecting, Retargeting, Intent (#7198) or Other. The BFF reads an absent or unknown value as
+   * Prospecting.
    */
   googleTargeting?: GoogleCampaignTargeting;
   countryCode: string;

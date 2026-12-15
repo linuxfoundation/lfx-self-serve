@@ -2229,8 +2229,8 @@ export class ImplementationTabComponent implements OnInit {
     demandGenCreative: this.buildCreativeGroup('demand-gen'),
     performanceMaxCreative: this.buildCreativeGroup('performance-max'),
     displayCreative: this.buildCreativeGroup('display'),
-    // The Targeting segment of every Google convention name the create sends (#7193): the naming doc's
-    // Prospecting, Retargeting or Other, Prospecting by default.
+    // The Targeting segment of every Google convention name the create sends (#7193): one of
+    // GOOGLE_CAMPAIGN_TARGETINGS (Prospecting, Retargeting, Intent or Other, #7198), Prospecting by default.
     googleTargeting: this.fb.nonNullable.control<GoogleCampaignTargeting>(GOOGLE_CAMPAIGN_TARGETING_DEFAULT),
     // The Search campaign's ad images, business logo and business name (#5262), on the same terms.
     searchAssets: this.buildCreativeGroup('search'),
@@ -11571,7 +11571,7 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.demandGenAdFormat === 'image' || draft.demandGenAdFormat === 'video') {
       this.campaignForm.controls.demandGenAdFormat.setValue(draft.demandGenAdFormat);
     }
-    // Present-only, and only one of the three choices: an older draft keeps the default (#7193).
+    // Present-only, and only one of GOOGLE_CAMPAIGN_TARGETINGS: an older draft keeps the default (#7193).
     if ((GOOGLE_CAMPAIGN_TARGETINGS as readonly unknown[]).includes(draft.googleTargeting)) {
       this.campaignForm.controls.googleTargeting.setValue(draft.googleTargeting as GoogleCampaignTargeting);
     }
