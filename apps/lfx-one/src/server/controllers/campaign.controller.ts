@@ -19,7 +19,7 @@ import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsor
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
 import { refineKeywordsRequired } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
-import { googleCampaignConventionName } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import { googleCampaignConventionName, googleDemandGenAdGroupNameField } from '@lfx-one/shared/utils/campaign-google-name.utils';
 import { googleSearchKeywordGroups } from '@lfx-one/shared/utils/campaign-google-keyword-groups.utils';
 import {
   googleSharedNegativeKeywordListsPayload,
@@ -10334,6 +10334,8 @@ export class CampaignController {
           GOOGLE_DEMAND_GEN_DEMOGRAPHICS_REQUEST_KEY,
           (body as unknown as Record<string, unknown>)[GOOGLE_DEMAND_GEN_DEMOGRAPHICS_REQUEST_KEY]
         ),
+        // The single ad group named by the create's Targeting choice (#7206); left out beside named groups.
+        ...googleDemandGenAdGroupNameField(body.googleTargeting, (body as unknown as Record<string, unknown>)[GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY]),
       };
     }
     // The named Display ad groups (#475) ride beside the single Display ad on the same terms, for

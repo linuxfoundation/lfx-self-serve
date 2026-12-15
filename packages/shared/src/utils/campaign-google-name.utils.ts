@@ -71,6 +71,19 @@ export function campaignNameTargeting(targeting: unknown): string {
 }
 
 /**
+ * The single Demand Gen ad group's name to send as `googleAdsConfig.demandGenAdGroupName` (#7206): the
+ * create's Targeting label ({@link campaignNameTargeting}), so LF Ads can tell ad groups apart by
+ * targeting type. campaign-service (lfx-v2-campaign-service#781) names the group by the label alone on
+ * a convention-named campaign. `{}` when the campaign is split into named ad groups (a non-empty
+ * `demandGenAdGroups`), where each group keeps the name the operator typed and campaign-service refuses
+ * the field beside the list. Spread-ready.
+ */
+export function googleDemandGenAdGroupNameField(targeting: unknown, demandGenAdGroups: unknown): { demandGenAdGroupName?: string } {
+  if (Array.isArray(demandGenAdGroups) && demandGenAdGroups.length > 0) return {};
+  return { demandGenAdGroupName: campaignNameTargeting(targeting) };
+}
+
+/**
  * A Google campaign's name in the marketing convention (#6508), with no date:
  * `Events | <event> | <region> | Conversions | <targeting> | <ad format> | <foundation> | <funnel>`.
  * Targeting is the choice made on the create ({@link campaignNameTargeting}, #7193), Prospecting unless

@@ -653,9 +653,9 @@ describe('ImplementationTabComponent several demand gen ads', () => {
     expect(find(fixture, 'implementation-demand-gen-ads-error-live')?.textContent).toContain(fragment);
   });
 
-  it('holds a video ad name to 255 counting the ad group name, the event name then " - Display"', STATE_ONLY, () => {
+  it('holds a video ad name to 255 counting the ad group name, the event name then " - Demand Gen"', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeDemandGen: true });
-    c['campaignForm'].controls.eventName.setValue('E'.repeat(255 - ' - Display - ab'.length));
+    c['campaignForm'].controls.eventName.setValue('E'.repeat(255 - ' - Demand Gen - ab'.length));
     several(c, 'ab', [{ name: 'Recap', format: 'image', creative: IMAGE_COMPLETE }]);
     expect(c['demandGenAdsError']()).toBeNull();
 

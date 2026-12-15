@@ -7847,11 +7847,13 @@ export const GOOGLE_ADS_MAX_AD_GROUP_NAME_RUNES = 255;
 
 /**
  * What campaign-service appends to the event name to name a Demand Gen ad group (`demandGenAdGroupName`
- * in `demandgen.go`). Since lfx-v2-campaign-service#767 a named group of a convention-named campaign is called
- * by its name alone; this tab still holds `<event name> - Display | <its name>` to Google's limit, the stricter
- * bound, which also covers a campaign sent without a convention name.
+ * in `demandgen.go`): ` - Demand Gen` since lfx-v2-campaign-service#781 (v1.0.65), ` - Display` before.
+ * Since lfx-v2-campaign-service#767 a named group of a convention-named campaign is called by its name
+ * alone, and since #7206 the single group by its Targeting label; this tab still holds
+ * `<event name> - Demand Gen | <its name>` to Google's limit, the stricter bound, which also covers a
+ * campaign sent without a convention name.
  */
-export const GOOGLE_DEMAND_GEN_AD_GROUP_NAME_SUFFIX = ' - Display';
+export const GOOGLE_DEMAND_GEN_AD_GROUP_NAME_SUFFIX = ' - Demand Gen';
 
 /** The `googleAdsConfig` key the named Display ad groups ride under (#475), INSTEAD of `displayCreative`. */
 export const GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY = 'displayAdGroups' satisfies keyof CampaignCreateRequest;

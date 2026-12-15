@@ -71,12 +71,16 @@ export function googleAdGroupNameKey(name: string): string {
   return key;
 }
 
-/** The single Demand Gen ad group's name in Google Ads, `<event name> - Display` (`demandGenAdGroupName` in `demandgen.go`). */
+/**
+ * The single Demand Gen ad group's default name in Google Ads, `<event name> - Demand Gen` (`demandGenAdGroupName`
+ * in `demandgen.go`). Since #7206 the group is sent its Targeting label instead, which a convention-named campaign
+ * uses alone; this longer name stays the bound a video ad's name is held to.
+ */
 export function googleDemandGenSingleAdGroupName(eventName: string): string {
   return `${googleAdsTrimSpace(googleAdsWellFormed(eventName))}${GOOGLE_DEMAND_GEN_AD_GROUP_NAME_SUFFIX}`;
 }
 
-/** A named Demand Gen ad group's full name in Google Ads: `<event name> - Display | <its name>`. */
+/** A named Demand Gen ad group's full name on a campaign without a convention name: `<event name> - Demand Gen | <its name>`. */
 export function googleDemandGenAdGroupName(eventName: string, name: string): string {
   return `${googleDemandGenSingleAdGroupName(eventName)} | ${googleAdGroupNamePart(name)}`;
 }
@@ -181,7 +185,7 @@ export function googleDemandGenAdGroupsRefusal(
     const name = googleDemandGenAdGroupName(eventName, label);
     const length = [...name].length;
     if (length > GOOGLE_ADS_MAX_AD_GROUP_NAME_RUNES) {
-      return `Demand Gen ad group ${position}'s full name in Google Ads, the event name then " - Display | " and its name, is ${length} characters, over Google's limit of ${GOOGLE_ADS_MAX_AD_GROUP_NAME_RUNES}. Shorten its name or the event name.`;
+      return `Demand Gen ad group ${position}'s full name in Google Ads, the event name then " - Demand Gen | " and its name, is ${length} characters, over Google's limit of ${GOOGLE_ADS_MAX_AD_GROUP_NAME_RUNES}. Shorten its name or the event name.`;
     }
     const key = googleAdGroupNameKey(name);
     const earlier = seen.get(key);
