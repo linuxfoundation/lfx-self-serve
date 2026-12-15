@@ -260,6 +260,22 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     ).toContain('p-outside');
   });
 
+  it('reuses a list fetched for the selection even when the BFF could not list it', () => {
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(projectPage()) });
+    const service = t.create();
+
+    service.requestLoad('project', 'open');
+    expect(t.lastCall().params.get('selected_uid')).toBe('p-saved');
+    expect(
+      service
+        .items('project')()
+        .map((item) => item.uid)
+    ).not.toContain('p-saved');
+
+    service.requestLoad('project', 'prefetch');
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves a shown or clearing search to the search stream when the card is hovered or focused', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ items: projectPage().items, next_page_token: 'cursor-2' })) });
@@ -315,6 +331,44 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(t.lastCall().params.get('favorited_uids')).toBe('fav-1');
     expect(t.lastCall().params.get('selected_uid')).toBe('p-saved');
   });
+
+  it('lets a search started while favorites load supersede the pending browse load, so it runs once', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const t = setup({ selectedProject: SAVED_PROJECT, favoritesSettled: false });
+    const service = t.create();
+
+    service.requestLoad('project', 'open');
+    service.setSearchTerm('project', 'acme');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('search');
+
+    t.favoritesSettled.set(true);
+    t.tick();
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+  }, 10000);
+
+  it('makes a search cleared while favorites load wait for them, so the cached browse page carries favorited_uids', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const t = setup({ selectedProject: SAVED_PROJECT, favoritesSettled: false });
+    const service = t.create();
+
+    service.setSearchTerm('project', 'acme');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    service.setSearchTerm('project', '');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+
+    t.favoriteState.set({ data: new Set(['fav-1']), loading: false, readOnly: false, error: null });
+    t.favoritesSettled.set(true);
+    t.tick();
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('search');
+    expect(t.lastCall().params.get('favorited_uids')).toBe('fav-1');
+  }, 10000);
 
   it('sends the trigger and the route-config pattern of the current page as attribution headers', async () => {
     const t = setup({ activeLens: 'foundation', selectedFoundation: SAVED_FOUNDATION });

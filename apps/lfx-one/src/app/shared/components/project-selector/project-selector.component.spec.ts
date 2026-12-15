@@ -342,5 +342,31 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
         ['project', 'prefetch'],
       ]);
     });
+
+    it('requests both lenses when hybrid mode turns on while the panel is open', async () => {
+      await build(false);
+      requestLoad.mockClear();
+
+      fixture.componentRef.setInput('hybridMode', true);
+      await fixture.whenStable();
+
+      expect(requestLoad.mock.calls).toEqual([
+        ['foundation', 'open'],
+        ['project', 'open'],
+      ]);
+    });
+
+    it('stays lazy when hybrid mode turns on while the panel is closed', async () => {
+      await build(false);
+      trigger().click();
+      await fixture.whenStable();
+      expect(fixture.componentInstance.isPanelOpen()).toBe(false);
+      requestLoad.mockClear();
+
+      fixture.componentRef.setInput('hybridMode', true);
+      await fixture.whenStable();
+
+      expect(requestLoad).not.toHaveBeenCalled();
+    });
   });
 });

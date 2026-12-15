@@ -180,9 +180,10 @@ export class NavigationService {
   }
 
   /**
-   * The loaded browse list may be reused while it is younger than `NAV_LENS_ITEMS_CACHE_TTL_MS` and holds the lens's
+   * The loaded browse list may be reused while it is younger than `NAV_LENS_ITEMS_CACHE_TTL_MS` and covers the lens's
    * selected context. A context picked outside the selector (e.g. Me lens → Open) is in the list only when the page was
-   * fetched with its `selected_uid`, so a list without it is fetched again (GH-2995, #6981).
+   * fetched with its `selected_uid`, so a list that neither holds it nor was fetched for it is fetched again (GH-2995,
+   * #6981). A list fetched for it is reused even without its row: the BFF could not list it, and a refetch would not.
    */
   private isBrowseListReusable(lens: NavLens): boolean {
     const state = this.getState(lens);
@@ -190,7 +191,7 @@ export class NavigationService {
       return false;
     }
     const selectedUid = this.selectedContext(lens)?.uid;
-    return !selectedUid || state.items().some((item) => item.uid === selectedUid);
+    return !selectedUid || state.browseSelectedUid() === selectedUid || state.items().some((item) => item.uid === selectedUid);
   }
 
   private getState(lens: NavLens): LensState {
@@ -317,6 +318,7 @@ export class NavigationService {
     const pendingDefaultSelection = signal<boolean>(false);
     const generation = signal<number>(0);
     const expiresAt = signal<number>(0);
+    const browseSelectedUid = signal<string | null>(null);
     const loadMore$ = new Subject<string>();
     const reload$ = new Subject<NavLensItemsTrigger>();
 
@@ -329,6 +331,7 @@ export class NavigationService {
       pendingDefaultSelection,
       generation,
       expiresAt,
+      browseSelectedUid,
       loadMore$,
       reload$,
     });
@@ -347,6 +350,7 @@ export class NavigationService {
       loadMore$,
       reload$,
       expiresAt,
+      browseSelectedUid,
     };
   }
 
@@ -359,10 +363,21 @@ export class NavigationService {
     lens: NavLens,
     state: Pick<
       LensState,
-      'searchTerm' | 'resultsTerm' | 'loading' | 'loaded' | 'nextPageToken' | 'pendingDefaultSelection' | 'generation' | 'expiresAt' | 'loadMore$' | 'reload$'
+      | 'searchTerm'
+      | 'resultsTerm'
+      | 'loading'
+      | 'loaded'
+      | 'nextPageToken'
+      | 'pendingDefaultSelection'
+      | 'generation'
+      | 'expiresAt'
+      | 'browseSelectedUid'
+      | 'loadMore$'
+      | 'reload$'
     >
   ): Signal<LensItem[]> {
-    const { searchTerm, resultsTerm, loading, loaded, nextPageToken, pendingDefaultSelection, generation, expiresAt, loadMore$, reload$ } = state;
+    const { searchTerm, resultsTerm, loading, loaded, nextPageToken, pendingDefaultSelection, generation, expiresAt, browseSelectedUid, loadMore$, reload$ } =
+      state;
     // skip(1) drops toObservable's initial replay so fetches only fire on user search input.
     // Clearing the search box (term becomes blank) is itself a transition back to browsing, so
     // favorites must be re-injected then too — not just on an explicit reload$ (GH-3453).
@@ -370,54 +385,45 @@ export class NavigationService {
       skip(1),
       debounceTime(NAV_SEARCH_DEBOUNCE_MS),
       distinctUntilChanged(),
-      map((term) => {
-        const browsing = !term.trim();
-        return {
-          term,
-          selectedUid: null as string | null,
-          favoritedUids: browsing ? [...this.favoriteProjectsService.state().data] : (null as string[] | null),
-          trigger: 'search' as NavLensItemsTrigger,
-        };
-      })
+      map((term) => ({ term, trigger: 'search' as NavLensItemsTrigger }))
     );
+    const reloadTriggered$ = reload$.pipe(map((trigger) => ({ term: searchTerm(), trigger })));
 
     // Only inject the selected uid/favorites when no search is active — during search the user's
     // intent is "filter this list", not "keep my selection/favorites pinned", so injection would
-    // surface non-matching rows (GH-2995, GH-3453).
-    // Favorites load asynchronously (a preference GET), so a browse load waits for them to settle before it builds its
-    // params — one request then carries `favorited_uids` (GH-3453, #6981). A failed favorites load counts as settled.
-    // `switchMap` drops a superseded wait, so repeat requests while waiting still send a single request.
-    const reloadTriggered$ = reload$.pipe(
-      switchMap((trigger) =>
-        this.favoritesSettled$.pipe(
-          map(() => {
-            const term = searchTerm();
-            const browsing = !term.trim();
-            return {
-              term,
-              selectedUid: browsing ? this.getSelectedUidForLens(lens) : null,
-              favoritedUids: browsing ? [...this.favoriteProjectsService.state().data] : null,
-              trigger,
-            };
-          })
-        )
-      )
-    );
-
+    // surface non-matching rows (GH-2995, GH-3453). A search being cleared injects favorites but not the selection.
+    // Favorites load asynchronously (a preference GET), so every blank-term first page — a browse load or a cleared
+    // search — waits for them to settle before it builds its params, and one request then carries `favorited_uids`
+    // (GH-3453, #6981). A failed favorites load counts as settled. Both sources share this one `switchMap`, so a newer
+    // search or clear supersedes a pending wait instead of the wait re-running the search once favorites settle, and
+    // repeat requests while waiting still send a single request.
     const firstPage$ = merge(searchTriggered$, reloadTriggered$).pipe(
-      switchMap(({ term, selectedUid, favoritedUids, trigger }) => {
-        generation.update((g) => g + 1);
-        return this.fetchSinglePage(lens, {
-          term,
-          pageToken: null,
-          loading,
-          reset: true,
-          generation: generation(),
-          activeGeneration: generation,
-          selectedUid,
-          favoritedUids,
-          trigger,
-        });
+      switchMap(({ term, trigger }) => {
+        const browsing = !term.trim();
+        const params$: Observable<Pick<LensPageRequest, 'selectedUid' | 'favoritedUids'>> = browsing
+          ? this.favoritesSettled$.pipe(
+              map(() => ({
+                selectedUid: trigger === 'search' ? null : this.getSelectedUidForLens(lens),
+                favoritedUids: [...this.favoriteProjectsService.state().data],
+              }))
+            )
+          : of({ selectedUid: null, favoritedUids: null });
+        return params$.pipe(
+          switchMap(({ selectedUid, favoritedUids }) => {
+            generation.update((g) => g + 1);
+            return this.fetchSinglePage(lens, {
+              term,
+              pageToken: null,
+              loading,
+              reset: true,
+              generation: generation(),
+              activeGeneration: generation,
+              selectedUid,
+              favoritedUids,
+              trigger,
+            });
+          })
+        );
       })
     );
 
@@ -446,12 +452,13 @@ export class NavigationService {
         // Drop responses from a superseded generation (e.g., a scroll fetch that lands after a new search reset).
         filter(({ generation: pageGen }) => pageGen === generation()),
         tap(({ term }) => resultsTerm.set(term)),
-        tap(({ page, term, trigger }) => {
+        tap(({ page, term, trigger, selectedUid }) => {
           nextPageToken.set(page.nextPageToken);
           loaded.set(true);
           if (page.reset) {
             // Only a successful browse first page may be reused (#6981); a search or a failure leaves the list expired.
             expiresAt.set(!term.trim() && !page.upstreamFailed ? Date.now() + NAV_LENS_ITEMS_CACHE_TTL_MS : 0);
+            browseSelectedUid.set(selectedUid);
           }
           // Pending stays alive across pages so a first page emptied by client-side filtering
           // can auto-fetch the next page and still drive default-selection; applyDefaultSelection
@@ -484,7 +491,7 @@ export class NavigationService {
       if (activeGeneration() === generation) loading.set(false);
     };
     return this.fetchPage(lens, term, pageToken, selectedUid, favoritedUids, trigger).pipe(
-      map((response) => ({ page: this.toLensPage(response, reset), generation, term, trigger })),
+      map((response) => ({ page: this.toLensPage(response, reset), generation, term, trigger, selectedUid })),
       tap(clearLoadingIfActive),
       catchError((error: unknown) => {
         // Reset failures emit an empty page so handleEmptyLensResponse can redirect; scroll-triggered failures show no toast.
@@ -497,6 +504,7 @@ export class NavigationService {
             generation,
             term,
             trigger,
+            selectedUid,
           });
         }
         return EMPTY;

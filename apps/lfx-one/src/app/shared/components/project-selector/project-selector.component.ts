@@ -3,7 +3,7 @@
 
 import { isPlatformBrowser, NgClass } from '@angular/common';
 import { Component, computed, ElementRef, inject, input, model, output, PLATFORM_ID, signal, Signal, viewChild } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import {
   BOARD_SCOPED_PERSONA_PRIORITY,
@@ -34,6 +34,7 @@ import { AutoFocus } from 'primeng/autofocus';
 import { InputTextModule } from 'primeng/inputtext';
 import { Popover, PopoverModule } from 'primeng/popover';
 import { TooltipModule } from 'primeng/tooltip';
+import { filter } from 'rxjs';
 
 @Component({
   selector: 'lfx-project-selector',
@@ -147,6 +148,15 @@ export class ProjectSelectorComponent {
         this.navigationService.setSearchTerm(this.lens(), term);
       }
     });
+
+    // A hybrid promotion while the panel is open (the post-hydration writer-summary lookup or a persona refresh) adds a
+    // tab whose list nothing has asked for; ask now. A closed selector stays lazy until its next open or prefetch (#6981).
+    toObservable(this.hybridMode)
+      .pipe(
+        filter((hybrid) => hybrid && this.isPanelOpen()),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => this.requestNavLoad('open'));
   }
 
   /** Closes the selector panel without moving focus — for a host that is going away (e.g. a closing drawer), since the panel is appended to `body`. */

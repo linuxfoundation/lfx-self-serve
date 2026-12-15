@@ -65,6 +65,8 @@ export interface TaggedLensPage {
   term: string;
   /** What started the request (#6981) — decides whether a failed browse load toasts. */
   trigger: NavLensItemsTrigger;
+  /** The `selected_uid` a first page was fetched with (`null` when none was sent), so a cached list knows whom it covers. */
+  selectedUid: string | null;
 }
 
 export interface GetLensItemsParams {
@@ -116,6 +118,11 @@ export interface LensState {
    * first page lands without an upstream failure; 0 means expired.
    */
   expiresAt: WritableSignal<number>;
+  /**
+   * The `selected_uid` the loaded browse list was fetched with (#6981). The BFF injects that uid when it can, so a list
+   * fetched for the current selection is reusable even when the selection could not be listed.
+   */
+  browseSelectedUid: WritableSignal<string | null>;
   pendingDefaultSelection: WritableSignal<boolean>;
   /** Incremented on every reset; nextPage emissions tagged with the current value at dispatch. Stale pages are dropped. */
   generation: WritableSignal<number>;
