@@ -34,6 +34,7 @@ import type {
   PastMeeting,
 } from '../interfaces';
 import { getEntityCommands } from './entity-route.utils';
+import { expandRecurrenceDates } from './meeting-calendar.utils';
 import {
   buildMeetingOccurrenceRoute,
   buildRecurrenceSummary,
@@ -88,7 +89,15 @@ export function expandMeetingOccurrences(meetings: readonly Meeting[], now: Date
   const rows: MeetingHomeRow[] = [];
 
   for (const meeting of meetings) {
-    const listed = meeting.recurrence ? (meeting.occurrences ?? []).filter((occurrence) => isOccurrenceOpen(meeting, occurrence, nowMs)) : [];
+    let listed = meeting.recurrence ? (meeting.occurrences ?? []).filter((occurrence) => isOccurrenceOpen(meeting, occurrence, nowMs)) : [];
+
+    // When the query service returns a recurring meeting without future occurrences, expand the
+    // recurrence rule so the calendar shows all upcoming dates instead of only the next one.
+    if (listed.length === 0 && meeting.recurrence) {
+      const expanded = expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, now, meeting.timezone);
+      listed = expanded.filter((occ) => isOccurrenceOpen(meeting, occ, nowMs));
+    }
+
     const active = getActiveOccurrences(listed, meeting.cancelled_occurrences).sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
     // A list whose open dates are all cancelled has nothing left; only a list with no open date falls back.
     const dates = listed.length > 0 ? active : [null];

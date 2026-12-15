@@ -175,7 +175,18 @@ describe('expandMeetingOccurrences', () => {
     });
     expect(expandMeetingOccurrences([meeting], NOW).map((item) => item.occurrenceId)).toEqual([first.occurrence_id]);
     expect(expandMeetingOccurrences([{ ...meeting, cancelled_occurrences: [first.occurrence_id, second.occurrence_id] }], NOW)).toEqual([]);
-    expect(expandMeetingOccurrences([{ ...meeting, occurrences: [] }], NOW)).toEqual([]);
+  });
+
+  it('expands the recurrence rule when the occurrence list is empty', () => {
+    const meeting = buildMeeting({
+      recurrence: WEEKLY,
+      occurrences: [],
+      cancelled_occurrences: [],
+      start_time: local(1, 1).toISOString(),
+    });
+    const rows = expandMeetingOccurrences([meeting], NOW);
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.every((r) => Date.parse(r.startTime) >= NOW.getTime())).toBe(true);
   });
 
   it('uses the occurrence title when it has one', () => {
@@ -184,17 +195,19 @@ describe('expandMeetingOccurrences', () => {
     expect(expandMeetingOccurrences([meeting], NOW).map((item) => item.title)).toEqual(['Kickoff', 'Weekly Sync']);
   });
 
-  it('falls back to the next start when a series has no usable occurrence list', () => {
-    const next = local(10, 8);
+  it('generates future weekly dates from the recurrence rule when no occurrences are provided', () => {
     const meeting = buildMeeting({
       recurrence: WEEKLY,
       occurrences: [],
       start_time: local(1, 1).toISOString(),
-      next_occurrence_start_time: next.toISOString(),
+      next_occurrence_start_time: local(10, 8).toISOString(),
     });
     const rows = expandMeetingOccurrences([meeting], NOW);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ startTime: next.toISOString(), occurrence: null, occurrenceId: seconds(next), durationMinutes: 60 });
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows[0].durationMinutes).toBe(60);
+    expect(rows.every((r) => Date.parse(r.startTime) >= NOW.getTime())).toBe(true);
+    const days = rows.map((r) => new Date(r.startTime).getDay());
+    expect(days.every((d) => d === new Date(local(1, 1)).getDay())).toBe(true);
   });
 
   it('lists a one-time meeting once, wherever it falls, and drops it once ended', () => {
