@@ -90,9 +90,9 @@ export class MeetingComposerService {
     this._visitedSections.update((visited) => new Set([...visited, ...MEETING_QUICK_CREATE_SECTIONS]));
   }
 
-  public notifySaved(): void {
-    const context = this._context();
-    this._lastSaved.set(context ? { mode: context.mode, meetingUid: context.meetingUid } : null);
+  /** `saved` comes from the caller, since a late result can land after its composer closed or another opened. */
+  public notifySaved(saved: Pick<MeetingComposerContext, 'mode' | 'meetingUid'> | null = null): void {
+    this._lastSaved.set(saved);
     this._saveCount.update((count) => count + 1);
   }
 
