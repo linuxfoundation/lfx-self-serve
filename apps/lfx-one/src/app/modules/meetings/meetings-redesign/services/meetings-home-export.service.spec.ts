@@ -93,6 +93,9 @@ describe('MeetingsHomeExportService', () => {
 
     service.downloadGenerated(ROW, 'summary', MEETING_EXPORT_FORMAT_OPTIONS.pdf, 'synthetic-past-meeting', busy);
     expect(downloadPastMeetingExport).toHaveBeenCalledWith('synthetic-past-meeting', 'summary', 'pdf', expect.any(String));
+    // A second pick before the spinner shows starts nothing either.
+    service.downloadGenerated(ROW, 'summary', MEETING_EXPORT_FORMAT_OPTIONS.docx, 'synthetic-past-meeting', busy);
+    expect(downloadPastMeetingExport).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(299);
     expect(busy()).toBe(false);
     vi.advanceTimersByTime(1);
@@ -122,6 +125,9 @@ describe('MeetingsHomeExportService', () => {
     expect(click).not.toHaveBeenCalled();
     expect(show).toHaveBeenCalledWith({ variant: 'error', position: 'bottom-center', message: "Couldn't download the transcript. Try again." });
     expect(plausibleEvent).not.toHaveBeenCalled();
+    // A failure frees the dialog for a retry.
+    service.downloadGenerated(ROW, 'transcript', MEETING_EXPORT_FORMAT_OPTIONS.docx, 'synthetic-past-meeting', busy);
+    expect(downloadPastMeetingExport).toHaveBeenCalledTimes(2);
     consoleError.mockRestore();
   });
 });

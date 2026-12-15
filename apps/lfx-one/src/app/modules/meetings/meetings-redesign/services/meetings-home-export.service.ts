@@ -19,6 +19,8 @@ export class MeetingsHomeExportService {
   private readonly plausible = inject(PlausibleService);
   private readonly segment = inject(SegmentService);
   private readonly meetingService = inject(MeetingService);
+  // Keyed by the dialog's busy signal, which only turns on after the spinner delay.
+  private readonly inFlight = new WeakSet<WritableSignal<boolean>>();
 
   /** Saves the text `build` returns as a UTF-8 file named after the row's date and title. */
   public download(row: MeetingHomeRow, kind: MeetingExportKind, option: MeetingExportFormatOption, build: () => string): void {
@@ -36,10 +38,12 @@ export class MeetingsHomeExportService {
     pastMeetingId: string,
     busy: WritableSignal<boolean>
   ): void {
-    if (!isMeetingExportServerFormat(option.format) || busy()) return;
+    if (!isMeetingExportServerFormat(option.format) || this.inFlight.has(busy)) return;
+    this.inFlight.add(busy);
     const spinner = setTimeout(() => busy.set(true), MEETING_EXPORT_BUSY_DELAY_MS);
     const done = (): void => {
       clearTimeout(spinner);
+      this.inFlight.delete(busy);
       busy.set(false);
     };
     this.meetingService.downloadPastMeetingExport(pastMeetingId, kind, option.format, formatMeetingWhenFull(row)).subscribe({
