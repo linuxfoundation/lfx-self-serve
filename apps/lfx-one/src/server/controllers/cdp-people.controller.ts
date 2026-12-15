@@ -1,0 +1,213 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { CDP_VIEW_OUTCOME_LOCALS_KEY, ORG_LENS_DEFAULT_TIME_RANGE, ORG_PERSON_MAINTAINER_ROLES_DEFAULT_RANGE } from '@lfx-one/shared/constants';
+import { orgTrainingStatsQuery } from '@lfx-one/shared/utils';
+import type { NextFunction, Request, Response } from 'express';
+
+import { parseOptionalOrgCommitFilters, parseOrgCommitFilters, parseOrgScope, parseOrgTeamMembers } from '../helpers/org-commit-filters.helper';
+import { parseOrgEventsFilters } from '../helpers/org-events-filters.helper';
+import {
+  assertPersonKey,
+  parseContributorsEmployment,
+  parsePeopleTimeRange,
+  readEventAttendeesTotal,
+  withEventAttendeesTotal,
+} from '../helpers/org-people-request.helper';
+import { parseOrgTrainingViewStateQuery } from '../helpers/org-training-view-query.helper';
+import { getStringQueryParam } from '../helpers/validation.helper';
+import { cdpOverviewCompanyOf } from '../middleware/require-cdp-overview.middleware';
+import { logger } from '../services/logger.service';
+import { OrgLensPeopleService } from '../services/org-lens-people.service';
+import { OrgLensTrainingService } from '../services/org-lens-training.service';
+import { OrgPeopleCdpSeatsService } from '../services/org-people-cdp-seats.service';
+import { OrgPeopleContributorsService } from '../services/org-people-contributors.service';
+import { OrgPeopleEventAttendeesService } from '../services/org-people-event-attendees.service';
+import { OrgPeopleTraineesService } from '../services/org-people-trainees.service';
+
+/**
+ * The Company Lens People page of a CDP company (lfx-self-serve#2092): the CDP branch of the `/api/orgs/:orgUid/lens/people/*`
+ * reads and of the Trainees tab's training reads. It runs behind the CDP key resolver, so the caller is LF staff outside
+ * a "view as" session and the company a listed CDP company, and answers each account read's response shape from the CDP
+ * People tables through the account services. Every answer is per caller (`Cache-Control: private, no-store`, set by the
+ * resolver). A CDP company has no Salesforce account, so it has no key contacts, Company Lens Access, company addresses
+ * or live directory: those reads are never served for it, and the page shows them unavailable.
+ */
+export class CdpPeopleController {
+  private readonly people = new OrgLensPeopleService('cdp');
+  private readonly contributors = new OrgPeopleContributorsService('cdp');
+  private readonly eventAttendees = new OrgPeopleEventAttendeesService('cdp');
+  private readonly trainees = new OrgPeopleTraineesService('cdp');
+  private readonly seats = new OrgPeopleCdpSeatsService();
+  private readonly training = new OrgLensTrainingService();
+
+  // GET /api/orgs/{CDP id}/lens/people/all[?range][&projectScope][&commitScope][&metric][&teamMembers][&orgScope]: the stored roster; `live` reads the same.
+  public async getAllEmployees(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_people_all';
+    try {
+      const cdpId = cdpOverviewCompanyOf(res).cdpId;
+      const range = parsePeopleTimeRange(getStringQueryParam(req, 'range'), 'range', operation) ?? ORG_LENS_DEFAULT_TIME_RANGE;
+      const filters = parseOrgCommitFilters(req, operation);
+      const teamMembers = parseOrgTeamMembers(req, operation);
+      const orgScope = parseOrgScope(req, operation);
+      const startTime = logger.startOperation(req, operation, { time_range: range, project_scope: filters.projectScope });
+      const [roster, eventAttendeesTotal] = await Promise.all([
+        this.people.getAllEmployees(cdpId, range, filters, teamMembers, orgScope),
+        readEventAttendeesTotal(req, this.eventAttendees, cdpId, range, filters.projectScope),
+      ]);
+      const response = withEventAttendeesTotal(roster, eventAttendeesTotal);
+      logger.success(req, operation, startTime, { row_count: response.rows.length });
+      send(res, response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/orgs/{CDP id}/lens/people/former: former employees and people with code but no employment record.
+  public async getFormerEmployees(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_people_former';
+    try {
+      const cdpId = cdpOverviewCompanyOf(res).cdpId;
+      const range = parsePeopleTimeRange(getStringQueryParam(req, 'range'), 'range', operation) ?? ORG_LENS_DEFAULT_TIME_RANGE;
+      const filters = parseOrgCommitFilters(req, operation);
+      const startTime = logger.startOperation(req, operation, { time_range: range, project_scope: filters.projectScope });
+      const response = await this.people.getFormerEmployees(cdpId, range, filters, parseOrgTeamMembers(req, operation), parseOrgScope(req, operation));
+      logger.success(req, operation, startTime, { row_count: response.rows.length });
+      send(res, response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/orgs/{CDP id}/lens/people/{personKey}/detail: seats, code, events and courses of one person.
+  public async getEmployeeDetail(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_people_detail';
+    try {
+      const cdpId = cdpOverviewCompanyOf(res).cdpId;
+      const personKey = req.params['personKey'];
+      assertPersonKey(personKey, operation);
+      const range = parsePeopleTimeRange(getStringQueryParam(req, 'range'), 'range', operation) ?? ORG_PERSON_MAINTAINER_ROLES_DEFAULT_RANGE;
+      const codeFilters = parseOptionalOrgCommitFilters(req, operation);
+      const teamMembers = codeFilters ? parseOrgTeamMembers(req, operation) : 'include';
+      const orgScope = codeFilters ? parseOrgScope(req, operation) : 'all';
+      const startTime = logger.startOperation(req, operation, { person_key: personKey });
+      const response = await this.people.getEmployeeDetail(req, cdpId, personKey, range, codeFilters, teamMembers, orgScope);
+      logger.success(req, operation, startTime, { person_key: personKey, code_rows: response.code.length });
+      send(res, response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/orgs/{CDP id}/lens/people/board-members
+  public async getBoardMembers(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_people_board_members';
+    try {
+      const startTime = logger.startOperation(req, operation);
+      const response = await this.seats.getBoardMembers(cdpOverviewCompanyOf(res).cdpId);
+      logger.success(req, operation, startTime, { assignment_count: response.assignments.length });
+      send(res, response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/orgs/{CDP id}/lens/people/committee-members
+  public async getCommitteeMembers(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_people_committee_members';
+    try {
+      const startTime = logger.startOperation(req, operation);
+      const response = await this.seats.getCommitteeMembers(cdpOverviewCompanyOf(res).cdpId);
+      logger.success(req, operation, startTime, { assignment_count: response.assignments.length });
+      send(res, response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/orgs/{CDP id}/lens/people/contributors?timeRange[&projectScope][&commitScope][&metric][&employment][&teamMembers][&orgScope]
+  public async getContributors(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_people_contributors';
+    try {
+      const cdpId = cdpOverviewCompanyOf(res).cdpId;
+      const timeRange = parsePeopleTimeRange(getStringQueryParam(req, 'timeRange'), 'timeRange', operation) ?? ORG_LENS_DEFAULT_TIME_RANGE;
+      const filters = parseOrgCommitFilters(req, operation);
+      const employment = parseContributorsEmployment(getStringQueryParam(req, 'employment'), operation);
+      const startTime = logger.startOperation(req, operation, { time_range: timeRange, project_scope: filters.projectScope });
+      const response = await this.contributors.getContributors(
+        cdpId,
+        timeRange,
+        filters,
+        employment,
+        parseOrgTeamMembers(req, operation),
+        parseOrgScope(req, operation)
+      );
+      logger.success(req, operation, startTime, { contributor_count: response.contributors.length });
+      send(res, response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/orgs/{CDP id}/lens/people/event-attendees?range&participation
+  public async getEventAttendees(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_people_event_attendees';
+    try {
+      const { range, participation } = parseOrgEventsFilters(req, operation);
+      const startTime = logger.startOperation(req, operation, { time_range: range, participation });
+      const response = await this.eventAttendees.getEventAttendees(cdpOverviewCompanyOf(res).cdpId, { range, participation });
+      logger.success(req, operation, startTime, { detail_count: response.details.length });
+      send(res, response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/orgs/{CDP id}/lens/people/trainees[?range]
+  public async getTrainees(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_people_trainees';
+    try {
+      const range = parsePeopleTimeRange(getStringQueryParam(req, 'range'), 'range', operation) ?? ORG_LENS_DEFAULT_TIME_RANGE;
+      const startTime = logger.startOperation(req, operation, { time_range: range });
+      // The resolver admitted an LF staff caller for this CDP company, so the per-company cache entry may serve them.
+      const response = await this.trainees.getTrainees(cdpOverviewCompanyOf(res).cdpId, range, 'org-grant');
+      logger.success(req, operation, startTime, { trainee_count: response.trainees.length, outside_learner_count: response.outsideLearners.length });
+      send(res, response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/orgs/{CDP id}/lens/training/stats?view=people[&range][&filters]: the Trainees tab's cards.
+  public async getTrainingStats(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_people_training_stats';
+    try {
+      const query = orgTrainingStatsQuery(parseOrgTrainingViewStateQuery(req, operation));
+      const startTime = logger.startOperation(req, operation, { time_range: query.range });
+      const response = await this.training.getCdpTrainingStats(cdpOverviewCompanyOf(res).cdpId, query);
+      logger.success(req, operation, startTime);
+      send(res, response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/orgs/{CDP id}/lens/training/filter-options?range: the Trainees tab's dropdowns.
+  public async getTrainingFilterOptions(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_people_training_filter_options';
+    try {
+      const { range } = parseOrgTrainingViewStateQuery(req, operation);
+      const startTime = logger.startOperation(req, operation, { time_range: range });
+      const response = await this.training.getCdpFilterOptions(cdpOverviewCompanyOf(res).cdpId, range);
+      logger.success(req, operation, startTime);
+      send(res, response);
+    } catch (error) {
+      next(error);
+    }
+  }
+}
+
+function send<T>(res: Response, value: T): void {
+  res.locals[CDP_VIEW_OUTCOME_LOCALS_KEY] = 'ok';
+  res.json(value);
+}

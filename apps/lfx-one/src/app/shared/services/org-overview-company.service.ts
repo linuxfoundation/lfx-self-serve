@@ -7,17 +7,17 @@ import { AccountContextService } from '@services/account-context.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 
 /**
- * The company the Company Lens Overview or Projects page is showing. Each page serves both kinds of company
- * (lfx-self-serve#2092, #6610):
+ * The company the Company Lens Overview, Projects or People page is showing. Each page serves both kinds of company
+ * (lfx-self-serve#2092, #6610, #6611):
  *
  * - an account company: the selected company of `AccountContextService`, as before;
- * - a CDP company (`/company/{CDP id}/overview`, `/company/{CDP id}/projects`): the company the CDP shell holds for the
+ * - a CDP company (`/company/{CDP id}/overview`, `/projects`, `/people`): the company the CDP shell holds for the
  *   address. Its id is the key of every read on those pages, and it is never written to the selected company, its
  *   cookie or the role-grants cache.
  *
- * The Overview, its sections and the Projects page read the company only from here, so they need no branch per kind
- * beyond what `kind` decides (the membership figures, the account-only controls and the links a CDP company has no
- * page for).
+ * The Overview, its sections, the Projects page and the People page read the company only from here, so they need no
+ * branch per kind beyond what `kind` decides (the membership figures, the account-only tabs and controls, and the links
+ * a CDP company has no page for).
  */
 @Injectable({ providedIn: 'root' })
 export class OrgOverviewCompanyService {
@@ -36,8 +36,8 @@ export class OrgOverviewCompanyService {
   });
 
   /**
-   * True on a CDP company's Overview or Projects page: no linked company account, so no membership figure, no
-   * workspace or person-level control, and no Memberships or project page.
+   * True on a CDP company's Overview, Projects or People page: no linked company account, so no membership figure, no
+   * workspace, key contact, Company Lens Access or edit control, and no Memberships or project page.
    */
   public readonly isCdp: Signal<boolean> = computed(() => this.company().kind === 'cdp');
 }

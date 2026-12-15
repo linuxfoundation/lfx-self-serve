@@ -16,6 +16,7 @@ import type {
   OrgLensReadQualification,
   OrgLensTimeRange,
   OrgPeopleAllTraineeRow,
+  OrgPeopleSource,
   OrgPeopleTrainingDateRow,
   OrgPeopleTrainingPairRow,
   OrgTraineeDateRow,
@@ -31,15 +32,21 @@ import type {
 import { dedupeByKey, fromColumnar, hasExactColumns, isColumnarAbsent, isColumnarTable, toColumnar, tupleKey } from '@lfx-one/shared/utils';
 
 import { toIsoTimestamp } from '../helpers/date-format.helper';
-import { ORG_TRAINING_PAIRS_TABLE, orgTrainingBuildRangePredicate } from '../helpers/org-training-pairs.sql';
+import { orgPeopleKeyColumn, orgPeopleTable } from '../helpers/org-people-source.helper';
+import { orgTrainingBuildRangePredicate } from '../helpers/org-training-pairs.sql';
 import { SnowflakeService } from './snowflake.service';
 import { withOrgCompactCache } from './valkey.service';
 
 export class OrgPeopleTraineesService {
   private readonly snowflakeService: SnowflakeService;
+  private readonly key: string;
+  private readonly pairsTable: string;
 
-  public constructor() {
+  /** `source` picks whose People tables every read uses: an account's, or a CDP company's (lfx-self-serve#2092). */
+  public constructor(private readonly source: OrgPeopleSource = 'account') {
     this.snowflakeService = SnowflakeService.getInstance();
+    this.key = orgPeopleKeyColumn(source);
+    this.pairsTable = orgPeopleTable(source, 'ORG_PEOPLE_TRAINING_PAIRS');
   }
 
   /**
@@ -180,15 +187,15 @@ export class OrgPeopleTraineesService {
         NAME,
         TITLE,
         EMAIL
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_ALL_RANGES
-      WHERE ACCOUNT_ID = ?
+      FROM ${orgPeopleTable(this.source, 'ORG_PEOPLE_ALL_RANGES')}
+      WHERE ${this.key} = ?
         AND TIME_RANGE = 'all'
         AND PROJECT_SCOPE = 'all'
         AND IS_FORMER = FALSE
         AND PERSON_KEY IN (
           SELECT PERSON_KEY
-          FROM ${ORG_TRAINING_PAIRS_TABLE}
-          WHERE ACCOUNT_ID = ?
+          FROM ${this.pairsTable}
+          WHERE ${this.key} = ?
             AND TIME_RANGE = ?
             AND IS_ON_PEOPLE_LIST
         )
@@ -203,19 +210,19 @@ export class OrgPeopleTraineesService {
       SELECT
         o.LEARNER_NAME,
         p.IS_CERTIFIED
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_TRAINING_OUTSIDE_LEARNERS o
+      FROM ${orgPeopleTable(this.source, 'ORG_TRAINING_OUTSIDE_LEARNERS')} o
       INNER JOIN (
         SELECT
           PERSON_KEY,
           BOOLOR_AGG(IS_CERTIFIED) AS IS_CERTIFIED
-        FROM ${ORG_TRAINING_PAIRS_TABLE}
-        WHERE ACCOUNT_ID = ?
+        FROM ${this.pairsTable}
+        WHERE ${this.key} = ?
           AND TIME_RANGE = ?
           AND NOT IS_ON_PEOPLE_LIST
           AND PERSON_KEY NOT IN (
             SELECT PERSON_KEY
-            FROM ${ORG_TRAINING_PAIRS_TABLE}
-            WHERE ACCOUNT_ID = ?
+            FROM ${this.pairsTable}
+            WHERE ${this.key} = ?
               AND TIME_RANGE = ?
               AND IS_ON_PEOPLE_LIST
               AND PERSON_KEY IS NOT NULL
@@ -223,7 +230,7 @@ export class OrgPeopleTraineesService {
         GROUP BY PERSON_KEY
       ) p
         ON p.PERSON_KEY = o.PERSON_KEY
-      WHERE o.ACCOUNT_ID = ?
+      WHERE o.${this.key} = ?
       ORDER BY o.LEARNER_NAME ASC NULLS LAST
     `;
     const result = await this.snowflakeService.execute<OrgTrainingOutsideLearnerRow>(query, [accountId, range, accountId, range, accountId]);
@@ -245,8 +252,8 @@ export class OrgPeopleTraineesService {
         PROJECT_ID,
         PROJECT_NAME,
         LAST_ACTIVITY_TS
-      FROM ${ORG_TRAINING_PAIRS_TABLE}
-      WHERE ACCOUNT_ID = ?
+      FROM ${this.pairsTable}
+      WHERE ${this.key} = ?
         AND TIME_RANGE = ?
         AND IS_ON_PEOPLE_LIST
       ORDER BY PERSON_KEY ASC, COURSE_KEY ASC
@@ -256,7 +263,7 @@ export class OrgPeopleTraineesService {
   }
 
   private async fetchDateRows(accountId: string, range: OrgLensTimeRange): Promise<OrgPeopleTrainingDateRow[]> {
-    const inRange = orgTrainingBuildRangePredicate(range, accountId);
+    const inRange = orgTrainingBuildRangePredicate(range, accountId, this.source);
     const query = `
       SELECT
         PERSON_KEY,
@@ -264,8 +271,8 @@ export class OrgPeopleTraineesService {
         COURSE_OR_CERT_ID,
         STATUS,
         ACTIVITY_TS
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_TRAINING
-      WHERE ACCOUNT_ID = ?
+      FROM ${orgPeopleTable(this.source, 'ORG_PEOPLE_TRAINING')}
+      WHERE ${this.key} = ?
         AND IS_ON_PEOPLE_LIST
         AND STATUS IN ('Enrolled', 'Certified')
         AND ACTIVITY_TS IS NOT NULL
@@ -279,8 +286,8 @@ export class OrgPeopleTraineesService {
   private async fetchAsOf(accountId: string): Promise<string | null> {
     const query = `
       SELECT MAX(DBT_RUN_AT) AS AS_OF
-      FROM ${ORG_TRAINING_PAIRS_TABLE}
-      WHERE ACCOUNT_ID = ?
+      FROM ${this.pairsTable}
+      WHERE ${this.key} = ?
     `;
     const result = await this.snowflakeService.execute<TraineeAsOfRow>(query, [accountId]);
     return toIsoTimestamp(result.rows[0]?.AS_OF);

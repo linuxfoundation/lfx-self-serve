@@ -299,7 +299,7 @@ export class SidebarNavService {
       return on.has(key) ? { label: meta.label, icon: meta.icon, routerLink: `${base}/${key}`, testId: `sidebar-cdp-${key}` } : off(meta);
     };
     const engagement = [
-      off(CDP_COMPANY_OFF_NAV_ITEMS.people),
+      sectionItem('people'),
       ...CDP_COMPANY_ENGAGEMENT_SECTION_KEYS.map((key) => sectionItem(key)),
       off(CDP_COMPANY_OFF_NAV_ITEMS.initiatives),
       // Donations stays dark-launched here as on B2B pages.

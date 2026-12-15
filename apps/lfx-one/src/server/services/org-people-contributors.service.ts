@@ -24,6 +24,7 @@ import type {
   OrgContributorStatsBaseline,
   OrgEmploymentFilter,
   OrgLensTimeRange,
+  OrgPeopleSource,
   OrgProjectScope,
   OrgScopeFilter,
   OrgTeamMembersFilter,
@@ -38,6 +39,7 @@ import {
   orgContributorsScopePredicate,
 } from '../helpers/org-contributors-sql.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
+import { orgMaintainerRolesTableName, orgPeopleKeyColumn, orgPeopleTable } from '../helpers/org-people-source.helper';
 import { readOrgEmploymentPersonKeys } from '../helpers/org-people-employment.helper';
 import {
   orgTeamMembersPredicate,
@@ -54,7 +56,8 @@ import { withOrgCache, withOrgCompactCache } from './valkey.service';
 export class OrgPeopleContributorsService {
   private readonly snowflakeService: SnowflakeService;
 
-  public constructor() {
+  /** `source` picks whose People tables every read uses: an account's, or a CDP company's (lfx-self-serve#2092). */
+  public constructor(private readonly source: OrgPeopleSource = 'account') {
     this.snowflakeService = SnowflakeService.getInstance();
   }
 
@@ -89,7 +92,7 @@ export class OrgPeopleContributorsService {
       return { ...EMPTY_ORG_CONTRIBUTORS_RESPONSE, timeRange };
     }
 
-    const scope = await resolveOrgScope(this.snowflakeService, accountId, orgScope);
+    const scope = await resolveOrgScope(this.snowflakeService, accountId, orgScope, this.source);
     // The roles filter team members in SQL, so their entry is per pick:
     // `people-contributors-roles:v2:{timeRange}:{projectScope}:{teamMembers}` (`v1` held every role).
     let rolesTeamMembersUnavailable = false;
@@ -111,8 +114,8 @@ export class OrgPeopleContributorsService {
         // are roles read with team members while the flag is missing.
         (value) => value !== null && !rolesTeamMembersUnavailable
       ),
-      readOrgEmploymentPersonKeys(this.snowflakeService, accountId, timeRange, filters.projectScope, employment),
-      readOrgTeamMemberPersonKeys(this.snowflakeService, accountId, teamMembers),
+      readOrgEmploymentPersonKeys(this.snowflakeService, accountId, timeRange, filters.projectScope, employment, this.source),
+      readOrgTeamMemberPersonKeys(this.snowflakeService, accountId, teamMembers, this.source),
     ]);
     const excluded = teamMemberKeys.excluded;
     const keptRows = rows.filter(
@@ -177,8 +180,8 @@ export class OrgPeopleContributorsService {
         SUM(${columns.mergedCommits}) AS merged_commits,
         SUM(${columns.codeActivities}) AS code_activities,
         MAX(activity_date) AS last_active_date
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_CONTRIBUTORS_DAILY
-      WHERE account_id = ?
+      FROM ${orgPeopleTable(this.source, 'ORG_PEOPLE_CONTRIBUTORS_DAILY')}
+      WHERE ${orgPeopleKeyColumn(this.source).toLowerCase()} = ?
         ${orgContributorsActivityPredicate(timeRange)}
         ${orgProjectScopePredicate(projectScope)}
         ${orgContributorsScopePredicate(orgScope)}
@@ -202,15 +205,15 @@ export class OrgPeopleContributorsService {
     const overlap = orgMaintainerRoleOverlap(timeRange);
     const query = `
       SELECT PERSON_KEY, MEMBER_ID, SEGMENT_ID, PROJECT_ID
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES
-      WHERE ACCOUNT_ID = ?
+      FROM ${orgPeopleTable(this.source, 'ORG_MAINTAINER_ROLES')}
+      WHERE ${orgPeopleKeyColumn(this.source)} = ?
         AND ${overlap.sql}
         ${orgProjectScopePredicate(projectScope, 'IS_LF_PROJECT')}
         ${orgTeamMembersPredicate(teamMembers, 'IS_CDP_TEAM_MEMBER')}
     `;
     return readMaintainerRoles<OrgContributorMaintainerRoleRow>(
       this.snowflakeService,
-      'ORG_MAINTAINER_ROLES',
+      orgMaintainerRolesTableName(this.source),
       query,
       [accountId, ...overlap.binds],
       orgTeamMembersQueryOptions(teamMembers)

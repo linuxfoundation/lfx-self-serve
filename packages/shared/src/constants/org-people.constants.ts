@@ -45,6 +45,23 @@ export const PEOPLE_TABS: readonly PeopleTabConfig[] = [
 /** Default tab — URL drops `?tab=` when active to keep deep links clean. */
 export const DEFAULT_PEOPLE_TAB_ID: PeopleTabId = 'all';
 
+/** Page-header description of the People page, an account's and a CDP company's. */
+export const ORG_PEOPLE_PAGE_DESCRIPTION =
+  'All employee involvement with the Linux Foundation — board, committees, maintainership, code, training, and events.';
+
+/**
+ * People tabs built on a company's Salesforce account (its key contacts and who may open Company Lens for it): a CDP
+ * company has none, so these tabs show the unavailable state, never an empty list.
+ */
+export const PEOPLE_ACCOUNT_ONLY_TAB_IDS: ReadonlySet<PeopleTabId> = new Set<PeopleTabId>(['contacts', 'access']);
+
+/** Why an account-only People tab is unavailable on a CDP company's page (under the shared "Not available for CDP companies"). */
+export const PEOPLE_CDP_UNAVAILABLE_SUBTITLE = 'This company has no company account, so there are no key contacts or Company Lens Access to show.';
+
+/** The Trainees tab's stats request on a CDP company: the people-list view of its training, not its Overview tile. */
+export const ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM = 'view';
+export const ORG_TRAINING_PEOPLE_VIEW = 'people';
+
 /** Derived from PEOPLE_TABS; used to validate `?tab=` query-param input. */
 export const VALID_PEOPLE_TAB_IDS: ReadonlySet<PeopleTabId> = new Set(PEOPLE_TABS.map((t) => t.id));
 

@@ -13,7 +13,7 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { OrgTrainingFilterBarComponent } from '@components/org-training-filter-bar/org-training-filter-bar.component';
 import { OrgTrainingStatsComponent } from '@components/org-training-stats/org-training-stats.component';
 import { OrgTrainingStatsErrorComponent } from '@components/org-training-stats-error/org-training-stats-error.component';
-import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgLensTrainingService } from '@services/org-lens-training.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import {
@@ -77,7 +77,8 @@ import { TraineesService } from '../../services/trainees.service';
   templateUrl: './trainees.component.html',
 })
 export class TraineesComponent {
-  private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/people`, lfx-self-serve#2092).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly dataService = inject(TraineesService);
   private readonly trainingService = inject(OrgLensTrainingService);
   private readonly drawer = inject(PersonDetailDrawerService);
@@ -128,8 +129,8 @@ export class TraineesComponent {
   private readonly statsQuery: Signal<OrgTrainingStatsQuery> = computed(() => orgTrainingStatsQuery(this.viewState()));
   private readonly statsQuerySignature: Signal<string> = computed(() => orgTrainingFiltersSignature(this.statsQuery()));
 
-  private readonly orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
-    map((account) => account.uid),
+  private readonly orgUid$ = toObservable(this.lensCompany.company).pipe(
+    map((company) => company.lensKey),
     distinctUntilChanged()
   );
 
@@ -498,7 +499,7 @@ export class TraineesComponent {
         switchMap(([orgUid, query]) => {
           this.statsErrorState.set(false);
           if (!orgUid) return of(null);
-          return this.trainingService.getTrainingStats(orgUid, query).pipe(
+          return this.trainingService.getTrainingStats(orgUid, query, '', this.lensCompany.isCdp()).pipe(
             catchError((error: unknown) => {
               console.error('Failed to load training stats', error);
               this.statsErrorState.set(true);

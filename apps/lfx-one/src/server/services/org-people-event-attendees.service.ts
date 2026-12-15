@@ -24,6 +24,7 @@ import type {
   OrgEventParticipationRow,
   OrgEventParticipationSummaryRow,
   OrgEventsFilters,
+  OrgPeopleSource,
 } from '@lfx-one/shared/interfaces';
 import {
   dedupeByKey,
@@ -39,6 +40,7 @@ import {
 
 import { toIsoDate } from '../helpers/date-format.helper';
 import { distinctFoundationOptions, orgEventsAttendeePredicate, orgEventsRangeWindow, orgEventsSpeakerPredicate } from '../helpers/org-events-filters.helper';
+import { orgPeopleKeyColumn, orgPeopleTable } from '../helpers/org-people-source.helper';
 import { SnowflakeService } from './snowflake.service';
 import { withOrgCache, withOrgCompactCache } from './valkey.service';
 
@@ -51,7 +53,8 @@ import { withOrgCache, withOrgCompactCache } from './valkey.service';
 export class OrgPeopleEventAttendeesService {
   private readonly snowflakeService: SnowflakeService;
 
-  public constructor() {
+  /** `source` picks whose People tables every read uses: an account's, or a CDP company's (lfx-self-serve#2092). */
+  public constructor(private readonly source: OrgPeopleSource = 'account') {
     this.snowflakeService = SnowflakeService.getInstance();
   }
 
@@ -115,8 +118,8 @@ export class OrgPeopleEventAttendeesService {
   ): Promise<OrgEventAttendeesSummary> {
     const sql = `
       SELECT ATTENDEES_COUNT, SPEAKERS_COUNT, EVENTS_COUNT, FOUNDATIONS_COUNT
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENT_PARTICIPATION_SUMMARY
-      WHERE ACCOUNT_ID = ?
+      FROM ${orgPeopleTable(this.source, 'ORG_EVENT_PARTICIPATION_SUMMARY')}
+      WHERE ${orgPeopleKeyColumn(this.source)} = ?
         AND TIME_RANGE = ?
         AND ATTRIBUTION = ?
         AND PARTICIPATION = ?
@@ -175,12 +178,12 @@ export class OrgPeopleEventAttendeesService {
     // One row set, two projections: the rows, and the dropdown options narrowed to what the rows hold. Everyone who
     // credits the organization by Employee match for the participation, ended events only, inside the range window.
     const where = `
-      WHERE p.ACCOUNT_ID = ?
+      WHERE p.${orgPeopleKeyColumn(this.source)} = ?
         AND p.${orgEventsAttendeePredicate(participation)}
         AND p.EVENT_DATE < CURRENT_DATE()
         ${orgEventsRangeWindow('p.EVENT_DATE', range)}
     `;
-    const from = 'FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENT_PARTICIPATION p';
+    const from = `FROM ${orgPeopleTable(this.source, 'ORG_EVENT_PARTICIPATION')} p`;
     const speaker = `p.${orgEventsSpeakerPredicate()}`;
     const binds = [accountId];
 

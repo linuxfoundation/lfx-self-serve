@@ -99,26 +99,29 @@
           ariaLabel="Filter by employment"
           dataTest="org-people-all-employees-employment-select" />
       </div>
-      <div class="w-full md:w-56" data-testid="org-people-all-employees-company-email-filter">
-        <lfx-select
-          [form]="filterForm"
-          control="companyEmail"
-          size="small"
-          [options]="companyEmailOptions"
-          styleClass="w-full"
-          ariaLabel="Filter by company email"
-          dataTest="org-people-all-employees-company-email-select" />
-      </div>
-      <div class="w-full md:w-60" data-testid="org-people-all-employees-key-contact-filter">
-        <lfx-select
-          [form]="filterForm"
-          control="keyContact"
-          size="small"
-          [options]="keyContactOptions"
-          styleClass="w-full"
-          ariaLabel="Filter by key contact role"
-          dataTest="org-people-all-employees-key-contact-select" />
-      </div>
+      <!-- A CDP company has no Salesforce account: no company addresses or key contacts to filter on. -->
+      @if (!isCdp()) {
+        <div class="w-full md:w-56" data-testid="org-people-all-employees-company-email-filter">
+          <lfx-select
+            [form]="filterForm"
+            control="companyEmail"
+            size="small"
+            [options]="companyEmailOptions"
+            styleClass="w-full"
+            ariaLabel="Filter by company email"
+            dataTest="org-people-all-employees-company-email-select" />
+        </div>
+        <div class="w-full md:w-60" data-testid="org-people-all-employees-key-contact-filter">
+          <lfx-select
+            [form]="filterForm"
+            control="keyContact"
+            size="small"
+            [options]="keyContactOptions"
+            styleClass="w-full"
+            ariaLabel="Filter by key contact role"
+            dataTest="org-people-all-employees-key-contact-select" />
+        </div>
+      }
       <div class="w-full md:w-52" data-testid="org-people-all-employees-metric-filter">
         <lfx-select
           [form]="filterForm"
@@ -472,7 +475,15 @@
                   }
                 </td>
                 <td class="px-4 py-3 align-middle">
-                  @if (row.keyContactRoles.length > 1) {
+                  @if (isCdp()) {
+                    <span
+                      class="text-xs text-gray-400 whitespace-nowrap"
+                      [pTooltip]="cdpUnavailableReason"
+                      tooltipPosition="top"
+                      [attr.data-testid]="'org-people-all-employees-key-contact-unavailable-' + row.rowKey"
+                      >Not available</span
+                    >
+                  } @else if (row.keyContactRoles.length > 1) {
                     <!-- The count is the only visible text, so the roles themselves must reach assistive tech another
                          way: the tooltip opens on focus as well as hover for sighted keyboard users, and the sr-only
                          list spells the roles out for a screen reader without requiring focus at all. -->
@@ -533,30 +544,40 @@
                   }
                 </td>
                 <td class="px-4 py-3 align-middle">
-                  @switch (row.access) {
-                    @case ('admin') {
-                      <span
-                        class="inline-flex items-center rounded-full border border-blue-300 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-blue-700"
-                        [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">
-                        Admin
-                      </span>
-                    }
-                    @case ('viewer') {
-                      <span
-                        class="inline-flex items-center rounded-full border border-gray-300 bg-gray-100 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-gray-600"
-                        [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">
-                        Viewer
-                      </span>
-                    }
-                    @case ('invited') {
-                      <span
-                        class="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-amber-700"
-                        [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">
-                        Invited
-                      </span>
-                    }
-                    @default {
-                      <span class="text-xs text-gray-300" [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">&mdash;</span>
+                  @if (isCdp()) {
+                    <span
+                      class="text-xs text-gray-400 whitespace-nowrap"
+                      [pTooltip]="cdpUnavailableReason"
+                      tooltipPosition="top"
+                      [attr.data-testid]="'org-people-all-employees-access-unavailable-' + row.rowKey"
+                      >Not available</span
+                    >
+                  } @else {
+                    @switch (row.access) {
+                      @case ('admin') {
+                        <span
+                          class="inline-flex items-center rounded-full border border-blue-300 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-blue-700"
+                          [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">
+                          Admin
+                        </span>
+                      }
+                      @case ('viewer') {
+                        <span
+                          class="inline-flex items-center rounded-full border border-gray-300 bg-gray-100 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-gray-600"
+                          [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">
+                          Viewer
+                        </span>
+                      }
+                      @case ('invited') {
+                        <span
+                          class="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-amber-700"
+                          [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">
+                          Invited
+                        </span>
+                      }
+                      @default {
+                        <span class="text-xs text-gray-300" [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">&mdash;</span>
+                      }
                     }
                   }
                 </td>

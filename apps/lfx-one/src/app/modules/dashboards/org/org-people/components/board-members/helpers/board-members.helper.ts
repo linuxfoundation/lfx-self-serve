@@ -22,8 +22,9 @@ import type {
 export function buildBoardPersonGroups(assignments: CommitteeMemberAssignment[]): BoardMemberPersonGroup[] {
   const byEmail = new Map<string, CommitteeMemberAssignment[]>();
   for (const a of assignments) {
-    // Fall back to the seat uid when email is blank so an email-less member still groups into its own row.
-    const key = a.person.email || a.memberUid;
+    // A CDP company's seats have no email and group on the person key; otherwise fall back to the seat uid when email
+    // is blank so an email-less member still groups into its own row.
+    const key = a.person.email || a.person.personKey || a.memberUid;
     const list = byEmail.get(key) ?? [];
     list.push(a);
     byEmail.set(key, list);
@@ -36,7 +37,7 @@ export function buildBoardPersonGroups(assignments: CommitteeMemberAssignment[])
     const nonVotingCount = group.length - votingCount;
     const editableCount = group.filter((a) => a.isOrgEditable).length;
     return {
-      email: first.person.email || first.memberUid,
+      email: first.person.email || first.person.personKey || first.memberUid,
       displayName: first.person.fullName,
       jobTitle: first.person.jobTitle,
       initials: first.person.initials,

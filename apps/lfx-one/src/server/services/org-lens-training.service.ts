@@ -31,6 +31,7 @@ import type {
   OrgTrainingStats,
   OrgTrainingStatsQuery,
   OrgLensReadQualification,
+  OrgPeopleSource,
 } from '@lfx-one/shared/interfaces';
 import {
   hasOrgTrainingFilter,
@@ -43,10 +44,10 @@ import type { Request } from 'express';
 
 import { ServiceValidationError } from '../errors';
 import { toIsoTimestamp } from '../helpers/date-format.helper';
+import { orgPeopleTable } from '../helpers/org-people-source.helper';
 import {
   buildOrgTrainingPairsCte,
   ORG_TRAINING_GROUP_SQL,
-  ORG_TRAINING_PAIRS_TABLE,
   orgTrainingAccountPredicate,
   orgTrainingParamSignature,
   orgTrainingStatusPredicate,
@@ -86,6 +87,8 @@ interface OrgTrainingRosterMembersRow {
  */
 interface OrgTrainingSource {
   readonly accounts: readonly string[];
+  /** Whose training tables the reads use; absent is the accounts'. */
+  readonly people?: OrgPeopleSource;
   cache<T>(subResource: string, fetcher: () => Promise<T>, accept: (value: unknown) => boolean): Promise<T>;
 }
 
@@ -173,6 +176,21 @@ export class OrgLensTrainingService {
   /** Dropdown options: the people-list pairs in range, unfiltered. */
   public async getFilterOptions(accountId: string, range: OrgLensTimeRange, qualification: OrgLensReadQualification): Promise<OrgTrainingFilterOptions> {
     return this.readFilterOptions(this.orgSource(accountId, qualification), range);
+  }
+
+  /**
+   * The People → Trainees cards of a CDP company (lfx-self-serve#2092): the same stats over its own training pairs. It has
+   * no LF Education roster, so roster members are unknown (`null`), never zero. The caller is LF staff behind the CDP
+   * key resolver, so the entry is per CDP id.
+   */
+  public async getCdpTrainingStats(cdpId: string, query: OrgTrainingStatsQuery): Promise<OrgTrainingStats> {
+    const source = this.cdpSource(cdpId);
+    return this.readTrainingStats(source, source, query);
+  }
+
+  /** The People → Trainees dropdown options of a CDP company: its people-list pairs in range, unfiltered. */
+  public async getCdpFilterOptions(cdpId: string, range: OrgLensTimeRange): Promise<OrgTrainingFilterOptions> {
+    return this.readFilterOptions(this.cdpSource(cdpId), range);
   }
 
   /**
@@ -356,19 +374,27 @@ export class OrgLensTrainingService {
       const unfilteredQuery: OrgTrainingStatsQuery = { range: query.range, foundation: null, project: null, course: null, level: null, format: null };
       const unfiltered = await source.cache(
         `training-stats:v7:${orgTrainingFiltersSignature(unfilteredQuery)}`,
-        () => this.fetchTrainingStats(source.accounts, unfilteredQuery),
+        () => this.fetchTrainingStats(source.accounts, unfilteredQuery, source.people),
         isTrainingStats
       );
       return emptyTrainingStats(query.range, unfiltered.asOf, unfiltered.rosterMembers, unfiltered.rosterMembersAsOf);
     }
-    return source.cache(`training-stats:v7:${orgTrainingFiltersSignature(query)}`, () => this.fetchTrainingStats(source.accounts, query), isTrainingStats);
+    return source.cache(
+      `training-stats:v7:${orgTrainingFiltersSignature(query)}`,
+      () => this.fetchTrainingStats(source.accounts, query, source.people),
+      isTrainingStats
+    );
   }
 
   private readFilterOptions(source: OrgTrainingSource, range: OrgLensTimeRange): Promise<OrgTrainingFilterOptions> {
     return source.cache(
       `training-filter-options:v2:${range}`,
       async () => {
-        const { cte, binds } = buildOrgTrainingPairsCte(source.accounts, { range, foundation: null, project: null, course: null, level: null, format: null });
+        const { cte, binds } = buildOrgTrainingPairsCte(
+          source.accounts,
+          { range, foundation: null, project: null, course: null, level: null, format: null },
+          source.people
+        );
         const sql = `
           WITH ${cte}
           SELECT DISTINCT FOUNDATION_ID, FOUNDATION_NAME, PROJECT_ID, PROJECT_NAME, COURSE_NAME, COURSE_LEVEL, COURSE_FORMAT
@@ -394,6 +420,14 @@ export class OrgLensTrainingService {
 
   private orgSource(accountId: string, qualification: OrgLensReadQualification): OrgTrainingSource {
     return { accounts: [accountId], cache: (subResource, fetcher, accept) => this.cached(qualification, accountId, subResource, fetcher, accept) };
+  }
+
+  private cdpSource(cdpId: string): OrgTrainingSource {
+    return {
+      accounts: [cdpId],
+      people: 'cdp',
+      cache: (subResource, fetcher, accept) => withOrgCache(cdpId, `cdp-${subResource}`, VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS, fetcher, accept),
+    };
   }
 
   /**
@@ -448,8 +482,8 @@ export class OrgLensTrainingService {
         const sql = `
           WITH known_pairs AS (
             SELECT FOUNDATION_ID, PROJECT_ID, COURSE_NAME, COURSE_LEVEL, COURSE_FORMAT
-            FROM ${ORG_TRAINING_PAIRS_TABLE}
-            WHERE ${orgTrainingAccountPredicate(source.accounts)}
+            FROM ${orgPeopleTable(source.people ?? 'account', 'ORG_PEOPLE_TRAINING_PAIRS')}
+            WHERE ${orgTrainingAccountPredicate(source.accounts, source.people)}
               AND IS_ON_PEOPLE_LIST
           )
           SELECT 'foundation' AS FILTER_KEY, FOUNDATION_ID AS FILTER_VALUE FROM known_pairs
@@ -469,9 +503,10 @@ export class OrgLensTrainingService {
     );
   }
 
-  private async fetchTrainingStats(accounts: readonly string[], query: OrgTrainingStatsQuery): Promise<OrgTrainingStats> {
-    const { cte, binds } = buildOrgTrainingPairsCte(accounts, query);
-    const accountPredicate = orgTrainingAccountPredicate(accounts);
+  private async fetchTrainingStats(accounts: readonly string[], query: OrgTrainingStatsQuery, people: OrgPeopleSource = 'account'): Promise<OrgTrainingStats> {
+    const { cte, binds } = buildOrgTrainingPairsCte(accounts, query, people);
+    const accountPredicate = orgTrainingAccountPredicate(accounts, people);
+    const pairsTable = orgPeopleTable(people, 'ORG_PEOPLE_TRAINING_PAIRS');
     // A family keeps one row per account and pair, so a pair certified in one account is in training in none: people in
     // training are those with a pair whose key no certified row carries. One account has one row per pair, so its own flag
     // decides, without scanning `f` again.
@@ -498,13 +533,13 @@ export class OrgLensTrainingService {
     // Across a family, a learner is outside only when no served account lists them.
     const outsideSql = `
       SELECT COUNT(DISTINCT PERSON_KEY) AS PEOPLE
-      FROM ${ORG_TRAINING_PAIRS_TABLE}
+      FROM ${pairsTable}
       WHERE ${accountPredicate}
         AND TIME_RANGE = ?
         AND NOT IS_ON_PEOPLE_LIST
         AND PERSON_KEY NOT IN (
           SELECT PERSON_KEY
-          FROM ${ORG_TRAINING_PAIRS_TABLE}
+          FROM ${pairsTable}
           WHERE ${accountPredicate}
             AND TIME_RANGE = ?
             AND IS_ON_PEOPLE_LIST
@@ -514,7 +549,7 @@ export class OrgLensTrainingService {
     // One build time for every range of the account.
     const asOfSql = `
       SELECT MAX(DBT_RUN_AT) AS AS_OF
-      FROM ${ORG_TRAINING_PAIRS_TABLE}
+      FROM ${pairsTable}
       WHERE ${accountPredicate}
     `;
 
@@ -534,7 +569,10 @@ export class OrgLensTrainingService {
         ? this.snowflakeService.execute<OrgTrainingCountRow>(outsideSql, [...accounts, query.range, ...accounts, query.range])
         : Promise.resolve({ rows: [] as OrgTrainingCountRow[] }),
       this.snowflakeService.execute<OrgTrainingAsOfRow>(asOfSql, [...accounts]),
-      this.snowflakeService.execute<OrgTrainingRosterMembersRow>(rosterSql, [...accounts]),
+      // A CDP company has no LF Education training client, so no roster row to read.
+      people === 'account'
+        ? this.snowflakeService.execute<OrgTrainingRosterMembersRow>(rosterSql, [...accounts])
+        : Promise.resolve({ rows: [] as OrgTrainingRosterMembersRow[] }),
     ]);
 
     const pairs = pairsResult.rows[0];

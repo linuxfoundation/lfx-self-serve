@@ -164,7 +164,7 @@ const FILTER_OPTIONS: OrgTrainingFilterOptions = {
 describe('TraineesComponent', () => {
   let fixture: ComponentFixture<TraineesComponent>;
   let getTrainees: Mock<(orgUid: string, range: OrgLensTimeRange) => Observable<OrgTraineesResponse>>;
-  let getTrainingStats: Mock<(orgUid: string, query: OrgTrainingStatsQuery) => Observable<OrgTrainingStats>>;
+  let getTrainingStats: Mock<(orgUid: string, query: OrgTrainingStatsQuery, company?: string, peopleView?: boolean) => Observable<OrgTrainingStats>>;
   let drawerOpen: Mock;
   let account: WritableSignal<{ uid: string; accountName: string }>;
 
@@ -228,7 +228,12 @@ describe('TraineesComponent', () => {
     it('reads Past 2 years by default and the range another tab left in the URL', async () => {
       await mount('/?tab=training');
       expect(getTrainees).toHaveBeenLastCalledWith(ORG, '730d');
-      expect(getTrainingStats).toHaveBeenLastCalledWith(ORG, { range: '730d', foundation: null, project: null, course: null, level: null, format: null });
+      expect(getTrainingStats).toHaveBeenLastCalledWith(
+        ORG,
+        { range: '730d', foundation: null, project: null, course: null, level: null, format: null },
+        '',
+        false
+      );
 
       TestBed.resetTestingModule();
       await mount('/?tab=training&range=30d');
@@ -238,14 +243,19 @@ describe('TraineesComponent', () => {
     it('asks the stats call for the URL filters and shows its numbers on the shared strip', async () => {
       await mount('/?tab=training&range=all&trainingProject=proj-k8s&level=Beginner');
 
-      expect(getTrainingStats).toHaveBeenLastCalledWith(ORG, {
-        range: 'all',
-        foundation: null,
-        project: 'proj-k8s',
-        course: null,
-        level: 'Beginner',
-        format: null,
-      });
+      expect(getTrainingStats).toHaveBeenLastCalledWith(
+        ORG,
+        {
+          range: 'all',
+          foundation: null,
+          project: 'proj-k8s',
+          course: null,
+          level: 'Beginner',
+          format: null,
+        },
+        '',
+        false
+      );
       expect(stat('courses-taken')).toBe('4');
       expect(stat('certifications')).toBe('1');
       expect(stat('trainings-completed')).toBe('1');
@@ -285,7 +295,7 @@ describe('TraineesComponent', () => {
       await settle();
 
       expect(getTrainees).toHaveBeenLastCalledWith(ORG, '90d');
-      expect(getTrainingStats).toHaveBeenLastCalledWith(ORG, expect.objectContaining({ range: '90d' }));
+      expect(getTrainingStats).toHaveBeenLastCalledWith(ORG, expect.objectContaining({ range: '90d' }), '', false);
       expect(navigate).not.toHaveBeenCalled();
     });
 
@@ -418,7 +428,7 @@ describe('TraineesComponent', () => {
       );
       await mount('/?tab=training&range=30d&foundation=no-rows-in-range');
 
-      expect(getTrainingStats).toHaveBeenLastCalledWith(ORG, expect.objectContaining({ range: '30d', foundation: 'no-rows-in-range' }));
+      expect(getTrainingStats).toHaveBeenLastCalledWith(ORG, expect.objectContaining({ range: '30d', foundation: 'no-rows-in-range' }), '', false);
       expect(el().querySelector('[data-testid="org-people-trainees-stats-error"]')).toBeNull();
       for (const name of ['courses-taken', 'certifications', 'certified-people', 'trainings-completed', 'courses-in-progress'])
         expect(stat(name), name).toBe('0');

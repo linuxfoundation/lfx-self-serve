@@ -45,17 +45,17 @@ export const CDP_COMPANY_SEARCH_MAX_ROWS = 20;
 export const CDP_COMPANY_SEARCH_MAX_CHARS = 100;
 
 /**
- * Pages a CDP company can offer, in navigation order. `overview` and `projects` are the Company Lens Overview and
- * Projects pages an account gets; the others are counts-only sections.
+ * Pages a CDP company can offer, in navigation order. `overview`, `projects` and `people` are the Company Lens Overview,
+ * Projects and People pages an account gets; the others are counts-only sections.
  */
-export const CDP_COMPANY_SECTION_KEYS = ['overview', 'projects', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
+export const CDP_COMPANY_SECTION_KEYS = ['overview', 'projects', 'people', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
 /** The sections a listed CDP company's page carries: every CDP section, all on. */
 export const CDP_COMPANY_PAGE_SECTIONS: CdpCompanySection[] = CDP_COMPANY_SECTION_KEYS.map((key) => ({ key, state: 'on' }));
 
 /**
- * The sections `GET /api/companies/:cdpId/sections/:section` serves: every page but the Overview and Projects, which
- * read the account endpoints with the CDP id (`/api/orgs/{CDP id}/lens/*`, `/api/analytics/org-*`).
+ * The sections `GET /api/companies/:cdpId/sections/:section` serves: every page but the Overview, Projects and People,
+ * which read the account endpoints with the CDP id (`/api/orgs/{CDP id}/lens/*`, `/api/analytics/org-*`).
  */
 export const CDP_COMPANY_DATA_SECTION_KEYS = ['contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 

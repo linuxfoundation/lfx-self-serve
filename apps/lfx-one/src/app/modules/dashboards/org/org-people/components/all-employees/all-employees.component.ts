@@ -35,6 +35,7 @@ import { MoreFiltersToggleComponent } from '@components/more-filters-toggle/more
 import { OrgScopeSelectComponent } from '@components/org-scope-select/org-scope-select.component';
 import { SelectComponent } from '@components/select/select.component';
 import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { OrgPeopleDirectoryStateService } from '@services/org-people-directory-state.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
@@ -43,6 +44,7 @@ import { runWhenRouterIdle } from '@shared/utils/router-idle.util';
 import { readOrgTeamMembers } from '@shared/utils/org-team-members-url.util';
 
 import {
+  CDP_COMPANY_OFF_BY_DESIGN_REASON,
   DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL,
   DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT,
   DEFAULT_ORG_ALL_EMPLOYEE_EMPLOYMENT,
@@ -171,6 +173,8 @@ export class AllEmployeesComponent {
     'cursor-pointer border-b border-gray-100 hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
 
   private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/people`, lfx-self-serve#2092).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly orgScopeService = inject(OrgLensOrgScopeService);
   private readonly dataService = inject(AllEmployeesService);
   private readonly directory = inject(OrgPeopleDirectoryStateService);
@@ -181,7 +185,10 @@ export class AllEmployeesComponent {
   private readonly router = inject(Router);
 
   protected readonly initialLimit = ORG_ALL_EMPLOYEES_INITIAL_LIMIT;
-  protected readonly isRollUp = this.accountContext.isRollUp;
+  /** A CDP company (lfx-self-serve#2092): no key contacts, Company Lens Access or company addresses, so those cells and filters are unavailable. */
+  protected readonly isCdp = this.lensCompany.isCdp;
+  protected readonly cdpUnavailableReason = CDP_COMPANY_OFF_BY_DESIGN_REASON;
+  protected readonly isRollUp = computed(() => !this.isCdp() && this.accountContext.isRollUp());
   protected readonly rollUpCountNote = ORG_PEOPLE_ROLL_UP_COUNT_NOTE;
 
   // Spread to a mutable array so PrimeNG's mutable [options] input type accepts it without an unsafe cast.
@@ -371,8 +378,8 @@ export class AllEmployeesComponent {
   protected readonly emptyCopy = computed(() => (this.isRollUp() ? ORG_ALL_EMPLOYEES_ROLL_UP_EMPTY : ORG_ALL_EMPLOYEES_EMPTY));
   protected readonly columnCount = computed(() => (this.isRollUp() ? 9 : 8));
 
-  private readonly orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
-    map((account) => account.uid),
+  private readonly orgUid$ = toObservable(this.lensCompany.company).pipe(
+    map((company) => company.lensKey),
     distinctUntilChanged()
   );
 
@@ -440,7 +447,7 @@ export class AllEmployeesComponent {
   // Precomputed sort-icon class per column — keeps the template free of method calls in [class] bindings on sort indicators.
   protected readonly sortIconMap: Signal<Record<OrgAllEmployeeSortColumn, string>> = computed(() => this.initSortIconMap());
 
-  private readonly currentAccountId = computed(() => this.accountContext.selectedAccount().uid);
+  private readonly currentAccountId = computed(() => this.lensCompany.company().lensKey);
 
   public constructor() {
     // Reset all state and cancel in-flight detail fetches only when the actual org uid changes; subscribing to selectedAccount directly would also fire on object-ref refreshes (e.g. Snowflake enrichment re-setting the same account) and wipe user search/filter state.
@@ -769,7 +776,7 @@ export class AllEmployeesComponent {
 
   protected retry(): void {
     // Drop the shared cache so the next fetch re-hits the merged live endpoint instead of replaying the failure.
-    const uid = this.accountContext.selectedAccount().uid;
+    const uid = this.currentAccountId();
     if (uid) {
       this.directory.invalidate(uid);
     }
@@ -877,7 +884,7 @@ export class AllEmployeesComponent {
     const liveRows = current.accountId === accountId ? current.rows : [];
     const formerRows = former?.rows ?? [];
     const view = { showCurrent: this.showCurrent(), showFormer: this.showFormer(), showUnclassified: this.showUnclassified() };
-    return this.accountContext.isRollUp()
+    return this.isRollUp()
       ? reconcileAllEmployeeRowsByCompany(liveRows, formerRows, former?.unclassifiedUsernamesByAccount, view)
       : reconcileAllEmployeeRows(liveRows, formerRows, former?.unclassifiedUsernames ?? [], view);
   }
@@ -1207,7 +1214,7 @@ export class AllEmployeesComponent {
   }
 
   private detailOrgUid(row: Pick<OrgAllEmployeeRow, 'organization'>): string {
-    return row.organization?.accountId ?? this.accountContext.selectedAccount().uid ?? '';
+    return row.organization?.accountId ?? this.currentAccountId();
   }
 
   private clearDetailLoading(key: string): void {

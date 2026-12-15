@@ -69,7 +69,7 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { MoreFiltersToggleComponent } from '@components/more-filters-toggle/more-filters-toggle.component';
 import { OrgScopeSelectComponent } from '@components/org-scope-select/org-scope-select.component';
 import { SelectComponent } from '@components/select/select.component';
-import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import {
@@ -112,7 +112,8 @@ import { ContributorsService } from '../../services/contributors.service';
   templateUrl: './contributors.component.html',
 })
 export class ContributorsComponent {
-  private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/people`, lfx-self-serve#2092).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly orgScopeService = inject(OrgLensOrgScopeService);
   private readonly dataService = inject(ContributorsService);
   private readonly drawer = inject(PersonDetailDrawerService);
@@ -174,8 +175,8 @@ export class ContributorsComponent {
     { initialValue: this.filterForm.getRawValue() }
   );
 
-  private readonly orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
-    map((account) => account.uid),
+  private readonly orgUid$ = toObservable(this.lensCompany.company).pipe(
+    map((company) => company.lensKey),
     distinctUntilChanged()
   );
 
@@ -224,7 +225,7 @@ export class ContributorsComponent {
   protected readonly contributorsTooltip = computed(() =>
     describeContributorsTooltip(
       this.commitFilters().projectScope,
-      this.accountContext.selectedAccount().accountName,
+      this.lensCompany.company().name,
       describeContributionsWindow(this.timeRange()),
       this.employment(),
       servedOrgScopeForCaption(this.orgScope(), this.orgScopeService.current())

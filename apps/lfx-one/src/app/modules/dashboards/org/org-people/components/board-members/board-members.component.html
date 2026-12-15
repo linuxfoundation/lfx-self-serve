@@ -192,7 +192,9 @@
                   </div>
                 </td>
                 <td class="px-4 py-3 text-right">
-                  @if (canEdit() && group.editableCount > 0) {
+                  <!-- A CDP company's seats come from the warehouse and are never edited here. -->
+                  @if (isCdp()) {
+                  } @else if (canEdit() && group.editableCount > 0) {
                     <span class="inline-flex" [pTooltip]="group.reassignTooltip" tooltipPosition="left">
                       <button
                         type="button"
@@ -246,7 +248,8 @@
                               </span>
                             </td>
                             <td class="px-4 py-2.5 text-right">
-                              @if (canEdit() && assignment.isOrgEditable) {
+                              @if (isCdp()) {
+                              } @else if (canEdit() && assignment.isOrgEditable) {
                                 <span class="inline-flex" [pTooltip]="assignment.editTooltip" tooltipPosition="top">
                                   <button
                                     type="button"

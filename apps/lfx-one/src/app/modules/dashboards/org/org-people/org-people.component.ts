@@ -9,9 +9,18 @@ import { EmptyStateComponent } from '@components/empty-state/empty-state.compone
 import { OrgLensEmptyStateComponent } from '@components/org-lens-empty-state/org-lens-empty-state.component';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 import { PersonDetailDrawerComponent } from '@components/person-detail-drawer/person-detail-drawer.component';
-import { DEFAULT_PEOPLE_TAB_ID, PEOPLE_TABS, VALID_PEOPLE_TAB_IDS } from '@lfx-one/shared/constants';
+import {
+  CDP_COMPANY_OFF_BY_DESIGN_REASON,
+  DEFAULT_PEOPLE_TAB_ID,
+  ORG_PEOPLE_PAGE_DESCRIPTION,
+  PEOPLE_ACCOUNT_ONLY_TAB_IDS,
+  PEOPLE_CDP_UNAVAILABLE_SUBTITLE,
+  PEOPLE_TABS,
+  VALID_PEOPLE_TAB_IDS,
+} from '@lfx-one/shared/constants';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { SkeletonModule } from 'primeng/skeleton';
 
@@ -51,22 +60,34 @@ export class OrgPeopleComponent {
   private readonly accountContext = inject(AccountContextService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   protected readonly emptyState = inject(OrgLensEmptyStateService);
 
   protected readonly tabs = PEOPLE_TABS;
+  protected readonly description = ORG_PEOPLE_PAGE_DESCRIPTION;
+  protected readonly cdpUnavailableTitle = CDP_COMPANY_OFF_BY_DESIGN_REASON;
+  protected readonly cdpUnavailableSubtitle = PEOPLE_CDP_UNAVAILABLE_SUBTITLE;
+
+  /**
+   * A CDP company's People page (`/company/{CDP id}/people`, lfx-self-serve#2092): LF staff only, read-only. The CDP shell
+   * decides whether the page renders at all, so no account page state applies, and the tabs built on a Salesforce
+   * account (Key Contacts, Company Lens Access) show the unavailable state.
+   */
+  protected readonly isCdp: Signal<boolean> = this.lensCompany.isCdp;
 
   // Spec 053 — the page-level state replacing every tab (e.g. `contractor-no-grant`, `could-not-load`),
   // or null when the page renders.
-  protected readonly pageState = this.emptyState.pageState;
+  protected readonly pageState = computed(() => (this.isCdp() ? null : this.emptyState.pageState()));
+  protected readonly settled = computed(() => this.isCdp() || this.emptyState.settled());
   protected readonly correlationId = this.orgRoleGrantsService.correlationId;
-  protected readonly contentVisible = computed(() => this.emptyState.settled() && !this.emptyState.hasPageState());
+  protected readonly contentVisible = computed(() => this.isCdp() || (this.emptyState.settled() && !this.emptyState.hasPageState()));
   protected readonly skeletonRows: readonly number[] = [0, 1, 2, 3, 4, 5];
 
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
     initialValue: this.route.snapshot.queryParamMap,
   });
 
-  protected readonly isRollUp = this.accountContext.isRollUp;
+  protected readonly isRollUp = computed(() => !this.isCdp() && this.accountContext.isRollUp());
 
   protected readonly activeTab: Signal<PeopleTabId> = computed(() => (this.isRollUp() ? DEFAULT_PEOPLE_TAB_ID : this.initActiveTab()));
 
@@ -74,9 +95,12 @@ export class OrgPeopleComponent {
 
   protected readonly activeTabConfig: Signal<PeopleTabConfig> = computed(() => PEOPLE_TABS.find((t) => t.id === this.activeTab()) ?? PEOPLE_TABS[0]);
 
-  protected readonly companyName = computed(() => this.accountContext.selectedAccount().accountName);
+  protected readonly companyName = computed(() => this.lensCompany.company().name);
 
-  protected readonly hasCompany = computed(() => !!this.accountContext.selectedAccount().uid);
+  protected readonly hasCompany = computed(() => !!this.lensCompany.company().lensKey);
+
+  /** The active tab is built on a Salesforce account the CDP company does not have. */
+  protected readonly accountOnlyTabUnavailable = computed(() => this.isCdp() && PEOPLE_ACCOUNT_ONLY_TAB_IDS.has(this.activeTab()));
 
   protected readonly heading: Signal<string> = computed(() => this.initHeading());
 
