@@ -100,7 +100,7 @@ test.describe('Mentee Overview — contact mentors or Program Admin', () => {
     const send = page.getByTestId('mentee-contact-send').locator('button');
     await expect(send).toBeDisabled();
 
-    await chooseRecipientsAndWrite(page, ['Test Mentor', 'Program Admin'], 'When does the term start?');
+    await chooseRecipientsAndWrite(page, ['Test Mentor (Mentor)', 'Program Admin'], 'When does the term start?');
     await expect(page.getByTestId('mentee-contact-message-count')).toHaveText('25/2000');
     await send.click();
 

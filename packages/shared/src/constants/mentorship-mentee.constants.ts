@@ -841,6 +841,8 @@ export const MENTORSHIP_MENTEE_CONTACT_MENTORS_MAX = 50;
 export const MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE = 'program-admin';
 /** The Program Admin is listed by role only: their name is never shown to mentees. */
 export const MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_LABEL = 'Program Admin';
+/** Role shown after each mentor's name in the recipient list, e.g. "Ada Lovelace (Mentor)". */
+export const MENTORSHIP_MENTEE_CONTACT_MENTOR_ROLE = 'Mentor';
 export const MENTORSHIP_MENTEE_CONTACT_NOBODY = 'This program has no mentors or Program Admin to contact. Please contact Support.';
 export const MENTORSHIP_MENTEE_CONTACT_LOAD_ERROR = 'Could not load who you can contact. Please try again.';
 export const MENTORSHIP_MENTEE_CONTACT_SUCCESS_SUMMARY = 'Message sent';
