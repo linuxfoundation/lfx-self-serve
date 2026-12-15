@@ -14,6 +14,7 @@ import {
   UpdateVoteRequest,
 } from '@lfx-one/shared/interfaces';
 import {
+  HTTP_HEADERS,
   VOTE_COMMENT_PROMPT_MAX_COUNT,
   VOTE_COMMENT_PROMPT_MAX_LENGTH,
   VOTE_CREATE_COMPLETED_AT_HEADER,
@@ -195,7 +196,20 @@ export class VoteController {
         return;
       }
 
-      const vote = await this.voteService.getVoteById(req, uid, { includeProject: true, includeWriter: req.query['include_writer'] === 'true' });
+      // The ETag is the vote's revision. The client keeps it with the record an edit form is built from and sends it
+      // back as `If-Match`. It is never cached by the browser: the body carries fields that change without a write.
+      let etag: string | undefined;
+      const vote = await this.voteService.getVoteById(req, uid, {
+        includeProject: true,
+        includeWriter: req.query['include_writer'] === 'true',
+        onEtag: (value) => {
+          etag = value;
+        },
+      });
+      if (etag !== undefined) {
+        res.set(HTTP_HEADERS.ETAG, etag);
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
+      }
 
       logger.success(req, 'get_vote_by_id', startTime, {
         vote_uid: uid,
@@ -279,7 +293,7 @@ export class VoteController {
 
       const validatedCommentPrompts = this.validateCommentPrompts(voteData.poll_comment_prompts, validationContext);
 
-      const vote = await this.voteService.updateVote(req, uid, { ...voteData, poll_comment_prompts: validatedCommentPrompts });
+      const vote = await this.voteService.updateVote(req, uid, { ...voteData, poll_comment_prompts: validatedCommentPrompts }, req.get(HTTP_HEADERS.IF_MATCH));
 
       logger.success(req, 'update_vote', startTime, {
         vote_uid: uid,
@@ -580,7 +594,7 @@ export class VoteController {
             comment_responses: validatedCommentResponses,
           };
 
-      await this.voteService.updateMyVoteResponse(req, uid, upstreamPayload);
+      await this.voteService.updateMyVoteResponse(req, uid, upstreamPayload, req.get(HTTP_HEADERS.IF_MATCH));
 
       logger.success(req, 'update_my_vote_response', startTime, { vote_uid: uid, abstain: upstreamPayload.abstain, status_code: 204 });
 
@@ -605,7 +619,12 @@ export class VoteController {
         return;
       }
 
-      const ballot = await this.voteService.getMyVoteBallot(req, uid);
+      let etag: string | undefined;
+      const ballot = await this.voteService.getMyVoteBallot(req, uid, {
+        onEtag: (value) => {
+          etag = value;
+        },
+      });
 
       if (!ballot) {
         return next(
@@ -618,6 +637,10 @@ export class VoteController {
       }
 
       logger.success(req, 'get_my_vote_ballot', startTime, { vote_uid: uid, found: true });
+      if (etag !== undefined) {
+        res.set(HTTP_HEADERS.ETAG, etag);
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
+      }
       res.json(ballot);
     } catch (error) {
       next(error);

@@ -252,6 +252,29 @@ describe('VoteService', () => {
       expect(vote).toMatchObject(mappedFields);
     });
 
+    it('hands the vote ETag to onEtag, keeping 0 as a real revision', async () => {
+      proxyRequestWithResponse.mockResolvedValue({ data: { ...voteFixture }, headers: { etag: '0' } });
+      const onEtag = vi.fn();
+
+      await service.getVoteById(req, CANONICAL_UID, { onEtag });
+
+      expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/votes/${CANONICAL_UID}`, 'GET');
+      expect(onEtag).toHaveBeenCalledExactlyOnceWith('0');
+    });
+
+    it('does not call onEtag when upstream sent no ETag, and reads headers only when asked', async () => {
+      proxyRequestWithResponse.mockResolvedValue({ data: { ...voteFixture }, headers: {} });
+      const onEtag = vi.fn();
+
+      await service.getVoteById(req, CANONICAL_UID, { onEtag });
+      expect(onEtag).not.toHaveBeenCalled();
+
+      proxyRequestWithResponse.mockClear();
+      proxyRequest.mockResolvedValue({ ...voteFixture });
+      await service.getVoteById(req, CANONICAL_UID);
+      expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+    });
+
     it('decorates vote#writer only when includeWriter is set', async () => {
       proxyRequest.mockResolvedValue({ ...voteFixture });
       checkSingleAccessStrict.mockResolvedValueOnce(true);
@@ -289,7 +312,27 @@ describe('VoteService', () => {
 
       await service.updateVote(req, HOSTILE_UID, voteData as never);
 
-      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/votes/abc%2Fdef', 'PUT', undefined, voteData);
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/votes/abc%2Fdef', 'PUT', undefined, voteData, undefined);
+    });
+
+    it.each([
+      ['3', { 'If-Match': '3' }],
+      ['0', { 'If-Match': '0' }],
+      [' 5 ', { 'If-Match': '5' }],
+    ])('sends the caller ETag %j as If-Match, 0 included', async (ifMatch, headers) => {
+      const voteData = { name: 'Updated ballot' };
+
+      await service.updateVote(req, HOSTILE_UID, voteData as never, ifMatch);
+
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/votes/abc%2Fdef', 'PUT', undefined, voteData, headers);
+    });
+
+    it.each([undefined, '', '  ', 'W/"abc"'])('leaves the update unconditional for %j', async (ifMatch) => {
+      const voteData = { name: 'Updated ballot' };
+
+      await service.updateVote(req, HOSTILE_UID, voteData as never, ifMatch);
+
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/votes/abc%2Fdef', 'PUT', undefined, voteData, undefined);
     });
 
     it('rejects a dot-segment uid without proxying', async () => {
@@ -3031,6 +3074,22 @@ describe('VoteService', () => {
       expect(proxyRequest).not.toHaveBeenCalled();
     });
 
+    it("hands the ballot's ETag to onEtag only for the caller's own ballot of this vote", async () => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(ownRow());
+      proxyRequestWithResponse.mockResolvedValue({ data: { ...detail }, headers: { etag: '2' } });
+      const onEtag = vi.fn();
+
+      await service.getMyVoteBallot(req, VOTE_UID, { onEtag });
+
+      expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'GET');
+      expect(onEtag).toHaveBeenCalledExactlyOnceWith('2');
+
+      onEtag.mockClear();
+      proxyRequestWithResponse.mockResolvedValue({ data: { ...detail, vote_uid: 'another-vote' }, headers: { etag: '9' } });
+      await expect(service.getMyVoteBallot(req, VOTE_UID, { onEtag })).resolves.toBeNull();
+      expect(onEtag).not.toHaveBeenCalled();
+    });
+
     it('reads only the identity-matched row with the user token and allowlists the ballot', async () => {
       vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(ownRow());
       proxyRequest.mockResolvedValue(detail);
@@ -3113,7 +3172,7 @@ describe('VoteService', () => {
           await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ vote_response_uid: OWN_ROW_UID });
           const payload = { abstain: true, comment_responses: [] };
           await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
-          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
+          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload, undefined);
         });
       });
     });
@@ -3155,7 +3214,7 @@ describe('VoteService', () => {
           await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ vote_response_uid: OWN_ROW_UID });
           const payload = { abstain: true, comment_responses: [] };
           await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
-          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
+          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload, undefined);
         });
       });
 
@@ -3377,7 +3436,7 @@ describe('VoteService', () => {
       expect(proxyRequest).not.toHaveBeenCalled();
       if (rejected) await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).rejects.toBe(failure);
       else await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
-      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
+      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload, undefined);
     });
 
     it.each([
@@ -3398,7 +3457,18 @@ describe('VoteService', () => {
       await service.updateMyVoteResponse(req, VOTE_UID, payload);
 
       expect(service.getMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID);
-      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
+      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload, undefined);
+    });
+
+    it("sends the caller's ballot ETag as If-Match", async () => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(ownRow());
+      proxyRequest.mockResolvedValue(undefined);
+
+      await service.updateMyVoteResponse(req, VOTE_UID, payload, '4');
+
+      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload, {
+        'If-Match': '4',
+      });
     });
 
     it('propagates an upstream 409 when the vote makes ballots final', async () => {
