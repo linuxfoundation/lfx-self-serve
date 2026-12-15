@@ -434,7 +434,8 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
 
       expect(notes).toHaveLength(2);
       expect(notes[0].closest('[data-testid="meeting-composer-modal-rail"]')).not.toBeNull();
-      expect(notes[1].closest('[data-testid="meeting-composer-mobile-header"]')).not.toBeNull();
+      expect(notes[1].closest('[data-testid="meeting-composer-mobile-moved-occurrences"]')?.className).toContain('max-h-[30dvh]');
+      expect(notes[0].getAttribute('role')).toBe('alert');
       expect(text('meeting-composer-moved-occurrences-badge')).toBe('Moved occurrences');
       expect(text('meeting-composer-moved-occurrences-list')).toBe('Jan 15 → Jan 16');
       expect(query('meeting-composer-footer')?.previousElementSibling?.getAttribute('data-testid')).not.toBe('meeting-composer-moved-occurrences');

@@ -59,7 +59,15 @@
           @if (scope(); as scope) {
             <lfx-meeting-composer-scope-note [scope]="scope" (editSeries)="onEditSeries()" />
             @if (formService.movedOccurrences().length) {
-              <lfx-meeting-composer-moved-note [moved]="formService.movedOccurrences()" />
+              <!-- Capped so a long warning scrolls on short phones instead of squeezing out the form. -->
+              <div
+                class="max-h-[30dvh] overflow-y-auto rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                role="region"
+                aria-label="Moved occurrences"
+                tabindex="0"
+                data-testid="meeting-composer-mobile-moved-occurrences">
+                <lfx-meeting-composer-moved-note [moved]="formService.movedOccurrences()" />
+              </div>
             }
           }
         </div>
