@@ -5169,6 +5169,11 @@ export class ImplementationTabComponent implements OnInit {
    * offered as soon as it is stored.
    */
   protected readonly googleCreativeLibrary: Signal<CreativeAssetLibraryState> = this.initGoogleCreativeLibrary();
+  /** The library for the coverage panel (#7224): its assets once read, else `null`, so a logo slot counts stored logos only. */
+  protected readonly googleCoverageLibrary = computed(() => {
+    const library = this.googleCreativeLibrary();
+    return library.status === 'ready' ? library.assets : null;
+  });
   /** Each rendered Google image slot's library controls, keyed `<request key>.<control>`. */
   protected readonly googleImageSlots: Signal<Record<string, GoogleCreativeImageSlotView>> = this.initGoogleImageSlots();
   /** The advisory line under a Google image slot about its pasted URLs, keyed `<request key>.<control>`; absent when there is nothing to say. */
