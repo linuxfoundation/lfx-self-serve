@@ -44,7 +44,11 @@ export const CDP_COMPANY_SEARCH_MAX_LIST_AGE_MS = 48 * 60 * 60 * 1000;
 /** Most CDP rows one search returns. */
 export const CDP_COMPANY_SEARCH_MAX_ROWS = 20;
 
-/** Longest search term the CDP search accepts; longer terms are refused with 400 (no company name needs more). */
+/**
+ * Longest search term the CDP search accepts (no company name needs more). `GET /api/companies/search` refuses a longer
+ * one with 400; the work-history typeahead (`CdpCompanySearchService.searchTypeahead`) answers a longer normalized term
+ * with no rows and no read.
+ */
 export const CDP_COMPANY_SEARCH_MAX_CHARS = 100;
 
 /**
