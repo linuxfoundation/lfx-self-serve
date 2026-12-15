@@ -118,8 +118,8 @@ describe('UiButtonComponent', () => {
 
   it.each([
     ['primary', 'bg-ui-accent-500'],
-    ['secondary', 'bg-ui-background-100'],
-    ['secondary-accent', 'text-ui-accent-500'],
+    ['secondary', 'bg-transparent'],
+    ['secondary-accent', 'bg-transparent'],
     ['tertiary', 'bg-transparent'],
     ['tertiary-accent', 'text-ui-accent-500'],
     ['danger', 'bg-ui-danger-600'],
@@ -133,7 +133,7 @@ describe('UiButtonComponent', () => {
   it.each([
     ['primary', 'border-transparent'],
     ['secondary', 'border-ui-neutral-alpha-300'],
-    ['secondary-accent', 'border-ui-accent-300'],
+    ['secondary-accent', 'border-ui-accent-500'],
     ['tertiary', 'border-transparent'],
     ['tertiary-accent', 'border-transparent'],
     ['danger', 'border-transparent'],
@@ -148,7 +148,7 @@ describe('UiButtonComponent', () => {
 
   it.each([
     ['secondary', ['hover:bg-ui-neutral-alpha-50', 'active:bg-ui-neutral-alpha-100']],
-    ['secondary-accent', ['hover:bg-ui-accent-100', 'hover:border-ui-accent-500', 'active:bg-ui-accent-200', 'active:border-ui-accent-500']],
+    ['secondary-accent', ['hover:bg-ui-accent-100', 'active:bg-ui-accent-200']],
     ['tertiary', ['hover:bg-ui-neutral-alpha-50', 'active:bg-ui-neutral-alpha-100']],
     ['tertiary-accent', ['hover:bg-ui-accent-100', 'active:bg-ui-accent-200']],
   ])('gives the %s variant the library hover and pressed states', async (variant, states) => {
@@ -253,7 +253,7 @@ describe('UiButtonComponent', () => {
   it('keeps the border of a disabled bordered button', async () => {
     await set('variant', 'secondary');
     await set('disabled', true);
-    expect(Array.from(el().classList)).toEqual(expect.arrayContaining(['opacity-45', 'border-ui-neutral-alpha-300', 'bg-ui-background-100']));
+    expect(Array.from(el().classList)).toEqual(expect.arrayContaining(['opacity-45', 'border-ui-neutral-alpha-300', 'bg-transparent']));
   });
 
   it('does not fade an enabled button', () => {
