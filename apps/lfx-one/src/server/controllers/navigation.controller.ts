@@ -15,7 +15,8 @@ import {
 } from '@lfx-one/shared/constants';
 import { NavLens } from '@lfx-one/shared/interfaces';
 import { isFilterSafeIdentifier } from '@lfx-one/shared/utils';
-import { trace } from '@opentelemetry/api';
+import { context, trace } from '@opentelemetry/api';
+import { getRPCMetadata } from '@opentelemetry/core';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
@@ -45,8 +46,8 @@ export class NavigationController {
 
   /**
    * `GET /api/nav/lens-items` — one page of the sidebar foundation/project list. The optional route and trigger headers
-   * attribute the request to the page and action that asked for it (#6981): telemetry only, recorded on the request span
-   * and the DEBUG log lines; an unrecognised value is recorded as `unknown`, never trusted.
+   * attribute the request to the page and action that asked for it (#6981): telemetry only, recorded on the HTTP server
+   * span (`GET /api/nav/lens-items`) and the DEBUG log lines; an unrecognised value is recorded as `unknown`, never trusted.
    */
   public async getLensItems(req: Request, res: Response, next: NextFunction): Promise<void> {
     const trigger = NAV_LENS_ITEMS_TRIGGERS.find((known) => known === req.get(NAV_LENS_ITEMS_TRIGGER_HEADER)) ?? NAV_LENS_ITEMS_UNKNOWN_SOURCE;
@@ -72,8 +73,11 @@ export class NavigationController {
       const hasSearch = !!name?.trim();
       const hasPageToken = !!pageToken;
 
-      // Per-page breakdown of lens-items searches (#6981), queryable in APM by route and trigger.
-      trace.getActiveSpan()?.setAttributes({
+      // Per-page breakdown of lens-items searches (#6981), queryable in APM by route and trigger. The handler runs inside
+      // the Express instrumentation's `request handler` child span, so the active span is not the one APM names
+      // `GET /api/nav/lens-items`; the HTTP instrumentation keeps that server span in the context's RPC metadata.
+      const requestSpan = getRPCMetadata(context.active())?.span ?? trace.getActiveSpan();
+      requestSpan?.setAttributes({
         'lfx.nav.lens': lens,
         'lfx.nav.trigger': trigger,
         'lfx.nav.route': sourceRoute,

@@ -147,7 +147,8 @@ export class NavigationService {
   }
 
   /**
-   * Starts a browse (blank-term first page) load of the lens's list (#6981) — the only way one starts. Browser only.
+   * Starts a browse (blank-term first page) load of the lens's list (#6981) — the only way one starts outside search;
+   * clearing a search back to blank fetches the browse page through `searchTriggered$` instead. Browser only.
    * Skipped while a load is in flight, and while the loaded browse list is younger than `NAV_LENS_ITEMS_CACHE_TTL_MS`.
    * A default-selection load always goes: it also picks the context, and it supersedes an in-flight load so the
    * default pick cannot be lost to a prefetch that started first.

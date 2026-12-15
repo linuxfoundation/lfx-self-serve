@@ -4,7 +4,13 @@
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getOrgItems, getLensItems, getActiveSpan } = vi.hoisted(() => ({ getOrgItems: vi.fn(), getLensItems: vi.fn(), getActiveSpan: vi.fn() }));
+const { getOrgItems, getLensItems, getActiveSpan, getRPCMetadata, activeContext } = vi.hoisted(() => ({
+  getOrgItems: vi.fn(),
+  getLensItems: vi.fn(),
+  getActiveSpan: vi.fn(),
+  getRPCMetadata: vi.fn(),
+  activeContext: { name: 'active-context' },
+}));
 
 // The shared utils barrel reaches Angular forms, which cannot load in this Node environment.
 vi.mock('@lfx-one/shared/utils', () => ({ isFilterSafeIdentifier: (value: string) => /^[A-Za-z0-9_-]+$/.test(value) }));
@@ -16,7 +22,8 @@ vi.mock('../services/navigation.service', () => ({
     public getLensItems = getLensItems;
   },
 }));
-vi.mock('@opentelemetry/api', () => ({ trace: { getActiveSpan } }));
+vi.mock('@opentelemetry/api', () => ({ trace: { getActiveSpan }, context: { active: () => activeContext } }));
+vi.mock('@opentelemetry/core', () => ({ getRPCMetadata }));
 vi.mock('../services/user-preference.service', () => ({ UserPreferenceService: class {} }));
 vi.mock('../services/org-navigation.service', () => ({
   OrgNavigationService: class {
@@ -72,7 +79,9 @@ describe('NavigationController.getOrgItems — cla_only', () => {
 });
 
 describe('NavigationController.getLensItems — attribution (#6981)', () => {
+  // The HTTP server span APM names `GET /api/nav/lens-items`, and the Express `request handler` span active in the handler.
   const setAttributes = vi.fn();
+  const handlerSetAttributes = vi.fn();
 
   function buildLensReq(query: Record<string, string>, headers: Record<string, string> = {}): Request {
     const lowered = Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]));
@@ -81,11 +90,12 @@ describe('NavigationController.getLensItems — attribution (#6981)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    getActiveSpan.mockReturnValue({ setAttributes });
+    getRPCMetadata.mockReturnValue({ type: 'http', span: { setAttributes } });
+    getActiveSpan.mockReturnValue({ setAttributes: handlerSetAttributes });
     getLensItems.mockResolvedValue({ items: [], next_page_token: null, upstream_failed: false, lens: 'foundation' });
   });
 
-  it('records valid route and trigger headers on the span and in the success log', async () => {
+  it('records valid route and trigger headers on the HTTP server span and in the success log', async () => {
     const next = vi.fn();
     const req = buildLensReq({ lens: 'foundation', name: 'acme' }, { 'x-lfx-nav-route': 'foundation/meetings', 'x-lfx-nav-trigger': 'open' });
 
@@ -99,6 +109,8 @@ describe('NavigationController.getLensItems — attribution (#6981)', () => {
       'lfx.nav.has_search': true,
       'lfx.nav.has_page_token': false,
     });
+    expect(getRPCMetadata).toHaveBeenCalledWith(activeContext);
+    expect(handlerSetAttributes).not.toHaveBeenCalled();
     expect(logger.startOperation).toHaveBeenCalledWith(req, 'get_lens_items', { trigger: 'open', source_route: 'foundation/meetings' });
     expect(logger.success).toHaveBeenCalledWith(
       req,
@@ -120,7 +132,17 @@ describe('NavigationController.getLensItems — attribution (#6981)', () => {
     );
   });
 
+  it('falls back to the active span when the context has no HTTP server span', async () => {
+    getRPCMetadata.mockReturnValue(undefined);
+
+    await new NavigationController().getLensItems(buildLensReq({ lens: 'project' }, { 'x-lfx-nav-trigger': 'default' }), buildRes(), vi.fn());
+
+    expect(handlerSetAttributes).toHaveBeenCalledWith(expect.objectContaining({ 'lfx.nav.lens': 'project', 'lfx.nav.trigger': 'default' }));
+    expect(setAttributes).not.toHaveBeenCalled();
+  });
+
   it('serves the request when no span is active', async () => {
+    getRPCMetadata.mockReturnValue(undefined);
     getActiveSpan.mockReturnValue(undefined);
     const next = vi.fn();
     const res = buildRes();
