@@ -4,7 +4,7 @@ description: Manage your work history and see how your project affiliations and 
 audience: [all]
 product_area: Account
 tags: [account, work-history, affiliations, project-involvement, attribution, maintainer]
-last_updated: 2026-12-05
+last_updated: 2026-12-15
 intercom_collection: Account
 ---
 
@@ -35,7 +35,7 @@ If you have no entries yet, the card shows _No work history yet_ — _Add the co
 
 1. Select **Add work experience** at the top of the card.
 2. In the **Add work experience** dialog, fill in every field:
-   - **Company** — search for your employer and pick it. If it isn't listed, you can add it with its website.
+   - **Company** — search for your employer and pick it. Companies LFX already knows are listed first, under their registered name, so part of the name or the full legal name (for example, _Acme Motors, Inc._) finds them. If it isn't listed, you can add it with its website.
    - **Job title** — for example, `Senior Software Engineer`.
    - **Start date** — month and year.
    - **End date** — month and year, or select **I currently work here** to mark it as your current role. This hides and clears the end date.
