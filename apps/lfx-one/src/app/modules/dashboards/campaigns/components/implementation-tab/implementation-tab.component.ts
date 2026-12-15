@@ -6511,7 +6511,7 @@ export class ImplementationTabComponent implements OnInit {
   private seeding = false;
 
   /**
-   * Whether an events brief still waits to pick its Events - Purchase conversion action (#6522). Set by
+   * Whether an events brief still waits to pick its Event Registrations conversion action (#6522). Set by
    * `populateFromBrief`, restored from the draft (`googleEventConversionSeedPendingFromDraft`), saved with it, and
    * cleared by an operator edit of the box and by the one attempt the loaded list allows.
    */
@@ -6654,7 +6654,7 @@ export class ImplementationTabComponent implements OnInit {
       )
       .subscribe((goal) => this.seedTwitterEventGoal(goal));
 
-    // The Events - Purchase seed (#6522) waits for the conversion-action list, which loads only once the section shows.
+    // The Event Registrations seed (#6522) waits for the conversion-action list, which loads only once the section shows.
     // Observed through `toObservable` rather than an `effect()`, which this repo reserves for logging: the seed writes
     // the form and a signal.
     toObservable(
@@ -11805,7 +11805,7 @@ export class ImplementationTabComponent implements OnInit {
     // not others only as the section grows — and a blanket patch of `undefined` would clear a
     // seeded value rather than leave it.
     this.restoreGoogleBidding(draft);
-    // Whether the Events - Purchase seed (#6522) still waits, as the draft saved it.
+    // Whether the Event Registrations seed (#6522) still waits, as the draft saved it.
     const seedPending = googleEventConversionSeedPendingFromDraft(draft);
     if (seedPending !== null) this.googleEventConversionSeedPending.set(seedPending);
     // The search themes box (#5262), on the same present-only, string-only rule as the bidding text.
@@ -12886,7 +12886,7 @@ export class ImplementationTabComponent implements OnInit {
     // leaves the event-country fallback.
     this.googleGeoTargets.set(googleBriefGeoSeed(googleBriefTargetingBlock(brief.structuredCopy)?.['recommended_geos']));
 
-    // An events brief bids with Maximize Conversions and, once the account's list loads, picks its Events - Purchase
+    // An events brief bids with Maximize Conversions and, once the account's list loads, picks its Event Registrations
     // conversion action (#6522). `applyDraft` runs after this, so a saved draft still wins over both.
     this.campaignForm.patchValue({ googleBiddingStrategy: googleBriefBiddingSeed(brief.programType) });
     // The Google channels the brief planned (#6655), so a Search + Demand Gen plan does not open as
@@ -17690,7 +17690,7 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Pick the account's Events - Purchase action for an events brief (#6522), once, and only into an empty box: an id
+   * Pick the account's Event Registrations action for an events brief (#6522), once, and only into an empty box: an id
    * the operator already typed or picked stays as it is. Nothing is picked when the account has no such action.
    */
   private seedGoogleEventConversionAction(actions: readonly GoogleAdsConversionActionOption[]): void {

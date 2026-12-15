@@ -62,14 +62,18 @@ describe('googleEventConversionActionSeed', () => {
     primaryForGoal: false,
   });
 
-  it('picks the first action named Events - Purchase, however its spacing, case or dash is typed', () => {
-    const actions = [action('1', 'Event Registrations'), action('2', ' events  –  PURCHASE '), action('3', GOOGLE_EVENT_CONVERSION_ACTION_NAME)];
+  it('picks the first action named for event registrations, however its spacing, case or dash is typed', () => {
+    const actions = [
+      action('1', 'Events - Purchase'),
+      action('2', ' events  site – GA4 (WEB)  confirmation_page_reached '),
+      action('3', GOOGLE_EVENT_CONVERSION_ACTION_NAME),
+    ];
     expect(googleEventConversionActionSeed('events', actions)).toBe('2');
   });
 
   it('picks nothing for a brief that is not an events brief, or an account without the action', () => {
     expect(googleEventConversionActionSeed('education', [action('3', GOOGLE_EVENT_CONVERSION_ACTION_NAME)])).toBeNull();
-    expect(googleEventConversionActionSeed('events', [action('1', 'Events - Purchase (old)')])).toBeNull();
+    expect(googleEventConversionActionSeed('events', [action('1', 'Events - Purchase')])).toBeNull();
   });
 });
 

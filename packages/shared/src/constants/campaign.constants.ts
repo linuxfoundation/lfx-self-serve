@@ -8550,15 +8550,17 @@ export const GOOGLE_BIDDING_DEFAULT_BY_CHANNEL = {
 export const GOOGLE_EVENT_BIDDING_STRATEGY = 'maximize-conversions' satisfies (typeof GOOGLE_BIDDING_STRATEGIES)[number];
 
 /**
- * The LF Google Ads account's custom conversion action for event ticket purchases, by name (#6522). An
- * events brief picks it once the account's list loads. Matched by name because its id belongs to the
- * account, not to this code.
+ * The LF Google Ads account's conversion action for event registrations, by name (#6522, #7217): the one action of the
+ * account's "Event Registrations" goal, which the paid team optimises every event campaign for. An events brief picks
+ * it once the account's list loads. That pick is not an account goal, so campaign-service makes it a campaign goal and,
+ * because Google holds one goal per action list, reuses Event Registrations rather than creating another. Matched by
+ * name because its id belongs to the account, not to this code.
  */
-export const GOOGLE_EVENT_CONVERSION_ACTION_NAME = 'Events - Purchase';
+export const GOOGLE_EVENT_CONVERSION_ACTION_NAME = 'Events site - GA4 (web) confirmation_page_reached';
 
-/** Under the conversion-action picker when the pick creates a campaign-specific goal (#7140). */
+/** Under the conversion-action picker when the pick sets a campaign-level goal (#7140), reused or new (#7217). */
 export const GOOGLE_CUSTOM_CONVERSION_GOAL_NOTE =
-  'This pick is not one of the account goals, so LFX creates a conversion goal in Google Ads for this campaign. To use an account goal instead, pick every primary action of one category and source.';
+  'This pick is not one of the account goals, so LFX sets a campaign-level conversion goal in Google Ads: the goal that already holds exactly these actions (such as Event Registrations), or a new one. To use an account goal instead, pick every primary action of one category and source.';
 
 /**
  * The strategies that carry a target CPA, and the ones that carry a target ROAS.
