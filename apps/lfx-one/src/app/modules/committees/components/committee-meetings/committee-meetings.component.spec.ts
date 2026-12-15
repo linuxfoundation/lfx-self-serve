@@ -154,14 +154,19 @@ describe('CommitteeMeetingsComponent — upcomingMeetings, no cached occurrences
 
   it('keeps a recurring meeting with a stale start_time and no occurrences array when next_occurrence_start_time is still upcoming', async () => {
     const component = await mount([
-      { uid: 'meeting-legacy', start_time: pastStartTime, next_occurrence_start_time: futureNextOccurrence } as unknown as Meeting,
+      {
+        id: 'meeting-legacy',
+        start_time: pastStartTime,
+        duration: 60,
+        next_occurrence_start_time: futureNextOccurrence,
+      } as unknown as Meeting,
     ]);
 
-    expect(component.upcomingMeetings().map((m) => m.uid)).toEqual(['meeting-legacy']);
+    expect(component.upcomingMeetings().map((m) => m.id)).toEqual(['meeting-legacy']);
   });
 
   it('drops a recurring meeting with a stale start_time, no occurrences array, and no next_occurrence_start_time', async () => {
-    const component = await mount([{ uid: 'meeting-ended', start_time: pastStartTime } as unknown as Meeting]);
+    const component = await mount([{ id: 'meeting-ended', start_time: pastStartTime, duration: 60 } as unknown as Meeting]);
 
     expect(component.upcomingMeetings()).toEqual([]);
   });
