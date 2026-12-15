@@ -94,7 +94,7 @@ export function expandMeetingOccurrences(meetings: readonly Meeting[], now: Date
     // When the query service returns a recurring meeting without future occurrences, expand the
     // recurrence rule so the calendar shows all upcoming dates instead of only the next one.
     if (listed.length === 0 && meeting.recurrence) {
-      const expanded = expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, now);
+      const expanded = expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, now, meeting.timezone);
       listed = expanded.filter((occ) => isOccurrenceOpen(meeting, occ, nowMs));
     }
 

@@ -711,4 +711,77 @@ describe('expandRecurrenceDates', () => {
       }
     });
   });
+
+  describe('timezone-aware expansion', () => {
+    it('weekly: places dates on the meeting-TZ weekday even when UTC day differs', () => {
+      // Meeting: every Wednesday at 22:00 America/Los_Angeles = Thursday 06:00 UTC (UTC-8 in Jan)
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '4' } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-01-07T06:00:00Z', recurrence, 60, [], NOW, 'America/Los_Angeles');
+      expect(results.length).toBeGreaterThan(0);
+
+      for (const r of results) {
+        const d = new Date(r.start_time);
+        const laParts = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'America/Los_Angeles' }).format(d);
+        expect(laParts).toBe('Wed');
+      }
+    });
+
+    it('weekly multi-day: both days land on the correct meeting-TZ weekday', () => {
+      // Meeting: Tue+Thu at 23:00 America/New_York = Wed+Fri 04:00 UTC (UTC-5 in Jan)
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '3,5' } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-01-06T04:00:00Z', recurrence, 60, [], NOW, 'America/New_York');
+      expect(results.length).toBeGreaterThan(0);
+
+      const localDays = new Set(
+        results.map((r) => new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'America/New_York' }).format(new Date(r.start_time)))
+      );
+      expect(localDays).toEqual(new Set(['Tue', 'Thu']));
+    });
+
+    it('monthly day: places on the meeting-TZ day, not the UTC day', () => {
+      // Meeting: 15th of each month at 22:00 America/Los_Angeles = 16th at 06:00 UTC
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.MONTHLY, repeat_interval: 1, monthly_day: 15 } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-01-16T06:00:00Z', recurrence, 60, [], NOW, 'America/Los_Angeles');
+      expect(results.length).toBeGreaterThan(0);
+
+      for (const r of results) {
+        const laDay = parseInt(new Intl.DateTimeFormat('en-US', { day: 'numeric', timeZone: 'America/Los_Angeles' }).format(new Date(r.start_time)), 10);
+        expect(laDay).toBe(15);
+      }
+    });
+
+    it('monthly Nth weekday: uses meeting-TZ weekday', () => {
+      // 2nd Wednesday of each month at 22:00 LA = Thursday in UTC
+      const recurrence: MeetingRecurrence = {
+        type: RecurrenceType.MONTHLY,
+        repeat_interval: 1,
+        monthly_week: 2,
+        monthly_week_day: 4,
+      } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-01-15T06:00:00Z', recurrence, 60, [], NOW, 'America/Los_Angeles');
+      expect(results.length).toBeGreaterThan(0);
+
+      for (const r of results) {
+        const laDay = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'America/Los_Angeles' }).format(new Date(r.start_time));
+        expect(laDay).toBe('Wed');
+      }
+    });
+
+    it('daily: wall time stays constant across DST boundary', () => {
+      // Daily at 10:00 America/New_York; DST spring-forward is March 8, 2026
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1 } as MeetingRecurrence;
+      const march = new Date('2026-03-01T00:00:00Z');
+      const marchEnd = new Date('2026-03-15T23:59:59Z');
+      const results = expandRecurrenceDates('2026-01-01T15:00:00Z', recurrence, 60, [], march, 'America/New_York');
+      const inRange = results.filter((r) => new Date(r.start_time) <= marchEnd);
+
+      for (const r of inRange) {
+        const hour = parseInt(
+          new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: 'America/New_York' }).format(new Date(r.start_time)),
+          10
+        );
+        expect(hour).toBe(10);
+      }
+    });
+  });
 });
