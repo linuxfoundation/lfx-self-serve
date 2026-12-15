@@ -68,6 +68,8 @@ describe('summaryMarkdownToBlocks', () => {
       'Run ``echo `hostname` *.*`` now',
       '** stray then **real** pair',
       'Keep `` ` `` here',
+      '***Action items:** review the plan',
+      'a \uE000 b `x` c',
     ].join('\n');
     expect(summaryMarkdownToBlocks(markdown).map((block) => block.text)).toEqual([
       'Use __dirname here',
@@ -84,6 +86,8 @@ describe('summaryMarkdownToBlocks', () => {
       'Run echo `hostname` *.* now',
       '** stray then real pair',
       'Keep ` here',
+      '*Action items: review the plan',
+      'a \uE000 b x c',
     ]);
   });
 

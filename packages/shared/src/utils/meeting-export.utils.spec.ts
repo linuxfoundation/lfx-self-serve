@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { buildMeetingSummaryMarkdown, buildMeetingTranscriptText, getMeetingExportFilename, getMeetingExportTitle } from './meeting-export.utils';
 
@@ -9,6 +9,8 @@ import { buildMeetingSummaryMarkdown, buildMeetingTranscriptText, getMeetingExpo
 const START = new Date(2026, 8, 25, 23, 30).toISOString();
 
 describe('getMeetingExportFilename', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it.each([
     ['TSC Weekly Sync', 'transcript', 'txt', '2026-09-25_tsc-weekly-sync_transcript.txt'],
     ['  --TSC // Weekly   Sync!!  ', 'summary', 'md', '2026-09-25_tsc-weekly-sync_summary.md'],
@@ -46,6 +48,18 @@ describe('getMeetingExportFilename', () => {
     [START, null, '2026-09-25_sync_summary.pdf'],
   ])('dates %s in %s', (start, zone, expected) => {
     expect(getMeetingExportFilename(start, 'Sync', 'summary', 'pdf', zone)).toBe(expected);
+  });
+
+  it.each(['', null])('formats a %j zone in the runtime zone instead of throwing', (zone) => {
+    const RealFormat = Intl.DateTimeFormat;
+    const spy = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (...args: ConstructorParameters<typeof RealFormat>) {
+      return new RealFormat(...args);
+    } as typeof RealFormat);
+
+    getMeetingExportFilename(START, 'Sync', 'summary', 'pdf', zone);
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][1]).toMatchObject({ timeZone: undefined });
   });
 
   it('drops a hyphen left at the end of a cut slug', () => {

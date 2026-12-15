@@ -50,26 +50,29 @@ export function isMeetingExportServerFormat(value: unknown): value is MeetingExp
 
 function pushBlock(blocks: MeetingExportBlock[], type: MeetingExportBlock['type'], text: string): void {
   // Code spans become placeholders, so emphasis markers inside them stay as written.
-  const spans: string[] = [];
+  const spans = new Map<string, string>();
   const masked = maskCodeSpans(text, spans);
   const stripped = EMPHASIS_MARKERS.reduce(stripMarkerPairs, masked);
-  const plain = stripped.replace(CODE_SPAN_PLACEHOLDER, (char) => spans[char.charCodeAt(0) - CODE_SPAN_BASE] ?? char).trim();
+  const plain = stripped.replace(CODE_SPAN_PLACEHOLDER, (char) => spans.get(char) ?? char).trim();
   if (plain) blocks.push({ type, text: plain });
 }
 
 // Longer markers first, so `***` and `**` are not read as single stars.
 const EMPHASIS_MARKERS = ['***', '___', '**', '__', '*', '_'] as const;
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
-// Private-use characters stand in for code spans while emphasis is stripped.
-const CODE_SPAN_BASE = 0xe000;
+// Private-use characters the line doesn't already hold stand in for code spans while emphasis is stripped.
+const CODE_SPAN_FIRST = 0xe000;
+const CODE_SPAN_LAST = 0xf8ff;
 const CODE_SPAN_PLACEHOLDER = /[\uE000-\uF8FF]/g;
 
 /**
- * Replaces each code span with a placeholder and keeps its contents in `spans`.
+ * Replaces each code span with a placeholder and maps the placeholder to its contents in `spans`.
  * @description Like CommonMark, a span opens and closes on backtick runs of the same length, so ``a `b` c`` keeps its
  * inner backticks; an unmatched run stays as text.
  */
-function maskCodeSpans(text: string, spans: string[]): string {
+function maskCodeSpans(text: string, spans: Map<string, string>): string {
+  const taken = new Set(text.match(CODE_SPAN_PLACEHOLDER));
+  let next = CODE_SPAN_FIRST;
   const runs: { at: number; length: number }[] = [];
   for (let i = 0; i < text.length; i++) {
     if (text[i] !== '`') continue;
@@ -89,7 +92,9 @@ function maskCodeSpans(text: string, spans: string[]): string {
   let result = '';
   let from = 0;
   let index = 0;
-  while (index < runs.length && spans.length < 0xf8ff - CODE_SPAN_BASE) {
+  while (index < runs.length) {
+    while (next <= CODE_SPAN_LAST && taken.has(String.fromCharCode(next))) next++;
+    if (next > CODE_SPAN_LAST) break;
     const open = runs[index];
     const entry = byLength.get(open.length)!;
     while (entry.cursor < entry.indexes.length && entry.indexes[entry.cursor] <= index) entry.cursor++;
@@ -101,8 +106,9 @@ function maskCodeSpans(text: string, spans: string[]): string {
     const close = runs[closeIndex];
     let content = text.slice(open.at + open.length, close.at);
     if (content.length > 1 && content.startsWith(' ') && content.endsWith(' ') && content.trim()) content = content.slice(1, -1);
-    result += text.slice(from, open.at) + String.fromCharCode(CODE_SPAN_BASE + spans.length);
-    spans.push(content);
+    const placeholder = String.fromCharCode(next++);
+    result += text.slice(from, open.at) + placeholder;
+    spans.set(placeholder, content);
     from = close.at + close.length;
     index = closeIndex + 1;
   }
@@ -110,9 +116,11 @@ function maskCodeSpans(text: string, spans: string[]): string {
 }
 
 /**
- * Removes `marker` pairs that wrap text; one forward pass, no regex backtracking.
+ * Removes `marker` pairs that wrap text: scans forward once to pair openers and closers, then rebuilds the text from
+ * the sorted pair positions; no regex backtracking.
  * @description Like CommonMark, each closer pairs with the nearest open marker before it, and `_` and `__` only open
- * and close at word boundaries, so `snake_case` stays as written.
+ * and close at word boundaries, so `snake_case` stays as written. Each marker runs on the previous marker's output,
+ * so flanking is judged on already-stripped text: `*a*_b_` keeps its underscores.
  */
 function stripMarkerPairs(text: string, marker: string): string {
   const underscore = marker[0] === '_';
@@ -127,6 +135,12 @@ function stripMarkerPairs(text: string, marker: string): string {
   const paired = new Set<number>();
   let at = text.indexOf(marker);
   while (at !== -1) {
+    // An unclosed `***` can open `**` with its last two stars, leaving one, as `***Label:** text` does in CommonMark.
+    if (marker === '**' && text.startsWith('***', at) && text[at - 1] !== '*' && text[at + 3] !== '*' && !isSpace(text[at + 3])) {
+      openers.push(at + 1);
+      at = text.indexOf(marker, at + 3);
+      continue;
+    }
     if (isRun(at)) {
       at = text.indexOf(marker, at + 1);
       continue;

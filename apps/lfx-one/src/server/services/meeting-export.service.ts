@@ -6,6 +6,7 @@ import {
   formatTranscriptCueLine,
   getMeetingExportFilename,
   getMeetingExportTitle,
+  firstValidTimestamp,
   getPastMeetingSummaryContent,
   isPastMeetingSummaryAwaitingApproval,
   parseTranscriptVtt,
@@ -22,7 +23,7 @@ import { MeetingService } from './meeting.service';
 /**
  * Builds PDF and DOCX files of a past meeting's transcript and AI summary.
  * @description Content is read with the viewer's own token, so the query service applies the meeting's artifact
- * visibility; an unapproved summary is additionally limited to organizers here.
+ * visibility; an unapproved summary is additionally limited to its reviewers (organizers and hosts) here.
  */
 export class MeetingExportService {
   private meetingService: MeetingService = new MeetingService();
@@ -47,7 +48,7 @@ export class MeetingExportService {
     const file = format === 'pdf' ? await renderMeetingExportPdf(content) : await renderMeetingExportDocx(content);
     // Dated in the meeting's own time zone; UTC when the zone is unknown.
     const fileName = getMeetingExportFilename(
-      pastMeeting.scheduled_start_time || pastMeeting.start_time,
+      firstValidTimestamp(pastMeeting.scheduled_start_time, pastMeeting.start_time),
       pastMeeting.title,
       kind,
       format,
@@ -63,28 +64,29 @@ export class MeetingExportService {
 
   private async getSummaryBlocks(req: Request, uid: string, pastMeeting: PastMeeting): Promise<MeetingExportBlock[]> {
     const summary = await this.meetingService.getPastMeetingSummary(req, uid);
-    const organizer = isPastMeetingSummaryAwaitingApproval(summary) && (await this.isOrganizer(req, pastMeeting, uid));
-    const markdown = getPastMeetingSummaryContent({ organizer }, summary);
+    const access = isPastMeetingSummaryAwaitingApproval(summary) ? await this.resolveSummaryAccess(req, pastMeeting, uid) : null;
+    const markdown = getPastMeetingSummaryContent(access, summary);
     return markdown ? summaryMarkdownToBlocks(markdown) : [];
   }
 
-  /** Organizer on the occurrence key the access grants use; unauthenticated or failed checks are false. */
-  private async isOrganizer(req: Request, pastMeeting: PastMeeting, uid: string): Promise<boolean> {
-    if (!req.oidc?.isAuthenticated()) return false;
+  /** Organizer and summary reviewer (organizer or host) on the occurrence key; null when unauthenticated or the check fails. */
+  private async resolveSummaryAccess(
+    req: Request,
+    pastMeeting: PastMeeting,
+    uid: string
+  ): Promise<Pick<PastMeeting, 'organizer' | 'can_review_summary'> | null> {
+    if (!req.oidc?.isAuthenticated()) return null;
     try {
-      const checked = await this.accessCheckService.addAccessToResource(
-        req,
+      const [checked] = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, [
         { ...pastMeeting, id: pastMeeting.meeting_and_occurrence_id ?? uid },
-        'v1_past_meeting',
-        'organizer'
-      );
-      return checked.organizer ?? false;
+      ]);
+      return { organizer: checked.organizer ?? false, can_review_summary: checked.can_review_summary ?? false };
     } catch (error) {
-      logger.warning(req, 'export_past_meeting_summary', 'Organizer check failed, treating the viewer as a non-organizer', {
+      logger.warning(req, 'export_past_meeting_summary', 'Summary access check failed, treating the viewer as a non-reviewer', {
         past_meeting_id: uid,
         error: error instanceof Error ? error.message : 'Unknown error',
       });
-      return false;
+      return null;
     }
   }
 }

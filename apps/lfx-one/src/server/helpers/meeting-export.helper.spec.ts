@@ -4,7 +4,7 @@
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import PDFDocument from 'pdfkit';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./pdf-template.helper', async () => {
   const { readFileSync } = await import('node:fs');
@@ -57,6 +57,8 @@ describe('renderMeetingExportPdf', () => {
 });
 
 describe('renderMeetingExportPdf bullets', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('keeps every bullet at the same x and width across 30 items and a page break', async () => {
     const textSpy = vi.spyOn(PDFDocument.prototype, 'text');
     const bullets = Array.from({ length: 30 }, (_, i) => ({ type: 'bullet' as const, text: `Item ${i} ${'wrapped bullet text '.repeat(12)}` }));
@@ -71,16 +73,17 @@ describe('renderMeetingExportPdf bullets', () => {
       expect(x).toBe(68);
       expect(options).toMatchObject({ width: 488 });
     }
-    textSpy.mockRestore();
   });
 });
 
 describe('renderMeetingExportPdf headings', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('never leaves a wrapped heading at the foot of a page', async () => {
     const original = PDFDocument.prototype.text;
     for (let filler = 30; filler <= 60; filler++) {
       const pages = new Map<string, unknown>();
-      const textSpy = vi.spyOn(PDFDocument.prototype, 'text').mockImplementation(function (this: PDFKit.PDFDocument, ...args: unknown[]) {
+      vi.spyOn(PDFDocument.prototype, 'text').mockImplementation(function (this: PDFKit.PDFDocument, ...args: unknown[]) {
         if (typeof args[0] === 'string' && (args[0].startsWith('Heading') || args[0] === 'After'))
           pages.set(args[0].startsWith('Heading') ? 'Heading' : 'After', this.page);
         return (original as (...params: unknown[]) => PDFKit.PDFDocument).apply(this, args);
@@ -94,7 +97,6 @@ describe('renderMeetingExportPdf headings', () => {
       await renderMeetingExportPdf({ title: 'Headings', meta: '', blocks });
 
       expect(pages.get('Heading'), `${filler} filler lines`).toBe(pages.get('After'));
-      textSpy.mockRestore();
     }
   });
 });

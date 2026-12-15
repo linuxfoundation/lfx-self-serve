@@ -5,13 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const PAST_MEETING_UID = 'a0000000-0000-0000-0000-000000000001';
 
-const { meetingSvc, addAccessToResourceMock, renderPdfMock, renderDocxMock } = vi.hoisted(() => ({
+const { meetingSvc, summaryAccessMock, renderPdfMock, renderDocxMock } = vi.hoisted(() => ({
   meetingSvc: {
     getPastMeetingById: vi.fn(),
     getPastMeetingTranscriptContent: vi.fn(),
     getPastMeetingSummary: vi.fn(),
   },
-  addAccessToResourceMock: vi.fn(),
+  summaryAccessMock: vi.fn(),
   renderPdfMock: vi.fn(async () => Buffer.from('%PDF')),
   renderDocxMock: vi.fn(async () => Buffer.from('PK')),
 }));
@@ -21,6 +21,7 @@ vi.mock('@lfx-one/shared/constants', async (importOriginal) => importOriginal())
 vi.mock('@lfx-one/shared/interfaces', async (importOriginal) => importOriginal());
 // The utils barrel and meeting.utils pull in Angular, so load the pure modules and stub the VTT parser tested at its source.
 vi.mock('@lfx-one/shared/utils', async () => ({
+  ...(await import('../../../../../packages/shared/src/utils/iso-timestamp.utils')),
   ...(await import('../../../../../packages/shared/src/utils/meeting-export-document.utils')),
   ...(await import('../../../../../packages/shared/src/utils/meeting-export.utils')),
   ...(await import('../../../../../packages/shared/src/utils/past-meeting-summary.utils')),
@@ -34,7 +35,7 @@ vi.mock('../services/meeting.service', () => ({
 }));
 vi.mock('../services/access-check.service', () => ({
   AccessCheckService: vi.fn(function () {
-    return { addAccessToResource: addAccessToResourceMock };
+    return { addPastMeetingSummaryAccessToResources: summaryAccessMock };
   }),
 }));
 vi.mock('../services/logger.service', () => ({
@@ -117,22 +118,22 @@ describe('PastMeetingExportController with MeetingExportService', () => {
     expect(res.send).not.toHaveBeenCalled();
   });
 
-  it('keeps an unapproved summary from a viewer who is not an organizer', async () => {
+  it('keeps an unapproved summary from a viewer who is not an organizer or host', async () => {
     meetingSvc.getPastMeetingSummary.mockResolvedValue(buildSummary());
-    addAccessToResourceMock.mockResolvedValue({ organizer: false });
+    summaryAccessMock.mockResolvedValue([{ organizer: false, can_review_summary: false }]);
     const res = buildRes();
     const next = vi.fn();
 
     await controller.exportSummary(buildReq('pdf'), res, next);
 
-    expect(addAccessToResourceMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: PAST_MEETING_UID }), 'v1_past_meeting', 'organizer');
+    expect(summaryAccessMock).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ id: PAST_MEETING_UID })]);
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
     expect(renderPdfMock).not.toHaveBeenCalled();
   });
 
-  it('fails closed when the organizer check errors or the viewer is anonymous', async () => {
+  it('fails closed when the access check errors or the viewer is anonymous', async () => {
     meetingSvc.getPastMeetingSummary.mockResolvedValue(buildSummary());
-    addAccessToResourceMock.mockRejectedValue(new Error('upstream down'));
+    summaryAccessMock.mockRejectedValue(new Error('upstream down'));
     const next = vi.fn();
 
     await controller.exportSummary(buildReq('pdf'), buildRes(), next);
@@ -140,13 +141,13 @@ describe('PastMeetingExportController with MeetingExportService', () => {
 
     expect(next).toHaveBeenNthCalledWith(1, expect.objectContaining({ statusCode: 404 }));
     expect(next).toHaveBeenNthCalledWith(2, expect.objectContaining({ statusCode: 404 }));
-    expect(addAccessToResourceMock).toHaveBeenCalledTimes(1);
+    expect(summaryAccessMock).toHaveBeenCalledTimes(1);
     expect(renderPdfMock).not.toHaveBeenCalled();
   });
 
   it('gives an organizer the unapproved summary as DOCX, edited text first', async () => {
     meetingSvc.getPastMeetingSummary.mockResolvedValue(buildSummary({ summary_data: { content: 'old', edited_content: '## Edited\n- **Ship** it' } }));
-    addAccessToResourceMock.mockResolvedValue({ organizer: true });
+    summaryAccessMock.mockResolvedValue([{ organizer: true, can_review_summary: true }]);
     const res = buildRes();
     const next = vi.fn();
 
@@ -165,14 +166,40 @@ describe('PastMeetingExportController with MeetingExportService', () => {
     expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', expect.stringContaining('2026-09-26_tsc-weekly-sync_summary.docx'));
   });
 
-  it('gives any viewer an approved summary without an organizer check', async () => {
+  it('gives a meeting host who can review the summary the unapproved summary', async () => {
+    meetingSvc.getPastMeetingSummary.mockResolvedValue(buildSummary());
+    summaryAccessMock.mockResolvedValue([{ organizer: false, can_review_summary: true }]);
+    const next = vi.fn();
+
+    await controller.exportSummary(buildReq('pdf'), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(renderPdfMock).toHaveBeenCalled();
+  });
+
+  it('dates the file from start_time when scheduled_start_time is a Go zero-date', async () => {
+    meetingSvc.getPastMeetingById.mockResolvedValue({
+      title: 'TSC Weekly Sync',
+      scheduled_start_time: '0001-01-01T00:00:00Z',
+      start_time: '2026-09-25T15:00:00Z',
+      timezone: 'UTC',
+    });
+    meetingSvc.getPastMeetingTranscriptContent.mockResolvedValue({ content: VTT });
+    const res = buildRes();
+
+    await controller.exportTranscript(buildReq('pdf'), res, vi.fn());
+
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', expect.stringContaining('filename="2026-09-25_tsc-weekly-sync_transcript.pdf"'));
+  });
+
+  it('gives any viewer an approved summary without an access check', async () => {
     meetingSvc.getPastMeetingSummary.mockResolvedValue(buildSummary({ approved: true }));
     const next = vi.fn();
 
     await controller.exportSummary(buildReq('pdf'), buildRes(), next);
 
     expect(next).not.toHaveBeenCalled();
-    expect(addAccessToResourceMock).not.toHaveBeenCalled();
+    expect(summaryAccessMock).not.toHaveBeenCalled();
     expect(renderPdfMock).toHaveBeenCalled();
   });
 });
