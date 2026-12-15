@@ -4,7 +4,7 @@ description: The sections and cards on the Home, Foundation and Projects dashboa
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, home, me, foundation, project, recent progress, foundation health, quick links, staff, roles, pending actions, meetings]
-last_updated: 2026-12-12
+last_updated: 2026-12-15
 intercom_collection: Dashboards
 ---
 
