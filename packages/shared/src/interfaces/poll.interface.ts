@@ -533,7 +533,7 @@ export interface IndexedVoteResponse {
   user_role?: string;
   /** Invitee's voting eligibility status (e.g. `'Voting Rep'`) */
   user_voting_status?: string;
-  /** When the ballot was cast — empty until the invitee votes; ITX rewrites it on every ballot change */
+  /** Known indexed ballot time — empty until the invitee votes; not a verified guarantee of the latest ballot edit */
   vote_creation_time?: string;
   /** Whether the submitted ballot was an abstention */
   abstained?: boolean;

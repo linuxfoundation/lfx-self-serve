@@ -1834,15 +1834,15 @@ export class VoteService {
 
   /**
    * A row with a submission time, or marked `responded` or ITX's `ended`, has been submitted.
-   * An `ended` response is a ballot submitted before closure, even without a timestamp. ITX rewrites `vote_creation_time` on every ballot change.
+   * An `ended` response is a ballot submitted before closure, even without a timestamp.
    */
   private isVoteResponseSubmitted(row: IndexedVoteResponse): boolean {
     return !!row.vote_creation_time || row.vote_status === IndexedVoteResponseStatus.RESPONDED || row.vote_status === IndexedVoteResponseStatus.ENDED;
   }
 
   /**
-   * The later of `current` and this row's ballot time (#6220): a submitted row's parseable `vote_creation_time`, which ITX rewrites on
-   * every ballot change. A row that is not submitted, or has no parseable time, leaves `current` unchanged.
+   * The later of `current` and this row's known indexed ballot time (#6220): a submitted row's parseable `vote_creation_time`.
+   * This does not independently verify the latest ballot edit. A row that is not submitted, or has no parseable time, leaves `current` unchanged.
    */
   private latestSubmittedAt(row: IndexedVoteResponse, current: number | undefined): number | undefined {
     const submittedAt = this.isVoteResponseSubmitted(row) ? Date.parse(row.vote_creation_time ?? '') : Number.NaN;
