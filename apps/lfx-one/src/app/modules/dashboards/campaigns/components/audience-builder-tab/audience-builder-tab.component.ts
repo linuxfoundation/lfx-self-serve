@@ -1035,7 +1035,7 @@ export class AudienceBuilderTabComponent {
   protected readonly registrantsEvent = computed(() => (this.registrantsRow() === null ? '' : this.loadedRegistrantsEdition()));
 
   /** The existing registrants list id, which goes up as the edition rather than as a plain id. */
-  private readonly registrantsSentId = computed(() => {
+  protected readonly registrantsSentId = computed(() => {
     const row = this.registrantsRow();
     return this.registrantsEvent() !== '' && row !== null ? row.listId : '';
   });

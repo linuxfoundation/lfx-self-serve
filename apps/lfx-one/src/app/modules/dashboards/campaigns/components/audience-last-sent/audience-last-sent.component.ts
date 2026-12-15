@@ -133,6 +133,12 @@ export class AudienceLastSentComponent {
    */
   public readonly pendingExclusionIds = input<readonly string[]>([]);
   /**
+   * The current-registrants list id the attach sends as its EDITION rather than as a suppression
+   * id ('' when none). The attach strips it, and any `registrants:` placeholder for a list not
+   * created yet, from the posted suppressions, so the reuse limits must not count them either.
+   */
+  public readonly registrantsListId = input<string>('');
+  /**
    * The standing standard list and the rows it stands for. The recorded exclusions arrive expanded
    * into those rows, so a past send that excluded the standing list itself is expanded the same way
    * before the two are compared -- otherwise a reuse of it never read as "Same lists".
@@ -309,11 +315,17 @@ export class AudienceLastSentComponent {
     // AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS on both sides together (campaign-service's own bounds),
     // so a send past either cannot be reused in one attach.
     // The exclusions counted are what the attach actually POSTS: the send's own suppressions plus
-    // every current tick and Exclude mark (`pendingExclusionIds`). A list on BOTH sides is not
-    // subtracted: the attach refuses that overlap outright (it would drop an exclusion the operator
-    // chose), so the row is blocked for it here rather than offered and then refused.
+    // every current tick and Exclude mark (`pendingExclusionIds`), less the current-registrants
+    // list and its `registrants:` placeholder, which go up as the edition instead. A list on BOTH
+    // sides is not subtracted: the attach refuses that overlap outright (it would drop an exclusion
+    // the operator chose), so the row is blocked for it here rather than offered and then refused.
     const includeIds = new Set(usable.map((list) => list.listId));
-    const sentExclusions = new Set([...email.suppressionLists.map((list) => list.listId), ...this.pendingExclusionIds()]);
+    const registrantsId = this.registrantsListId();
+    const sentExclusions = new Set(
+      [...email.suppressionLists.map((list) => list.listId), ...this.pendingExclusionIds()].filter(
+        (id) => !id.startsWith('registrants:') && (registrantsId === '' || id !== registrantsId)
+      )
+    );
     if ([...sentExclusions].some((id) => includeIds.has(id))) {
       return 'A list this send went to is also excluded here. Remove that exclusion, or copy the selection and review it instead.';
     }

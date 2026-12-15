@@ -62,6 +62,7 @@ describe('AudienceLastSentComponent', () => {
       attachedExclusionIds?: readonly string[];
       attachedIncludeIds?: readonly string[];
       pendingExclusionIds?: readonly string[];
+      registrantsListId?: string;
       attachUnavailableMessage?: string;
     } = {}
   ): void {
@@ -74,6 +75,7 @@ describe('AudienceLastSentComponent', () => {
     fixture.componentRef.setInput('attachedMasterId', inputs.attachedMasterId === undefined ? (inputs.attachedListId ?? null) : inputs.attachedMasterId);
     fixture.componentRef.setInput('attachedExclusionIds', inputs.attachedExclusionIds ?? []);
     fixture.componentRef.setInput('pendingExclusionIds', inputs.pendingExclusionIds ?? []);
+    fixture.componentRef.setInput('registrantsListId', inputs.registrantsListId ?? '');
     // Defaults to `canAttach`: most tests here predate the separate master-reuse gate and mean
     // "attaching is possible", not "the suppression lookup has not settled".
     fixture.componentRef.setInput('canUseExistingMaster', inputs.canUseExistingMaster ?? inputs.canAttach ?? false);
@@ -266,12 +268,26 @@ describe('AudienceLastSentComponent', () => {
     it('blocks reusing a multi-list send whose lists and exclusions together pass the combined cap', () => {
       // campaign-service caps include lists and suppressions together; each side alone is within its cap here.
       const lists = Array.from({ length: 150 }, (_, i) => brief({ listId: String(10000 + i), name: `List ${i}` }));
-      const pending = Array.from({ length: AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 150 }, (_, i) => String(20000 + i));
+      const pending = Array.from({ length: AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 149 }, (_, i) => String(20000 + i));
       render({ emails: [email({ includedLists: lists })], canAttach: true, pendingExclusionIds: pending });
 
       const button = host().querySelector<HTMLButtonElement>('[data-testid="audience-last-sent-use-' + email({}).emailId + '"]');
       expect(button?.disabled, 'a reuse over the combined cap was offered').toBe(true);
       expect(host().textContent ?? '').toContain('together, more than one attach can carry');
+    });
+
+    it('does not count the registrants list toward the reuse limits, as the attach sends it as the edition', () => {
+      // Exactly at the combined cap once the registrants list (and a placeholder) are left out.
+      const lists = Array.from({ length: 150 }, (_, i) => brief({ listId: String(30000 + i), name: `List ${i}` }));
+      const pending = [
+        ...Array.from({ length: AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 150 }, (_, i) => String(40000 + i)),
+        '777',
+        'registrants:Synthetic Summit 2027',
+      ];
+      render({ emails: [email({ includedLists: lists })], canAttach: true, pendingExclusionIds: pending, registrantsListId: '777' });
+
+      const button = host().querySelector<HTMLButtonElement>('[data-testid="audience-last-sent-use-' + email({}).emailId + '"]');
+      expect(button?.disabled, 'a reuse within the cap was blocked by the registrants list').toBe(false);
     });
 
     it('blocks reusing a send whose include list is also excluded, which the attach would refuse', () => {
