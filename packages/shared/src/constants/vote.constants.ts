@@ -92,8 +92,8 @@ export const VOTE_LIST_ROW_MIDDLE_KIND = {
 } as const;
 
 /**
- * The primary action button of a redesigned votes-list row (#7201), decided by `getVoteListRowAction`: Vote, Change vote, Review or
- * View for voters, Edit, View or Results for managers, and none for a voter's draft or unknown status.
+ * The primary action button of a redesigned votes-list row (#7201), decided by `getVoteListRowAction`: Vote, Change vote, Review,
+ * View or Results for voters, Edit, View or Results for managers, and none for a voter's draft or unknown status.
  */
 export const VOTE_LIST_ROW_ACTION = {
   VOTE: 'vote',

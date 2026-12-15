@@ -495,7 +495,7 @@ describe('VotesTableComponent — rows chrome', () => {
     const managed = (uid: string, overrides: Partial<Vote> = {}): Vote =>
       groupedVote(uid, 2 * DAY, { writer: true, response_status: undefined, ...counted, ...overrides });
 
-    it('gives voters Vote, Change vote, Review or Results by ballot state', async () => {
+    it('gives voters Vote, Change vote, Review or Results by ballot state, each opening only its own target', async () => {
       await voterRows([
         groupedVote('waiting', 3 * DAY),
         groupedVote('changeable', 2 * DAY, { response_status: VoteResponseStatus.RESPONDED, allow_vote_change: true }),
@@ -510,6 +510,18 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(actions('locked')).toEqual(['review', 'more']);
       expect(label('votes-review-locked')).toBe('Review');
       expect(actions('closed')).toEqual(['results', 'more']);
+
+      const viewed: string[] = [];
+      const results: string[] = [];
+      fixture.componentInstance.viewVote.subscribe((uid) => viewed.push(uid));
+      fixture.componentInstance.viewResults.subscribe((uid) => results.push(uid));
+      control('votes-cast-waiting').click();
+      control('votes-change-vote-changeable').click();
+      control('votes-review-locked').click();
+      control('votes-results-closed').click();
+
+      expect(viewed).toEqual(['waiting', 'changeable', 'locked']);
+      expect(results).toEqual(['closed']);
     });
 
     it('offers Review, never Change vote, while impersonating in Admin Mode', async () => {
@@ -538,6 +550,16 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(control('votes-edit-draft').getAttribute('href')).toContain('/draft/edit');
       expect(actions('open')).toEqual(['view', 'more']);
       expect(actions('closed')).toEqual(['results', 'more']);
+
+      // Delete asks for confirmation through onDeleteVote and never opens the draft as well.
+      const remove = vi.spyOn(fixture.componentInstance as unknown as { onDeleteVote: () => void }, 'onDeleteVote').mockImplementation(() => undefined);
+      const viewed: string[] = [];
+      fixture.componentInstance.viewVote.subscribe((uid) => viewed.push(uid));
+      control('votes-delete-draft').click();
+
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledWith(expect.objectContaining({ uid: 'draft' }));
+      expect(viewed).toEqual([]);
     });
 
     it.each([
