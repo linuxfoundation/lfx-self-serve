@@ -2703,6 +2703,15 @@ export interface MeetingComposerScopeNote {
   label?: string;
 }
 
+/** An occurrence moved off its pattern date, as the composer's whole-series save warning lists it. */
+export interface MeetingComposerMovedOccurrence {
+  occurrenceId: string;
+  /** Short date it was scheduled on, in the meeting's time zone. */
+  originalDate: string;
+  /** Short date it was moved to. */
+  currentDate: string;
+}
+
 /** What the redesigned composer's delete dialog shows about the meeting it deletes. */
 export interface MeetingComposerDeleteDialogData {
   meeting: Meeting;

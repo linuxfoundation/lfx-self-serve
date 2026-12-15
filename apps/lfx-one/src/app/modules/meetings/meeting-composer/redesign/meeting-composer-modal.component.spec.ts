@@ -404,6 +404,42 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
       expect(text('meeting-composer-scope-single')).toContain('Weekly sync');
     });
 
+    it('keeps the attention dot on the open section until its required fields are filled', async () => {
+      await openEdit();
+      formService.form().patchValue({ title: '' });
+      await flush();
+
+      expect(composer.activeSection()).toBe('details-access');
+      expect(query('meeting-composer-rail-details-access')?.querySelector('[data-testid="meeting-composer-rail-attention"]')).not.toBeNull();
+
+      formService.form().patchValue({ title: 'Weekly sync', meeting_type: 'Technical', visibility: 'public', restricted: false });
+      await flush();
+
+      expect(query('meeting-composer-rail-details-access')?.querySelector('[data-testid="meeting-composer-rail-attention"]')).toBeNull();
+    });
+
+    it('shows the moved-occurrences warning under the series note, in the rail and the phone header', async () => {
+      await openEdit({
+        recurrence: { type: 2, repeat_interval: 1 } as Meeting['recurrence'],
+        occurrences: [
+          {
+            occurrence_id: '1894752000',
+            start_time: '2030-01-16T15:00:00.000Z',
+            duration: 60,
+            overridden: { original_occurrence_id: '1894665600', original_start_time: '2030-01-15T15:00:00.000Z' },
+          },
+        ],
+      });
+      const notes = fixture.nativeElement.querySelectorAll('[data-testid="meeting-composer-moved-occurrences"]') as NodeListOf<HTMLElement>;
+
+      expect(notes).toHaveLength(2);
+      expect(notes[0].closest('[data-testid="meeting-composer-modal-rail"]')).not.toBeNull();
+      expect(notes[1].closest('[data-testid="meeting-composer-mobile-header"]')).not.toBeNull();
+      expect(text('meeting-composer-moved-occurrences-badge')).toBe('Moved occurrences');
+      expect(text('meeting-composer-moved-occurrences-list')).toBe('Jan 15 → Jan 16');
+      expect(query('meeting-composer-footer')?.previousElementSibling?.getAttribute('data-testid')).not.toBe('meeting-composer-moved-occurrences');
+    });
+
     it('asks before discarding edits with the edit copy', async () => {
       await openEdit();
       formService.form().patchValue({ title: 'Renamed sync' });

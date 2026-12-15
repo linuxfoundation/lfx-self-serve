@@ -3,17 +3,18 @@
 
 import { NgClass } from '@angular/common';
 import { Component, computed, inject, input, output, type Signal } from '@angular/core';
-import type { MeetingComposerProjectLabel, MeetingComposerRailRow, MeetingComposerScopeNote } from '@lfx-one/shared/interfaces';
+import type { MeetingComposerMovedOccurrence, MeetingComposerProjectLabel, MeetingComposerRailRow, MeetingComposerScopeNote } from '@lfx-one/shared/interfaces';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 
 import { MeetingComposerFormService } from '../meeting-composer-form.service';
 import { MeetingComposerService } from '../meeting-composer.service';
+import { MeetingComposerMovedNoteComponent } from './meeting-composer-moved-note.component';
 import { MeetingComposerScopeNoteComponent } from './meeting-composer-scope-note.component';
 
-/** Left rail of the composer modal: project and title, then create steps or the free-nav section list (edit and duplicate, #6847), then the edit scope note. */
+/** Left rail of the composer modal: project and title, then create steps or the free-nav section list (edit and duplicate, #6847), then the edit scope note and any moved-occurrences warning. */
 @Component({
   selector: 'lfx-meeting-composer-modal-rail',
-  imports: [NgClass, UiAvatarComponent, MeetingComposerScopeNoteComponent],
+  imports: [NgClass, UiAvatarComponent, MeetingComposerMovedNoteComponent, MeetingComposerScopeNoteComponent],
   templateUrl: './meeting-composer-modal-rail.component.html',
   host: { class: 'hidden min-h-0 min-[973px]:flex' },
 })
@@ -33,6 +34,7 @@ export class MeetingComposerModalRailComponent {
    */
   protected readonly freeNavigation: Signal<boolean> = this.formService.needsHydration;
   protected readonly loadFailed: Signal<boolean> = this.formService.meetingLoadFailed;
+  protected readonly movedOccurrences: Signal<MeetingComposerMovedOccurrence[]> = this.formService.movedOccurrences;
   protected readonly rows: Signal<MeetingComposerRailRow[]> = this.initRows();
 
   protected onSelect(row: MeetingComposerRailRow): void {
@@ -64,7 +66,8 @@ export class MeetingComposerModalRailComponent {
           active,
           reachable,
           complete: !active && reachable && visited.has(section.id) && this.formService.isSectionValid(section.id),
-          needsAttention: !active && this.formService.sectionNeedsAttention(section, visited),
+          // Edit and duplicate keep the dot on the open section too, until its required fields are filled.
+          needsAttention: (freeNavigation || !active) && this.formService.sectionNeedsAttention(section, visited),
           isLast: index === sections.length - 1,
         };
       });
