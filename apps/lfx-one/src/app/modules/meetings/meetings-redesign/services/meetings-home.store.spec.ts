@@ -2348,4 +2348,44 @@ describe('MeetingsHomeStore', () => {
       expect(past).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('artifact restore', () => {
+    type Row = Parameters<MeetingsHomeStore['isArtifactDeleted']>[0];
+    const deletedRow = { key: 'pm-1', meeting: { id: 'pm-1', recording_deleted: true } } as unknown as Row;
+
+    it('stops counting a restored artifact as deleted whatever the feed says, until it is deleted again', () => {
+      const store = create();
+      expect(store.isArtifactDeleted(deletedRow, 'recording')).toBe(true);
+
+      store.applyArtifactRestored('pm-1', 'recording');
+      expect(store.isArtifactDeleted(deletedRow, 'recording')).toBe(false);
+      expect(store.restoredArtifacts().get('pm-1')?.has('recording')).toBe(true);
+
+      store.applyArtifactDeleted('pm-1', 'recording');
+      expect(store.isArtifactDeleted(deletedRow, 'recording')).toBe(true);
+      expect(store.restoredArtifacts().get('pm-1')?.has('recording')).toBe(false);
+    });
+
+    it('moves a restore out of the session deletes, one artifact at a time', () => {
+      const store = create();
+      store.applyArtifactDeleted('pm-1', 'recording');
+      store.applyArtifactDeleted('pm-1', 'transcript');
+
+      store.applyArtifactRestored('pm-1', 'transcript');
+
+      expect(store.deletedArtifacts().get('pm-1')).toEqual(new Set(['recording']));
+    });
+
+    it("keeps a restored recording's link from a fresh lookup, and drops it when the recording is deleted again", () => {
+      const store = create();
+      expect(store.restoredRecordingUrl('pm-1')).toBeNull();
+
+      store.applyArtifactRestored('pm-1', 'recording');
+      expect(meetingService['getPastMeetingRecording']).toHaveBeenCalledWith('pm-1');
+      expect(store.restoredRecordingUrl('pm-1')).toBe('https://zoom.example/large');
+
+      store.applyArtifactDeleted('pm-1', 'recording');
+      expect(store.restoredRecordingUrl('pm-1')).toBeNull();
+    });
+  });
 });

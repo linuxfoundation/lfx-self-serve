@@ -74,6 +74,19 @@
           data-testid="meeting-details-recording-deleted">
           <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-play" fullWidth disabled>Recording</lfx-ui-button>
         </span>
+        @if (context.organizer()) {
+          <lfx-ui-button
+            class="w-full"
+            variant="tertiary"
+            size="small"
+            icon="fa-light fa-rotate-left"
+            fullWidth
+            [loading]="restoring().recording"
+            (click)="restoreArtifact('recording')"
+            data-testid="meeting-details-recording-restore"
+            >Restore recording</lfx-ui-button
+          >
+        }
       } @else if (artifacts.recordingUrl; as recordingUrl) {
         <lfx-ui-split-button
           class="w-full [&>lfx-ui-button>button]:w-full [&>lfx-ui-button]:flex-auto"
@@ -168,6 +181,19 @@
           data-testid="meeting-details-transcript-deleted">
           <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-file-lines" fullWidth disabled>Transcript</lfx-ui-button>
         </span>
+        @if (context.organizer()) {
+          <lfx-ui-button
+            class="w-full"
+            variant="tertiary"
+            size="small"
+            icon="fa-light fa-rotate-left"
+            fullWidth
+            [loading]="restoring().transcript"
+            (click)="restoreArtifact('transcript')"
+            data-testid="meeting-details-transcript-restore"
+            >Restore transcript</lfx-ui-button
+          >
+        }
       } @else if (artifacts.transcriptUrl) {
         @if (context.organizer()) {
           <lfx-ui-split-button

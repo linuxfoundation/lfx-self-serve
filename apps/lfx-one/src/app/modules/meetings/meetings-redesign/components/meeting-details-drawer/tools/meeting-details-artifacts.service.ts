@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, inject, Injectable, linkedSignal, Signal, WritableSignal } from '@angular/core';
+import { computed, inject, Injectable, linkedSignal, signal, Signal, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MeetingDetailsArtifactData, MeetingDetailsArtifacts, PastMeetingArtifactKind, PastMeetingSummary } from '@lfx-one/shared/interfaces';
 import {
@@ -13,7 +13,7 @@ import {
   isPastMeetingCalendarRow,
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
-import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, OperatorFunction, startWith, switchMap } from 'rxjs';
+import { catchError, forkJoin, map, Observable, of, OperatorFunction, startWith, switchMap } from 'rxjs';
 
 import { MeetingDetailsContext } from '../meeting-details.context';
 import { MeetingDetailsSource } from '../meeting-details.source';
@@ -28,17 +28,20 @@ export class MeetingDetailsArtifactsService {
   private readonly meetingService = inject(MeetingService);
   private readonly source = inject(MeetingDetailsSource);
 
+  // Bumped after a restore, so the artifacts are fetched again with their links back.
+  private readonly refresh = signal(0);
+
   /** Undefined while loading, null before the date ends or without access. */
   public readonly artifacts: Signal<MeetingDetailsArtifactData | null | undefined> = this.initArtifacts();
   /** The summary, replaced by the reviewer's (organizer or Meeting Host) edits and approval in the summary dialog. */
   public readonly summary: WritableSignal<PastMeetingSummary | null> = linkedSignal(() => this.artifacts()?.summary ?? null);
   /** The organizer deleted the recording, as loaded, from the list behind the drawer or here, this session. */
   public readonly recordingDeleted: WritableSignal<boolean> = linkedSignal(
-    () => (this.artifacts()?.recordingDeleted ?? false) || this.deletedInHost('recording')
+    () => !this.restoredInHost('recording') && ((this.artifacts()?.recordingDeleted ?? false) || this.deletedInHost('recording'))
   );
   /** The organizer deleted the transcript, as loaded, from the list behind the drawer or here, this session. */
   public readonly transcriptDeleted: WritableSignal<boolean> = linkedSignal(
-    () => (this.artifacts()?.transcriptDeleted ?? false) || this.deletedInHost('transcript')
+    () => !this.restoredInHost('transcript') && ((this.artifacts()?.transcriptDeleted ?? false) || this.deletedInHost('transcript'))
   );
   /** The organizer deleted the AI summary; its tombstone keeps the uid. */
   public readonly summaryDeleted: Signal<boolean> = computed(() => isPastMeetingArtifactDeleted(this.summary()) || this.deletedInHost('summary'));
@@ -63,6 +66,17 @@ export class MeetingDetailsArtifactsService {
     };
   });
 
+  /** Fetches the artifacts again, as after a restore. */
+  public reload(): void {
+    this.refresh.update((count) => count + 1);
+  }
+
+  /** Restored this session from the host's list, which outranks a tombstone the index has not dropped yet. */
+  private restoredInHost(kind: PastMeetingArtifactKind): boolean {
+    const pastMeetingId = this.context.pastMeetingId();
+    return !!pastMeetingId && !!this.source.restoredArtifactsOf?.(pastMeetingId)?.has(kind);
+  }
+
   /** Deleted this session from the host's list, which the fetched artifacts miss until the index has the tombstone. */
   private deletedInHost(kind: PastMeetingArtifactKind): boolean {
     const pastMeetingId = this.context.pastMeetingId();
@@ -70,10 +84,11 @@ export class MeetingDetailsArtifactsService {
   }
 
   private initArtifacts(): Signal<MeetingDetailsArtifactData | null | undefined> {
-    const id = computed(() => (this.context.signedInAccess() ? this.context.pastMeetingId() : null));
-    const artifacts$ = toObservable(id).pipe(
-      distinctUntilChanged(),
-      switchMap((pastMeetingId) => {
+    const request = computed(() => ({ id: this.context.signedInAccess() ? this.context.pastMeetingId() : null, refresh: this.refresh() }), {
+      equal: (a, b) => a.id === b.id && a.refresh === b.refresh,
+    });
+    const artifacts$ = toObservable(request).pipe(
+      switchMap(({ id: pastMeetingId }) => {
         if (!pastMeetingId) return of(null);
         return forkJoin({
           recording: this.meetingService.getPastMeetingRecording(pastMeetingId).pipe(this.orNull('recording')),

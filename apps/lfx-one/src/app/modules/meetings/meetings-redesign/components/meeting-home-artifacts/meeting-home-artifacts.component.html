@@ -77,6 +77,19 @@
         data-testid="meetings-home-row-artifacts-deleted"
         >{{ note }}</span
       >
+      @if (organizer() && recordingDeleted()) {
+        <!-- Hidden at 480px or less with the note. -->
+        <lfx-ui-button
+          class="hidden @[481px]:inline-flex"
+          variant="tertiary"
+          size="small"
+          icon="fa-light fa-rotate-left"
+          [loading]="restoringRecording()"
+          (click)="restoreRecording()"
+          data-testid="meetings-home-row-recording-restore">
+          Restore recording
+        </lfx-ui-button>
+      }
     }
   </div>
 }

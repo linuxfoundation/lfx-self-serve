@@ -363,8 +363,14 @@ export class MeetingsHomeStore {
   private readonly lastMeetingSummaryState: WritableSignal<PastMeetingSummary | null | undefined> = linkedSignal(() => this.fetchedLastMeetingSummary());
   private readonly approvedSummariesState: WritableSignal<ReadonlyMap<string, string>> = signal(new Map());
   private readonly deletedArtifactsState: WritableSignal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>> = signal(new Map());
+  private readonly restoredArtifactsState: WritableSignal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>> = signal(new Map());
+  private readonly restoredRecordingUrlsState: WritableSignal<ReadonlyMap<string, string>> = signal(new Map());
+  // Bumped when the last meeting's recording is restored, so its artifacts are fetched again.
+  private readonly lastMeetingArtifactRefresh: WritableSignal<number> = signal(0);
   /** Artifacts an organizer deleted this session, by row key; the feed lags until re-indexed. */
   public readonly deletedArtifacts: Signal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>> = this.deletedArtifactsState.asReadonly();
+  /** Artifacts an organizer restored this session, by row key; they stop counting as deleted before the feed catches up. */
+  public readonly restoredArtifacts: Signal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>> = this.restoredArtifactsState.asReadonly();
   /** Summary uid an organizer approved this session, by row key; the feed and index lag until re-indexed. */
   public readonly approvedSummaries: Signal<ReadonlyMap<string, string>> = this.approvedSummariesState.asReadonly();
   /** Last meeting's AI summary: undefined while loading, null when there is none or the lookup failed. */
@@ -385,7 +391,11 @@ export class MeetingsHomeStore {
     return recording ? getLargestSessionShareUrl(recording) : recording;
   });
   /** The organizer deleted the last meeting's recording: its record comes back as a tombstone, whatever the feed row says. */
-  public readonly lastMeetingRecordingDeleted: Signal<boolean> = computed(() => isPastMeetingArtifactDeleted(this.fetchedLastMeetingRecording()));
+  public readonly lastMeetingRecordingDeleted: Signal<boolean> = computed(() => {
+    const key = this.lastMeeting()?.key;
+    if (key && this.restoredArtifacts().get(key)?.has('recording')) return false;
+    return isPastMeetingArtifactDeleted(this.fetchedLastMeetingRecording());
+  });
   /** A paged past search changed and its first page has not loaded yet, so the rows shown are the old query's. */
   public readonly pastQueryPending: Signal<boolean> = computed(
     () => this.pagedPast && this.search().trim() !== this.pastQuery() && this.search().trim() !== this.pastFailedQuery()
@@ -529,10 +539,39 @@ export class MeetingsHomeStore {
   /** Records an organizer's deletion of a past meeting artifact this session, until the feed reports it. */
   public applyArtifactDeleted(key: string, kind: PastMeetingArtifactKind): void {
     this.deletedArtifactsState.update((deleted) => new Map(deleted).set(key, new Set([...(deleted.get(key) ?? []), kind])));
+    this.restoredArtifactsState.update((restored) => withoutKind(restored, key, kind));
+    if (kind === 'recording') this.restoredRecordingUrlsState.update((urls) => withoutKey(urls, key));
+  }
+
+  /**
+   * Records an organizer's restore of a past meeting recording or transcript this session, until the feed reports it.
+   * @description A restored recording's link comes from a fresh lookup, since the feed row still lacks it until re-indexed.
+   */
+  public applyArtifactRestored(key: string, kind: PastMeetingArtifactKind): void {
+    this.restoredArtifactsState.update((restored) => new Map(restored).set(key, new Set([...(restored.get(key) ?? []), kind])));
+    this.deletedArtifactsState.update((deleted) => withoutKind(deleted, key, kind));
+    if (kind !== 'recording') return;
+    if (this.lastMeeting()?.key === key) this.lastMeetingArtifactRefresh.update((count) => count + 1);
+    this.meetingService
+      .getPastMeetingRecording(key)
+      .pipe(
+        take(1),
+        catchError(() => of(null))
+      )
+      .subscribe((recording) => {
+        const url = recording ? getLargestSessionShareUrl(recording) : null;
+        if (url) this.restoredRecordingUrlsState.update((urls) => new Map(urls).set(key, url));
+      });
+  }
+
+  /** The share link of a recording restored this session, until the feed row has it again. */
+  public restoredRecordingUrl(key: string): string | null {
+    return this.restoredRecordingUrlsState().get(key) ?? null;
   }
 
   /** Whether the artifact was deleted: this session, else as the past feed reports it. */
   public isArtifactDeleted(row: MeetingHomeRow, kind: PastMeetingArtifactKind): boolean {
+    if (this.restoredArtifacts().get(row.key)?.has(kind)) return false;
     if (this.deletedArtifacts().get(row.key)?.has(kind)) return true;
     const meeting: Partial<PastMeeting> = row.meeting;
     if (kind === 'recording') return meeting.recording_deleted === true;
@@ -985,8 +1024,12 @@ export class MeetingsHomeStore {
   /** Loads one artifact of the last meeting, again whenever it changes; a missing or failed lookup reads as null. */
   private initLastMeetingArtifact<T>(load: (pastMeetingId: string) => Observable<T>): Signal<T | null | undefined> {
     return toSignal(
-      toObservable(computed(() => this.lastMeeting()?.key ?? null)).pipe(
-        switchMap((id) =>
+      toObservable(
+        computed(() => ({ id: this.lastMeeting()?.key ?? null, refresh: this.lastMeetingArtifactRefresh() }), {
+          equal: (a, b) => a.id === b.id && a.refresh === b.refresh,
+        })
+      ).pipe(
+        switchMap(({ id }) =>
           id
             ? load(id).pipe(
                 catchError((error: unknown) => {
@@ -1033,4 +1076,25 @@ export class MeetingsHomeStore {
   private currentRsvps(meeting: Meeting, rsvps: MeetingRsvp[]): MeetingRsvp[] {
     return rsvps.filter((rsvp) => this.userService.isMeetingRsvpCurrent(rsvp, meeting));
   }
+}
+
+/** A copy of `map` without `kind` under `key`. */
+function withoutKind(
+  map: ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>,
+  key: string,
+  kind: PastMeetingArtifactKind
+): ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>> {
+  const kinds = map.get(key);
+  if (!kinds?.has(kind)) return map;
+  const next = new Map(map);
+  next.set(key, new Set([...kinds].filter((value) => value !== kind)));
+  return next;
+}
+
+/** A copy of `map` without `key`. */
+function withoutKey<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
+  if (!map.has(key)) return map;
+  const next = new Map(map);
+  next.delete(key);
+  return next;
 }
