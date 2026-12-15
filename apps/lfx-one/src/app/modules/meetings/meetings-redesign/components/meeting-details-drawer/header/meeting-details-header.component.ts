@@ -66,6 +66,8 @@ export class MeetingDetailsHeaderComponent {
       !!this.context.meeting().project_slug &&
       !isPastMeetingCalendarRow(this.context.row().meeting)
   );
+  /** Any organizer, on upcoming and ended dates alike, as the row menu. */
+  protected readonly canDuplicate: Signal<boolean> = computed(() => this.context.organizer());
   /** Organizer of an upcoming meeting, as the row menu; never a past row, as Edit. */
   protected readonly canDelete: Signal<boolean> = computed(
     () => this.context.organizer() && this.context.state() !== 'ended' && !isPastMeetingCalendarRow(this.context.row().meeting)
@@ -132,6 +134,14 @@ export class MeetingDetailsHeaderComponent {
   protected resendInvites(): void {
     this.moreButton()?.focus();
     this.messageDialogs.openResend(this.messageDialogData());
+  }
+
+  /** An ended date copies its past record; a coming date its series, as Copy Meeting Link picks. */
+  protected duplicateMeeting(): void {
+    const pastId = this.context.pastMeetingId();
+    const meeting = this.context.meeting();
+    const source = pastId ? { sourcePastMeetingUid: pastId } : { meetingUid: isPastMeetingCalendarRow(meeting) ? meeting.meeting_id : meeting.id };
+    this.editService.duplicate(source, meeting.project_uid, this.source.hostRef);
   }
 
   protected editMeeting(): void {
