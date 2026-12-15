@@ -565,6 +565,19 @@ describe('expandRecurrenceDates', () => {
     expect(expandRecurrenceDates('2026-01-01T10:00:00Z', { type: 99 as RecurrenceType, repeat_interval: 1 } as MeetingRecurrence, 60, [], NOW)).toEqual([]);
   });
 
+  it.each([0, -1, NaN, Infinity])('returns empty for invalid repeat_interval=%s', (interval) => {
+    expect(
+      expandRecurrenceDates('2026-10-01T10:00:00Z', { type: RecurrenceType.DAILY, repeat_interval: interval } as MeetingRecurrence, 60, [], NOW)
+    ).toEqual([]);
+  });
+
+  it('never emits a date before the series start', () => {
+    const futureStart = '2026-10-15T14:00:00Z';
+    const multiDay: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '3,5' } as MeetingRecurrence;
+    const results = expandRecurrenceDates(futureStart, multiDay, 60, [], NOW);
+    expect(results.every((r) => new Date(r.start_time) >= new Date(futureStart))).toBe(true);
+  });
+
   describe('daily', () => {
     const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1 } as MeetingRecurrence;
 
@@ -586,13 +599,7 @@ describe('expandRecurrenceDates', () => {
     });
 
     it('respects end_date_time', () => {
-      const results = expandRecurrenceDates(
-        '2026-10-01T10:00:00Z',
-        { ...recurrence, end_date_time: '2026-10-10T10:00:00Z' } as MeetingRecurrence,
-        60,
-        [],
-        NOW
-      );
+      const results = expandRecurrenceDates('2026-10-01T10:00:00Z', { ...recurrence, end_date_time: '2026-10-10T10:00:00Z' } as MeetingRecurrence, 60, [], NOW);
       expect(results.every((r) => new Date(r.start_time) <= new Date('2026-10-10T10:00:00Z'))).toBe(true);
       expect(results.length).toBeLessThanOrEqual(10);
     });
@@ -620,9 +627,7 @@ describe('expandRecurrenceDates', () => {
       const results = expandRecurrenceDates('2026-10-01T14:00:00Z', biweekly, 60, [], NOW);
       expect(results.length).toBeGreaterThan(1);
       for (let i = 1; i < Math.min(results.length, 5); i++) {
-        const daysDiff = Math.round(
-          (new Date(results[i].start_time).getTime() - new Date(results[i - 1].start_time).getTime()) / (24 * 60 * 60 * 1000)
-        );
+        const daysDiff = Math.round((new Date(results[i].start_time).getTime() - new Date(results[i - 1].start_time).getTime()) / (24 * 60 * 60 * 1000));
         expect(daysDiff).toBe(14);
       }
     });

@@ -545,6 +545,7 @@ export function expandRecurrenceDates(
 ): MeetingOccurrenceSummary[] {
   const start = new Date(seriesStart);
   if (isNaN(start.getTime())) return [];
+  if (!recurrence.repeat_interval || recurrence.repeat_interval < 1 || !Number.isFinite(recurrence.repeat_interval)) return [];
 
   const endByDate = recurrence.end_date_time ? new Date(recurrence.end_date_time) : null;
   const horizon = new Date(now.getTime() + RECURRENCE_EXPANSION_HORIZON_MS);
@@ -616,7 +617,7 @@ function expandWeeklyDates(seriesStart: Date, interval: number, weeklyDaysStr: s
       const offset = (jsDay - currentJsDay + 7) % 7;
       date.setDate(date.getDate() + offset);
       date.setHours(seriesStart.getHours(), seriesStart.getMinutes(), seriesStart.getSeconds(), seriesStart.getMilliseconds());
-      if (date >= from && date <= to) dates.push(new Date(date));
+      if (date >= from && date >= seriesStart && date <= to) dates.push(new Date(date));
     }
     cursor.setTime(cursor.getTime() + interval * weekMs);
     if (dates.length > 500) break;
@@ -649,7 +650,7 @@ function expandMonthlyDates(seriesStart: Date, recurrence: MeetingRecurrence, fr
     }
 
     if (date && date > to) break;
-    if (date && date >= from) dates.push(date);
+    if (date && date >= from && date >= seriesStart) dates.push(date);
     monthOffset += interval;
     if (dates.length > 500) break;
   }
