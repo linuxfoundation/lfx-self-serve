@@ -44,6 +44,7 @@ import {
   MeetingComposerInitOptions,
   MeetingComposerLoadFailure,
   MeetingComposerMode,
+  MeetingComposerMovedOccurrence,
   MeetingComposerSection,
   MeetingComposerSectionId,
   MeetingOccurrence,
@@ -239,9 +240,10 @@ export class MeetingComposerFormService {
    * it yet (#385 is the list-view half of the same feature), so this stays empty on any surface
    * hydrating from that payload instead.
    */
-  public readonly movedOccurrences: Signal<{ occurrenceId: string; originalDate: string; currentDate: string }[]> = computed(() => {
+  public readonly movedOccurrences: Signal<MeetingComposerMovedOccurrence[]> = computed(() => {
     const meeting = this.meeting();
-    if (!meeting || this.isOccurrenceEdit()) {
+    // Series edits only: a duplicate hydrates from its source, whose moved dates don't carry over.
+    if (!meeting || !this.isEditMode() || this.isOccurrenceEdit()) {
       return [];
     }
     const timezone = meeting.timezone;

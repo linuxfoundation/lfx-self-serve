@@ -90,8 +90,11 @@
   }
 
   @if (scope(); as scope) {
-    <div class="mt-auto pt-[16px]">
+    <div class="mt-auto flex flex-col gap-[12px] pt-[16px]">
       <lfx-meeting-composer-scope-note [scope]="scope" (editSeries)="editSeries.emit()" />
+      @if (movedOccurrences().length) {
+        <lfx-meeting-composer-moved-note [moved]="movedOccurrences()" />
+      }
     </div>
   }
 </nav>
