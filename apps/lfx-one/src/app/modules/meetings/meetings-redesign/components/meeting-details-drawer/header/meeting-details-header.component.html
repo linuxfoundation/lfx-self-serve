@@ -39,15 +39,17 @@
       <lfx-ui-button
         [variant]="copyVariant"
         icon="fa-light fa-copy"
-        ariaLabel="Copy Link"
-        lfxUiTooltip="Copy Link"
+        ariaLabel="Copy Meeting Link"
+        lfxUiTooltip="Copy Meeting Link"
         iconOnly
         (click)="copyLink()"
         data-testid="meeting-details-copy-link" />
     } @else {
-      <lfx-ui-button [variant]="copyVariant" icon="fa-light fa-copy" (click)="copyLink()" data-testid="meeting-details-copy-link">Copy Link</lfx-ui-button>
+      <lfx-ui-button [variant]="copyVariant" icon="fa-light fa-copy" (click)="copyLink()" data-testid="meeting-details-copy-link"
+        >Copy Meeting Link</lfx-ui-button
+      >
     }
-    @if (canEdit() || canMessage() || canSubscribe() || canCancel() || canDelete() || canResend() || canRemove()) {
+    @if (canEdit() || canDuplicate() || canMessage() || canSubscribe() || canCancel() || canDelete() || canResend() || canRemove()) {
       <lfx-ui-button
         #moreButton
         variant="secondary"
@@ -69,6 +71,9 @@
   <lfx-ui-menu ariaLabel="Meeting actions" class="!w-[224px]" data-testid="meeting-details-more-menu">
     @if (canEdit()) {
       <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="editMeeting()" data-testid="meeting-details-edit">Edit Meeting</lfx-ui-menu-item>
+    }
+    @if (canDuplicate()) {
+      <lfx-ui-menu-item icon="fa-light fa-clone" (triggered)="duplicateMeeting()" data-testid="meeting-details-duplicate">Duplicate Meeting</lfx-ui-menu-item>
     }
     @if (canMessage()) {
       <lfx-ui-menu-item icon="fa-light fa-envelope" (triggered)="messageGuests()" data-testid="meeting-details-message-guests">Message guests</lfx-ui-menu-item>
@@ -94,7 +99,7 @@
       <lfx-ui-menu-item icon="fa-light fa-user-xmark" (triggered)="confirmRemove()" data-testid="meeting-details-menu-remove">Remove Myself</lfx-ui-menu-item>
     }
     @if (canCancel() || canDelete()) {
-      @if (canEdit() || canMessage() || canSubscribe() || canResend() || canRemove()) {
+      @if (canEdit() || canDuplicate() || canMessage() || canSubscribe() || canResend() || canRemove()) {
         <lfx-ui-menu-separator />
       }
       @if (canCancel()) {

@@ -820,3 +820,56 @@ export const EMPTY_MENTORSHIP_MENTEE_PROFILE_RESPONSE: MentorshipMenteeProfileRe
   profile: { aboutMe: '', skillsHave: [], skillsWant: [] },
   history: [],
 };
+
+/** Opens the contact dialog from an accepted or graduated application card (lfx-mentorship#509). */
+export const MENTORSHIP_MENTEE_CONTACT_LABEL = 'Contact Mentors/Admin';
+export const MENTORSHIP_MENTEE_CONTACT_DIALOG_HEADER = 'Contact mentors or Program Admin';
+export const MENTORSHIP_MENTEE_CONTACT_DIALOG_WIDTH = '36rem';
+export const MENTORSHIP_MENTEE_CONTACT_INTRO = 'Your message is emailed with your name and email address, so they can reply to you directly.';
+export const MENTORSHIP_MENTEE_CONTACT_RECIPIENTS_LABEL = 'To';
+export const MENTORSHIP_MENTEE_CONTACT_RECIPIENTS_PLACEHOLDER = 'Choose mentors or Program Admin';
+export const MENTORSHIP_MENTEE_CONTACT_MESSAGE_LABEL = 'Message';
+export const MENTORSHIP_MENTEE_CONTACT_MESSAGE_PLACEHOLDER = 'Write your message';
+export const MENTORSHIP_MENTEE_CONTACT_SEND_LABEL = 'Send';
+export const MENTORSHIP_MENTEE_CONTACT_CANCEL_LABEL = 'Cancel';
+export const MENTORSHIP_MENTEE_CONTACT_RETRY_LABEL = 'Try again';
+/** The longest message upstream accepts, in characters. */
+export const MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX = 2000;
+/** The most mentors one message may name. Upstream refuses more; programs have at most a dozen. */
+export const MENTORSHIP_MENTEE_CONTACT_MENTORS_MAX = 50;
+/** The dropdown value standing for the Program Admin; mentors use their member ID, a UUID, so they cannot clash. */
+export const MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE = 'program-admin';
+/** The Program Admin is listed by role only: their name is never shown to mentees. */
+export const MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_LABEL = 'Program Admin';
+export const MENTORSHIP_MENTEE_CONTACT_NOBODY = 'This program has no mentors or Program Admin to contact. Please contact Support.';
+export const MENTORSHIP_MENTEE_CONTACT_LOAD_ERROR = 'Could not load who you can contact. Please try again.';
+export const MENTORSHIP_MENTEE_CONTACT_SUCCESS_SUMMARY = 'Message sent';
+export const MENTORSHIP_MENTEE_CONTACT_SUCCESS_DETAIL = 'Your message was emailed. Replies will come to the email address on your account.';
+export const MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY = 'Could not send the message';
+export const MENTORSHIP_MENTEE_CONTACT_ERROR_FALLBACK = 'Something went wrong. Please try again.';
+/** A 400 after the dialog validated the form means the recipients changed since the dialog loaded them. */
+export const MENTORSHIP_MENTEE_CONTACT_RECIPIENTS_CHANGED = 'Who you can contact has changed. Please check the recipients and send again.';
+export const MENTORSHIP_MENTEE_CONTACT_UNAVAILABLE = 'The email could not be sent. Please try again later.';
+/** Upstream accepts one message per application every 2 minutes and answers a repeat with 429. */
+export const MENTORSHIP_MENTEE_CONTACT_TOO_SOON =
+  'You sent a message about this application a moment ago. Please wait a couple of minutes before sending another.';
+/**
+ * A lost connection, a timeout (status 0, 504, or a BFF error with `transport: true`) leaves delivery unknown: the email
+ * may already have gone. The dialog warns instead of inviting a retry that could email the recipients twice.
+ */
+export const MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_SUMMARY = 'Message not confirmed';
+export const MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_DETAIL =
+  "We couldn't confirm your message was sent. Please check with the recipients before sending it again.";
+/** HTTP statuses that leave a send's delivery unknown: no response at all (0) or a gateway timeout (504). */
+export const MENTORSHIP_MENTEE_CONTACT_UNCONFIRMED_STATUSES: readonly number[] = [0, 504];
+export const MENTORSHIP_MENTEE_CONTACT_TOAST_LIFE = 5000;
+
+/**
+ * Contact failures that mean the mentee's view of the application is out of date, keyed by status: 404 is an
+ * application that is no longer theirs or no longer exists, and 409 is one that is no longer accepted or graduated.
+ * The dialog closes, shows this copy and re-reads the applications.
+ */
+export const MENTORSHIP_MENTEE_CONTACT_STALE_ERROR_MESSAGES: Readonly<Record<number, string>> = {
+  404: 'This application no longer exists. Your applications have been refreshed.',
+  409: 'This application is no longer accepted or graduated, so you cannot contact its mentors or Program Admin. Your applications have been refreshed.',
+};

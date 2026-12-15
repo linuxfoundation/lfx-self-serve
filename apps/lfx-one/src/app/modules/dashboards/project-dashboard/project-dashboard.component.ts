@@ -64,7 +64,7 @@ export class ProjectDashboardComponent {
   private readonly access: Signal<ProjectApplicationAccessState | null> = toSignal(this.projectApplicationService.getAccessState(), { initialValue: null });
   protected readonly isFormationTeam = computed(() => this.access()?.isFormationTeam === true);
   protected readonly canReadSummary = computed(() => this.isFormationTeam() || this.access()?.isLfStaff === true);
-  /** Edit stage and legal entity: the project's writer flag and formation-team membership, the pair the BFF re-checks on the write. */
+  /** Edit formation stage and legal entity: the project's writer flag and formation-team membership, the pair the BFF re-checks on the write. */
   protected readonly canEditFormation = computed(() => this.projectContextService.canWrite() && this.isFormationTeam());
   protected readonly isConfidential = this.projectContextService.isActiveProjectConfidential;
 

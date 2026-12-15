@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
+  ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_TARGET_RATE_LIMIT_MAX,
   EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_WINDOW_MS,
+  MEETING_EXPORT_RATE_LIMIT_MAX,
   MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
   MEETING_MESSAGE_RATE_LIMIT_MAX,
   MEETING_MESSAGE_RATE_LIMIT_WINDOW_MS,
@@ -121,6 +124,24 @@ export const aiRateLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter for past meeting transcript and summary exports.
+ *
+ * Applied per-route to `GET /api/past-meetings/:uid/{transcript,summary}/export/:format`. Each call lays out the
+ * whole PDF or DOCX synchronously on the event loop, so one user looping on a long transcript would slow every
+ * request on the pod. Keyed on the authenticated user, with the /56-masked IP key as the anonymous fallback.
+ * Per-pod MemoryStore like the limiters above, so the effective ceiling is `limit × pods`.
+ */
+export const meetingExportRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute window
+  max: MEETING_EXPORT_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many downloads. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
  * Rate limiter for vote write endpoints (GH-2729 review m-10).
  *
  * Applied per-route to `POST /api/votes` (create), `PUT /api/votes/:uid/enable`, and
@@ -161,6 +182,24 @@ export const surveyWriteRateLimiter = rateLimit({
   max: 10, // limit each user to 10 survey writes per window
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for adding a company from the visa letter and travel fund Company field (#7177).
+ *
+ * Applied per-route to `POST /api/events/create-organization`, which creates a record in
+ * organization-service's shared company data under the caller's identity. Keyed on the
+ * authenticated user, with the /56-masked IP key as the anonymous fallback. Per-pod MemoryStore
+ * like the limiters above, so the effective ceiling is `limit × pods`.
+ */
+export const orgCreateRateLimiter = rateLimit({
+  windowMs: ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
+  max: ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: "You've added the maximum number of companies for now. Try again later.", code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 

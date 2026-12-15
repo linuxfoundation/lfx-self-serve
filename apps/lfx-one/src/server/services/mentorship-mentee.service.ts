@@ -12,6 +12,8 @@ import {
 import {
   MentorshipMenteeApplicationsResponse,
   MentorshipMenteeApplyTarget,
+  MentorshipMenteeContactMessageRequest,
+  MentorshipMenteeContacts,
   MentorshipMenteeHasProfileResponse,
   MentorshipMenteeProfileResponse,
   MentorshipMenteeRegisterRequest,
@@ -20,6 +22,7 @@ import {
   MentorshipMenteeProfileUpdateResponse,
   MentorshipMenteeUpdatableTaskStatus,
   MentorshipUpstreamApplication,
+  MentorshipUpstreamApplicationContacts,
   MentorshipUpstreamListResponse,
   MentorshipUpstreamProgramTermApplyTarget,
   MentorshipUpstreamTask,
@@ -50,6 +53,7 @@ import {
   mapMentorshipMenteeApplyTarget,
   resolveMentorshipMenteeTaskDueDate,
 } from '../helpers/mentorship-mentee-application.helper';
+import { mapMentorshipMenteeContacts, toUpstreamMentorshipMenteeContactMessage } from '../helpers/mentorship-mentee-contact.helper';
 import { mapMentorshipMenteeProfile } from '../helpers/mentorship-mentee-profile.helper';
 import { resolveMentorshipGithubProfileLink, resolveMentorshipPrimaryEmail } from '../helpers/mentorship-lfx-profile.helper';
 import { buildMentorshipUpstreamMenteeProfile } from '../helpers/mentorship-mentee-register.helper';
@@ -174,6 +178,51 @@ export class MentorshipMenteeService {
       'POST'
     );
     logger.debug(req, 'mentorship_send_mentee_completion_letter', 'Mentee completion letter sent', { applicationId });
+  }
+
+  /**
+   * Lists who the signed-in user may message about one of their accepted or graduated mentee applications: the
+   * program's approved mentors by name, and whether it has a Program Admin. Upstream never returns an email address
+   * or the admin's name. Its 403, 404 and 409 (not accepted or graduated) propagate so the dialog can say why.
+   */
+  public async getMenteeApplicationContacts(req: Request, applicationId: string): Promise<MentorshipMenteeContacts> {
+    logger.debug(req, 'mentorship_get_mentee_contacts', 'Reading mentee application contacts', { applicationId });
+    const upstream = await proxyMentorshipRequest<MentorshipUpstreamApplicationContacts>(
+      this.microserviceProxy,
+      req,
+      `${MENTORSHIP_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/contacts`,
+      'GET'
+    );
+    const contacts = mapMentorshipMenteeContacts(upstream);
+    logger.debug(req, 'mentorship_get_mentee_contacts', 'Mentee application contacts read', {
+      applicationId,
+      mentorCount: contacts.mentors.length,
+      hasProgramAdmin: contacts.hasProgramAdmin,
+    });
+    return contacts;
+  }
+
+  /**
+   * Emails the signed-in user's message to the chosen mentors and Program Admin of one of their accepted or graduated
+   * mentee applications. Upstream answers 204 once its email service has taken the emails; nothing is stored. Its 400
+   * (a mentor no longer approved, or no Program Admin), 403, 404, 409 and 503 (no email sent) propagate. The message
+   * is never logged.
+   */
+  public async sendMenteeContactMessage(req: Request, applicationId: string, request: MentorshipMenteeContactMessageRequest): Promise<void> {
+    logger.debug(req, 'mentorship_send_mentee_contact_message', 'Sending mentee contact message', {
+      applicationId,
+      mentorCount: request.mentorMemberIds.length,
+      programAdmin: request.programAdmin,
+    });
+    await proxyMentorshipRequest<void>(
+      this.microserviceProxy,
+      req,
+      `${MENTORSHIP_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/contacts/message`,
+      'POST',
+      undefined,
+      toUpstreamMentorshipMenteeContactMessage(request)
+    );
+    logger.debug(req, 'mentorship_send_mentee_contact_message', 'Mentee contact message sent', { applicationId });
   }
 
   /**

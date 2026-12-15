@@ -39,6 +39,9 @@ import {
   MeetingAttachment,
   MeetingAttachmentChangeInput,
   MeetingAttachmentChangesByMeeting,
+  MeetingExportFile,
+  MeetingExportKind,
+  MeetingExportServerFormat,
   MeetingJoinURL,
   MeetingProjectQueryOptions,
   MeetingsHomePastPage,
@@ -80,7 +83,7 @@ import {
   UpdateMeetingRequest,
   UpdatePastMeetingSummaryRequest,
 } from '@lfx-one/shared/interfaces';
-import { isBatchRegistrantOperationResponse, mergeBatchRegistrantResponses } from '@lfx-one/shared/utils';
+import { isBatchRegistrantOperationResponse, mergeBatchRegistrantResponses, parseContentDispositionFilename } from '@lfx-one/shared/utils';
 import { catchError, concatMap, EMPTY, expand, from, identity, map, Observable, of, reduce, shareReplay, take, tap, throwError, toArray } from 'rxjs';
 
 import { extractErrorMessage, retryPropagationLag } from '@shared/utils/http-error.utils';
@@ -851,6 +854,31 @@ export class MeetingService {
 
   public getPastMeetingSummary(pastMeetingUid: string): Observable<PastMeetingSummary> {
     return this.http.get<PastMeetingSummary>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary`);
+  }
+
+  /** Downloads the transcript or summary as a server-generated file; `meta` is the dialog subtitle printed under the title. */
+  public downloadPastMeetingExport(
+    pastMeetingUid: string,
+    kind: MeetingExportKind,
+    format: MeetingExportServerFormat,
+    meta: string
+  ): Observable<MeetingExportFile> {
+    const params = new HttpParams().set('meta', meta);
+    return this.http
+      .get(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/${kind}/export/${format}`, { params, responseType: 'blob', observe: 'response' })
+      .pipe(
+        map((response) => {
+          if (!response.body) throw new Error(`Empty ${kind} export`);
+          return {
+            blob: response.body,
+            fileName: parseContentDispositionFilename(response.headers.get('Content-Disposition')) ?? `${kind}.${format}`,
+          };
+        }),
+        catchError((error) => {
+          console.error(`Failed to export past meeting ${kind}:`, error);
+          return throwError(() => error);
+        })
+      );
   }
 
   public getPastMeetingAttachments(pastMeetingUid: string): Observable<PastMeetingAttachment[]> {

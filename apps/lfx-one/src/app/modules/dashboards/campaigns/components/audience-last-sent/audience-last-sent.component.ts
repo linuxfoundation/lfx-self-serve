@@ -3,8 +3,9 @@
 
 import { DatePipe } from '@angular/common';
 import { Component, computed, input, output } from '@angular/core';
-import { AUDIENCE_ATTACH_MAX_LIST_IDS, AUDIENCE_LAST_SENT_MATCH_REASONS } from '@lfx-one/shared/constants';
+import { AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS, AUDIENCE_ATTACH_MAX_LIST_IDS, AUDIENCE_LAST_SENT_MATCH_REASONS } from '@lfx-one/shared/constants';
 
+import { attachExceedsCombinedCap } from '@lfx-one/shared/utils';
 import type { AudienceLastSentEmail, AudienceListBrief, AudienceListRef, AudienceMasterListBrief, AudienceStandingExpansion } from '@lfx-one/shared/interfaces';
 
 /**
@@ -131,6 +132,12 @@ export class AudienceLastSentComponent {
    * equal these plus the send's own, so a newly ticked suppression can still be recorded.
    */
   public readonly pendingExclusionIds = input<readonly string[]>([]);
+  /**
+   * The current-registrants list id the attach sends as its EDITION rather than as a suppression
+   * id ('' when none). The attach strips it, and any `registrants:` placeholder for a list not
+   * created yet, from the posted suppressions, so the reuse limits must not count them either.
+   */
+  public readonly registrantsListId = input<string>('');
   /**
    * The standing standard list and the rows it stands for. The recorded exclusions arrive expanded
    * into those rows, so a past send that excluded the standing list itself is expanded the same way
@@ -304,19 +311,31 @@ export class AudienceLastSentComponent {
     if (email.suppressionLists.some((list) => list.missing)) {
       return 'A suppression list this send used no longer resolves. Copy the selection and review suppression instead.';
     }
-    // The BFF refuses more than AUDIENCE_ATTACH_MAX_LIST_IDS ids per array, while campaign-service
-    // can record a send with up to 200 include lists; reusing such a send always ended in a 400.
+    // An attach carries at most AUDIENCE_ATTACH_MAX_LIST_IDS ids per array and
+    // AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS on both sides together (campaign-service's own bounds),
+    // so a send past either cannot be reused in one attach.
     // The exclusions counted are what the attach actually POSTS: the send's own suppressions plus
-    // every current tick and Exclude mark (`pendingExclusionIds`). A list on BOTH sides is not
-    // subtracted: the attach refuses that overlap outright (it would drop an exclusion the operator
-    // chose), so the row is blocked for it here rather than offered and then refused.
+    // every current tick and Exclude mark (`pendingExclusionIds`), less the current-registrants
+    // list and its `registrants:` placeholder, which go up as the edition instead. A list on BOTH
+    // sides is not subtracted: the attach refuses that overlap outright (it would drop an exclusion
+    // the operator chose), so the row is blocked for it here rather than offered and then refused.
     const includeIds = new Set(usable.map((list) => list.listId));
-    const sentExclusions = new Set([...email.suppressionLists.map((list) => list.listId), ...this.pendingExclusionIds()]);
-    if ([...sentExclusions].some((id) => includeIds.has(id))) {
+    const registrantsId = this.registrantsListId();
+    // Every exclusion, registrants included, for the overlap check: campaign-service refuses a send
+    // whose include list is also the current-registrants list it excludes by edition.
+    const allExclusions = new Set([...email.suppressionLists.map((list) => list.listId), ...this.pendingExclusionIds()]);
+    // Only the posted suppression ids for the caps: the registrants list and its placeholder go up
+    // as the edition instead.
+    const sentExclusions = new Set([...allExclusions].filter((id) => !id.startsWith('registrants:') && (registrantsId === '' || id !== registrantsId)));
+    if ([...allExclusions].some((id) => includeIds.has(id))) {
       return 'A list this send went to is also excluded here. Remove that exclusion, or copy the selection and review it instead.';
     }
     if (usable.length > AUDIENCE_ATTACH_MAX_LIST_IDS || sentExclusions.size > AUDIENCE_ATTACH_MAX_LIST_IDS) {
       return `This send's lists, with the exclusions ticked here, come to more than ${AUDIENCE_ATTACH_MAX_LIST_IDS} on one side, more than one attach can carry. Copy the selection and narrow it instead.`;
+    }
+    // A send with one list is reused as its master, which campaign-service does not cap together.
+    if (attachExceedsCombinedCap(includeIds.size > 1 ? includeIds.size : 0, sentExclusions.size)) {
+      return `This send's lists and the exclusions ticked here come to more than ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS} together, more than one attach can carry. Copy the selection and narrow it instead.`;
     }
     return null;
   }

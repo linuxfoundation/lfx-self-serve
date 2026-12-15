@@ -991,6 +991,75 @@ describe('UserService meeting fetch failure propagation (GH-4780)', () => {
   });
 });
 
+describe('UserService.getUserMeetings Upcoming filter — no cached occurrences (#7185)', () => {
+  // Legacy/v1 meetings (e.g. a Zoom-hosted v1_meeting) can carry a stale series `start_time` with
+  // no `occurrences` array at all. Me lens must fall back to the upstream-resolved
+  // `next_occurrence_start_time` the same way Project lens already does (meetings-dashboard
+  // component, PR #7158), instead of sinking the series on its stale `start_time`.
+  const req = {} as unknown as Request;
+  const pastStartTime = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
+  const futureNextOccurrence = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    getUsernameFromAuth.mockReset();
+    getEffectiveEmail.mockReset();
+    getUsernameFromAuth.mockResolvedValue(null);
+    getEffectiveEmail.mockReturnValue('');
+  });
+
+  function stubCollaborators(service: UserService): void {
+    Object.assign(service, {
+      meetingService: { getMeetingProjectName: async (_req: Request, items: Meeting[]) => items, getCommitteeNameMap: async () => new Map<string, string>() },
+      accessCheckService: {
+        addAccessToResources: async (_req: Request, items: Meeting[]) => items,
+        addPastMeetingSummaryAccessToResources: async (_req: Request, items: Meeting[]) => items,
+      },
+    });
+  }
+
+  it('keeps a recurring meeting with a stale start_time and no occurrences array when next_occurrence_start_time is still upcoming', async () => {
+    const meeting: Partial<Meeting> = {
+      id: 'v1_meeting:91031158397',
+      title: 'Legacy weekly sync',
+      start_time: pastStartTime,
+      next_occurrence_start_time: futureNextOccurrence,
+      duration: 60,
+      recurrence: { type: 2, repeat_interval: 1 },
+    };
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_meeting') return queryPage([meeting]);
+      return queryPage([]);
+    });
+    const service = new UserService();
+    stubCollaborators(service);
+
+    const result = await service.getUserMeetings(req);
+
+    expect(result.map((m) => m.id)).toEqual(['v1_meeting:91031158397']);
+  });
+
+  it('drops a recurring meeting with a stale start_time, no occurrences array, and no next_occurrence_start_time', async () => {
+    const meeting: Partial<Meeting> = {
+      id: 'v1_meeting:ended-series',
+      title: 'Cancelled weekly sync',
+      start_time: pastStartTime,
+      duration: 60,
+      recurrence: { type: 2, repeat_interval: 1 },
+    };
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_meeting') return queryPage([meeting]);
+      return queryPage([]);
+    });
+    const service = new UserService();
+    stubCollaborators(service);
+
+    const result = await service.getUserMeetings(req);
+
+    expect(result).toEqual([]);
+  });
+});
+
 describe('UserService.getPendingActions meeting rows (GH-3311)', () => {
   const req = {} as unknown as Request;
   const email = 'invitee@example.com';

@@ -112,6 +112,35 @@ export class MeetingComposerHostComponent {
   protected readonly isEditMode: Signal<boolean> = this.formService.isEditMode;
   protected readonly isOccurrenceEdit: Signal<boolean> = this.formService.isOccurrenceEdit;
   /**
+   * Whether this open hydrates from an existing record before the organizer sees it (#6847).
+   * @description Edit and duplicate both load a meeting before the form can be used, which is why the
+   * free-navigation chrome (no stepper lock, no live preview, no Back) is gated on this rather than on
+   * {@link isEditMode} alone — see {@link MeetingComposerFormService#needsHydration}.
+   */
+  protected readonly needsHydration: Signal<boolean> = this.formService.needsHydration;
+  /** Drawer header title — the only one of the three modes without its own save-button label to match. */
+  protected readonly headerTitle: Signal<string> = computed(() => {
+    switch (this.formService.mode()) {
+      case 'edit':
+        return 'Edit meeting';
+      case 'duplicate':
+        return 'Duplicate meeting';
+      default:
+        return 'Create meeting';
+    }
+  });
+  /** Footer submit button label, matching {@link headerTitle}'s per-mode wording. */
+  protected readonly submitLabel: Signal<string> = computed(() => {
+    switch (this.formService.mode()) {
+      case 'edit':
+        return 'Save changes';
+      case 'duplicate':
+        return 'Duplicate meeting';
+      default:
+        return 'Create meeting';
+    }
+  });
+  /**
    * What the edit-scope banner says this open changes, or `null` when there is no scope to state.
    * @description Only a recurring meeting has two scopes, so a one-off edit and a create show no banner.
    * `occurrence` names the occurrence by its *saved* start in the series timezone — the form's start is
@@ -150,7 +179,7 @@ export class MeetingComposerHostComponent {
       return false;
     }
 
-    return this.isEditMode() || this.activeIndex() + 1 <= this.formService.sectionAdvanceLimit();
+    return this.needsHydration() || this.activeIndex() + 1 <= this.formService.sectionAdvanceLimit();
   });
   /**
    * Gated on whole-form validity, which is the same rule `validateForSubmit()` applies.
@@ -397,6 +426,8 @@ export class MeetingComposerHostComponent {
 
     const wasEditMode = this.formService.isEditMode();
     const wasOccurrenceEdit = this.formService.isOccurrenceEdit();
+    const context = this.composer.context();
+    const saved = context ? { mode: context.mode, meetingUid: context.meetingUid } : null;
     const savedEdit = this.redesign() && wasEditMode ? this.redesignEditToast() : null;
 
     // `submit()` completes without emitting when the save outlived its open, so reaching here always
@@ -420,14 +451,15 @@ export class MeetingComposerHostComponent {
           this.announceCreatedMeeting(meeting);
         }
 
-        this.composer.notifySaved();
+        this.composer.notifySaved(saved);
         this.composer.close();
       });
   }
 
   /** The occurrence is gone, so there is nothing left to edit; the cancel dialog has already confirmed it. */
   protected onOccurrenceCancelled(): void {
-    this.composer.notifySaved();
+    const context = this.composer.context();
+    this.composer.notifySaved(context ? { mode: context.mode, meetingUid: context.meetingUid } : null);
     this.composer.close();
   }
 
@@ -618,7 +650,7 @@ export class MeetingComposerHostComponent {
     }
 
     this.toast.show({ variant: 'dark', message: 'Meeting deleted', description: description.join(' · ') });
-    this.composer.notifySaved();
+    this.composer.notifySaved({ mode: 'edit', meetingUid: meeting.id });
     // A late result must not close a composer opened since for another meeting.
     if (!this.composer.isOpen() || this.composer.context()?.meetingUid === meeting.id) {
       this.composer.close();

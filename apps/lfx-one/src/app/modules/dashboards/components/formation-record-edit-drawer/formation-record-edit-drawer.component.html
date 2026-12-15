@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<lfx-ui-drawer heading="Edit stage and legal entity" data-testid="formation-record-edit-drawer">
+<lfx-ui-drawer heading="Edit formation stage and legal entity" data-testid="formation-record-edit-drawer">
   @if (loading()) {
     <p class="text-ui-neutral-600" role="status" data-testid="formation-record-edit-loading">Loading the current record…</p>
   } @else if (loadFailed()) {
@@ -22,7 +22,7 @@
       </div>
     }
 
-    <lfx-ui-select label="Stage" [(value)]="stage" data-testid="formation-record-stage">
+    <lfx-ui-select label="Formation Stage" [(value)]="stage" data-testid="formation-record-stage">
       @for (option of stageOptions(); track option.value) {
         <lfx-ui-option [value]="option.value" [label]="option.label" [disabled]="option.disabled" />
       }

@@ -59,8 +59,8 @@ import {
   findPendingInvitationForCommittee,
   getGroupCommands,
   getGroupEditLink,
-  hasMeetingEnded,
   invitationRequiresOrganization,
+  isMeetingStillUpcoming,
 } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { CommitteeService } from '@services/committee.service';
@@ -578,14 +578,7 @@ export class CommitteeViewComponent {
   // one occurrence is non-cancelled and non-ended (for recurring), or the meeting itself hasn't
   // ended (for one-time). This is what the Meetings tab's "Upcoming" view actually shows, so the
   // badge count is guaranteed to match the tab list.
-  public upcomingMeetingsFiltered: Signal<Meeting[]> = computed(() =>
-    this.upcomingMeetings().filter((m) => {
-      if (m.occurrences?.length) {
-        return m.occurrences.some((o) => o.status !== 'cancel' && !hasMeetingEnded(m, o));
-      }
-      return !hasMeetingEnded(m);
-    })
-  );
+  public upcomingMeetingsFiltered: Signal<Meeting[]> = computed(() => this.upcomingMeetings().filter((m) => isMeetingStillUpcoming(m)));
 
   // -- Tab visibility signals --
   // Same rule the BFF roster endpoint enforces (basic_profile, writer or auditor), plus the

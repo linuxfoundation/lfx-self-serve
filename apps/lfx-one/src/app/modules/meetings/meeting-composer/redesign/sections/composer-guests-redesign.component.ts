@@ -70,7 +70,7 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
    */
   protected onGuestsAdd(chips: ComposerGuestChip[]): void {
     const guests = chips.map((chip) => (chip.first_name.trim() && chip.last_name.trim() ? this.toGuest(chip) : null));
-    this.completeNames(chips, guests, 0);
+    this.completeNames(chips, guests, new Array<boolean>(chips.length).fill(false), 0);
   }
 
   /** Add me can be pressed from the Groups tab; the new row and its focus are on People. */
@@ -123,32 +123,40 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
     });
   }
 
-  /** Asks for the names of the nameless guests in turn; a cancel stops and hands the rest back to the field. */
-  private completeNames(chips: ComposerGuestChip[], guests: (Record<string, unknown> | null)[], from: number): void {
+  /**
+   * Asks for the names of the nameless guests in turn; a cancel stops and hands the rest back to the field.
+   * @param hostEdited Parallel to `guests` — `true` at an index whose entry was filled in through the manual
+   *   dialog (the one guest-add path that shows an explicit "Meeting Host" checkbox), so `addBatch` can tell
+   *   that guest's host value apart from a chip that already had both names and never saw the checkbox (#6991
+   *   review, round 6).
+   */
+  private completeNames(chips: ComposerGuestChip[], guests: (Record<string, unknown> | null)[], hostEdited: boolean[], from: number): void {
     const next = guests.findIndex((guest, index) => index >= from && guest === null);
     if (next === -1) {
-      this.addBatch(guests);
+      this.addBatch(guests, hostEdited);
       return;
     }
 
     this.openManualDialog(this.toGuest(chips[next]), (guest) => {
       if (guest) {
         guests[next] = guest;
-        this.completeNames(chips, guests, next + 1);
+        hostEdited[next] = true;
+        this.completeNames(chips, guests, hostEdited, next + 1);
         return;
       }
       this.guestsInput()?.restore(chips.filter((_, index) => index >= next && guests[index] === null));
-      this.addBatch(guests);
+      this.addBatch(guests, hostEdited);
     });
   }
 
   /** Adds the batch silently, in field order, then announces it once. */
-  private addBatch(guests: (Record<string, unknown> | null)[]): void {
+  private addBatch(guests: (Record<string, unknown> | null)[], hostEdited: boolean[]): void {
     // Each add goes to the top, so the last guest goes first.
     const added = guests
-      .filter((guest): guest is Record<string, unknown> => guest !== null)
+      .map((guest, index) => (guest ? { guest, hostEdited: hostEdited[index] } : null))
+      .filter((entry): entry is { guest: Record<string, unknown>; hostEdited: boolean } => entry !== null)
       .reverse()
-      .map((guest) => this.addDirectGuest(guest, false))
+      .map((entry) => this.addDirectGuest(entry.guest, false, entry.hostEdited))
       .filter((guest) => guest !== null);
     if (added.length === 1) {
       void this.liveAnnouncer.announce(`${this.guestLabel(added[0])} added to the guest list.`, 'polite');

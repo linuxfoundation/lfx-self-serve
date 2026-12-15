@@ -221,7 +221,7 @@ class ProjectContextService {
   activeContext: Signal<ProjectContext | null>; // foundation- or project-scoped, computed
   menuContext: Signal<ProjectContext | null>; // the nav selector's context: activeContext, or the previewed lens's slot (#4208)
   isFoundationContext: Signal<boolean>; // true when the active context is a foundation
-  canWrite: Signal<boolean>; // resolved via ProjectService.getProject()
+  canWrite: Signal<boolean>; // activeProject.writer — one ProjectService.getProject(slug, false, PROJECT_ACCESS_LOOKUP) fetch (#6980)
 
   // Formation signals (GH-1955) — derived off the same activeProject fetch as canWrite, so
   // consumers (e.g. FormationCardComponent, ProjectDashboardComponent) share one call instead
@@ -232,7 +232,7 @@ class ProjectContextService {
   isActiveProjectInFormation: Signal<boolean>;
   activeProjectFormationSubStage: Signal<string | null>;
   isActiveProjectConfidential: Signal<boolean>; // true only for ProjectStage.FormationConfidential
-  projectSettingsAccess: Signal<ProjectSettingsAccess | null>; // writer, or auditor via getProject(uid, { auditor: true }); gates every settings read
+  projectSettingsAccess: Signal<ProjectSettingsAccess | null>; // writer || auditor, read off the same PROJECT_ACCESS_LOOKUP fetch (no separate probe); gates every settings read
   activeProjectAnnouncementDate: Signal<string | null>; // settings read, formation-stage only, and only when projectSettingsAccess.canRead
   activeProjectAnnouncementDateLoading: Signal<boolean>;
   activeProjectAnnouncementDateHasError: Signal<boolean>;

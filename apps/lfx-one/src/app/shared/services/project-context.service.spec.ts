@@ -7,6 +7,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ApplicationRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { PROJECT_ACCESS_LOOKUP } from '@lfx-one/shared/constants';
 import { Project, ProjectContext } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { SsrCookieService } from 'ngx-cookie-service-ssr';
@@ -178,16 +179,13 @@ describe('ProjectContextService — Formation signals (GH-1955)', () => {
   it('resolves the announcement date for a formation-stage auditor who is not a writer', () => {
     const httpGet = TestBed.inject(HttpClient).get as ReturnType<typeof vi.fn>;
     httpGet.mockReturnValue(of({ announcement_date: '2026-10-01' }));
-    getProject.mockImplementation((_id: string, _current?: boolean, options?: { auditor?: boolean }) => {
-      if (options?.auditor) {
-        return of({ ...project('Formation - Engaged', 'auditor-project'), auditor: true });
-      }
-      return of(project('Formation - Engaged', 'auditor-project'));
-    });
+    // One PROJECT_ACCESS_LOOKUP response carries the auditor answer (#6980) — no separate probe.
+    getProject.mockReturnValue(of({ ...project('Formation - Engaged', 'auditor-project'), writer: false, meetingCoordinator: false, auditor: true }));
     service.setProject({ ...CONTEXT, uid: 'auditor-project' }, false);
     TestBed.inject(ApplicationRef).tick();
 
-    expect(getProject).toHaveBeenCalledWith('auditor-project', false, { auditor: true });
+    expect(getProject).toHaveBeenCalledWith(CONTEXT.slug, false, PROJECT_ACCESS_LOOKUP);
+    expect(getProject).not.toHaveBeenCalledWith(expect.anything(), false, { auditor: true });
     expect(httpGet).toHaveBeenCalledWith('/api/projects/auditor-project/permissions');
     expect(service.activeProjectAnnouncementDate()).toBe('2026-10-01');
     expect(service.activeProjectAnnouncementDateReadable()).toBe(true);
@@ -210,16 +208,12 @@ describe('ProjectContextService — Formation signals (GH-1955)', () => {
   it('does not read project settings for a formation-stage caller who is neither writer nor auditor (GH-2794)', () => {
     const httpGet = TestBed.inject(HttpClient).get as ReturnType<typeof vi.fn>;
     httpGet.mockClear();
-    getProject.mockImplementation((_id: string, _current?: boolean, options?: { auditor?: boolean }) => {
-      if (options?.auditor) {
-        return of({ ...project('Formation - Engaged', 'visitor-project'), auditor: false });
-      }
-      return of(project('Formation - Engaged', 'visitor-project'));
-    });
+    getProject.mockReturnValue(of({ ...project('Formation - Engaged', 'visitor-project'), writer: false, meetingCoordinator: false, auditor: false }));
     service.setProject({ ...CONTEXT, uid: 'visitor-project' }, false);
     TestBed.inject(ApplicationRef).tick();
 
-    expect(getProject).toHaveBeenCalledWith('visitor-project', false, { auditor: true });
+    expect(getProject).toHaveBeenCalledWith(CONTEXT.slug, false, PROJECT_ACCESS_LOOKUP);
+    expect(getProject).not.toHaveBeenCalledWith(expect.anything(), false, { auditor: true });
     expect(httpGet).not.toHaveBeenCalled();
     expect(service.activeProjectAnnouncementDate()).toBeNull();
     expect(service.activeProjectAnnouncementDateHasError()).toBe(false);
@@ -230,12 +224,8 @@ describe('ProjectContextService — Formation signals (GH-1955)', () => {
   it('does not read settings when the auditor check fails (GH-2794)', () => {
     const httpGet = TestBed.inject(HttpClient).get as ReturnType<typeof vi.fn>;
     httpGet.mockClear();
-    getProject.mockImplementation((_id: string, _current?: boolean, options?: { auditor?: boolean }) => {
-      if (options?.auditor) {
-        return of(null);
-      }
-      return of(project('Formation - Engaged', 'failed-auditor'));
-    });
+    // The BFF leaves auditor undefined when the check fails — unknown reads as no access.
+    getProject.mockReturnValue(of({ ...project('Formation - Engaged', 'failed-auditor'), writer: false, meetingCoordinator: false }));
     service.setProject({ ...CONTEXT, uid: 'failed-auditor' }, false);
     TestBed.inject(ApplicationRef).tick();
 
@@ -245,15 +235,10 @@ describe('ProjectContextService — Formation signals (GH-1955)', () => {
     expect(service.activeProjectAnnouncementDateHasError()).toBe(false);
   });
 
-  it('treats a writer flag on the auditor-check response as allowed to read settings', () => {
+  it('lets a writer read settings though the server leaves auditor undefined for writers', () => {
     const httpGet = TestBed.inject(HttpClient).get as ReturnType<typeof vi.fn>;
     httpGet.mockReturnValue(of({ announcement_date: '2026-11-01' }));
-    getProject.mockImplementation((_id: string, _current?: boolean, options?: { auditor?: boolean }) => {
-      if (options?.auditor) {
-        return of({ ...project('Formation - Engaged', 'stale-writer'), writer: true });
-      }
-      return of(project('Formation - Engaged', 'stale-writer'));
-    });
+    getProject.mockReturnValue(of({ ...project('Formation - Engaged', 'stale-writer'), writer: true }));
     service.setProject({ ...CONTEXT, uid: 'stale-writer' }, false);
     TestBed.inject(ApplicationRef).tick();
 
@@ -262,16 +247,11 @@ describe('ProjectContextService — Formation signals (GH-1955)', () => {
     expect(service.projectSettingsAccess()).toEqual({ uid: 'stale-writer', canRead: true });
   });
 
-  it('does not read settings when the project changes before the auditor check resolves', () => {
+  it('does not read settings when the project changes before its access lookup resolves', () => {
     const httpGet = TestBed.inject(HttpClient).get as ReturnType<typeof vi.fn>;
     httpGet.mockClear();
     const pending = new Subject<Project | null>();
-    getProject.mockImplementation((_id: string, _current?: boolean, options?: { auditor?: boolean }) => {
-      if (options?.auditor) {
-        return pending;
-      }
-      return of(project('Formation - Engaged', 'pending-formation'));
-    });
+    getProject.mockReturnValue(pending);
     service.setProject({ ...CONTEXT, uid: 'pending-formation' }, false);
     TestBed.inject(ApplicationRef).tick();
 
@@ -399,17 +379,17 @@ describe('ProjectContextService — canWriteMeetings', () => {
   /** Cache keys the stub actually went out for — one entry per HTTP round trip. */
   let fetchedKeys: string[];
 
-  const setup = (responses: { plain: Partial<Project> | null; coordinator?: Partial<Project> | null }, authenticated = true): ProjectContextService => {
+  const setup = (response: Partial<Project> | null, authenticated = true): ProjectContextService => {
     fetchedKeys = [];
-    // Memoized per cache key, the way `ProjectService.getProject` is (`shareReplay` behind a
-    // `${slug}:${current}[:mc]` map). Without that, two gates reading the same key would look like two
+    // Memoized per cache key, the way `ProjectService.getProject` is (one `shareReplay` entry per
+    // `${slug}[:mc][:aud]` key). Without that, two gates reading the same key would look like two
     // requests here and the round-trip assertions below would measure nothing real.
     const cache = new Map<string, Observable<Partial<Project> | null>>();
-    const getProject = vi.fn((slug: string, current: boolean, options?: { meetingCoordinator?: boolean }) => {
-      const key = `${slug}:${current}${options?.meetingCoordinator ? ':mc' : ''}`;
+    const getProject = vi.fn((slug: string, _current: boolean, options?: { meetingCoordinator?: boolean; auditor?: boolean }) => {
+      const key = `${slug}${options?.meetingCoordinator ? ':mc' : ''}${options?.auditor ? ':aud' : ''}`;
       if (!cache.has(key)) {
         fetchedKeys.push(key);
-        cache.set(key, of(options?.meetingCoordinator ? (responses.coordinator ?? null) : responses.plain));
+        cache.set(key, of(response));
       }
       return cache.get(key)!;
     });
@@ -446,57 +426,59 @@ describe('ProjectContextService — canWriteMeetings', () => {
     return service;
   };
 
-  it('grants a project writer without asking for the coordinator role', () => {
-    const service = setup({ plain: { writer: true } });
+  it('grants a project writer from the one shared access lookup', () => {
+    const service = setup({ writer: true });
 
     expect(service.canWriteMeetings()).toBe(true);
-    // The upstream skips the `meeting_coordinator` FGA check for writers anyway, so the `:mc` request
-    // could only echo what this one already said — and it would land on every page.
-    expect(fetchedKeys).toEqual([`${CONTEXT.slug}:false`]);
+    // One PROJECT_ACCESS_LOOKUP key (#6980): the server skips the coordinator check for writers, so
+    // a writer pays nothing for asking.
+    expect(fetchedKeys).toEqual([`${CONTEXT.slug}:mc:aud`]);
   });
 
-  it('grants a non-writer who holds the coordinator role', () => {
-    const service = setup({ plain: { writer: false }, coordinator: { writer: false, meetingCoordinator: true } });
+  it('grants a non-writer who holds the coordinator role, from the same single lookup', () => {
+    const service = setup({ writer: false, meetingCoordinator: true, auditor: false });
 
     expect(service.canWriteMeetings()).toBe(true);
-    expect(fetchedKeys).toEqual([`${CONTEXT.slug}:false`, `${CONTEXT.slug}:false:mc`]);
+    expect(fetchedKeys).toEqual([`${CONTEXT.slug}:mc:aud`]);
   });
 
   it('refuses a non-writer who holds neither role', () => {
-    const service = setup({ plain: { writer: false }, coordinator: { writer: false, meetingCoordinator: false } });
+    const service = setup({ writer: false, meetingCoordinator: false, auditor: false });
 
     expect(service.canWriteMeetings()).toBe(false);
+    expect(fetchedKeys).toEqual([`${CONTEXT.slug}:mc:aud`]);
   });
 
   // The coordinator check returns `undefined` rather than `false` when the FGA call itself failed, so
   // "unknown" must not read as a grant.
   it('refuses when the coordinator check could not be resolved', () => {
-    const service = setup({ plain: { writer: false }, coordinator: { writer: false } });
+    const service = setup({ writer: false, auditor: false });
 
     expect(service.canWriteMeetings()).toBe(false);
   });
 
   it('refuses when the project could not be fetched at all', () => {
-    const service = setup({ plain: null, coordinator: null });
+    const service = setup(null);
 
     expect(service.canWriteMeetings()).toBe(false);
   });
 
-  it('shares the plain fetch with the writer-only gate', () => {
-    const service = setup({ plain: { writer: true } });
+  it('shares the one access lookup with the writer-only gate and settings access', () => {
+    const service = setup({ uid: CONTEXT.uid, writer: true });
 
     expect(service.canWrite()).toBe(true);
     expect(service.canWriteMeetings()).toBe(true);
-    // Both gates read the same cache key, which `projectQueryParamGuard` has already populated on
+    expect(service.projectSettingsAccess()).toEqual({ uid: CONTEXT.uid, canRead: true });
+    // Every gate reads the same cache key, which `projectQueryParamGuard` has already populated on
     // every navigation — so between them they add nothing.
-    expect(fetchedKeys).toEqual([`${CONTEXT.slug}:false`]);
+    expect(fetchedKeys).toEqual([`${CONTEXT.slug}:mc:aud`]);
   });
 
   // `/api/projects/:slug` is session-authenticated, so with no session it answers 401 and the gate
   // lands on `false` through its `catchError` — after paying for the round trip on the SSR critical
   // path. The two sibling gates on this service already skip it for exactly that reason.
   it('asks for nothing while the session is unresolved', () => {
-    const service = setup({ plain: { writer: true } }, false);
+    const service = setup({ writer: true }, false);
 
     expect(service.canWriteMeetings()).toBe(false);
     expect(fetchedKeys).toEqual([]);
@@ -506,7 +488,7 @@ describe('ProjectContextService — canWriteMeetings', () => {
   // per navigation and never again — so a session that settled after the context left every meeting
   // surface reading a `false` computed before there was anyone to compute it for.
   it('re-resolves once the session lands, rather than staying closed', () => {
-    const service = setup({ plain: { writer: true } }, false);
+    const service = setup({ writer: true }, false);
     expect(service.canWriteMeetings()).toBe(false);
 
     TestBed.inject(UserService).authenticated.set(true);
@@ -527,26 +509,22 @@ describe('ProjectContextService — meetingWriteAccess pairing', () => {
   const OTHER: ProjectContext = { uid: 'proj-2', name: 'Project Two', slug: 'project-two' };
 
   /**
-   * One subject per probe, so each project's answer lands exactly when the test says it does.
-   * `meetingWriteAccessFor` asks twice for a project the writer relation does not cover - once
-   * plainly, then again with `meetingCoordinator` - and the two have to be answerable separately
-   * or the second probe would silently inherit the first one's reply.
+   * One subject per project, so each project's answer lands exactly when the test says it does.
+   * `meetingWriteAccessFor` asks once, with `PROJECT_ACCESS_LOOKUP` (#6980), so one reply carries
+   * both the writer and the coordinator answer.
    */
   const answers = new Map<string, Subject<Partial<Project> | null>>();
 
-  const answerFor = (slug: string, meetingCoordinator = false): Subject<Partial<Project> | null> => {
-    const key = `${slug}:${meetingCoordinator}`;
-    if (!answers.has(key)) {
-      answers.set(key, new Subject<Partial<Project> | null>());
+  const answerFor = (slug: string): Subject<Partial<Project> | null> => {
+    if (!answers.has(slug)) {
+      answers.set(slug, new Subject<Partial<Project> | null>());
     }
-    return answers.get(key)!;
+    return answers.get(slug)!;
   };
 
   const setup = (): ProjectContextService => {
     answers.clear();
-    const getProject = vi.fn((slug: string, _current?: boolean, options?: { meetingCoordinator?: boolean }) =>
-      answerFor(slug, options?.meetingCoordinator === true).asObservable()
-    );
+    const getProject = vi.fn((slug: string) => answerFor(slug).asObservable());
 
     TestBed.configureTestingModule({
       providers: [
@@ -591,10 +569,8 @@ describe('ProjectContextService — meetingWriteAccess pairing', () => {
     expect(service.activeContextUid()).toBe(OTHER.uid);
     expect(service.meetingWriteAccess()).toEqual({ contextUid: CONTEXT.uid, canWrite: true });
 
-    // Not a writer, so the coordinator probe follows; both have to answer before the verdict lands.
-    answerFor(OTHER.slug).next({ writer: false });
-    TestBed.inject(ApplicationRef).tick();
-    answerFor(OTHER.slug, true).next({ writer: false });
+    // Not a writer and not a coordinator: the one access lookup answers both before the verdict lands.
+    answerFor(OTHER.slug).next({ writer: false, meetingCoordinator: false });
     TestBed.inject(ApplicationRef).tick();
     expect(service.meetingWriteAccess()).toEqual({ contextUid: OTHER.uid, canWrite: false });
   });
@@ -754,5 +730,47 @@ describe('ProjectContextService — project query param sync', () => {
 
     expect(param('project')).toBe('foundation-a');
     expect(param('event')).toBe('https://events.example.com/newer');
+  });
+});
+
+describe('ProjectContextService — marketing-only foundation seed (#6980)', () => {
+  const foundation = {
+    uid: 'tlf-uid',
+    slug: 'tlf',
+    name: 'The Linux Foundation',
+    logo_url: '',
+    stage: 'Active',
+    writer: false,
+    meetingCoordinator: false,
+    auditor: false,
+  } as unknown as Project;
+
+  it('reuses the seed lookup for activeProject, so the seeded foundation costs one project read', () => {
+    const httpGet = vi.fn((url: string) => (url === '/api/projects/tlf' ? of(foundation) : of({})));
+    TestBed.configureTestingModule({
+      providers: [
+        // The real ProjectService cache, so the seed → activeProject reuse is what the assertion measures.
+        { provide: HttpClient, useValue: { get: httpGet, post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() } },
+        { provide: SsrCookieService, useValue: { get: vi.fn(), set: vi.fn(), delete: vi.fn() } },
+        { provide: CookieRegistryService, useValue: { registerCookie: vi.fn(), unregisterCookie: vi.fn() } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(true) } },
+        { provide: LensService, useValue: { activeLens: signal('foundation'), menuLens: signal('foundation'), previewingMenuLens: signal(false) } },
+        {
+          provide: PersonaService,
+          useValue: { isMarketingAuditor: signal(true), isCampaignManager: signal(false), marketingGrantSlug: signal(null), currentPersona: signal(null) },
+        },
+        { provide: Router, useValue: { getCurrentNavigation: () => null, parseUrl: vi.fn(), serializeUrl: vi.fn(), url: '/' } },
+        { provide: Location, useValue: { replaceState: vi.fn(), path: () => '/' } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
+      ],
+    });
+    TestBed.inject(UserService).authenticated.set(true);
+    const service = TestBed.inject(ProjectContextService);
+    TestBed.inject(ApplicationRef).tick();
+    TestBed.inject(ApplicationRef).tick();
+
+    expect(service.activeContext()?.slug).toBe('tlf');
+    expect(service.activeProject()).toEqual(foundation);
+    expect(httpGet.mock.calls.filter(([url]) => url === '/api/projects/tlf')).toHaveLength(1);
   });
 });

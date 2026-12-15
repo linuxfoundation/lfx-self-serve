@@ -24,7 +24,7 @@ import { finalize, NEVER, take, takeUntil } from 'rxjs';
 import { MeetingEditScopeModalComponent } from '../components/meeting-edit-scope-modal/meeting-edit-scope-modal.component';
 
 /**
- * Edit Meeting on the meetings home page, following the legacy meeting card's flow.
+ * Edit Meeting and Duplicate Meeting on the meetings home page, following the legacy meeting card's flow.
  * @description Re-reads the meeting first, since the feed's `organizer` may be stale, then asks a recurring meeting's
  * scope and opens the composer on the series or on one date. Provided by the page, so leaving it drops a pending check.
  */
@@ -62,6 +62,14 @@ export class MeetingsHomeEditService {
         next: (fresh) => this.openEditor(row, fresh, section, drawer, seriesOnly),
         error: (error: unknown) => this.reportCheckFailure(error),
       });
+  }
+
+  /**
+   * Opens the composer to duplicate a meeting, from its live record or, for an ended date, its past record (#6847).
+   * @description The composer reads the source itself and refuses a viewer who is no longer its organizer.
+   */
+  public duplicate(source: { meetingUid: string } | { sourcePastMeetingUid: string }, projectUid: string | undefined, drawer?: DialogRef | null): void {
+    this.leave(drawer, () => this.composer.open({ mode: 'duplicate', projectUid, ...source }));
   }
 
   private openEditor(row: MeetingHomeRow, fresh: Meeting, section?: MeetingComposerSectionId, drawer?: DialogRef | null, seriesOnly = false): void {

@@ -4,7 +4,7 @@ description: How to find a past meeting, read its attendance, watch its recordin
 audience: [all]
 product_area: Meetings
 tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary, delete recording]
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 intercom_collection: Meetings
 ---
 
@@ -37,6 +37,7 @@ When the meeting has participants, the page summarizes attendance:
 - **Watch Recording** opens the recording in a new tab.
 - **AI Summary** opens the meeting's AI-generated summary. Organizers and Meeting Hosts also see an **Approved** or **Pending** badge here.
 - **Reconcile Attendance** is for organizers. It lets them review how people in the Zoom attendance record were matched to LFX users and correct the matches. See [Reconcile Attendance](../reconcile-attendance/).
+- **Duplicate meeting** is for organizers. It opens the meeting composer prefilled from this meeting. See [Duplicate a meeting](../manage-meetings/#duplicate-a-meeting).
 
 The page also shows the meeting's **Agenda** and its **Resources**, which are the files and links attached to the meeting. Organizers always see **Resources**, so they can add to it with **Manage**. Everyone else sees it only when it has something in it.
 

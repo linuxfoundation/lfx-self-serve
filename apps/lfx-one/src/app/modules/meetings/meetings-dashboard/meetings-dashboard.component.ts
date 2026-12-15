@@ -43,7 +43,6 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   countMeetingDatesBefore,
-  getActiveOccurrences,
   getApplicableMeetingRsvp,
   getCurrentOrNextOccurrence,
   getLargestSessionShareUrl,
@@ -51,13 +50,12 @@ import {
   getPastMeetingStartTimeMs,
   getPublicProjectCalendarPath,
   getUpcomingMeetingStartTime,
-  hasMeetingEnded,
-  hasUpcomingOccurrenceEnded,
   isMeetingAccepted,
   isMeetingHiddenAsDeclined,
   isMeetingInviteResponsesEnabled,
   isMeetingOrganizedByViewer,
   isMeetingPendingRsvp,
+  isMeetingStillUpcoming,
   meetingToCalendarEvents,
   resolveMeetingCalendarClickRoute,
   sortPastMeetingsDescending,
@@ -936,27 +934,10 @@ export class MeetingsDashboardComponent {
     // and linuxfoundation/lfx-self-serve-ops#1471), so this client-side, occurrence-aware check is the only
     // filter: it excludes a meeting once every occurrence (or the meeting itself, if non-recurring) has
     // ended, and keeps a recurring series whose root start_time is in the past but that still has future
-    // occurrences (#6770). getActiveOccurrences honors both of the list endpoint's cancellation signals
+    // occurrences (#6770). isMeetingStillUpcoming honors both of the list endpoint's cancellation signals
     // (meeting.cancelled_occurrences and a per-occurrence status: 'cancel' — see LFXV2-2057), so a cancelled
     // occurrence can't masquerade as the meeting's only active one and sink the whole series.
-    const activeMeetings = meetings.filter((meeting) => {
-      if (meeting.occurrences && meeting.occurrences.length > 0) {
-        const activeOccurrences = getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences);
-        if (activeOccurrences.some((occurrence) => !hasMeetingEnded(meeting, occurrence))) {
-          return true;
-        }
-      } else if (!hasMeetingEnded(meeting)) {
-        return true;
-      }
-      // The cached occurrences array found nothing still active (it's empty, or every cached entry is
-      // cancelled) — that array isn't guaranteed to carry every future occurrence (LFXV2-2054), so fall
-      // back to the upstream-resolved next_occurrence_start_time before concluding the series has really
-      // ended, instead of sinking a long-running series on a stale/narrow cached array. This never rescues
-      // a one-off meeting (it has no next_occurrence_start_time) or a series whose every cached occurrence
-      // is cancelled with no further next_occurrence_start_time — hasUpcomingOccurrenceEnded deliberately
-      // does not fall back to the series' own (possibly-cancelled) start_time (PR #7158 review).
-      return !hasUpcomingOccurrenceEnded(meeting);
-    });
+    const activeMeetings = meetings.filter((meeting) => isMeetingStillUpcoming(meeting));
 
     return activeMeetings.sort((a, b) => {
       const occurrenceA = getCurrentOrNextOccurrence(a);

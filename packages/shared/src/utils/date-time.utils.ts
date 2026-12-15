@@ -365,6 +365,46 @@ export function startOfTodayInTimezone(timezone: string): Date {
 }
 
 /**
+ * First instant (epoch ms) of the calendar day after `nowMs`'s local date in `timeZone` (#6220) — where the viewer's "today" ends.
+ * @description `fromZonedTime` is the fast path. A zone that skips local midnight (America/Santiago's DST start) has no 00:00, and
+ * `fromZonedTime` then lands in the previous day, so a candidate is accepted only when it falls on the next local date and the
+ * millisecond before it does not; otherwise the boundary is binary-searched within six hours of the candidate. An invalid zone
+ * falls back to UTC.
+ */
+export function getStartOfNextDayInTimezone(nowMs: number, timeZone: string): number {
+  try {
+    const start = startOfNextLocalDay(nowMs, timeZone);
+    if (Number.isFinite(start)) return start;
+  } catch {
+    // Invalid zone: fall through to UTC.
+  }
+  return startOfNextLocalDay(nowMs, 'UTC');
+}
+
+function startOfNextLocalDay(nowMs: number, zone: string): number {
+  const localDate = (ms: number): string => formatInTimeZone(ms, zone, 'yyyy-MM-dd');
+  const [year, month, day] = localDate(nowMs).split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  const candidate = fromZonedTime(`${next}T00:00:00`, zone).getTime();
+  if (!Number.isFinite(candidate)) return Number.NaN;
+  // ISO dates compare correctly as strings.
+  if (localDate(candidate) >= next && localDate(candidate - 1) < next) return candidate;
+
+  const searchWindowMs = 6 * 60 * 60 * 1000;
+  let before = candidate - searchWindowMs;
+  let after = candidate + searchWindowMs;
+  while (after - before > 1) {
+    const mid = Math.floor((before + after) / 2);
+    if (localDate(mid) >= next) {
+      after = mid;
+    } else {
+      before = mid;
+    }
+  }
+  return after;
+}
+
+/**
  * Parses a 12-hour time string and returns hours and minutes.
  * Returns null for out-of-range input (e.g. '25:99 PM') — a 12-hour clock has hours 1–12, minutes 0–59.
  * Trimmed and anchored to mirror validTimeFormat(): callers like draft save bypass form validators,

@@ -390,8 +390,10 @@ router.get('/audience-builder/existing-master-lists', (req, res, next) => audien
 router.post('/audience-builder/preview-count', (req, res, next) => audienceBuilderController.previewCount(req, res, next));
 router.post('/audience-builder/lists/describe', (req, res, next) => audienceBuilderController.describeLists(req, res, next));
 router.post('/audience-builder/compose-master', (req, res, next) => audienceBuilderController.composeMaster(req, res, next));
-// `attach-existing` creates nothing in HubSpot: it records lists that already exist (an earlier
-// send's selection, or a master built before) as the brief's send audience.
+// `attach-existing` records lists that already exist (an earlier send's selection, or a master
+// built before) as the brief's send audience. It can also CREATE lists in HubSpot: the project's
+// standing `LFX Standard Suppressions - <project>` when every standard suppression is selected, and
+// one `<edition> - Current Registrants` per edition named. A repeat reuses them.
 router.post('/audience-builder/attach-existing', (req, res, next) => audienceBuilderController.attachExisting(req, res, next));
 router.post('/audience-builder/qa/run', (req, res, next) => audienceBuilderController.runQa(req, res, next));
 router.post('/audience-builder/custom/interpret', (req, res, next) => audienceBuilderController.interpretCustom(req, res, next));

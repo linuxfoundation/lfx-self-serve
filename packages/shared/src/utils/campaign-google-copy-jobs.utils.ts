@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  GOOGLE_DEMAND_GEN_DIRECT_RESPONSE_PROMPT,
   GOOGLE_DEMAND_GEN_HEADLINE_JOBS,
   GOOGLE_DESCRIPTION_PROMPT_CEILING_MARGIN,
   GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD,
@@ -69,10 +70,16 @@ export function googleDescriptionLengthPrompt(maxWidth: number, shortWidth?: num
   );
 }
 
-/** The prompt lines that give each Demand Gen headline and description its job, for an event brief. */
+/**
+ * The prompt lines that give each Demand Gen headline and description its job, for an event brief. Demand Gen reaches
+ * people who have not heard of the event (prospecting), so its copy is direct response (#7218, LF Ads on KubeCon EU
+ * 2027): specific to this event and aimed at registering, never generic positioning. Asked of every event brief, because
+ * the Targeting choice is made on the Implement tab, after the copy is written.
+ */
 export function googleDemandGenEventCopyJobsPrompt(): string {
   return [
     `- Headlines, one job each, from: ${GOOGLE_DEMAND_GEN_HEADLINE_JOBS.join('; ')}. Exactly one headline names the event. Apart from the event name, no two headlines share two or more meaningful words.`,
+    `- ${GOOGLE_DEMAND_GEN_DIRECT_RESPONSE_PROMPT}`,
     '- Descriptions: five different reasons to register, none restating a headline. They can echo the Search reasons (who it is for, what you will learn, logistics, team value).',
   ].join('\n');
 }

@@ -21,13 +21,13 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
 
 /**
  * Native registration through lfx-v2-event-service (epic #6524, D3). Every call carries the signed-in person's token through the shared
- * microservice proxy; there is no Cvent access and no fallback in LFX. `event_uid` comes only from `EventUidResolver`.
+ * microservice proxy; there is no Cvent access and no fallback in LFX. `event_uid` comes only from `EventUidResolver` (event service `/events/resolve` first, the warehouse as the fallback).
  * Nothing in here logs answers, contact details or the confirmation number: only the operation, the HTTP status and flags.
  */
 export class EventServiceRegistrationService {
   public constructor(
     private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
-    private readonly resolver: Pick<EventUidResolver, 'resolve'> = new EventUidResolver(),
+    private readonly resolver: Pick<EventUidResolver, 'resolveDetailed'> = new EventUidResolver(),
     private readonly events?: Pick<EventsService, 'getEventLinksBySlug'>
   ) {}
 
@@ -37,17 +37,16 @@ export class EventServiceRegistrationService {
    * now" (impersonation, rate limit, outage) propagate so the page never says "not registered" for a read that did not happen.
    */
   public async getPageState(req: Request, slug: string): Promise<EventRegisterPageState> {
-    let eventUid: string;
-    try {
-      eventUid = await this.eventUid(req, slug);
-    } catch (error) {
-      // The event service has no key for this slug (no warehouse row): it is not open in LFX, which is an answer, never an error state. A
-      // warehouse or service failure is not, and keeps propagating (the page says "temporarily unavailable" for those only).
-      if (error instanceof ResourceNotFoundError) {
-        return this.unavailable(req, slug);
-      }
-      throw error;
+    // No key for this slug is an answer ("not open in LFX"), never an error state; the event service's `not_served` also brings the event's Cvent
+    // page for the fallback link. A warehouse failure is not an answer and keeps propagating (the page says "temporarily unavailable" for those only).
+    const resolution = await this.resolver.resolveDetailed(req, slug);
+    if (resolution.kind === 'not_served') {
+      return this.unavailable(req, slug, resolution.registrationUrl);
     }
+    if (resolution.kind === 'none') {
+      return this.unavailable(req, slug);
+    }
+    const eventUid = resolution.value.eventUid;
     const base = `/events/${encodeURIComponent(eventUid)}`;
 
     const settings = await this.orNull(this.call<EventServiceSettingsResponse>(req, `${base}/settings`, 'GET'));
@@ -140,11 +139,11 @@ export class EventServiceRegistrationService {
   }
 
   private async eventUid(req: Request, slug: string): Promise<string> {
-    const resolved = await this.resolver.resolve(req, slug);
-    if (!resolved) {
+    const resolution = await this.resolver.resolveDetailed(req, slug);
+    if (resolution.kind !== 'found') {
       throw new ResourceNotFoundError('Event', slug, { operation: EVENT_SERVICE_REGISTRATION_OPERATION });
     }
-    return resolved.eventUid;
+    return resolution.value.eventUid;
   }
 
   private async call<T>(req: Request, path: string, method: 'GET' | 'POST', data?: unknown, headers?: Record<string, string>): Promise<T> {

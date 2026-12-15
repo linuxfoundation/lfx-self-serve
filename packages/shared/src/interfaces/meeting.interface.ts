@@ -957,6 +957,10 @@ export interface MeetingRegistrantWithState extends MeetingRegistrant {
   rsvpStatus?: RsvpResponse;
   /** Added through "Add myself"; the only guest whose LFID and avatar go on the create body */
   selfAdded?: boolean;
+  /** Set by the composer when the organizer explicitly toggles Meeting Host, so a duplicate-mode guest-load retry can tell a real edit from an untouched default even when the edited value equals the default */
+  hostEdited?: boolean;
+  /** Set by the composer when the organizer explicitly changes attendance, so a duplicate-mode guest-load retry can tell a real edit from an untouched default even when the edited value equals the default */
+  attendanceEdited?: boolean;
 }
 
 /**
@@ -2541,8 +2545,8 @@ export interface MeetingAttachmentOperationResults {
   links: { successes: MeetingAttachment[]; failures: { linkName: string; error: unknown }[] };
 }
 
-/** Whether the meeting composer is creating a new meeting or editing an existing one. */
-export type MeetingComposerMode = 'create' | 'edit';
+/** Whether the meeting composer is creating a new meeting, editing an existing one, or duplicating a past/existing one into a new draft. */
+export type MeetingComposerMode = 'create' | 'edit' | 'duplicate';
 
 /**
  * Identifier of a meeting composer section.
@@ -2645,8 +2649,18 @@ export interface MeetingComposerInitOptions {
  */
 export interface MeetingComposerContext {
   mode: MeetingComposerMode;
-  /** Required in edit mode — the meeting being edited. */
+  /**
+   * Required in edit mode — the meeting being edited.
+   * @description Also used by duplicate mode when the source is an upcoming (live) meeting;
+   * use `sourcePastMeetingUid` instead when the source is a past meeting.
+   */
   meetingUid?: string;
+  /**
+   * Duplicate mode only: the past meeting record to seed the form from, when the source is a
+   * past meeting rather than a live one. Guests are still fetched from the source's live
+   * `meeting_id`, not from past-meeting attendance.
+   */
+  sourcePastMeetingUid?: string;
   /** Group/committee the meeting is scoped to; in create mode it pre-fills and locks the committees field. */
   committeeUid?: string;
   /**
@@ -2687,6 +2701,15 @@ export interface MeetingComposerScopeNote {
   title: string;
   /** Saved start of the meeting or occurrence; absent for a series. */
   label?: string;
+}
+
+/** An occurrence moved off its pattern date, as the composer's whole-series save warning lists it. */
+export interface MeetingComposerMovedOccurrence {
+  occurrenceId: string;
+  /** Short date it was scheduled on, in the meeting's time zone. */
+  originalDate: string;
+  /** Short date it was moved to. */
+  currentDate: string;
 }
 
 /** What the redesigned composer's delete dialog shows about the meeting it deletes. */

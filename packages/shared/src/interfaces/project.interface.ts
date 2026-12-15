@@ -59,6 +59,18 @@ export interface Project {
 export type ProjectQueryResponse = Project[];
 
 /**
+ * Role-check options for the client `ProjectService.getProject` / `getProjectStrict` lookups.
+ * Each flag maps to a `GET /api/projects/:slug` query param: `meetingCoordinator` →
+ * `?meeting_coordinator=true`, `auditor` → `?auditor=true`, `strictWriter` →
+ * `?strict_writer=true` (a failure-preserving writer check).
+ */
+export interface ProjectRoleCheckOptions {
+  meetingCoordinator?: boolean;
+  auditor?: boolean;
+  strictWriter?: boolean;
+}
+
+/**
  * project-service `POST /projects` body (`CreateProjectRequestBody`) — only the fields the BFF sends when a
  * project application is accepted (#1995). `name`, `slug`, `description` and `parent_uid` are required upstream.
  */

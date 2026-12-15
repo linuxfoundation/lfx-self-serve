@@ -497,10 +497,24 @@
         <h3 class="mb-4 text-sm font-semibold text-gray-900">Campaign Details</h3>
         @if (campaignNames().length > 0) {
           <div class="mb-4 flex flex-col gap-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2" data-testid="implementation-campaign-names">
-            <span class="text-xs font-medium text-gray-500">{{ campaignNames().length > 1 ? 'Campaign names' : 'Campaign name' }}</span>
+            <span class="text-xs font-medium text-gray-500">{{ campaignNames().length > 1 ? 'Google campaign names' : 'Google campaign name' }}</span>
             @for (name of campaignNames(); track name) {
               <span class="font-mono text-xs text-gray-700">{{ name }}</span>
             }
+          </div>
+        }
+        @if (showGoogleSection()) {
+          <!-- The Targeting segment of the Google names (#7193): one of GOOGLE_CAMPAIGN_TARGETINGS (Prospecting, Retargeting, Intent or Other, #7198). -->
+          <div class="mb-4 flex max-w-xs flex-col gap-1">
+            <label for="implementation-google-targeting" class="text-xs font-medium text-gray-700">Targeting (Google campaign name)</label>
+            <lfx-select
+              [form]="campaignForm"
+              control="googleTargeting"
+              [options]="googleTargetingOptions"
+              optionValue="id"
+              inputId="implementation-google-targeting"
+              size="small"
+              data-testid="implementation-google-targeting" />
           </div>
         }
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -3624,6 +3638,9 @@
             }
             @if (demandGenDemographicsError(); as error) {
               <p class="mt-2 text-xs text-red-600" data-testid="implementation-demand-gen-demographics-error">{{ error }}</p>
+            }
+            @if (demandGenNoAudienceWarning(); as warning) {
+              <p class="mt-2 text-xs text-amber-700" data-testid="implementation-demand-gen-no-audience-warning">{{ warning }}</p>
             }
           }
           <!--
@@ -7178,6 +7195,7 @@
             [applySeq]="googleSuggestedApplySeq()"
             [formFilled]="googleFormFilledSlots()"
             [excludedGroups]="googleSlotGroupsNotShown()"
+            [library]="googleCoverageLibrary()"
             (applySuggested)="onApplySuggestedGoogleImages($event)" />
         </div>
       }

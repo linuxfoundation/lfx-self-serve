@@ -154,7 +154,7 @@ test.describe('Meetings home page - Robust Tests', () => {
       await expect(button).toBeFocused();
     });
 
-    test('row menu is a menu with Copy Link', async ({ page }) => {
+    test('row menu is a menu with Copy Meeting Link', async ({ page }) => {
       await gotoMeetingsHome(page);
 
       await homeRow(page, TITLES.other).getByTestId('meetings-home-row-actions-trigger').click();

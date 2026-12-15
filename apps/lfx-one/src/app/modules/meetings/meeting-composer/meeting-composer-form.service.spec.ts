@@ -3087,6 +3087,30 @@ describe('MeetingComposerFormService — moved occurrences (linuxfoundation/lfx-
     expect(service.movedOccurrences()).toEqual([]);
   });
 
+  it('is empty when duplicating a series that has moved occurrences', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting: vi.fn().mockReturnValue(of(SERIES as Meeting)),
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'duplicate', meetingUid: 'meeting-1' });
+
+    expect(service.meeting()).not.toBeNull();
+    expect(service.movedOccurrences()).toEqual([]);
+  });
+
   it('is empty when the series has no moved occurrences', () => {
     TestBed.configureTestingModule({
       providers: [

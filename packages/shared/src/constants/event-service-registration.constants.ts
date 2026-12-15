@@ -7,6 +7,15 @@ import { EventRegisterContactField } from '../interfaces/event-service-registrat
 export const EVENT_SERVICE_REGISTRATION_SERVICE = 'LFX_V2_EVENT_SERVICE';
 export const EVENT_SERVICE_REGISTRATION_OPERATION = 'event_service_registration';
 
+/** `GET /events/resolve` of lfx-v2-event-service (README "Frontend integration guide", step 0). Exactly one of its query keys is sent per call. */
+export const EVENT_SERVICE_RESOLVE_PATH = '/events/resolve';
+
+/** The code after `/d/` in a `register.linuxfoundation.org/d/<code>` link; the event service's `link_code` pattern is `^[A-Za-z0-9]{1,32}$`. */
+export const EVENT_SERVICE_LINK_CODE_PATTERN = /^[A-Za-z0-9]{1,32}$/;
+
+/** Host of Cvent's LFX-branded registration links, whose `/d/<code>` path carries the `link_code`. */
+export const EVENT_SERVICE_LINK_CODE_HOST = 'register.linuxfoundation.org';
+
 /** BFF input checks for the register endpoints. */
 export const EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9-]{16,64}$/;
 export const EVENT_REGISTER_REGISTRATION_UID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;

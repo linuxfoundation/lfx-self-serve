@@ -96,6 +96,9 @@ import {
   CAMPAIGN_FUNNEL_STAGE_SHORT_LABELS,
   CAMPAIGN_STATUS_DELETED,
   CAMPAIGN_TACTIC_OPTIONS,
+  GOOGLE_CAMPAIGN_TARGETING_DEFAULT,
+  GOOGLE_CAMPAIGN_TARGETING_OPTIONS,
+  GOOGLE_CAMPAIGN_TARGETINGS,
   CAMPAIGN_STATUSES_NOT_REUSED,
   GOOGLE_ADS_BIDDING_BOUNDS,
   GOOGLE_ADS_CONVERSION_ACTION_PATTERN,
@@ -387,6 +390,7 @@ import type {
   GoogleCreativeFieldSpec,
   GoogleCreativeGroup,
   GoogleDemandGenAdFormat,
+  GoogleCampaignTargeting,
   GoogleDemandGenAd,
   GoogleDemandGenAdControls,
   GoogleDemandGenAdDraft,
@@ -528,6 +532,7 @@ import {
   googleDemandGenAdGroupsRefusal,
   googleDemandGenAdsRefusal,
   googleDemandGenAudiencesRefusal,
+  googleDemandGenNoAudienceWarning,
   googleDemandGenDemographicsLeftOut,
   googleDemandGenDemographicsRefusal,
   googleDemandGenSingleAdGroupName,
@@ -632,6 +637,9 @@ import {
   linkedInEventObjectiveSeedBase,
   linkedInObjectiveEditIsAnswer,
   linkedInEventObjectiveSeedPendingFromDraft,
+  linkedInLeadGenGoalSeedPendingFromDraft,
+  linkedInFundedEndDate,
+  linkedInLeadGenGoalSeed,
   linkedInBiddingWithTargetCost,
   linkedInTargetCostCreateRefusal,
   linkedInTargetCostOffered,
@@ -1871,6 +1879,8 @@ export class ImplementationTabComponent implements OnInit {
   /** The funnel-stage and tactic choices for a "create another" (#4983, "ss-3"). */
   protected readonly funnelStageOptions = [...CAMPAIGN_FUNNEL_STAGE_OPTIONS];
   protected readonly tacticOptions = [...CAMPAIGN_TACTIC_OPTIONS];
+  /** The Targeting choices for the Google campaign names (#7193). */
+  protected readonly googleTargetingOptions = [...GOOGLE_CAMPAIGN_TARGETING_OPTIONS];
   protected readonly funnelStageShortLabels = CAMPAIGN_FUNNEL_STAGE_SHORT_LABELS;
 
   /**
@@ -2222,6 +2232,9 @@ export class ImplementationTabComponent implements OnInit {
     demandGenCreative: this.buildCreativeGroup('demand-gen'),
     performanceMaxCreative: this.buildCreativeGroup('performance-max'),
     displayCreative: this.buildCreativeGroup('display'),
+    // The Targeting segment of every Google convention name the create sends (#7193): one of
+    // GOOGLE_CAMPAIGN_TARGETINGS (Prospecting, Retargeting, Intent or Other, #7198), Prospecting by default.
+    googleTargeting: this.fb.nonNullable.control<GoogleCampaignTargeting>(GOOGLE_CAMPAIGN_TARGETING_DEFAULT),
     // The Search campaign's ad images, business logo and business name (#5262), on the same terms.
     searchAssets: this.buildCreativeGroup('search'),
     // Demand Gen's second creative, the video ad (#5226), and the choice between the two. Both groups
@@ -2649,6 +2662,11 @@ export class ImplementationTabComponent implements OnInit {
    * objective or its rules (`linkedInObjectiveEditIsAnswer`).
    */
   private readonly linkedInEventObjectiveSeedPending = signal(false);
+  /**
+   * Whether a Lead Generation brief may still seed its LinkedIn objective (#7204, `linkedInLeadGenGoalSeed`): set by
+   * `populateFromBrief`, and cleared once it seeds, by a restored draft's chosen objective, or by an operator change.
+   */
+  private readonly linkedInLeadGenGoalSeedPending = signal(false);
   /** The project and ad account (`linkedInSegmentsOwner`) the seed last settled for, so another account is seeded anew. */
   private readonly linkedInEventObjectiveSeededFor = signal<string | null>(null);
   /** Whether the seed still waits on a rule read for the current project and ad account. */
@@ -5151,6 +5169,11 @@ export class ImplementationTabComponent implements OnInit {
    * offered as soon as it is stored.
    */
   protected readonly googleCreativeLibrary: Signal<CreativeAssetLibraryState> = this.initGoogleCreativeLibrary();
+  /** The library for the coverage panel (#7224): its assets once read, else `null`, so a logo slot counts stored logos only. */
+  protected readonly googleCoverageLibrary = computed(() => {
+    const library = this.googleCreativeLibrary();
+    return library.status === 'ready' ? library.assets : null;
+  });
   /** Each rendered Google image slot's library controls, keyed `<request key>.<control>`. */
   protected readonly googleImageSlots: Signal<Record<string, GoogleCreativeImageSlotView>> = this.initGoogleImageSlots();
   /** The advisory line under a Google image slot about its pasted URLs, keyed `<request key>.<control>`; absent when there is nothing to say. */
@@ -6252,6 +6275,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleAudiencePickerAnnouncement: Signal<string> = this.initGoogleAudiencePickerAnnouncement();
   /** Why Create is held for a Demand Gen audience the create would carry, or `null` (#5244). */
   protected readonly demandGenAudienceError: Signal<string | null> = this.initDemandGenAudienceError();
+  /** The warning that a Demand Gen create reaches no defined audience (#7193), or `null`. Never holds Create. */
+  protected readonly demandGenNoAudienceWarning: Signal<string | null> = this.initDemandGenNoAudienceWarning();
   /**
    * The audiences {@link demandGenAudienceBlock} holds, each named by its ad group, listed in the block
    * while Demand Gen's creative section is not on screen, so the selection stays visible there too.
@@ -6491,7 +6516,7 @@ export class ImplementationTabComponent implements OnInit {
   private seeding = false;
 
   /**
-   * Whether an events brief still waits to pick its Events - Purchase conversion action (#6522). Set by
+   * Whether an events brief still waits to pick its Event Registrations conversion action (#6522). Set by
    * `populateFromBrief`, restored from the draft (`googleEventConversionSeedPendingFromDraft`), saved with it, and
    * cleared by an operator edit of the box and by the one attempt the loaded list allows.
    */
@@ -6587,6 +6612,26 @@ export class ImplementationTabComponent implements OnInit {
       )
       .subscribe((rules) => this.seedLinkedInEventObjective(rules));
 
+    // The Lead Generation brief's LinkedIn objective (#7204) waits for the lead gen capability, then stands the events
+    // seed down so a later rule read cannot put Website conversions back.
+    toObservable(
+      computed(() =>
+        this.linkedInLeadGenGoalSeedPending()
+          ? linkedInLeadGenGoalSeed(this.linkedInObjectiveDraft(), this.briefData()?.campaignGoal, this.linkedInLeadGenEnabled())
+          : null
+      )
+    )
+      .pipe(
+        filter((draft): draft is LinkedInObjectiveDraft => draft !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((draft) => {
+        this.linkedInLeadGenGoalSeedPending.set(false);
+        this.linkedInEventObjectiveSeedPending.set(false);
+        this.linkedInObjectiveDraft.set(draft);
+        this.emitDraft();
+      });
+
     // The Meta events objective seed (#6976) holds an untouched objective on conversions while a valid pixel is set and
     // the conversion event is sent, and on traffic otherwise. Observed, like the seeds around it, since it writes signals;
     // it emits again when the capability returns (a foundation switch clears the ad options), so the event is restored.
@@ -6614,7 +6659,7 @@ export class ImplementationTabComponent implements OnInit {
       )
       .subscribe((goal) => this.seedTwitterEventGoal(goal));
 
-    // The Events - Purchase seed (#6522) waits for the conversion-action list, which loads only once the section shows.
+    // The Event Registrations seed (#6522) waits for the conversion-action list, which loads only once the section shows.
     // Observed through `toObservable` rather than an `effect()`, which this repo reserves for logging: the seed writes
     // the form and a signal.
     toObservable(
@@ -7300,7 +7345,10 @@ export class ImplementationTabComponent implements OnInit {
   protected onLinkedInObjectiveDraftChange(draft: LinkedInObjectiveDraft): void {
     // An objective or rules the operator changes are their answer, so the events seed (#6881) stands down; a target cost
     // alone is not.
-    if (linkedInObjectiveEditIsAnswer(this.linkedInObjectiveDraft(), draft)) this.linkedInEventObjectiveSeedPending.set(false);
+    if (linkedInObjectiveEditIsAnswer(this.linkedInObjectiveDraft(), draft)) {
+      this.linkedInEventObjectiveSeedPending.set(false);
+      this.linkedInLeadGenGoalSeedPending.set(false);
+    }
     this.linkedInObjectiveDraft.set(draft);
     this.emitDraft();
   }
@@ -9489,6 +9537,8 @@ export class ImplementationTabComponent implements OnInit {
       eventSlug: slug,
       // The Google campaign name's year (#7126); absent when the brief's dates name none.
       ...(this.eventYear() === '' ? {} : { eventYear: this.eventYear() }),
+      // The Google names' Targeting segment (#7193); absent at the default, which the BFF reads as Prospecting.
+      ...(form.googleTargeting === GOOGLE_CAMPAIGN_TARGETING_DEFAULT ? {} : { googleTargeting: form.googleTargeting }),
       countryCode: form.countryCode,
       registrationUrl: form.registrationUrl,
       hsToken: this.briefHsToken() ?? undefined,
@@ -11557,6 +11607,10 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.demandGenAdFormat === 'image' || draft.demandGenAdFormat === 'video') {
       this.campaignForm.controls.demandGenAdFormat.setValue(draft.demandGenAdFormat);
     }
+    // Present-only, and only one of GOOGLE_CAMPAIGN_TARGETINGS: an older draft keeps the default (#7193).
+    if ((GOOGLE_CAMPAIGN_TARGETINGS as readonly unknown[]).includes(draft.googleTargeting)) {
+      this.campaignForm.controls.googleTargeting.setValue(draft.googleTargeting as GoogleCampaignTargeting);
+    }
     // The placement exclusions box (#462), restored only as a string. Emitting, not silent, for the
     // format's reason: `googleExcludedPlacementsError` and the held message re-read the control only
     // when `campaignFormRevision` moves, so the revision must move AFTER the box holds its restored
@@ -11756,7 +11810,7 @@ export class ImplementationTabComponent implements OnInit {
     // not others only as the section grows — and a blanket patch of `undefined` would clear a
     // seeded value rather than leave it.
     this.restoreGoogleBidding(draft);
-    // Whether the Events - Purchase seed (#6522) still waits, as the draft saved it.
+    // Whether the Event Registrations seed (#6522) still waits, as the draft saved it.
     const seedPending = googleEventConversionSeedPendingFromDraft(draft);
     if (seedPending !== null) this.googleEventConversionSeedPending.set(seedPending);
     // The search themes box (#5262), on the same present-only, string-only rule as the bidding text.
@@ -11877,6 +11931,10 @@ export class ImplementationTabComponent implements OnInit {
     // Whether the events objective seed (#6881) still waits, as the draft saved it; an older draft's objective is the operator's.
     const linkedInSeedPending = linkedInEventObjectiveSeedPendingFromDraft(draft);
     if (linkedInSeedPending !== null) this.linkedInEventObjectiveSeedPending.set(linkedInSeedPending);
+    // Whether the Lead Generation goal seed (#7204) still waits, as the draft saved it, so an objective set back to the
+    // default stays the operator's; an older draft's objective stands it down unless the events seed wrote it while pending.
+    const linkedInLeadGenSeedPending = linkedInLeadGenGoalSeedPendingFromDraft(draft);
+    if (linkedInLeadGenSeedPending !== null) this.linkedInLeadGenGoalSeedPending.set(linkedInLeadGenSeedPending);
     if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
@@ -12349,6 +12407,7 @@ export class ImplementationTabComponent implements OnInit {
       // Display copy the moment they look away.
       googleCreatives: this.googleCreativeSnapshot(),
       demandGenAdFormat: this.campaignForm.controls.demandGenAdFormat.value,
+      googleTargeting: this.campaignForm.controls.googleTargeting.value,
       // The split and every group, both formats raw, on the same terms (#5226).
       demandGenAdGroupsSplit: this.campaignForm.controls.demandGenAdGroupsSplit.value,
       demandGenAdGroups: this.campaignForm.controls.demandGenAdGroups.controls.map((group) => ({
@@ -12436,6 +12495,7 @@ export class ImplementationTabComponent implements OnInit {
       googleConversionActions: form.googleConversionActions,
       googleEventConversionSeedPending: this.googleEventConversionSeedPending(),
       linkedInEventObjectiveSeedPending: this.linkedInEventObjectiveSeedPending(),
+      linkedInLeadGenGoalSeedPending: this.linkedInLeadGenGoalSeedPending(),
       metaEventObjectiveSeedPending: this.metaEventObjectiveSeedPending(),
       googleExcludedPlacements: form.googleExcludedPlacements,
       // Raw text, as the conversion actions are; held whatever the channel.
@@ -12663,10 +12723,13 @@ export class ImplementationTabComponent implements OnInit {
     const seededPlatforms = brief.selectedPlatforms?.length ? this.selectablePlatforms(brief.selectedPlatforms) : this.selectedPlatforms();
     const budgetSplit = campaignBriefBudgetSplit(briefTotal, seededPlatforms);
     const googleShare = budgetSplit?.shares['google-ads'] ?? null;
+    // A far-off event's flight is cut to what LinkedIn's share funds at its $10 a day (#7204), else Create opens held.
+    const eventEndDate = defaultCampaignEndDate(details.dates, this.todayDate, this.defaultEndDate);
+    const fundedEndDate = linkedInFundedEndDate(budgetSplit?.shares['linkedin-ads'], this.todayDate, eventEndDate, Date.now());
     const { endDate, dailyBudget: seededDailyBudget } = googleSeededFlight(
       googleShare,
       this.todayDate,
-      defaultCampaignEndDate(details.dates, this.todayDate, this.defaultEndDate),
+      fundedEndDate,
       seededPlatforms.length === 1 && seededPlatforms[0] === 'google-ads'
     );
     this.googleBriefTotalBudget.set(seededDailyBudget === null ? null : googleShare);
@@ -12828,7 +12891,7 @@ export class ImplementationTabComponent implements OnInit {
     // leaves the event-country fallback.
     this.googleGeoTargets.set(googleBriefGeoSeed(googleBriefTargetingBlock(brief.structuredCopy)?.['recommended_geos']));
 
-    // An events brief bids with Maximize Conversions and, once the account's list loads, picks its Events - Purchase
+    // An events brief bids with Maximize Conversions and, once the account's list loads, picks its Event Registrations
     // conversion action (#6522). `applyDraft` runs after this, so a saved draft still wins over both.
     this.campaignForm.patchValue({ googleBiddingStrategy: googleBriefBiddingSeed(brief.programType) });
     // The Google channels the brief planned (#6655), so a Search + Demand Gen plan does not open as
@@ -12839,6 +12902,9 @@ export class ImplementationTabComponent implements OnInit {
     // runs after this, so a saved draft still wins.
     this.linkedInEventObjectiveSeedPending.set(brief.programType === 'events');
     this.linkedInEventObjectiveSeededFor.set(null);
+    // A Lead Generation brief's LinkedIn objective is lead generation once lead gen is offered (#7204), over the events
+    // seed. `applyDraft` runs after this, so a saved draft still wins.
+    this.linkedInLeadGenGoalSeedPending.set(brief.campaignGoal === 'lead-generation');
     // An events brief's Meta objective follows the pixel and the conversion event capability (#6976). `applyDraft` runs
     // after this, so a saved draft still wins.
     this.metaEventObjectiveSeedPending.set(brief.programType === 'events');
@@ -13036,6 +13102,7 @@ export class ImplementationTabComponent implements OnInit {
       this.creativeGroup(groupName).reset();
     }
     this.campaignForm.controls.demandGenAdFormat.reset();
+    this.campaignForm.controls.googleTargeting.reset();
     this.campaignForm.controls.demandGenAdGroupsSplit.reset();
     this.campaignForm.controls.demandGenAdGroups.clear();
     this.campaignForm.controls.demandGenAdName.reset();
@@ -13568,12 +13635,20 @@ export class ImplementationTabComponent implements OnInit {
     });
     return computed(() => {
       const form = formValue();
-      if (!form.eventName) return [];
+      // Google's convention names only (#7204): the other platforms' names are campaign-service's own, so with Google not
+      // selected the preview would name a campaign nobody creates.
+      if (!form.eventName || !this.showGoogleSection()) return [];
       // The SAME derivation the request builder uses, so the preview names only the types a create
       // will send; with none ticked yet it previews Search, the default type.
       const channels = this.selectedGoogleChannels();
       return (channels.length > 0 ? channels : (['search'] as const)).map((channel) =>
-        googleCampaignConventionName({ eventName: form.eventName, countryCode: form.countryCode, channel, eventYear: this.eventYear() })
+        googleCampaignConventionName({
+          eventName: form.eventName,
+          countryCode: form.countryCode,
+          channel,
+          eventYear: this.eventYear(),
+          targeting: form.googleTargeting,
+        })
       );
     });
   }
@@ -16503,6 +16578,25 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
+   * {@link demandGenNoAudienceWarning}: the shared judge over what the create would send, while Demand Gen's
+   * section is on screen, for every creator; its advice names the Audience picker only when it is offered.
+   */
+  private initDemandGenNoAudienceWarning(): Signal<string | null> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      if (!(this.demandGenAdsShown() || this.demandGenAdGroupsActive())) return null;
+      return googleDemandGenNoAudienceWarning(
+        {
+          ...this.googleDemandGenAudiencePayload(),
+          ...this.googleDemandGenDemographicsPayload(),
+          ...this.googleDemandGenAdGroupsPayload(),
+        },
+        this.googleDemandGenAudienceEnabled() === true
+      );
+    });
+  }
+
+  /**
    * {@link demandGenAudienceError}: over exactly what the create sends, the shared judge the BFF refuses
    * on, here with the account the picker read, so another account's Audience is refused too. The account
    * is not judged until the list has loaded. Only for a caller answered yes: any other answer, `null`
@@ -17601,7 +17695,7 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Pick the account's Events - Purchase action for an events brief (#6522), once, and only into an empty box: an id
+   * Pick the account's Event Registrations action for an events brief (#6522), once, and only into an empty box: an id
    * the operator already typed or picked stays as it is. Nothing is picked when the account has no such action.
    */
   private seedGoogleEventConversionAction(actions: readonly GoogleAdsConversionActionOption[]): void {

@@ -129,7 +129,38 @@ export interface ResolvedEventUid {
 }
 
 /** What the warehouse says about a slug: `none` (no event has it; the config may name it) or `ambiguous` (more than one does, so nothing may). */
-export type WarehouseEventUidAnswer = { kind: 'found'; value: ResolvedEventUid } | { kind: 'none' } | { kind: 'ambiguous' };
+export type WarehouseEventUidAnswer =
+  | { kind: 'found'; value: ResolvedEventUid; linkCode?: string }
+  | { kind: 'none'; linkCode?: undefined }
+  | { kind: 'ambiguous'; linkCode?: string };
+
+/**
+ * What `EventUidResolver` knows about a slug. `not_served`: the event service knows the event is live in Cvent but does not serve it natively, and
+ * may carry its Cvent registration page. `none`: no event_uid from any source.
+ */
+export type EventUidResolution =
+  | { kind: 'found'; value: ResolvedEventUid }
+  | { kind: 'not_served'; cventEventId?: string; registrationUrl?: string }
+  | { kind: 'none' };
+
+/** Cached outcome of one `GET /events/resolve` call: only answers that say something about the event (never an outage or a client bug). */
+export type EventServiceResolveAnswer =
+  | { kind: 'found'; eventUid: string }
+  | { kind: 'not_served'; cventEventId?: string; registrationUrl?: string }
+  | { kind: 'not_found' };
+
+/** One remembered answer of `EventUidResolver`, valid until `expires` (epoch ms). */
+export interface EventUidCacheEntry<T> {
+  expires: number;
+  value: T;
+}
+
+/** The columns `EventUidResolver` reads from `ANALYTICS.SILVER_DIM.EVENTS`. */
+export interface WarehouseEventRow {
+  EVENT_ID: string | null;
+  EVENT_URL: string | null;
+  EVENT_REGISTRATION_URL: string | null;
+}
 
 /** `GET /events/{event_uid}/settings` of lfx-v2-event-service. */
 export interface EventServiceSettingsResponse {

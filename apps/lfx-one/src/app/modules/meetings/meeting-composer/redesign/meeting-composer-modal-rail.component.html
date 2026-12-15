@@ -23,7 +23,7 @@
   @if (!loadFailed()) {
     <div class="flex flex-col gap-[4px]">
       @for (row of rows(); track row.section.id) {
-        @if (isEditMode()) {
+        @if (freeNavigation()) {
           <button
             type="button"
             class="flex w-full items-center gap-[10px] rounded-[10px] px-[10px] py-[6px] text-left text-[14px] leading-[20px] transition-colors duration-ui-fast focus-visible:shadow-focus focus-visible:outline-none"
@@ -90,8 +90,11 @@
   }
 
   @if (scope(); as scope) {
-    <div class="mt-auto pt-[16px]">
+    <div class="mt-auto flex flex-col gap-[12px] pt-[16px]">
       <lfx-meeting-composer-scope-note [scope]="scope" (editSeries)="editSeries.emit()" />
+      @if (movedOccurrences().length) {
+        <lfx-meeting-composer-moved-note [moved]="movedOccurrences()" />
+      }
     </div>
   }
 </nav>

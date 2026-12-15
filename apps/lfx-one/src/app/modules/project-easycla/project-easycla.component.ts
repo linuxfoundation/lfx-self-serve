@@ -12,13 +12,15 @@ import {
   PROJECT_EASYCLA_LOADING_STATE as LOADING,
 } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { Project, ProjectEasyclaPageState } from '@lfx-one/shared/interfaces';
+import type { Project, ProjectClaGroup, ProjectEasyclaPageState } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
+
+import { ProjectClaGroupCardComponent } from './components/project-cla-group-card/project-cla-group-card.component';
 
 function failureState(error: unknown, isBrowser: boolean): ProjectEasyclaPageState {
   if (error instanceof HttpErrorResponse) {
@@ -33,7 +35,7 @@ function failureState(error: unknown, isBrowser: boolean): ProjectEasyclaPageSta
 
 @Component({
   selector: 'lfx-project-easycla',
-  imports: [PageHeaderComponent, EmptyStateComponent],
+  imports: [PageHeaderComponent, EmptyStateComponent, ProjectClaGroupCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-easycla.component.html',
 })
@@ -67,6 +69,8 @@ export class ProjectEasyclaComponent {
     return 'detail' in state ? state.detail : '';
   });
 
+  protected readonly claGroups = computed((): ProjectClaGroup[] => this.initClaGroups());
+
   protected retry(): void {
     const projectUid = this.project()?.uid;
     if (projectUid) {
@@ -86,6 +90,11 @@ export class ProjectEasyclaComponent {
     );
   }
 
+  private initClaGroups(): ProjectClaGroup[] {
+    const state = this.state();
+    return state.kind === 'ready' ? state.claGroups : [];
+  }
+
   private load(project: Project | null, lookupFailed: boolean): Observable<ProjectEasyclaPageState> {
     if (!project?.uid) return of(lookupFailed ? { kind: 'unavailable' } : LOADING);
     if (project.stage !== ProjectStage.Active) {
@@ -101,7 +110,9 @@ export class ProjectEasyclaComponent {
                 .pipe(
                   map(
                     (list): ProjectEasyclaPageState =>
-                      list.claGroups.length === 0 ? { kind: 'empty', detail: `${project.name} ${this.copy.emptySubtitleSuffix}` } : { kind: 'ready' }
+                      list.claGroups.length === 0
+                        ? { kind: 'empty', detail: `${project.name} ${this.copy.emptySubtitleSuffix}` }
+                        : { kind: 'ready', claGroups: list.claGroups }
                   )
                 )
       ),

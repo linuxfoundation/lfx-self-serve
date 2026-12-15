@@ -24,7 +24,9 @@ import {
   OrgEventSpeakersResponse,
   OrgEventsResponse,
   OrgEventsSummary,
+  OrgCreateRequest,
   OrgSearchResponse,
+  OrgSearchResult,
   RequestType,
   TravelFundApplication,
   TravelFundApplicationResponse,
@@ -194,6 +196,18 @@ export class EventsService {
     const params = new HttpParams().set('name', name);
 
     return this.http.get<OrgSearchResponse>('/api/events/search-organizations', { params });
+  }
+
+  /** Companies whose website matches `website`, checked before a company is added from the Company field. */
+  public findOrganizationsByDomain(website: string): Observable<OrgSearchResponse> {
+    const params = new HttpParams().set('website', website);
+
+    return this.http.get<OrgSearchResponse>('/api/events/organizations-by-domain', { params });
+  }
+
+  /** Adds a company to organization-service from the Company field and returns it for selection. */
+  public createOrganization(payload: OrgCreateRequest): Observable<OrgSearchResult> {
+    return this.http.post<OrgSearchResult>('/api/events/create-organization', payload);
   }
 
   public getOrgEventsSummary(

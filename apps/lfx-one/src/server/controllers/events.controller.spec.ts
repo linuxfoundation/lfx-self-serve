@@ -30,6 +30,8 @@ const {
   getPersonas,
   getDashboardAccessReason,
   resolveVerifiedUserEmails,
+  findOrganizationsByDomain,
+  createOrganization,
   logger,
 } = vi.hoisted(() => ({
   getEffectiveEmail: vi.fn(() => 'user@example.com'),
@@ -54,6 +56,8 @@ const {
   getPersonas: vi.fn(),
   getDashboardAccessReason: vi.fn(),
   resolveVerifiedUserEmails: vi.fn(async () => ['user@example.com', 'alt@example.org']),
+  findOrganizationsByDomain: vi.fn(),
+  createOrganization: vi.fn(),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
@@ -63,7 +67,11 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const { parseIsoDateAsUtcMidnight } = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/date-time.utils')>(
     '../../../../../packages/shared/src/utils/date-time.utils'
   );
-  return { parseIsoDateAsUtcMidnight };
+  // The real company website rule, so the controller refuses exactly what the dialog refuses.
+  const { isValidCompanyWebsite } = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/event.utils')>(
+    '../../../../../packages/shared/src/utils/event.utils'
+  );
+  return { isValidCompanyWebsite, parseIsoDateAsUtcMidnight };
 });
 vi.mock('../services/events.service', () => ({
   EventsService: class {
@@ -79,6 +87,8 @@ vi.mock('../services/events.service', () => ({
     public getVisaRequests = getVisaRequests;
     public getTravelFundRequests = getTravelFundRequests;
     public getEventOrganizations = getEventOrganizations;
+    public findOrganizationsByDomain = findOrganizationsByDomain;
+    public createOrganization = createOrganization;
   },
 }));
 vi.mock('../services/certificate.service', () => ({ CertificateService: class {} }));
@@ -117,7 +127,9 @@ function buildReq(query: Record<string, unknown>): Request {
 }
 
 function buildRes(): Response {
-  return { setHeader: vi.fn(), json: vi.fn(), send: vi.fn() } as unknown as Response;
+  const res = { setHeader: vi.fn(), json: vi.fn(), send: vi.fn(), status: vi.fn() };
+  res.status.mockReturnValue(res);
+  return res as unknown as Response;
 }
 
 // [endpoint, service mock, index of the options argument, handler]
@@ -364,6 +376,76 @@ describe('EventsController.submitTravelFundApplication', () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(submitTravelFundApplication).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('EventsController adding a company (#7177)', () => {
+  const controller = new EventsController();
+
+  function buildCreateReq(body: unknown): Request {
+    return { params: {}, query: {}, path: '/test', body } as unknown as Request;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    findOrganizationsByDomain.mockResolvedValue({ data: [] });
+    createOrganization.mockResolvedValue({ id: 'lf-new-company', name: 'Acme Motors Example' });
+  });
+
+  it('checks a valid website', async () => {
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.findOrganizationsByDomain(buildReq({ website: ' https://acme-motors.example ' }), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(findOrganizationsByDomain.mock.calls[0][1]).toBe('https://acme-motors.example');
+    expect(res.json).toHaveBeenCalledWith({ data: [] });
+  });
+
+  it.each([[''], ['not a website'], ['https://'], ['ftp://acme-motors.example']])('refuses to check the website %j', async (website) => {
+    const next = vi.fn();
+
+    await controller.findOrganizationsByDomain(buildReq({ website }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
+    expect(findOrganizationsByDomain).not.toHaveBeenCalled();
+  });
+
+  it('accepts a website whose subdomain has a digit or a hyphen', async () => {
+    const next = vi.fn();
+
+    await controller.createOrganization(buildCreateReq({ name: 'Acme Motors Example', website: 'https://corp.k8s-lab.example' }), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(createOrganization).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates the company with the trimmed name and website, and answers 201', async () => {
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.createOrganization(buildCreateReq({ name: ' Acme Motors Example ', website: 'acme-motors.example' }), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(createOrganization.mock.calls[0][1]).toEqual({ name: 'Acme Motors Example', website: 'acme-motors.example' });
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith({ id: 'lf-new-company', name: 'Acme Motors Example' });
+  });
+
+  it.each([
+    [{ name: 'A', website: 'acme-motors.example' }],
+    [{ name: 'x'.repeat(101), website: 'acme-motors.example' }],
+    [{ name: 'Acme Motors Example', website: 'not a website' }],
+    [{ name: 42, website: 'acme-motors.example' }],
+    [undefined],
+  ])('refuses to create %j', async (body) => {
+    const next = vi.fn();
+
+    await controller.createOrganization(buildCreateReq(body), buildRes(), next);
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
+    expect(createOrganization).not.toHaveBeenCalled();
   });
 });
 

@@ -12,6 +12,7 @@ import type {
   EventsResponse,
   MyEventOrganizationsResponse,
   MyEventStatus,
+  OrgSearchResult,
   TagSeverity,
   TravelFundAboutMe,
   TravelFundOrgFundingType,
@@ -214,10 +215,46 @@ export const TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH = 255;
 
 /**
  * Explains the Company search on the visa letter and travel fund forms: unlike the profile's Company
- * list (`ORGANIZATION_INFO_TOOLTIP`), it searches organization-service, and only a match can be chosen.
+ * list (`ORGANIZATION_INFO_TOOLTIP`), it searches organization-service, and a missing company can be added there.
  */
-export const ORG_SEARCH_COMPANY_INFO_TOOLTIP =
-  "Search for your company by name and choose it from the list. The list comes from the Linux Foundation's records, so you can't add a new company here.";
+export const ORG_SEARCH_COMPANY_INFO_TOOLTIP = "Search for your company by name and choose it from the list. If it isn't there, choose Add to create it.";
+
+/**
+ * A company domain organization-service accepts (its `IsValidDomain` rule): labels of letters, digits and hyphens,
+ * ending in a top-level domain of at least two letters. Matched against the lowercase host `normalizeCompanyWebsite` returns.
+ */
+export const ORG_SEARCH_COMPANY_DOMAIN_REGEX = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+
+/** The longest domain name DNS allows. */
+export const ORG_SEARCH_COMPANY_DOMAIN_MAX_LENGTH = 253;
+
+/** organization-service's `create-org` limits: Name is 2–100 characters and Website at most 255. */
+export const ORG_SEARCH_COMPANY_NAME_MIN_LENGTH = 2;
+export const ORG_SEARCH_COMPANY_NAME_MAX_LENGTH = 100;
+export const ORG_SEARCH_COMPANY_WEBSITE_MAX_LENGTH = 255;
+
+/** The fixed fields organization-service `POST /v1/orgs` receives for a company added from the Company field. */
+export const ORG_SEARCH_CREATE_ORG_DEFAULTS = {
+  Type: 'Prospect',
+  Source: 'External Data Source',
+  Industry: 'Other',
+} as const;
+
+/** Companies one user can add from the Company field per window, so a script can't fill organization-service with records. */
+export const ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX = 10;
+export const ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * The Company dropdown's last option. Choosing it, by mouse or by arrow keys and Enter, opens the Add Company dialog
+ * instead of choosing a company. Its `id` is never an organization-service ID.
+ */
+export const ORG_SEARCH_ADD_COMPANY_OPTION: OrgSearchResult = { id: '__add_company__', name: '+ Add' };
+
+/** Shown in the Add Company dialog when organization-service answers 409: the company already exists. */
+export const ORG_SEARCH_ADD_COMPANY_EXISTS_MESSAGE = 'Company already exists please go back and select it';
+
+/** Shown in the Add Company dialog when the domain check or the create fails for any reason but a 409. */
+export const ORG_SEARCH_ADD_COMPANY_FAILED_MESSAGE = 'Failed to add the company. Please try again.';
 
 export const TRAVEL_FUND_STEP_ORDER: TravelFundStep[] = ['select-event', 'terms', 'about-me', 'expenses'];
 export const VIS_REQUEST_STEP_ORDER: VisaRequestStep[] = ['select-event', 'terms', 'apply'];

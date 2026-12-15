@@ -1243,6 +1243,16 @@ export class VoteService {
       if (status) responseStatusByVote.set(id, status);
     }
 
+    // Viewer's latest ballot time per vote (#6220), from the identity-checked rows only. A partial scan may hide a later change,
+    // and Admin Mode never exposes submission times (mirrors getMyVoteResponse), so neither returns one.
+    const exposeSubmittedAt = responsesComplete && !isImpersonating(req);
+    const responseSubmittedAtByVote = new Map<string, number>();
+    for (const r of eligibleResponses) {
+      const id = getParentVoteId(r);
+      const submittedAt = this.latestSubmittedAt(r, id ? responseSubmittedAtByVote.get(id) : undefined);
+      if (id && submittedAt !== undefined) responseSubmittedAtByVote.set(id, submittedAt);
+    }
+
     // Extract unique vote UIDs
     const voteUids = [...new Set(eligibleResponses.map(getParentVoteId).filter((uid): uid is string => !!uid))];
 
@@ -1257,6 +1267,7 @@ export class VoteService {
       responded_count: respondedCount,
       awaiting_count: responseStatusByVote.size - respondedCount,
       unknown_response_count: voteUids.length - responseStatusByVote.size,
+      submitted_at_count: exposeSubmittedAt ? responseSubmittedAtByVote.size : 0,
     });
 
     // Decorate each Vote with response_status so the Me-lens UI can branch cast vs view; an unknown response stays absent.
@@ -1270,6 +1281,10 @@ export class VoteService {
           }
           const responseStatus = responseStatusByVote.get(uid);
           const decorated: Vote = responseStatus ? { ...vote, response_status: responseStatus } : vote;
+          const submittedAt = responseSubmittedAtByVote.get(uid);
+          if (exposeSubmittedAt && responseStatus === VoteResponseStatus.RESPONDED && submittedAt !== undefined) {
+            decorated.response_submitted_at = new Date(submittedAt).toISOString();
+          }
           return decorated;
         } catch (error) {
           // Stale invitations for deleted or inaccessible votes do not belong to the readable feed.
@@ -1819,10 +1834,20 @@ export class VoteService {
 
   /**
    * A row with a submission time, or marked `responded` or ITX's `ended`, has been submitted.
-   * An `ended` response is a ballot submitted before closure, even without a timestamp. ITX rewrites `vote_creation_time` on every ballot change.
+   * An `ended` response is a ballot submitted before closure, even without a timestamp.
    */
   private isVoteResponseSubmitted(row: IndexedVoteResponse): boolean {
     return !!row.vote_creation_time || row.vote_status === IndexedVoteResponseStatus.RESPONDED || row.vote_status === IndexedVoteResponseStatus.ENDED;
+  }
+
+  /**
+   * The later of `current` and this row's known indexed ballot time (#6220): a submitted row's parseable `vote_creation_time`.
+   * This does not independently verify the latest ballot edit. A row that is not submitted, or has no parseable time, leaves `current` unchanged.
+   */
+  private latestSubmittedAt(row: IndexedVoteResponse, current: number | undefined): number | undefined {
+    const submittedAt = this.isVoteResponseSubmitted(row) ? Date.parse(row.vote_creation_time ?? '') : Number.NaN;
+    if (!Number.isFinite(submittedAt)) return current;
+    return current === undefined ? submittedAt : Math.max(current, submittedAt);
   }
 
   /**

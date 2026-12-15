@@ -50,6 +50,7 @@ import { MeetingComposerAttendeesBarComponent } from './meeting-composer-attende
 import { MeetingComposerDiscardDialogComponent } from './meeting-composer-discard-dialog.component';
 import { MeetingComposerModalPreviewComponent } from './meeting-composer-modal-preview.component';
 import { MeetingComposerModalRailComponent } from './meeting-composer-modal-rail.component';
+import { MeetingComposerMovedNoteComponent } from './meeting-composer-moved-note.component';
 import { MeetingComposerScopeNoteComponent } from './meeting-composer-scope-note.component';
 import { ComposerDateScheduleRedesignComponent } from './sections/composer-date-schedule-redesign.component';
 import { ComposerDetailsAccessRedesignComponent } from './sections/composer-details-access-redesign.component';
@@ -69,6 +70,7 @@ import { ComposerPlatformFeaturesRedesignComponent } from './sections/composer-p
     UiSelectComponent,
     UiOptionComponent,
     MeetingComposerModalRailComponent,
+    MeetingComposerMovedNoteComponent,
     MeetingComposerScopeNoteComponent,
     MeetingComposerModalPreviewComponent,
     MeetingComposerAttendeesBarComponent,
@@ -112,7 +114,34 @@ export class MeetingComposerModalComponent {
   protected readonly sections: Signal<readonly MeetingComposerSection[]> = this.formService.visibleSections;
   protected readonly isEditMode: Signal<boolean> = this.formService.isEditMode;
   protected readonly isOccurrenceEdit: Signal<boolean> = this.formService.isOccurrenceEdit;
-  protected readonly heading: Signal<string> = computed(() => (this.isEditMode() ? 'Edit meeting' : 'Create meeting'));
+  /**
+   * Whether this open hydrates from an existing record before the organizer sees it (#6847).
+   * @description Edit and duplicate both load a meeting before the form can be used, which is why the
+   * mobile step/section chrome and the project-label guard in {@link initProject} gate on this rather
+   * than on {@link isEditMode} alone.
+   */
+  protected readonly needsHydration: Signal<boolean> = this.formService.needsHydration;
+  protected readonly heading: Signal<string> = computed(() => {
+    switch (this.formService.mode()) {
+      case 'edit':
+        return 'Edit meeting';
+      case 'duplicate':
+        return 'Duplicate meeting';
+      default:
+        return 'Create meeting';
+    }
+  });
+  /** Footer submit label, matching {@link heading}'s per-mode wording. */
+  protected readonly submitLabel: Signal<string> = computed(() => {
+    switch (this.formService.mode()) {
+      case 'edit':
+        return this.formService.submitting() ? 'Saving…' : 'Save changes';
+      case 'duplicate':
+        return this.formService.submitting() ? 'Duplicating…' : 'Duplicate meeting';
+      default:
+        return this.formService.submitting() ? 'Creating…' : 'Create meeting';
+    }
+  });
   protected readonly activeIndex: Signal<number> = computed(() => this.sections().findIndex((section) => section.id === this.composer.activeSection()));
   protected readonly activeSection: Signal<MeetingComposerSection | null> = computed(() => this.sections()[this.activeIndex()] ?? null);
   protected readonly isLastSection: Signal<boolean> = computed(() => this.activeIndex() === this.sections().length - 1);
@@ -285,8 +314,8 @@ export class MeetingComposerModalComponent {
     return computed(() => {
       const meeting = this.formService.meeting();
 
-      // A context-less edit link only knows its project once the meeting arrives.
-      if (this.isEditMode() && !meeting) {
+      // A context-less edit or duplicate link only knows its project once the meeting arrives.
+      if (this.needsHydration() && !meeting) {
         return null;
       }
 

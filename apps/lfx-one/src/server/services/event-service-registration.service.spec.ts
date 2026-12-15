@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn() } }));
 
-import { ResourceNotFoundError } from '../errors';
 import { EventServiceRegistrationService } from './event-service-registration.service';
 
 const req = {} as never;
@@ -14,21 +13,27 @@ const form = { event_uid: 'uid-1', form_revision: 'r1', tickets: [], questions: 
 
 type Links = { eventUrl: string | null; registrationUrl: string | null } | null | Error;
 
-function make(responses: Record<string, unknown>, resolved: { eventUid: string } | null = { eventUid: 'uid-1' }, links: Links = null) {
+type Resolved = { eventUid: string } | { notServed: string | undefined } | null;
+
+function make(responses: Record<string, unknown>, resolved: Resolved = { eventUid: 'uid-1' }, links: Links = null) {
   const proxyRequest = vi.fn(async (_req: unknown, _svc: string, path: string) => {
     const value = responses[path];
     if (value instanceof Error) throw value;
     return value;
   });
-  const resolve = vi.fn(async () => {
-    if (resolved === null) throw new ResourceNotFoundError('Event', 'x');
-    return resolved;
+  const resolveDetailed = vi.fn(async () => {
+    if (resolved === null) return { kind: 'none' };
+    if ('notServed' in resolved) return { kind: 'not_served', ...(resolved.notServed ? { registrationUrl: resolved.notServed } : {}) };
+    return { kind: 'found', value: resolved };
   });
   const getEventLinksBySlug = vi.fn(async () => {
     if (links instanceof Error) throw links;
     return links;
   });
-  return { service: new EventServiceRegistrationService({ proxyRequest } as never, { resolve } as never, { getEventLinksBySlug } as never), proxyRequest };
+  return {
+    service: new EventServiceRegistrationService({ proxyRequest } as never, { resolveDetailed } as never, { getEventLinksBySlug } as never),
+    proxyRequest,
+  };
 }
 
 describe('EventServiceRegistrationService', () => {
@@ -155,11 +160,26 @@ describe('EventServiceRegistrationService', () => {
 
   it('propagates a warehouse failure while resolving the event_uid instead of calling it "not open"', async () => {
     const proxyRequest = vi.fn();
-    const resolve = vi.fn(async () => {
+    const resolveDetailed = vi.fn(async () => {
       throw Object.assign(new Error('warehouse'), { statusCode: 500 });
     });
-    const service = new EventServiceRegistrationService({ proxyRequest } as never, { resolve } as never, { getEventLinksBySlug: vi.fn() } as never);
+    const service = new EventServiceRegistrationService({ proxyRequest } as never, { resolveDetailed } as never, { getEventLinksBySlug: vi.fn() } as never);
     await expect(service.getPageState(req, 's')).rejects.toMatchObject({ statusCode: 500 });
     expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('uses the registration page the event service sends with not_served as the fallback link, ahead of the warehouse link', async () => {
+    const { service, proxyRequest } = make(
+      {},
+      { notServed: 'https://cvent.example/d/code1' },
+      { eventUrl: null, registrationUrl: 'https://warehouse.example/reg' }
+    );
+    expect(await service.getPageState(req, 's')).toEqual({ kind: 'unavailable', fallbackUrl: 'https://cvent.example/d/code1' });
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the warehouse link when not_served carries no registration page', async () => {
+    const { service } = make({}, { notServed: undefined }, { eventUrl: null, registrationUrl: 'https://warehouse.example/reg' });
+    expect(await service.getPageState(req, 's')).toEqual({ kind: 'unavailable', fallbackUrl: 'https://warehouse.example/reg' });
   });
 });

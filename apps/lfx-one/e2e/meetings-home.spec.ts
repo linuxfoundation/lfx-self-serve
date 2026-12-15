@@ -157,11 +157,11 @@ test.describe('Meetings home page', () => {
       await expect(row.getByTestId('meetings-home-rsvp-accepted')).toBeVisible();
     });
 
-    test('row menu Copy Link shows the copied toast', async ({ page }) => {
+    test('row menu Copy Meeting Link shows the copied toast', async ({ page }) => {
       await gotoMeetingsHome(page);
 
       await homeRow(page, TITLES.oneOff).getByTestId('meetings-home-row-actions-trigger').click();
-      await page.getByRole('menuitem', { name: 'Copy Link' }).click();
+      await page.getByRole('menuitem', { name: 'Copy Meeting Link' }).click();
       await expect(homeToast(page, 'Meeting link copied to clipboard')).toBeVisible();
     });
   });

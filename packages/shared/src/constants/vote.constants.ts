@@ -8,6 +8,7 @@ import type {
   VoteMethodOption,
   VoteDetailTab,
   VoteDetailTabOption,
+  VoteListGroupKey,
   VoteParticipationStatusFilter,
   VotePollTypeFilterOption,
   VoteSortOption,
@@ -22,6 +23,61 @@ export const VOTES_STATS_WINDOW_DAYS = 7;
 
 /** Compatibility alias for the My Votes summary. */
 export const MY_VOTES_STATS_WINDOW_DAYS = VOTES_STATS_WINDOW_DAYS;
+
+/** Deadline groups of the redesigned votes list (#6220), soonest first: before the viewer's next local midnight, within the rolling stats window, or later. */
+export const VOTE_DEADLINE_GROUP = {
+  CLOSES_TODAY: 'closes-today',
+  THIS_WEEK: 'this-week',
+  LATER: 'later',
+} as const;
+
+/** Status groups of the redesigned votes list's All tab (#6220). Voters see Needs your vote, Open and Closed; managers see Open, Drafts and Closed. */
+export const VOTE_STATUS_GROUP = {
+  NEEDS_VOTE: 'needs-vote',
+  OPEN: 'open',
+  DRAFTS: 'drafts',
+  CLOSED: 'closed',
+} as const;
+
+/** Every group key of the redesigned votes list (#6220). */
+export const VOTE_LIST_GROUP = { ...VOTE_DEADLINE_GROUP, ...VOTE_STATUS_GROUP } as const;
+
+/** Section header copy for each votes-list group (#6220). */
+export const VOTE_LIST_GROUP_LABELS: Readonly<Record<VoteListGroupKey, string>> = {
+  [VOTE_LIST_GROUP.CLOSES_TODAY]: 'Closes today',
+  [VOTE_LIST_GROUP.THIS_WEEK]: 'This week',
+  [VOTE_LIST_GROUP.LATER]: 'Later',
+  [VOTE_LIST_GROUP.NEEDS_VOTE]: 'Needs your vote',
+  [VOTE_LIST_GROUP.OPEN]: 'Open',
+  [VOTE_LIST_GROUP.DRAFTS]: 'Drafts',
+  [VOTE_LIST_GROUP.CLOSED]: 'Closed',
+};
+
+/** Me-lens All tab Open header when every vote in it already has the viewer's ballot (#6220); an unknown response keeps the plain "Open". */
+export const VOTE_LIST_OPEN_VOTED_LABEL = 'Open · voted';
+
+/** Colour tone of a votes-list deadline label (#6220): red under a day, amber under three days, neutral otherwise, muted once closed. */
+export const VOTE_DEADLINE_TONE = {
+  URGENT: 'urgent',
+  SOON: 'soon',
+  DEFAULT: 'default',
+  PAST: 'past',
+} as const;
+
+/** An open vote's deadline label turns urgent (red) and counts hours below this many hours left (#6220). */
+export const VOTE_DEADLINE_URGENT_HOURS = 24;
+
+/** An open vote's deadline label turns amber below this many days left (#6220). */
+export const VOTE_DEADLINE_SOON_DAYS = 3;
+
+/** A vote awaiting the viewer's ballot reads as New for this many hours after it was created (#6220). */
+export const VOTE_LIST_NEW_WINDOW_HOURS = 24;
+
+/** Deadline label of an open vote whose deadline has already passed but which has not closed yet (#6220). */
+export const VOTE_DEADLINE_CLOSING_NOW_LABEL = 'Closing now';
+
+/** Deadline label of a vote that closed earlier on the viewer's current local day (#6220). */
+export const VOTE_DEADLINE_CLOSED_TODAY_LABEL = 'Closed today';
 
 /** Sentinel thrown by `submitMyResponse` when the user has no pre-allocated vote_response row. */
 export const INVITATION_NOT_FOUND = 'INVITATION_NOT_FOUND';

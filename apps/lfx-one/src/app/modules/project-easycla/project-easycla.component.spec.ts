@@ -21,6 +21,28 @@ function access(claGroupView: boolean): ProjectClaAccess {
   return { projectUid: PROJECT_UID, permissions: { ...permissions, claGroupView }, isLfStaff: false };
 }
 
+const GROUP_A_ID = '11111111-1111-4111-8111-111111111111';
+const GROUP_B_ID = '22222222-2222-4222-8222-222222222222';
+
+function claGroup(claGroupId: string, claGroupName: string): ProjectClaGroup {
+  return {
+    claGroupId,
+    claGroupName,
+    claGroupDescription: '',
+    foundationLevelCla: false,
+    foundationSfid: 'a09000000000001AAA',
+    foundationName: 'Synthetic Foundation',
+    iclaEnabled: true,
+    cclaEnabled: true,
+    cclaRequiresIcla: false,
+    templateId: 'synthetic-template',
+    repositoriesCount: 1,
+    totalSignatures: 0,
+    setupCompletionPct: 100,
+    projects: [{ projectSfid: 'a09000000000002AAA', projectName: 'Synthetic Project', repositoriesCount: 1 }],
+  };
+}
+
 function httpError(status: number, code: string): HttpErrorResponse {
   return new HttpErrorResponse({ status, error: { code } });
 }
@@ -142,15 +164,58 @@ describe('ProjectEasyclaComponent', () => {
     expect(query('project-easycla-empty')?.querySelector('button')).toBeNull();
   });
 
-  it('shows only the header for a project with CLA Groups', async () => {
-    listClaGroups.mockReturnValue(of({ projectUid: PROJECT_UID, claGroups: [{ claGroupId: 'g' } as ProjectClaGroup] }));
+  it('lists every CLA Group of a project with CLA Groups, with no create, edit or delete action', async () => {
+    listClaGroups.mockReturnValue(
+      of({ projectUid: PROJECT_UID, claGroups: [claGroup(GROUP_A_ID, 'Synthetic Project CLA'), claGroup(GROUP_B_ID, 'Synthetic Corporate CLA')] })
+    );
 
     await render();
 
     for (const id of ['loading', 'not-active', 'not-available', 'no-access', 'unavailable', 'empty']) {
       expect(query(`project-easycla-${id}`)).toBeNull();
     }
-    expect(text('project-easycla-title')).toBe('EasyCLA');
+    expect(text('project-easycla-cla-groups-heading')).toBe(`${PROJECT_CLA_PAGE_COPY.claGroupsLabel} (2)`);
+    expect(text(`project-cla-group-card-${GROUP_A_ID}`)).toContain('Synthetic Project CLA');
+    expect(text(`project-cla-group-card-${GROUP_B_ID}`)).toContain('Synthetic Corporate CLA');
+    expect(query('project-easycla-cla-groups')?.querySelector('button')).toBeNull();
+    expect(listClaGroups).toHaveBeenCalledWith(PROJECT_UID);
+  });
+
+  it('lists a CLA Group owned by a parent project like any other, since EasyCLA returns it for the enrolled project', async () => {
+    const parentGroup: ProjectClaGroup = {
+      ...claGroup(GROUP_A_ID, 'Parent Foundation CLA'),
+      foundationLevelCla: true,
+      projects: [
+        { projectSfid: 'a09000000000002AAA', projectName: 'Synthetic Project', repositoriesCount: 2 },
+        { projectSfid: 'a09000000000003AAA', projectName: 'Sibling Project', repositoriesCount: 5 },
+      ],
+    };
+    listClaGroups.mockReturnValue(of({ projectUid: PROJECT_UID, claGroups: [parentGroup] }));
+
+    await render();
+
+    expect(text(`project-cla-group-card-${GROUP_A_ID}`)).toContain('Parent Foundation CLA');
+    expect(text(`project-cla-group-card-${GROUP_A_ID}`)).toContain('Sibling Project');
+    expect(query('project-easycla-empty')).toBeNull();
+  });
+
+  it('replaces the CLA Groups of the previous project when the user switches project', async () => {
+    const nextUid = '00000000-0000-4000-8000-000000000002';
+    listClaGroups.mockImplementation((uid: string) =>
+      of({ projectUid: uid, claGroups: [uid === PROJECT_UID ? claGroup(GROUP_A_ID, 'First CLA') : claGroup(GROUP_B_ID, 'Second CLA')] })
+    );
+    await render();
+    expect(query(`project-cla-group-card-${GROUP_A_ID}`)).not.toBeNull();
+
+    activeProject.set({ uid: nextUid, name: 'Next Project', stage: ProjectStage.Active });
+    activeContextUid.set(nextUid);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(listClaGroups).toHaveBeenLastCalledWith(nextUid);
+    expect(query(`project-cla-group-card-${GROUP_A_ID}`)).toBeNull();
+    expect(text(`project-cla-group-card-${GROUP_B_ID}`)).toContain('Second CLA');
   });
 
   it('waits while no project is selected', async () => {

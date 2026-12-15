@@ -6,8 +6,8 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { environment } from '@environments/environment';
 import { PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
-import { MeetingHomeRowProject } from '@lfx-one/shared/interfaces';
-import { getMeetingHomeRowProject, getMeetingShareUrl, isPastMeetingCalendarRow } from '@lfx-one/shared/utils';
+import { MeetingHomeRowProject, MeetingOccurrence } from '@lfx-one/shared/interfaces';
+import { getMeetingHomeRowProject, getMeetingShareUrl, isPastMeetingCalendarRow, resolveMeetingHomeRowOccurrence } from '@lfx-one/shared/utils';
 import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
 import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -66,19 +66,20 @@ export class MeetingDetailsHeaderComponent {
       !!this.context.meeting().project_slug &&
       !isPastMeetingCalendarRow(this.context.row().meeting)
   );
+  /** Any organizer, on upcoming and ended dates alike, as the row menu. */
+  protected readonly canDuplicate: Signal<boolean> = computed(() => this.context.organizer());
   /** Organizer of an upcoming meeting, as the row menu; never a past row, as Edit. */
   protected readonly canDelete: Signal<boolean> = computed(
     () => this.context.organizer() && this.context.state() !== 'ended' && !isPastMeetingCalendarRow(this.context.row().meeting)
   );
-  /** Organizer on an upcoming date of a series (the meeting page's rule); never a past row, as Edit. */
-  protected readonly canCancel: Signal<boolean> = computed(
-    () =>
-      this.context.organizer() &&
-      !!this.context.meeting().recurrence &&
-      this.context.state() !== 'ended' &&
-      !!this.context.occurrence() &&
-      !isPastMeetingCalendarRow(this.context.row().meeting)
+  /** The shown date of a series, also when the list left out its occurrence; null hides Cancel Occurrence. */
+  protected readonly cancellableOccurrence: Signal<MeetingOccurrence | null> = computed(() =>
+    this.canDelete()
+      ? resolveMeetingHomeRowOccurrence({ ...this.context.shownRow(), occurrence: this.context.occurrence() }, this.context.meeting(), this.context.now())
+      : null
   );
+  /** Whoever can delete an upcoming series can also cancel the shown date. */
+  protected readonly canCancel: Signal<boolean> = computed(() => !!this.cancellableOccurrence());
 
   /** Message Guests and Resend Invites: an organizer on an upcoming, not cancelled date; never a past row (#6840). */
   protected readonly canMessage: Signal<boolean> = computed(() =>
@@ -134,6 +135,14 @@ export class MeetingDetailsHeaderComponent {
     this.messageDialogs.openResend(this.messageDialogData());
   }
 
+  /** An ended date copies its past record; a coming date its series, as Copy Meeting Link picks. */
+  protected duplicateMeeting(): void {
+    const pastId = this.context.pastMeetingId();
+    const meeting = this.context.meeting();
+    const source = pastId ? { sourcePastMeetingUid: pastId } : { meetingUid: isPastMeetingCalendarRow(meeting) ? meeting.meeting_id : meeting.id };
+    this.editService.duplicate(source, meeting.project_uid, this.source.hostRef);
+  }
+
   protected editMeeting(): void {
     // A recurring meeting's scope question opens over the drawer, which closes only once the editor opens.
     this.editService.edit(this.context.shownRow(), undefined, this.source.hostRef);
@@ -144,7 +153,7 @@ export class MeetingDetailsHeaderComponent {
   }
 
   protected cancelOccurrence(): void {
-    const occurrence = this.context.occurrence();
+    const occurrence = this.cancellableOccurrence();
     if (!occurrence) return;
     // The drawer closes on a date that no longer exists; a page moves on to another one.
     this.deleteService

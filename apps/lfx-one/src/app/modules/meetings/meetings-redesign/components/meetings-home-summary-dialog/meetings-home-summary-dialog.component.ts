@@ -12,6 +12,7 @@ import {
   buildMeetingSummaryMarkdown,
   formatMeetingWhenFull,
   getPastMeetingSummaryContent,
+  isMeetingExportServerFormat,
   isPastMeetingSummaryAwaitingApproval,
   isPastMeetingSummaryReadOnly,
 } from '@lfx-one/shared/utils';
@@ -65,6 +66,8 @@ export class MeetingsHomeSummaryDialogComponent {
   protected readonly draft = signal('');
   protected readonly saving = signal(false);
   protected readonly approving = signal(false);
+  /** A server-generated file is on its way; the Download button shows a spinner. */
+  protected readonly exporting = signal(false);
   /** The summary's ETag (its revision) as read when the current edit started; every write to it makes it stale. */
   private summaryEtag: string | null = null;
   /** The pending edit-start read, dropped when the edit ends or a new one starts so an older read cannot land late. */
@@ -185,6 +188,11 @@ export class MeetingsHomeSummaryDialogComponent {
     const content = this.exportContent();
     if (!content) return;
     const row = this.data.row;
+    if (isMeetingExportServerFormat(option.format)) {
+      // The row key names the past meeting, as for edits; the server applies the same approval rule.
+      this.exporter.downloadGenerated(row, 'summary', option, row.key, this.exporting);
+      return;
+    }
     this.exporter.download(row, 'summary', option, () => buildMeetingSummaryMarkdown(row.title, formatMeetingWhenFull(row), content));
   }
 

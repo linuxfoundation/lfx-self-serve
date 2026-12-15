@@ -125,6 +125,30 @@ describe('MeetingsHomeEditService', () => {
     });
   });
 
+  describe('duplicate', () => {
+    it('opens the composer in duplicate mode on the source without a permission re-check', () => {
+      setup(of(SERIES));
+      service.duplicate({ sourcePastMeetingUid: 'synthetic-past' }, 'synthetic-project-uid');
+
+      expect(getMeetingDetail).not.toHaveBeenCalled();
+      expect(composerOpen).toHaveBeenCalledWith({ mode: 'duplicate', projectUid: 'synthetic-project-uid', sourcePastMeetingUid: 'synthetic-past' });
+    });
+
+    it('closes the drawer first and opens the composer once it has closed', () => {
+      setup(of(SERIES));
+      const drawerClosed = new Subject<void>();
+      const drawer = { closed: drawerClosed, close: vi.fn() } as unknown as DialogRef;
+      service.duplicate({ meetingUid: 'synthetic-meeting' }, 'synthetic-project-uid', drawer);
+
+      expect(drawer.close).toHaveBeenCalled();
+      expect(composerOpen).not.toHaveBeenCalled();
+
+      drawerClosed.next();
+
+      expect(composerOpen).toHaveBeenCalledWith({ mode: 'duplicate', projectUid: 'synthetic-project-uid', meetingUid: 'synthetic-meeting' });
+    });
+  });
+
   describe('opening the composer', () => {
     it('opens the composer on a one-time meeting', () => {
       setup(of(ONE_OFF));
