@@ -162,7 +162,9 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly linkedInEmptyMessage = computed(
     () => this.linkedInData()?.systemAccountRead?.emptyMessage ?? 'No active LinkedIn campaigns found for this account.'
   );
-  protected readonly linkedInSystemAccountNote = computed(() => this.systemAccountNote('linkedin', this.linkedInData()?.systemAccountRead));
+  protected readonly linkedInSystemAccountNote = computed(() =>
+    this.linkedInView()?.emptyListNote ? null : this.systemAccountNote('linkedin', this.linkedInData()?.systemAccountRead)
+  );
   protected readonly linkedInPulledAt = computed(() => {
     const pulledAt = this.linkedInData()?.pulledAt;
     return pulledAt ? new Date(pulledAt).toLocaleString('en-US') : null;
@@ -179,7 +181,9 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly redditEmptyMessage = computed(
     () => this.redditData()?.systemAccountRead?.emptyMessage ?? 'No active Reddit campaigns found for this account.'
   );
-  protected readonly redditSystemAccountNote = computed(() => this.systemAccountNote('reddit', this.redditData()?.systemAccountRead));
+  protected readonly redditSystemAccountNote = computed(() =>
+    this.redditView()?.emptyListNote ? null : this.systemAccountNote('reddit', this.redditData()?.systemAccountRead)
+  );
   protected readonly redditPulledAt = computed(() => {
     const pulledAt = this.redditData()?.pulledAt;
     return pulledAt ? new Date(pulledAt).toLocaleString('en-US') : null;
@@ -210,7 +214,9 @@ export class MonitoringTabComponent implements OnInit {
   /** The connection's named-currency format; never applied to legacy figures, which keep their `$`. */
   private readonly metaNamedCurrencyFormat = computed(() => (this.metaAmountsInAccountCurrency() ? this.namedCurrencyFormat(this.metaData()?.currency) : null));
   protected readonly metaEmptyMessage = computed(() => this.metaData()?.systemAccountRead?.emptyMessage ?? 'No active Meta campaigns found for this account.');
-  protected readonly metaSystemAccountNote = computed(() => this.systemAccountNote('meta', this.metaData()?.systemAccountRead));
+  protected readonly metaSystemAccountNote = computed(() =>
+    this.metaView()?.emptyListNote ? null : this.systemAccountNote('meta', this.metaData()?.systemAccountRead)
+  );
   protected readonly metaPulledAt = computed(() => {
     const pulledAt = this.metaData()?.pulledAt;
     return pulledAt ? new Date(pulledAt).toLocaleString('en-US') : null;
@@ -1553,6 +1559,8 @@ export class MonitoringTabComponent implements OnInit {
    * The note under a panel read through the LF system account (#5889): which ad account campaign-service
    * read, and which campaigns are shown (only this project's, or every one on an account-wide read). NULL on a
    * read through the project's own connection, on the legacy path, and when the read named no account.
+   * Each panel also drops it while its empty-list note shows (#7189): saying which campaigns are shown would
+   * contradict a note that no campaign is listed.
    */
   private systemAccountNote(panel: MonitorConnectionPlatform, read: MonitorSystemAccountRead | undefined): string | null {
     return campaignMonitorSystemAccountNote(this.paidPanelLabel(panel), read);

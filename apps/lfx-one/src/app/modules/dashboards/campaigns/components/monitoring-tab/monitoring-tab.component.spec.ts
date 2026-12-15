@@ -2070,6 +2070,27 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       );
     });
 
+    it.each([
+      ['linkedin', 'getLinkedInMonitorData', 'LinkedIn Ads', '512345678'],
+      ['reddit', 'getRedditMonitorData', 'Reddit Ads', 't2_lfsystem'],
+      ['meta', 'getMetaMonitorData', 'Meta Ads', 'act_100000000000001'],
+    ])('drops the %s system-account note while the empty-list note shows (#7189)', async (platform, method, label, accountId) => {
+      await setup({ ...allConnected, platforms: { ...allConnected.platforms, [platform]: systemAccount } });
+      const panel = systemPanel([], accountId, label);
+      service[method].mockReturnValue(
+        of({
+          ...panel,
+          accountTotals: { spend: 969.81, impressions: 39806, clicks: 142, conversions: 0, campaignCount: 0 },
+          systemAccountRead: { ...(panel['systemAccountRead'] as Record<string, unknown>), accountWide: true },
+        })
+      );
+      select(platform);
+
+      expect(el(`${platform}-kpi-strip`)).not.toBeNull();
+      expect(text(`${platform}-empty-list-note`)).toBe('No campaigns are enabled right now. Totals include campaigns that ran in this window.');
+      expect(el(`${platform}-system-account-note`)).toBeNull();
+    });
+
     it('shows that no campaigns are recorded yet, with no account to name, instead of asking an administrator', async () => {
       await setup({ ...allConnected, platforms: { ...allConnected.platforms, linkedin: systemAccount } });
       service['getLinkedInMonitorData'].mockReturnValue(of(systemPanel([], null, 'LinkedIn Ads')));
