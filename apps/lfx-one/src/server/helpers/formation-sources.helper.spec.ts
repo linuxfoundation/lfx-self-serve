@@ -1,0 +1,74 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import '@angular/compiler';
+
+import { describe, expect, it } from 'vitest';
+
+import { ServiceValidationError } from '../errors';
+import { applyFormationSources, validateFormationSourcesBody } from './formation-sources.helper';
+
+const COMMITTEE = '11111111-1111-4111-8111-111111111111';
+const LIST = '22222222-2222-4222-8222-222222222222';
+
+describe('validateFormationSourcesBody', () => {
+  it.each([
+    ['one marker', { formation_committee_uid: COMMITTEE }, { formation_committee_uid: COMMITTEE }],
+    [
+      'both markers',
+      { formation_committee_uid: COMMITTEE, formation_mailing_list_uid: LIST },
+      { formation_committee_uid: COMMITTEE, formation_mailing_list_uid: LIST },
+    ],
+    ['an empty string clears', { formation_mailing_list_uid: '' }, { formation_mailing_list_uid: '' }],
+    ['null counts as clear', { formation_committee_uid: null }, { formation_committee_uid: '' }],
+    ['surrounding whitespace is trimmed', { formation_committee_uid: ` ${COMMITTEE} ` }, { formation_committee_uid: COMMITTEE }],
+  ])('accepts %s', (_name, body, expected) => {
+    expect(validateFormationSourcesBody(body)).toEqual(expected);
+  });
+
+  it.each([
+    ['a missing body', undefined],
+    ['an array', []],
+    ['an empty object', {}],
+    ['an unknown key', { formation_committee_uid: COMMITTEE, stage: 'Active' }],
+    ['a non-string value', { formation_committee_uid: 7 }],
+    ['a value that is not a uuid', { formation_mailing_list_uid: 'not-a-uuid' }],
+  ])('rejects %s with a 400', (_name, body) => {
+    expect(() => validateFormationSourcesBody(body)).toThrow(ServiceValidationError);
+  });
+});
+
+describe('applyFormationSources', () => {
+  const stored = { uid: 'p1', writers: [{ email: 'a@example.test', username: '' }], announcement_date: '', formation_committee_uid: COMMITTEE };
+
+  it('keeps everything stored and changes only the marker in the edits', () => {
+    const merged = applyFormationSources(stored, { formation_mailing_list_uid: LIST });
+
+    expect(merged).toMatchObject({ uid: 'p1', formation_committee_uid: COMMITTEE, formation_mailing_list_uid: LIST });
+    expect(merged['writers']).toHaveLength(1);
+  });
+
+  it('sends a cleared marker as an empty string, never null (upstream reads null as "omitted" and would keep the stored value)', () => {
+    const merged = applyFormationSources(stored, { formation_committee_uid: '' });
+
+    expect(merged['formation_committee_uid']).toBe('');
+  });
+
+  it('leaves a marker that was never set absent, so an absent key keeps it unset upstream', () => {
+    const merged = applyFormationSources({ uid: 'p1' }, { formation_committee_uid: COMMITTEE });
+
+    expect(merged).not.toHaveProperty('formation_mailing_list_uid');
+  });
+
+  it('drops a null marker read back from upstream instead of sending it', () => {
+    const merged = applyFormationSources({ uid: 'p1', formation_mailing_list_uid: null }, { formation_committee_uid: COMMITTEE });
+
+    expect(merged).not.toHaveProperty('formation_mailing_list_uid');
+  });
+
+  it('turns the other empty strings in the stored document into null, as the staff settings write does', () => {
+    const merged = applyFormationSources(stored, { formation_mailing_list_uid: LIST });
+
+    expect(merged['announcement_date']).toBeNull();
+  });
+});

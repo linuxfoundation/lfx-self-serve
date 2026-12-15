@@ -7,11 +7,13 @@ import {
   getFormationCompanies,
   getFormationItem,
   getFormationPeople,
+  getFormationSources,
   getFormationsQueue,
   getProjectFormation,
   updateFormationItem,
   updateFormationItemAssignment,
   updateFormationItemStatus,
+  updateFormationSources,
 } from '../controllers/formation.controller';
 import { requireAuditor } from '../middleware/require-auditor.middleware';
 import { requireLiveFormation } from '../middleware/require-live-formation.middleware';
@@ -47,6 +49,10 @@ router.use('/formations/:projectUid/items/:itemKey', requireLiveFormation);
 // here; GH-2613 review).
 // Companies involved in a formation project (#5477): formation team only, enforced in the service before any upstream read.
 router.get('/formations/:projectUid/companies', getFormationCompanies);
+
+// Formation committee and mailing list markers (#7190): formation team + project writer, enforced in the service before any upstream read.
+router.get('/formations/:projectUid/sources', getFormationSources);
+router.put('/formations/:projectUid/sources', updateFormationSources);
 
 router.get('/formations/:projectUid/items/:itemKey', getFormationItem);
 router.post('/formations/:projectUid/items/:itemKey/assignment', updateFormationItemAssignment);

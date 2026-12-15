@@ -102,3 +102,20 @@ export const FORMATION_RECORD_ERROR_MESSAGES = {
   notFound: "This project couldn't be found.",
   generic: "Couldn't save. Try again.",
 } as const;
+
+/** Keys `PUT /api/formations/:projectUid/sources` accepts (#7190). An empty string clears a marker. */
+export const FORMATION_SOURCES_EDITABLE_KEYS = ['formation_committee_uid', 'formation_mailing_list_uid'] as const;
+
+/** `code` on the 400 when a picked committee or mailing list is not one of the project's own. */
+export const INVALID_FORMATION_SOURCE_CODE = 'INVALID_FORMATION_SOURCE';
+
+/** Success toast copy for the formation committee / mailing list markers (#7190). */
+export const FORMATION_SOURCES_SUCCESS_MESSAGE = 'Formation committee and mailing list updated.';
+
+/** User-facing copy for the formation sources write (#7190). The permission and conflict copy is shared with the record edit. */
+export const FORMATION_SOURCES_ERROR_MESSAGES = {
+  invalidSource: "That committee or mailing list isn't on this project. Pick one from the list.",
+  loadFailed: "Couldn't load the project's committees and mailing lists.",
+  savedRecordOnly: "The stage and legal entity were saved, but the formation committee and mailing list weren't. Try again.",
+  savedSourcesOnly: "The formation committee and mailing list were saved, but the stage and legal entity weren't. Try again.",
+} as const;

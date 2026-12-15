@@ -5,7 +5,8 @@ import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import type { Project, UpdateFormationRecordRequest } from '@lfx-one/shared/interfaces';
+import type { FormationSourcesResponse, Project, UpdateFormationRecordRequest, UpdateFormationSourcesRequest } from '@lfx-one/shared/interfaces';
+import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
 import { MessageService } from 'primeng/api';
 import { map, NEVER, Observable, of, Subject, throwError } from 'rxjs';
@@ -34,6 +35,8 @@ interface DrawerState {
   legalEntityType: { set(value: string | null): void };
   legalEntityName: { set(value: string): void };
   dissolutionDate: { set(value: string): void };
+  formationCommitteeUid: { set(value: string): void };
+  formationMailingListUid: { set(value: string): void };
   onSave(): void;
   onBack(): void;
 }
@@ -43,8 +46,31 @@ describe('FormationRecordEditDrawerComponent', () => {
   const state = (): DrawerState => fixture.componentInstance as unknown as DrawerState;
   const query = (selector: string): Element | null => fixture.nativeElement.querySelector(selector);
 
-  async function render(options: { project?: Project; update?: ReturnType<typeof vi.fn>; load?: ReturnType<typeof vi.fn> } = {}) {
+  const EMPTY_SOURCES: FormationSourcesResponse = { formation_committee_uid: null, formation_mailing_list_uid: null, committees: [], mailing_lists: [] };
+  const SOURCES: FormationSourcesResponse = {
+    formation_committee_uid: 'committee-1',
+    formation_mailing_list_uid: null,
+    committees: [
+      { uid: 'committee-1', name: 'Formation Committee' },
+      { uid: 'committee-2', name: 'Technical Committee' },
+    ],
+    mailing_lists: [{ uid: 'list-1', name: 'Formation List' }],
+  };
+
+  async function render(
+    options: {
+      project?: Project;
+      update?: ReturnType<typeof vi.fn>;
+      load?: ReturnType<typeof vi.fn>;
+      sources?: FormationSourcesResponse;
+      loadSources?: ReturnType<typeof vi.fn>;
+      updateSources?: ReturnType<typeof vi.fn>;
+    } = {}
+  ) {
     TestBed.resetTestingModule();
+    const getFormationSources = options.loadSources ?? vi.fn(() => of(options.sources ?? EMPTY_SOURCES));
+    const updateFormationSources = options.updateSources ?? vi.fn(() => of({ formation_committee_uid: null, formation_mailing_list_uid: null }));
+    const sendSources = updateFormationSources as unknown as (changes: UpdateFormationSourcesRequest) => Observable<unknown>;
     const getProjectRecord = options.load ?? vi.fn(() => of(options.project ?? stored()));
     const updateFormationRecord = options.update ?? vi.fn(() => of(stored()));
     const send = updateFormationRecord as unknown as (uid: string, changes: UpdateFormationRecordRequest) => Observable<Project>;
@@ -61,11 +87,13 @@ describe('FormationRecordEditDrawerComponent', () => {
             projectUid: 'proj-1',
             // The card owns the write; the drawer only gets the outcome stream.
             save: (changes: UpdateFormationRecordRequest) => send('proj-1', changes).pipe(map(() => undefined)),
+            saveSources: (changes: UpdateFormationSourcesRequest) => sendSources(changes).pipe(map(() => undefined)),
           },
         },
         { provide: DialogRef, useValue: { close, id: 'dialog-1' } },
         { provide: MessageService, useValue: { add } },
         { provide: ProjectService, useValue: { getProjectRecord, updateFormationRecord } },
+        { provide: FormationService, useValue: { getFormationSources } },
       ],
     }).compileComponents();
 
@@ -74,7 +102,7 @@ describe('FormationRecordEditDrawerComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    return { updateFormationRecord, getProjectRecord, add, close };
+    return { updateFormationRecord, getProjectRecord, add, close, getFormationSources, updateFormationSources };
   }
 
   async function save(): Promise<void> {
@@ -401,5 +429,70 @@ describe('FormationRecordEditDrawerComponent', () => {
     (query('[data-testid="formation-record-cancel"]') as HTMLElement).click();
 
     expect(close).toHaveBeenCalledWith(false);
+  });
+
+  describe('formation committee and mailing list (#7190)', () => {
+    it('loads the markers and the project’s own committees and lists, and sends only the marker that changed', async () => {
+      const { getFormationSources, updateFormationRecord, updateFormationSources } = await render({ sources: SOURCES });
+      state().formationMailingListUid.set('list-1');
+
+      await save();
+
+      expect(getFormationSources).toHaveBeenCalledWith('proj-1');
+      expect(updateFormationSources).toHaveBeenCalledWith({ formation_mailing_list_uid: 'list-1' });
+      expect(updateFormationRecord).not.toHaveBeenCalled();
+    });
+
+    it('clears a marker with an empty string', async () => {
+      const { updateFormationSources } = await render({ sources: SOURCES });
+      state().formationCommitteeUid.set('');
+
+      await save();
+
+      expect(updateFormationSources).toHaveBeenCalledWith({ formation_committee_uid: '' });
+    });
+
+    it('sends the record and the markers together when both changed, and closes once both saved', async () => {
+      const { updateFormationRecord, updateFormationSources, close } = await render({ sources: SOURCES });
+      state().legalEntityName.set('Cascade Data Inc.');
+      state().formationCommitteeUid.set('committee-2');
+
+      await save();
+
+      expect(updateFormationRecord).toHaveBeenCalledWith('proj-1', { legal_entity_name: 'Cascade Data Inc.' });
+      expect(updateFormationSources).toHaveBeenCalledWith({ formation_committee_uid: 'committee-2' });
+      expect(close).toHaveBeenCalledWith(true);
+    });
+
+    it('keeps the drawer open and says the record saved when only the markers failed', async () => {
+      const { close, updateFormationRecord } = await render({
+        sources: SOURCES,
+        updateSources: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 500 }))),
+      });
+      state().legalEntityName.set('Cascade Data Inc.');
+      state().formationCommitteeUid.set('committee-2');
+
+      await save();
+
+      expect(close).not.toHaveBeenCalled();
+      expect(query('[data-testid="formation-record-edit-error"]')?.textContent).toContain('stage and legal entity were saved');
+
+      // A retry resends only the markers: the record is now the baseline.
+      await save();
+      expect(updateFormationRecord).toHaveBeenCalledTimes(1);
+    });
+
+    it('still saves the record fields, and sends no markers, when the committees and lists could not be loaded', async () => {
+      const { updateFormationRecord, updateFormationSources } = await render({
+        loadSources: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 500 }))),
+      });
+
+      expect(query('[data-testid="formation-record-sources-load-error"]')).not.toBeNull();
+      state().legalEntityName.set('Cascade Data Inc.');
+      await save();
+
+      expect(updateFormationRecord).toHaveBeenCalledWith('proj-1', { legal_entity_name: 'Cascade Data Inc.' });
+      expect(updateFormationSources).not.toHaveBeenCalled();
+    });
   });
 });
