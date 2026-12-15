@@ -5,6 +5,7 @@ import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { FORMATION_TEAM_REQUIRED_CODE } from '@lfx-one/shared/constants';
 import type { FormationSourcesResponse, Project, UpdateFormationRecordRequest, UpdateFormationSourcesRequest } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
@@ -39,6 +40,7 @@ interface DrawerState {
   formationMailingListUid: { set(value: string): void };
   onSave(): void;
   onBack(): void;
+  onReloadSources(): void;
 }
 
 describe('FormationRecordEditDrawerComponent', () => {
@@ -499,6 +501,47 @@ describe('FormationRecordEditDrawerComponent', () => {
       await save();
       expect(updateFormationRecord).toHaveBeenCalledTimes(2);
       expect(updateFormationSources).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers "Reload latest" when the markers write conflicts even though the record write failed for another reason', async () => {
+      await render({
+        sources: SOURCES,
+        update: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 500 }))),
+        updateSources: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 409 }))),
+      });
+      state().legalEntityName.set('Cascade Data Inc.');
+      state().formationCommitteeUid.set('committee-2');
+
+      await save();
+
+      expect(query('[data-testid="formation-record-edit-reload"]')).not.toBeNull();
+    });
+
+    it('explains a refused markers-only save in terms of the markers, not the record', async () => {
+      await render({
+        sources: SOURCES,
+        updateSources: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 403, error: { code: FORMATION_TEAM_REQUIRED_CODE } }))),
+      });
+      state().formationCommitteeUid.set('committee-2');
+
+      await save();
+
+      expect(query('[data-testid="formation-record-edit-error"]')?.textContent).toContain('formation committee and mailing list');
+    });
+
+    it('ignores a late failure from a sources read that a newer read replaced', async () => {
+      const first = new Subject<FormationSourcesResponse>();
+      const loadSources = vi.fn().mockReturnValueOnce(first).mockReturnValue(of(SOURCES));
+      await render({ loadSources });
+
+      state().onReloadSources();
+      first.error(new HttpErrorResponse({ status: 500 }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(loadSources).toHaveBeenCalledTimes(2);
+      expect(query('[data-testid="formation-record-sources-load-error"]')).toBeNull();
+      expect(query('[data-testid="formation-record-formation-committee"]')).not.toBeNull();
     });
 
     it('still saves the record fields, and sends no markers, when the committees and lists could not be loaded', async () => {

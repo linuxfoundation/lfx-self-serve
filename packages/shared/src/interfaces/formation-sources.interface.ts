@@ -27,3 +27,22 @@ export interface UpdateFormationSourcesRequest {
   formation_committee_uid?: string;
   formation_mailing_list_uid?: string;
 }
+
+/** The part of an HTTP error the formation edit drawer reads: the status and the server's error body (its `code`). */
+export interface FormationWriteError {
+  status: number;
+  error?: unknown;
+}
+
+/** How one of the drawer's writes ended. `ok: false` carries the error; the drawer uses `null` outside this type when a write was not sent or never completed. */
+export interface FormationWriteOutcome {
+  ok: boolean;
+  error?: FormationWriteError;
+}
+
+/** One entry of a formation source picker; `disabled` marks a stored marker that is no longer on the project. */
+export interface FormationSourcePickerOption {
+  value: string;
+  label: string;
+  disabled: boolean;
+}

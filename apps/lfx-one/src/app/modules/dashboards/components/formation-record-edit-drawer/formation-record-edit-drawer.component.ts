@@ -24,6 +24,9 @@ import type {
   FormationRecordEditDrawerData,
   FormationRecordValues,
   FormationSourceOption,
+  FormationSourcePickerOption,
+  FormationWriteError,
+  FormationWriteOutcome,
   Project,
   UpdateFormationRecordRequest,
   UpdateFormationSourcesRequest,
@@ -36,10 +39,7 @@ import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { MessageService } from 'primeng/api';
-import { catchError, defaultIfEmpty, finalize, forkJoin, map, Observable, of } from 'rxjs';
-
-/** How one of the drawer's writes ended: a result, an error, or `null` when the stream completed with neither (the drawer was going away). */
-type WriteOutcome = { ok: true } | { ok: false; error: HttpErrorResponse } | null;
+import { catchError, defaultIfEmpty, finalize, forkJoin, map, Observable, of, Subscription } from 'rxjs';
 
 /**
  * Edit panel for a project's stage and legal entity (#5134), opened from the Formation sidebar card through `UiDrawerService`
@@ -80,6 +80,7 @@ export class FormationRecordEditDrawerComponent {
   protected readonly mailingListOptions = signal<FormationSourceOption[]>([]);
   protected readonly sourcesLoading = signal(true);
   protected readonly sourcesLoadFailed = signal(false);
+  private sourcesLoadSubscription: Subscription | null = null;
   protected readonly sourcesLoadFailedMessage = FORMATION_SOURCES_ERROR_MESSAGES.loadFailed;
   private readonly sourcesBaseline = signal<UpdateFormationSourcesRequest>({});
 
@@ -202,44 +203,48 @@ export class FormationRecordEditDrawerComponent {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe(([record, sources]) => {
-        const failed = [record, sources].find((outcome) => outcome && !outcome.ok);
-        if (!failed) {
+        const failures = [record, sources].filter((outcome): outcome is FormationWriteOutcome => !!outcome && !outcome.ok);
+        if (failures.length === 0) {
           this.dialogRef.close(true);
           return;
         }
         this.confirmingStage.set(null);
         if (record?.ok) this.baseline.set(sentRecord);
         if (sources?.ok) this.sourcesBaseline.set(sent);
-        const error = (failed as { ok: false; error: HttpErrorResponse }).error;
-        this.conflict.set(error.status === 409);
+        // A conflict on either write wins, so "Reload latest" is offered even when the other write failed for another reason.
+        const conflictError = failures.map((outcome) => outcome.error).find((error) => error?.status === 409);
+        const error: FormationWriteError = conflictError ?? failures[0].error ?? { status: 0 };
+        this.conflict.set(!!conflictError);
         if (record?.ok && sources && !sources.ok) {
           this.errorMessage.set(FORMATION_SOURCES_ERROR_MESSAGES.savedRecordOnly);
         } else if (sources?.ok && record && !record.ok) {
           this.errorMessage.set(FORMATION_SOURCES_ERROR_MESSAGES.savedSourcesOnly);
         } else {
-          this.errorMessage.set(this.messageForError(error));
+          this.errorMessage.set(this.messageForError(error, !record && !!sources));
         }
       });
   }
 
   /** Turns one write into a value that never errors, so both writes can be waited on together and told apart. */
-  private settle(write$: Observable<void> | null): Observable<WriteOutcome> {
+  private settle(write$: Observable<void> | null): Observable<FormationWriteOutcome | null> {
     if (!write$) {
       return of(null);
     }
-    const ok: WriteOutcome = { ok: true };
+    const ok: FormationWriteOutcome = { ok: true };
     return write$.pipe(
       map(() => ok),
-      catchError((error: HttpErrorResponse) => of<WriteOutcome>({ ok: false, error })),
+      catchError((error: HttpErrorResponse) => of<FormationWriteOutcome>({ ok: false, error })),
       defaultIfEmpty(null)
     );
   }
 
   /** Reads the project's markers and the committees and mailing lists to pick from. A failed read shows a retry and never blocks the record fields. */
   private loadSources(): void {
+    // A newer read replaces an older one still in flight, so a late response or failure cannot overwrite the newer result.
+    this.sourcesLoadSubscription?.unsubscribe();
     this.sourcesLoading.set(true);
     this.sourcesLoadFailed.set(false);
-    this.formationService
+    this.sourcesLoadSubscription = this.formationService
       .getFormationSources(this.data.projectUid)
       .pipe(
         finalize(() => this.sourcesLoading.set(false)),
@@ -285,7 +290,7 @@ export class FormationRecordEditDrawerComponent {
     };
   }
 
-  private withStoredOption(options: FormationSourceOption[], storedUid: string | undefined): { value: string; label: string; disabled: boolean }[] {
+  private withStoredOption(options: FormationSourceOption[], storedUid: string | undefined): FormationSourcePickerOption[] {
     const mapped = options.map((option) => ({ value: option.uid, label: option.name, disabled: false }));
     if (storedUid && !options.some((option) => option.uid === storedUid)) {
       return [{ value: storedUid, label: 'Not on this project', disabled: true }, ...mapped];
@@ -357,8 +362,11 @@ export class FormationRecordEditDrawerComponent {
     return (value ?? '').trim();
   }
 
-  private messageForError(error: HttpErrorResponse): string {
+  private messageForError(error: FormationWriteError, markersOnly = false): string {
     const code = (error.error as { code?: string } | null)?.code;
+    if (error.status === 403 && markersOnly && code === FORMATION_TEAM_REQUIRED_CODE) {
+      return FORMATION_SOURCES_ERROR_MESSAGES.notFormationTeam;
+    }
     if (error.status === 403) {
       return code === FORMATION_TEAM_REQUIRED_CODE ? FORMATION_RECORD_ERROR_MESSAGES.notFormationTeam : FORMATION_RECORD_ERROR_MESSAGES.notWriter;
     }

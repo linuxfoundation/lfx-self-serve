@@ -64,6 +64,7 @@
         label="Formation committee"
         hint="The committee the companies list reads for this project. Not set reads every committee."
         [(value)]="formationCommitteeUid"
+        [disabled]="saving()"
         data-testid="formation-record-formation-committee">
         <lfx-ui-option value="" label="Not set" />
         @for (option of committeePickerOptions(); track option.value) {
@@ -75,6 +76,7 @@
         label="Formation mailing list"
         hint="The mailing list the companies list reads for this project. Not set reads every mailing list."
         [(value)]="formationMailingListUid"
+        [disabled]="saving()"
         data-testid="formation-record-formation-mailing-list">
         <lfx-ui-option value="" label="Not set" />
         @for (option of mailingListPickerOptions(); track option.value) {
