@@ -601,7 +601,7 @@ function expandDailyDates(seriesStart: Date, interval: number, from: Date, to: D
 
 function expandWeeklyDates(seriesStart: Date, interval: number, weeklyDaysStr: string | undefined, from: Date, to: Date): Date[] {
   const dates: Date[] = [];
-  const targetDays = parseWeeklyDays(weeklyDaysStr ?? (seriesStart.getDay() + 1).toString());
+  const targetDays = resolveUtcWeekDays(weeklyDaysStr, seriesStart);
   if (!targetDays.length) return [];
 
   const weekMs = 7 * 24 * 60 * 60 * 1000;
@@ -613,10 +613,10 @@ function expandWeeklyDates(seriesStart: Date, interval: number, weeklyDaysStr: s
   while (cursor.getTime() <= to.getTime() + weekMs) {
     for (const jsDay of targetDays) {
       const date = new Date(cursor);
-      const currentJsDay = date.getDay();
+      const currentJsDay = date.getUTCDay();
       const offset = (jsDay - currentJsDay + 7) % 7;
-      date.setDate(date.getDate() + offset);
-      date.setHours(seriesStart.getHours(), seriesStart.getMinutes(), seriesStart.getSeconds(), seriesStart.getMilliseconds());
+      date.setUTCDate(date.getUTCDate() + offset);
+      date.setUTCHours(seriesStart.getUTCHours(), seriesStart.getUTCMinutes(), seriesStart.getUTCSeconds(), seriesStart.getUTCMilliseconds());
       if (date >= from && date >= seriesStart && date <= to) dates.push(new Date(date));
     }
     cursor.setTime(cursor.getTime() + interval * weekMs);
@@ -629,9 +629,9 @@ function expandWeeklyDates(seriesStart: Date, interval: number, weeklyDaysStr: s
 function expandMonthlyDates(seriesStart: Date, recurrence: MeetingRecurrence, from: Date, to: Date): Date[] {
   const dates: Date[] = [];
   const interval = recurrence.repeat_interval;
-  const startYear = seriesStart.getFullYear();
-  const startMonth = seriesStart.getMonth();
-  const diffMonths = (from.getFullYear() - startYear) * 12 + (from.getMonth() - startMonth);
+  const startYear = seriesStart.getUTCFullYear();
+  const startMonth = seriesStart.getUTCMonth();
+  const diffMonths = (from.getUTCFullYear() - startYear) * 12 + (from.getUTCMonth() - startMonth);
   const skipMonths = Math.max(0, Math.floor(diffMonths / interval) * interval - interval);
 
   let monthOffset = skipMonths;
@@ -641,12 +641,14 @@ function expandMonthlyDates(seriesStart: Date, recurrence: MeetingRecurrence, fr
 
     let date: Date | null = null;
     if (recurrence.monthly_day != null) {
-      const maxDay = new Date(year, month + 1, 0).getDate();
+      const maxDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
       const day = Math.min(recurrence.monthly_day, maxDay);
-      date = new Date(year, month, day, seriesStart.getHours(), seriesStart.getMinutes(), seriesStart.getSeconds(), seriesStart.getMilliseconds());
+      date = new Date(
+        Date.UTC(year, month, day, seriesStart.getUTCHours(), seriesStart.getUTCMinutes(), seriesStart.getUTCSeconds(), seriesStart.getUTCMilliseconds())
+      );
     } else if (recurrence.monthly_week != null && recurrence.monthly_week_day != null) {
       date = getNthWeekdayOfMonth(year, month, recurrence.monthly_week, recurrence.monthly_week_day);
-      if (date) date.setHours(seriesStart.getHours(), seriesStart.getMinutes(), seriesStart.getSeconds(), seriesStart.getMilliseconds());
+      if (date) date.setUTCHours(seriesStart.getUTCHours(), seriesStart.getUTCMinutes(), seriesStart.getUTCSeconds(), seriesStart.getUTCMilliseconds());
     }
 
     if (date && date > to) break;
@@ -667,27 +669,55 @@ function parseWeeklyDays(str: string): number[] {
     .map((zoomDay) => zoomDay - 1);
 }
 
+/**
+ * Maps Zoom `weekly_days` to UTC JS day-of-week values using the series start as anchor.
+ * Zoom's `weekly_days` are defined in the meeting timezone, which may differ from UTC by ±1 day
+ * for near-midnight meetings. The series start encodes the correct UTC time, so its UTC day-of-week
+ * is authoritative.
+ */
+function resolveUtcWeekDays(weeklyDaysStr: string | undefined, seriesStart: Date): number[] {
+  if (!weeklyDaysStr) return [seriesStart.getUTCDay()];
+
+  const meetingDays = parseWeeklyDays(weeklyDaysStr);
+  if (!meetingDays.length) return [];
+  if (meetingDays.length === 1) return [seriesStart.getUTCDay()];
+
+  const utcDay = seriesStart.getUTCDay();
+  let anchorIdx = 0;
+  let minDist = 7;
+  for (let i = 0; i < meetingDays.length; i++) {
+    const dist = Math.min((utcDay - meetingDays[i] + 7) % 7, (meetingDays[i] - utcDay + 7) % 7);
+    if (dist < minDist) {
+      minDist = dist;
+      anchorIdx = i;
+    }
+  }
+  const shift = (utcDay - meetingDays[anchorIdx] + 7) % 7;
+  const normalizedShift = shift > 3 ? shift - 7 : shift;
+  return meetingDays.map((d) => (((d + normalizedShift) % 7) + 7) % 7);
+}
+
 function getWeekStart(date: Date): Date {
   const d = new Date(date);
-  d.setDate(d.getDate() - d.getDay());
-  d.setHours(0, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() - d.getUTCDay());
+  d.setUTCHours(0, 0, 0, 0);
   return d;
 }
 
-/** Finds the Nth (1-4) or last (-1) weekday of a month. `weekDay` follows Zoom: 1=Sunday..7=Saturday. */
+/** Finds the Nth (1-4) or last (-1) weekday of a month in UTC. `weekDay` follows Zoom: 1=Sunday..7=Saturday. */
 function getNthWeekdayOfMonth(year: number, month: number, week: number, weekDay: number): Date | null {
   const jsDay = weekDay - 1;
   if (week === -1) {
-    const lastDay = new Date(year, month + 1, 0);
-    const diff = (lastDay.getDay() - jsDay + 7) % 7;
-    lastDay.setDate(lastDay.getDate() - diff);
+    const lastDay = new Date(Date.UTC(year, month + 1, 0));
+    const diff = (lastDay.getUTCDay() - jsDay + 7) % 7;
+    lastDay.setUTCDate(lastDay.getUTCDate() - diff);
     return lastDay;
   }
-  const first = new Date(year, month, 1);
-  const firstOccurrence = 1 + ((jsDay - first.getDay() + 7) % 7);
+  const first = new Date(Date.UTC(year, month, 1));
+  const firstOccurrence = 1 + ((jsDay - first.getUTCDay() + 7) % 7);
   const day = firstOccurrence + (week - 1) * 7;
-  if (day > new Date(year, month + 1, 0).getDate()) return null;
-  return new Date(year, month, day);
+  if (day > new Date(Date.UTC(year, month + 1, 0)).getUTCDate()) return null;
+  return new Date(Date.UTC(year, month, day));
 }
 
 /** Estimates how many occurrences happened before `before`, to enforce `end_times`. */
@@ -704,7 +734,7 @@ function countOccurrencesBefore(seriesStart: Date, recurrence: MeetingRecurrence
       return weeks * daysCount;
     }
     case RecurrenceType.MONTHLY: {
-      const months = (before.getFullYear() - seriesStart.getFullYear()) * 12 + (before.getMonth() - seriesStart.getMonth());
+      const months = (before.getUTCFullYear() - seriesStart.getUTCFullYear()) * 12 + (before.getUTCMonth() - seriesStart.getUTCMonth());
       return Math.floor(months / recurrence.repeat_interval);
     }
     default:
