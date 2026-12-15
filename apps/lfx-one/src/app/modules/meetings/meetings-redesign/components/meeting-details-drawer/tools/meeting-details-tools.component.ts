@@ -8,6 +8,7 @@ import {
   MeetingHomeAttendance,
   MeetingReconcileDialogData,
   PastMeetingArtifactKind,
+  PastMeetingArtifactRestoreKind,
   PastMeetingAttendanceSummary,
   PastMeetingParticipant,
   PastMeetingSummary,
@@ -35,6 +36,7 @@ import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { catchError, combineLatest, distinctUntilChanged, map, of, startWith, switchMap, take } from 'rxjs';
 
 import { MeetingArtifactDeleteService } from '../../../services/meeting-artifact-delete.service';
+import { MeetingArtifactRestoreService } from '../../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDialogsService } from '../../../services/meetings-home-dialogs.service';
 import { MeetingAttendeeGridComponent } from '../../meeting-attendee-grid/meeting-attendee-grid.component';
 import { MeetingHomeAttendanceComponent } from '../../meeting-home-attendance/meeting-home-attendance.component';
@@ -75,6 +77,7 @@ export class MeetingDetailsToolsComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly dialogs = inject(MeetingsHomeDialogsService);
   private readonly artifactDelete = inject(MeetingArtifactDeleteService);
+  private readonly artifactRestore = inject(MeetingArtifactRestoreService);
   private readonly modal = inject(UiModalService);
   private readonly source = inject(MeetingDetailsSource);
   private readonly destroyRef = inject(DestroyRef);
@@ -89,6 +92,14 @@ export class MeetingDetailsToolsComponent {
     transcript: getPastMeetingArtifactDeletedTooltip('transcript'),
     summary: getPastMeetingArtifactDeletedTooltip('summary'),
   };
+  /** True while the recording's or transcript's restore runs. */
+  protected readonly restoring: Signal<Record<PastMeetingArtifactRestoreKind, boolean>> = computed(() => {
+    const pastMeetingId = this.context.pastMeetingId() ?? '';
+    return {
+      recording: this.artifactRestore.isRestoring('recording', pastMeetingId),
+      transcript: this.artifactRestore.isRestoring('transcript', pastMeetingId),
+    };
+  });
 
   protected readonly ended: Signal<boolean> = computed(() => this.context.state() === 'ended');
   /** Organizers always; guests read-only when the meeting shares its guest list and takes RSVPs. */
@@ -132,6 +143,14 @@ export class MeetingDetailsToolsComponent {
       this.source.applySummaryChange(pastMeetingId, change);
     };
     this.dialogs.openSummary(row, summary, onChange, { origin: 'drawer', showPending: true, onDeleted: () => this.markDeleted('summary') });
+  }
+
+  /** Organizer only: restores a deleted recording or transcript, then shows it again here and in the list behind the drawer. */
+  protected restoreArtifact(kind: PastMeetingArtifactRestoreKind): void {
+    const pastMeetingId = this.context.pastMeetingId();
+    if (!pastMeetingId || !this.context.organizer()) return;
+    // Also mirrors the restore into the host's list, which outlives the drawer. The id is kept because the organizer may pick another date meanwhile.
+    this.artifactRestore.restore(pastMeetingId, kind, () => this.markRestored(pastMeetingId, kind));
   }
 
   /** Organizer only: confirms, deletes, then shows the artifact as deleted here and in the list behind the drawer. */
@@ -242,10 +261,21 @@ export class MeetingDetailsToolsComponent {
     return hasPastMeetingCounts(meeting) ? { invited: meeting.participant_count, attended: meeting.attended_count } : undefined;
   }
 
+  /**
+   * Shows the artifact as restored in the list behind the drawer and, while the drawer still shows that date, here too, and fetches it again for its links.
+   * @param pastMeetingId the date that was restored, which is not necessarily the one shown now
+   */
+  private markRestored(pastMeetingId: string, kind: PastMeetingArtifactRestoreKind): void {
+    this.artifactsService.markRestored(pastMeetingId, kind);
+    this.source.applyArtifactRestored?.(pastMeetingId, kind);
+    if (this.context.pastMeetingId() === pastMeetingId) this.artifactsService.reload();
+  }
+
   /** Shows the artifact as deleted here and in the list behind the drawer, until the feed reports it. */
   private markDeleted(kind: PastMeetingArtifactKind): void {
     const pastMeetingId = this.context.pastMeetingId();
     const summary = this.artifactsService.summary();
+    if (pastMeetingId) this.artifactsService.clearRestored(pastMeetingId, kind);
     if (kind === 'recording') this.artifactsService.recordingDeleted.set(true);
     if (kind === 'transcript') this.artifactsService.transcriptDeleted.set(true);
     if (kind === 'summary' && summary) this.artifactsService.summary.set({ ...summary, deleted_at: new Date().toISOString() });

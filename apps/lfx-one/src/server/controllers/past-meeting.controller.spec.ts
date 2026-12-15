@@ -32,6 +32,8 @@ const {
     deletePastMeetingTranscript: vi.fn(),
     deletePastMeetingSummary: vi.fn(),
     getPastMeetingSummaryWithEtag: vi.fn(),
+    restorePastMeetingRecording: vi.fn(),
+    restorePastMeetingTranscript: vi.fn(),
   },
   reconciliationSvc: {
     reconcilePastMeetingParticipants: vi.fn(),
@@ -471,6 +473,32 @@ describe('PastMeetingController artifact deletes', () => {
     }
     expect(meetingSvc.deletePastMeetingRecording).toHaveBeenCalledWith(req, PAST_MEETING_UID);
     expect(meetingSvc.deletePastMeetingSummary).toHaveBeenCalledWith(req, PAST_MEETING_UID, 'sum-1');
+  });
+
+  it('answers 204 once each restore succeeds', async () => {
+    const req = buildReq(true);
+    for (const handler of ['restorePastMeetingRecording', 'restorePastMeetingTranscript'] as const) {
+      const res = buildRes();
+      const next = vi.fn();
+      await controller[handler](req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(next).not.toHaveBeenCalled();
+    }
+    expect(meetingSvc.restorePastMeetingRecording).toHaveBeenCalledWith(req, PAST_MEETING_UID);
+    expect(meetingSvc.restorePastMeetingTranscript).toHaveBeenCalledWith(req, PAST_MEETING_UID);
+  });
+
+  it("forwards upstream's 409 on a restore to the error handler and sends nothing itself", async () => {
+    const gone = Object.assign(new Error('Conflict'), { statusCode: 409 });
+    meetingSvc.restorePastMeetingTranscript.mockRejectedValueOnce(gone);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.restorePastMeetingTranscript(buildReq(true), res, next);
+
+    expect(next).toHaveBeenCalledWith(gone);
+    expect(res.status).not.toHaveBeenCalled();
   });
 
   it("forwards upstream's 403 to the error handler and sends nothing itself", async () => {

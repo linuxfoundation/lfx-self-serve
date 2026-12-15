@@ -94,4 +94,20 @@ describe('PastMeetingArtifactDeleteService', () => {
     pending.next();
     expect(service.isDeleting('recording', 'pm-1')).toBe(false);
   });
+
+  it('counts a restored artifact as not deleted until it is deleted again', () => {
+    service.confirmDelete(confirmationService, { kind: 'recording', pastMeetingUid: 'pm-1' }, vi.fn());
+    accept();
+    expect(service.isDeleted('recording', 'pm-1')).toBe(true);
+
+    service.markRestored('recording', 'pm-1');
+    expect(service.isDeleted('recording', 'pm-1')).toBe(false);
+    expect(service.isRestored('recording', 'pm-1')).toBe(true);
+
+    confirm.mockClear();
+    service.confirmDelete(confirmationService, { kind: 'recording', pastMeetingUid: 'pm-1' }, vi.fn());
+    accept();
+    expect(service.isDeleted('recording', 'pm-1')).toBe(true);
+    expect(service.isRestored('recording', 'pm-1')).toBe(false);
+  });
 });

@@ -3281,6 +3281,33 @@ describe('MeetingService past meeting artifact deletes', () => {
     }
   });
 
+  it("sends each restore to its ITX path as a POST with the caller's own token", async () => {
+    await service.restorePastMeetingRecording(req, 'pm-1');
+    await service.restorePastMeetingTranscript(req, 'pm-1');
+
+    expect(proxyRequest.mock.calls.map((call) => call.slice(1, 4))).toEqual([
+      ['LFX_V2_SERVICE', '/itx/past_meetings/pm-1/recording/restore', 'POST'],
+      ['LFX_V2_SERVICE', '/itx/past_meetings/pm-1/transcript/restore', 'POST'],
+    ]);
+    for (const call of proxyRequest.mock.calls) {
+      expect(call[0]).toBe(req);
+      expect(call.length).toBe(4);
+    }
+  });
+
+  it('rejects a path-climbing id on a restore before calling upstream', async () => {
+    await expect(service.restorePastMeetingRecording(req, '..')).rejects.toBeInstanceOf(ServiceValidationError);
+    await expect(service.restorePastMeetingTranscript(req, '.')).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it("passes upstream's 409 for files gone from Zoom's trash through unchanged", async () => {
+    const gone = new MicroserviceError('Conflict', 409, 'CONFLICT');
+    proxyRequest.mockRejectedValueOnce(gone);
+
+    await expect(service.restorePastMeetingRecording(req, 'pm-1')).rejects.toBe(gone);
+  });
+
   it('rejects a path-climbing id with a validation error before calling upstream', async () => {
     await expect(service.deletePastMeetingSummary(req, 'pm-1', '..')).rejects.toBeInstanceOf(ServiceValidationError);
     await expect(service.deletePastMeetingRecording(req, '.')).rejects.toBeInstanceOf(ServiceValidationError);

@@ -45,6 +45,7 @@ import { RecurrenceSummaryPipe } from '@pipes/recurrence-summary.pipe';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
+import { PastMeetingArtifactRestoreService } from '@services/past-meeting-artifact-restore.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
 import { syncEntityProjectContext, syncEntityProjectContextFallback } from '@shared/utils/entity-project-context.util';
@@ -97,6 +98,9 @@ export class PastMeetingDetailsComponent {
   private readonly projectService = inject(ProjectService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly artifactRestore = inject(PastMeetingArtifactRestoreService);
+  // Fires after a restore, so the recording is fetched again with its links back.
+  private readonly recordingRefresh$ = new BehaviorSubject<void>(undefined);
   private readonly composer = inject(MeetingComposerService);
 
   // Simple writable signals
@@ -176,8 +180,12 @@ export class PastMeetingDetailsComponent {
   public attendanceBarColor = this.initAttendanceBarColor();
   // Deleted artifacts keep a disabled tile: deleted on this page, fetched as a tombstone, or flagged by the past meetings feed.
   public recordingDeleted: Signal<boolean> = computed(
-    () => this.isArtifactDeletedHere('recording') || isPastMeetingArtifactDeleted(this.recording()) || !!this.meeting()?.recording_deleted
+    () =>
+      !this.artifactDelete.isRestored('recording', this.pastMeetingResourceId()) &&
+      (this.isArtifactDeletedHere('recording') || isPastMeetingArtifactDeleted(this.recording()) || !!this.meeting()?.recording_deleted)
   );
+  /** An organizer's restore of the recording is in flight. */
+  public recordingRestoring: Signal<boolean> = computed(() => this.artifactRestore.isRestoring('recording', this.pastMeetingResourceId()));
   public summaryDeleted: Signal<boolean> = computed(
     () => this.isArtifactDeletedHere('summary') || isPastMeetingArtifactDeleted(this.summary()) || !!this.meeting()?.ai_summary_deleted
   );
@@ -306,6 +314,13 @@ export class PastMeetingDetailsComponent {
     );
   }
 
+  /** Restores the organizer's deleted recording from Zoom's trash, then fetches it again so its tile works. */
+  public restoreRecording(): void {
+    const pastMeetingUid = this.pastMeetingResourceId();
+    if (!this.meeting()?.organizer || !pastMeetingUid) return;
+    this.artifactRestore.restore({ kind: 'recording', pastMeetingUid }, () => this.recordingRefresh$.next());
+  }
+
   public downloadAttachment(attachment: PastMeetingAttachment): void {
     const meeting = this.meeting();
     if (!meeting) return;
@@ -369,7 +384,7 @@ export class PastMeetingDetailsComponent {
         map((m) => m.id),
         distinctUntilChanged(),
         take(1),
-        switchMap((id) => this.meetingService.getPastMeetingRecording(id).pipe(catchError(() => of(null))))
+        switchMap((id) => this.recordingRefresh$.pipe(switchMap(() => this.meetingService.getPastMeetingRecording(id).pipe(catchError(() => of(null))))))
       ),
       { initialValue: null }
     );

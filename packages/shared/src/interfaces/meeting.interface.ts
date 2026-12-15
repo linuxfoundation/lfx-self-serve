@@ -1884,6 +1884,16 @@ export interface PastMeetingArtifactDeleteRequest {
   summaryUid?: string;
 }
 
+/** The artifacts an organizer can restore: Zoom has no restore for an AI summary, so only the recording and the transcript. */
+export type PastMeetingArtifactRestoreKind = Exclude<PastMeetingArtifactKind, 'summary'>;
+
+/** One deleted past meeting artifact an organizer asked to restore. */
+export interface PastMeetingArtifactRestoreRequest {
+  kind: PastMeetingArtifactRestoreKind;
+  /** Past meeting resource id (`meeting_and_occurrence_id` when set). */
+  pastMeetingUid: string;
+}
+
 /** Review status badge on a past meeting's AI summary button, e.g. "Approved" or "Pending". */
 export interface PastMeetingSummaryStatusBadge {
   label: string;

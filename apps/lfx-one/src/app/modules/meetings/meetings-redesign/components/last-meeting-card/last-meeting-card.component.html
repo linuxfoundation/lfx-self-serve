@@ -212,6 +212,17 @@
         @if (deletedNote(); as note) {
           <span class="text-[12px] italic leading-[16px] text-gray-500" data-testid="meetings-home-last-card-artifacts-deleted">{{ note }}</span>
         }
+        @if (organizer() && recordingDeleted()) {
+          <lfx-ui-button
+            variant="tertiary"
+            size="small"
+            icon="fa-light fa-rotate-left"
+            [loading]="restoringRecording()"
+            (click)="$event.stopPropagation(); restoreRecording()"
+            data-testid="meetings-home-last-card-recording-restore">
+            Restore recording
+          </lfx-ui-button>
+        }
       </div>
     }
   </div>

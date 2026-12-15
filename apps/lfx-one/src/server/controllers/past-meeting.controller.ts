@@ -1087,6 +1087,52 @@ export class PastMeetingController {
   }
 
   /**
+   * POST /past-meetings/:uid/recording/restore
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async restorePastMeetingRecording(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'restore_past_meeting_recording', { past_meeting_id: uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'restore_past_meeting_recording', service: 'past_meeting_controller' })) {
+        return;
+      }
+
+      await this.meetingService.restorePastMeetingRecording(req, uid);
+
+      logger.success(req, 'restore_past_meeting_recording', startTime, { past_meeting_id: uid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /past-meetings/:uid/transcript/restore
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async restorePastMeetingTranscript(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'restore_past_meeting_transcript', { past_meeting_id: uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'restore_past_meeting_transcript', service: 'past_meeting_controller' })) {
+        return;
+      }
+
+      await this.meetingService.restorePastMeetingTranscript(req, uid);
+
+      logger.success(req, 'restore_past_meeting_transcript', startTime, { past_meeting_id: uid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * DELETE /past-meetings/:uid/summary/:summaryUid
    * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
    */

@@ -406,11 +406,14 @@
                 label="See Recording"
                 [fluid]="true"
                 [canDelete]="true"
+                [canRestore]="true"
                 [deleted]="recordingDeleted()"
                 [deleting]="recordingDeleting()"
+                [restoring]="recordingRestoring()"
                 testId="see-recording-button"
                 (primaryClick)="openRecordingModal()"
-                (deleteRequested)="confirmDeleteArtifact($event)">
+                (deleteRequested)="confirmDeleteArtifact($event)"
+                (restoreRequested)="restoreArtifact($event)">
               </lfx-meeting-artifact-actions>
             }
             @if ((hasSummary() && summaryVisible()) || summaryDeleted()) {

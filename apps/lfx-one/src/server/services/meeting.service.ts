@@ -2646,6 +2646,30 @@ export class MeetingService {
   }
 
   /**
+   * Restores a past meeting's deleted recording via ITX proxy. Upstream recovers the files from Zoom's
+   * trash and clears the recording's tombstone; it never touches the transcript.
+   */
+  public async restorePastMeetingRecording(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'restore_past_meeting_recording', 'Restoring past meeting recording', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/recording/restore`, 'POST');
+  }
+
+  /**
+   * Restores a past meeting's deleted transcript via ITX proxy; never touches the recording
+   */
+  public async restorePastMeetingTranscript(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'restore_past_meeting_transcript', 'Restoring past meeting transcript', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/transcript/restore`,
+      'POST'
+    );
+  }
+
+  /**
    * Deletes a past meeting's AI summary via ITX proxy
    */
   public async deletePastMeetingSummary(req: Request, pastMeetingUid: string, summaryUid: string): Promise<void> {

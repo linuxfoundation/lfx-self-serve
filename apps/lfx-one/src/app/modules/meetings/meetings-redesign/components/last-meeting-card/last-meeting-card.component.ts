@@ -56,6 +56,7 @@ import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
 import { MeetingArtifactDeleteService } from '../../services/meeting-artifact-delete.service';
+import { MeetingArtifactRestoreService } from '../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
 import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
@@ -92,6 +93,7 @@ export class LastMeetingCardComponent {
   private readonly router = inject(Router);
   private readonly dialogs = inject(MeetingsHomeDialogsService);
   private readonly artifactDelete = inject(MeetingArtifactDeleteService);
+  private readonly artifactRestore = inject(MeetingArtifactRestoreService);
   private readonly store = inject(MeetingsHomeStore, { optional: true });
   private readonly details = inject(MeetingsHomeDetailsService);
   private readonly destroyRef = inject(DestroyRef);
@@ -149,6 +151,12 @@ export class LastMeetingCardComponent {
   /** Only the organizer (write access) may delete; upstream enforces it too. */
   protected readonly organizer: Signal<boolean> = computed(() => this.row()?.meeting.organizer === true);
   protected readonly recordingDeleted: Signal<boolean> = computed(() => this.isDeleted('recording') || this.recordingTombstoned());
+  /** True while the recording's restore runs. */
+  protected readonly restoringRecording: Signal<boolean> = computed(() => {
+    const row = this.row();
+    return !!row && this.artifactRestore.isRestoring('recording', row.key);
+  });
+
   protected readonly summaryDeleted: Signal<boolean> = computed(() => this.isDeleted('summary') || isPastMeetingArtifactDeleted(this.summary()));
   protected readonly shownRecordingUrl: Signal<string | null> = computed(() => (this.recordingDeleted() ? null : (this.recordingUrl() ?? null)));
   protected readonly shownSummary: Signal<boolean> = computed(() => !this.summaryDeleted() && !!this.summaryContent());
@@ -214,6 +222,15 @@ export class LastMeetingCardComponent {
     // The store outlives this card, so the deletion lands even if the card is gone when the delete finishes.
     const store = this.store;
     this.artifactDelete.delete(row.key, kind, summaryUid, () => store?.applyArtifactDeleted(row.key, kind));
+  }
+
+  /** Organizer only: restores the recording, then the card and the list row show their buttons again. */
+  protected restoreRecording(): void {
+    const row = this.row();
+    if (!row || !this.organizer()) return;
+    // The store outlives this card, so the restore lands even if the card is gone when it finishes.
+    const store = this.store;
+    this.artifactRestore.restore(row.key, 'recording', () => store?.applyArtifactRestored(row.key, 'recording'));
   }
 
   protected openRecording(shareUrl: string): void {

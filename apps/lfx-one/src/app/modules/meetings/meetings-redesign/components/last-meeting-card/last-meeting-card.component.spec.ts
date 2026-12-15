@@ -8,6 +8,7 @@ import { MeetingHomeRow, MeetingHomeSummaryChange, PastMeeting, PastMeetingSumma
 import { formatMeetingWhen, toPastMeetingHomeRow } from '@lfx-one/shared/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingArtifactRestoreService } from '../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
 import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs.service';
 import { LastMeetingCardComponent } from './last-meeting-card.component';
@@ -75,6 +76,7 @@ const rowOf = (meeting: PastMeeting): MeetingHomeRow => toPastMeetingHomeRow(mee
 describe('LastMeetingCardComponent', () => {
   let navigateByUrl: ReturnType<typeof vi.fn>;
   let openDetails: ReturnType<typeof vi.fn>;
+  let restoreArtifact: ReturnType<typeof vi.fn>;
   let dialogs: { openSummary: ReturnType<typeof vi.fn>; openRecording: ReturnType<typeof vi.fn>; copyRecordingLink: ReturnType<typeof vi.fn> };
 
   const render = async (inputs: Record<string, unknown>): Promise<ComponentFixture<LastMeetingCardComponent>> => {
@@ -93,11 +95,13 @@ describe('LastMeetingCardComponent', () => {
     navigateByUrl = vi.fn().mockResolvedValue(true);
     openDetails = vi.fn();
     dialogs = { openSummary: vi.fn(), openRecording: vi.fn(), copyRecordingLink: vi.fn() };
+    restoreArtifact = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         { provide: Router, useValue: { navigateByUrl } },
         { provide: MeetingsHomeDialogsService, useValue: dialogs },
         { provide: MeetingsHomeDetailsService, useValue: { open: openDetails } },
+        { provide: MeetingArtifactRestoreService, useValue: { restore: restoreArtifact, isRestoring: () => false } },
       ],
     });
   });
@@ -252,6 +256,20 @@ describe('LastMeetingCardComponent', () => {
       expect(query(fixture, 'meetings-home-last-card-recording')).toBeNull();
       expect(query(fixture, 'meetings-home-last-card-summary')).toBeNull();
       expect(text(fixture, 'meetings-home-last-card-artifacts-deleted')).toBe('Recording and AI summary deleted');
+    });
+
+    it('lets the organizer restore a tombstoned recording', async () => {
+      const fixture = await render({ row: rowOf(buildMeeting({ organizer: true })), summary: null, recordingUrl: null, recordingTombstoned: true });
+
+      clickButton(fixture, 'meetings-home-last-card-recording-restore');
+
+      expect(restoreArtifact).toHaveBeenCalledWith('m-1-occ', 'recording', expect.any(Function));
+    });
+
+    it('offers an invitee no restore for a tombstoned recording', async () => {
+      const fixture = await render({ row: rowOf(buildMeeting({ organizer: false })), summary: null, recordingUrl: null, recordingTombstoned: true });
+
+      expect(query(fixture, 'meetings-home-last-card-recording-restore')).toBeNull();
     });
 
     it('puts Recording before AI Summary', async () => {

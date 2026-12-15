@@ -56,6 +56,7 @@ import {
   PaginatedResponse,
   PastMeeting,
   PastMeetingArtifactDeleteRequest,
+  PastMeetingArtifactRestoreRequest,
   PastMeetingAttachment,
   PastMeetingParticipant,
   PastMeetingRecording,
@@ -963,6 +964,24 @@ export class MeetingService {
   /** Deletes a past meeting's AI summary; organizer only. */
   public deletePastMeetingSummary(pastMeetingUid: string, summaryUid: string): Observable<void> {
     return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`).pipe(take(1));
+  }
+
+  /** Restores a past meeting's deleted recording from Zoom's trash; organizer only. Drops the cached recording so the next read is fresh. */
+  public restorePastMeetingRecording(pastMeetingUid: string): Observable<void> {
+    return this.http.post<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording/restore`, null).pipe(
+      take(1),
+      tap(() => this.pastMeetingRecordingCache.delete(pastMeetingUid))
+    );
+  }
+
+  /** Restores a past meeting's deleted transcript from Zoom's trash; organizer only. */
+  public restorePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
+    return this.http.post<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript/restore`, null).pipe(take(1));
+  }
+
+  /** Restores a past meeting's deleted recording or transcript; organizer only. An AI summary has no restore. */
+  public restorePastMeetingArtifact(request: PastMeetingArtifactRestoreRequest): Observable<void> {
+    return request.kind === 'recording' ? this.restorePastMeetingRecording(request.pastMeetingUid) : this.restorePastMeetingTranscript(request.pastMeetingUid);
   }
 
   /**
