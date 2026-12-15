@@ -637,6 +637,8 @@ import {
   linkedInEventObjectiveSeedBase,
   linkedInObjectiveEditIsAnswer,
   linkedInEventObjectiveSeedPendingFromDraft,
+  linkedInFundedEndDate,
+  linkedInLeadGenGoalSeed,
   linkedInBiddingWithTargetCost,
   linkedInTargetCostCreateRefusal,
   linkedInTargetCostOffered,
@@ -2659,6 +2661,11 @@ export class ImplementationTabComponent implements OnInit {
    * objective or its rules (`linkedInObjectiveEditIsAnswer`).
    */
   private readonly linkedInEventObjectiveSeedPending = signal(false);
+  /**
+   * Whether a Lead Generation brief may still seed its LinkedIn objective (#7204, `linkedInLeadGenGoalSeed`): set by
+   * `populateFromBrief`, and cleared once it seeds, by a restored draft's chosen objective, or by an operator change.
+   */
+  private readonly linkedInLeadGenGoalSeedPending = signal(false);
   /** The project and ad account (`linkedInSegmentsOwner`) the seed last settled for, so another account is seeded anew. */
   private readonly linkedInEventObjectiveSeededFor = signal<string | null>(null);
   /** Whether the seed still waits on a rule read for the current project and ad account. */
@@ -6599,6 +6606,26 @@ export class ImplementationTabComponent implements OnInit {
       )
       .subscribe((rules) => this.seedLinkedInEventObjective(rules));
 
+    // The Lead Generation brief's LinkedIn objective (#7204) waits for the lead gen capability, then stands the events
+    // seed down so a later rule read cannot put Website conversions back.
+    toObservable(
+      computed(() =>
+        this.linkedInLeadGenGoalSeedPending()
+          ? linkedInLeadGenGoalSeed(this.linkedInObjectiveDraft(), this.briefData()?.campaignGoal, this.linkedInLeadGenEnabled())
+          : null
+      )
+    )
+      .pipe(
+        filter((draft): draft is LinkedInObjectiveDraft => draft !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((draft) => {
+        this.linkedInLeadGenGoalSeedPending.set(false);
+        this.linkedInEventObjectiveSeedPending.set(false);
+        this.linkedInObjectiveDraft.set(draft);
+        this.emitDraft();
+      });
+
     // The Meta events objective seed (#6976) holds an untouched objective on conversions while a valid pixel is set and
     // the conversion event is sent, and on traffic otherwise. Observed, like the seeds around it, since it writes signals;
     // it emits again when the capability returns (a foundation switch clears the ad options), so the event is restored.
@@ -7312,7 +7339,10 @@ export class ImplementationTabComponent implements OnInit {
   protected onLinkedInObjectiveDraftChange(draft: LinkedInObjectiveDraft): void {
     // An objective or rules the operator changes are their answer, so the events seed (#6881) stands down; a target cost
     // alone is not.
-    if (linkedInObjectiveEditIsAnswer(this.linkedInObjectiveDraft(), draft)) this.linkedInEventObjectiveSeedPending.set(false);
+    if (linkedInObjectiveEditIsAnswer(this.linkedInObjectiveDraft(), draft)) {
+      this.linkedInEventObjectiveSeedPending.set(false);
+      this.linkedInLeadGenGoalSeedPending.set(false);
+    }
     this.linkedInObjectiveDraft.set(draft);
     this.emitDraft();
   }
@@ -11892,6 +11922,8 @@ export class ImplementationTabComponent implements OnInit {
     if (linkedInRestore.targetingDraft) this.linkedInTargetingDraft.set(linkedInRestore.targetingDraft);
     // The objective and conversion rules (#5764 rows 2 and 4), present-only.
     if (linkedInRestore.objectiveDraft) this.linkedInObjectiveDraft.set(linkedInRestore.objectiveDraft);
+    // A draft that already holds an objective is the operator's (or the lead gen seed's own), so the goal seed stands down.
+    if (linkedInRestore.objectiveDraft?.objective) this.linkedInLeadGenGoalSeedPending.set(false);
     // Whether the events objective seed (#6881) still waits, as the draft saved it; an older draft's objective is the operator's.
     const linkedInSeedPending = linkedInEventObjectiveSeedPendingFromDraft(draft);
     if (linkedInSeedPending !== null) this.linkedInEventObjectiveSeedPending.set(linkedInSeedPending);
@@ -12682,10 +12714,13 @@ export class ImplementationTabComponent implements OnInit {
     const seededPlatforms = brief.selectedPlatforms?.length ? this.selectablePlatforms(brief.selectedPlatforms) : this.selectedPlatforms();
     const budgetSplit = campaignBriefBudgetSplit(briefTotal, seededPlatforms);
     const googleShare = budgetSplit?.shares['google-ads'] ?? null;
+    // A far-off event's flight is cut to what LinkedIn's share funds at its $10 a day (#7204), else Create opens held.
+    const eventEndDate = defaultCampaignEndDate(details.dates, this.todayDate, this.defaultEndDate);
+    const fundedEndDate = linkedInFundedEndDate(budgetSplit?.shares['linkedin-ads'], this.todayDate, eventEndDate, Date.now());
     const { endDate, dailyBudget: seededDailyBudget } = googleSeededFlight(
       googleShare,
       this.todayDate,
-      defaultCampaignEndDate(details.dates, this.todayDate, this.defaultEndDate),
+      fundedEndDate,
       seededPlatforms.length === 1 && seededPlatforms[0] === 'google-ads'
     );
     this.googleBriefTotalBudget.set(seededDailyBudget === null ? null : googleShare);
@@ -12858,6 +12893,9 @@ export class ImplementationTabComponent implements OnInit {
     // runs after this, so a saved draft still wins.
     this.linkedInEventObjectiveSeedPending.set(brief.programType === 'events');
     this.linkedInEventObjectiveSeededFor.set(null);
+    // A Lead Generation brief's LinkedIn objective is lead generation once lead gen is offered (#7204), over the events
+    // seed. `applyDraft` runs after this, so a saved draft still wins.
+    this.linkedInLeadGenGoalSeedPending.set(brief.campaignGoal === 'lead-generation');
     // An events brief's Meta objective follows the pixel and the conversion event capability (#6976). `applyDraft` runs
     // after this, so a saved draft still wins.
     this.metaEventObjectiveSeedPending.set(brief.programType === 'events');
@@ -13588,7 +13626,9 @@ export class ImplementationTabComponent implements OnInit {
     });
     return computed(() => {
       const form = formValue();
-      if (!form.eventName) return [];
+      // Google's convention names only (#7204): the other platforms' names are campaign-service's own, so with Google not
+      // selected the preview would name a campaign nobody creates.
+      if (!form.eventName || !this.showGoogleSection()) return [];
       // The SAME derivation the request builder uses, so the preview names only the types a create
       // will send; with none ticked yet it previews Search, the default type.
       const channels = this.selectedGoogleChannels();

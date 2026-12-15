@@ -11,6 +11,7 @@ import type { CampaignBriefOutput, LinkedInObjectiveDraft } from '@lfx-one/share
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
+import { linkedInFlightDays } from '@lfx-one/shared/utils';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LinkedInObjectivePickerComponent } from '../linkedin-objective-picker/linkedin-objective-picker.component';
@@ -113,6 +114,28 @@ describe('ImplementationTabComponent linkedin lead gen', () => {
     c(f)['onBiddingChange']('linkedin-ads', { strategy: 'manual', bidAmount: 4.5 });
     expect(c(f)['biddingViews']()['linkedin-ads'].error).toContain('automatic bidding only');
     expect(c(f)['canSubmit']()).toBe(false);
+  });
+
+  // #7204, the prod probe's brief: the goal reaches the objective, LinkedIn's share reaches the end date, and the Google
+  // name preview stays off. The rules are `linkedInLeadGenGoalSeed` and `linkedInFundedEndDate`, tested in shared.
+  it('opens a far-off Lead Generation brief on lead gen, a flight its share funds and no Google name', STATE_ONLY, async () => {
+    const f = TestBed.createComponent(tabComponentUnderTest());
+    f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
+    f.componentRef.setInput('linkedInLeadGenEnabled', true);
+    f.componentRef.setInput('briefData', {
+      ...brief(),
+      programType: 'events',
+      campaignGoal: 'lead-generation',
+      totalBudget: 300,
+      eventDetails: { ...brief().eventDetails, dates: 'December 11-14, 2099' },
+    });
+    f.detectChanges();
+    await f.whenStable();
+
+    expect(c(f)['linkedInObjectiveDraft']().objective).toBe('lead_generation');
+    const { startDate, endDate } = c(f)['campaignForm'].getRawValue();
+    expect(linkedInFlightDays(startDate, endDate, Date.now())).toBe(30);
+    expect(c(f)['campaignNames']()).toEqual([]);
   });
 
   it('asks for another format, not a manual bid, when Text Ads are held beside lead generation', STATE_ONLY, async () => {
