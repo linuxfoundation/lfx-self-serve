@@ -10,6 +10,7 @@ import {
   campaignNameRegion,
   campaignNameTargeting,
   googleDemandGenAdGroupNameField,
+  googleDemandGenSingleAdGroupBoundName,
   googleCampaignConventionName,
 } from './campaign-google-name.utils';
 
@@ -144,5 +145,15 @@ describe('googleDemandGenAdGroupNameField (#7206)', () => {
 
   it('sends nothing when the campaign is split into named ad groups, which keep their own names', () => {
     expect(googleDemandGenAdGroupNameField('retargeting', [{ name: 'EU' }])).toEqual({});
+  });
+});
+
+describe('googleDemandGenSingleAdGroupBoundName (#7206)', () => {
+  it.each([
+    [true, 'retargeting', 'KubeCon - Demand Gen'],
+    [false, 'retargeting', 'KubeCon - Demand Gen | Retargeting'],
+    [false, undefined, 'KubeCon - Demand Gen | Prospecting'],
+  ] as const)('bounds a video ad by the group name (convention-named %s, targeting %s): %s', (conventionNamed, targeting, name) => {
+    expect(googleDemandGenSingleAdGroupBoundName('KubeCon', conventionNamed, targeting)).toBe(name);
   });
 });

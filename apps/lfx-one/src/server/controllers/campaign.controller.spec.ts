@@ -8022,6 +8022,21 @@ describe('CampaignController.createCampaign cutover', () => {
         expect(refusalFrom()).toMatchObject({ field: 'demandGenAdGroups', message: expect.stringContaining('over Google') });
       });
 
+      it('bounds by the whole "<stored> - Demand Gen | <Targeting>" group name when no event name gives a convention name (#7206)', async () => {
+        loadBriefById.mockResolvedValue(stored('E'.repeat(255 - ' - Demand Gen | Prospecting - ab'.length)));
+
+        await create(ADS);
+
+        expect(createCampaigns).not.toHaveBeenCalled();
+        expect(refusalFrom()).toMatchObject({ field: 'demandGenAds', message: expect.stringContaining('which makes 256 characters') });
+        vi.mocked(next).mockClear();
+        createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007207', error: null });
+
+        await create({ demandGenAds: [{ name: 'ab', videoCreative: VIDEO }] });
+
+        expect(next).not.toHaveBeenCalled();
+      });
+
       it("keeps the request's name when the brief cannot be read", async () => {
         await create({ eventName: LONG, ...ADS });
 

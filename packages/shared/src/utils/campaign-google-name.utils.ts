@@ -9,6 +9,7 @@ import {
   GOOGLE_CAMPAIGN_TARGETINGS,
 } from '../constants/campaign.constants';
 import { GoogleCampaignChannel, GoogleCampaignTargeting } from '../interfaces/campaign.interface';
+import { googleDemandGenAdGroupName, googleDemandGenSingleAdGroupName } from './campaign-google-demand-gen-ad-groups.utils';
 import { campaignEventStartDate } from './campaign.utils';
 
 /** A request body is untrusted, so anything but a string reads as empty rather than throwing. */
@@ -68,6 +69,17 @@ export function campaignNameTargeting(targeting: unknown): string {
     ? (targeting as GoogleCampaignTargeting)
     : GOOGLE_CAMPAIGN_TARGETING_DEFAULT;
   return GOOGLE_CAMPAIGN_TARGETING_LABELS[key];
+}
+
+/**
+ * The single Demand Gen ad group's name a video ad's name is length-checked against (#7206). On a
+ * convention-named campaign campaign-service names the group by its Targeting label alone, so the longer
+ * `<event name> - Demand Gen` stays the bound. Without a convention name (no event name on the create)
+ * it names the group `<event name> - Demand Gen | <Targeting label>`, with the event name it reads from
+ * the stored brief, so that whole name is the bound.
+ */
+export function googleDemandGenSingleAdGroupBoundName(eventName: string, conventionNamed: boolean, targeting: unknown): string {
+  return conventionNamed ? googleDemandGenSingleAdGroupName(eventName) : googleDemandGenAdGroupName(eventName, campaignNameTargeting(targeting));
 }
 
 /**
