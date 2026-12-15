@@ -6,7 +6,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { ActivatedRoute, Router } from '@angular/router';
 import { openProjectIcalSubscribeDialog } from '@app/modules/committees/utils/ical-subscribe.util';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
-import { Meeting, MeetingHomeRow, MeetingOccurrence, MeetingRsvp } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingComposerContext, MeetingHomeRow, MeetingOccurrence, MeetingRsvp } from '@lfx-one/shared/interfaces';
 import { getActiveOccurrences, getPastMeetingResourceId, isPastMeetingCalendarRow, isSameOccurrenceId, selectApplicableRsvp } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
@@ -79,15 +79,21 @@ export class MeetingPageDetailsComponent {
             )
         );
     }
-    // A duplicate saves a new meeting and leaves this one as it was; any other save is this meeting's own.
+    // Only a save of this meeting changes it; a duplicate, or an edit of that copy, leaves it as it was.
     const composer = inject(MeetingComposerService);
     toObservable(composer.saveCount)
       .pipe(
         skip(1),
-        filter(() => composer.lastSavedMode() !== 'duplicate'),
+        filter(() => this.isOwnSave(composer.lastSaved())),
         takeUntilDestroyed()
       )
       .subscribe(() => this.showEditedDate());
+  }
+
+  private isOwnSave(saved: Pick<MeetingComposerContext, 'mode' | 'meetingUid'> | null): boolean {
+    const meeting = this.context.shownRow().meeting;
+    const id = isPastMeetingCalendarRow(meeting) ? meeting.meeting_id : meeting.id;
+    return !!saved && saved.mode !== 'duplicate' && saved.meetingUid === id;
   }
 
   /** An edit can move the shown date, so the URL follows it to its new start (MD-097); anything else reloads. */

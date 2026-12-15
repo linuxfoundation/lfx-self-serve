@@ -317,7 +317,10 @@ describe('MeetingPageDetailsComponent', () => {
     const save = (): void => {
       TestBed.createComponent(MeetingPageDetailsComponent);
       TestBed.tick();
-      TestBed.inject(MeetingComposerService).notifySaved();
+      const composer = TestBed.inject(MeetingComposerService);
+      composer.open({ mode: 'edit', meetingUid: '123', projectUid: 'project-1' });
+      composer.notifySaved();
+      composer.close();
       TestBed.tick();
     };
 
@@ -354,6 +357,20 @@ describe('MeetingPageDetailsComponent', () => {
       expect(getMeetingDetail).not.toHaveBeenCalled();
       expect(refresh).not.toHaveBeenCalled();
       expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('leaves the page alone when another meeting was edited, such as the new copy', () => {
+      row.set(UPCOMING_ROW);
+      TestBed.createComponent(MeetingPageDetailsComponent);
+      TestBed.tick();
+      const composer = TestBed.inject(MeetingComposerService);
+      composer.open({ mode: 'edit', meetingUid: 'copy-456', projectUid: 'project-1' });
+      composer.notifySaved();
+      composer.close();
+      TestBed.tick();
+
+      expect(getMeetingDetail).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
     });
   });
 });
