@@ -69,10 +69,7 @@ export class ProjectEasyclaComponent {
     return 'detail' in state ? state.detail : '';
   });
 
-  protected readonly claGroups = computed((): ProjectClaGroup[] => {
-    const state = this.state();
-    return state.kind === 'ready' ? state.claGroups : [];
-  });
+  protected readonly claGroups = computed((): ProjectClaGroup[] => this.initClaGroups());
 
   protected retry(): void {
     const projectUid = this.project()?.uid;
@@ -91,6 +88,11 @@ export class ProjectEasyclaComponent {
       ),
       { initialValue: LOADING }
     );
+  }
+
+  private initClaGroups(): ProjectClaGroup[] {
+    const state = this.state();
+    return state.kind === 'ready' ? state.claGroups : [];
   }
 
   private load(project: Project | null, lookupFailed: boolean): Observable<ProjectEasyclaPageState> {

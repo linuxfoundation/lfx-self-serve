@@ -36,6 +36,10 @@ describe('ProjectClaGroupCardComponent', () => {
 
   const query = (id: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
   const text = (id: string): string => query(id)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const stat = (id: string): { label: string; value: string } => ({
+    label: query(id)?.querySelector('dt')?.textContent?.trim() ?? '',
+    value: query(id)?.querySelector('dd')?.textContent?.trim() ?? '',
+  });
 
   const render = (group: ProjectClaGroup): void => {
     fixture = TestBed.createComponent(ProjectClaGroupCardComponent);
@@ -52,9 +56,9 @@ describe('ProjectClaGroupCardComponent', () => {
 
     expect(text('project-cla-group-card-name')).toBe('Synthetic Project CLA');
     expect(text('project-cla-group-card-description')).toBe('Contributions to Synthetic hosted projects');
-    expect(text('project-cla-group-card-projects-count')).toBe(`${PROJECT_CLA_GROUP_CARD_COPY.projectsCovered} 2`);
-    expect(text('project-cla-group-card-repositories-count')).toBe(`${PROJECT_CLA_GROUP_CARD_COPY.repositories} 7`);
-    expect(text('project-cla-group-card-signatures-count')).toBe(`${PROJECT_CLA_GROUP_CARD_COPY.signatures} 42`);
+    expect(stat('project-cla-group-card-projects-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.projectsCovered, value: '2' });
+    expect(stat('project-cla-group-card-repositories-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.repositories, value: '7' });
+    expect(stat('project-cla-group-card-signatures-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.signatures, value: '42' });
     const projects = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="project-cla-group-card-project"]')).map((el) =>
       (el as HTMLElement).textContent?.trim()
     );
@@ -68,6 +72,8 @@ describe('ProjectClaGroupCardComponent', () => {
     expect(text('project-cla-group-card-icla-on')).toBe(PROJECT_CLA_GROUP_CARD_COPY.individualCla);
     expect(query('project-cla-group-card-ccla-off')).toBeNull();
     expect(query('project-cla-group-card-icla-off')).toBeNull();
+    expect(text('project-cla-group-card-ccla-state')).toBe(PROJECT_CLA_GROUP_CARD_COPY.enabled);
+    expect(text('project-cla-group-card-icla-state')).toBe(PROJECT_CLA_GROUP_CARD_COPY.enabled);
   });
 
   it('shows a Corporate-only group with Individual CLA turned off', () => {
@@ -76,6 +82,8 @@ describe('ProjectClaGroupCardComponent', () => {
     expect(query('project-cla-group-card-ccla-on')).not.toBeNull();
     expect(query('project-cla-group-card-icla-on')).toBeNull();
     expect(text('project-cla-group-card-icla-off')).toBe(PROJECT_CLA_GROUP_CARD_COPY.individualCla);
+    expect(text('project-cla-group-card-ccla-state')).toBe(PROJECT_CLA_GROUP_CARD_COPY.enabled);
+    expect(text('project-cla-group-card-icla-state')).toBe(PROJECT_CLA_GROUP_CARD_COPY.notEnabled);
   });
 
   it('shows an Individual-only group with Corporate CLA turned off', () => {
@@ -84,6 +92,8 @@ describe('ProjectClaGroupCardComponent', () => {
     expect(query('project-cla-group-card-icla-on')).not.toBeNull();
     expect(query('project-cla-group-card-ccla-on')).toBeNull();
     expect(text('project-cla-group-card-ccla-off')).toBe(PROJECT_CLA_GROUP_CARD_COPY.corporateCla);
+    expect(text('project-cla-group-card-ccla-state')).toBe(PROJECT_CLA_GROUP_CARD_COPY.notEnabled);
+    expect(text('project-cla-group-card-icla-state')).toBe(PROJECT_CLA_GROUP_CARD_COPY.enabled);
   });
 
   it('leaves out the description and project list when the group has neither', () => {
@@ -91,7 +101,7 @@ describe('ProjectClaGroupCardComponent', () => {
 
     expect(query('project-cla-group-card-description')).toBeNull();
     expect(query('project-cla-group-card-projects')).toBeNull();
-    expect(text('project-cla-group-card-projects-count')).toBe(`${PROJECT_CLA_GROUP_CARD_COPY.projectsCovered} 0`);
+    expect(stat('project-cla-group-card-projects-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.projectsCovered, value: '0' });
   });
 
   it('offers no actions: no buttons and no links', () => {

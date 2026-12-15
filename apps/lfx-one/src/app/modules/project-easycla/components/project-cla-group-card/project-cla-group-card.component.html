@@ -15,11 +15,13 @@
     } @else {
       <lfx-tag [value]="copy.corporateCla" [outlined]="true" [rounded]="true" data-testid="project-cla-group-card-ccla-off" />
     }
+    <span class="sr-only" data-testid="project-cla-group-card-ccla-state">{{ group().cclaEnabled ? copy.enabled : copy.notEnabled }}</span>
     @if (group().iclaEnabled) {
       <lfx-tag [value]="copy.individualCla" severity="info" icon="fa-light fa-check" [rounded]="true" data-testid="project-cla-group-card-icla-on" />
     } @else {
       <lfx-tag [value]="copy.individualCla" [outlined]="true" [rounded]="true" data-testid="project-cla-group-card-icla-off" />
     }
+    <span class="sr-only" data-testid="project-cla-group-card-icla-state">{{ group().iclaEnabled ? copy.enabled : copy.notEnabled }}</span>
   </div>
 
   <dl class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-600">

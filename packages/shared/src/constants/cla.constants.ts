@@ -1159,6 +1159,8 @@ export const PROJECT_CLA_PAGE_COPY = {
 export const PROJECT_CLA_GROUP_CARD_COPY = {
   corporateCla: 'Corporate CLA',
   individualCla: 'Individual CLA',
+  enabled: 'Enabled',
+  notEnabled: 'Not enabled',
   projectsCovered: 'Projects Covered',
   repositories: 'Repositories',
   signatures: 'Signatures',
