@@ -786,6 +786,23 @@ describe('VoteService', () => {
       expect(service.getVoteEtag('weak')).toBeNull();
     });
 
+    it('replays the ETag that belongs to the cached body even when a superseded read resolves later', () => {
+      const first = new Subject<HttpResponse<Vote>>();
+      const second = new Subject<HttpResponse<Vote>>();
+      http.get.mockReturnValueOnce(first).mockReturnValueOnce(second);
+
+      service.getVoteDetail('vote-1').subscribe();
+      service.getVoteDetail('vote-1', { skipCache: true }).subscribe();
+      second.next(detailResponse(buildVote({ name: 'newer' }), '5'));
+      first.next(detailResponse(buildVote({ name: 'older' }), '4'));
+
+      let replayed: Vote | undefined;
+      service.getVoteDetail('vote-1').subscribe((vote) => (replayed = vote));
+
+      expect(replayed?.name).toBe('newer');
+      expect(service.getVoteEtag('vote-1')).toBe('5');
+    });
+
     it('does not take an ETag from the uncached or writer reads, so a poll cannot change what an open edit sends', () => {
       http.get.mockReturnValue(of(detailResponse(buildVote(), '1')));
       service.getVote('vote-1').subscribe();

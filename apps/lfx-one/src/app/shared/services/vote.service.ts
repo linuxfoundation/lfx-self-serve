@@ -257,13 +257,15 @@ export class VoteService {
     if (cached) {
       this.voteDetailCache.delete(voteUid);
     }
+    // The ETag travels with the cached response and is remembered when that response is delivered (after shareReplay), so a
+    // replay of the cached body always restores its own validator and a superseded request that resolves late cannot swap it.
     const request$ = this.http.get<Vote>(`/api/votes/${encodeURIComponent(voteUid)}`, { observe: 'response' }).pipe(
-      tap({
-        next: (response) => this.rememberEtag(this.voteEtags, voteUid, response?.headers?.get(HTTP_HEADERS.ETAG)),
-        error: () => this.voteDetailCache.delete(voteUid),
-      }),
-      map((response) => response?.body as Vote),
-      shareReplay(1)
+      tap({ error: () => this.voteDetailCache.delete(voteUid) }),
+      shareReplay(1),
+      map((response) => {
+        this.rememberEtag(this.voteEtags, voteUid, response?.headers?.get(HTTP_HEADERS.ETAG));
+        return response?.body as Vote;
+      })
     );
     this.pruneExpiredVoteDetailCache();
     this.voteDetailCache.set(voteUid, { observable: request$, cachedAt: Date.now() });
