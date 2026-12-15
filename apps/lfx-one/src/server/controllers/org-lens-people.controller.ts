@@ -106,7 +106,7 @@ export class OrgLensPeopleController {
         : this.service.getAllEmployees(orgUid, range, filters, teamMembers, orgScope);
       const [roster, eventAttendeesTotal, companyEmailKeys] = await Promise.all([
         rosterRead,
-        readEventAttendeesTotal(req, this.eventAttendeesService, orgUid, range, filters.projectScope),
+        readEventAttendeesTotal(req, operation, this.eventAttendeesService, orgUid, range, filters.projectScope),
         this.service.getCompanyEmailKeys(req, orgUid),
       ]);
       const withAttendees = withEventAttendeesTotal(roster, eventAttendeesTotal);

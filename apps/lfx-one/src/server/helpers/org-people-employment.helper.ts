@@ -13,7 +13,7 @@ import type {
 
 import type { SnowflakeService } from '../services/snowflake.service';
 import { withOrgCache } from '../services/valkey.service';
-import { orgPeopleKeyColumn, orgPeopleTable } from './org-people-source.helper';
+import { orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from './org-people-source.helper';
 import { isMissingObjectError } from './snowflake-error.helper';
 
 /**
@@ -46,7 +46,11 @@ export async function readOrgEmploymentPersonKeys(
         FROM ${orgPeopleTable(source, 'ORG_PEOPLE_ALL_RANGES')}
         WHERE ${orgPeopleKeyColumn(source)} = ? AND TIME_RANGE = ? AND PROJECT_SCOPE = ?
       `;
-      const { rows } = await snowflakeService.execute<OrgPersonEmploymentRow>(query, [accountId, range, projectScope]);
+      const { rows } = await snowflakeService.execute<OrgPersonEmploymentRow>(
+        query,
+        [accountId, range, projectScope],
+        orgPeopleQueryOptions(source, ['ORG_PEOPLE_ALL_RANGES'])
+      );
       const classified: OrgPersonEmploymentKeys = { current: [], former: [] };
       for (const row of rows) classified[row.EMPLOYMENT].push(row.PERSON_KEY);
       return classified;

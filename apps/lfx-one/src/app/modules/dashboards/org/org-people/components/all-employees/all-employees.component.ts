@@ -12,6 +12,7 @@ import {
   combineLatest,
   distinctUntilChanged,
   EMPTY,
+  filter,
   finalize,
   map,
   merge,
@@ -260,6 +261,9 @@ export class AllEmployeesComponent {
   protected readonly selectedCompanyEmail = signal<OrgAllEmployeeCompanyEmailFilter>(this.initialCompanyEmail);
   // Follows `?keyContact=`: the rows holding any / no / one canonical key-contact role (lfx-self-serve#5628).
   protected readonly selectedKeyContact = signal<OrgAllEmployeeKeyContactFilter>(this.initialKeyContact);
+  // A CDP company has neither filter, so both stay at their default whatever the signals hold.
+  private readonly companyEmailFilter = computed(() => (this.isCdp() ? DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL : this.selectedCompanyEmail()));
+  private readonly keyContactFilter = computed(() => (this.isCdp() ? DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT : this.selectedKeyContact()));
   // Follows `?range=` the same way; the roster, its tiles and the former employees are all read for this range.
   protected readonly selectedRange = signal<OrgLensTimeRange>(this.initialRange);
   // Follows `?projectScope=` / `?metric=`: the project scope picks who is listed, the code-count option (commits, merged
@@ -433,8 +437,8 @@ export class AllEmployeesComponent {
     () =>
       [
         this.selectedEmployment() !== DEFAULT_ORG_ALL_EMPLOYEE_EMPLOYMENT,
-        this.selectedCompanyEmail() !== DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL,
-        this.selectedKeyContact() !== DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT,
+        this.companyEmailFilter() !== DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL,
+        this.keyContactFilter() !== DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT,
         this.selectedCodeFilters().metric !== DEFAULT_ORG_CODE_MEASURE,
         this.selectedTeamMembers() !== DEFAULT_ORG_TEAM_MEMBERS,
         this.selectedOrgScope() !== DEFAULT_ORG_SCOPE,
@@ -576,6 +580,23 @@ export class AllEmployeesComponent {
           if (this.isRollUp() && this.pickedCompany() && this.selectedCompany() === '') this.onCompanyChange('');
         });
       });
+
+    // A CDP company has no company-email or key-contact filter, so a deep link's values are dropped from the URL.
+    this.route.queryParamMap
+      .pipe(
+        filter((params) => this.isCdp() && (params.has('companyEmail') || params.has('keyContact'))),
+        takeUntilDestroyed()
+      )
+      .subscribe(() =>
+        runWhenRouterIdle(this.router, this.destroyRef, () =>
+          this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { companyEmail: null, keyContact: null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+          })
+        )
+      );
 
     // A default, unknown or legacy (`commitScope=merged`) commit-filter value in the URL is rewritten once the page has rendered.
     if (!orgCommitFiltersUrlMatches(this.selectedFilters(), (name) => this.route.snapshot.queryParamMap.get(name))) {
@@ -937,8 +958,8 @@ export class AllEmployeesComponent {
     const q = foldForSearch(this.searchTerm());
     const foundationId = this.selectedFoundationId();
     const activity = this.selectedActivity();
-    const companyEmail = this.selectedCompanyEmail();
-    const keyContact = this.selectedKeyContact();
+    const companyEmail = this.companyEmailFilter();
+    const keyContact = this.keyContactFilter();
 
     return rows.filter((row) => {
       if (q && !row.searchKeys.some((key) => key.includes(q))) return false;
@@ -990,8 +1011,8 @@ export class AllEmployeesComponent {
       !!this.selectedFoundationId() ||
       this.selectedActivity() !== 'all' ||
       this.selectedEmployment() !== DEFAULT_ORG_ALL_EMPLOYEE_EMPLOYMENT ||
-      this.selectedCompanyEmail() !== DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL ||
-      this.selectedKeyContact() !== DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT ||
+      this.companyEmailFilter() !== DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL ||
+      this.keyContactFilter() !== DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT ||
       this.selectedRange() !== ORG_LENS_DEFAULT_TIME_RANGE ||
       this.selectedFilters().projectScope !== DEFAULT_ORG_COMMIT_FILTERS.projectScope ||
       this.selectedTeamMembers() !== DEFAULT_ORG_TEAM_MEMBERS ||
@@ -1114,11 +1135,13 @@ export class AllEmployeesComponent {
       return EMPTY;
     }
 
+    // A CDP company's live read is the same warehouse read as the stored one, so only the stored read is made.
+    const isCdp = this.isCdp();
     const state = {
       snowflake: 'pending' as 'pending' | 'rows' | 'empty' | 'failed',
       heldLive: null as OrgAllEmployeesResponse | null,
       liveLanded: false,
-      liveFailed: false,
+      liveFailed: isCdp,
     };
     const bothFailed = (): Observable<OrgAllEmployeesResponse> => {
       this.fetchErrorState.set(true);
@@ -1155,6 +1178,7 @@ export class AllEmployeesComponent {
         return state.liveFailed ? bothFailed() : EMPTY;
       })
     );
+    if (isCdp) return snowflake$;
     const live$ = this.directory.getDirectory(orgUid, range, filters, teamMembers, orgScope, ...AllEmployeesComponent.companyArg(company)).pipe(
       take(1),
       mergeMap((res) => {

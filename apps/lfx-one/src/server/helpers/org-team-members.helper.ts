@@ -7,7 +7,7 @@ import type { OrgPeopleSource, OrgTeamMemberKeys, OrgTeamMembersFilter, Snowflak
 import { logger } from '../services/logger.service';
 import type { SnowflakeService } from '../services/snowflake.service';
 import { withOrgCache } from '../services/valkey.service';
-import { orgPeopleKeyColumn, orgPeopleTable } from './org-people-source.helper';
+import { orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from './org-people-source.helper';
 import { isInvalidIdentifierError } from './snowflake-error.helper';
 
 /**
@@ -95,7 +95,7 @@ export async function readOrgTeamMemberPersonKeys(
           await snowflakeService.execute<{ PERSON_KEY: string }>(
             query,
             tables.map(() => accountId),
-            orgTeamMembersQueryOptions(teamMembers)
+            orgPeopleQueryOptions(source, ['ORG_PEOPLE_CONTRIBUTORS_DAILY', 'ORG_PEOPLE_ALL_RANGES'], orgTeamMembersQueryOptions(teamMembers))
           )
         ).rows.map((row) => row.PERSON_KEY);
       } catch (error) {

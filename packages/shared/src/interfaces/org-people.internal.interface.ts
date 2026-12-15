@@ -175,6 +175,7 @@ export type OrgPeopleSource = 'account' | 'cdp';
 export type OrgPeopleRelation =
   | 'ORG_PEOPLE_ALL_RANGES'
   | 'ORG_PEOPLE_CONTRIBUTORS_DAILY'
+  | 'ORG_PEOPLE_CODE_CONTRIBUTIONS'
   | 'ORG_MAINTAINER_ROLES'
   | 'ORG_PEOPLE_COMMITTEE_MEMBERSHIP'
   | 'ORG_PEOPLE_EVENTS'
@@ -184,6 +185,14 @@ export type OrgPeopleRelation =
   | 'ORG_PEOPLE_TRAINING_PAIRS'
   | 'ORG_PEOPLE_TRAINING_COURSE_STATUS'
   | 'ORG_TRAINING_OUTSIDE_LEARNERS';
+
+/** One project of a CDP company's code rows (CDP_PEOPLE_CONTRIBUTORS_DAILY), with what its `project#viewer` gate reads. */
+export interface CdpPeopleProjectRow {
+  PROJECT_ID: string;
+  PROJECT_SLUG: string | null;
+  /** `false` only when every row lists the project outside the LF; `null` when no row says. */
+  IS_LF_PROJECT: boolean | null;
+}
 
 /** One CDP company seat row (CDP_PEOPLE_COMMITTEE_MEMBERSHIP) the People → Board and Committee tabs read; no address column exists. */
 export interface CdpPeopleSeatRow {

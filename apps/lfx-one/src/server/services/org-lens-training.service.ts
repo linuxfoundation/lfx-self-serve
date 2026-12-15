@@ -44,7 +44,7 @@ import type { Request } from 'express';
 
 import { ServiceValidationError } from '../errors';
 import { toIsoTimestamp } from '../helpers/date-format.helper';
-import { orgPeopleTable } from '../helpers/org-people-source.helper';
+import { orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import {
   buildOrgTrainingPairsCte,
   ORG_TRAINING_GROUP_SQL,
@@ -400,7 +400,11 @@ export class OrgLensTrainingService {
           SELECT DISTINCT FOUNDATION_ID, FOUNDATION_NAME, PROJECT_ID, PROJECT_NAME, COURSE_NAME, COURSE_LEVEL, COURSE_FORMAT
           FROM f
         `;
-        const result = await this.snowflakeService.execute<OrgTrainingOptionRow>(sql, binds);
+        const result = await this.snowflakeService.execute<OrgTrainingOptionRow>(
+          sql,
+          binds,
+          orgPeopleQueryOptions(source.people ?? 'account', ['ORG_PEOPLE_TRAINING_PAIRS'])
+        );
         return buildFilterOptions(result.rows);
       },
       isFilterOptions
@@ -496,7 +500,11 @@ export class OrgLensTrainingService {
           UNION
           SELECT 'format', COURSE_FORMAT FROM known_pairs
         `;
-        const result = await this.snowflakeService.execute<OrgTrainingKnownValueRow>(sql, [...source.accounts]);
+        const result = await this.snowflakeService.execute<OrgTrainingKnownValueRow>(
+          sql,
+          [...source.accounts],
+          orgPeopleQueryOptions(source.people ?? 'account', ['ORG_PEOPLE_TRAINING_PAIRS'])
+        );
         return buildKnownFilterValues(result.rows);
       },
       isKnownFilterValues
@@ -563,12 +571,13 @@ export class OrgLensTrainingService {
 
     // Any filter leaves learners outside the people list uncounted (null), as their list is hidden then.
     const includeOutside = !hasOrgTrainingFilter(query);
+    const options = orgPeopleQueryOptions(people, ['ORG_PEOPLE_TRAINING_PAIRS']);
     const [pairsResult, outsideResult, asOfResult, rosterResult] = await Promise.all([
-      this.snowflakeService.execute<OrgTrainingPairStatsRow>(pairsSql, binds),
+      this.snowflakeService.execute<OrgTrainingPairStatsRow>(pairsSql, binds, options),
       includeOutside
-        ? this.snowflakeService.execute<OrgTrainingCountRow>(outsideSql, [...accounts, query.range, ...accounts, query.range])
+        ? this.snowflakeService.execute<OrgTrainingCountRow>(outsideSql, [...accounts, query.range, ...accounts, query.range], options)
         : Promise.resolve({ rows: [] as OrgTrainingCountRow[] }),
-      this.snowflakeService.execute<OrgTrainingAsOfRow>(asOfSql, [...accounts]),
+      this.snowflakeService.execute<OrgTrainingAsOfRow>(asOfSql, [...accounts], options),
       // A CDP company has no LF Education training client, so no roster row to read.
       people === 'account'
         ? this.snowflakeService.execute<OrgTrainingRosterMembersRow>(rosterSql, [...accounts])

@@ -102,7 +102,7 @@ export function cdpPeopleByOrgUidParam(handler: RequestHandler): RequestHandler 
  * the Trainees tab asks for its people-list view (`?view=people`), anything else is the Overview's read.
  */
 export function cdpTrainingStatsByOrgUidParam(overview: RequestHandler, people: RequestHandler): RequestHandler {
-  const isPeopleView = (req: Request): boolean => req.query[ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM] === ORG_TRAINING_PEOPLE_VIEW;
+  const isPeopleView = (req: Request): boolean => getStringQueryParam(req, ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM) === ORG_TRAINING_PEOPLE_VIEW;
   return cdpKeyGate(
     (req) => req.params['orgUid'],
     (req) => (isPeopleView(req) ? 'people' : 'overview'),

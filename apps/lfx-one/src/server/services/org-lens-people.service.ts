@@ -59,6 +59,7 @@ import { createHash } from 'crypto';
 
 import { Request } from 'express';
 
+import { ServiceValidationError } from '../errors';
 import {
   orgContributorCountColumn,
   orgContributorsActivityPredicate,
@@ -67,7 +68,13 @@ import {
 } from '../helpers/org-contributors-sql.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
 import { readOrgFormerUsernames } from '../helpers/org-people-employment.helper';
-import { orgMaintainerRolesTableName, orgPeopleKeyColumn, orgPeopleTable } from '../helpers/org-people-source.helper';
+import {
+  orgMaintainerRolesTableName,
+  orgPeopleContactColumn,
+  orgPeopleKeyColumn,
+  orgPeopleQueryOptions,
+  orgPeopleTable,
+} from '../helpers/org-people-source.helper';
 import { readOrgTeamMemberPersonKeys } from '../helpers/org-team-members.helper';
 import { orgProjectScopePredicate } from '../helpers/org-project-scope-sql.helper';
 import { resolveOrgScope } from '../helpers/org-scope.helper';
@@ -1000,12 +1007,13 @@ export class OrgLensPeopleService {
     const source = OFF_ROSTER_SOURCES[population];
     const table = source.table === 'ORG_PEOPLE_ALL_RANGES' ? orgPeopleTable(this.source, source.table) : `ANALYTICS.PLATINUM_LFX_ONE.${source.table}`;
     const query = `
-      SELECT PERSON_KEY, LFID, LF_USERNAME, CDP_MEMBER_ID, NAME, PHOTO
+      SELECT PERSON_KEY, LFID, LF_USERNAME, CDP_MEMBER_ID, NAME, ${orgPeopleContactColumn(this.source, 'PHOTO')}
       FROM ${table}
       WHERE ${this.key} = ? AND TIME_RANGE = ? AND PROJECT_SCOPE = ? ${source.filter}
       ORDER BY NAME ASC NULLS LAST
     `;
-    return (await this.snowflakeService.execute<OrgPeopleIdentityRow>(query, [accountId, range, projectScope], source.queryOptions)).rows;
+    const options = source.table === 'ORG_PEOPLE_ALL_RANGES' ? orgPeopleQueryOptions(this.source, [source.table]) : source.queryOptions;
+    return (await this.snowflakeService.execute<OrgPeopleIdentityRow>(query, [accountId, range, projectScope], options)).rows;
   }
 
   /**
@@ -1018,7 +1026,7 @@ export class OrgLensPeopleService {
    */
   private async fetchAllEmployeesRaw(accountId: string, range: OrgLensTimeRange | null, projectScope: OrgProjectScope): Promise<OrgAllEmployeesRaw> {
     if (!range && this.source === 'cdp') {
-      throw new Error('A CDP company has no unranged People roster');
+      throw ServiceValidationError.forField('range', 'A CDP company has no unranged People roster', { operation: 'get_cdp_people_all' });
     }
     const source = range
       ? {
@@ -1041,9 +1049,9 @@ export class OrgLensPeopleService {
         LF_USERNAME,
         CDP_MEMBER_ID,
         NAME,
-        TITLE,
-        EMAIL,
-        PHOTO,
+        ${orgPeopleContactColumn(this.source, 'TITLE')},
+        ${orgPeopleContactColumn(this.source, 'EMAIL')},
+        ${orgPeopleContactColumn(this.source, 'PHOTO')},
         SEATS_COUNT,
         BOARD_SEATS_COUNT,
         COMMITTEE_SEATS_COUNT,
@@ -1084,15 +1092,20 @@ export class OrgLensPeopleService {
     `;
 
     const [rowsResult, foundationResult] = await Promise.all([
-      this.snowflakeService.execute<OrgPeopleAllRowRaw>(rowsQuery, source.binds),
-      this.snowflakeService.execute<OrgPeopleFoundationOptionRow>(foundationQuery, [accountId, accountId, accountId, accountId]),
+      this.snowflakeService.execute<OrgPeopleAllRowRaw>(rowsQuery, source.binds, orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_ALL_RANGES'])),
+      this.snowflakeService.execute<OrgPeopleFoundationOptionRow>(
+        foundationQuery,
+        [accountId, accountId, accountId, accountId],
+        orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_COMMITTEE_MEMBERSHIP', 'ORG_PEOPLE_CONTRIBUTORS_DAILY', 'ORG_PEOPLE_EVENTS', 'ORG_PEOPLE_TRAINING'])
+      ),
     ]);
 
     return { rowsRaw: rowsResult.rows, foundationRaw: foundationResult.rows };
   }
 
   private mapEmployeeRow(row: OrgPeopleAllRowRaw): OrgAllEmployeeRowInternal {
-    const name = cleanDisplayName(row.NAME, row.EMAIL);
+    // A CDP company's people have no address to stand in for a blank name.
+    const name = cleanDisplayName(row.NAME, this.source === 'account' ? row.EMAIL : null);
     const [firstName, lastName] = splitDisplayName(name);
     return {
       personKey: row.PERSON_KEY,
@@ -1220,7 +1233,11 @@ export class OrgLensPeopleService {
         ${orgContributorsScopePredicate(orgScope)}
       GROUP BY project_id
     `;
-    const result = await this.snowflakeService.execute<OrgPersonCodeProjectRow>(query, [accountId, personKey]);
+    const result = await this.snowflakeService.execute<OrgPersonCodeProjectRow>(
+      query,
+      [accountId, personKey],
+      orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_CONTRIBUTORS_DAILY'])
+    );
     return result.rows;
   }
 
@@ -1507,17 +1524,18 @@ export class OrgLensPeopleService {
       WHERE ${this.key} = ? AND PERSON_KEY = ?${this.source === 'cdp' ? ' AND IS_SEAT_CURRENT' : ''}
       ORDER BY IS_BOARD DESC, COMMITTEE_NAME ASC NULLS LAST
     `;
-    const result = await this.snowflakeService.execute<CommitteeMembershipRow>(query, [accountId, personKey]);
+    const result = await this.snowflakeService.execute<CommitteeMembershipRow>(
+      query,
+      [accountId, personKey],
+      orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_COMMITTEE_MEMBERSHIP'])
+    );
     return result.rows;
   }
 
   private async fetchCodeContributionRows(accountId: string, personKey: string): Promise<CodeContributionRow[]> {
-    if (this.source === 'cdp') {
-      return this.fetchCdpCodeContributionRows(accountId, personKey);
-    }
     const query = `
       SELECT
-        ACCOUNT_ID,
+        ${this.keySelect},
         PERSON_KEY,
         PROJECT_ID,
         PROJECT_NAME,
@@ -1526,35 +1544,15 @@ export class OrgLensPeopleService {
         TOTAL_COMMITS,
         PROJECT_COMMITS,
         LAST_ACTIVITY_DATE
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_CODE_CONTRIBUTIONS
-      WHERE ACCOUNT_ID = ? AND PERSON_KEY = ?
+      FROM ${orgPeopleTable(this.source, 'ORG_PEOPLE_CODE_CONTRIBUTIONS')}
+      WHERE ${this.key} = ? AND PERSON_KEY = ?
       ORDER BY PROJECT_COMMITS DESC NULLS LAST, PROJECT_NAME ASC NULLS LAST
     `;
-    const result = await this.snowflakeService.execute<CodeContributionRow>(query, [accountId, personKey]);
-    return result.rows;
-  }
-
-  /** A CDP company's trailing-12-month code rows, summed from its daily contributor rows the way ORG_PEOPLE_CODE_CONTRIBUTIONS sums an account's. */
-  private async fetchCdpCodeContributionRows(cdpId: string, personKey: string): Promise<CodeContributionRow[]> {
-    const query = `
-      SELECT
-        CDP_ID AS ACCOUNT_ID,
-        PERSON_KEY,
-        PROJECT_ID,
-        MAX(PROJECT_NAME) AS PROJECT_NAME,
-        MAX(FOUNDATION_ID) AS FOUNDATION_ID,
-        MAX(FOUNDATION_NAME) AS FOUNDATION_NAME,
-        SUM(DAILY_COMMITS) AS TOTAL_COMMITS,
-        SUM(DAILY_PROJECT_COMMITS) AS PROJECT_COMMITS,
-        MAX(ACTIVITY_DATE) AS LAST_ACTIVITY_DATE
-      FROM ${orgPeopleTable(this.source, 'ORG_PEOPLE_CONTRIBUTORS_DAILY')}
-      WHERE CDP_ID = ? AND PERSON_KEY = ?
-        ${orgContributorsActivityPredicate('365d')}
-      GROUP BY CDP_ID, PERSON_KEY, PROJECT_ID
-      HAVING SUM(DAILY_PROJECT_COMMITS) > 0
-      ORDER BY PROJECT_COMMITS DESC NULLS LAST, PROJECT_NAME ASC NULLS LAST
-    `;
-    const result = await this.snowflakeService.execute<CodeContributionRow>(query, [cdpId, personKey]);
+    const result = await this.snowflakeService.execute<CodeContributionRow>(
+      query,
+      [accountId, personKey],
+      orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_CODE_CONTRIBUTIONS'])
+    );
     return result.rows;
   }
 
@@ -1573,7 +1571,7 @@ export class OrgLensPeopleService {
       WHERE ${this.key} = ? AND PERSON_KEY = ?
       ORDER BY EVENT_END_DATE DESC NULLS LAST, EVENT_NAME ASC NULLS LAST
     `;
-    const result = await this.snowflakeService.execute<EventRow>(query, [accountId, personKey]);
+    const result = await this.snowflakeService.execute<EventRow>(query, [accountId, personKey], orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_EVENTS']));
     return result.rows;
   }
 
@@ -1594,7 +1592,11 @@ export class OrgLensPeopleService {
         AND (STATUS = 'Certified' OR (${orgTrainingEnrolledWindowPredicate('LAST_ENROLLED_TS')}))
       ORDER BY STATUS ASC NULLS LAST, COURSE_NAME ASC NULLS LAST
     `;
-    const result = await this.snowflakeService.execute<TrainingRow>(query, [accountId, personKey]);
+    const result = await this.snowflakeService.execute<TrainingRow>(
+      query,
+      [accountId, personKey],
+      orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_TRAINING_COURSE_STATUS'])
+    );
     return result.rows;
   }
 

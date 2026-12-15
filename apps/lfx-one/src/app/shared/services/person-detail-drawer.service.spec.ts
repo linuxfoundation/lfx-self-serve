@@ -7,6 +7,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AccountContextService } from '@services/account-context.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { PersonDetailDrawerService } from './person-detail-drawer.service';
@@ -185,5 +186,46 @@ describe("PersonDetailDrawerService — an opener's own organization", () => {
     await flushEffects();
 
     expect(service.orgUid()).toBe(ROLL_UP);
+  });
+});
+
+// lfx-self-serve#6611: a CDP company has no Salesforce account, so no company addresses or key-contact roles.
+describe('PersonDetailDrawerService — CDP company', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  let service: PersonDetailDrawerService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: OrgOverviewCompanyService,
+          useValue: {
+            company: signal({ kind: 'cdp', key: CDP_ID, lensKey: CDP_ID, name: 'Acme Motors', membershipTier: null }),
+            isCdp: signal(true),
+          },
+        },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(true) } },
+      ],
+    });
+    service = TestBed.inject(PersonDetailDrawerService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.match(() => true).forEach((request) => request.flush(null));
+  });
+
+  it('requests no company emails or key-contact roles and reports no company account', async () => {
+    service.open({ personKey: 'person-one', name: 'Ada' });
+    service.setTab('key-contacts');
+    TestBed.tick();
+    await Promise.resolve();
+
+    expect(http.match((req) => req.url.endsWith('/company-emails') || req.url.endsWith('/key-contacts'))).toEqual([]);
+    expect(http.match((req) => req.url === `/api/orgs/${CDP_ID}/lens/people/person-one/detail`)).toHaveLength(1);
+    expect(service.companyEmailsUnavailableReason()).toBe('no_company_account');
   });
 });

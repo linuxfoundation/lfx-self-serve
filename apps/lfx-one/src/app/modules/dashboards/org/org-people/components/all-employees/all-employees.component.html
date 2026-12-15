@@ -9,8 +9,8 @@
         <lfx-input-text
           [form]="filterForm"
           control="search"
-          placeholder="Search by name, title, email or username..."
-          ariaLabel="Search all employees by name, title, email or LF username"
+          [placeholder]="isCdp() ? 'Search by name or username...' : 'Search by name, title, email or username...'"
+          [ariaLabel]="isCdp() ? 'Search all employees by name or LF username' : 'Search all employees by name, title, email or LF username'"
           icon="fa-light fa-magnifying-glass"
           styleClass="w-full"
           size="small"

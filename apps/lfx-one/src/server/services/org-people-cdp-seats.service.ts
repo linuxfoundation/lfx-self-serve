@@ -11,7 +11,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { isObjectRowArray, splitDisplayName } from '@lfx-one/shared/utils';
 
-import { orgPeopleTable } from '../helpers/org-people-source.helper';
+import { orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import { toAssignment } from './committee-seat-assignment.mapper';
 import { boardMemberStats } from './org-people-board-members.service';
 import { committeeMemberStats } from './org-people-committee-members.service';
@@ -49,7 +49,7 @@ export class OrgPeopleCdpSeatsService {
           WHERE CDP_ID = ? AND IS_SEAT_CURRENT
           ORDER BY MEMBER_NAME ASC NULLS LAST, SEAT_KEY ASC
         `;
-        return (await this.snowflakeService.execute<CdpPeopleSeatRow>(query, [cdpId])).rows;
+        return (await this.snowflakeService.execute<CdpPeopleSeatRow>(query, [cdpId], orgPeopleQueryOptions('cdp', ['ORG_PEOPLE_COMMITTEE_MEMBERSHIP']))).rows;
       },
       isObjectRowArray
     );

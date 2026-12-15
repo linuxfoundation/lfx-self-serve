@@ -39,7 +39,13 @@ import {
   orgContributorsScopePredicate,
 } from '../helpers/org-contributors-sql.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
-import { orgMaintainerRolesTableName, orgPeopleKeyColumn, orgPeopleTable } from '../helpers/org-people-source.helper';
+import {
+  orgMaintainerRolesTableName,
+  orgPeopleContactColumn,
+  orgPeopleKeyColumn,
+  orgPeopleQueryOptions,
+  orgPeopleTable,
+} from '../helpers/org-people-source.helper';
 import { readOrgEmploymentPersonKeys } from '../helpers/org-people-employment.helper';
 import {
   orgTeamMembersPredicate,
@@ -170,7 +176,7 @@ export class OrgPeopleContributorsService {
         MAX(lf_username) AS lf_username,
         MIN(cdp_member_id) AS cdp_member_id,
         MAX(display_name) AS display_name,
-        MAX(title) AS title,
+        ${orgPeopleContactColumn(this.source, 'TITLE', 'MAX(title) AS title')},
         MAX(project_name) AS project_name,
         MAX(project_slug) AS project_slug,
         MAX(foundation_id) AS foundation_id,
@@ -188,7 +194,11 @@ export class OrgPeopleContributorsService {
       GROUP BY person_key, project_id
     `;
 
-    const result = await this.snowflakeService.execute<ContributorPersonProjectRow>(query, [accountId]);
+    const result = await this.snowflakeService.execute<ContributorPersonProjectRow>(
+      query,
+      [accountId],
+      orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_CONTRIBUTORS_DAILY'])
+    );
     return result.rows;
   }
 

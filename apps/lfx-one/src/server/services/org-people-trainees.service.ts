@@ -32,7 +32,7 @@ import type {
 import { dedupeByKey, fromColumnar, hasExactColumns, isColumnarAbsent, isColumnarTable, toColumnar, tupleKey } from '@lfx-one/shared/utils';
 
 import { toIsoTimestamp } from '../helpers/date-format.helper';
-import { orgPeopleKeyColumn, orgPeopleTable } from '../helpers/org-people-source.helper';
+import { orgPeopleContactColumn, orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import { orgTrainingBuildRangePredicate } from '../helpers/org-training-pairs.sql';
 import { SnowflakeService } from './snowflake.service';
 import { withOrgCompactCache } from './valkey.service';
@@ -40,13 +40,18 @@ import { withOrgCompactCache } from './valkey.service';
 export class OrgPeopleTraineesService {
   private readonly snowflakeService: SnowflakeService;
   private readonly key: string;
-  private readonly pairsTable: string;
 
-  /** `source` picks whose People tables every read uses: an account's, or a CDP company's (lfx-self-serve#2092). */
+  /**
+   * `source` picks whose People tables every read uses: an account's, or a CDP company's (lfx-self-serve#2092). Table
+   * names are resolved per read: the router builds this service before the environment is loaded.
+   */
   public constructor(private readonly source: OrgPeopleSource = 'account') {
     this.snowflakeService = SnowflakeService.getInstance();
     this.key = orgPeopleKeyColumn(source);
-    this.pairsTable = orgPeopleTable(source, 'ORG_PEOPLE_TRAINING_PAIRS');
+  }
+
+  private get pairsTable(): string {
+    return orgPeopleTable(this.source, 'ORG_PEOPLE_TRAINING_PAIRS');
   }
 
   /**
@@ -63,22 +68,37 @@ export class OrgPeopleTraineesService {
     if (!accountId) {
       return { ...EMPTY_ORG_TRAINEES_RESPONSE, timeRange: range };
     }
+    const raw = qualification === 'org-grant' ? await this.readCachedTraineesRaw(accountId, range) : await this.fetchTraineesRaw(accountId, range);
+    return this.toResponse(accountId, range, raw);
+  }
 
-    const { traineeRows, outsideLearnerRows, pairRows, dateRows, formerOnPeopleList, asOf } =
-      qualification === 'org-grant'
-        ? await withOrgCompactCache(
-            accountId,
-            `people-trainees:v11:${range}`,
-            VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-            () => this.fetchTraineesRaw(accountId, range),
-            {
-              encode: encodeTraineesRaw,
-              decode: decodeTraineesRaw,
-              accept: isCompactTraineesRaw,
-            }
-          )
-        : await this.fetchTraineesRaw(accountId, range);
+  /**
+   * The People → Trainees tab of a CDP company. Only LF staff reach it, through the CDP key resolver, and every one of
+   * them reads the same company rows, so the per-company Valkey entry serves them all.
+   */
+  public async getCdpTrainees(cdpId: string, range: OrgLensTimeRange): Promise<OrgTraineesResponse> {
+    return this.toResponse(cdpId, range, await this.readCachedTraineesRaw(cdpId, range));
+  }
 
+  private readCachedTraineesRaw(accountId: string, range: OrgLensTimeRange): Promise<OrgTraineesRaw> {
+    return withOrgCompactCache(
+      accountId,
+      `people-trainees:v11:${range}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      () => this.fetchTraineesRaw(accountId, range),
+      {
+        encode: encodeTraineesRaw,
+        decode: decodeTraineesRaw,
+        accept: isCompactTraineesRaw,
+      }
+    );
+  }
+
+  private toResponse(
+    accountId: string,
+    range: OrgLensTimeRange,
+    { traineeRows, outsideLearnerRows, pairRows, dateRows, formerOnPeopleList, asOf }: OrgTraineesRaw
+  ): OrgTraineesResponse {
     const trainees: OrgTraineeRow[] = traineeRows.map((row) => ({
       personKey: row.PERSON_KEY,
       lfid: row.LFID,
@@ -185,8 +205,8 @@ export class OrgPeopleTraineesService {
         LFID,
         CDP_MEMBER_ID,
         NAME,
-        TITLE,
-        EMAIL
+        ${orgPeopleContactColumn(this.source, 'TITLE')},
+        ${orgPeopleContactColumn(this.source, 'EMAIL')}
       FROM ${orgPeopleTable(this.source, 'ORG_PEOPLE_ALL_RANGES')}
       WHERE ${this.key} = ?
         AND TIME_RANGE = 'all'
@@ -201,7 +221,11 @@ export class OrgPeopleTraineesService {
         )
       ORDER BY NAME ASC NULLS LAST
     `;
-    const result = await this.snowflakeService.execute<OrgPeopleAllTraineeRow>(query, [accountId, accountId, range]);
+    const result = await this.snowflakeService.execute<OrgPeopleAllTraineeRow>(
+      query,
+      [accountId, accountId, range],
+      orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_ALL_RANGES', 'ORG_PEOPLE_TRAINING_PAIRS'])
+    );
     return result.rows;
   }
 
@@ -233,7 +257,11 @@ export class OrgPeopleTraineesService {
       WHERE o.${this.key} = ?
       ORDER BY o.LEARNER_NAME ASC NULLS LAST
     `;
-    const result = await this.snowflakeService.execute<OrgTrainingOutsideLearnerRow>(query, [accountId, range, accountId, range, accountId]);
+    const result = await this.snowflakeService.execute<OrgTrainingOutsideLearnerRow>(
+      query,
+      [accountId, range, accountId, range, accountId],
+      orgPeopleQueryOptions(this.source, ['ORG_TRAINING_OUTSIDE_LEARNERS', 'ORG_PEOPLE_TRAINING_PAIRS'])
+    );
     return result.rows;
   }
 
@@ -258,7 +286,11 @@ export class OrgPeopleTraineesService {
         AND IS_ON_PEOPLE_LIST
       ORDER BY PERSON_KEY ASC, COURSE_KEY ASC
     `;
-    const result = await this.snowflakeService.execute<OrgPeopleTrainingPairRow>(query, [accountId, range]);
+    const result = await this.snowflakeService.execute<OrgPeopleTrainingPairRow>(
+      query,
+      [accountId, range],
+      orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_TRAINING_PAIRS'])
+    );
     return result.rows;
   }
 
@@ -279,7 +311,11 @@ export class OrgPeopleTraineesService {
         ${inRange.sql}
       ORDER BY PERSON_KEY ASC, ACTIVITY_TS DESC
     `;
-    const result = await this.snowflakeService.execute<OrgPeopleTrainingDateRow>(query, [accountId, ...inRange.binds]);
+    const result = await this.snowflakeService.execute<OrgPeopleTrainingDateRow>(
+      query,
+      [accountId, ...inRange.binds],
+      orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_TRAINING', 'ORG_PEOPLE_TRAINING_PAIRS'])
+    );
     return result.rows;
   }
 
@@ -289,7 +325,7 @@ export class OrgPeopleTraineesService {
       FROM ${this.pairsTable}
       WHERE ${this.key} = ?
     `;
-    const result = await this.snowflakeService.execute<TraineeAsOfRow>(query, [accountId]);
+    const result = await this.snowflakeService.execute<TraineeAsOfRow>(query, [accountId], orgPeopleQueryOptions(this.source, ['ORG_PEOPLE_TRAINING_PAIRS']));
     return toIsoTimestamp(result.rows[0]?.AS_OF);
   }
 }

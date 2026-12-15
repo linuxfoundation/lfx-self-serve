@@ -97,6 +97,7 @@ const B2B_ROW = {
 const ON_SECTIONS: CdpCompanySection[] = [
   { key: 'overview', state: 'on' },
   { key: 'projects', state: 'on' },
+  { key: 'people', state: 'on' },
   { key: 'contributions', state: 'on' },
   { key: 'profile', state: 'on' },
   { key: 'events', state: 'on' },
@@ -592,10 +593,10 @@ test.describe('CDP companies — reduced page', () => {
     skipWhenAuthMissing(page);
     await expect(page.locator('[data-testid^="org-projects-row-"]')).toHaveCount(2, { timeout: UI_TIMEOUT });
 
-    for (const key of ['overview', 'projects', 'contributions', 'profile', 'events', 'training']) {
+    for (const key of ['overview', 'projects', 'people', 'contributions', 'profile', 'events', 'training']) {
       await expect(page.getByTestId(`sidebar-cdp-${key}`)).toHaveAttribute('href', `/company/${OK_ID}/${key}`);
     }
-    for (const key of ['memberships', 'people', 'initiatives', 'easycla', 'meetings', 'groups']) {
+    for (const key of ['memberships', 'initiatives', 'easycla', 'meetings', 'groups']) {
       const item = page.getByTestId(`sidebar-cdp-off-${key}`);
       await expect(item).toBeVisible();
       await expect(item).toHaveAttribute('aria-disabled', 'true');

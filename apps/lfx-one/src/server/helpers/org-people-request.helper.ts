@@ -67,6 +67,7 @@ export function assertPersonKey(personKey: string | undefined, operation: string
  */
 export async function readEventAttendeesTotal(
   req: Request,
+  operation: string,
   eventAttendeesService: OrgPeopleEventAttendeesService,
   orgUid: string,
   range: OrgLensTimeRange | null,
@@ -79,7 +80,7 @@ export async function readEventAttendeesTotal(
     const { attendeesCount } = await eventAttendeesService.readSummary(orgUid, range, DEFAULT_ORG_EVENTS_PARTICIPATION);
     return attendeesCount;
   } catch (error) {
-    logger.warning(req, 'get_org_lens_people_all', 'Event attendee summary read failed, the tile is marked unavailable', {
+    logger.warning(req, operation, 'Event attendee summary read failed, the tile is marked unavailable', {
       err: error,
       org_uid: orgUid,
     });
