@@ -3,7 +3,7 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, signal, Signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { serverAuthoredMessage } from '@app/shared/utils/http-error.utils';
 import { ButtonComponent } from '@components/button/button.component';
@@ -34,6 +34,7 @@ import {
   MENTORSHIP_MENTEE_CONTACT_UNAVAILABLE,
 } from '@lfx-one/shared/constants';
 import { MentorshipMenteeContactDialogData, MentorshipMenteeContactOption, MentorshipMenteeContacts } from '@lfx-one/shared/interfaces';
+import { codePointLength } from '@lfx-one/shared/utils';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -45,9 +46,10 @@ import { catchError, finalize, of, switchMap, tap } from 'rxjs';
  * "Program Admin" with no name; no email address is ever shown. Nothing is pre-selected, and Send needs a recipient
  * and a message. With nobody to contact it shows the Support line instead of the form.
  *
- * The dialog sends the message itself and toasts the outcome. Success closes it with `true`. A 404 or 409 means the
- * application changed: it toasts that, re-reads the applications and closes. A 400 means the recipients changed: it
- * re-reads them and keeps the message. Any other failure keeps the dialog open so the mentee can try again.
+ * The dialog sends the message itself and toasts the outcome. Success closes it with `true`. A 404 or 409, on the
+ * contacts read or the send, means the application changed: it toasts that, re-reads the applications and closes. A
+ * 400 on the send means the recipients changed: it re-reads them and keeps the message. Any other failure keeps the
+ * dialog open so the mentee can try again. The message length counts code points, as upstream counts runes.
  */
 @Component({
   selector: 'lfx-mentorship-mentee-contact-dialog',
@@ -59,7 +61,6 @@ export class MenteeContactDialogComponent {
   private readonly dialogConfig = inject<DynamicDialogConfig<MentorshipMenteeContactDialogData>>(DynamicDialogConfig);
   private readonly menteeService = inject(MentorshipMenteeService);
   private readonly messageService = inject(MessageService);
-  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly data: MentorshipMenteeContactDialogData = this.dialogConfig.data ?? { applicationId: '', programName: '' };
   protected readonly intro = MENTORSHIP_MENTEE_CONTACT_INTRO;
@@ -83,6 +84,8 @@ export class MenteeContactDialogComponent {
   protected readonly loadFailed = signal(false);
   protected readonly sending = signal(false);
   private readonly loadRevision = signal(0);
+  /** Set once the dialog is gone (closed, or dismissed mid-send), so a send that lands afterwards does not close it again. */
+  private closed = false;
 
   protected readonly contacts: Signal<MentorshipMenteeContacts | null> = this.initContacts();
   private readonly formSnapshot = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
@@ -90,9 +93,19 @@ export class MenteeContactDialogComponent {
   /** Mentors by name, then the Program Admin by role only. */
   protected readonly options: Signal<MentorshipMenteeContactOption[]> = this.initOptions();
   protected readonly nobodyToContact = computed(() => this.contacts() !== null && this.options().length === 0);
-  protected readonly messageLength = computed(() => (this.formSnapshot().message ?? '').length);
+  protected readonly messageLength = computed(() => codePointLength(this.formSnapshot().message ?? ''));
+  protected readonly messageTooLong = computed(() => this.messageLength() > MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX);
   protected readonly canSend: Signal<boolean> = this.initCanSend();
 
+  public constructor() {
+    inject(DestroyRef).onDestroy(() => (this.closed = true));
+  }
+
+  /**
+   * Sends the message. The send is never cancelled by the dialog going away (no `takeUntilDestroyed`): aborting it
+   * would leave the mentee unsure whether the email went out, and a retry would email the recipients twice. A send that
+   * lands after a dismissal still toasts its outcome.
+   */
   protected onSend(): void {
     if (!this.canSend()) return;
 
@@ -104,14 +117,11 @@ export class MenteeContactDialogComponent {
         programAdmin: recipients.includes(MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE),
         message: this.form.controls.message.value.trim(),
       })
-      .pipe(
-        finalize(() => this.sending.set(false)),
-        takeUntilDestroyed(this.destroyRef)
-      )
+      .pipe(finalize(() => this.sending.set(false)))
       .subscribe({
         next: () => {
           this.toast('success', MENTORSHIP_MENTEE_CONTACT_SUCCESS_SUMMARY, MENTORSHIP_MENTEE_CONTACT_SUCCESS_DETAIL);
-          this.dialogRef.close(true);
+          this.close(true);
         },
         error: (err: HttpErrorResponse) => this.onSendError(err),
       });
@@ -122,37 +132,7 @@ export class MenteeContactDialogComponent {
   }
 
   protected onCancel(): void {
-    this.dialogRef.close();
-  }
-
-  private onSendError(err: HttpErrorResponse): void {
-    const code = (err.error as { code?: string } | null | undefined)?.code;
-    const staleMessage = MENTORSHIP_MENTEE_CONTACT_STALE_ERROR_MESSAGES[err.status];
-
-    if (err.status === 403 && code === MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE) {
-      this.toast('error', MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY, serverAuthoredMessage(err, MENTORSHIP_MENTEE_CONTACT_ERROR_FALLBACK));
-      return;
-    }
-    if (staleMessage) {
-      this.toast('error', MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY, staleMessage);
-      this.menteeService.clearMenteeCaches();
-      this.dialogRef.close();
-      return;
-    }
-    if (err.status === 400) {
-      this.toast('error', MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY, MENTORSHIP_MENTEE_CONTACT_RECIPIENTS_CHANGED);
-      this.onRetry();
-      return;
-    }
-    this.toast(
-      'error',
-      MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY,
-      err.status === 503 ? MENTORSHIP_MENTEE_CONTACT_UNAVAILABLE : MENTORSHIP_MENTEE_CONTACT_ERROR_FALLBACK
-    );
-  }
-
-  private toast(severity: 'success' | 'error', summary: string, detail: string): void {
-    this.messageService.add({ severity, summary, detail, life: MENTORSHIP_MENTEE_CONTACT_TOAST_LIFE });
+    this.close();
   }
 
   private initContacts(): Signal<MentorshipMenteeContacts | null> {
@@ -168,9 +148,11 @@ export class MenteeContactDialogComponent {
               this.loading.set(false);
               this.keepListedRecipients(contacts);
             }),
-            catchError(() => {
+            catchError((err: HttpErrorResponse) => {
               this.loading.set(false);
-              this.loadFailed.set(true);
+              if (!this.closeIfStale(err)) {
+                this.loadFailed.set(true);
+              }
               return of(null);
             })
           )
@@ -178,19 +160,6 @@ export class MenteeContactDialogComponent {
       ),
       { initialValue: null }
     );
-  }
-
-  /** After a re-read, drops any chosen recipient that is no longer listed, so a send never names one upstream refuses. */
-  private keepListedRecipients(contacts: MentorshipMenteeContacts): void {
-    const listed = new Set(contacts.mentors.map((mentor) => mentor.memberId));
-    if (contacts.hasProgramAdmin) {
-      listed.add(MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE);
-    }
-    const recipients = this.form.controls.recipients.value;
-    const kept = recipients.filter((value) => listed.has(value));
-    if (kept.length !== recipients.length) {
-      this.form.controls.recipients.setValue(kept);
-    }
   }
 
   private initOptions(): Signal<MentorshipMenteeContactOption[]> {
@@ -208,15 +177,73 @@ export class MenteeContactDialogComponent {
   private initCanSend(): Signal<boolean> {
     return computed(() => {
       const snapshot = this.formSnapshot();
-      const message = snapshot.message ?? '';
       return (
         !this.sending() &&
         !this.loading() &&
         this.options().length > 0 &&
         (snapshot.recipients ?? []).length > 0 &&
-        message.trim() !== '' &&
-        message.length <= MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX
+        (snapshot.message ?? '').trim() !== '' &&
+        !this.messageTooLong()
       );
     });
+  }
+
+  private onSendError(err: HttpErrorResponse): void {
+    const code = (err.error as { code?: string } | null | undefined)?.code;
+
+    if (err.status === 403 && code === MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE) {
+      this.toast('error', MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY, serverAuthoredMessage(err, MENTORSHIP_MENTEE_CONTACT_ERROR_FALLBACK));
+      return;
+    }
+    if (this.closeIfStale(err)) {
+      return;
+    }
+    if (err.status === 400) {
+      this.toast('error', MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY, MENTORSHIP_MENTEE_CONTACT_RECIPIENTS_CHANGED);
+      this.onRetry();
+      return;
+    }
+    this.toast(
+      'error',
+      MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY,
+      err.status === 503 ? MENTORSHIP_MENTEE_CONTACT_UNAVAILABLE : MENTORSHIP_MENTEE_CONTACT_ERROR_FALLBACK
+    );
+  }
+
+  /** A 404 or 409 means the application changed: say so, re-read the applications and close. Reports whether it did. */
+  private closeIfStale(err: HttpErrorResponse): boolean {
+    const staleMessage = MENTORSHIP_MENTEE_CONTACT_STALE_ERROR_MESSAGES[err.status];
+    if (!staleMessage) return false;
+    this.toast('error', MENTORSHIP_MENTEE_CONTACT_ERROR_SUMMARY, staleMessage);
+    this.menteeService.clearMenteeCaches();
+    this.close();
+    return true;
+  }
+
+  /** After a re-read, drops any chosen recipient that is no longer listed, so a send never names one upstream refuses. */
+  private keepListedRecipients(contacts: MentorshipMenteeContacts): void {
+    const listed = new Set(contacts.mentors.map((mentor) => mentor.memberId));
+    if (contacts.hasProgramAdmin) {
+      listed.add(MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE);
+    }
+    const recipients = this.form.controls.recipients.value;
+    const kept = recipients.filter((value) => listed.has(value));
+    if (kept.length !== recipients.length) {
+      this.form.controls.recipients.setValue(kept);
+    }
+  }
+
+  private close(result?: true): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (result) {
+      this.dialogRef.close(result);
+    } else {
+      this.dialogRef.close();
+    }
+  }
+
+  private toast(severity: 'success' | 'error', summary: string, detail: string): void {
+    this.messageService.add({ severity, summary, detail, life: MENTORSHIP_MENTEE_CONTACT_TOAST_LIFE });
   }
 }

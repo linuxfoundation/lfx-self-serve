@@ -8,12 +8,10 @@ import {
   MentorshipUpstreamApplicationContactMessage,
   MentorshipUpstreamApplicationContacts,
 } from '@lfx-one/shared/interfaces';
-import { isUuid } from '@lfx-one/shared/utils';
+import { codePointLength, isUuid } from '@lfx-one/shared/utils';
 
 import { ServiceValidationError } from '../errors';
 import { parseTrimmedString } from './mentorship-params.helper';
-
-const OPERATION = 'send_mentorship_mentee_contact_message';
 
 /** Maps upstream's contact list to the BFF shape. A null mentor list reads as none. */
 export function mapMentorshipMenteeContacts(upstream: MentorshipUpstreamApplicationContacts): MentorshipMenteeContacts {
@@ -26,21 +24,21 @@ export function mapMentorshipMenteeContacts(upstream: MentorshipUpstreamApplicat
 /**
  * Reads the contact message body: distinct mentor member UUIDs (at most `MENTORSHIP_MENTEE_CONTACT_MENTORS_MAX`), a
  * boolean Program Admin flag, at least one recipient, and a trimmed message of 1 to `MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX`
- * characters. Anything else is a 400 naming the field. Upstream checks again that every mentor is an approved mentor
- * of the program.
+ * characters (code points, as upstream counts runes). Anything else is a 400 naming the field, logged under `operation`.
+ * Upstream checks again that every mentor is an approved mentor of the program.
  */
-export function parseMentorshipMenteeContactMessage(body: unknown): MentorshipMenteeContactMessageRequest {
+export function parseMentorshipMenteeContactMessage(body: unknown, operation: string): MentorshipMenteeContactMessageRequest {
   const raw = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
 
   const rawIds = raw['mentorMemberIds'] ?? [];
   if (!Array.isArray(rawIds)) {
-    throw ServiceValidationError.forField('mentorMemberIds', 'mentorMemberIds must be an array of mentor member UUIDs', { operation: OPERATION });
+    throw ServiceValidationError.forField('mentorMemberIds', 'mentorMemberIds must be an array of mentor member UUIDs', { operation });
   }
   const mentorMemberIds: string[] = [];
   for (const value of rawIds) {
     const id = parseTrimmedString(value);
     if (!id || !isUuid(id)) {
-      throw ServiceValidationError.forField('mentorMemberIds', 'mentorMemberIds must be an array of mentor member UUIDs', { operation: OPERATION });
+      throw ServiceValidationError.forField('mentorMemberIds', 'mentorMemberIds must be an array of mentor member UUIDs', { operation });
     }
     if (!mentorMemberIds.includes(id)) {
       mentorMemberIds.push(id);
@@ -48,24 +46,24 @@ export function parseMentorshipMenteeContactMessage(body: unknown): MentorshipMe
   }
   if (mentorMemberIds.length > MENTORSHIP_MENTEE_CONTACT_MENTORS_MAX) {
     throw ServiceValidationError.forField('mentorMemberIds', `at most ${MENTORSHIP_MENTEE_CONTACT_MENTORS_MAX} mentors may be contacted`, {
-      operation: OPERATION,
+      operation,
     });
   }
 
   const rawProgramAdmin = raw['programAdmin'] ?? false;
   if (typeof rawProgramAdmin !== 'boolean') {
-    throw ServiceValidationError.forField('programAdmin', 'programAdmin must be true or false', { operation: OPERATION });
+    throw ServiceValidationError.forField('programAdmin', 'programAdmin must be true or false', { operation });
   }
   if (mentorMemberIds.length === 0 && !rawProgramAdmin) {
-    throw ServiceValidationError.forField('mentorMemberIds', 'choose at least one mentor or the Program Admin', { operation: OPERATION });
+    throw ServiceValidationError.forField('mentorMemberIds', 'choose at least one mentor or the Program Admin', { operation });
   }
 
   const message = parseTrimmedString(raw['message']);
   if (!message) {
-    throw ServiceValidationError.forField('message', 'message is required', { operation: OPERATION });
+    throw ServiceValidationError.forField('message', 'message is required', { operation });
   }
-  if (message.length > MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX) {
-    throw ServiceValidationError.forField('message', `message must be at most ${MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX} characters`, { operation: OPERATION });
+  if (codePointLength(message) > MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX) {
+    throw ServiceValidationError.forField('message', `message must be at most ${MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX} characters`, { operation });
   }
 
   return { mentorMemberIds, programAdmin: rawProgramAdmin, message };

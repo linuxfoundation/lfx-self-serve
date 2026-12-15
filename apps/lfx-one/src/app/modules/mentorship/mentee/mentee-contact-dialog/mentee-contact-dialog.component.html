@@ -42,12 +42,18 @@
         inputId="mentee-contact-message"
         [placeholder]="messagePlaceholder"
         [rows]="6"
-        [maxlength]="messageMax"
         [required]="true"
+        [invalid]="messageTooLong()"
         describedBy="mentee-contact-message-count"
         styleClass="w-full min-h-36"
         dataTest="mentee-contact-message-input" />
-      <span id="mentee-contact-message-count" class="ml-auto text-xs text-gray-400" data-testid="mentee-contact-message-count"
+      <!-- Counts characters (code points), as upstream does; over the limit it turns red and Send stays disabled -->
+      <span
+        id="mentee-contact-message-count"
+        class="ml-auto text-xs"
+        [class.text-gray-400]="!messageTooLong()"
+        [class.text-red-600]="messageTooLong()"
+        data-testid="mentee-contact-message-count"
         >{{ messageLength() }}/{{ messageMax }}</span
       >
     </div>

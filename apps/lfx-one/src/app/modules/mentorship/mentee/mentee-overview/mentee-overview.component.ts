@@ -3,8 +3,8 @@
 
 import { DatePipe, NgClass } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, Signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, Signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { serverAuthoredMessage } from '@app/shared/utils/http-error.utils';
 import { AvatarComponent } from '@components/avatar/avatar.component';
@@ -38,8 +38,8 @@ import { MenteeCompletionLetterService } from '@modules/mentorship/services/ment
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, map, of, switchMap, take, tap } from 'rxjs';
+import { DialogService } from 'primeng/dynamicdialog';
+import { catchError, map, of, switchMap, tap } from 'rxjs';
 
 import { ProgramLinkComponent } from '../../components/program-link/program-link.component';
 import { MenteeContactDialogComponent } from '../mentee-contact-dialog/mentee-contact-dialog.component';
@@ -65,7 +65,6 @@ export class MenteeOverviewComponent {
   private readonly completionLetterService = inject(MenteeCompletionLetterService);
   private readonly router = inject(Router);
   private readonly dialogService = inject(DialogService);
-  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly emptyTitle = MENTORSHIP_MENTEE_EMPTY_TITLE;
   protected readonly emptySubtitle = MENTORSHIP_MENTEE_EMPTY_SUBTITLE;
@@ -113,7 +112,8 @@ export class MenteeOverviewComponent {
 
   protected onContact(app: MentorshipMenteeApplicationView): void {
     const data: MentorshipMenteeContactDialogData = { applicationId: app.id, programName: app.programName };
-    const dialogRef: DynamicDialogRef | null = this.dialogService.open(MenteeContactDialogComponent, {
+    // The dialog sends and toasts its own outcome, so nothing is read from its close. A second click while it is open opens nothing.
+    this.dialogService.open(MenteeContactDialogComponent, {
       header: MENTORSHIP_MENTEE_CONTACT_DIALOG_HEADER,
       width: MENTORSHIP_MENTEE_CONTACT_DIALOG_WIDTH,
       style: { maxWidth: '90vw' },
@@ -122,8 +122,6 @@ export class MenteeOverviewComponent {
       dismissableMask: true,
       data,
     });
-    // A null ref means a dialog is already open; the dialog toasts its own outcome, so nothing is read from the close.
-    dialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe();
   }
 
   protected retry(): void {

@@ -90,13 +90,7 @@ export class MentorshipMenteeController {
         throw new AuthenticationError('User authentication required', { operation: 'withdraw_mentorship_mentee_application' });
       }
 
-      // Upstream checks access on `mentorship_application:<id>`, so only a UUID can match.
-      const applicationId = parseTrimmedString(req.params['applicationId']);
-      if (!applicationId || !isUuid(applicationId)) {
-        throw ServiceValidationError.forField('applicationId', 'applicationId must be an application UUID', {
-          operation: 'withdraw_mentorship_mentee_application',
-        });
-      }
+      const applicationId = this.parseApplicationId(req, 'withdraw_mentorship_mentee_application');
 
       await this.menteeService.withdrawMenteeApplication(req, applicationId);
       logger.success(req, 'withdraw_mentorship_mentee_application', startTime, { applicationId });
@@ -117,12 +111,7 @@ export class MentorshipMenteeController {
         throw new AuthenticationError('User authentication required', { operation: 'send_mentorship_mentee_completion_letter' });
       }
 
-      const applicationId = parseTrimmedString(req.params['applicationId']);
-      if (!applicationId || !isUuid(applicationId)) {
-        throw ServiceValidationError.forField('applicationId', 'applicationId must be an application UUID', {
-          operation: 'send_mentorship_mentee_completion_letter',
-        });
-      }
+      const applicationId = this.parseApplicationId(req, 'send_mentorship_mentee_completion_letter');
 
       await this.menteeService.sendMenteeCompletionLetter(req, applicationId);
       logger.success(req, 'send_mentorship_mentee_completion_letter', startTime, { applicationId });
@@ -168,7 +157,7 @@ export class MentorshipMenteeController {
       }
 
       const applicationId = this.parseApplicationId(req, operation);
-      const request = parseMentorshipMenteeContactMessage(req.body);
+      const request = parseMentorshipMenteeContactMessage(req.body, operation);
       await this.menteeService.sendMenteeContactMessage(req, applicationId, request);
       logger.success(req, operation, startTime, {
         applicationId,

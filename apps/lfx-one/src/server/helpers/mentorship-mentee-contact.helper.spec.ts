@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { ServiceValidationError } from '../errors';
 import { mapMentorshipMenteeContacts, parseMentorshipMenteeContactMessage, toUpstreamMentorshipMenteeContactMessage } from './mentorship-mentee-contact.helper';
 
+const OPERATION = 'send_mentorship_mentee_contact_message';
 const MENTOR_1 = '11111111-1111-4111-8111-111111111111';
 const MENTOR_2 = '22222222-2222-4222-8222-222222222222';
 
@@ -30,7 +31,9 @@ describe('mapMentorshipMenteeContacts', () => {
 
 describe('parseMentorshipMenteeContactMessage', () => {
   it('trims the message and the mentor IDs and drops repeats', () => {
-    expect(parseMentorshipMenteeContactMessage({ mentorMemberIds: [` ${MENTOR_1} `, MENTOR_2, MENTOR_1], programAdmin: true, message: '  Hello\n' })).toEqual({
+    expect(
+      parseMentorshipMenteeContactMessage({ mentorMemberIds: [` ${MENTOR_1} `, MENTOR_2, MENTOR_1], programAdmin: true, message: '  Hello\n' }, OPERATION)
+    ).toEqual({
       mentorMemberIds: [MENTOR_1, MENTOR_2],
       programAdmin: true,
       message: 'Hello',
@@ -38,7 +41,7 @@ describe('parseMentorshipMenteeContactMessage', () => {
   });
 
   it('accepts the Program Admin alone, with no mentor list', () => {
-    expect(parseMentorshipMenteeContactMessage({ programAdmin: true, message: 'Hello' })).toEqual({
+    expect(parseMentorshipMenteeContactMessage({ programAdmin: true, message: 'Hello' }, OPERATION)).toEqual({
       mentorMemberIds: [],
       programAdmin: true,
       message: 'Hello',
@@ -46,16 +49,21 @@ describe('parseMentorshipMenteeContactMessage', () => {
   });
 
   it('accepts mentors alone, with no Program Admin flag', () => {
-    expect(parseMentorshipMenteeContactMessage({ mentorMemberIds: [MENTOR_1], message: 'Hello' })).toEqual({
+    expect(parseMentorshipMenteeContactMessage({ mentorMemberIds: [MENTOR_1], message: 'Hello' }, OPERATION)).toEqual({
       mentorMemberIds: [MENTOR_1],
       programAdmin: false,
       message: 'Hello',
     });
   });
 
+  it('counts an emoji as one character, as upstream counts runes', () => {
+    const message = '😀'.repeat(MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX);
+    expect(parseMentorshipMenteeContactMessage({ programAdmin: true, message }, OPERATION).message).toBe(message);
+  });
+
   it('accepts a message of exactly the maximum length', () => {
     const message = 'x'.repeat(MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX);
-    expect(parseMentorshipMenteeContactMessage({ programAdmin: true, message }).message).toBe(message);
+    expect(parseMentorshipMenteeContactMessage({ programAdmin: true, message }, OPERATION).message).toBe(message);
   });
 
   it.each([
@@ -75,7 +83,7 @@ describe('parseMentorshipMenteeContactMessage', () => {
   ])('refuses %s', (_label, body, field) => {
     let error: unknown;
     try {
-      parseMentorshipMenteeContactMessage(body);
+      parseMentorshipMenteeContactMessage(body, OPERATION);
     } catch (err) {
       error = err;
     }
