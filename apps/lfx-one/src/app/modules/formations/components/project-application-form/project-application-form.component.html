@@ -311,7 +311,7 @@
         <p id="pa-mission-hint" class="text-xs text-gray-500 m-0">Finish the sentence. It is copied into the charter as written.</p>
         @if (invalid()['mission_statement']) {
           <p id="pa-mission-error" class="text-xs text-red-600 m-0" data-testid="project-application-form-mission-error">
-            {{ form.controls.mission_statement.value.trim() ? 'Complete the mission statement after the opening words.' : 'Mission statement is required.' }}
+            Please complete your mission statement.
           </p>
         }
       </div>

@@ -198,18 +198,20 @@ describe('ProjectApplicationFormComponent field labels, tooltips and mission pre
     expect(form().controls.mission_statement.hasError('required')).toBe(true);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="project-application-form-mission-error"]')?.textContent).toContain(
-      'Complete the mission statement'
+      'Please complete your mission statement.'
     );
   });
 
-  it('says the mission is required, not to complete it, when the field is empty', async () => {
+  it('shows the same "Please complete your mission statement." copy for an empty mission and a bare prefix', async () => {
     await render(null, 'create');
-    form().patchValue({ ...VALID, mission_statement: '' });
-    submit();
-    fixture.detectChanges();
-    const message = fixture.nativeElement.querySelector('[data-testid="project-application-form-mission-error"]')?.textContent ?? '';
-    expect(message).toContain('Mission statement is required.');
-    expect(message).not.toContain('opening words');
+    for (const value of ['', 'The mission of the project is to ']) {
+      form().patchValue({ ...VALID, mission_statement: value });
+      submit();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('[data-testid="project-application-form-mission-error"]')?.textContent).toContain(
+        'Please complete your mission statement.'
+      );
+    }
   });
 
   it('accepts a mission written after the prefix', async () => {
