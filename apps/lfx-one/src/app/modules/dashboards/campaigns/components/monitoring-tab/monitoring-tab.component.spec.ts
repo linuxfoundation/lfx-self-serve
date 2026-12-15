@@ -28,6 +28,9 @@ import { CampaignActDialogComponent } from '../campaign-act-dialog/campaign-act-
 import { CampaignAdoptDialogComponent } from '../campaign-adopt-dialog/campaign-adopt-dialog.component';
 import { MonitoringTabComponent } from './monitoring-tab.component';
 
+/** Account totals with no delivery in the window: an empty list with these keeps the panel's empty state (#7189). */
+const NO_DELIVERY = { budgetDay: 0, spend: 0, impressions: 0, clicks: 0, conversions: 0, campaignCount: 0 };
+
 /**
  * The keyword totals strip, and specifically whether it says what it is.
  *
@@ -417,6 +420,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
         {
           googleAccountOrigin: 'recorded_campaigns',
           message: 'This project has no Google Ads account bound of its own and no campaigns recorded yet, so there is no account to read.',
+          accountTotals: NO_DELIVERY,
         },
         []
       );
@@ -425,8 +429,18 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       );
     });
 
-    it('keeps the default empty-state text when the read gave no explanation', () => {
+    it('keeps the KPI strip and notes it when the totals show delivery but no campaign is listed (#7189)', () => {
       setMonitor({}, []);
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-kpis"]')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-empty-list-note"]')?.textContent?.trim()).toBe(
+        'No campaigns are enabled right now. Totals include campaigns that ran in this window.'
+      );
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-empty"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-table"]')).toBeNull();
+    });
+
+    it('keeps the default empty-state text when the read gave no explanation', () => {
+      setMonitor({ accountTotals: NO_DELIVERY }, []);
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-empty-message"]')?.textContent?.trim()).toBe(
         'No active campaigns found for the selected date range.'
       );
@@ -1909,7 +1923,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
     it('says when the account has no campaigns', async () => {
       await setup(allConnected);
-      service['getMicrosoftMonitorData'].mockReturnValue(of(reportBacked({ campaigns: [] })));
+      service['getMicrosoftMonitorData'].mockReturnValue(of(reportBacked({ campaigns: [], accountTotals: NO_DELIVERY })));
       select('microsoft');
 
       expect(live()).toBe('No Microsoft Ads campaigns found for this account.');
@@ -1920,7 +1934,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       pulledAt: '2026-10-13T00:00:00.000Z',
       dateRange: { mode: 'last_30_days' },
       campaigns,
-      accountTotals: { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length },
+      accountTotals: campaigns.length > 0 ? { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length } : NO_DELIVERY,
       actionItems: [],
     });
     const legacyRow = (name: string): Record<string, unknown> => ({
@@ -1960,6 +1974,27 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(live()).toBe(`No active ${label} campaigns found for this account.`);
     });
 
+    // An account-wide read lists only enabled campaigns while its totals cover every campaign that ran (#7189).
+    it.each(['linkedin', 'reddit', 'meta', 'microsoft'])(
+      'keeps the %s KPI strip and notes it when the totals show delivery but no campaign is listed',
+      async (platform) => {
+        await setup(allConnected);
+        const delivered = { ...legacyPanel([]), accountTotals: { spend: 969.81, impressions: 39806, clicks: 142, conversions: 0, campaignCount: 0 } };
+        const method = { linkedin: 'getLinkedInMonitorData', reddit: 'getRedditMonitorData', meta: 'getMetaMonitorData', microsoft: 'getMicrosoftMonitorData' }[
+          platform
+        ]!;
+        service[method].mockReturnValue(of(platform === 'microsoft' ? reportBacked({ campaigns: [], accountTotals: delivered.accountTotals }) : delivered));
+        select(platform);
+
+        const note = 'No campaigns are enabled right now. Totals include campaigns that ran in this window.';
+        expect(el(`${platform}-kpi-strip`)).not.toBeNull();
+        expect(text(`${platform}-empty-list-note`)).toBe(note);
+        expect(el(`${platform}-empty`)).toBeNull();
+        expect(el(`${platform}-campaign-table`)).toBeNull();
+        expect(live()).toBe(note);
+      }
+    );
+
     it('says nothing while the panel shows a connection notice instead of a read', async () => {
       await setup({ ...allConnected, platforms: { ...allConnected.platforms, reddit: none('no_connection') } });
       select('reddit');
@@ -1989,7 +2024,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       pulledAt: '2026-10-13T00:00:00.000Z',
       dateRange: { mode: 'last_30_days' },
       campaigns,
-      accountTotals: { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length },
+      accountTotals: campaigns.length > 0 ? { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length } : NO_DELIVERY,
       actionItems: [],
       systemAccountRead: {
         accountId,

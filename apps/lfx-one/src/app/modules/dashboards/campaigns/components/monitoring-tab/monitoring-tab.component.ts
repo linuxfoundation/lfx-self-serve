@@ -26,6 +26,7 @@ import {
   parseCampaignName,
 } from '@lfx-one/shared/constants';
 import {
+  campaignMonitorEmptyListNote,
   campaignMonitorGoogleAccountNote,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
@@ -359,6 +360,10 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly googleTotalsNote = computed(() => this.totalsCoverageNote(this.campaigns()));
   protected readonly pulledAt = computed(() => this.monitorData()?.pulledAt ?? '');
   protected readonly hasCampaigns = computed(() => this.campaigns().length > 0);
+  /** The note under the Google KPI strip when no campaign is listed but the totals show delivery (#7189); else null. */
+  protected readonly googleEmptyListNote = computed(() => campaignMonitorEmptyListNote(this.campaigns().length, this.accountTotals()));
+  /** No campaign listed and no delivery in the totals: the Google panel shows its empty state (#7189). */
+  protected readonly googleEmpty = computed(() => !this.hasCampaigns() && this.googleEmptyListNote() === null);
 
   /**
    * Account CTR, or NULL when it cannot be computed.
@@ -1002,7 +1007,7 @@ export class MonitoringTabComponent implements OnInit {
           error: this.linkedInError(),
           loaded: this.linkedInData() !== null,
           campaigns: this.linkedInCampaigns().length,
-          emptyMessage: this.linkedInEmptyMessage(),
+          emptyMessage: this.linkedInView()?.emptyListNote ?? this.linkedInEmptyMessage(),
           note: this.linkedInTotalsNote(),
         };
       case 'reddit':
@@ -1012,7 +1017,7 @@ export class MonitoringTabComponent implements OnInit {
           error: this.redditError(),
           loaded: this.redditData() !== null,
           campaigns: this.redditCampaigns().length,
-          emptyMessage: this.redditEmptyMessage(),
+          emptyMessage: this.redditView()?.emptyListNote ?? this.redditEmptyMessage(),
           note: this.redditTotalsNote(),
         };
       case 'meta':
@@ -1022,7 +1027,7 @@ export class MonitoringTabComponent implements OnInit {
           error: this.metaError(),
           loaded: this.metaData() !== null,
           campaigns: this.metaCampaigns().length,
-          emptyMessage: this.metaEmptyMessage(),
+          emptyMessage: this.metaView()?.emptyListNote ?? this.metaEmptyMessage(),
           note: this.metaTotalsNote(),
         };
       default:
@@ -1032,7 +1037,7 @@ export class MonitoringTabComponent implements OnInit {
           error: this.reportBackedError(),
           loaded: this.reportBackedData() !== null,
           campaigns: this.reportBackedCampaigns().length,
-          emptyMessage: `No ${this.reportBackedLabel()} campaigns found for this account.`,
+          emptyMessage: this.reportBackedView()?.emptyListNote ?? `No ${this.reportBackedLabel()} campaigns found for this account.`,
           note: this.reportBackedTotalsNote(),
         };
     }
@@ -1335,7 +1340,9 @@ export class MonitoringTabComponent implements OnInit {
         ...extension,
       };
     });
-    return { kpis, rows };
+    // An account-wide read lists only enabled campaigns while its totals cover every campaign that ran (#7189).
+    const emptyListNote = campaignMonitorEmptyListNote(rows.length, totals);
+    return { kpis, rows, empty: rows.length === 0 && emptyListNote === null, emptyListNote };
   }
 
   private initHubSpotView(): Signal<HubSpotMonitorView | null> {

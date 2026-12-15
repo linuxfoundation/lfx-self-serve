@@ -2277,6 +2277,13 @@ export const MONITOR_SHARED_ACCOUNT_RESTRICTED_MESSAGE =
  */
 export const MONITOR_GOOGLE_ROLE_REFUSAL_FALLBACK_MESSAGE = 'Your account needs the campaign manager role on this project to see its Google Ads campaigns.';
 
+/**
+ * The note under a Monitor panel's KPI strip when the account delivered in the window but lists no campaign (#7189).
+ * An account-wide read (campaign-service#788) lists only the enabled campaigns while its totals cover every campaign
+ * that ran in the window, so an account whose campaigns all ended has real totals and no rows.
+ */
+export const MONITOR_NO_ENABLED_CAMPAIGNS_NOTE = 'No campaigns are enabled right now. Totals include campaigns that ran in this window.';
+
 /** The BFF's own Google Ads account read is missing a credential or account setting (#4526). */
 export const GOOGLE_ADS_NOT_CONFIGURED_MESSAGE = 'Google Ads is not configured on this server. Ask an LF administrator to check its credentials.';
 
