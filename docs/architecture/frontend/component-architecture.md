@@ -37,7 +37,7 @@ apps/lfx-one/src/app/modules/
 │   └── components/             # Mailing list components
 ├── votes/                      # Voting system
 │   ├── votes-entry/            # Votes list route entry: picks the current page or the flag-gated redesign
-│   ├── votes-dashboard/        # Votes list (both chromes; `redesign` input switches to the redesigned header, tabs and toolbar)
+│   ├── votes-dashboard/        # Votes list (both chromes; `redesign` input switches to the redesigned header, tabs and toolbar, and `votes-table`'s `rows` chrome renders grouped `components/vote-list-row` rows from the shared `vote-list.utils` rules)
 │   ├── vote-manage/            # Vote create/edit
 │   └── components/             # Vote-specific components
 ├── surveys/                    # Survey management
@@ -66,6 +66,10 @@ apps/lfx-one/src/app/modules/
 > **Meetings page**: the flat `/meetings` route loads `MeetingsEntryComponent`, a thin wrapper that renders a loading state on the server and until LaunchDarkly is ready, then either `MeetingsDashboardComponent` or, when `MEETINGS_REDESIGN_FLAG` is on, the active lens is `me` and the URL is the flat `/meetings`, the `@defer`-loaded `MeetingsRedesignComponent`. The same routes are mounted at `/foundation/meetings` and `/project/meetings`, where the wrapper renders the dashboard immediately (server included) with no loader or flag wait.
 >
 > **Groups page**: the flat `/groups` route loads `GroupsEntryComponent`, which works like `MeetingsEntryComponent`: a loading state on the server and until LaunchDarkly is ready, then `CommitteeDashboardComponent` or, when `GROUPS_REDESIGN_FLAG` is on in the Me lens, the `@defer`-loaded `GroupsRedesignComponent`. `/foundation/groups` and `/project/groups` render the dashboard immediately.
+>
+> **Redesigned Votes rows**: the dashboard keeps `VotesTableComponent` mounted during foreground reloads so confirmed row overrides survive; its rows chrome shows loading feedback instead of stale rows and actions. The server pager stays mounted with the card's horizontal/bottom inset outside that swap to retain keyboard focus, ignores additional page requests until loading settles, and hides only its count text while the replacement total is unconfirmed. The table passes the Me-lens viewer's impersonation state into the shared row-middle helper, which retains the ballot date but suppresses the change-until-close note for read-only Admin Mode viewers. Early-close information is limited to ended votes, and an unknown trusted closure stays unknown rather than displaying the scheduled deadline as an actual closure.
+>
+> **Chunk-load recovery**: the root recovery banner remains eager so it can explain a failed lazy chunk without downloading another chunk. Its Reload page and Contact support actions are native buttons styled with the existing UI tokens, keeping the general menu/popover/tooltip button pipeline out of the initial dependency graph. A busy reload remains focusable, announces its busy state, and ignores repeated activation; the existing support directive and overlay focus handling are unchanged.
 
 ### Key Principles
 

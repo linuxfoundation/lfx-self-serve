@@ -1,0 +1,250 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { Component, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
+import { PollStatus } from '@lfx-one/shared';
+import { VOTE_DEADLINE_TONE, VOTE_LIST_ROW_MIDDLE_KIND } from '@lfx-one/shared/constants';
+import { PollType, VoteRowParticipationState } from '@lfx-one/shared/enums';
+import { GroupLinkState, VoteDeadlineTone, VoteListRowMiddle, VoteListRowView, VoteTableRow } from '@lfx-one/shared/interfaces';
+import { Tooltip } from 'primeng/tooltip';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { VoteListRowComponent } from './vote-list-row.component';
+
+const tableRow = (overrides: Partial<VoteTableRow> = {}): VoteTableRow => ({
+  uid: 'v1',
+  name: 'Synthetic board election',
+  project_uid: 'synthetic-project',
+  project_name: 'Synthetic Project',
+  poll_type: PollType.GENERIC,
+  status: PollStatus.ACTIVE,
+  end_time: '2026-12-07T22:12:00Z',
+  endedEarlyTooltip: null,
+  participation: {
+    state: VoteRowParticipationState.UNAVAILABLE,
+    responses: null,
+    invited: null,
+    percent: null,
+    label: 'Unavailable',
+    secondaryLabel: null,
+    ariaLabel: null,
+  },
+  editCommands: ['/votes', 'v1', 'edit'],
+  editQueryParams: {},
+  groupName: 'Alpha Group',
+  groupCommands: ['/project', 'groups', 'g1'],
+  groupQueryParams: { project: 'synthetic-project' },
+  ...overrides,
+});
+
+const middle = (overrides: Partial<VoteListRowMiddle> = {}): VoteListRowMiddle => ({
+  kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT,
+  primary: '3 of 9 voted',
+  secondary: null,
+  percent: null,
+  ariaLabel: null,
+  ...overrides,
+});
+
+const rowView = (overrides: Partial<VoteListRowView<VoteTableRow>> = {}): VoteListRowView<VoteTableRow> => ({
+  row: tableRow(),
+  isNew: false,
+  middle: middle(),
+  deadline: { text: 'Closes in 2 days', tone: VOTE_DEADLINE_TONE.SOON },
+  deadlineDate: 'Mon, Dec 7 · 5:12 PM',
+  deadlineAt: '2026-12-07T22:12:00Z',
+  ...overrides,
+});
+
+const LINK_STATE: GroupLinkState = { backLabel: 'Votes', backPath: '/project/votes', fromMeLens: false };
+
+@Component({
+  selector: 'lfx-test-vote-list-row-host',
+  imports: [VoteListRowComponent],
+  templateUrl: './vote-list-row.component.spec.html',
+})
+class HostComponent {
+  public readonly view = signal(rowView());
+  public readonly linkState = LINK_STATE;
+  public readonly viewed: string[] = [];
+}
+
+/** The redesigned votes-list row (#7101): rendering only; the votes table owns data, actions and dialogs. */
+describe('VoteListRowComponent', () => {
+  let fixture: ComponentFixture<HostComponent>;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({ imports: [HostComponent], providers: [provideRouter([])] }).compileComponents();
+  });
+
+  afterEach(() => {
+    fixture?.destroy();
+    TestBed.resetTestingModule();
+  });
+
+  async function render(view: VoteListRowView<VoteTableRow> = rowView()): Promise<void> {
+    fixture = TestBed.createComponent(HostComponent);
+    fixture.componentInstance.view.set(view);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  const el = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+  const text = (testId: string): string => el(testId)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const tooltip = (testId: string): unknown => fixture.debugElement.query(By.css(`[data-testid="${testId}"]`)).injector.get(Tooltip).content;
+  // Each meta part is its own flex child, spaced by the gap, so compare the parts rather than the joined text.
+  const metaParts = (): string[] => Array.from(el('votes-meta-v1')!.children).map((part) => part.textContent?.trim() ?? '');
+
+  it('renders the row under its uid testid and emits viewVote from the title', async () => {
+    await render();
+
+    expect(el('votes-row-v1')).not.toBeNull();
+    expect(text('votes-name-v1')).toBe('Synthetic board election');
+    el('votes-name-v1')!.click();
+    expect(fixture.componentInstance.viewed).toEqual(['v1']);
+  });
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])('shows the New tag only for a new vote (isNew %s)', async (isNew, shown) => {
+    await render(rowView({ isNew }));
+
+    expect(!!el('votes-new-v1')).toBe(shown);
+  });
+
+  it('shows the group link, project and method separated by dots', async () => {
+    await render();
+
+    const link = el('votes-group-link-v1') as HTMLAnchorElement;
+    expect(link.textContent?.trim()).toBe('Alpha Group');
+    expect(link.getAttribute('href')).toBe('/project/groups/g1?project=synthetic-project');
+    expect(metaParts()).toEqual(['Alpha Group', '·', 'Synthetic Project', '·', 'Plurality vote']);
+  });
+
+  it('shows the group as text when there is no group link', async () => {
+    await render(rowView({ row: tableRow({ groupCommands: null }) }));
+
+    expect(el('votes-group-link-v1')).toBeNull();
+    expect(text('votes-group-text-v1')).toBe('Alpha Group');
+    expect(tooltip('votes-group-text-v1')).toBe('Alpha Group');
+  });
+
+  it('wraps the title, group and project on narrow rows and truncates them with a full-text tooltip on wide rows', async () => {
+    await render();
+
+    for (const [testId, full] of [
+      ['votes-name-v1', 'Synthetic board election'],
+      ['votes-group-link-v1', 'Alpha Group'],
+      ['votes-project-v1', 'Synthetic Project'],
+    ]) {
+      const classes = el(testId)!.classList;
+      expect(classes).toContain('break-words');
+      expect(classes).toContain('@[861px]:truncate');
+      expect(classes).not.toContain('truncate');
+      expect(tooltip(testId)).toBe(full);
+    }
+  });
+
+  it.each([
+    ['votes-group-text-v1', 'Alpha Group'],
+    ['votes-project-v1', 'Synthetic Project'],
+  ])('makes the %s full-text tooltip keyboard accessible', async (testId, full) => {
+    await render(rowView({ row: tableRow({ groupCommands: null }) }));
+
+    const host = el(testId)!;
+    const directive = fixture.debugElement.query(By.css(`[data-testid="${testId}"]`)).injector.get(Tooltip);
+    expect(host.getAttribute('tabindex')).toBe('0');
+    expect(host.getAttribute('role')).toBe('note');
+    expect(host.getAttribute('aria-label')).toBe(full);
+    expect(directive.tooltipEvent).toBe('both');
+    host.focus();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(host);
+    expect(document.querySelector('[role="tooltip"]')?.textContent?.trim()).toBe(full);
+    host.blur();
+    await fixture.whenStable();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  });
+
+  it('skips missing parts without dangling separators', async () => {
+    await render(rowView({ row: tableRow({ groupName: null, poll_type: 'unknown-method' as PollType }) }));
+
+    expect(metaParts()).toEqual(['Synthetic Project']);
+    expect(el('votes-method-v1')).toBeNull();
+  });
+
+  it.each([
+    [VOTE_LIST_ROW_MIDDLE_KIND.WAITING, 'Waiting for your vote', 'text-blue-700'],
+    [VOTE_LIST_ROW_MIDDLE_KIND.VOTED, 'You voted', 'text-emerald-700'],
+    [VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, '3 of 9 voted', 'text-gray-700'],
+    [VOTE_LIST_ROW_MIDDLE_KIND.DRAFT, 'Not sent yet', 'text-gray-500'],
+    [VOTE_LIST_ROW_MIDDLE_KIND.UNAVAILABLE, 'Unavailable', 'text-gray-500'],
+  ])('renders the %s middle column with its copy and tone', async (kind, primary, tone) => {
+    await render(rowView({ middle: middle({ kind, primary, secondary: 'Muted line' }) }));
+
+    expect(text('votes-participation-label-v1')).toBe(primary);
+    expect(el('votes-participation-label-v1')!.classList).toContain(tone);
+    expect(text('votes-participation-secondary-v1')).toBe('Muted line');
+    expect(el('votes-participation-bar-v1')).toBeNull();
+  });
+
+  it('renders the turnout bar only when a percent is set', async () => {
+    await render(rowView({ middle: middle({ percent: 33, ariaLabel: 'Turnout: 3 of 9 voted, 33%' }) }));
+
+    const bar = el('votes-participation-bar-v1')!;
+    expect(bar.getAttribute('role')).toBe('progressbar');
+    expect(bar.getAttribute('aria-valuenow')).toBe('33');
+    expect(bar.getAttribute('aria-label')).toBe('Turnout: 3 of 9 voted, 33%');
+    expect((bar.firstElementChild as HTMLElement).style.width).toBe('33%');
+    expect(el('votes-participation-secondary-v1')).toBeNull();
+  });
+
+  it.each([
+    [VOTE_DEADLINE_TONE.URGENT, 'text-red-700'],
+    [VOTE_DEADLINE_TONE.SOON, 'text-amber-700'],
+    [VOTE_DEADLINE_TONE.DEFAULT, 'text-gray-800'],
+    [VOTE_DEADLINE_TONE.PAST, 'text-gray-600'],
+  ])('colours a %s deadline label', async (tone: VoteDeadlineTone, expected) => {
+    await render(rowView({ deadline: { text: 'Closes in 7h', tone } }));
+
+    expect(text('votes-deadline-label-v1')).toBe('Closes in 7h');
+    expect(el('votes-deadline-label-v1')!.classList).toContain(expected);
+  });
+
+  it("labels the date with the viewer's full time zone", async () => {
+    await render();
+
+    const date = el('votes-deadline-date-v1')!;
+    expect(date.textContent?.trim()).toBe('Mon, Dec 7 · 5:12 PM');
+    expect(date.getAttribute('tabindex')).toBe('0');
+    expect(date.getAttribute('aria-label')).toBe('Mon, Dec 7 · 5:12 PM (Eastern Standard Time)');
+  });
+
+  it('names the zone in effect at the instant shown, not at the scheduled end', async () => {
+    // Closed early on Oct 28 (EDT); the scheduled end_time of Nov 10 is after the DST change (EST).
+    const row = tableRow({ status: PollStatus.ENDED, end_time: '2026-11-10T20:00:00Z' });
+    await render(rowView({ row, deadlineDate: 'Wed, Oct 28 · 3:00 PM', deadlineAt: '2026-10-28T19:00:00Z' }));
+
+    expect(el('votes-deadline-date-v1')!.getAttribute('aria-label')).toBe('Wed, Oct 28 · 3:00 PM (Eastern Daylight Time)');
+    expect(tooltip('votes-deadline-date-v1')).toBe('Eastern Daylight Time');
+  });
+
+  it('shows a draft planned close as the date line only, with no relative label', async () => {
+    await render(rowView({ row: tableRow({ status: PollStatus.DISABLED }), deadline: null }));
+
+    expect(el('votes-deadline-label-v1')).toBeNull();
+    expect(text('votes-deadline-date-v1')).toBe('Mon, Dec 7 · 5:12 PM');
+  });
+
+  it('projects the title suffix, the deadline suffix and the actions', async () => {
+    await render();
+
+    expect(el('votes-row-v1')!.querySelector('[data-testid="projected-title-suffix"]')).not.toBeNull();
+    expect(el('votes-close-date-v1')!.querySelector('[data-testid="projected-deadline-suffix"]')).not.toBeNull();
+    expect(el('votes-row-v1')!.querySelector('[data-testid="projected-action"]')).not.toBeNull();
+  });
+});

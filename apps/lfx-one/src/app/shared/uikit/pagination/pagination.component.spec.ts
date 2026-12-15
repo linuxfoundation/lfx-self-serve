@@ -10,12 +10,13 @@ import { UiPaginationComponent } from './pagination.component';
 @Component({
   selector: 'lfx-ui-pagination-test-host',
   imports: [UiPaginationComponent],
-  template: `<lfx-ui-pagination [(page)]="page" [total]="total()" [pageSize]="pageSize()" />`,
+  template: `<lfx-ui-pagination [(page)]="page" [total]="total()" [pageSize]="pageSize()" [showInfo]="showInfo()" />`,
 })
 class HostComponent {
   public readonly page = signal(0);
   public readonly total = signal(42);
   public readonly pageSize = signal(10);
+  public readonly showInfo = signal(true);
 }
 
 describe('UiPaginationComponent', () => {
@@ -58,6 +59,23 @@ describe('UiPaginationComponent', () => {
     await update({ page: 4 });
 
     expect(info()).toBe('Showing 41 to 42 of 42');
+  });
+
+  it('hides only the count text without replacing the focused navigation', async () => {
+    const navigation = nav();
+    const selected = pageButtons()[1];
+    selected.focus();
+    fixture.componentInstance.showInfo.set(false);
+    await fixture.whenStable();
+    expect(info()).toBe('');
+    expect(nav()).toBe(navigation);
+    expect(document.activeElement).toBe(selected);
+
+    fixture.componentInstance.showInfo.set(true);
+    await fixture.whenStable();
+    expect(info()).toBe('Showing 1 to 10 of 42');
+    expect(nav()).toBe(navigation);
+    expect(document.activeElement).toBe(selected);
   });
 
   it('formats large counts with thousands separators', async () => {

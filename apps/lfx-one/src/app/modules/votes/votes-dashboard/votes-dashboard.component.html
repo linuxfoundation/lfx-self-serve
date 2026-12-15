@@ -128,7 +128,7 @@
         }
         <!-- Keep confirmed row overrides alive while shell states hide the table. -->
         <div [hidden]="(isMeLens() ? myVotesError() : managementListError()) || redesignShowSkeleton() || redesignEmptyState() !== null">
-          <!-- Me lens total is 0: a client-side PrimeNG table keeps the first non-zero total it is given and ignores later ones, so 0 makes it count the rows of each tab. -->
+          <!-- Me lens rows render unpaged; the footer total counts redesignMeRows(), already narrowed by the dashboard filters and tab. -->
           <lfx-votes-table
             chrome="rows"
             [externalFilters]="filters()"
@@ -149,6 +149,8 @@
             [serverFiltersActive]="!isMeLens() && redesignFiltersActive()"
             [showDraftTab]="true"
             [statusTab]="redesignStatusTab()"
+            [listTab]="redesignTab()"
+            [listNowMs]="listNowMs()"
             [quickFilter]="tableQuickFilter()"
             [quickFilterNowMs]="myVotesNowMs()"
             (viewVote)="onViewVote($event)"

@@ -5,9 +5,10 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
-import { PollStatus } from '@lfx-one/shared';
+import { PollStatus, VoteResponseStatus } from '@lfx-one/shared';
 import { VoteSort } from '@lfx-one/shared/enums';
 import { VoteFilterState } from '@lfx-one/shared/interfaces';
+import { getTimezoneAbbreviation, getUserTimezone } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
 import { VoteService } from '@services/vote.service';
@@ -16,7 +17,7 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VotesTableComponent } from './votes-table.component';
-import { ACTIVE_VOTES_CLOSING_SOONEST, GROUPS, NOW, vote, VOTES } from './votes-table.spec-helper';
+import { ACTIVE_VOTES_CLOSING_SOONEST, DAY, DEADLINE_VOTES, groupedVote, GROUPS, HOUR, MINUTE, NOW, vote, VOTES } from './votes-table.spec-helper';
 
 /** The redesign's `rows` chrome (#6219): the host owns tabs, toolbar, loading and empty states; the table renders rows only. */
 describe('VotesTableComponent — rows chrome', () => {
@@ -41,7 +42,7 @@ describe('VotesTableComponent — rows chrome', () => {
         { provide: VoteService, useValue: { isAwaitingInvitationCount: () => false, cancellingVoteUids: signal(new Set<string>()) } },
         { provide: MessageService, useValue: {} },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
+        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }), impersonating: signal(false) } },
         { provide: MailingListService, useValue: {} },
       ],
     }).compileComponents();
@@ -66,9 +67,9 @@ describe('VotesTableComponent — rows chrome', () => {
   }
 
   function rows(): string[] {
-    return Array.from(fixture.nativeElement.querySelectorAll('tr[data-testid^="votes-row-"]') as NodeListOf<HTMLElement>).map((row) =>
-      row.getAttribute('data-testid')!.replace('votes-row-', '')
-    );
+    return Array.from(
+      fixture.nativeElement.querySelectorAll('[data-testid^="votes-row-"]:not([data-testid="votes-row-action-menu"])') as NodeListOf<HTMLElement>
+    ).map((row) => row.getAttribute('data-testid')!.replace('votes-row-', ''));
   }
 
   const has = (testId: string): boolean => !!fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
@@ -112,5 +113,342 @@ describe('VotesTableComponent — rows chrome', () => {
     expect(has('votes-status-tabs')).toBe(true);
     expect(has('votes-search-input')).toBe(true);
     expect(rows()).toEqual(ACTIVE_VOTES_CLOSING_SOONEST);
+    // The table rows stay `tr`s, and the redesigned list is not rendered (#7101).
+    expect(fixture.nativeElement.querySelectorAll('tr[data-testid^="votes-row-"]')).toHaveLength(ACTIVE_VOTES_CLOSING_SOONEST.length);
+    expect(has('votes-list')).toBe(false);
+  });
+
+  describe('grouped rows (#7101)', () => {
+    const sections = (): { key: string; label: string | null; urgent: boolean; rows: string[] }[] =>
+      Array.from(fixture.nativeElement.querySelectorAll('[data-testid="votes-list"] > section') as NodeListOf<HTMLElement>).map((section) => {
+        const heading = section.querySelector('h2');
+        return {
+          key: section.getAttribute('data-testid')!,
+          label: heading?.textContent?.trim() ?? null,
+          urgent: !!heading?.classList.contains('text-red-700'),
+          rows: Array.from(section.querySelectorAll('[data-testid^="votes-row-"]')).map((row) => row.getAttribute('data-testid')!.replace('votes-row-', '')),
+        };
+      });
+
+    const meLens = (inputs: Record<string, unknown> = {}): Record<string, unknown> => ({
+      chrome: 'rows',
+      isMeLens: true,
+      votes: DEADLINE_VOTES,
+      listNowMs: NOW,
+      externalFilters: filters({ sort: VoteSort.CLOSING_SOONEST }),
+      ...inputs,
+    });
+
+    it('replaces existing rows and actions with loading feedback until the reload settles', async () => {
+      await render(meLens({ listTab: 'active' }));
+      const component = fixture.componentInstance;
+      const before = rows();
+      expect(before.length).toBeGreaterThan(0);
+
+      fixture.componentRef.setInput('loading', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(has('votes-list-loading')).toBe(true);
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-loading"]').getAttribute('aria-busy')).toBe('true');
+      expect(has('votes-list')).toBe(false);
+      expect(rows()).toEqual([]);
+      expect(fixture.componentInstance).toBe(component);
+
+      fixture.componentRef.setInput('loading', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(has('votes-list-loading')).toBe(false);
+      expect(rows()).toEqual(before);
+    });
+
+    it('updates ballot edit guidance when Admin Mode impersonation changes', async () => {
+      const responded = groupedVote('responded', DAY, {
+        response_status: VoteResponseStatus.RESPONDED,
+        response_submitted_at: '2026-05-30T15:00:00Z',
+        allow_vote_change: true,
+      });
+      await render(meLens({ votes: [responded], listTab: 'active' }));
+      expect(fixture.nativeElement.textContent).toContain('you can change it until it closes');
+
+      TestBed.inject(UserService).impersonating.set(true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).toContain('You voted');
+      expect(fixture.nativeElement.textContent).not.toContain('you can change it until it closes');
+    });
+
+    it.each([PollStatus.ACTIVE, PollStatus.DISABLED, PollStatus.ENDED])('shows early-close information only for ended votes (%s)', async (status) => {
+      const early = groupedVote('early', DAY, { status, early_end_time: '2026-05-30T15:00:00Z' });
+      await render({
+        chrome: 'rows',
+        lazy: true,
+        votes: [early],
+        statusTab: status,
+        listTab: 'all',
+        listNowMs: NOW,
+      });
+      expect(has('votes-ended-early-info-early')).toBe(status === PollStatus.ENDED);
+    });
+
+    it.each(['needs-vote', 'active'])('groups the %s tab by deadline, soonest first, with an urgent Closes today header', async (listTab) => {
+      await render(meLens({ listTab }));
+
+      expect(sections()).toEqual([
+        { key: 'votes-list-group-closes-today', label: 'Closes today', urgent: true, rows: ['today'] },
+        { key: 'votes-list-group-this-week', label: 'This week', urgent: false, rows: ['week'] },
+        { key: 'votes-list-group-later', label: 'Later', urgent: false, rows: ['later'] },
+      ]);
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-group-count-this-week"]').textContent.trim()).toBe('1 vote');
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-group-closes-today"]').getAttribute('aria-labelledby')).toBe(
+        'votes-list-group-label-closes-today'
+      );
+    });
+
+    it('groups the Me lens All tab by status', async () => {
+      const votes = [
+        groupedVote('closed', -DAY, { status: PollStatus.ENDED }),
+        groupedVote('voted', 2 * DAY, { response_status: VoteResponseStatus.RESPONDED }),
+        groupedVote('waiting', 3 * DAY),
+      ];
+      await render(meLens({ votes, listTab: 'all', statusTab: 'all' }));
+
+      expect(sections().map(({ label, rows }) => [label, rows])).toEqual([
+        ['Needs your vote', ['waiting']],
+        ['Open · voted', ['voted']],
+        ['Closed', ['closed']],
+      ]);
+    });
+
+    it('groups the managers All tab by status', async () => {
+      const votes = [
+        groupedVote('open', 2 * DAY, { response_status: undefined }),
+        groupedVote('draft', 5 * DAY, { status: PollStatus.DISABLED, response_status: undefined }),
+        groupedVote('closed', -DAY, { status: PollStatus.ENDED, response_status: undefined }),
+      ];
+      await render({
+        chrome: 'rows',
+        lazy: true,
+        totalRecords: 3,
+        votes,
+        listTab: 'all',
+        listNowMs: NOW,
+        externalFilters: filters({ sort: VoteSort.CLOSING_SOONEST }),
+      });
+
+      expect(sections().map(({ label, rows }) => [label, rows])).toEqual([
+        ['Open', ['open']],
+        ['Drafts', ['draft']],
+        ['Closed', ['closed']],
+      ]);
+      // A draft shows its planned close as the date line only; an open vote also has its relative label.
+      expect(has('votes-deadline-label-open')).toBe(true);
+      expect(has('votes-deadline-label-draft')).toBe(false);
+      expect(has('votes-deadline-date-draft')).toBe(true);
+    });
+
+    it.each([
+      ['a search', { externalFilters: filters({ search: 'Board', sort: VoteSort.CLOSING_SOONEST }) }],
+      ['another sort', { externalFilters: filters({ sort: VoteSort.CLOSING_LATEST }) }],
+      ['the Closed tab', { listTab: 'ended' }],
+      ['the Drafts tab', { listTab: 'disabled' }],
+    ])('shows a flat list for %s', async (_case, inputs: Record<string, unknown>) => {
+      await render(meLens({ listTab: 'needs-vote', ...inputs }));
+
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list"] h2')).toBeNull();
+      expect(sections()).toHaveLength(1);
+      expect(sections()[0].key).toBe('votes-list-flat');
+      expect(sections()[0].rows.sort()).toEqual(['later', 'today', 'week']);
+    });
+
+    it('moves a row into Closes today as the clock passes midnight, without new votes', async () => {
+      // 36h 7m out: This week at NOW in every zone; one minute before it closes, Closes today (no zone has a midnight in that minute).
+      const endOffsetMs = 36 * HOUR + 7 * MINUTE;
+      await render(meLens({ votes: [groupedVote('tomorrow', endOffsetMs)], listTab: 'needs-vote' }));
+      expect(sections().map((section) => section.label)).toEqual(['This week']);
+
+      fixture.componentRef.setInput('listNowMs', NOW + endOffsetMs - MINUTE);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(sections().map((section) => section.label)).toEqual(['Closes today']);
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-deadline-label-tomorrow"]').textContent.trim()).toBe('Closes in 1h');
+    });
+
+    it("ends with the shown and total counts and the viewer's time zone", async () => {
+      await render(meLens({ listTab: 'needs-vote', externalFilters: filters({ search: 'Board', sort: VoteSort.CLOSING_SOONEST }) }));
+
+      const zone = getTimezoneAbbreviation(new Date(NOW).toISOString(), getUserTimezone());
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-count"]').textContent.trim()).toBe('Showing 3 of 3 votes');
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-zone"]').textContent.trim()).toBe(`Times in your time zone (${zone})`);
+    });
+
+    it('counts the supplied Me lens tab rows after the dashboard search in the footer total', async () => {
+      await render(
+        meLens({
+          votes: DEADLINE_VOTES.filter((vote) => vote.name.toLowerCase().includes('today')),
+          listTab: 'needs-vote',
+          externalFilters: filters({ search: 'today', sort: VoteSort.CLOSING_SOONEST }),
+        })
+      );
+
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-count"]').textContent.trim()).toBe('Showing 1 of 1 vote');
+    });
+
+    it('does not claim a total for an incomplete personal feed but keeps its rows and time zone', async () => {
+      await render(meLens({ listTab: 'needs-vote', resultsComplete: false }));
+
+      expect(rows()).toHaveLength(3);
+      expect(has('votes-list-footer-count')).toBe(false);
+      expect(has('votes-list-footer-zone')).toBe(true);
+    });
+
+    it('keeps the footer count on a server-paged list that fits one page', async () => {
+      await render({
+        chrome: 'rows',
+        lazy: true,
+        totalRecords: 3,
+        rowsPerPage: 10,
+        votes: DEADLINE_VOTES,
+        listTab: 'active',
+        listNowMs: NOW,
+        externalFilters: filters(),
+      });
+
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-count"]').textContent.trim()).toBe('Showing 3 of 3 votes');
+      expect(fixture.nativeElement.querySelector('[data-testid="ui-pagination"]').classList).toContain('hidden');
+    });
+
+    it("names the time zone at an early closure's instant, not at the scheduled end", async () => {
+      try {
+        // Pin the viewer's zone so the DST difference is real on every machine, including UTC CI runners.
+        vi.stubEnv('TZ', 'America/New_York');
+        // Closed early on Oct 5 (EDT); the scheduled end_time of Nov 10 is after the DST change (EST).
+        const closedEarly = groupedVote('early', 32 * DAY, {
+          status: PollStatus.ENDED,
+          end_time: '2026-11-10T20:00:00Z',
+          early_end_time: '2026-10-05T19:00:00Z',
+          response_status: undefined,
+        });
+        await render({
+          chrome: 'rows',
+          lazy: true,
+          totalRecords: 1,
+          votes: [closedEarly],
+          listTab: 'ended',
+          listNowMs: NOW,
+          statusTab: PollStatus.ENDED,
+          externalFilters: filters({ status: PollStatus.ENDED }),
+        });
+
+        const date = fixture.nativeElement.querySelector('[data-testid="votes-deadline-date-early"]') as HTMLElement;
+        expect(date.textContent?.trim()).toBe('Mon, Oct 5 · 3:00 PM');
+        expect(date.getAttribute('aria-label')).toBe('Mon, Oct 5 · 3:00 PM (Eastern Daylight Time)');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('pages a server-paged list and emits the computed first row', async () => {
+      await render({
+        chrome: 'rows',
+        lazy: true,
+        totalRecords: 25,
+        rowsPerPage: 10,
+        first: 0,
+        votes: DEADLINE_VOTES,
+        listTab: 'active',
+        listNowMs: NOW,
+        externalFilters: filters(),
+      });
+      const pages: { first: number; rows: number }[] = [];
+      fixture.componentInstance.pageChange.subscribe((event) => pages.push(event));
+
+      // One count line: the visible pager's own replaces the footer count; the time-zone line stays.
+      const pager = fixture.nativeElement.querySelector('[data-testid="ui-pagination"]') as HTMLElement;
+      expect(pager.querySelector('[data-testid="ui-pagination-info"]')!.textContent!.trim()).toBe('Showing 1 to 10 of 25');
+      expect(has('votes-list-footer-count')).toBe(false);
+      expect(has('votes-list-footer-zone')).toBe(true);
+      (pager.querySelectorAll('[data-testid="ui-pagination-page"] button')[1] as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(pages).toEqual([{ first: 10, rows: 10 }]);
+    });
+
+    it('preserves the focused pager through a management reload and ignores repeat requests', async () => {
+      await render({ chrome: 'rows', lazy: true, totalRecords: 35, rowsPerPage: 10, votes: DEADLINE_VOTES, externalFilters: filters() });
+      const pager = fixture.nativeElement.querySelector('[data-testid="ui-pagination"]') as HTMLElement;
+      expect(pager.classList).toContain('px-5');
+      expect(pager.classList).toContain('pb-5');
+      const buttons = pager.querySelectorAll<HTMLButtonElement>('[data-testid="ui-pagination-page"] button');
+      const selected = buttons[1];
+      const pages: number[] = [];
+      fixture.componentInstance.pageChange.subscribe((event) => pages.push(event.first));
+      selected.focus();
+      selected.click();
+      fixture.componentRef.setInput('first', 10);
+      fixture.componentRef.setInput('loading', true);
+      fixture.componentRef.setInput('paginationLoading', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(fixture.nativeElement.querySelector('[data-testid="ui-pagination"]')).toBe(pager);
+      expect(document.activeElement).toBe(selected);
+      expect(has('votes-list-loading')).toBe(true);
+      expect(pager.querySelector('[data-testid="ui-pagination-info"]')).toBeNull();
+      buttons[2].click();
+      fixture.detectChanges();
+      expect(pages).toEqual([10]);
+
+      fixture.componentRef.setInput('loading', false);
+      fixture.componentRef.setInput('paginationLoading', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(selected);
+      expect(pager.querySelector('button[aria-current="page"]')).toBe(selected);
+      expect(has('votes-list')).toBe(true);
+    });
+
+    it('hides the old scope total after rows settle while a replacement count is pending', async () => {
+      await render({ chrome: 'rows', lazy: true, totalRecords: 35, rowsPerPage: 10, votes: DEADLINE_VOTES, externalFilters: filters() });
+      const pager = fixture.nativeElement.querySelector('[data-testid="ui-pagination"]') as HTMLElement;
+      fixture.componentRef.setInput('paginationLoading', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(has('votes-list')).toBe(true);
+      expect(pager.querySelector('[data-testid="ui-pagination-info"]')).toBeNull();
+
+      fixture.componentRef.setInput('totalRecords', 25);
+      fixture.componentRef.setInput('paginationLoading', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(fixture.nativeElement.querySelector('[data-testid="ui-pagination"]')).toBe(pager);
+      expect(pager.querySelector('[data-testid="ui-pagination-info"]')?.textContent).toContain('of 25');
+    });
+
+    it('renders no pager for an unpaged Me lens list', async () => {
+      await render(meLens({ listTab: 'needs-vote' }));
+
+      expect(fixture.nativeElement.querySelector('[data-testid="ui-pagination"]')).toBeNull();
+    });
+
+    it("keeps today's ⋮ menu on each row, with Send reminder for the vote's writers", async () => {
+      await render({
+        chrome: 'rows',
+        lazy: true,
+        totalRecords: 1,
+        votes: [groupedVote('managed', 3 * DAY, { writer: true, response_status: undefined })],
+        listTab: 'active',
+        listNowMs: NOW,
+        externalFilters: filters({ sort: VoteSort.CLOSING_SOONEST }),
+      });
+      const table = fixture.componentInstance as unknown as Record<string, () => { label?: string }[]>;
+      const toggle = vi.spyOn(fixture.componentInstance as unknown as { toggleRowActionMenu: () => void }, 'toggleRowActionMenu');
+
+      (fixture.nativeElement.querySelector('[data-testid="votes-row-managed"] [data-testid="votes-more-managed"] button') as HTMLButtonElement).click();
+
+      expect(toggle).toHaveBeenCalledTimes(1);
+      expect(table['rowActionMenuItems']().map((item) => item.label)).toContain('Send reminder');
+    });
   });
 });
