@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MS_IN_DAY } from '../constants/meeting.constants';
+import { MS_IN_DAY, MS_IN_HOUR } from '../constants/meeting.constants';
 import {
   VOTE_DEADLINE_CLOSED_TODAY_LABEL,
   VOTE_DEADLINE_CLOSING_NOW_LABEL,
@@ -20,8 +20,6 @@ import type { Vote, VoteDeadlineGroupKey, VoteDeadlineLabel, VoteListGroup, Vote
 import { getStartOfNextDayInTimezone } from './date-time.utils';
 import { normalizePollStatus } from './poll.utils';
 import { isVoteAwaitingMyBallot, voteActualClosureMs } from './vote.utils';
-
-const MS_IN_HOUR = MS_IN_DAY / 24;
 
 /**
  * Deadline group of a vote on the redesigned votes list (#6220), in the viewer's time zone.
