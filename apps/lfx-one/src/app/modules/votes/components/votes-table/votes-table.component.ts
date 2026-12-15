@@ -902,8 +902,8 @@ export class VotesTableComponent {
   }
 
   /**
-   * "Showing N of M votes": N is this page's rows; M is the server total when lazy, else every row of the tab before search and filters.
-   * Hidden while the pager shows (`listPaged`), whose own count line already states it.
+   * "Showing N of M votes": N counts the displayed rows; M is the server total when lazy, else the supplied tab rows after dashboard filters,
+   * before any table-local filters. Hidden for incomplete results or while the pager shows its own count line (`listPaged`).
    */
   private initListFooter(): Signal<VoteListFooter> {
     return computed(() => {

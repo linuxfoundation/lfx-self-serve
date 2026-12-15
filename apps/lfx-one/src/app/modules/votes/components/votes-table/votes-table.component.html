@@ -300,7 +300,7 @@
           }
           @if (displayedVotes().length > 0) {
             <div class="flex flex-wrap items-center justify-between gap-2 px-[2px] text-[12px] text-gray-500" data-testid="votes-list-footer">
-              @if (!paginationLoading() && !listPaged()) {
+              @if (!paginationLoading() && !listPaged() && resultsComplete()) {
                 <span data-testid="votes-list-footer-count">Showing {{ listFooter().shown }} of {{ listFooter().total }} {{ listFooter().noun }}</span>
               }
               <span data-testid="votes-list-footer-zone">Times in your time zone ({{ listFooter().zone }})</span>

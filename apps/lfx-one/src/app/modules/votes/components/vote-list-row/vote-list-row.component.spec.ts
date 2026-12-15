@@ -149,6 +149,27 @@ describe('VoteListRowComponent', () => {
     }
   });
 
+  it.each([
+    ['votes-group-text-v1', 'Alpha Group'],
+    ['votes-project-v1', 'Synthetic Project'],
+  ])('makes the %s full-text tooltip keyboard accessible', async (testId, full) => {
+    await render(rowView({ row: tableRow({ groupCommands: null }) }));
+
+    const host = el(testId)!;
+    const directive = fixture.debugElement.query(By.css(`[data-testid="${testId}"]`)).injector.get(Tooltip);
+    expect(host.getAttribute('tabindex')).toBe('0');
+    expect(host.getAttribute('role')).toBe('note');
+    expect(host.getAttribute('aria-label')).toBe(full);
+    expect(directive.tooltipEvent).toBe('both');
+    host.focus();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(host);
+    expect(document.querySelector('[role="tooltip"]')?.textContent?.trim()).toBe(full);
+    host.blur();
+    await fixture.whenStable();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  });
+
   it('skips missing parts without dangling separators', async () => {
     await render(rowView({ row: tableRow({ groupName: null, poll_type: 'unknown-method' as PollType }) }));
 

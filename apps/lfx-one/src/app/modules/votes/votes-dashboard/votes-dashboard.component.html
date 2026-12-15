@@ -128,7 +128,7 @@
         }
         <!-- Keep confirmed row overrides alive while shell states hide the table. -->
         <div [hidden]="(isMeLens() ? myVotesError() : managementListError()) || redesignShowSkeleton() || redesignEmptyState() !== null">
-          <!-- Me lens total is 0: its rows render unpaged in rows chrome, and the footer counts the tab's own rows (votes()). -->
+          <!-- Me lens rows render unpaged; the footer total counts redesignMeRows(), already narrowed by the dashboard filters and tab. -->
           <lfx-votes-table
             chrome="rows"
             [externalFilters]="filters()"

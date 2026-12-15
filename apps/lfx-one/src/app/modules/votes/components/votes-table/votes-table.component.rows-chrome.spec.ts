@@ -231,10 +231,24 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-zone"]').textContent.trim()).toBe(`Times in your time zone (${zone})`);
     });
 
-    it("counts the Me lens tab's rows before search in the footer total", async () => {
-      await render(meLens({ listTab: 'needs-vote', externalFilters: filters({ search: 'today', sort: VoteSort.CLOSING_SOONEST }) }));
+    it('counts the supplied Me lens tab rows after the dashboard search in the footer total', async () => {
+      await render(
+        meLens({
+          votes: DEADLINE_VOTES.filter((vote) => vote.name.toLowerCase().includes('today')),
+          listTab: 'needs-vote',
+          externalFilters: filters({ search: 'today', sort: VoteSort.CLOSING_SOONEST }),
+        })
+      );
 
-      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-count"]').textContent.trim()).toBe('Showing 1 of 3 votes');
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-count"]').textContent.trim()).toBe('Showing 1 of 1 vote');
+    });
+
+    it('does not claim a total for an incomplete personal feed but keeps its rows and time zone', async () => {
+      await render(meLens({ listTab: 'needs-vote', resultsComplete: false }));
+
+      expect(rows()).toHaveLength(3);
+      expect(has('votes-list-footer-count')).toBe(false);
+      expect(has('votes-list-footer-zone')).toBe(true);
     });
 
     it('keeps the footer count on a server-paged list that fits one page', async () => {

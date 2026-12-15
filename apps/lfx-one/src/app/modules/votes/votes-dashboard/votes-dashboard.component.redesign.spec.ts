@@ -615,6 +615,17 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       }
     });
 
+    it('counts the real Me lens table input after search and Voting Type filters', async () => {
+      await setup();
+      call('onRedesignTabChange', 'all');
+      call('onRedesignFiltersChange', { search: 'soon', pollType: PollType.GENERIC });
+      await settle();
+
+      const table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance as VotesTableComponent;
+      expect(table.votes().map((row) => row.uid)).toEqual(['soon']);
+      expect(element('votes-list-footer-count')?.textContent?.trim()).toBe('Showing 1 of 1 vote');
+    });
+
     it.each(['close', 'extend'] as const)('preserves a confirmed %s across an empty management tab', async (action) => {
       voteService['getVotesByProjectPaginated'] = vi.fn(
         (_uid: string, _rows: number, _token: string | undefined, _search: string | undefined, filters: string[] = []) =>

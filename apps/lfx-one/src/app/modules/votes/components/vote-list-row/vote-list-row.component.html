@@ -17,6 +17,7 @@
         class="min-h-[44px] min-w-0 break-words rounded-[2px] border-0 bg-transparent p-0 text-left text-[13px] font-medium leading-[18px] text-gray-900 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:min-h-0 @[861px]:truncate"
         [pTooltip]="row.name"
         tooltipPosition="top"
+        tooltipEvent="both"
         (click)="viewVote.emit(row.uid)"
         [attr.data-testid]="'votes-name-' + row.uid">
         {{ row.name }}
@@ -40,14 +41,19 @@
             class="max-w-full break-words text-gray-600 no-underline hover:text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:truncate"
             [pTooltip]="row.groupName"
             tooltipPosition="top"
+            tooltipEvent="both"
             [attr.data-testid]="'votes-group-link-' + row.uid"
             >{{ row.groupName }}</a
           >
         } @else {
           <span
-            class="max-w-full break-words @[861px]:truncate"
+            class="max-w-full break-words focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:truncate"
             [pTooltip]="row.groupName"
             tooltipPosition="top"
+            tooltipEvent="both"
+            tabindex="0"
+            role="note"
+            [attr.aria-label]="row.groupName"
             [attr.data-testid]="'votes-group-text-' + row.uid"
             >{{ row.groupName }}</span
           >
@@ -58,9 +64,13 @@
           <span class="text-gray-300" aria-hidden="true">·</span>
         }
         <span
-          class="max-w-full break-words @[861px]:truncate"
+          class="max-w-full break-words focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:truncate"
           [pTooltip]="row.project_name"
           tooltipPosition="top"
+          tooltipEvent="both"
+          tabindex="0"
+          role="note"
+          [attr.aria-label]="row.project_name"
           [attr.data-testid]="'votes-project-' + row.uid"
           >{{ row.project_name }}</span
         >
