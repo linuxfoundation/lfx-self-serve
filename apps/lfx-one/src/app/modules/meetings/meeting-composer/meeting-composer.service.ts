@@ -3,7 +3,7 @@
 
 import { computed, Injectable, signal } from '@angular/core';
 import { MEETING_COMPOSER_SECTIONS, MEETING_QUICK_CREATE_SECTIONS } from '@lfx-one/shared/constants';
-import type { MeetingComposerContext, MeetingComposerSectionId, MeetingComposerVariant } from '@lfx-one/shared/interfaces';
+import type { MeetingComposerContext, MeetingComposerMode, MeetingComposerSectionId, MeetingComposerVariant } from '@lfx-one/shared/interfaces';
 
 const FIRST_SECTION: MeetingComposerSectionId = MEETING_COMPOSER_SECTIONS[0].id;
 
@@ -40,6 +40,9 @@ export class MeetingComposerService {
    */
   private readonly _saveCount = signal(0);
   public readonly saveCount = this._saveCount.asReadonly();
+  /** Mode of the composer that made the latest save, so a page can tell its own edit from a duplicate. */
+  private readonly _lastSavedMode = signal<MeetingComposerMode | null>(null);
+  public readonly lastSavedMode = this._lastSavedMode.asReadonly();
 
   /**
    * Surface currently showing — held apart from the context, which only the entry point writes.
@@ -88,6 +91,7 @@ export class MeetingComposerService {
   }
 
   public notifySaved(): void {
+    this._lastSavedMode.set(this._context()?.mode ?? null);
     this._saveCount.update((count) => count + 1);
   }
 

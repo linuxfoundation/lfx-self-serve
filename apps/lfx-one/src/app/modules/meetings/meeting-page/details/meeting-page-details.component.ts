@@ -79,9 +79,14 @@ export class MeetingPageDetailsComponent {
             )
         );
     }
-    // The composer opens over this page only from its own Edit, so a save is an edit of this meeting.
-    toObservable(inject(MeetingComposerService).saveCount)
-      .pipe(skip(1), takeUntilDestroyed())
+    // A duplicate saves a new meeting and leaves this one as it was; any other save is this meeting's own.
+    const composer = inject(MeetingComposerService);
+    toObservable(composer.saveCount)
+      .pipe(
+        skip(1),
+        filter(() => composer.lastSavedMode() !== 'duplicate'),
+        takeUntilDestroyed()
+      )
       .subscribe(() => this.showEditedDate());
   }
 

@@ -340,5 +340,20 @@ describe('MeetingPageDetailsComponent', () => {
       expect(getMeetingDetail).not.toHaveBeenCalled();
       expect(refresh).toHaveBeenCalled();
     });
+
+    it('leaves the page alone when the save was a duplicate', () => {
+      row.set(UPCOMING_ROW);
+      TestBed.createComponent(MeetingPageDetailsComponent);
+      TestBed.tick();
+      const composer = TestBed.inject(MeetingComposerService);
+      composer.open({ mode: 'duplicate', meetingUid: '123', projectUid: 'project-1' });
+      composer.notifySaved();
+      composer.close();
+      TestBed.tick();
+
+      expect(getMeetingDetail).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+    });
   });
 });
