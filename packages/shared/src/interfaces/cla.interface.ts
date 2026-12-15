@@ -1571,6 +1571,15 @@ export type ProjectEasyclaPageState =
   | { kind: 'empty'; detail: string }
   | { kind: 'ready'; claGroups: ProjectClaGroup[] };
 
+export type ProjectClaDetailTab = 'projects' | 'template';
+
+export type ProjectClaTemplateType = 'icla' | 'ccla';
+
+export type ProjectClaGroupDetailPageState =
+  | Exclude<ProjectEasyclaPageState, { kind: 'empty' } | { kind: 'ready' }>
+  | { kind: 'not-found' }
+  | { kind: 'ready'; group: ProjectClaGroupDetail; isLfStaff: boolean };
+
 export interface ProjectClaAccess {
   projectUid: string;
   permissions: ProjectClaPermissions;

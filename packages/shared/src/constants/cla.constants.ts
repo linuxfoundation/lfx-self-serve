@@ -7,6 +7,8 @@ import type {
   OrgClaGroup,
   OrgClaManagerRefusal,
   OrgClaStatusDisplay,
+  ProjectClaDetailTab,
+  ProjectClaGroupDetailPageState,
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
 } from '../interfaces/cla.interface';
@@ -1165,4 +1167,41 @@ export const PROJECT_CLA_GROUP_CARD_COPY = {
   repositories: 'Repositories',
   signatures: 'Signatures',
   enrolledProjects: 'Enrolled projects',
+} as const;
+
+export const PROJECT_CLA_GROUP_DETAIL_LOADING_STATE: ProjectClaGroupDetailPageState = { kind: 'loading' };
+
+export const PROJECT_CLA_DETAIL_TAB_PARAM = 'tab';
+
+export const PROJECT_CLA_DETAIL_TABS: ReadonlyArray<{ id: ProjectClaDetailTab; label: string }> = [
+  { id: 'projects', label: 'Projects' },
+  { id: 'template', label: 'Template' },
+];
+
+export const PROJECT_CLA_DETAIL_COPY = {
+  breadcrumbRoot: 'EasyCLA',
+  tabsLabel: 'CLA Group sections',
+  notFoundTitle: 'This CLA Group was not found',
+  notFoundSubtitle: "It may have been removed, or it doesn't cover this project.",
+  backToList: 'Back to EasyCLA',
+  projectsHint: 'Projects enrolled in this CLA Group. A project can belong to only one CLA Group.',
+  projectName: 'Name',
+  projectRepositories: 'Repositories',
+  noProjects: 'No projects are enrolled in this CLA Group.',
+} as const;
+
+export const PROJECT_CLA_TEMPLATE_COPY = {
+  templateTypesLabel: 'Template type',
+  iclaTab: 'ICLA Template',
+  cclaTab: 'CCLA Template',
+  templateLabel: 'Template',
+  custom: 'Custom',
+  unknownName: '—',
+  customLocked: 'Custom CLA template cannot be modified. If you need a change to this template, contact support.',
+  download: 'Download',
+  downloadIcla: 'Download the ICLA template PDF',
+  downloadCcla: 'Download the CCLA template PDF',
+  staffOnly: 'Template PDFs are available to LF staff.',
+  noPdf: 'No PDF is available for this template.',
+  noTypes: 'This CLA Group has no CLA type enabled.',
 } as const;

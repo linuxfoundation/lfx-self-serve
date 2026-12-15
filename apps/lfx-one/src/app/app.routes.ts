@@ -510,6 +510,16 @@ export const routes: Routes = [
         canActivate: [projectQueryParamGuard],
         loadComponent: () => import('./modules/project-easycla/project-easycla.component').then((m) => m.ProjectEasyclaComponent),
       },
+      {
+        path: 'project/easycla/cla-groups/:claGroupId',
+        title: 'EasyCLA',
+        data: { lens: 'project' },
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+        canMatch: [projectLensClaEnabledGuard],
+        canActivate: [projectQueryParamGuard],
+        loadComponent: () =>
+          import('./modules/project-easycla/project-cla-group-detail/project-cla-group-detail.component').then((m) => m.ProjectClaGroupDetailComponent),
+      },
       // Pre-rename addresses (#5064): every `/org/…` form — `/org`, `/org/not-found`, `/org/{slug|SFID}/{page}`,
       // the legacy `/org/{page}` — redirects to the same address under `/company`, query and fragment kept.
       // The Express layer answers full page loads with a 301 before this runs; this covers in-app and

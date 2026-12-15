@@ -4,6 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PAGE_COPY, PROJECT_CLA_PERMISSION_CHECKS } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type { ProjectClaAccess, ProjectClaGroup, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
@@ -88,6 +89,7 @@ describe('ProjectEasyclaComponent', () => {
         },
         { provide: ProjectEasyclaService, useValue: { getAccess, listClaGroups, refreshAccess } },
         { provide: PLATFORM_ID, useValue: 'browser' },
+        provideRouter([]),
       ],
     }).compileComponents();
   });
@@ -180,6 +182,17 @@ describe('ProjectEasyclaComponent', () => {
     expect(text(`project-cla-group-card-${GROUP_B_ID}`)).toContain('Synthetic Corporate CLA');
     expect(query('project-easycla-cla-groups')?.querySelector('button')).toBeNull();
     expect(listClaGroups).toHaveBeenCalledWith(PROJECT_UID);
+  });
+
+  it('opens each CLA Group’s detail from its card, keeping the selected project (#7227)', async () => {
+    listClaGroups.mockReturnValue(of({ projectUid: PROJECT_UID, claGroups: [claGroup(GROUP_A_ID, 'Synthetic Project CLA')] }));
+
+    await render();
+
+    const link = query(`project-easycla-cla-group-link-${GROUP_A_ID}`);
+    expect(link?.tagName).toBe('A');
+    expect(link?.getAttribute('href')).toBe(`/project/easycla/cla-groups/${GROUP_A_ID}`);
+    expect(link?.querySelector(`[data-testid="project-cla-group-card-${GROUP_A_ID}"]`)).not.toBeNull();
   });
 
   it('lists a CLA Group owned by a parent project like any other, since EasyCLA returns it for the enrolled project', async () => {

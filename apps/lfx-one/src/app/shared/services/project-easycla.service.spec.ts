@@ -120,6 +120,15 @@ describe('ProjectEasyclaService', () => {
     http.expectOne(`/api/projects/${PROJECT_UID}/easycla/cla-groups`).flush({ projectUid: PROJECT_UID, claGroups: [] });
   });
 
+  it('reads one CLA Group of the project (#7227)', () => {
+    const service = setUp();
+    const claGroupId = '00000000-0000-4000-8000-0000000000c1';
+
+    service.getClaGroup(PROJECT_UID, claGroupId).subscribe();
+
+    expect(http.expectOne(`/api/projects/${PROJECT_UID}/easycla/cla-groups/${claGroupId}`).request.method).toBe('GET');
+  });
+
   describe('menuEntryVisible', () => {
     it('is true for an Active project when ACS allows cla_group:view', () => {
       const service = setUp();
