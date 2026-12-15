@@ -1164,8 +1164,11 @@ export const PROJECT_CLA_GROUP_CARD_COPY = {
   enabled: 'Enabled',
   notEnabled: 'Not enabled',
   projectsCovered: 'Projects Covered',
+  projectCovered: 'Project Covered',
   repositories: 'Repositories',
+  repository: 'Repository',
   signatures: 'Signatures',
+  signature: 'Signature',
   enrolledProjects: 'Enrolled projects',
 } as const;
 

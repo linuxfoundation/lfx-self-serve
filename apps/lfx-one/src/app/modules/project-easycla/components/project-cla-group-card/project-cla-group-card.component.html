@@ -26,15 +26,15 @@
 
   <dl class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-600">
     <div class="flex gap-1" data-testid="project-cla-group-card-projects-count">
-      <dt class="order-2">{{ copy.projectsCovered }}</dt>
+      <dt class="order-2">{{ projectsLabel() }}</dt>
       <dd class="order-1 font-semibold text-gray-900">{{ group().projects.length }}</dd>
     </div>
     <div class="flex gap-1" data-testid="project-cla-group-card-repositories-count">
-      <dt class="order-2">{{ copy.repositories }}</dt>
+      <dt class="order-2">{{ repositoriesLabel() }}</dt>
       <dd class="order-1 font-semibold text-gray-900">{{ group().repositoriesCount }}</dd>
     </div>
     <div class="flex gap-1" data-testid="project-cla-group-card-signatures-count">
-      <dt class="order-2">{{ copy.signatures }}</dt>
+      <dt class="order-2">{{ signaturesLabel() }}</dt>
       <dd class="order-1 font-semibold text-gray-900">{{ group().totalSignatures }}</dd>
     </div>
   </dl>
