@@ -1,14 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpClient, HttpParams } from '@angular/common/http';
-import { ApplicationRef, computed, signal } from '@angular/core';
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import { ApplicationRef, Component, computed, PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NAV_SEARCH_DEBOUNCE_MS } from '@lfx-one/shared/constants';
-import { LensItemsResponse } from '@lfx-one/shared/interfaces';
+import { provideRouter, Router } from '@angular/router';
+import { NAV_LENS_ITEMS_CACHE_TTL_MS, NAV_LENS_ITEMS_ROUTE_HEADER, NAV_LENS_ITEMS_TRIGGER_HEADER, NAV_SEARCH_DEBOUNCE_MS } from '@lfx-one/shared/constants';
+import { LensItemsResponse, LensOption, ProjectContext } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
-import { of, Subject } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Observable, of, Subject } from 'rxjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FavoriteProjectsService } from './favorite-projects.service';
 import { LensService } from './lens.service';
@@ -16,264 +17,339 @@ import { NavigationService } from './navigation.service';
 import { PersonaService } from './persona.service';
 import { ProjectContextService } from './project-context.service';
 
-function emptyPage(): LensItemsResponse {
-  return { items: [], next_page_token: null, upstream_failed: false, lens: 'project' };
+@Component({ selector: 'lfx-nav-test-blank-page', template: '' })
+class BlankPageComponent {}
+
+function page(overrides: Partial<LensItemsResponse> = {}): LensItemsResponse {
+  return { items: [], next_page_token: null, upstream_failed: false, lens: 'project', ...overrides };
 }
 
-describe('NavigationService — favoritedUids threading (GH-3453)', () => {
-  let http: { get: ReturnType<typeof vi.fn> };
-  let favoriteState: ReturnType<typeof signal<{ data: Set<string>; loading: boolean; error: boolean }>>;
+function projectPage(): LensItemsResponse {
+  return page({ items: [{ uid: 'p1', slug: 'p1', name: 'P1', logoUrl: null, isFoundation: false, formationSubStage: null }] });
+}
 
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    http = { get: vi.fn().mockReturnValue(of(emptyPage())) };
-    favoriteState = signal({ data: new Set<string>(), loading: false, error: false });
+interface SetupOptions {
+  activeLens?: string;
+  menuLens?: string;
+  selectedFoundation?: ProjectContext | null;
+  selectedProject?: ProjectContext | null;
+  favoritesSettled?: boolean;
+  platform?: 'browser' | 'server';
+  response?: () => Observable<LensItemsResponse>;
+}
 
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: HttpClient, useValue: http },
-        {
-          provide: LensService,
-          useValue: {
-            activeLens: signal('project'),
-            menuLens: signal('project'),
-            previewingMenuLens: signal(false),
-            availableLenses: signal([]),
-            isHybridPersona: signal(false),
-            setLens: vi.fn(),
-          },
-        },
-        {
-          provide: ProjectContextService,
-          useValue: {
-            selectedFoundation: signal(null),
-            selectedProject: signal(null),
-            clearFoundation: vi.fn(),
-            clearProject: vi.fn(),
-            setFoundation: vi.fn(),
-            setProject: vi.fn(),
-          },
-        },
-        { provide: PersonaService, useValue: { personaProjects: signal({}) } },
-        { provide: MessageService, useValue: { add: vi.fn() } },
-        { provide: FavoriteProjectsService, useValue: { state: favoriteState } },
-      ],
-    });
+/**
+ * Builds the service with signal-backed fakes. `tick()` flushes the effects behind `toObservable`, which is how the
+ * default watcher and the favorites wait observe their signals.
+ */
+type LensItemsGet = (url: string, request: { params: HttpParams; headers: HttpHeaders }) => Observable<LensItemsResponse>;
 
-    // Constructing the service triggers an immediate browse-mode reload (activeLens === 'project').
-    TestBed.inject(NavigationService);
-    TestBed.inject(ApplicationRef).tick();
+function setup(options: SetupOptions = {}) {
+  const http = { get: vi.fn<LensItemsGet>(options.response ?? (() => of(projectPage()))) };
+  const activeLens = signal(options.activeLens ?? 'project');
+  const menuLens = signal(options.menuLens ?? options.activeLens ?? 'project');
+  const availableLenses = signal<LensOption[]>([]);
+  const isHybridPersona = signal(false);
+  const selectedFoundation = signal<ProjectContext | null>(options.selectedFoundation ?? null);
+  const selectedProject = signal<ProjectContext | null>(options.selectedProject ?? null);
+  const favoriteState = signal({ data: new Set<string>(), loading: false, readOnly: false, error: null as unknown });
+  const favoritesSettled = signal(options.favoritesSettled ?? true);
+  const projectContext = {
+    selectedFoundation,
+    selectedProject,
+    clearFoundation: vi.fn(),
+    clearProject: vi.fn(),
+    setFoundation: vi.fn(),
+    setProject: vi.fn(),
+  };
+  const lensService = {
+    activeLens,
+    menuLens,
+    previewingMenuLens: computed(() => menuLens() !== activeLens()),
+    availableLenses,
+    isHybridPersona,
+    setLens: vi.fn(),
+  };
+  const messageService = { add: vi.fn() };
+
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([
+        { path: 'foundation', children: [{ path: 'meetings', component: BlankPageComponent }] },
+        { path: '**', component: BlankPageComponent },
+      ]),
+      { provide: PLATFORM_ID, useValue: options.platform ?? 'browser' },
+      { provide: HttpClient, useValue: http },
+      { provide: LensService, useValue: lensService },
+      { provide: ProjectContextService, useValue: projectContext },
+      { provide: PersonaService, useValue: { personaProjects: signal({}) } },
+      { provide: MessageService, useValue: messageService },
+      { provide: FavoriteProjectsService, useValue: { state: favoriteState, settled: favoritesSettled } },
+    ],
   });
 
-  afterEach(() => {
-    TestBed.resetTestingModule();
-    vi.useRealTimers();
+  const tick = (): void => TestBed.inject(ApplicationRef).tick();
+  const lastCall = (): Parameters<LensItemsGet>[1] => http.get.mock.calls[http.get.mock.calls.length - 1][1];
+
+  return {
+    http,
+    activeLens,
+    menuLens,
+    availableLenses,
+    isHybridPersona,
+    favoriteState,
+    favoritesSettled,
+    projectContext,
+    lensService,
+    messageService,
+    tick,
+    lastCall,
+    create: (): NavigationService => {
+      const service = TestBed.inject(NavigationService);
+      tick();
+      return service;
+    },
+  };
+}
+
+const SAVED_PROJECT: ProjectContext = { uid: 'p-saved', name: 'Saved', slug: 'saved' };
+const SAVED_FOUNDATION: ProjectContext = { uid: 'f-saved', name: 'Saved', slug: 'saved' };
+
+afterEach(() => {
+  TestBed.resetTestingModule();
+  vi.useRealTimers();
+});
+
+describe('NavigationService — on-demand loading (#6981)', () => {
+  it('makes no request on construction when the active lens has a saved context', () => {
+    const t = setup({ selectedProject: SAVED_PROJECT });
+    const service = t.create();
+
+    expect(t.http.get).not.toHaveBeenCalled();
+    expect(service.contextReady('project')()).toBe(true);
+    expect(service.loaded('project')()).toBe(false);
   });
 
-  function lastParams(): HttpParams {
-    return http.get.mock.calls[http.get.mock.calls.length - 1][1].params;
-  }
+  it('makes one default request, and picks the default, when the active lens has no context and no ?project=', () => {
+    const t = setup();
+    const service = t.create();
 
-  async function waitForDebounce(): Promise<void> {
-    TestBed.inject(ApplicationRef).tick();
-    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
-    TestBed.inject(ApplicationRef).tick();
-  }
-
-  it('re-injects favorites when the search box is cleared back to browsing', async () => {
-    favoriteState.set({ data: new Set(['fav-1']), loading: false, error: false });
-    http.get.mockClear();
-
-    const service = TestBed.inject(NavigationService);
-    service.setSearchTerm('project', 'acme');
-    await waitForDebounce();
-
-    expect(lastParams().has('favorited_uids')).toBe(false);
-
-    http.get.mockClear();
-    service.setSearchTerm('project', '');
-    await waitForDebounce();
-
-    expect(lastParams().get('favorited_uids')).toBe('fav-1');
-  }, 10000);
-
-  it('re-fires the browse fetch once favorites finish loading after the initial page landed', async () => {
-    http.get.mockClear();
-    favoriteState.set({ data: new Set<string>(), loading: true, error: false });
-    TestBed.inject(ApplicationRef).tick();
-    expect(http.get).not.toHaveBeenCalled();
-
-    favoriteState.set({ data: new Set(['fav-1']), loading: false, error: false });
-    TestBed.inject(ApplicationRef).tick();
-    await Promise.resolve();
-
-    expect(http.get).toHaveBeenCalled();
-    expect(lastParams().get('favorited_uids')).toBe('fav-1');
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('default');
+    expect(t.projectContext.setProject).toHaveBeenCalledWith(expect.objectContaining({ uid: 'p1' }), false);
+    expect(service.contextReady('project')()).toBe(true);
   });
 
-  it('cancels and restarts an in-flight browse fetch once favorites finish loading mid-flight', async () => {
+  it('makes no default request when a non-empty ?project= decides the context', async () => {
+    const t = setup();
+    await TestBed.inject(Router).navigateByUrl('/anything?project=acme');
+    t.create();
+
+    expect(t.http.get).not.toHaveBeenCalled();
+  });
+
+  it('switching to a lens with a saved context makes no request until the selector asks', () => {
+    const t = setup({ activeLens: 'foundation', selectedFoundation: SAVED_FOUNDATION, selectedProject: SAVED_PROJECT });
+    t.create();
+
+    t.activeLens.set('project');
+    t.tick();
+
+    expect(t.http.get).not.toHaveBeenCalled();
+  });
+
+  it('never requests on the server, neither for a default pick nor on request', () => {
+    const t = setup({ platform: 'server' });
+    const service = t.create();
+
+    service.requestLoad('project', 'open');
+
+    expect(t.http.get).not.toHaveBeenCalled();
+    expect(service.contextReady('project')()).toBe(false);
+  });
+
+  it('deduplicates a request while one is in flight', () => {
     const inFlight = new Subject<LensItemsResponse>();
-    http.get.mockReturnValueOnce(inFlight).mockReturnValue(of(emptyPage()));
-    favoriteState.set({ data: new Set<string>(), loading: true, error: false });
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => inFlight });
+    const service = t.create();
 
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: HttpClient, useValue: http },
-        {
-          provide: LensService,
-          useValue: {
-            activeLens: signal('project'),
-            menuLens: signal('project'),
-            previewingMenuLens: signal(false),
-            availableLenses: signal([]),
-            isHybridPersona: signal(false),
-            setLens: vi.fn(),
-          },
-        },
-        {
-          provide: ProjectContextService,
-          useValue: {
-            selectedFoundation: signal(null),
-            selectedProject: signal(null),
-            clearFoundation: vi.fn(),
-            clearProject: vi.fn(),
-            setFoundation: vi.fn(),
-            setProject: vi.fn(),
-          },
-        },
-        { provide: PersonaService, useValue: { personaProjects: signal({}) } },
-        { provide: MessageService, useValue: { add: vi.fn() } },
-        { provide: FavoriteProjectsService, useValue: { state: favoriteState } },
-      ],
-    });
-    http.get.mockClear();
-    TestBed.inject(NavigationService);
-    TestBed.inject(ApplicationRef).tick();
+    service.requestLoad('project', 'prefetch');
+    service.requestLoad('project', 'open');
 
-    // The initial browse request is still in flight (never resolved via `inFlight`) when favorites finish loading.
-    expect(http.get).toHaveBeenCalledTimes(1);
-    expect(lastParams().has('favorited_uids')).toBe(false);
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+    expect(service.loading('project')()).toBe(true);
+  });
 
-    favoriteState.set({ data: new Set(['fav-1']), loading: false, error: false });
-    TestBed.inject(ApplicationRef).tick();
-    await Promise.resolve();
+  it('reuses the browse list within the TTL and fetches again once it expires', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const t = setup({ selectedProject: SAVED_PROJECT });
+    const service = t.create();
 
-    expect(http.get).toHaveBeenCalledTimes(2);
-    expect(lastParams().get('favorited_uids')).toBe('fav-1');
+    service.requestLoad('project', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(Date.now() + NAV_LENS_ITEMS_CACHE_TTL_MS - 1);
+    service.requestLoad('project', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(Date.now() + 2);
+    service.requestLoad('project', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reuse a failed load', () => {
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ upstream_failed: true })) });
+    const service = t.create();
+
+    service.requestLoad('project', 'open');
+    service.requestLoad('project', 'open');
+
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for favorites to settle, then sends exactly one request carrying favorited_uids', () => {
+    const t = setup({ selectedProject: SAVED_PROJECT, favoritesSettled: false });
+    const service = t.create();
+
+    service.requestLoad('project', 'open');
+    t.tick();
+    expect(t.http.get).not.toHaveBeenCalled();
+    expect(service.loading('project')()).toBe(true);
+
+    t.favoriteState.set({ data: new Set(['fav-1']), loading: false, readOnly: false, error: null });
+    t.favoritesSettled.set(true);
+    t.tick();
+
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+    expect(t.lastCall().params.get('favorited_uids')).toBe('fav-1');
+    expect(t.lastCall().params.get('selected_uid')).toBe('p-saved');
+  });
+
+  it('sends the trigger and the route-config pattern of the current page as attribution headers', async () => {
+    const t = setup({ activeLens: 'foundation', selectedFoundation: SAVED_FOUNDATION });
+    await TestBed.inject(Router).navigateByUrl('/foundation/meetings');
+    const service = t.create();
+
+    service.requestLoad('foundation', 'prefetch');
+
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('prefetch');
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_ROUTE_HEADER)).toBe('foundation/meetings');
+  });
+
+  it('labels load-more requests as more and search requests as search', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ next_page_token: 'cursor-2' })) });
+    const service = t.create();
+
+    service.requestLoad('project', 'open');
+    service.loadNextPage('project');
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('more');
+
+    service.setSearchTerm('project', 'acme');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('search');
+  });
+
+  it('expires the project list when foundation visibility flips, without fetching', () => {
+    const t = setup({ selectedProject: SAVED_PROJECT });
+    const service = t.create();
+    service.requestLoad('project', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+
+    t.availableLenses.set([{ id: 'foundation' } as LensOption]);
+    t.tick();
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+
+    service.requestLoad('project', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('toasts when a selector load fails, without changing the context or the lens', () => {
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ upstream_failed: true })) });
+    const service = t.create();
+
+    service.requestLoad('project', 'open');
+
+    expect(t.messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Unable to load' }));
+    expect(t.projectContext.clearProject).not.toHaveBeenCalled();
+    expect(t.lensService.setLens).not.toHaveBeenCalled();
+  });
+
+  it('keeps the default-pick failure path: toast and back to the Me lens', () => {
+    const t = setup({ response: () => of(page({ upstream_failed: true })) });
+    t.create();
+
+    expect(t.messageService.add).toHaveBeenCalledTimes(1);
+    expect(t.messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Unable to load' }));
+    expect(t.lensService.setLens).toHaveBeenCalledWith('me');
+  });
+
+  it('lets a default pick supersede a prefetch already in flight', () => {
+    const prefetch = new Subject<LensItemsResponse>();
+    const t = setup({ activeLens: 'foundation', selectedFoundation: SAVED_FOUNDATION });
+    t.http.get.mockReturnValueOnce(prefetch);
+    const service = t.create();
+
+    service.requestLoad('project', 'prefetch');
+    t.activeLens.set('project');
+    t.tick();
+
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('default');
+    expect(t.projectContext.setProject).toHaveBeenCalledWith(expect.objectContaining({ uid: 'p1' }), false);
+    expect(service.loading('project')()).toBe(false);
   });
 });
 
+describe('NavigationService — favoritedUids threading (GH-3453)', () => {
+  it('re-injects favorites when the search box is cleared back to browsing', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const t = setup({ selectedProject: SAVED_PROJECT });
+    t.favoriteState.set({ data: new Set(['fav-1']), loading: false, readOnly: false, error: null });
+    const service = t.create();
+
+    service.setSearchTerm('project', 'acme');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    expect(t.lastCall().params.has('favorited_uids')).toBe(false);
+
+    service.setSearchTerm('project', '');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    expect(t.lastCall().params.get('favorited_uids')).toBe('fav-1');
+  }, 10000);
+});
+
 /**
- * A lens the mobile drawer previews (#4208) loads its list for the selector, but never picks a default context or writes
- * the URL: the page underneath keeps its own lens and context until a pick commits the preview.
+ * A lens the mobile drawer previews (#4208) never picks a default context or writes the URL: the page underneath keeps
+ * its own lens and context until a pick commits the preview. Since #6981 it also loads nothing until its selector opens.
  */
 describe('NavigationService — menu lens preview', () => {
-  it('loads a previewed lens list without default-selecting a context', async () => {
-    const http = { get: vi.fn().mockReturnValue(of({ ...emptyPage(), lens: 'foundation', items: [{ uid: 'f1', slug: 'f1', name: 'F1' }] })) };
-    const activeLens = signal('me');
-    const menuLens = signal('me');
-    const setFoundation = vi.fn();
-    const setLens = vi.fn();
-    const isHybridPersona = signal(false);
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: HttpClient, useValue: http },
-        {
-          provide: LensService,
-          useValue: {
-            activeLens,
-            menuLens,
-            previewingMenuLens: computed(() => menuLens() !== activeLens()),
-            availableLenses: signal([]),
-            isHybridPersona,
-            setLens,
-          },
-        },
-        {
-          provide: ProjectContextService,
-          useValue: {
-            selectedFoundation: signal(null),
-            selectedProject: signal(null),
-            clearFoundation: vi.fn(),
-            clearProject: vi.fn(),
-            setFoundation,
-            setProject: vi.fn(),
-          },
-        },
-        { provide: PersonaService, useValue: { personaProjects: signal({}) } },
-        { provide: MessageService, useValue: { add: vi.fn() } },
-        { provide: FavoriteProjectsService, useValue: { state: signal({ data: new Set<string>(), loading: false, error: false }) } },
-      ],
-    });
-    const service = TestBed.inject(NavigationService);
-    TestBed.inject(ApplicationRef).tick();
-    expect(http.get).not.toHaveBeenCalled();
+  it('makes no request and no default selection for a previewed lens until its selector asks', () => {
+    const t = setup({ activeLens: 'me', menuLens: 'me', response: () => of(page({ lens: 'foundation', items: projectPage().items })) });
+    const service = t.create();
 
-    menuLens.set('foundation');
-    TestBed.inject(ApplicationRef).tick();
-    await Promise.resolve();
+    t.menuLens.set('foundation');
+    t.tick();
+    expect(t.http.get).not.toHaveBeenCalled();
+    expect(service.contextReady('foundation')()).toBe(false);
 
-    expect(http.get).toHaveBeenCalledTimes(1);
+    service.requestLoad('foundation', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(1);
     expect(service.loaded('foundation')()).toBe(true);
-    expect(setFoundation).not.toHaveBeenCalled();
-    expect(setLens).not.toHaveBeenCalled();
-
-    // Promoted to hybrid (a late grant) while still previewing the same lens: the merged selector's sibling loads too,
-    // still without a default.
-    isHybridPersona.set(true);
-    TestBed.inject(ApplicationRef).tick();
-    await Promise.resolve();
-    expect(service.loaded('project')()).toBe(true);
-    expect(setFoundation).not.toHaveBeenCalled();
-    TestBed.resetTestingModule();
+    expect(t.projectContext.setFoundation).not.toHaveBeenCalled();
+    expect(t.lensService.setLens).not.toHaveBeenCalled();
   });
 
-  it("preloads the page's sibling list on a hybrid promotion while the drawer previews Me", async () => {
-    const http = { get: vi.fn().mockReturnValue(of({ ...emptyPage(), items: [{ uid: 'p1', slug: 'p1', name: 'P1' }] })) };
-    const activeLens = signal('foundation');
-    const menuLens = signal('me');
-    const isHybridPersona = signal(false);
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: HttpClient, useValue: http },
-        {
-          provide: LensService,
-          useValue: {
-            activeLens,
-            menuLens,
-            previewingMenuLens: computed(() => menuLens() !== activeLens()),
-            availableLenses: signal([]),
-            isHybridPersona,
-            setLens: vi.fn(),
-          },
-        },
-        {
-          provide: ProjectContextService,
-          useValue: {
-            selectedFoundation: signal({ uid: 'f1', slug: 'f1', name: 'F1' }),
-            selectedProject: signal(null),
-            clearFoundation: vi.fn(),
-            clearProject: vi.fn(),
-            setFoundation: vi.fn(),
-            setProject: vi.fn(),
-          },
-        },
-        { provide: PersonaService, useValue: { personaProjects: signal({}) } },
-        { provide: MessageService, useValue: { add: vi.fn() } },
-        { provide: FavoriteProjectsService, useValue: { state: signal({ data: new Set<string>(), loading: false, error: false }) } },
-      ],
-    });
-    const service = TestBed.inject(NavigationService);
-    TestBed.inject(ApplicationRef).tick();
-    await Promise.resolve();
+  it('does not preload the sibling list when the viewer is promoted to hybrid', () => {
+    const t = setup({ activeLens: 'foundation', menuLens: 'me', selectedFoundation: SAVED_FOUNDATION });
+    const service = t.create();
+
+    t.isHybridPersona.set(true);
+    t.tick();
+
+    expect(t.http.get).not.toHaveBeenCalled();
     expect(service.loaded('project')()).toBe(false);
-
-    isHybridPersona.set(true);
-    TestBed.inject(ApplicationRef).tick();
-    await Promise.resolve();
-
-    expect(service.loaded('project')()).toBe(true);
-    TestBed.resetTestingModule();
   });
 });

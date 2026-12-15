@@ -195,7 +195,7 @@ const createNavbarFixture = async (
           currentPersona: signal('contributor'),
         },
       },
-      { provide: NavigationService, useValue: { loaded: vi.fn(() => signal(true)) } },
+      { provide: NavigationService, useValue: { contextReady: vi.fn(() => signal(true)) } },
       { provide: AccountContextService, useValue: { hasOrgSelectorAccess: vi.fn(() => false) } },
       { provide: ChangelogService, useValue: { unseenChangelogCount: signal(0), loadUnseenCount: vi.fn() } },
       {

@@ -160,7 +160,28 @@ export class ProjectSelectorComponent {
   }
 
   protected togglePanel(event: Event, popover: Popover): void {
+    // Only an opening click asks for the list; the click that closes the panel needs nothing.
+    if (!this.isPanelOpen()) {
+      this.requestNavLoad('open');
+    }
     popover.toggle(event);
+  }
+
+  /**
+   * Asks `NavigationService` for the list this selector shows (#6981): on panel open, and as a prefetch when the pointer
+   * or keyboard focus reaches the trigger. The service skips a request while one is in flight or the list is fresh.
+   * The hybrid merged selector shows both lists. Curated mode is fed by its `items` input and never asks.
+   */
+  protected requestNavLoad(trigger: 'open' | 'prefetch'): void {
+    if (this.isCurated()) {
+      return;
+    }
+    if (this.hybridMode()) {
+      this.navigationService.requestLoad('foundation', trigger);
+      this.navigationService.requestLoad('project', trigger);
+    } else {
+      this.navigationService.requestLoad(this.lens(), trigger);
+    }
   }
 
   protected onPopoverShow(): void {

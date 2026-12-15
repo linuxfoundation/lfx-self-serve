@@ -39,8 +39,10 @@ describe('ProjectSelectorComponent ordering', () => {
   ];
 
   let fixture: ComponentFixture<ProjectSelectorComponent>;
+  const curatedRequestLoad = vi.fn();
 
   beforeEach(async () => {
+    curatedRequestLoad.mockClear();
     await TestBed.configureTestingModule({
       imports: [ProjectSelectorComponent],
       providers: [
@@ -56,6 +58,7 @@ describe('ProjectSelectorComponent ordering', () => {
             loading: () => signal(false),
             setSearchTerm: () => undefined,
             loadNextPage: () => undefined,
+            requestLoad: curatedRequestLoad,
           },
         },
         // No persona grants: every item lands in the same role tier, so browse order collapses to
@@ -133,6 +136,14 @@ describe('ProjectSelectorComponent ordering', () => {
     expect(fixture.componentInstance.isPanelOpen()).toBe(false);
     expect(renderedSlugs()).toEqual([]);
   });
+
+  it('never asks NavigationService for a list in curated mode, on open or prefetch (#6981)', () => {
+    const trigger = fixture.nativeElement.querySelector('[data-testid="project-selector"]') as HTMLButtonElement;
+    trigger.dispatchEvent(new Event('pointerenter'));
+    trigger.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    expect(curatedRequestLoad).not.toHaveBeenCalled();
+  });
 });
 
 /**
@@ -151,6 +162,7 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
 
   let fixture: ComponentFixture<ProjectSelectorComponent>;
   let resultsTerm: ReturnType<typeof signal<string>>;
+  let requestLoad: ReturnType<typeof vi.fn>;
 
   // Nav mode (unlike curated) runs the sidebar-relative panel alignment on popover show, which
   // reads `window.matchMedia` — absent in jsdom. Reporting no match takes the early return, so the
@@ -167,6 +179,7 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
   async function build(hybrid: boolean): Promise<void> {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     resultsTerm = signal('');
+    requestLoad = vi.fn();
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [ProjectSelectorComponent],
@@ -183,6 +196,7 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
             resultsTerm: () => resultsTerm,
             setSearchTerm: () => undefined,
             loadNextPage: () => undefined,
+            requestLoad,
           },
         },
         {
@@ -292,5 +306,41 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
     // but each group keeps its own relevance order and nothing is nested out of view (GH-2030).
     expect(nestedSlugs()).toEqual([]);
     expect(renderedSlugs()).toEqual(['zeta-foundation', 'alpha-foundation', 'zeta-project', 'alpha-project']);
+  });
+
+  // The list loads on demand (#6981): the panel opening, or the pointer or focus reaching its trigger, asks for it.
+  describe('on-demand list requests (#6981)', () => {
+    function trigger(): HTMLButtonElement {
+      return fixture.nativeElement.querySelector('[data-testid="project-selector"]') as HTMLButtonElement;
+    }
+
+    it("requests the selector's lens when the panel opens", async () => {
+      await build(false);
+
+      expect(requestLoad).toHaveBeenCalledTimes(1);
+      expect(requestLoad).toHaveBeenCalledWith('project', 'open');
+    });
+
+    it('requests both lenses when the hybrid merged selector opens', async () => {
+      await build(true);
+
+      expect(requestLoad.mock.calls).toEqual([
+        ['foundation', 'open'],
+        ['project', 'open'],
+      ]);
+    });
+
+    it('prefetches when the pointer or keyboard focus reaches the trigger', async () => {
+      await build(false);
+      requestLoad.mockClear();
+
+      trigger().dispatchEvent(new Event('pointerenter'));
+      trigger().dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+      expect(requestLoad.mock.calls).toEqual([
+        ['project', 'prefetch'],
+        ['project', 'prefetch'],
+      ]);
+    });
   });
 });
