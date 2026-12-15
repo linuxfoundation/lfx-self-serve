@@ -79,6 +79,8 @@ LF membership shows **Member** when it is known and a dash otherwise. A dash mea
 
 Formation team members who can edit the project set the markers from the project dashboard. In the **Project in formation** block, select **Edit stage and legal entity** and use the **Formation committee** and **Formation mailing list** pickers. Each lists only the project's own committees or mailing lists, and **Not set** goes back to reading all of them. Select **Save** to apply the markers together with any stage or legal entity change. If one part saves and the other fails, the drawer stays open and says which one saved, so you can retry the other.
 
+The companies table reads the markers from the project's search index, so it can take a short while after you save before it shows the new source. Reload the page to see it.
+
 Search by company, filter by where a company was found or by LF membership, and use **Export CSV** to download the rows you are looking at (company names and counts only). Only formation team members see this section; everyone else sees the page without it.
 
 ## On a phone

@@ -42,14 +42,14 @@ import { catchError, defaultIfEmpty, finalize, forkJoin, map, Observable, of } f
 type WriteOutcome = { ok: true } | { ok: false; error: HttpErrorResponse } | null;
 
 /**
- * Edit panel for a project's stage and legal entity (#5134), and, for the formation team, the project's formation committee and
- * formation mailing list (#7190). The two markers live in project settings, a different upstream resource from the record, so they
- * are loaded and written separately: the record and the markers are sent together and each reports its own outcome., opened from the Formation sidebar card
- * through `UiDrawerService` (`docs/architecture/frontend/drawer-pattern.md`: new drawers use the uikit
- * drawer so focus entry/return, the dialog name and Escape are handled). The record is read once when
- * the drawer opens; only the fields the user actually changed are sent (the BFF merges them onto the
- * stored record), and the write itself is owned by the card (`data.save`) so it completes even if this drawer is
- * dismissed mid-request; the drawer only reports the outcome. Moving to Active, Archived or Formation - Disengaged asks for a confirmation first —
+ * Edit panel for a project's stage and legal entity (#5134), opened from the Formation sidebar card through `UiDrawerService`
+ * (`docs/architecture/frontend/drawer-pattern.md`: new drawers use the uikit drawer so focus entry/return, the dialog name and
+ * Escape are handled). For the formation team it also sets the project's formation committee and formation mailing list (#7190).
+ * Those markers live in project settings, a different upstream resource from the record, so they are loaded and written separately:
+ * the record and the markers are sent together and each reports its own outcome. The record is read once when the drawer opens;
+ * only the fields the user actually changed are sent (the BFF merges them onto the stored record). Both writes are owned by the card
+ * (`data.save` and `data.saveSources`) so they complete even if this drawer is dismissed mid-request; the drawer only reports the
+ * outcomes. Moving to Active, Archived or Formation - Disengaged asks for a confirmation first —
  * warn, never block — since those complete or freeze the checklist. Closes with `true` after a save.
  */
 @Component({
@@ -80,6 +80,7 @@ export class FormationRecordEditDrawerComponent {
   protected readonly mailingListOptions = signal<FormationSourceOption[]>([]);
   protected readonly sourcesLoading = signal(true);
   protected readonly sourcesLoadFailed = signal(false);
+  protected readonly sourcesLoadFailedMessage = FORMATION_SOURCES_ERROR_MESSAGES.loadFailed;
   private readonly sourcesBaseline = signal<UpdateFormationSourcesRequest>({});
 
   protected readonly loading = signal(true);

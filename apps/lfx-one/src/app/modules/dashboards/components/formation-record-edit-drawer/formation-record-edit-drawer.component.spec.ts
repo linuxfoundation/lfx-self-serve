@@ -482,6 +482,25 @@ describe('FormationRecordEditDrawerComponent', () => {
       expect(updateFormationRecord).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the drawer open and says the markers saved when only the record failed', async () => {
+      const { close, updateFormationRecord, updateFormationSources } = await render({
+        sources: SOURCES,
+        update: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 500 }))),
+      });
+      state().legalEntityName.set('Cascade Data Inc.');
+      state().formationCommitteeUid.set('committee-2');
+
+      await save();
+
+      expect(close).not.toHaveBeenCalled();
+      expect(query('[data-testid="formation-record-edit-error"]')?.textContent).toContain('formation committee and mailing list were saved');
+
+      // A retry resends only the record: the markers are now the baseline.
+      await save();
+      expect(updateFormationRecord).toHaveBeenCalledTimes(2);
+      expect(updateFormationSources).toHaveBeenCalledTimes(1);
+    });
+
     it('still saves the record fields, and sends no markers, when the committees and lists could not be loaded', async () => {
       const { updateFormationRecord, updateFormationSources } = await render({
         loadSources: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 500 }))),

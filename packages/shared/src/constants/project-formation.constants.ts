@@ -115,7 +115,7 @@ export const FORMATION_SOURCES_SUCCESS_MESSAGE = 'Formation committee and mailin
 /** User-facing copy for the formation sources write (#7190). The permission and conflict copy is shared with the record edit. */
 export const FORMATION_SOURCES_ERROR_MESSAGES = {
   invalidSource: "That committee or mailing list isn't on this project. Pick one from the list.",
-  loadFailed: "Couldn't load the project's committees and mailing lists.",
+  loadFailed: "Couldn't load this project's committees and mailing lists. The fields above can still be saved.",
   savedRecordOnly: "The stage and legal entity were saved, but the formation committee and mailing list weren't. Try again.",
   savedSourcesOnly: "The formation committee and mailing list were saved, but the stage and legal entity weren't. Try again.",
 } as const;
