@@ -1245,7 +1245,9 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
           complete: true,
         });
         flush();
-        expect(component.rollupProjectsFilter()).toEqual([]);
+        // 'sibling' isn't in the child's own tree, so the saved choice narrows to the root alone — a genuine
+        // root-only subset pick, kept as such rather than collapsed to the default empty picker.
+        expect(component.rollupProjectsFilter()).toEqual(['child']);
       });
 
       it('keeps a saved project the options do not list when the list is incomplete', () => {
@@ -1444,14 +1446,13 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
 
         component.resetFilters();
         vi.advanceTimersByTime(600);
-        expect(meetings.saveRollupProjectsPreference).toHaveBeenLastCalledWith('scope', ['scope']);
+        expect(meetings.saveRollupProjectsPreference).toHaveBeenLastCalledWith('scope', []);
         expect(component.rollupProjectsFilter()).toEqual([]);
       });
     });
 
     it('drops a linked group or group type the loaded options do not offer', () => {
-      // 'scope' alone (the root) collapses to the default, whole-tree picker (see savedRollupProjects), so this
-      // selects 'child' only, a genuine subset that excludes the root's own 'board' group/'Board' type.
+      // 'child' is a genuine subset that excludes the root's own 'board' group/'Board' type.
       route.snapshot.queryParamMap = convertToParamMap({ projects: 'child', group: 'board', group_type: 'Board' });
       const component = mount();
       openScope(component);

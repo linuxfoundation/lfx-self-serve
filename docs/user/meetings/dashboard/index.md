@@ -15,7 +15,7 @@ The **Meetings** page is where you see the meetings you're invited to, organize,
 Select **Meetings** from the left navigation. What you see depends on your lens:
 
 - **Me lens** (your personal view): meetings across all of your projects. There's no way to create a meeting here. If no upcoming meetings are listed, you'll see "No upcoming meetings — Meetings from your committees and projects will appear here."
-- **Foundation or Project lens**: the foundation's or project's own meetings. To add the meetings of projects beneath it, such as a foundation's sub-projects, pick them in the project filter (see [Search and filter](#search-and-filter)). You only see the sub-project meetings you have access to. This is where **Create Meeting** appears, if you have write access. If none are scheduled, you'll see "No meetings yet — Schedule a meeting to get started."
+- **Foundation or Project lens**: the foundation's or project's own meetings, rolled up with every sub-project's beneath it by default. Use the project filter to narrow this to just a few (see [Search and filter](#search-and-filter)). You only see the sub-project meetings you have access to. This is where **Create Meeting** appears, if you have write access. If none are scheduled, you'll see "No meetings yet — Schedule a meeting to get started."
 - **Company lens**: a meeting analytics view for the company. It has no **Create Meeting** button.
 
 The Me, Foundation, and Project lenses share the same dashboard, scoped differently.

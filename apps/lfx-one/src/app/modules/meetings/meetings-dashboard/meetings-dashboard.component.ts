@@ -491,7 +491,7 @@ export class MeetingsDashboardComponent {
     this.rollupProjectsTouched = true;
     const rootUid = this.project()?.uid;
     if (rootUid) {
-      this.rollupPreference.save(rootUid, this.savedRollupProjects(rootUid));
+      this.rollupPreference.save(rootUid, this.savedRollupProjects());
     }
     this.reconcileGroupFilters();
   }
@@ -1449,7 +1449,9 @@ export class MeetingsDashboardComponent {
    * `projects` param on the first one, else the default (empty picker, whole tree) straight away, then the
    * user's saved choice once it and the options are known. A saved or linked "all" checks every project;
    * saved projects no longer in the tree are dropped, falling back to the default. A change the user makes
-   * meanwhile wins over a late saved choice.
+   * meanwhile wins over a late saved choice. A root-only choice (#7245) is kept as the genuine subset it is,
+   * not collapsed into the default: unlike the default (whole tree), it narrows the request to the root
+   * project alone, which changes which groups/group types show.
    */
   private seedRollupProjects(): void {
     if (!isPlatformBrowser(this.platformId)) {
@@ -1510,8 +1512,7 @@ export class MeetingsDashboardComponent {
           // Drop projects the options do not list only when they list the whole tree: from an incomplete list a
           // missing project may just be in a branch that failed to load, and the server checks the scope anyway.
           const kept = options.complete ? choice.filter((uid) => all.includes(uid)) : choice;
-          // The root alone is the default, shown as an empty picker; otherwise keep the root if it was chosen.
-          this.rollupProjectsFilter.set(kept.some((uid) => uid !== rootUid) ? kept : []);
+          this.rollupProjectsFilter.set(kept);
         }
         // A group or group type from a link may sit outside the seeded scope; drop it rather than match nothing.
         // Only a complete list can say so: from an incomplete one (a missed branch) the linked filter stays.
@@ -1542,15 +1543,15 @@ export class MeetingsDashboardComponent {
     const rootUid = this.project()?.uid;
     if (rootUid && this.activeLens() !== 'me') {
       this.rollupProjectsTouched = true;
-      this.rollupPreference.save(rootUid, [rootUid]);
+      this.rollupPreference.save(rootUid, []);
     }
   }
 
-  /** The choice to save for a root: the root alone represents the default (an empty picker), empty represents all projects (every box checked), else the subset. */
-  private savedRollupProjects(rootUid: string): string[] {
+  /** The choice to save for a root: empty represents both the default (an empty picker) and all projects (every box checked), else the subset. */
+  private savedRollupProjects(): string[] {
     const mode = this.rollupProjectsMode();
-    if (mode === 'default') return [rootUid];
-    return mode === 'all' ? [] : this.rollupProjectsFilter();
+    if (mode === 'default' || mode === 'all') return [];
+    return this.rollupProjectsFilter();
   }
 
   /** The `projects` URL param: absent for the default (empty picker), `all` for every project, else the UIDs. */
@@ -1558,8 +1559,7 @@ export class MeetingsDashboardComponent {
     const mode = this.rollupProjectsMode();
     if (mode === 'default') return null;
     if (mode === 'all') return MEETING_ROLLUP_ALL_PROJECTS;
-    const selected = this.rollupProjectsFilter();
-    return selected.length === 1 && selected[0] === this.project()?.uid ? null : selected.join(',');
+    return this.rollupProjectsFilter().join(',');
   }
 
   /** The link's `projects` selection: `null` when the link names none, `['all']` for every project. */
