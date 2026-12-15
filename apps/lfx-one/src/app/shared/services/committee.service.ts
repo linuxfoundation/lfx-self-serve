@@ -283,6 +283,7 @@ export class CommitteeService {
    */
   public lookupMemberAccount(committeeId: string, email: string): Observable<UserSearchResult | null> {
     return this.http.post<CommitteeMemberAccountLookupResponse>(`/api/committees/${encodeURIComponent(committeeId)}/members/account-lookup`, { email }).pipe(
+      take(1),
       timeout(COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS),
       map((response) => response?.result ?? null),
       catchError((error: unknown) => {

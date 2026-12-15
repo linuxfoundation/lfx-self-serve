@@ -5,7 +5,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { TestBed } from '@angular/core/testing';
 import { COMMITTEE_DETAIL_CACHE_TTL_MS, COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS } from '@lfx-one/shared/constants';
 import type { Committee, CommitteeMember } from '@lfx-one/shared/interfaces';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeService } from './committee.service';
@@ -244,6 +244,21 @@ describe('CommitteeService.lookupMemberAccount (#7229)', () => {
     expect(http.post).toHaveBeenCalledWith(`/api/committees/${UID}/members/account-lookup`, { email: EMAIL });
     expect(http.post.mock.calls[0][0]).not.toContain('acme-motors');
     expect(received).toEqual(ROW);
+  });
+
+  it('completes after the first lookup response', () => {
+    const response = new Subject<{ result: typeof ROW | null }>();
+    http.post.mockReturnValueOnce(response);
+    const next = vi.fn();
+    const complete = vi.fn();
+    service.lookupMemberAccount(UID, EMAIL).subscribe({ next, complete });
+
+    response.next({ result: ROW });
+    response.next({ result: null });
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(ROW);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(response.observed).toBe(false);
   });
 
   it('resolves null on a directory miss', () => {
