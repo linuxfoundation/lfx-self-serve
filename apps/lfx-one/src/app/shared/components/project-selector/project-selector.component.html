@@ -197,7 +197,16 @@
         </div>
       } @empty {
         @if (!loading()) {
-          <div class="text-center py-8 text-gray-500 text-sm">{{ emptyMessage() }}</div>
+          @if (hasMore()) {
+            <!-- A fully filtered page has no row sentinel; keep draining until rows or the end arrive. -->
+            @defer (on viewport) {
+              <div lfxOnRender (rendered)="loadMore()" class="h-0 w-full" aria-hidden="true" data-testid="project-selector-empty-continuation"></div>
+            } @placeholder {
+              <div class="h-0 w-full" aria-hidden="true"></div>
+            }
+          } @else {
+            <div class="text-center py-8 text-gray-500 text-sm">{{ emptyMessage() }}</div>
+          }
         }
       }
 

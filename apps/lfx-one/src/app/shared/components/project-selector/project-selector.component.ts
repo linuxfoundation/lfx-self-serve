@@ -156,7 +156,14 @@ export class ProjectSelectorComponent {
         filter((hybrid) => hybrid && this.isPanelOpen()),
         takeUntilDestroyed()
       )
-      .subscribe(() => this.requestNavLoad('open'));
+      .subscribe(() => {
+        const term = this.searchTerm();
+        this.navigationService.setSearchTerm('foundation', term);
+        this.navigationService.setSearchTerm('project', term);
+        if (!term.trim()) {
+          this.requestNavLoad('open');
+        }
+      });
   }
 
   /** Closes the selector panel without moving focus — for a host that is going away (e.g. a closing drawer), since the panel is appended to `body`. */

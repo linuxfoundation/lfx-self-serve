@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { LensItem } from '@lfx-one/shared/interfaces';
 import { FavoriteProjectsService } from '@services/favorite-projects.service';
@@ -176,26 +176,30 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
     favoriteProjectsServiceStub.state.set({ data: new Set(uids), loading: false, readOnly: false, error: null });
   }
 
-  async function build(hybrid: boolean): Promise<void> {
+  async function build(hybrid: boolean, emptyWithMore = false): Promise<void> {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     resultsTerm = signal('');
     requestLoad = vi.fn();
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
+      deferBlockBehavior: DeferBlockBehavior.Manual,
       imports: [ProjectSelectorComponent],
       providers: [
         provideNoopAnimations(),
         {
           provide: NavigationService,
           useValue: {
-            items: (lens: string) => signal(lens === 'foundation' ? foundations : projects),
-            hasMore: () => signal(false),
+            items: (lens: string) => {
+              if (emptyWithMore) return signal([]);
+              return signal(lens === 'foundation' ? foundations : projects);
+            },
+            hasMore: () => signal(emptyWithMore),
             loading: () => signal(false),
             // Both lenses are searched with the same term and share this signal, mirroring the
             // parallel dispatch the component performs in hybrid mode.
             resultsTerm: () => resultsTerm,
-            setSearchTerm: () => undefined,
-            loadNextPage: () => undefined,
+            setSearchTerm: vi.fn(),
+            loadNextPage: vi.fn(),
             requestLoad,
           },
         },
@@ -354,6 +358,41 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
         ['foundation', 'open'],
         ['project', 'open'],
       ]);
+    });
+
+    it('synchronizes the active search when hybrid mode turns on without requesting browse rows', async () => {
+      await build(false);
+      await type('acme');
+      const navigation = TestBed.inject(NavigationService);
+      vi.mocked(navigation.setSearchTerm).mockClear();
+      requestLoad.mockClear();
+
+      fixture.componentRef.setInput('hybridMode', true);
+      await fixture.whenStable();
+
+      expect(navigation.setSearchTerm).toHaveBeenCalledWith('foundation', 'acme');
+      expect(navigation.setSearchTerm).toHaveBeenCalledWith('project', 'acme');
+      expect(requestLoad).not.toHaveBeenCalled();
+    });
+
+    it('loads a continuation when an empty filtered page has more results', async () => {
+      // jsdom has no viewport observer; the test explicitly renders the defer block below.
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          public observe = vi.fn();
+          public unobserve = vi.fn();
+          public disconnect = vi.fn();
+        }
+      );
+      await build(false, true);
+      const blocks = await fixture.getDeferBlocks();
+      expect(blocks).toHaveLength(1);
+      await blocks[0].render(DeferBlockState.Complete);
+      await fixture.whenStable();
+
+      expect(TestBed.inject(NavigationService).loadNextPage).toHaveBeenCalledWith('project');
+      expect(document.body.querySelector('[data-testid="project-selector-empty-continuation"]')).not.toBeNull();
     });
 
     it('stays lazy when hybrid mode turns on while the panel is closed', async () => {

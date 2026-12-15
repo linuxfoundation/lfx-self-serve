@@ -361,6 +361,7 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     t.tick();
     await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
     expect(t.http.get).toHaveBeenCalledTimes(1);
+    expect(service.loading('project')()).toBe(true);
 
     t.favoriteState.set({ data: new Set(['fav-1']), loading: false, readOnly: false, error: null });
     t.favoritesSettled.set(true);
@@ -368,6 +369,42 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(t.http.get).toHaveBeenCalledTimes(2);
     expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('search');
     expect(t.lastCall().params.get('favorited_uids')).toBe('fav-1');
+  }, 10000);
+
+  it('blocks continuations and drops an old search response while a cleared search waits for favorites', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const continuation = new Subject<LensItemsResponse>();
+    const t = setup({ selectedProject: SAVED_PROJECT, favoritesSettled: false });
+    t.http.get.mockImplementation((_url, request) => {
+      if (request.params.get('page_token')) return continuation;
+      return of(page({ ...projectPage(), next_page_token: 'cursor-2' }));
+    });
+    const service = t.create();
+    service.setSearchTerm('project', 'acme');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    service.loadNextPage('project');
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+
+    service.setSearchTerm('project', '');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    expect(service.loading('project')()).toBe(true);
+    service.loadNextPage('project');
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+
+    continuation.next(page({ items: [{ ...projectPage().items[0], uid: 'old-page' }] }));
+    expect(
+      service
+        .items('project')()
+        .some((item) => item.uid === 'old-page')
+    ).toBe(false);
+    expect(service.loading('project')()).toBe(true);
+
+    t.favoritesSettled.set(true);
+    t.tick();
+    expect(t.http.get).toHaveBeenCalledTimes(3);
+    expect(service.loading('project')()).toBe(false);
   }, 10000);
 
   it('sends the trigger and the route-config pattern of the current page as attribution headers', async () => {

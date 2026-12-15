@@ -399,6 +399,9 @@ export class NavigationService {
     // repeat requests while waiting still send a single request.
     const firstPage$ = merge(searchTriggered$, reloadTriggered$).pipe(
       switchMap(({ term, trigger }) => {
+        // Invalidate old continuations and show loading for the whole transition, including the favorites wait.
+        generation.update((g) => g + 1);
+        loading.set(true);
         const browsing = !term.trim();
         const params$: Observable<Pick<LensPageRequest, 'selectedUid' | 'favoritedUids'>> = browsing
           ? this.favoritesSettled$.pipe(
@@ -410,7 +413,6 @@ export class NavigationService {
           : of({ selectedUid: null, favoritedUids: null });
         return params$.pipe(
           switchMap(({ selectedUid, favoritedUids }) => {
-            generation.update((g) => g + 1);
             return this.fetchSinglePage(lens, {
               term,
               pageToken: null,
