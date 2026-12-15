@@ -11,7 +11,7 @@ export const SELECTED_PROJECT_COOKIE_KEY = 'lfx-selected-project';
 
 /**
  * The one project lookup every page-load participant shares (#6980): the selected-project guards
- * (via `ProjectRecoveryService`), `writerGuard`, the Formation checklist gate and
+ * (via `ProjectRecoveryService`), `writerGuard`, `newsletterAccessGuard` and
  * `ProjectContextService`. Asking for both role checks on one request lets the client cache answer
  * all of them, and the narrower plain, `meetingCoordinator`-only and `auditor`-only lookups too,
  * with a single `GET /api/projects/:slug`. Writers pay nothing extra: the server skips both role

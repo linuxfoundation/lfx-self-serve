@@ -137,11 +137,14 @@ sharing; the send endpoint's authorization and recipients are unchanged.
 
 `?meeting_coordinator=true` and `?auditor=true` add the `meetingCoordinator` and
 `auditor` fields for non-writers; writers skip both checks. The requested checks go
-out as one `checkAccessStrict` batch (#6980). A failed or incomplete batch leaves
-every requested field undefined (unknown), never `false`. On the frontend, a page
-load's guards and `ProjectContextService` share one `PROJECT_ACCESS_LOOKUP` request
-that asks for both, and the `ProjectService` cache answers narrower lookups for
-the same project from it.
+out as one `checkAccessStrict` batch (#6980). An `ACCESS_CHECK_INCOMPLETE` error
+from a multi-role batch triggers independent strict checks for the requested
+relations: resolved true/false answers survive, while failed relations remain
+undefined (unknown). Other batch failures leave every requested field undefined,
+never `false`, without extra checks. On the frontend, a page load's guards and
+`ProjectContextService` share one `PROJECT_ACCESS_LOOKUP` request that asks for
+both, and the `ProjectService` cache answers narrower lookups for the same project
+from it.
 
 The legacy `ProjectService.getProjectIdBySlug` NATS helper remains available to its
 other callers. Its contract is ambiguous: the upstream responder sends an empty

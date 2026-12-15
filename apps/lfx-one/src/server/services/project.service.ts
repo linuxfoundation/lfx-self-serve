@@ -500,8 +500,9 @@ export class ProjectService {
       // sequential round trip each. Uses the Strict variant, which propagates upstream failures
       // instead of degrading to `false` — checkAccess's fallback would otherwise report a transient
       // outage as a definitive "no role", which the fields' documented undefined-on-failure semantics
-      // promise not to do. A rejected batch (including an incomplete response) leaves every requested
-      // field undefined and logs each field's warning; the client evicts that shape and retries.
+      // promise not to do. An incomplete multi-role batch falls back to independent strict checks,
+      // so one unresolved relation cannot discard the other role's answer. Other batch failures leave
+      // every requested field undefined and log each warning; the client evicts that shape and retries.
       const roleChecks: AccessCheckRequest[] = [];
       if (includeMeetingCoordinator) {
         roleChecks.push({ resource: 'project', id: project.uid, access: 'meeting_coordinator' });
@@ -512,7 +513,24 @@ export class ProjectService {
       if (roleChecks.length === 0) {
         return writerProject;
       }
-      const roles = await this.accessCheckService.checkAccessStrict(req, roleChecks).catch((error) => {
+      const roles = await this.accessCheckService.checkAccessStrict(req, roleChecks).catch(async (error) => {
+        if (error instanceof MicroserviceError && error.code === 'ACCESS_CHECK_INCOMPLETE' && roleChecks.length > 1) {
+          const resolvedRoles = new Map<string, boolean>();
+          await Promise.all(
+            roleChecks.map(async (check) => {
+              const allowed = await this.accessCheckService.checkSingleAccessStrict(req, check).catch((roleError) => {
+                const message =
+                  check.access === 'meeting_coordinator' ? 'meeting coordinator check failed, skipping field' : 'auditor check failed, skipping field';
+                logger.warning(req, 'get_project_by_id', message, { project_uid: project.uid, err: roleError });
+                return undefined;
+              });
+              if (allowed !== undefined) {
+                resolvedRoles.set(`${check.id}#${check.access}`, allowed);
+              }
+            })
+          );
+          return resolvedRoles;
+        }
         if (includeMeetingCoordinator) {
           logger.warning(req, 'get_project_by_id', 'meeting coordinator check failed, skipping field', {
             project_uid: project.uid,
