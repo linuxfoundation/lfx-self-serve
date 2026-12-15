@@ -22,6 +22,7 @@ import {
   linkedInEventObjectiveSeedBase,
   linkedInEventObjectiveSeedPendingFromDraft,
   linkedInLeadGenGoalSeed,
+  linkedInLeadGenGoalSeedPendingFromDraft,
   linkedInObjectiveEditIsAnswer,
 } from './campaign-linkedin-event-objective.utils';
 import { emptyLinkedInObjectiveDraft } from './campaign-linkedin-objective-form.utils';
@@ -202,6 +203,25 @@ describe('linkedInEventObjectiveSeedPendingFromDraft', () => {
       expect(linkedInEventObjectiveSeedPendingFromDraft(draft)).toBe(expected);
     }
   );
+});
+
+describe('linkedInLeadGenGoalSeedPendingFromDraft', () => {
+  const chosen = (objective: LinkedInObjectiveDraft['objective']): LinkedInObjectiveDraft => ({ ...emptyLinkedInObjectiveDraft(), objective });
+  it.each([
+    [{ linkedInLeadGenGoalSeedPending: true, linkedInObjectiveDraft: chosen('conversions') }, true],
+    // The operator set the objective back to the default: a null objective, but their answer all the same.
+    [{ linkedInLeadGenGoalSeedPending: false, linkedInObjectiveDraft: chosen(null) }, false],
+    // Older drafts: an objective the operator chose stands the seed down; one the events seed wrote while pending does not.
+    [{ linkedInObjectiveDraft: chosen('conversions') }, false],
+    [{ linkedInEventObjectiveSeedPending: true, linkedInObjectiveDraft: chosen('conversions') }, null],
+    [{ linkedInObjectiveDraft: chosen(null) }, null],
+    [{}, null],
+  ] satisfies [
+    Pick<CampaignImplementationDraft, 'linkedInLeadGenGoalSeedPending' | 'linkedInEventObjectiveSeedPending' | 'linkedInObjectiveDraft'>,
+    boolean | null,
+  ][])('%o → %s', (draft, expected) => {
+    expect(linkedInLeadGenGoalSeedPendingFromDraft(draft)).toBe(expected);
+  });
 });
 
 describe('linkedInLeadGenGoalSeed', () => {

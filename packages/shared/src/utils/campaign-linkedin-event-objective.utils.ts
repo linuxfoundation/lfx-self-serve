@@ -128,3 +128,16 @@ export function linkedInEventObjectiveSeedPendingFromDraft(
   if (typeof draft.linkedInEventObjectiveSeedPending === 'boolean') return draft.linkedInEventObjectiveSeedPending;
   return draft.linkedInObjectiveDraft !== undefined ? false : null;
 }
+
+/**
+ * What a restored draft says about the Lead Generation goal seed (#7204): its saved `linkedInLeadGenGoalSeedPending`
+ * when it has one, so an objective set back to the default stays the operator's. A draft saved before that flag existed
+ * stands the seed down when it holds an objective that the events seed did not write while still pending (`false`); any
+ * other draft says nothing (`null`), and the brief's own seed state stands.
+ */
+export function linkedInLeadGenGoalSeedPendingFromDraft(
+  draft: Pick<CampaignImplementationDraft, 'linkedInLeadGenGoalSeedPending' | 'linkedInEventObjectiveSeedPending' | 'linkedInObjectiveDraft'>
+): boolean | null {
+  if (typeof draft.linkedInLeadGenGoalSeedPending === 'boolean') return draft.linkedInLeadGenGoalSeedPending;
+  return draft.linkedInObjectiveDraft?.objective && linkedInEventObjectiveSeedPendingFromDraft(draft) !== true ? false : null;
+}

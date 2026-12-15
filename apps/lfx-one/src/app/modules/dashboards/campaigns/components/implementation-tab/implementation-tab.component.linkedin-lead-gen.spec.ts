@@ -7,7 +7,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import type { CampaignBriefOutput, LinkedInObjectiveDraft } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignImplementationDraft, LinkedInObjectiveDraft } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
@@ -136,6 +136,33 @@ describe('ImplementationTabComponent linkedin lead gen', () => {
     const { startDate, endDate } = c(f)['campaignForm'].getRawValue();
     expect(linkedInFlightDays(startDate, endDate, Date.now())).toBe(30);
     expect(c(f)['campaignNames']()).toEqual([]);
+  });
+
+  // #7204 review: the default objective chosen over the goal seed survives a reopen. The rule is
+  // `linkedInLeadGenGoalSeedPendingFromDraft`, tested in shared.
+  it('keeps the default objective the operator chose over the lead gen seed when the draft is reopened', STATE_ONLY, async () => {
+    const leadGenBrief = { ...brief(), programType: 'events', campaignGoal: 'lead-generation' } as CampaignBriefOutput;
+    const open = async (draft: CampaignImplementationDraft | null) => {
+      const f = TestBed.createComponent(tabComponentUnderTest());
+      let saved: CampaignImplementationDraft | null = null;
+      f.componentInstance.draftChange.subscribe((d: CampaignImplementationDraft) => (saved = d));
+      f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
+      f.componentRef.setInput('linkedInLeadGenEnabled', true);
+      if (draft) f.componentRef.setInput('draft', draft);
+      f.componentRef.setInput('briefData', leadGenBrief);
+      f.detectChanges();
+      await f.whenStable();
+      return { f, saved: () => saved as CampaignImplementationDraft | null };
+    };
+
+    const first = await open(null);
+    expect(c(first.f)['linkedInObjectiveDraft']().objective).toBe('lead_generation');
+    c(first.f)['onLinkedInObjectiveDraftChange']({ ...c(first.f)['linkedInObjectiveDraft'](), objective: null });
+    const draft = first.saved();
+    expect(draft?.linkedInLeadGenGoalSeedPending).toBe(false);
+
+    const reopened = await open(draft);
+    expect(c(reopened.f)['linkedInObjectiveDraft']().objective).toBeNull();
   });
 
   it('asks for another format, not a manual bid, when Text Ads are held beside lead generation', STATE_ONLY, async () => {

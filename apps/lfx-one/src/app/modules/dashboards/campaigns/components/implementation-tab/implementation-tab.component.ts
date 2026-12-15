@@ -637,6 +637,7 @@ import {
   linkedInEventObjectiveSeedBase,
   linkedInObjectiveEditIsAnswer,
   linkedInEventObjectiveSeedPendingFromDraft,
+  linkedInLeadGenGoalSeedPendingFromDraft,
   linkedInFundedEndDate,
   linkedInLeadGenGoalSeed,
   linkedInBiddingWithTargetCost,
@@ -11925,9 +11926,10 @@ export class ImplementationTabComponent implements OnInit {
     // Whether the events objective seed (#6881) still waits, as the draft saved it; an older draft's objective is the operator's.
     const linkedInSeedPending = linkedInEventObjectiveSeedPendingFromDraft(draft);
     if (linkedInSeedPending !== null) this.linkedInEventObjectiveSeedPending.set(linkedInSeedPending);
-    // A restored objective the operator chose (or the lead gen seed's own) stands the goal seed down. One the events seed
-    // wrote, saved while that seed still waited, does not: a Lead Generation brief still moves to lead gen (#7204).
-    if (linkedInRestore.objectiveDraft?.objective && linkedInSeedPending !== true) this.linkedInLeadGenGoalSeedPending.set(false);
+    // Whether the Lead Generation goal seed (#7204) still waits, as the draft saved it, so an objective set back to the
+    // default stays the operator's; an older draft's objective stands it down unless the events seed wrote it while pending.
+    const linkedInLeadGenSeedPending = linkedInLeadGenGoalSeedPendingFromDraft(draft);
+    if (linkedInLeadGenSeedPending !== null) this.linkedInLeadGenGoalSeedPending.set(linkedInLeadGenSeedPending);
     if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
@@ -12488,6 +12490,7 @@ export class ImplementationTabComponent implements OnInit {
       googleConversionActions: form.googleConversionActions,
       googleEventConversionSeedPending: this.googleEventConversionSeedPending(),
       linkedInEventObjectiveSeedPending: this.linkedInEventObjectiveSeedPending(),
+      linkedInLeadGenGoalSeedPending: this.linkedInLeadGenGoalSeedPending(),
       metaEventObjectiveSeedPending: this.metaEventObjectiveSeedPending(),
       googleExcludedPlacements: form.googleExcludedPlacements,
       // Raw text, as the conversion actions are; held whatever the channel.
