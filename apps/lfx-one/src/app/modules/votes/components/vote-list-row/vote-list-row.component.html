@@ -3,7 +3,8 @@
 
 <!-- Exact [Npx] design values (votes-list-modern-v3 .row/.meta/.part/.due): rem undershoots at the 14px root. -->
 <!-- The votes table's list wrapper is the @container. Wide: four columns; 861-1100px: narrower columns; below 861px two rows,
-     title and actions over participation and deadline. The 44px title target applies below 861px (drawer-pattern.md). -->
+     title and actions over participation and deadline. The 44px title target applies below 861px (drawer-pattern.md).
+     Below 861px the title, group and project wrap, as the v1 phone card does; wider rows truncate them with a full-text tooltip (#groupCell). -->
 @let row = view().row;
 @let middle = view().middle;
 <div
@@ -13,7 +14,9 @@
     <div class="flex min-w-0 items-center gap-[8px]">
       <button
         type="button"
-        class="min-h-[44px] min-w-0 truncate rounded-[2px] border-0 bg-transparent p-0 text-left text-[13px] font-medium leading-[18px] text-gray-900 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:min-h-0"
+        class="min-h-[44px] min-w-0 break-words rounded-[2px] border-0 bg-transparent p-0 text-left text-[13px] font-medium leading-[18px] text-gray-900 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:min-h-0 @[861px]:truncate"
+        [pTooltip]="row.name"
+        tooltipPosition="top"
         (click)="viewVote.emit(row.uid)"
         [attr.data-testid]="'votes-name-' + row.uid">
         {{ row.name }}
@@ -34,19 +37,33 @@
             [routerLink]="row.groupCommands"
             [queryParams]="row.groupQueryParams"
             [state]="groupLinkState()"
-            class="max-w-full truncate text-gray-600 no-underline hover:text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            class="max-w-full break-words text-gray-600 no-underline hover:text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:truncate"
+            [pTooltip]="row.groupName"
+            tooltipPosition="top"
             [attr.data-testid]="'votes-group-link-' + row.uid"
             >{{ row.groupName }}</a
           >
         } @else {
-          <span class="max-w-full truncate" [attr.data-testid]="'votes-group-text-' + row.uid">{{ row.groupName }}</span>
+          <span
+            class="max-w-full break-words @[861px]:truncate"
+            [pTooltip]="row.groupName"
+            tooltipPosition="top"
+            [attr.data-testid]="'votes-group-text-' + row.uid"
+            >{{ row.groupName }}</span
+          >
         }
       }
       @if (row.project_name) {
         @if (row.groupName) {
           <span class="text-gray-300" aria-hidden="true">·</span>
         }
-        <span class="max-w-full truncate" [attr.data-testid]="'votes-project-' + row.uid">{{ row.project_name }}</span>
+        <span
+          class="max-w-full break-words @[861px]:truncate"
+          [pTooltip]="row.project_name"
+          tooltipPosition="top"
+          [attr.data-testid]="'votes-project-' + row.uid"
+          >{{ row.project_name }}</span
+        >
       }
       @if (methodLabel(); as method) {
         @if (row.groupName || row.project_name) {
@@ -104,7 +121,7 @@
     }
     <span class="inline-flex items-center gap-1">
       @if (view().deadlineDate; as date) {
-        @let zone = row.end_time | longTimezone: viewerTimezone();
+        @let zone = view().deadlineAt | longTimezone: viewerTimezone();
         <span
           class="whitespace-nowrap text-[11px] text-gray-500"
           [pTooltip]="zone"

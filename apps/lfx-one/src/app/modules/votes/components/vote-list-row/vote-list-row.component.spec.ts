@@ -3,11 +3,13 @@
 
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { PollStatus } from '@lfx-one/shared';
 import { VOTE_DEADLINE_TONE, VOTE_LIST_ROW_MIDDLE_KIND } from '@lfx-one/shared/constants';
 import { PollType, VoteRowParticipationState } from '@lfx-one/shared/enums';
 import { GroupLinkState, VoteDeadlineTone, VoteListRowMiddle, VoteListRowView, VoteTableRow } from '@lfx-one/shared/interfaces';
+import { Tooltip } from 'primeng/tooltip';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { VoteListRowComponent } from './vote-list-row.component';
@@ -53,7 +55,7 @@ const rowView = (overrides: Partial<VoteListRowView<VoteTableRow>> = {}): VoteLi
   middle: middle(),
   deadline: { text: 'Closes in 2 days', tone: VOTE_DEADLINE_TONE.SOON },
   deadlineDate: 'Mon, Dec 7 · 5:12 PM',
-  draft: false,
+  deadlineAt: '2026-12-07T22:12:00Z',
   ...overrides,
 });
 
@@ -92,6 +94,7 @@ describe('VoteListRowComponent', () => {
 
   const el = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
   const text = (testId: string): string => el(testId)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const tooltip = (testId: string): unknown => fixture.debugElement.query(By.css(`[data-testid="${testId}"]`)).injector.get(Tooltip).content;
   // Each meta part is its own flex child, spaced by the gap, so compare the parts rather than the joined text.
   const metaParts = (): string[] => Array.from(el('votes-meta-v1')!.children).map((part) => part.textContent?.trim() ?? '');
 
@@ -127,6 +130,23 @@ describe('VoteListRowComponent', () => {
 
     expect(el('votes-group-link-v1')).toBeNull();
     expect(text('votes-group-text-v1')).toBe('Alpha Group');
+    expect(tooltip('votes-group-text-v1')).toBe('Alpha Group');
+  });
+
+  it('wraps the title, group and project on narrow rows and truncates them with a full-text tooltip on wide rows', async () => {
+    await render();
+
+    for (const [testId, full] of [
+      ['votes-name-v1', 'Synthetic board election'],
+      ['votes-group-link-v1', 'Alpha Group'],
+      ['votes-project-v1', 'Synthetic Project'],
+    ]) {
+      const classes = el(testId)!.classList;
+      expect(classes).toContain('break-words');
+      expect(classes).toContain('@[861px]:truncate');
+      expect(classes).not.toContain('truncate');
+      expect(tooltip(testId)).toBe(full);
+    }
   });
 
   it('skips missing parts without dangling separators', async () => {
@@ -183,11 +203,20 @@ describe('VoteListRowComponent', () => {
     expect(date.getAttribute('aria-label')).toBe('Mon, Dec 7 · 5:12 PM (Eastern Standard Time)');
   });
 
-  it('shows a draft planned close muted, with no relative label', async () => {
-    await render(rowView({ row: tableRow({ status: PollStatus.DISABLED }), deadline: null, draft: true }));
+  it('names the zone in effect at the instant shown, not at the scheduled end', async () => {
+    // Closed early on Oct 28 (EDT); the scheduled end_time of Nov 10 is after the DST change (EST).
+    const row = tableRow({ status: PollStatus.ENDED, end_time: '2026-11-10T20:00:00Z' });
+    await render(rowView({ row, deadlineDate: 'Wed, Oct 28 · 3:00 PM', deadlineAt: '2026-10-28T19:00:00Z' }));
+
+    expect(el('votes-deadline-date-v1')!.getAttribute('aria-label')).toBe('Wed, Oct 28 · 3:00 PM (Eastern Daylight Time)');
+    expect(tooltip('votes-deadline-date-v1')).toBe('Eastern Daylight Time');
+  });
+
+  it('shows a draft planned close as the date line only, with no relative label', async () => {
+    await render(rowView({ row: tableRow({ status: PollStatus.DISABLED }), deadline: null }));
 
     expect(el('votes-deadline-label-v1')).toBeNull();
-    expect(el('votes-deadline-date-v1')!.classList).toContain('text-gray-500');
+    expect(text('votes-deadline-date-v1')).toBe('Mon, Dec 7 · 5:12 PM');
   });
 
   it('projects the title suffix, the deadline suffix and the actions', async () => {

@@ -436,8 +436,8 @@ export interface VoteListRowView<T extends Vote = Vote> {
   deadline: VoteDeadlineLabel | null;
   /** Deadline (or closure) date and time in the viewer's time zone, or null */
   deadlineDate: string | null;
-  /** A draft shows its planned close muted, with no relative label */
-  draft: boolean;
+  /** The instant `deadlineDate` shows, as ISO 8601, so its time-zone tooltip names the zone in effect then; null with no instant */
+  deadlineAt: string | null;
 }
 
 /** One rendered section of the redesigned votes list (#7101); a flat list is one section with a null key and label. */

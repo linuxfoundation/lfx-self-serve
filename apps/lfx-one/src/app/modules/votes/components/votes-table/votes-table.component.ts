@@ -298,6 +298,8 @@ export class VotesTableComponent {
   protected readonly listFooter: Signal<VoteListFooter> = this.initListFooter();
   /** Zero-based page of a server-paged `rows` chrome list. */
   protected readonly listPage: Signal<number> = computed(() => (this.rowsPerPage() > 0 ? Math.floor(this.first() / this.rowsPerPage()) : 0));
+  /** The `rows` chrome pager shows (more than one server page), and its own "Showing x to y of M" line replaces the footer count. */
+  protected readonly listPaged: Signal<boolean> = computed(() => this.lazy() && this.rowsPerPage() > 0 && this.totalRecords() > this.rowsPerPage());
   // Phone layout (cards) below the sm breakpoint; false through the first render so it matches the SSR table, then swaps.
   protected readonly isMobile: Signal<boolean> = injectIsMobileViewport();
   // 44px is an exact [44px]: the 14px html root makes min-h-11 render ~38px (drawer-pattern.md § Phone sheet and touch targets).
@@ -873,14 +875,18 @@ export class VotesTableComponent {
       const nowMs = this.listNowMs() ?? Date.now();
       const meLens = this.isMeLens();
       const timeZone = this.viewerTimezone;
-      const toView = (row: VoteTableRow): VoteListRowView<VoteTableRow> => ({
-        row,
-        isNew: isVoteNew(row, nowMs),
-        middle: getVoteListRowMiddle(row, row.participation, meLens, timeZone),
-        deadline: getVoteDeadlineLabel(row, nowMs, timeZone),
-        deadlineDate: formatVoteListDeadlineDate(getVoteListDeadlineMs(row, nowMs), timeZone),
-        draft: row.status === PollStatus.DISABLED,
-      });
+      const toView = (row: VoteTableRow): VoteListRowView<VoteTableRow> => {
+        // An early-closed vote shows its closure, which can sit on the other side of a DST change from `end_time`.
+        const deadlineMs = getVoteListDeadlineMs(row, nowMs);
+        return {
+          row,
+          isNew: isVoteNew(row, nowMs),
+          middle: getVoteListRowMiddle(row, row.participation, meLens, timeZone),
+          deadline: getVoteDeadlineLabel(row, nowMs, timeZone),
+          deadlineDate: formatVoteListDeadlineDate(deadlineMs, timeZone),
+          deadlineAt: deadlineMs === null ? null : new Date(deadlineMs).toISOString(),
+        };
+      };
       const rows = this.displayedVotes();
       const groups = groupVotesForList(rows, {
         tab: this.listTab() ?? 'all',
@@ -895,7 +901,10 @@ export class VotesTableComponent {
     });
   }
 
-  /** "Showing N of M votes": N is this page's rows; M is the server total when paged, else every row of the tab before search and filters. */
+  /**
+   * "Showing N of M votes": N is this page's rows; M is the server total when lazy, else every row of the tab before search and filters.
+   * Hidden while the pager shows (`listPaged`), whose own count line already states it.
+   */
   private initListFooter(): Signal<VoteListFooter> {
     return computed(() => {
       const total = this.lazy() ? this.totalRecords() : this.votes().length;

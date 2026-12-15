@@ -189,6 +189,10 @@ describe('VotesTableComponent — rows chrome', () => {
         ['Drafts', ['draft']],
         ['Closed', ['closed']],
       ]);
+      // A draft shows its planned close as the date line only; an open vote also has its relative label.
+      expect(has('votes-deadline-label-open')).toBe(true);
+      expect(has('votes-deadline-label-draft')).toBe(false);
+      expect(has('votes-deadline-date-draft')).toBe(true);
     });
 
     it.each([
@@ -227,6 +231,58 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-zone"]').textContent.trim()).toBe(`Times in your time zone (${zone})`);
     });
 
+    it("counts the Me lens tab's rows before search in the footer total", async () => {
+      await render(meLens({ listTab: 'needs-vote', externalFilters: filters({ search: 'today', sort: VoteSort.CLOSING_SOONEST }) }));
+
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-count"]').textContent.trim()).toBe('Showing 1 of 3 votes');
+    });
+
+    it('keeps the footer count on a server-paged list that fits one page', async () => {
+      await render({
+        chrome: 'rows',
+        lazy: true,
+        totalRecords: 3,
+        rowsPerPage: 10,
+        votes: DEADLINE_VOTES,
+        listTab: 'active',
+        listNowMs: NOW,
+        externalFilters: filters(),
+      });
+
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-count"]').textContent.trim()).toBe('Showing 3 of 3 votes');
+      expect(fixture.nativeElement.querySelector('[data-testid="ui-pagination"]').classList).toContain('hidden');
+    });
+
+    it("names the time zone at an early closure's instant, not at the scheduled end", async () => {
+      try {
+        // Pin the viewer's zone so the DST difference is real on every machine, including UTC CI runners.
+        vi.stubEnv('TZ', 'America/New_York');
+        // Closed early on Oct 5 (EDT); the scheduled end_time of Nov 10 is after the DST change (EST).
+        const closedEarly = groupedVote('early', 32 * DAY, {
+          status: PollStatus.ENDED,
+          end_time: '2026-11-10T20:00:00Z',
+          early_end_time: '2026-10-05T19:00:00Z',
+          response_status: undefined,
+        });
+        await render({
+          chrome: 'rows',
+          lazy: true,
+          totalRecords: 1,
+          votes: [closedEarly],
+          listTab: 'ended',
+          listNowMs: NOW,
+          statusTab: PollStatus.ENDED,
+          externalFilters: filters({ status: PollStatus.ENDED }),
+        });
+
+        const date = fixture.nativeElement.querySelector('[data-testid="votes-deadline-date-early"]') as HTMLElement;
+        expect(date.textContent?.trim()).toBe('Mon, Oct 5 · 3:00 PM');
+        expect(date.getAttribute('aria-label')).toBe('Mon, Oct 5 · 3:00 PM (Eastern Daylight Time)');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it('pages a server-paged list and emits the computed first row', async () => {
       await render({
         chrome: 'rows',
@@ -242,8 +298,11 @@ describe('VotesTableComponent — rows chrome', () => {
       const pages: { first: number; rows: number }[] = [];
       fixture.componentInstance.pageChange.subscribe((event) => pages.push(event));
 
-      expect(fixture.nativeElement.querySelector('[data-testid="votes-list-footer-count"]').textContent.trim()).toBe('Showing 3 of 25 votes');
+      // One count line: the visible pager's own replaces the footer count; the time-zone line stays.
       const pager = fixture.nativeElement.querySelector('[data-testid="votes-list"] [data-testid="ui-pagination"]') as HTMLElement;
+      expect(pager.querySelector('[data-testid="ui-pagination-info"]')!.textContent!.trim()).toBe('Showing 1 to 10 of 25');
+      expect(has('votes-list-footer-count')).toBe(false);
+      expect(has('votes-list-footer-zone')).toBe(true);
       (pager.querySelectorAll('[data-testid="ui-pagination-page"] button')[1] as HTMLButtonElement).click();
       fixture.detectChanges();
 
