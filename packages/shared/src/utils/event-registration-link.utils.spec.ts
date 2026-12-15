@@ -3,9 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { EVENT_SERVICE_LINK_CODE_HOST } from '../constants/event-service-registration.constants';
+
 import {
   canonicalEventPageIdentity,
   extractEventSlugFromUrl,
+  extractLinkCodeFromUrl,
   isCventHost,
   mergeRegistrationTracking,
   resolveRegisterTarget,
@@ -133,5 +136,25 @@ describe('resolveRegisterTarget', () => {
   });
   it('rejects an in-app target that is not an events path', () => {
     expect(resolveRegisterTarget({ mode: 'native', url: 'https://evil.example/x' }, null)).toBeNull();
+  });
+});
+
+describe('extractLinkCodeFromUrl', () => {
+  const base = `https://${EVENT_SERVICE_LINK_CODE_HOST}`;
+
+  it('reads the code after /d/, ignoring the rest of the path, the query and the host case', () => {
+    expect(extractLinkCodeFromUrl(`${base}/d/5czt8h`)).toBe('5czt8h');
+    expect(extractLinkCodeFromUrl(`${base}/d/5czt8h/4W?utm_source=x`)).toBe('5czt8h');
+    expect(extractLinkCodeFromUrl(`https://${EVENT_SERVICE_LINK_CODE_HOST.toUpperCase()}/d/5czt8h`)).toBe('5czt8h');
+  });
+
+  it('is null for another host, another path shape, a malformed code, or no value', () => {
+    expect(extractLinkCodeFromUrl('https://other.example/d/5czt8h')).toBeNull();
+    expect(extractLinkCodeFromUrl(`${base}/e/5czt8h`)).toBeNull();
+    expect(extractLinkCodeFromUrl(`${base}/d/`)).toBeNull();
+    expect(extractLinkCodeFromUrl(`${base}/d/not-a-code`)).toBeNull();
+    expect(extractLinkCodeFromUrl(`${base}/d/${'a'.repeat(33)}`)).toBeNull();
+    expect(extractLinkCodeFromUrl(null)).toBeNull();
+    expect(extractLinkCodeFromUrl('')).toBeNull();
   });
 });
