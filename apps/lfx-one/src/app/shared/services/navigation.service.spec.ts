@@ -148,6 +148,35 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(t.http.get).not.toHaveBeenCalled();
   });
 
+  it('rechecks the settled URL when a lens switches before navigation removes the previous project slug', async () => {
+    const t = setup({ selectedProject: SAVED_PROJECT });
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/project/overview?project=previous');
+    t.create();
+
+    t.activeLens.set('foundation');
+    t.tick();
+    expect(t.http.get).not.toHaveBeenCalled();
+
+    await router.navigateByUrl('/foundation/meetings');
+    t.tick();
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+    expect(t.lastCall().params.get('lens')).toBe('foundation');
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('default');
+    expect(t.projectContext.setFoundation).toHaveBeenCalled();
+  });
+
+  it('does not restart a pending default load when navigation settles', async () => {
+    const inFlight = new Subject<LensItemsResponse>();
+    const t = setup({ response: () => inFlight });
+    t.create();
+
+    await TestBed.inject(Router).navigateByUrl('/anything');
+    t.tick();
+
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+  });
+
   it('switching to a lens with a saved context makes no request until the selector asks', () => {
     const t = setup({ activeLens: 'foundation', selectedFoundation: SAVED_FOUNDATION, selectedProject: SAVED_PROJECT });
     t.create();

@@ -83,9 +83,9 @@ export const NAV_LENS_ITEMS_CACHE_TTL_MS = 5 * 60 * 1000;
 export const NAV_LENS_ITEMS_TRIGGERS = ['open', 'prefetch', 'default', 'search', 'more'] as const;
 
 /**
- * Shape the BFF accepts for the route attribution header (#6981): a route-config pattern such as
- * `foundation/meetings` or `project/groups/:id`, never a concrete URL. Bounds span-attribute cardinality and keeps
- * query strings and free text out of telemetry.
+ * Character and length limits for the route attribution header (#6981). The client sends route-config patterns
+ * such as `foundation/meetings` or `project/groups/:id`. This regex rejects query strings and whitespace, but does
+ * not distinguish route patterns from concrete paths or absolute URLs, or strictly bound attribute cardinality.
  */
 export const NAV_LENS_ITEMS_ROUTE_PATTERN = /^[A-Za-z0-9_:*./-]{1,160}$/;
 

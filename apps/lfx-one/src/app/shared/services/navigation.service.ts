@@ -5,7 +5,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { computed, inject, Injectable, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { NavigationEnd, NavigationSkipped, Router } from '@angular/router';
 import {
   BOARD_SCOPED_PERSONA_PRIORITY,
   LENS_DEFAULT_ROUTES,
@@ -66,15 +66,23 @@ export class NavigationService {
   // Default-selection is handled inside the fetch pipeline (not via an items subscription) to avoid an SSR race where
   // items could populate before external subscribers are ready.
   private readonly defaultSelectionWatcher = toSignal(
-    toObservable(this.lensService.activeLens).pipe(
+    merge(
+      toObservable(this.lensService.activeLens).pipe(
+        distinctUntilChanged(),
+        filter(() => !this.router.currentNavigation())
+      ),
+      this.router.events.pipe(
+        filter((event) => event instanceof NavigationEnd || event instanceof NavigationSkipped),
+        map(() => this.lensService.activeLens())
+      )
+    ).pipe(
       filter(() => this.isBrowser),
       map((lens): NavLens | null => (lens === 'foundation' || lens === 'project' ? lens : null)),
-      distinctUntilChanged(),
       filter((lens): lens is NavLens => lens !== null),
       tap((lens) => {
-        // A saved context (cookie) or a non-empty `?project=` (set by projectQueryParamGuard) already decides the
-        // context, and today's default pick skips both (shouldSkipNavDefaultSelection), so no list is needed.
-        if (this.selectedContext(lens) || this.hasExplicitProjectSlug()) {
+        // A lens may change before navigation commits the URL. Recheck at NavigationEnd/NavigationSkipped so the
+        // previous page's ?project= cannot suppress this lens's default. Do not restart a pending default load.
+        if (this.selectedContext(lens) || this.hasExplicitProjectSlug() || this.getState(lens).pendingDefaultSelection()) {
           return;
         }
         this.requestLoad(lens, 'default', { defaultSelection: true });
