@@ -31,11 +31,6 @@ import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { SnowflakeService } from './snowflake.service';
 
-interface EventUidCacheEntry<T> {
-  expires: number;
-  value: T;
-}
-
 /**
  * The one place that turns an event slug into the event service's `event_uid` (an opaque key that must equal the key of the event's entry in
  * the event service config). Nothing else builds it.
