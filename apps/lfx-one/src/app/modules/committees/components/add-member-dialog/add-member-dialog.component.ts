@@ -39,6 +39,7 @@ import {
   extractRegistrantEmails,
   filterUnlistedEmails,
   hasLfAccount,
+  isEmailShape,
   isInviteExpired,
   normalizeToUrl,
   parseEmailList,
@@ -60,6 +61,7 @@ import {
   distinctUntilChanged,
   EMPTY,
   expand,
+  forkJoin,
   from,
   map,
   mergeMap,
@@ -136,8 +138,20 @@ export class AddMemberDialogComponent {
   public readonly organizationRequiredForDirectAdd = computed(() => this.showOrganizationField() && this.isDirectAdd());
   /** Voting status is set at creation only on direct-add; invites and staged wizard invites carry no voting status. */
   public readonly showVotingStatusField = computed(() => !!this.committee?.enable_voting && this.isDirectAdd() && !this.collectOnly);
+  /**
+   * Group writers (including those inherited from the project or foundation) may look a full email up
+   * in the LF account directory (#7229). Everyone else only searches people in groups they can see, so
+   * the search can't be used to check whether an address has an LF account; the server enforces the
+   * same gate.
+   */
+  public readonly canLookupAccounts = computed(() => !!this.committee?.uid && !!this.committee?.writer);
+  public readonly searchPlaceholder = computed(() => (this.canLookupAccounts() ? 'Search by name, or enter a full email…' : 'Search people in your groups…'));
   private readonly existingMemberEmails = new Set<string>(
     ((this.config.data?.existingMembers as CommitteeMember[]) ?? []).map((m) => (m.email ?? '').trim().toLowerCase()).filter(Boolean)
+  );
+  /** Lets a directory row found by a member's secondary email still read "Already member". */
+  private readonly existingMemberUsernames = new Set<string>(
+    ((this.config.data?.existingMembers as CommitteeMember[]) ?? []).map((m) => (m.username ?? '').trim().toLowerCase()).filter(Boolean)
   );
   // An expired invite no longer blocks a new one: inviting the same email reinstates it with a fresh expiry.
   private readonly existingInviteEmails = new Set<string>(
@@ -833,7 +847,7 @@ export class AddMemberDialogComponent {
           }
           this.searchLoading.set(true);
           const trimmed = q.trim();
-          return this.searchService.searchUsers(trimmed, 'committee_member').pipe(
+          return this.searchWithAccountLookup(trimmed).pipe(
             map((users) => rankUserSearchResults(users, trimmed)),
             tap(() => this.searchLoading.set(false)),
             catchError(() => {
@@ -866,14 +880,38 @@ export class AddMemberDialogComponent {
         })
         .map((r) => {
           const email = (r.email ?? '').toLowerCase();
+          const username = (r.username ?? '').trim().toLowerCase();
           return {
             ...r,
             added: added.has(email),
-            alreadyMember: this.existingMemberEmails.has(email),
+            alreadyMember: this.existingMemberEmails.has(email) || (!!username && this.existingMemberUsernames.has(username)),
             alreadyInvited: !this.isDirectAdd() && this.existingInviteEmails.has(email),
             lfAccount: hasLfAccount(r),
           };
         });
     });
+  }
+
+  /**
+   * Group search, plus — for a writer typing a full email — the exact-email LF account lookup (#7229).
+   * The lookup row comes first unless a group row already has the same email; the lookup itself
+   * resolves `null` on any failure, so the group rows always show.
+   */
+  private searchWithAccountLookup(query: string): Observable<UserSearchResult[]> {
+    const groupSearch = this.searchService.searchUsers(query, 'committee_member');
+    const committeeUid = this.committee?.uid;
+    if (!committeeUid || !this.canLookupAccounts() || !isEmailShape(query)) {
+      return groupSearch;
+    }
+
+    return forkJoin([groupSearch, this.committeeService.lookupMemberAccount(committeeUid, query)]).pipe(
+      map(([users, account]) => {
+        const accountEmail = (account?.email ?? '').toLowerCase();
+        if (!account || !accountEmail || users.some((user) => (user.email ?? '').toLowerCase() === accountEmail)) {
+          return users;
+        }
+        return [account, ...users];
+      })
+    );
   }
 }

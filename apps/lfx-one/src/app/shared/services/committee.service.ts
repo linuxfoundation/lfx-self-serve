@@ -14,6 +14,7 @@ import {
   CommitteeInvite,
   CommitteeJoinApplication,
   CommitteeMember,
+  CommitteeMemberAccountLookupResponse,
   CommitteeMemberBulkCreateResult,
   CommitteeOrganizationReference,
   CommitteeSettingsData,
@@ -32,6 +33,7 @@ import {
   PaginatedResponse,
   QueryServiceCountResponse,
   UpdateDocumentRequest,
+  UserSearchResult,
 } from '@lfx-one/shared/interfaces';
 import { COMMITTEE_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
 import { catchError, map, Observable, of, shareReplay, take, tap, throwError } from 'rxjs';
@@ -269,6 +271,25 @@ export class CommitteeService {
     return this.http.post<CommitteeMemberBulkCreateResult>(`/api/committees/${encodeURIComponent(committeeId)}/members/bulk`, { members }, { params }).pipe(
       take(1),
       tap(() => this.evictCommitteeDetailCache(committeeId))
+    );
+  }
+
+  /**
+   * Finds the LF account that owns an exact primary or verified email, for the Add Member dialog's
+   * typeahead (#7229). Only the group's writers get an answer. The email goes in the POST body so
+   * it stays out of URLs and access logs. Any failure (403, 429, directory outage) degrades to
+   * `null`, so the group search results still show.
+   */
+  public lookupMemberAccount(committeeId: string, email: string): Observable<UserSearchResult | null> {
+    return this.http.post<CommitteeMemberAccountLookupResponse>(`/api/committees/${encodeURIComponent(committeeId)}/members/account-lookup`, { email }).pipe(
+      map((response) => response?.result ?? null),
+      catchError((error: unknown) => {
+        // Status and code only — never the typed address, which the console override ships to CloudWatch.
+        const status = error instanceof HttpErrorResponse ? error.status : undefined;
+        const code = error instanceof HttpErrorResponse ? error.error?.code : undefined;
+        console.error('Error looking up member account:', { status, code });
+        return of(null);
+      })
     );
   }
 

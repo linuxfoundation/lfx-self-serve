@@ -51,8 +51,9 @@ import {
   UpdateDocumentRequest,
   UploadCommitteeDocumentRequest,
   UpstreamDocumentRecord,
+  UserSearchResult,
 } from '@lfx-one/shared/interfaces';
-import { canGroupGrantSocialListening, invitationRequiresOrganization } from '@lfx-one/shared/utils';
+import { canGroupGrantSocialListening, invitationRequiresOrganization, maskEmailForLogs, splitDisplayName } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 import FormData from 'form-data';
 
@@ -1007,6 +1008,53 @@ export class CommitteeService {
     }
 
     return member;
+  }
+
+  /**
+   * Looks up the LF account that owns an exact email for the Add Member dialog (#7229), shaped as a
+   * typeahead row. The caller must already have passed the committee write gate.
+   *
+   * Reuses `ProjectService.getUserInfo`: auth-service `email_to_username` matches only an account's
+   * primary email or a verified linked email, never an unverified or partial address. The row carries
+   * the typed (normalized) email, never the account's other addresses, so a manager learns nothing
+   * beyond "this exact address belongs to an LF account named X".
+   *
+   * @returns the row, or `null` on an explicit directory miss
+   * @throws MicroserviceError 503 when the directory answer is lost, 502 on an unusable reply
+   */
+  public async lookupMemberAccountByEmail(req: Request, email: string): Promise<UserSearchResult | null> {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    logger.debug(req, 'lookup_member_account_by_email', 'Looking up LF account by exact email', { email: maskEmailForLogs(normalizedEmail) });
+
+    let userInfo: { name: string; email: string; username: string };
+    try {
+      userInfo = await this.projectService.getUserInfo(req, normalizedEmail);
+    } catch (error) {
+      if (error instanceof ResourceNotFoundError) {
+        logger.debug(req, 'lookup_member_account_by_email', 'No LF account matches the email', { email: maskEmailForLogs(normalizedEmail) });
+        return null;
+      }
+      throw error;
+    }
+
+    // getUserInfo falls back to the username when the account has no display name; never show it as a name.
+    const displayName = userInfo.name === userInfo.username ? null : userInfo.name;
+    const [firstName, lastName] = splitDisplayName(displayName);
+
+    logger.debug(req, 'lookup_member_account_by_email', 'Found LF account for the email', { email: maskEmailForLogs(normalizedEmail) });
+
+    return {
+      uid: userInfo.username,
+      email: normalizedEmail,
+      first_name: firstName ?? '',
+      last_name: lastName ?? '',
+      job_title: null,
+      organization: null,
+      committee: null,
+      type: 'committee_member',
+      username: userInfo.username,
+    };
   }
 
   /**

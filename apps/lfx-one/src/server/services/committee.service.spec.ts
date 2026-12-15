@@ -30,6 +30,7 @@ const {
   enrichWithProjectData,
   getEffectiveEmail,
   getEffectiveUsername,
+  getUserInfo,
 } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
   addAccessToResources: vi.fn(),
@@ -51,6 +52,7 @@ const {
   enrichWithProjectData: vi.fn((_req: unknown, items: unknown[]) => Promise.resolve(items)),
   getEffectiveEmail: vi.fn<() => string | null>(() => 'user@example.com'),
   getEffectiveUsername: vi.fn<() => string | null>(() => 'synthetic-reviewer'),
+  getUserInfo: vi.fn(),
 }));
 
 vi.mock('@lfx-one/shared/enums', () => ({
@@ -58,10 +60,19 @@ vi.mock('@lfx-one/shared/enums', () => ({
   CommitteeMemberVisibility: { HIDDEN: 'hidden', BASIC_PROFILE: 'basic_profile' },
   CommitteeMemberStatus: { ACTIVE: 'Active', INACTIVE: 'Inactive' },
 }));
-vi.mock('@lfx-one/shared/utils', () => ({
-  invitationRequiresOrganization: vi.fn(),
-  canGroupGrantSocialListening: (category?: string) => category === 'Board',
-}));
+vi.mock('@lfx-one/shared/utils', async () => {
+  // string.utils.ts has no imports of its own, so the real splitDisplayName loads without the mocked barrels.
+  const stringUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/string.utils')>(
+    '../../../../../packages/shared/src/utils/string.utils'
+  );
+  return {
+    invitationRequiresOrganization: vi.fn(),
+    canGroupGrantSocialListening: (category?: string) => category === 'Board',
+    // Domain-only stand-in for the real mask, so a test can tell a masked address from a raw one.
+    maskEmailForLogs: (email: string) => `[masked]@${email.split('@').pop()}`,
+    splitDisplayName: stringUtils.splitDisplayName,
+  };
+});
 vi.mock('@lfx-one/shared/constants', async () => {
   const regex = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/regex.constants')>(
     '../../../../../packages/shared/src/constants/regex.constants'
@@ -114,6 +125,7 @@ vi.mock('./etag.service', () => ({
 vi.mock('./project.service', () => ({
   ProjectService: class {
     public enrichWithProjectData = enrichWithProjectData;
+    public getUserInfo = getUserInfo;
   },
 }));
 vi.mock('../helpers/query-service.helper', async () => {
@@ -136,7 +148,7 @@ vi.mock('../services/logger.service', () => ({
 
 import type { Request } from 'express';
 
-import { MicroserviceError } from '../errors';
+import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { logger } from '../services/logger.service';
@@ -2509,5 +2521,72 @@ describe('CommitteeService.bulkCreateCommitteeMembers', () => {
     proxyRequest.mockRejectedValueOnce(new MicroserviceError('Committee not found', 404, 'NOT_FOUND'));
 
     await expect(service.bulkCreateCommitteeMembers(req, COMMITTEE_UID, members)).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
+describe('CommitteeService.lookupMemberAccountByEmail (#7229)', () => {
+  const EMAIL = 'ada@acme-motors.example';
+
+  beforeEach(() => {
+    getUserInfo.mockReset();
+    vi.mocked(logger.debug).mockClear();
+  });
+
+  it('maps a directory hit to a typeahead row that carries the typed email and the split name', async () => {
+    getUserInfo.mockResolvedValueOnce({ name: 'Ada King Lovelace', email: EMAIL, username: 'ada-lovelace' });
+
+    const row = await new CommitteeService().lookupMemberAccountByEmail(req, '  Ada@Acme-Motors.example ');
+
+    expect(getUserInfo).toHaveBeenCalledWith(req, EMAIL);
+    expect(row).toEqual({
+      uid: 'ada-lovelace',
+      email: EMAIL,
+      first_name: 'Ada',
+      last_name: 'King Lovelace',
+      job_title: null,
+      organization: null,
+      committee: null,
+      type: 'committee_member',
+      username: 'ada-lovelace',
+    });
+  });
+
+  it('returns the typed email, not the address the directory reports for the account', async () => {
+    getUserInfo.mockResolvedValueOnce({ name: 'Ada Lovelace', email: 'primary@acme-motors.example', username: 'ada-lovelace' });
+
+    const row = await new CommitteeService().lookupMemberAccountByEmail(req, 'secondary@acme-motors.example');
+
+    expect(row?.email).toBe('secondary@acme-motors.example');
+  });
+
+  it('leaves the names empty when the account has no display name and getUserInfo fell back to the username', async () => {
+    getUserInfo.mockResolvedValueOnce({ name: 'ada-lovelace', email: EMAIL, username: 'ada-lovelace' });
+
+    const row = await new CommitteeService().lookupMemberAccountByEmail(req, EMAIL);
+
+    expect(row).toMatchObject({ first_name: '', last_name: '', username: 'ada-lovelace' });
+  });
+
+  it('returns null on an explicit directory miss', async () => {
+    getUserInfo.mockRejectedValueOnce(new ResourceNotFoundError('User', '[masked]@acme-motors.example'));
+
+    expect(await new CommitteeService().lookupMemberAccountByEmail(req, EMAIL)).toBeNull();
+  });
+
+  it('propagates a directory outage instead of reporting a miss', async () => {
+    const outage = new MicroserviceError('The directory lookup could not be completed. Please try again.', 503, 'SERVICE_UNAVAILABLE');
+    getUserInfo.mockRejectedValueOnce(outage);
+
+    await expect(new CommitteeService().lookupMemberAccountByEmail(req, EMAIL)).rejects.toBe(outage);
+  });
+
+  it('logs only masked addresses', async () => {
+    getUserInfo.mockResolvedValueOnce({ name: 'Ada Lovelace', email: EMAIL, username: 'ada-lovelace' });
+
+    await new CommitteeService().lookupMemberAccountByEmail(req, EMAIL);
+
+    const logged = JSON.stringify(vi.mocked(logger.debug).mock.calls);
+    expect(logged).toContain('[masked]@acme-motors.example');
+    expect(logged).not.toContain(EMAIL);
   });
 });

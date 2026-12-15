@@ -49,11 +49,20 @@
 
   <!-- ── Find existing people (typeahead autofill, optional) ──────────────────── -->
   <div class="flex flex-col gap-2">
-    <label class="block text-sm font-medium text-gray-700">Find existing people <span class="text-gray-400 font-normal">(optional)</span></label>
+    <div class="flex flex-col gap-1">
+      <label class="block text-sm font-medium text-gray-700">Find people <span class="text-gray-400 font-normal">(optional)</span></label>
+      <p id="add-member-search-help" class="text-xs text-gray-500" data-testid="add-member-search-help">
+        Searches people in groups you can see.
+        @if (canLookupAccounts()) {
+          Enter a full email to also find their LF account.
+        }
+      </p>
+    </div>
     <lfx-input-text
       [form]="searchForm"
       control="query"
-      placeholder="Search by name or email…"
+      [placeholder]="searchPlaceholder()"
+      describedBy="add-member-search-help"
       icon="fa-light fa-search"
       styleClass="w-full"
       size="small"
@@ -125,8 +134,9 @@
     }
 
     @if (!searchLoading() && searchResults().length === 0 && queryValue().length >= 2) {
-      <p class="text-xs text-gray-400">
-        No matches for "{{ queryValue() }}". You can still {{ isDirectAdd() ? 'add them' : 'invite them' }} by typing their email below.
+      <p class="text-xs text-gray-400" data-testid="add-member-search-empty">
+        No one in groups you can see matches "{{ queryValue() }}". That doesn't mean they have no LF account. You can still
+        {{ isDirectAdd() ? 'add them' : 'invite them' }} by typing their email below.
       </p>
     }
   </div>

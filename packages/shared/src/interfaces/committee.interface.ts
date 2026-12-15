@@ -427,6 +427,15 @@ export type DecoratedCommitteeSearchResult = UserSearchResult & {
 };
 
 /**
+ * Response of `POST /api/committees/:id/members/account-lookup` (#7229): the LF account that owns
+ * the exact primary or verified email a group manager typed, shaped as a typeahead row, or `null`
+ * when no account matches. The row carries only the typed email, never the account's other addresses.
+ */
+export interface CommitteeMemberAccountLookupResponse {
+  result: UserSearchResult | null;
+}
+
+/**
  * Parsed valid invite emails partitioned by what the add-member submit will do with each.
  */
 export interface CategorizedCommitteeEmails {
