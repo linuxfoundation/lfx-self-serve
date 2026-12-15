@@ -37,7 +37,11 @@ import {
   MyVotesQuickFilter,
   Vote,
   VoteFilterState,
+  VoteListFooter,
+  VoteListRowView,
+  VoteListSection,
   VoteMailingListReminderDialogData,
+  VotesListTab,
   VoteSortMenuRow,
   VoteStatusCounts,
   VotesTableChrome,
@@ -49,12 +53,19 @@ import {
   sortVotesBySort,
   computeVoteRowParticipation,
   escapeHtml,
+  formatVoteListDeadlineDate,
   getEntityCommands,
   getMailingListEmail,
+  getTimezoneAbbreviation,
   getUserTimezone,
+  getVoteDeadlineLabel,
   getVoteEndedEarlyDetailTooltip,
+  getVoteListDeadlineMs,
+  getVoteListRowMiddle,
+  groupVotesForList,
   isMailtoSafeEmail,
   isMyVotesResponseTab,
+  isVoteNew,
   parseVoteClosureTime,
   matchesMyVotesQuickFilter,
   matchesMyVotesResponseTab,
@@ -74,6 +85,7 @@ import { ClipboardShareService } from '@services/clipboard-share.service';
 import { MailingListService } from '@services/mailing-list.service';
 import { VoteSummarySendService } from '@services/vote-summary-send.service';
 import { VoteService } from '@services/vote.service';
+import { UiPaginationComponent } from '@shared/uikit/pagination/pagination.component';
 import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
 import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
 import { ConfirmationService, MenuItem, MessageService, type ToastMessageOptions } from 'primeng/api';
@@ -82,6 +94,7 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
 import { combineLatest, debounceTime, distinctUntilChanged, finalize, map, startWith, take } from 'rxjs';
 
+import { VoteListRowComponent } from '../vote-list-row/vote-list-row.component';
 import { VoteMailingListReminderDialogComponent } from '../vote-mailing-list-reminder-dialog/vote-mailing-list-reminder-dialog.component';
 import { VoteReminderDialogComponent } from '../vote-reminder-dialog/vote-reminder-dialog.component';
 import { VoteSummaryDialogComponent } from '../vote-summary-dialog/vote-summary-dialog.component';
@@ -109,6 +122,8 @@ import { VoteSummaryDialogComponent } from '../vote-summary-dialog/vote-summary-
     EmptyStateComponent,
     NgTemplateOutlet,
     UiSpinnerComponent,
+    UiPaginationComponent,
+    VoteListRowComponent,
     RouterLink,
   ],
   // ExtendVoteDeadlineDialogComponent is deliberately not here — it's opened dynamically via DialogService.
@@ -184,6 +199,10 @@ export class VotesTableComponent {
   public readonly chrome = input<VotesTableChrome>('full');
   /** In `rows` chrome, the filters the host owns (search, groups, Voting Type, sort); they replace the table's own form. */
   public readonly externalFilters = input<VoteFilterState | null>(null);
+  /** In `rows` chrome, the host's redesign tab (#7101), which decides how the rows group; `statusTab` can't tell Needs your vote from Open. */
+  public readonly listTab = input<VotesListTab | null>(null);
+  /** In `rows` chrome, the host's ticking clock (#7101), so groups and deadline labels move on without a reload. */
+  public readonly listNowMs = input<number | null>(null);
 
   // === Outputs ===
   public readonly viewVote = output<string>();
@@ -274,6 +293,11 @@ export class VotesTableComponent {
   protected readonly statusTabOptions: Signal<FilterPillOption[]> = this.initStatusTabOptions();
   protected readonly displayedVotes: Signal<VoteTableRow[]> = this.initDisplayedVotes();
   protected readonly groupLinkState: Signal<GroupLinkState> = this.initGroupLinkState();
+  /** `rows` chrome (#7101): the displayed rows as grouped sections, or one unlabeled section for a flat list. */
+  protected readonly listSections: Signal<VoteListSection<VoteTableRow>[]> = this.initListSections();
+  protected readonly listFooter: Signal<VoteListFooter> = this.initListFooter();
+  /** Zero-based page of a server-paged `rows` chrome list. */
+  protected readonly listPage: Signal<number> = computed(() => (this.rowsPerPage() > 0 ? Math.floor(this.first() / this.rowsPerPage()) : 0));
   // Phone layout (cards) below the sm breakpoint; false through the first render so it matches the SSR table, then swaps.
   protected readonly isMobile: Signal<boolean> = injectIsMobileViewport();
   // 44px is an exact [44px]: the 14px html root makes min-h-11 render ~38px (drawer-pattern.md § Phone sheet and touch targets).
@@ -398,6 +422,11 @@ export class VotesTableComponent {
 
   protected onPageChange(event: { first: number; rows: number }): void {
     this.pageChange.emit({ first: event.first, rows: event.rows });
+  }
+
+  /** `rows` chrome pager: the same page event the table's own paginator emits. */
+  protected onListPageChange(page: number): void {
+    this.pageChange.emit({ first: page * this.rowsPerPage(), rows: this.rowsPerPage() });
   }
 
   protected onRowSelect(event: { data: VoteTableRow }): void {
@@ -835,6 +864,48 @@ export class VotesTableComponent {
       // Same comparator as the BFF's paged list, so local and server-paged lists agree (#6568). Copy first: `filtered` may still be the input array.
       const sort = this.effectiveSort();
       return sortVotesBySort(filtered, sort, nowMs).map((vote) => this.toVoteTableRow(vote));
+    });
+  }
+
+  private initListSections(): Signal<VoteListSection<VoteTableRow>[]> {
+    return computed(() => {
+      if (!this.rowsChrome()) return [];
+      const nowMs = this.listNowMs() ?? Date.now();
+      const meLens = this.isMeLens();
+      const timeZone = this.viewerTimezone;
+      const toView = (row: VoteTableRow): VoteListRowView<VoteTableRow> => ({
+        row,
+        isNew: isVoteNew(row, nowMs),
+        middle: getVoteListRowMiddle(row, row.participation, meLens, timeZone),
+        deadline: getVoteDeadlineLabel(row, nowMs, timeZone),
+        deadlineDate: formatVoteListDeadlineDate(getVoteListDeadlineMs(row, nowMs), timeZone),
+        draft: row.status === PollStatus.DISABLED,
+      });
+      const rows = this.displayedVotes();
+      const groups = groupVotesForList(rows, {
+        tab: this.listTab() ?? 'all',
+        sort: this.effectiveSort(),
+        search: this.effectiveFilters().search,
+        meLens,
+        nowMs,
+        timeZone,
+      });
+      if (!groups) return rows.length ? [{ key: null, label: null, urgent: false, rows: rows.map(toView) }] : [];
+      return groups.map((group) => ({ key: group.key, label: group.label, urgent: group.urgent, rows: group.votes.map(toView) }));
+    });
+  }
+
+  /** "Showing N of M votes": N is this page's rows; M is the server total when paged, else every row of the tab before search and filters. */
+  private initListFooter(): Signal<VoteListFooter> {
+    return computed(() => {
+      const total = this.lazy() ? this.totalRecords() : this.votes().length;
+      const nowMs = this.listNowMs() ?? Date.now();
+      return {
+        shown: this.displayedVotes().length,
+        total,
+        noun: total === 1 ? 'vote' : 'votes',
+        zone: getTimezoneAbbreviation(new Date(nowMs).toISOString(), this.viewerTimezone),
+      };
     });
   }
 

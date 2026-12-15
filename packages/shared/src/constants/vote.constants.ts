@@ -79,6 +79,36 @@ export const VOTE_DEADLINE_CLOSING_NOW_LABEL = 'Closing now';
 /** Deadline label of a vote that closed earlier on the viewer's current local day (#6220). */
 export const VOTE_DEADLINE_CLOSED_TODAY_LABEL = 'Closed today';
 
+/**
+ * What the middle column of a redesigned votes-list row shows (#7101): the voter's own state (waiting or voted), turnout,
+ * a draft that has not been sent, or the participation fallback when counts can't be shown.
+ */
+export const VOTE_LIST_ROW_MIDDLE_KIND = {
+  WAITING: 'waiting',
+  VOTED: 'voted',
+  TURNOUT: 'turnout',
+  DRAFT: 'draft',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
+/** Votes-list row middle column for an open vote that still awaits the viewer's ballot (#7101). */
+export const VOTE_LIST_WAITING_LABEL = 'Waiting for your vote';
+
+/** Votes-list row middle column for an open vote the viewer has already voted on (#7101). */
+export const VOTE_LIST_YOU_VOTED_LABEL = 'You voted';
+
+/** Follows the ballot date on a voted row when the vote allows changes (#7101); capitalised when it stands alone. */
+export const VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL = 'you can change it until it closes';
+
+/** Votes-list row middle column for a draft (#7101). */
+export const VOTE_LIST_NOT_SENT_LABEL = 'Not sent yet';
+
+/** date-fns format of a votes-list row's deadline date line in the viewer's time zone (#7101), e.g. "Mon, Dec 7 · 5:12 PM". */
+export const VOTE_LIST_DEADLINE_DATE_FORMAT = "EEE, MMM d '·' h:mm a";
+
+/** date-fns format of the viewer's own ballot date on a voted votes-list row (#7101), e.g. "Dec 7". */
+export const VOTE_LIST_BALLOT_DATE_FORMAT = 'MMM d';
+
 /** Sentinel thrown by `submitMyResponse` when the user has no pre-allocated vote_response row. */
 export const INVITATION_NOT_FOUND = 'INVITATION_NOT_FOUND';
 

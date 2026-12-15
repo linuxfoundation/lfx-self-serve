@@ -6,10 +6,20 @@ import '@angular/compiler';
 
 import { describe, expect, it } from 'vitest';
 
-import { VOTE_DEADLINE_GROUP, VOTE_DEADLINE_TONE, VOTE_LIST_OPEN_VOTED_LABEL, VOTE_STATUS_GROUP } from '../constants/vote.constants';
+import { VOTE_DEADLINE_GROUP, VOTE_DEADLINE_TONE, VOTE_LIST_OPEN_VOTED_LABEL, VOTE_LIST_ROW_MIDDLE_KIND, VOTE_STATUS_GROUP } from '../constants/vote.constants';
 import { PollStatus, VoteResponseStatus, VoteSort } from '../enums/poll.enum';
-import type { Vote, VoteListGroupingContext, VotesListTab } from '../interfaces/poll.interface';
-import { getVoteDeadlineGroup, getVoteDeadlineLabel, groupVotesForList, isVoteNew } from './vote-list.utils';
+import type { Vote, VoteListGroupingContext, VoteListRowMiddle, VotesListTab } from '../interfaces/poll.interface';
+import {
+  formatVoteListBallotDate,
+  formatVoteListDeadlineDate,
+  getVoteDeadlineGroup,
+  getVoteDeadlineLabel,
+  getVoteListDeadlineMs,
+  getVoteListRowMiddle,
+  groupVotesForList,
+  isVoteNew,
+} from './vote-list.utils';
+import { computeVoteRowParticipation } from './vote-participation.utils';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -255,5 +265,163 @@ describe('isVoteNew (#6220)', () => {
     ['a management row without response_status', fresh({ response_status: undefined }), false],
   ])('%s: %s', (_case, row, expected) => {
     expect(isVoteNew(row, NOW)).toBe(expected);
+  });
+});
+
+describe('groupVotesForList typed rows (#7101)', () => {
+  it('keeps each row object and its own fields', () => {
+    const today = { ...vote({ uid: 'today', end_time: iso(NOW + HOUR) }), badge: 'today-row' };
+    const later = { ...vote({ uid: 'later', end_time: iso(NOW + 30 * DAY) }), badge: 'later-row' };
+    const groups = groupVotesForList([later, today], context()) ?? [];
+
+    expect(groups.map((group) => group.key)).toEqual([VOTE_DEADLINE_GROUP.CLOSES_TODAY, VOTE_DEADLINE_GROUP.LATER]);
+    expect(groups[0].votes[0]).toBe(today);
+    // Compile-time check too: the row keeps its extra field without a cast.
+    expect(groups.map((group) => group.votes[0].badge)).toEqual(['today-row', 'later-row']);
+  });
+});
+
+describe('getVoteListRowMiddle (#7101)', () => {
+  const counted = { num_response_received: 3, total_voting_request_invitations: 9 };
+  const middle = (row: Vote, meLens: boolean, timeZone = 'UTC'): VoteListRowMiddle =>
+    getVoteListRowMiddle(row, computeVoteRowParticipation(row), meLens, timeZone);
+  const plain = { percent: null, ariaLabel: null };
+
+  it.each([
+    ['Me lens', true],
+    ['managers', false],
+  ])('shows a draft as not sent yet (%s)', (_lens, meLens) => {
+    expect(middle(vote({ status: PollStatus.DISABLED, ...counted }), meLens)).toEqual({
+      ...plain,
+      kind: VOTE_LIST_ROW_MIDDLE_KIND.DRAFT,
+      primary: 'Not sent yet',
+      secondary: null,
+    });
+  });
+
+  it('shows a waiting voter how many members have voted when counts are known', () => {
+    expect(middle(vote({ response_status: VoteResponseStatus.AWAITING_RESPONSE, ...counted }), true)).toEqual({
+      ...plain,
+      kind: VOTE_LIST_ROW_MIDDLE_KIND.WAITING,
+      primary: 'Waiting for your vote',
+      secondary: '3 of 9 members have voted',
+    });
+  });
+
+  it('omits the members line for a waiting voter when counts are unknown', () => {
+    expect(middle(vote({ response_status: VoteResponseStatus.AWAITING_RESPONSE }), true)).toEqual({
+      ...plain,
+      kind: VOTE_LIST_ROW_MIDDLE_KIND.WAITING,
+      primary: 'Waiting for your vote',
+      secondary: null,
+    });
+  });
+
+  it.each([
+    ['date and change allowed', { response_submitted_at: '2026-05-30T15:00:00Z' }, 'May 30 · you can change it until it closes'],
+    ['date, changes not allowed', { response_submitted_at: '2026-05-30T15:00:00Z', allow_vote_change: false }, 'May 30'],
+    ['change allowed, no date', {}, 'You can change it until it closes'],
+    ['neither', { allow_vote_change: false }, null],
+    ['unparseable date, changes not allowed', { response_submitted_at: 'not-a-date', allow_vote_change: false }, null],
+  ])('shows "You voted" with %s', (_case, overrides: Partial<Vote>, secondary) => {
+    expect(middle(vote({ response_status: VoteResponseStatus.RESPONDED, ...counted, ...overrides }), true)).toEqual({
+      ...plain,
+      kind: VOTE_LIST_ROW_MIDDLE_KIND.VOTED,
+      primary: 'You voted',
+      secondary,
+    });
+  });
+
+  it("dates the viewer's ballot in the viewer's time zone", () => {
+    const voted = vote({ response_status: VoteResponseStatus.RESPONDED, response_submitted_at: '2026-05-31T02:00:00Z', allow_vote_change: false });
+    expect(middle(voted, true, 'America/New_York').secondary).toBe('May 30');
+    expect(middle(voted, true, 'UTC').secondary).toBe('May 31');
+  });
+
+  it('shows managers turnout with a bar for an open vote', () => {
+    expect(middle(vote({ ...counted }), false)).toEqual({
+      kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT,
+      primary: '3 of 9 voted',
+      secondary: null,
+      percent: 33,
+      ariaLabel: 'Turnout: 3 of 9 voted, 33%',
+    });
+  });
+
+  it.each([
+    ['a manager closed vote', vote({ status: PollStatus.ENDED, ...counted }), false],
+    ['a Me lens closed vote', vote({ status: PollStatus.ENDED, response_status: VoteResponseStatus.RESPONDED, ...counted }), true],
+    ['a Me lens open vote with an unknown response', vote({ ...counted }), true],
+  ])('shows turnout without a bar for %s', (_case, row, meLens) => {
+    expect(middle(row, meLens)).toEqual({ ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, primary: '3 of 9 voted', secondary: null });
+  });
+
+  it('falls back to the participation label when counts are unavailable', () => {
+    expect(middle(vote({ status: PollStatus.ENDED }), false)).toEqual({
+      ...plain,
+      kind: VOTE_LIST_ROW_MIDDLE_KIND.UNAVAILABLE,
+      primary: 'Unavailable',
+      secondary: null,
+    });
+    expect(middle(vote({ num_response_received: 4 }), false)).toEqual({
+      ...plain,
+      kind: VOTE_LIST_ROW_MIDDLE_KIND.UNAVAILABLE,
+      primary: '4 responded',
+      secondary: 'Total unavailable',
+    });
+  });
+
+  it('shows the counting label while a just-opened vote awaits its electorate', () => {
+    const row = vote({ num_response_received: 0 });
+    expect(getVoteListRowMiddle(row, computeVoteRowParticipation(row, true), false, 'UTC')).toEqual({
+      ...plain,
+      kind: VOTE_LIST_ROW_MIDDLE_KIND.UNAVAILABLE,
+      primary: 'Counting invitations…',
+      secondary: null,
+    });
+  });
+});
+
+describe('getVoteListDeadlineMs (#7101)', () => {
+  it.each([
+    ['an open vote', vote({ end_time: '2026-06-03T12:00:00Z' }), Date.parse('2026-06-03T12:00:00Z')],
+    ['a draft', vote({ status: PollStatus.DISABLED, end_time: '2026-06-03T12:00:00Z' }), Date.parse('2026-06-03T12:00:00Z')],
+    [
+      'a vote closed early',
+      vote({ status: PollStatus.ENDED, end_time: '2026-06-03T12:00:00Z', early_end_time: '2026-05-30T09:00:00Z' }),
+      Date.parse('2026-05-30T09:00:00Z'),
+    ],
+    ['a vote closed on time', vote({ status: PollStatus.ENDED, end_time: '2026-05-30T12:00:00Z' }), Date.parse('2026-05-30T12:00:00Z')],
+    ['an unparseable deadline', vote({ end_time: 'soon' }), null],
+  ])('%s', (_case, row, expected) => {
+    expect(getVoteListDeadlineMs(row, NOW)).toBe(expected);
+  });
+});
+
+describe('formatVoteListDeadlineDate (#7101)', () => {
+  const ms = Date.parse('2026-12-07T22:12:00Z');
+
+  it.each([
+    ['America/New_York', 'Mon, Dec 7 · 5:12 PM'],
+    ['UTC', 'Mon, Dec 7 · 10:12 PM'],
+    ['Asia/Tokyo', 'Tue, Dec 8 · 7:12 AM'],
+  ])('formats in %s', (zone, expected) => {
+    expect(formatVoteListDeadlineDate(ms, zone)).toBe(expected);
+  });
+
+  it('is null with no instant or an unknown zone', () => {
+    expect(formatVoteListDeadlineDate(null, 'UTC')).toBeNull();
+    expect(formatVoteListDeadlineDate(ms, 'Not/AZone')).toBeNull();
+  });
+});
+
+describe('formatVoteListBallotDate (#7101)', () => {
+  it('uses the date on the viewer side of a zone boundary', () => {
+    expect(formatVoteListBallotDate('2026-12-08T03:00:00Z', 'America/New_York')).toBe('Dec 7');
+    expect(formatVoteListBallotDate('2026-12-08T03:00:00Z', 'UTC')).toBe('Dec 8');
+  });
+
+  it.each([undefined, '', 'not-a-date'])('is null for %s', (value) => {
+    expect(formatVoteListBallotDate(value, 'UTC')).toBeNull();
   });
 });

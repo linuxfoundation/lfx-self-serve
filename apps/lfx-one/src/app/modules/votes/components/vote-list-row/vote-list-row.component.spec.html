@@ -1,0 +1,8 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-vote-list-row [view]="view()" viewerTimezone="America/New_York" [groupLinkState]="linkState" (viewVote)="viewed.push($event)">
+  <span voteRowTitleSuffix data-testid="projected-title-suffix">Sending summary…</span>
+  <button voteRowDeadlineSuffix type="button" data-testid="projected-deadline-suffix">info</button>
+  <button voteRowActions type="button" data-testid="projected-action">Vote</button>
+</lfx-vote-list-row>

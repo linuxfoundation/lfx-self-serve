@@ -1,0 +1,127 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values (votes-list-modern-v3 .row/.meta/.part/.due): rem undershoots at the 14px root. -->
+<!-- The votes table's list wrapper is the @container. Wide: four columns; 861-1100px: narrower columns; below 861px two rows,
+     title and actions over participation and deadline. The 44px title target applies below 861px (drawer-pattern.md). -->
+@let row = view().row;
+@let middle = view().middle;
+<div
+  class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[16px] gap-y-[12px] py-[14px] pl-[20px] pr-[16px] transition-colors duration-150 hover:bg-gray-50 motion-reduce:transition-none @[861px]:grid-cols-[minmax(0,1fr)_180px_130px_130px] @[861px]:gap-[16px] @[1101px]:grid-cols-[minmax(0,1fr)_220px_150px_150px] @[1101px]:gap-[24px]"
+  [attr.data-testid]="'votes-row-' + row.uid">
+  <div class="col-start-1 row-start-1 flex min-w-0 flex-col gap-[4px]">
+    <div class="flex min-w-0 items-center gap-[8px]">
+      <button
+        type="button"
+        class="min-h-[44px] min-w-0 truncate rounded-[2px] border-0 bg-transparent p-0 text-left text-[13px] font-medium leading-[18px] text-gray-900 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:min-h-0"
+        (click)="viewVote.emit(row.uid)"
+        [attr.data-testid]="'votes-name-' + row.uid">
+        {{ row.name }}
+      </button>
+      @if (view().isNew) {
+        <span
+          class="shrink-0 rounded-[4px] bg-blue-100 px-[6px] py-[1px] text-[10px] font-semibold uppercase tracking-[.04em] text-blue-700"
+          [attr.data-testid]="'votes-new-' + row.uid"
+          >New</span
+        >
+      }
+      <ng-content select="[voteRowTitleSuffix]" />
+    </div>
+    <div class="flex min-w-0 flex-wrap items-center gap-[6px] text-[12px] text-gray-500" [attr.data-testid]="'votes-meta-' + row.uid">
+      @if (row.groupName) {
+        @if (row.groupCommands) {
+          <a
+            [routerLink]="row.groupCommands"
+            [queryParams]="row.groupQueryParams"
+            [state]="groupLinkState()"
+            class="max-w-full truncate text-gray-600 no-underline hover:text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            [attr.data-testid]="'votes-group-link-' + row.uid"
+            >{{ row.groupName }}</a
+          >
+        } @else {
+          <span class="max-w-full truncate" [attr.data-testid]="'votes-group-text-' + row.uid">{{ row.groupName }}</span>
+        }
+      }
+      @if (row.project_name) {
+        @if (row.groupName) {
+          <span class="text-gray-300" aria-hidden="true">·</span>
+        }
+        <span class="max-w-full truncate" [attr.data-testid]="'votes-project-' + row.uid">{{ row.project_name }}</span>
+      }
+      @if (methodLabel(); as method) {
+        @if (row.groupName || row.project_name) {
+          <span class="text-gray-300" aria-hidden="true">·</span>
+        }
+        <span class="whitespace-nowrap" [attr.data-testid]="'votes-method-' + row.uid">{{ method }}</span>
+      }
+    </div>
+  </div>
+
+  <div
+    class="col-start-1 row-start-2 flex min-w-0 flex-col gap-[6px] @[861px]:col-start-2 @[861px]:row-start-1"
+    [attr.data-testid]="'votes-participation-' + row.uid">
+    @if (middle.primary) {
+      <span
+        class="inline-flex items-center gap-[6px] text-[12px] tabular-nums"
+        [class]="middleToneClass()"
+        [attr.data-testid]="'votes-participation-label-' + row.uid">
+        @if (middle.kind === middleKind.VOTED) {
+          <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+        }
+        {{ middle.primary }}
+      </span>
+    }
+    @if (middle.secondary) {
+      <span class="text-[11px] text-gray-500" [attr.data-testid]="'votes-participation-secondary-' + row.uid">{{ middle.secondary }}</span>
+    }
+    @if (middle.percent !== null) {
+      <div
+        class="h-[6px] w-full overflow-hidden rounded-full bg-gray-100"
+        role="progressbar"
+        [attr.aria-valuenow]="middle.percent"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        [attr.aria-label]="middle.ariaLabel"
+        [attr.data-testid]="'votes-participation-bar-' + row.uid">
+        <div class="h-full rounded-full bg-blue-500" [style.width.%]="middle.percent"></div>
+      </div>
+    }
+  </div>
+
+  <div
+    class="col-start-2 row-start-2 flex flex-col items-end gap-[2px] text-right @[861px]:col-start-3 @[861px]:row-start-1 @[861px]:items-start @[861px]:text-left"
+    [attr.data-testid]="'votes-close-date-' + row.uid">
+    @if (view().deadline; as deadline) {
+      <span
+        class="inline-flex items-center gap-[5px] whitespace-nowrap text-[12px]"
+        [class]="deadlineToneClass()"
+        [attr.data-testid]="'votes-deadline-label-' + row.uid">
+        @if (row.status === PollStatus.ACTIVE) {
+          <i class="fa-light fa-clock" aria-hidden="true"></i>
+        }
+        {{ deadline.text }}
+      </span>
+    }
+    <span class="inline-flex items-center gap-1">
+      @if (view().deadlineDate; as date) {
+        @let zone = row.end_time | longTimezone: viewerTimezone();
+        <span
+          class="whitespace-nowrap text-[11px] text-gray-500"
+          [pTooltip]="zone"
+          tooltipPosition="top"
+          tooltipEvent="both"
+          tabindex="0"
+          role="note"
+          [attr.aria-label]="date + ' (' + zone + ')'"
+          [attr.data-testid]="'votes-deadline-date-' + row.uid">
+          {{ date }}
+        </span>
+      }
+      <ng-content select="[voteRowDeadlineSuffix]" />
+    </span>
+  </div>
+
+  <div class="col-start-2 row-start-1 flex items-center justify-end @[861px]:col-start-4">
+    <ng-content select="[voteRowActions]" />
+  </div>
+</div>

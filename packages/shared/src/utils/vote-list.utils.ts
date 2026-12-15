@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { formatInTimeZone } from 'date-fns-tz';
+
 import { MS_IN_DAY, MS_IN_HOUR } from '../constants/meeting.constants';
 import {
   VOTE_DEADLINE_CLOSED_TODAY_LABEL,
@@ -9,17 +11,33 @@ import {
   VOTE_DEADLINE_SOON_DAYS,
   VOTE_DEADLINE_TONE,
   VOTE_DEADLINE_URGENT_HOURS,
+  VOTE_LIST_BALLOT_DATE_FORMAT,
+  VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL,
+  VOTE_LIST_DEADLINE_DATE_FORMAT,
   VOTE_LIST_GROUP_LABELS,
   VOTE_LIST_NEW_WINDOW_HOURS,
+  VOTE_LIST_NOT_SENT_LABEL,
   VOTE_LIST_OPEN_VOTED_LABEL,
+  VOTE_LIST_ROW_MIDDLE_KIND,
+  VOTE_LIST_WAITING_LABEL,
+  VOTE_LIST_YOU_VOTED_LABEL,
   VOTE_STATUS_GROUP,
   VOTES_STATS_WINDOW_DAYS,
 } from '../constants/vote.constants';
-import { PollStatus, VoteResponseStatus, VoteSort } from '../enums/poll.enum';
-import type { Vote, VoteDeadlineGroupKey, VoteDeadlineLabel, VoteListGroup, VoteListGroupingContext, VoteListGroupKey } from '../interfaces/poll.interface';
+import { PollStatus, VoteResponseStatus, VoteRowParticipationState, VoteSort } from '../enums/poll.enum';
+import type {
+  Vote,
+  VoteDeadlineGroupKey,
+  VoteDeadlineLabel,
+  VoteListGroup,
+  VoteListGroupingContext,
+  VoteListGroupKey,
+  VoteListRowMiddle,
+  VoteRowParticipation,
+} from '../interfaces/poll.interface';
 import { getStartOfNextDayInTimezone } from './date-time.utils';
 import { normalizePollStatus } from './poll.utils';
-import { isVoteAwaitingMyBallot, voteActualClosureMs } from './vote.utils';
+import { isVoteAwaitingMyBallot, isVoteBallotReviewable, isVoteChangeAllowed, voteActualClosureMs } from './vote.utils';
 
 /**
  * Deadline group of a vote on the redesigned votes list (#6220), in the viewer's time zone.
@@ -36,8 +54,9 @@ export function getVoteDeadlineGroup(vote: Vote, nowMs: number, timeZone: string
  * tabs group by deadline. The All tab groups by status: Needs your vote, Open and Closed in the Me lens, or Open, Drafts and Closed for
  * managers. Every input vote lands in exactly one group, unknown statuses in Closed (All tab) or by deadline; groups keep the incoming
  * order, and empty ones are left out. Only the rows given are grouped, so on a server-paged list a group covers the loaded page.
+ * Generic over the row type (#7101): each group holds the very row objects given, typed as given.
  */
-export function groupVotesForList(votes: readonly Vote[], context: VoteListGroupingContext): VoteListGroup[] | null {
+export function groupVotesForList<T extends Vote>(votes: readonly T[], context: VoteListGroupingContext): VoteListGroup<T>[] | null {
   if (context.search.trim() || context.sort !== VoteSort.CLOSING_SOONEST || context.tab === 'ended' || context.tab === 'disabled') {
     return null;
   }
@@ -103,6 +122,65 @@ export function isVoteNew(vote: Vote, nowMs: number): boolean {
   return ageMs >= 0 && ageMs < VOTE_LIST_NEW_WINDOW_HOURS * MS_IN_HOUR;
 }
 
+/**
+ * Middle column of a redesigned votes-list row (#7101). It follows the lens, not write access: the Me lens shows the voter's own
+ * state, the project and foundation lenses show turnout.
+ * @description A draft reads "Not sent yet". In the Me lens an open vote awaiting the viewer's ballot reads "Waiting for your vote",
+ * with "X of Y members have voted" when counts are known; one the viewer voted on reads "You voted" with the ballot date in
+ * `timeZone` and, when the vote allows changes, "you can change it until it closes". Otherwise known counts read "X of Y voted",
+ * with a turnout bar only for a manager's open vote, and unknown counts fall back to the participation label (e.g. "Unavailable").
+ * @param participation - The row's `computeVoteRowParticipation` summary, which owns the count rules
+ */
+export function getVoteListRowMiddle(vote: Vote, participation: VoteRowParticipation, meLens: boolean, timeZone: string): VoteListRowMiddle {
+  const status = normalizePollStatus(vote.status);
+  const plain = { secondary: null, percent: null, ariaLabel: null };
+  if (status === PollStatus.DISABLED) {
+    return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.DRAFT, primary: VOTE_LIST_NOT_SENT_LABEL };
+  }
+
+  const counts = participation.state === VoteRowParticipationState.PROGRESS ? { responses: participation.responses, invited: participation.invited } : null;
+  if (meLens && isVoteAwaitingMyBallot(vote)) {
+    const secondary = counts ? `${counts.responses} of ${counts.invited} members have voted` : null;
+    return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.WAITING, primary: VOTE_LIST_WAITING_LABEL, secondary };
+  }
+  if (meLens && isVoteBallotReviewable(vote)) {
+    return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.VOTED, primary: VOTE_LIST_YOU_VOTED_LABEL, secondary: votedSecondaryLine(vote, timeZone) };
+  }
+
+  if (counts) {
+    const primary = `${counts.responses} of ${counts.invited} voted`;
+    if (meLens || status !== PollStatus.ACTIVE) return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, primary };
+    const percent = participation.percent;
+    return { kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, primary, secondary: null, percent, ariaLabel: `Turnout: ${primary}, ${percent}%` };
+  }
+
+  return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.UNAVAILABLE, primary: participation.label, secondary: participation.secondaryLabel };
+}
+
+/**
+ * Instant a redesigned votes-list row's date line shows (#7101), or null when there is none: a closed vote's trusted closure
+ * (`voteActualClosureMs`, so an early close shows when it really closed), else the vote's `end_time`.
+ */
+export function getVoteListDeadlineMs(vote: Vote, nowMs: number): number | null {
+  if (normalizePollStatus(vote.status) === PollStatus.ENDED) {
+    const closedMs = voteActualClosureMs(vote, nowMs);
+    if (closedMs !== null) return closedMs;
+  }
+  const endMs = Date.parse(vote.end_time);
+  return Number.isFinite(endMs) ? endMs : null;
+}
+
+/** A votes-list row's date line in the viewer's time zone (#7101), e.g. "Mon, Dec 7 · 5:12 PM"; null for no instant or an unknown zone. */
+export function formatVoteListDeadlineDate(ms: number | null, timeZone: string): string | null {
+  return ms === null ? null : formatInZone(ms, timeZone, VOTE_LIST_DEADLINE_DATE_FORMAT);
+}
+
+/** The viewer's ballot date on a voted votes-list row, in the viewer's time zone (#7101), e.g. "Dec 7"; null when absent or unparseable. */
+export function formatVoteListBallotDate(iso: string | undefined, timeZone: string): string | null {
+  const ms = Date.parse(iso ?? '');
+  return Number.isFinite(ms) ? formatInZone(ms, timeZone, VOTE_LIST_BALLOT_DATE_FORMAT) : null;
+}
+
 function deadlineGroup(vote: Vote, nowMs: number, nextDayStartMs: number): VoteDeadlineGroupKey {
   const endMs = Date.parse(vote.end_time);
   if (!Number.isFinite(endMs)) return VOTE_DEADLINE_GROUP.LATER;
@@ -127,12 +205,31 @@ function openGroupLabel(votes: readonly Vote[]): string {
     : VOTE_LIST_GROUP_LABELS[VOTE_STATUS_GROUP.OPEN];
 }
 
-function buildGroups(votes: readonly Vote[], order: readonly VoteListGroupKey[], keyOf: (vote: Vote) => VoteListGroupKey): VoteListGroup[] {
-  const buckets = new Map<VoteListGroupKey, Vote[]>(order.map((key) => [key, []]));
+function buildGroups<T extends Vote>(votes: readonly T[], order: readonly VoteListGroupKey[], keyOf: (vote: T) => VoteListGroupKey): VoteListGroup<T>[] {
+  const buckets = new Map<VoteListGroupKey, T[]>(order.map((key) => [key, []]));
   votes.forEach((vote) => buckets.get(keyOf(vote))?.push(vote));
   return order
     .map((key) => ({ key, label: VOTE_LIST_GROUP_LABELS[key], urgent: key === VOTE_DEADLINE_GROUP.CLOSES_TODAY, votes: buckets.get(key) ?? [] }))
     .filter((group) => group.votes.length > 0);
+}
+
+function formatInZone(ms: number, timeZone: string, format: string): string | null {
+  try {
+    return formatInTimeZone(ms, timeZone, format);
+  } catch {
+    // An unknown IANA zone throws a RangeError; show nothing rather than a machine-local time.
+    return null;
+  }
+}
+
+/** "Dec 7 · you can change it until it closes", "Dec 7", "You can change it until it closes", or null. */
+function votedSecondaryLine(vote: Vote, timeZone: string): string | null {
+  const date = formatVoteListBallotDate(vote.response_submitted_at, timeZone);
+  const changeAllowed = isVoteChangeAllowed(vote);
+  if (date && changeAllowed) return `${date} · ${VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL}`;
+  if (date) return date;
+  if (changeAllowed) return VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL.charAt(0).toUpperCase() + VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL.slice(1);
+  return null;
 }
 
 function formatDays(days: number): string {

@@ -762,4 +762,44 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(element('votes-redesign-empty')).toBeNull();
     });
   });
+
+  describe('grouped rows clock and tab (#7101)', () => {
+    it('keeps one list instant on the server', async () => {
+      await setup({ stateOnly: STATE_ONLY });
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(read<number>('listNowMs')).toBe(NOW);
+    });
+
+    it('ticks the list clock every minute in the browser, leaving the Me filtering clock alone', async () => {
+      TestBed.overrideProvider(PLATFORM_ID, { useValue: 'browser' });
+      await setup({ stateOnly: STATE_ONLY });
+      const myVotesNowMs = read<number>('myVotesNowMs');
+      expect(read<number>('listNowMs')).toBe(NOW);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(read<number>('listNowMs')).toBe(NOW + 60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(read<number>('listNowMs')).toBe(NOW + 120_000);
+      expect(read<number>('myVotesNowMs')).toBe(myVotesNowMs);
+    });
+
+    it('passes the selected redesign tab and the list clock to the rows table, in Me and management', async () => {
+      await setup();
+      const table = (): VotesTableComponent => fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance as VotesTableComponent;
+
+      expect(table().listTab()).toBe('needs-vote');
+      expect(table().listNowMs()).toBe(read<number>('listNowMs'));
+      call('onRedesignTabChange', 'all');
+      await settle();
+      expect(table().listTab()).toBe('all');
+
+      await management();
+      expect(table().listTab()).toBe('active');
+      call('onRedesignTabChange', 'ended');
+      await settle();
+      expect(table().listTab()).toBe('ended');
+      expect(table().listNowMs()).toBe(read<number>('listNowMs'));
+    });
+  });
 });
