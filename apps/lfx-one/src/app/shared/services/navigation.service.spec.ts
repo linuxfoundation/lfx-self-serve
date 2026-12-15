@@ -28,6 +28,16 @@ function projectPage(): LensItemsResponse {
   return page({ items: [{ uid: 'p1', slug: 'p1', name: 'P1', logoUrl: null, isFoundation: false, formationSubStage: null }] });
 }
 
+/** Mirrors the BFF: a browse first page carries the `selected_uid` item even when it would not otherwise be on it (GH-2995). */
+function browseResponse(_url: string, request: { params: HttpParams }): Observable<LensItemsResponse> {
+  const response = projectPage();
+  const selectedUid = request.params.get('selected_uid');
+  if (selectedUid && !response.items.some((item) => item.uid === selectedUid)) {
+    response.items.push({ uid: selectedUid, slug: selectedUid, name: selectedUid, logoUrl: null, isFoundation: false, formationSubStage: null });
+  }
+  return of(response);
+}
+
 interface SetupOptions {
   activeLens?: string;
   menuLens?: string;
@@ -45,7 +55,7 @@ interface SetupOptions {
 type LensItemsGet = (url: string, request: { params: HttpParams; headers: HttpHeaders }) => Observable<LensItemsResponse>;
 
 function setup(options: SetupOptions = {}) {
-  const http = { get: vi.fn<LensItemsGet>(options.response ?? (() => of(projectPage()))) };
+  const http = { get: vi.fn<LensItemsGet>(options.response ?? browseResponse) };
   const activeLens = signal(options.activeLens ?? 'project');
   const menuLens = signal(options.menuLens ?? options.activeLens ?? 'project');
   const availableLenses = signal<LensOption[]>([]);
@@ -226,6 +236,58 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(t.http.get).toHaveBeenCalledTimes(2);
   });
 
+  it('fetches again within the TTL when the selected context was picked outside the cached list', () => {
+    const t = setup({ selectedProject: SAVED_PROJECT });
+    const service = t.create();
+
+    service.requestLoad('project', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+
+    // A row already in the list: still reusable.
+    t.projectContext.selectedProject.set({ uid: 'p1', name: 'P1', slug: 'p1' });
+    service.requestLoad('project', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(1);
+
+    // Me lens → Open on a project beyond the cached first page.
+    t.projectContext.selectedProject.set({ uid: 'p-outside', name: 'Outside', slug: 'outside' });
+    service.requestLoad('project', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+    expect(t.lastCall().params.get('selected_uid')).toBe('p-outside');
+    expect(
+      service
+        .items('project')()
+        .map((item) => item.uid)
+    ).toContain('p-outside');
+  });
+
+  it('leaves a shown or clearing search to the search stream when the card is hovered or focused', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ items: projectPage().items, next_page_token: 'cursor-2' })) });
+    const service = t.create();
+
+    service.requestLoad('project', 'open');
+    service.setSearchTerm('project', 'acme');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    service.loadNextPage('project');
+    expect(t.http.get).toHaveBeenCalledTimes(3);
+
+    service.requestLoad('project', 'prefetch');
+    expect(t.http.get).toHaveBeenCalledTimes(3);
+    expect(service.hasMore('project')()).toBe(true);
+
+    // Closing the panel clears the term; focus returning to the card must not add a second browse request.
+    service.setSearchTerm('project', '');
+    t.tick();
+    service.requestLoad('project', 'prefetch');
+    expect(t.http.get).toHaveBeenCalledTimes(3);
+
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    expect(t.http.get).toHaveBeenCalledTimes(4);
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('search');
+    expect(t.lastCall().params.has('name')).toBe(false);
+  }, 10000);
+
   it('does not reuse a failed load', () => {
     const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ upstream_failed: true })) });
     const service = t.create();
@@ -304,6 +366,33 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(t.projectContext.clearProject).not.toHaveBeenCalled();
     expect(t.lensService.setLens).not.toHaveBeenCalled();
   });
+
+  it('toasts when a prefetch fails', () => {
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ upstream_failed: true })) });
+    const service = t.create();
+
+    service.requestLoad('project', 'prefetch');
+
+    expect(t.messageService.add).toHaveBeenCalledTimes(1);
+    expect(t.messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Unable to load' }));
+  });
+
+  it('does not toast when a search page or a search-clear page fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ upstream_failed: true })) });
+    const service = t.create();
+
+    service.setSearchTerm('project', 'acme');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    service.setSearchTerm('project', '');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('search');
+    expect(t.messageService.add).not.toHaveBeenCalled();
+  }, 10000);
 
   it('keeps the default-pick failure path: toast and back to the Me lens', () => {
     const t = setup({ response: () => of(page({ upstream_failed: true })) });

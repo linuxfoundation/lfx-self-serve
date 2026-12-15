@@ -157,7 +157,9 @@ export class NavigationService {
   /**
    * Starts a browse (blank-term first page) load of the lens's list (#6981) — the only way one starts outside search;
    * clearing a search back to blank fetches the browse page through `searchTriggered$` instead. Browser only.
-   * Skipped while a load is in flight, and while the loaded browse list is younger than `NAV_LENS_ITEMS_CACHE_TTL_MS`.
+   * Skipped while a load is in flight, while a search is typed, shown or being cleared (the search stream owns the list
+   * then, so a hover mid-search neither re-runs it nor drops its loaded pages), and while the browse list can be reused
+   * (see `isBrowseListReusable`).
    * A default-selection load always goes: it also picks the context, and it supersedes an in-flight load so the
    * default pick cannot be lost to a prefetch that started first.
    */
@@ -168,13 +170,27 @@ export class NavigationService {
     const state = this.getState(lens);
     if (options?.defaultSelection) {
       state.pendingDefaultSelection.set(true);
-    } else if (state.loading() || (state.loaded() && Date.now() < state.expiresAt() && !state.resultsTerm().trim())) {
+    } else if (state.loading() || state.searchTerm().trim() || state.resultsTerm().trim() || this.isBrowseListReusable(lens)) {
       return;
     }
     // Loading from the request, not the fetch: the panel shows its loading row while favorites settle, and a repeat
     // request in that window is deduplicated.
     state.loading.set(true);
     state.reload$.next(trigger);
+  }
+
+  /**
+   * The loaded browse list may be reused while it is younger than `NAV_LENS_ITEMS_CACHE_TTL_MS` and holds the lens's
+   * selected context. A context picked outside the selector (e.g. Me lens → Open) is in the list only when the page was
+   * fetched with its `selected_uid`, so a list without it is fetched again (GH-2995, #6981).
+   */
+  private isBrowseListReusable(lens: NavLens): boolean {
+    const state = this.getState(lens);
+    if (!state.loaded() || Date.now() >= state.expiresAt()) {
+      return false;
+    }
+    const selectedUid = this.selectedContext(lens)?.uid;
+    return !selectedUid || state.items().some((item) => item.uid === selectedUid);
   }
 
   private getState(lens: NavLens): LensState {
