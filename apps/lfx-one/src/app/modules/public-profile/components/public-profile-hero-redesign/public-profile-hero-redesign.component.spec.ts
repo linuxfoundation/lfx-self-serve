@@ -131,15 +131,18 @@ describe('PublicProfileHeroRedesignComponent', () => {
   });
 
   it('falls back to the legacy About when there is no Bio', async () => {
-    const { query } = await render({ ...BASIC, Bio: '' }, 'Old about');
+    const { query } = await render({ ...BASIC, Bio: '' }, '**Old** about');
 
     expect(query('hero-bio')?.querySelector('lfx-markdown-renderer')).not.toBeNull();
+    expect(query('hero-bio')?.querySelector('lfx-markdown-renderer strong')?.textContent).toBe('Old');
+    expect(query('hero-bio')?.textContent?.trim()).toBe('Old about');
   });
 
   it('treats a whitespace-only Bio as empty and shows the legacy About', async () => {
     const { query } = await render({ ...BASIC, Bio: '   ' }, 'Old about');
 
     expect(query('hero-bio')?.querySelector('lfx-markdown-renderer')).not.toBeNull();
+    expect(query('hero-bio')?.textContent?.trim()).toBe('Old about');
   });
 
   it("keeps the Bio's line breaks", async () => {
