@@ -8916,7 +8916,10 @@ export interface AccountMonitorPanelReadState {
   /** A read has answered, so `campaigns` and `note` describe what the panel shows. */
   loaded: boolean;
   campaigns: number;
-  /** What the panel's visible empty state says, repeated verbatim so both audiences hear the same claim. */
+  /**
+   * What the panel's visible empty state says, repeated verbatim so both audiences hear the same claim: its empty
+   * message, or the note under the KPI strip when the totals show delivery with no campaign listed (#7189).
+   */
   emptyMessage: string;
   /** The panel's totals-coverage note, or null when the totals cover every campaign. */
   note: string | null;
@@ -8953,6 +8956,10 @@ export interface AccountMonitorCampaignRowView {
 export interface AccountMonitorPanelView {
   kpis: AccountMonitorKpisView | null;
   rows: AccountMonitorCampaignRowView[];
+  /** No rows and no delivery in the totals: the panel shows its empty state instead of the KPI strip (#7189). */
+  empty: boolean;
+  /** No rows, but the totals show delivery: the note shown under the KPI strip in place of the table (#7189); else null. */
+  emptyListNote: string | null;
 }
 
 /** The Google Ads panel's KPI tiles. */

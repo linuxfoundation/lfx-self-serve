@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MONITOR_DEFAULT_ACCOUNT_OPTION } from '../constants/campaign.constants';
+import { MONITOR_DEFAULT_ACCOUNT_OPTION, MONITOR_NO_ENABLED_CAMPAIGNS_NOTE } from '../constants/campaign.constants';
 import {
   CampaignServiceAccountMonitorCampaign,
   CampaignServiceMonitorScope,
@@ -155,4 +155,25 @@ export function campaignMonitorGoogleAccountNote(
     return `Read from Google Ads account ${accountId}, the LF shared account, shown account-wide. This project has no Google Ads account bound of its own.`;
   }
   return null;
+}
+
+/**
+ * True when a Monitor panel's account totals show delivery in the window: spend, impressions or clicks above 0 (#7189).
+ * Missing totals (a read that failed or has not loaded) show none.
+ */
+export function hasAccountDelivery(totals: { spend: number; impressions: number; clicks: number } | null | undefined): boolean {
+  return !!totals && (totals.spend > 0 || totals.impressions > 0 || totals.clicks > 0);
+}
+
+/**
+ * The note a Monitor panel shows under its KPI strip, in place of the campaign table, when it lists no campaign but its
+ * totals show delivery (#7189): an account-wide read lists only enabled campaigns, while its totals cover every
+ * campaign that ran in the window. `null` when the panel lists campaigns, or when the account delivered nothing, which
+ * keeps the panel's empty state.
+ */
+export function campaignMonitorEmptyListNote(
+  campaignCount: number,
+  totals: { spend: number; impressions: number; clicks: number } | null | undefined
+): string | null {
+  return campaignCount === 0 && hasAccountDelivery(totals) ? MONITOR_NO_ENABLED_CAMPAIGNS_NOTE : null;
 }

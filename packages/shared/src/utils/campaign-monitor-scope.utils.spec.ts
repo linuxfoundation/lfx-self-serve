@@ -3,13 +3,16 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { MONITOR_NO_ENABLED_CAMPAIGNS_NOTE } from '../constants/campaign.constants';
 import {
   campaignMonitorActionItemManagedElsewhere,
+  campaignMonitorEmptyListNote,
   campaignMonitorGoogleAccountNote,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
   campaignMonitorScope,
   campaignMonitorSystemAccountNote,
+  hasAccountDelivery,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
   withAccountWideSystemAccountRead,
@@ -186,5 +189,32 @@ describe('campaignMonitorGoogleAccountNote', () => {
     ],
   ] as const)('%s, %s, account-wide %s -> %s', (origin, accountId, accountWide, want) => {
     expect(campaignMonitorGoogleAccountNote(origin, accountId, accountWide)).toBe(want);
+  });
+});
+
+// An account-wide read lists only enabled campaigns while its totals cover every campaign that ran (#7189).
+describe('hasAccountDelivery', () => {
+  const none = { spend: 0, impressions: 0, clicks: 0 };
+  it.each([
+    ['no totals', null, false],
+    ['missing totals', undefined, false],
+    ['all zero', none, false],
+    ['spend only', { ...none, spend: 969.81 }, true],
+    ['impressions only', { ...none, impressions: 39806 }, true],
+    ['clicks only', { ...none, clicks: 142 }, true],
+  ] as const)('%s -> %s', (_name, totals, want) => {
+    expect(hasAccountDelivery(totals)).toBe(want);
+  });
+});
+
+describe('campaignMonitorEmptyListNote', () => {
+  const delivered = { spend: 969.81, impressions: 39806, clicks: 142 };
+  it.each([
+    ['no campaigns, totals show delivery: the note', 0, delivered, MONITOR_NO_ENABLED_CAMPAIGNS_NOTE],
+    ['no campaigns, zero totals: the empty state', 0, { spend: 0, impressions: 0, clicks: 0 }, null],
+    ['no campaigns, no totals: the empty state', 0, null, null],
+    ['campaigns listed: the table', 2, delivered, null],
+  ] as const)('%s', (_name, count, totals, want) => {
+    expect(campaignMonitorEmptyListNote(count, totals)).toBe(want);
   });
 });

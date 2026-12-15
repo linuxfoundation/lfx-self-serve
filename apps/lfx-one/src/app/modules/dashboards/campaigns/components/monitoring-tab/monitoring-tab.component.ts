@@ -26,6 +26,7 @@ import {
   parseCampaignName,
 } from '@lfx-one/shared/constants';
 import {
+  campaignMonitorEmptyListNote,
   campaignMonitorGoogleAccountNote,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
@@ -161,7 +162,9 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly linkedInEmptyMessage = computed(
     () => this.linkedInData()?.systemAccountRead?.emptyMessage ?? 'No active LinkedIn campaigns found for this account.'
   );
-  protected readonly linkedInSystemAccountNote = computed(() => this.systemAccountNote('linkedin', this.linkedInData()?.systemAccountRead));
+  protected readonly linkedInSystemAccountNote = computed(() =>
+    this.linkedInView()?.emptyListNote ? null : this.systemAccountNote('linkedin', this.linkedInData()?.systemAccountRead)
+  );
   protected readonly linkedInPulledAt = computed(() => {
     const pulledAt = this.linkedInData()?.pulledAt;
     return pulledAt ? new Date(pulledAt).toLocaleString('en-US') : null;
@@ -178,7 +181,9 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly redditEmptyMessage = computed(
     () => this.redditData()?.systemAccountRead?.emptyMessage ?? 'No active Reddit campaigns found for this account.'
   );
-  protected readonly redditSystemAccountNote = computed(() => this.systemAccountNote('reddit', this.redditData()?.systemAccountRead));
+  protected readonly redditSystemAccountNote = computed(() =>
+    this.redditView()?.emptyListNote ? null : this.systemAccountNote('reddit', this.redditData()?.systemAccountRead)
+  );
   protected readonly redditPulledAt = computed(() => {
     const pulledAt = this.redditData()?.pulledAt;
     return pulledAt ? new Date(pulledAt).toLocaleString('en-US') : null;
@@ -209,7 +214,9 @@ export class MonitoringTabComponent implements OnInit {
   /** The connection's named-currency format; never applied to legacy figures, which keep their `$`. */
   private readonly metaNamedCurrencyFormat = computed(() => (this.metaAmountsInAccountCurrency() ? this.namedCurrencyFormat(this.metaData()?.currency) : null));
   protected readonly metaEmptyMessage = computed(() => this.metaData()?.systemAccountRead?.emptyMessage ?? 'No active Meta campaigns found for this account.');
-  protected readonly metaSystemAccountNote = computed(() => this.systemAccountNote('meta', this.metaData()?.systemAccountRead));
+  protected readonly metaSystemAccountNote = computed(() =>
+    this.metaView()?.emptyListNote ? null : this.systemAccountNote('meta', this.metaData()?.systemAccountRead)
+  );
   protected readonly metaPulledAt = computed(() => {
     const pulledAt = this.metaData()?.pulledAt;
     return pulledAt ? new Date(pulledAt).toLocaleString('en-US') : null;
@@ -359,6 +366,10 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly googleTotalsNote = computed(() => this.totalsCoverageNote(this.campaigns()));
   protected readonly pulledAt = computed(() => this.monitorData()?.pulledAt ?? '');
   protected readonly hasCampaigns = computed(() => this.campaigns().length > 0);
+  /** The note under the Google KPI strip when no campaign is listed but the totals show delivery (#7189); else null. */
+  protected readonly googleEmptyListNote = computed(() => campaignMonitorEmptyListNote(this.campaigns().length, this.accountTotals()));
+  /** No campaign listed and no delivery in the totals: the Google panel shows its empty state (#7189). */
+  protected readonly googleEmpty = computed(() => !this.hasCampaigns() && this.googleEmptyListNote() === null);
 
   /**
    * Account CTR, or NULL when it cannot be computed.
@@ -1002,7 +1013,7 @@ export class MonitoringTabComponent implements OnInit {
           error: this.linkedInError(),
           loaded: this.linkedInData() !== null,
           campaigns: this.linkedInCampaigns().length,
-          emptyMessage: this.linkedInEmptyMessage(),
+          emptyMessage: this.linkedInView()?.emptyListNote ?? this.linkedInEmptyMessage(),
           note: this.linkedInTotalsNote(),
         };
       case 'reddit':
@@ -1012,7 +1023,7 @@ export class MonitoringTabComponent implements OnInit {
           error: this.redditError(),
           loaded: this.redditData() !== null,
           campaigns: this.redditCampaigns().length,
-          emptyMessage: this.redditEmptyMessage(),
+          emptyMessage: this.redditView()?.emptyListNote ?? this.redditEmptyMessage(),
           note: this.redditTotalsNote(),
         };
       case 'meta':
@@ -1022,7 +1033,7 @@ export class MonitoringTabComponent implements OnInit {
           error: this.metaError(),
           loaded: this.metaData() !== null,
           campaigns: this.metaCampaigns().length,
-          emptyMessage: this.metaEmptyMessage(),
+          emptyMessage: this.metaView()?.emptyListNote ?? this.metaEmptyMessage(),
           note: this.metaTotalsNote(),
         };
       default:
@@ -1032,7 +1043,7 @@ export class MonitoringTabComponent implements OnInit {
           error: this.reportBackedError(),
           loaded: this.reportBackedData() !== null,
           campaigns: this.reportBackedCampaigns().length,
-          emptyMessage: `No ${this.reportBackedLabel()} campaigns found for this account.`,
+          emptyMessage: this.reportBackedView()?.emptyListNote ?? `No ${this.reportBackedLabel()} campaigns found for this account.`,
           note: this.reportBackedTotalsNote(),
         };
     }
@@ -1335,7 +1346,9 @@ export class MonitoringTabComponent implements OnInit {
         ...extension,
       };
     });
-    return { kpis, rows };
+    // An account-wide read lists only enabled campaigns while its totals cover every campaign that ran (#7189).
+    const emptyListNote = campaignMonitorEmptyListNote(rows.length, totals);
+    return { kpis, rows, empty: rows.length === 0 && emptyListNote === null, emptyListNote };
   }
 
   private initHubSpotView(): Signal<HubSpotMonitorView | null> {
@@ -1546,6 +1559,8 @@ export class MonitoringTabComponent implements OnInit {
    * The note under a panel read through the LF system account (#5889): which ad account campaign-service
    * read, and which campaigns are shown (only this project's, or every one on an account-wide read). NULL on a
    * read through the project's own connection, on the legacy path, and when the read named no account.
+   * Each panel also drops it while its empty-list note shows (#7189): saying which campaigns are shown would
+   * contradict a note that no campaign is listed.
    */
   private systemAccountNote(panel: MonitorConnectionPlatform, read: MonitorSystemAccountRead | undefined): string | null {
     return campaignMonitorSystemAccountNote(this.paidPanelLabel(panel), read);
