@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { FORMATION_RECORD_ERROR_MESSAGES, FORMATION_SOURCES_EDITABLE_KEYS, UUID_REGEX } from '@lfx-one/shared/constants';
+import { FORMATION_RECORD_ERROR_MESSAGES, FORMATION_SOURCE_UID_SHAPE, FORMATION_SOURCES_EDITABLE_KEYS } from '@lfx-one/shared/constants';
 import { nullifyEmptyStrings } from '@lfx-one/shared/utils';
 
 import { ServiceValidationError } from '../errors';
@@ -11,7 +11,8 @@ import type { UpdateFormationSourcesRequest } from '@lfx-one/shared/interfaces';
 const INVALID = FORMATION_RECORD_ERROR_MESSAGES.invalidValue;
 
 /**
- * Validates a formation-sources body before any upstream call and returns only the recognised keys. A value is a UUID, or an empty
+ * Validates a formation-sources body before any upstream call and returns only the recognised keys. A committee value is a UUID and a mailing list value is an id of
+ * letters, digits, `.`, `_` and `-` (v1 lists use a numeric one); either may be an empty
  * string (null counts as empty) to clear the marker. Throws {@link ServiceValidationError} (400) for anything else, an unknown key,
  * or a body with no recognised key.
  */
@@ -39,7 +40,7 @@ export function validateFormationSourcesBody(body: unknown): UpdateFormationSour
       throw ServiceValidationError.forField(key, INVALID);
     }
     const trimmed = value.trim();
-    if (trimmed !== '' && !UUID_REGEX.test(trimmed)) {
+    if (trimmed !== '' && !FORMATION_SOURCE_UID_SHAPE[key].test(trimmed)) {
       throw ServiceValidationError.forField(key, INVALID);
     }
     result[key] = trimmed;
