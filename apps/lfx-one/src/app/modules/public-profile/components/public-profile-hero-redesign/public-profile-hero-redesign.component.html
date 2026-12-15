@@ -80,13 +80,17 @@
     </div>
   }
 
-  <!-- The long-form About when there is one, else the short Bio. -->
-  @if (about()) {
+  <!-- The Bio the owner edits in Personal information; the legacy About only when there is no Bio. -->
+  @if (bio()) {
+    <!-- Bound as text so the template's own line breaks never show: pre-line keeps only the bio's. -->
+    <p
+      class="m-0 mt-[16px] max-w-[75%] whitespace-pre-line text-[14px] leading-[1.55] text-ui-neutral-700 max-[640px]:max-w-full"
+      [textContent]="bio()"
+      data-testid="hero-bio"></p>
+  } @else if (about()) {
     <!-- The renderer's prose sizing and colours give way here (`.hero-about` in the stylesheet), so About reads at 14px/1.55 in the page's theme, like the Bio. -->
     <div class="hero-about mt-[16px] max-w-[75%] text-[14px] leading-[1.55] text-ui-neutral-700 max-[640px]:max-w-full" data-testid="hero-bio">
       <lfx-markdown-renderer [content]="about()"></lfx-markdown-renderer>
     </div>
-  } @else if (bio()) {
-    <p class="m-0 mt-[16px] max-w-[75%] text-[14px] leading-[1.55] text-ui-neutral-700 max-[640px]:max-w-full" [textContent]="bio()" data-testid="hero-bio"></p>
   }
 </section>

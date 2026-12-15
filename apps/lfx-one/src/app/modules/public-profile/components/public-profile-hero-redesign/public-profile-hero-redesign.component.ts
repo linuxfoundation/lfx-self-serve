@@ -20,6 +20,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 })
 export class PublicProfileHeroRedesignComponent {
   public readonly basic = input<PublicProfileBasic | null>(null);
+  /** The legacy About text from the old profile, shown only when `basic.Bio` is empty. */
   public readonly about = input<string>('');
 
   protected readonly copy = PUBLIC_PROFILE_HERO_COPY;
