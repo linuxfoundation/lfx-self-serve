@@ -33,6 +33,7 @@ const getProjectFormation = vi.fn();
 const getFormationsQueue = vi.fn();
 
 vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
+vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources: vi.fn() } }));
 vi.mock('../services/formation.service', () => ({
   formationService: {
     assertFormationMutable,

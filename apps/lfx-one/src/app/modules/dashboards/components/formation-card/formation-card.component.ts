@@ -6,9 +6,16 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { environment } from '@environments/environment';
-import { FORMATION_RECORD_ERROR_MESSAGES, FORMATION_RECORD_SUCCESS_MESSAGE } from '@lfx-one/shared/constants';
-import type { FormationCardRecord, FormationCardView, FormationRecordEditDrawerData, UpdateFormationRecordRequest } from '@lfx-one/shared/interfaces';
+import { FORMATION_RECORD_ERROR_MESSAGES, FORMATION_RECORD_SUCCESS_MESSAGE, FORMATION_SOURCES_SUCCESS_MESSAGE } from '@lfx-one/shared/constants';
+import type {
+  FormationCardRecord,
+  FormationCardView,
+  FormationRecordEditDrawerData,
+  UpdateFormationRecordRequest,
+  UpdateFormationSourcesRequest,
+} from '@lfx-one/shared/interfaces';
 import { formatAnnouncementDateLabel, getFormationSubStageLabel } from '@lfx-one/shared/utils';
+import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
 import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
@@ -77,6 +84,7 @@ import { FormationRecordEditDrawerComponent } from '../formation-record-edit-dra
 export class FormationCardComponent {
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectService = inject(ProjectService);
+  private readonly formationService = inject(FormationService);
   private readonly drawerService = inject(UiDrawerService);
   private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
@@ -160,9 +168,10 @@ export class FormationCardComponent {
     // animation starts) and again once `closed` fires, so a failure in either window is surfaced as a toast.
     let dismissing = false;
     const save = (changes: UpdateFormationRecordRequest): Observable<void> => this.saveRecord(projectUid, changes, () => dismissing);
+    const saveSources = (changes: UpdateFormationSourcesRequest): Observable<void> => this.saveSources(projectUid, changes, () => dismissing);
     this.drawerService
       .open<boolean, FormationRecordEditDrawerData, FormationRecordEditDrawerComponent>(FormationRecordEditDrawerComponent, {
-        data: { projectUid, save },
+        data: { projectUid, save, saveSources },
         width: 520,
         // Never blocks: the write is the card's, so closing mid-PUT is safe. It only records that the drawer is on its way out.
         canClose: () => {
@@ -187,14 +196,31 @@ export class FormationCardComponent {
    * attached; otherwise the drawer is gone or going, so it is surfaced as a toast instead of an inline message nobody can see.
    */
   private saveRecord(projectUid: string, changes: UpdateFormationRecordRequest, isDismissing: () => boolean): Observable<void> {
+    return this.runDetached(this.projectService.updateFormationRecord(projectUid, changes), isDismissing, () => {
+      this.messageService.add({ severity: 'success', summary: 'Saved', detail: FORMATION_RECORD_SUCCESS_MESSAGE });
+      this.projectContextService.refreshActiveProject(projectUid);
+      if (!this.destroyed && this.projectUid() === projectUid) {
+        this.recordSaved.emit();
+      }
+    });
+  }
+
+  /**
+   * The formation committee and mailing list markers (#7190) live in the project's settings, a different upstream resource from the record,
+   * so this is its own write. It is sent together with {@link saveRecord} when both changed, and has the same detached outcome handling.
+   */
+  private saveSources(projectUid: string, changes: UpdateFormationSourcesRequest, isDismissing: () => boolean): Observable<void> {
+    return this.runDetached(this.formationService.updateFormationSources(projectUid, changes), isDismissing, () => {
+      this.messageService.add({ severity: 'success', summary: 'Saved', detail: FORMATION_SOURCES_SUCCESS_MESSAGE });
+    });
+  }
+
+  /** Runs one write detached from the drawer and replays its outcome (a next/complete, or the HTTP error) to whoever is still listening. */
+  private runDetached(request$: Observable<unknown>, isDismissing: () => boolean, onSuccess: () => void): Observable<void> {
     const outcome = new ReplaySubject<void>(1);
-    this.projectService.updateFormationRecord(projectUid, changes).subscribe({
+    request$.subscribe({
       next: () => {
-        this.messageService.add({ severity: 'success', summary: 'Saved', detail: FORMATION_RECORD_SUCCESS_MESSAGE });
-        this.projectContextService.refreshActiveProject(projectUid);
-        if (!this.destroyed && this.projectUid() === projectUid) {
-          this.recordSaved.emit();
-        }
+        onSuccess();
         outcome.next();
         outcome.complete();
       },

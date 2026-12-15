@@ -5,6 +5,7 @@ import { FormationActionType, FormationOwnerTeam, FormationTemplateSectionKey } 
 import type { Observable } from 'rxjs';
 
 import type { TagSeverity } from './components.interface';
+import { UpdateFormationSourcesRequest } from './formation-sources.interface';
 import { Project, UpdateFormationRecordRequest } from './project.interface';
 
 /**
@@ -948,4 +949,10 @@ export interface FormationRecordEditDrawerData {
    * the outcome (a replayed next/complete, or the HTTP error) to whoever is still listening.
    */
   save: (changes: UpdateFormationRecordRequest) => Observable<void>;
+  /**
+   * Sends changes to the formation committee and mailing list markers (#7190). Owned by the card like `save`, so it also runs to
+   * completion if the drawer is dismissed. The two writes target different upstream resources and are sent together, never one after the
+   * other, so dismissing the drawer between them cannot drop the second.
+   */
+  saveSources: (changes: UpdateFormationSourcesRequest) => Observable<void>;
 }

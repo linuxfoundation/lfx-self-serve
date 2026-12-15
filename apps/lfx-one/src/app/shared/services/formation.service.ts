@@ -9,8 +9,11 @@ import type {
   FormationCompaniesResponse,
   FormationPipelineResponse,
   FormationPipelineSummary,
+  FormationSourceMarkers,
+  FormationSourcesResponse,
   FormationsQueueResponse,
   MyFormationsResponse,
+  UpdateFormationSourcesRequest,
 } from '@lfx-one/shared/interfaces';
 import { createUnavailableFormationPeopleResponse, FORMATION_PIPELINE_API_PATH } from '@lfx-one/shared/constants';
 import { BehaviorSubject, catchError, Observable, of, shareReplay, switchMap, tap } from 'rxjs';
@@ -103,6 +106,16 @@ export class FormationService {
   /** #5477 — companies found in the project's committees, last past meetings and mailing lists. Formation team only: a 403 means the section is not for this viewer. */
   public getFormationCompanies(projectUid: string): Observable<FormationCompaniesResponse> {
     return this.http.get<FormationCompaniesResponse>(`/api/formations/${encodeURIComponent(projectUid)}/companies`);
+  }
+
+  /** #7190 — the project's formation committee and mailing list markers plus its own committees and mailing lists to pick from. Formation team only. */
+  public getFormationSources(projectUid: string): Observable<FormationSourcesResponse> {
+    return this.http.get<FormationSourcesResponse>(`/api/formations/${encodeURIComponent(projectUid)}/sources`);
+  }
+
+  /** #7190 — sets or clears the markers. Only the keys in `request` change; an empty string clears. */
+  public updateFormationSources(projectUid: string, request: UpdateFormationSourcesRequest): Observable<FormationSourceMarkers> {
+    return this.http.put<FormationSourceMarkers>(`/api/formations/${encodeURIComponent(projectUid)}/sources`, request);
   }
 
   public getFormationPipeline(foundationUid?: string | null, search?: string): Observable<FormationPipelineResponse> {

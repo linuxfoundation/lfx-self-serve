@@ -47,6 +47,7 @@ vi.mock('../helpers/validation.helper', async () => {
 });
 
 vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
+vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources: vi.fn() } }));
 vi.mock('../services/formation.service', () => ({
   formationService: { getFormationPeople, getFormationsQueue, updateFormationItem, updateFormationItemAssignment, updateFormationItemStatus },
 }));

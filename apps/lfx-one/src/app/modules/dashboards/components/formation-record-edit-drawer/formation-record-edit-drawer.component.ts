@@ -12,13 +12,26 @@ import {
   FORMATION_RECORD_EDITABLE_KEYS,
   FORMATION_RECORD_ERROR_MESSAGES,
   FORMATION_RECORD_SELECTABLE_STAGES,
+  FORMATION_SOURCES_ERROR_MESSAGES,
   FORMATION_TEAM_REQUIRED_CODE,
+  INVALID_FORMATION_SOURCE_CODE,
   PROJECT_FORMATION_STAGE_LABELS,
   PROJECT_LEGAL_ENTITY_TYPES,
 } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import { getFormationStageDisplayLabel } from '@lfx-one/shared/utils';
-import type { FormationRecordEditDrawerData, FormationRecordValues, Project, UpdateFormationRecordRequest } from '@lfx-one/shared/interfaces';
+import type {
+  FormationRecordEditDrawerData,
+  FormationRecordValues,
+  FormationSourceOption,
+  FormationSourcePickerOption,
+  FormationWriteError,
+  FormationWriteOutcome,
+  Project,
+  UpdateFormationRecordRequest,
+  UpdateFormationSourcesRequest,
+} from '@lfx-one/shared/interfaces';
+import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
@@ -26,15 +39,17 @@ import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { MessageService } from 'primeng/api';
-import { finalize } from 'rxjs';
+import { catchError, defaultIfEmpty, finalize, forkJoin, map, Observable, of, Subscription } from 'rxjs';
 
 /**
- * Edit panel for a project's stage and legal entity (#5134), opened from the Formation sidebar card
- * through `UiDrawerService` (`docs/architecture/frontend/drawer-pattern.md`: new drawers use the uikit
- * drawer so focus entry/return, the dialog name and Escape are handled). The record is read once when
- * the drawer opens; only the fields the user actually changed are sent (the BFF merges them onto the
- * stored record), and the write itself is owned by the card (`data.save`) so it completes even if this drawer is
- * dismissed mid-request; the drawer only reports the outcome. Moving to Active, Archived or Formation - Disengaged asks for a confirmation first —
+ * Edit panel for a project's stage and legal entity (#5134), opened from the Formation sidebar card through `UiDrawerService`
+ * (`docs/architecture/frontend/drawer-pattern.md`: new drawers use the uikit drawer so focus entry/return, the dialog name and
+ * Escape are handled). For the formation team it also sets the project's formation committee and formation mailing list (#7190).
+ * Those markers live in project settings, a different upstream resource from the record, so they are loaded and written separately:
+ * the record and the markers are sent together and each reports its own outcome. The record is read once when the drawer opens;
+ * only the fields the user actually changed are sent (the BFF merges them onto the stored record). Both writes are owned by the card
+ * (`data.save` and `data.saveSources`) so they complete even if this drawer is dismissed mid-request; the drawer only reports the
+ * outcomes. Moving to Active, Archived or Formation - Disengaged asks for a confirmation first —
  * warn, never block — since those complete or freeze the checklist. Closes with `true` after a save.
  */
 @Component({
@@ -47,6 +62,7 @@ export class FormationRecordEditDrawerComponent {
   private readonly data = inject<FormationRecordEditDrawerData>(DIALOG_DATA);
   private readonly dialogRef = inject<DialogRef<boolean>>(DialogRef);
   private readonly projectService = inject(ProjectService);
+  private readonly formationService = inject(FormationService);
   private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -56,6 +72,19 @@ export class FormationRecordEditDrawerComponent {
   protected readonly formationDate = signal('');
   protected readonly dissolutionDate = signal('');
   protected readonly documentUrl = signal('');
+
+  /** The picked formation committee / mailing list; '' selects "Not set", which is how a marker is cleared. */
+  protected readonly formationCommitteeUid = signal('');
+  protected readonly formationMailingListUid = signal('');
+  protected readonly committeeOptions = signal<FormationSourceOption[]>([]);
+  protected readonly mailingListOptions = signal<FormationSourceOption[]>([]);
+  protected readonly sourcesLoading = signal(true);
+  protected readonly sourcesLoadFailed = signal(false);
+  private sourcesLoadSubscription: Subscription | null = null;
+  /** A write failed but the inline outcome was not shown yet (the other write is still pending). */
+  private unshownFailure = false;
+  protected readonly sourcesLoadFailedMessage = FORMATION_SOURCES_ERROR_MESSAGES.loadFailed;
+  private readonly sourcesBaseline = signal<UpdateFormationSourcesRequest>({});
 
   protected readonly loading = signal(true);
   protected readonly loadFailed = signal(false);
@@ -83,14 +112,26 @@ export class FormationRecordEditDrawerComponent {
   protected readonly showDissolutionDate = computed(() => this.stage() === ProjectStage.Archived);
   protected readonly confirmationMessage = computed(() => this.buildConfirmationMessage(this.stage() ?? ''));
 
+  /** A stored marker that is not among the project's own records stays visible (and clearable) rather than reading as "Not set". */
+  protected readonly committeePickerOptions = computed(() => this.withStoredOption(this.committeeOptions(), this.sourcesBaseline().formation_committee_uid));
+  protected readonly mailingListPickerOptions = computed(() =>
+    this.withStoredOption(this.mailingListOptions(), this.sourcesBaseline().formation_mailing_list_uid)
+  );
+
   public constructor() {
     this.loadRecord();
+    this.loadSources();
   }
 
   protected onReload(): void {
     this.errorMessage.set(null);
     this.conflict.set(false);
     this.loadRecord();
+    this.loadSources();
+  }
+
+  protected onReloadSources(): void {
+    this.loadSources();
   }
 
   protected onCancel(): void {
@@ -107,49 +148,167 @@ export class FormationRecordEditDrawerComponent {
     this.dissolutionDateError.set(null);
 
     const changes = this.collectChanges();
-    if (Object.keys(changes).length === 0) {
+    const sourceChanges = this.collectSourceChanges();
+    const hasRecordChanges = Object.keys(changes).length > 0;
+    if (!hasRecordChanges && Object.keys(sourceChanges).length === 0) {
       this.messageService.add({ severity: 'info', summary: 'Nothing to save', detail: 'No changes were made.' });
       return;
     }
 
+    // The record rules below apply only when a record field changed; a markers-only save must not be blocked by them.
+    if (hasRecordChanges && this.recordChecksStopSave(changes)) {
+      return;
+    }
+
+    this.submit(changes, sourceChanges);
+  }
+
+  /** Runs the record checks and surfaces the first failure inline (or asks for the stage confirmation). Returns true when the save must stop. */
+  private recordChecksStopSave(changes: UpdateFormationRecordRequest): boolean {
     // Validated on the effective values the user sees — a stored date satisfies Archived without being resent.
     if (this.normalize(this.stage()) === ProjectStage.Archived && !this.normalize(this.dissolutionDate())) {
       this.dissolutionDateError.set(FORMATION_RECORD_ERROR_MESSAGES.archivedNeedsDissolutionDate);
-      return;
+      return true;
     }
     const invalidDate = (['formation_date', 'entity_dissolution_date'] as const).some(
       (key) => !!changes[key] && !FORMATION_RECORD_DATE_PATTERN.test(changes[key] as string)
     );
     if (invalidDate) {
       this.errorMessage.set(FORMATION_RECORD_ERROR_MESSAGES.invalidValue);
-      return;
+      return true;
     }
 
     if (changes.stage && FORMATION_RECORD_CONFIRM_STAGES.includes(changes.stage as ProjectStage) && !this.confirming()) {
       this.confirmingStage.set(changes.stage);
-      return;
+      return true;
     }
 
-    this.submit(changes);
+    return false;
   }
 
-  private submit(changes: UpdateFormationRecordRequest): void {
+  /**
+   * Sends the record and the markers together, each only when it changed. They are different upstream resources, so neither depends on
+   * the other and both writes are in flight before either answers (the card owns both, so dismissing the drawer cannot drop one). Each
+   * reports its own outcome: when only one fails, the one that saved is kept as the new baseline and the message says which is which.
+   */
+  private submit(changes: UpdateFormationRecordRequest, sourceChanges: UpdateFormationSourcesRequest): void {
     this.saving.set(true);
-    // UI-only subscription: tearing the drawer down stops listening, not the write (the card owns that).
-    this.data
-      .save(changes)
+    const sent = this.currentSourceValues();
+    const sentRecord = this.currentValues();
+    // UI-only subscription: tearing the drawer down stops listening, not the writes (the card owns those).
+    forkJoin([
+      this.settle(Object.keys(changes).length > 0 ? this.data.save(changes) : null),
+      this.settle(Object.keys(sourceChanges).length > 0 ? this.data.saveSources(sourceChanges) : null),
+    ])
       .pipe(
-        finalize(() => this.saving.set(false)),
+        finalize(() => {
+          this.saving.set(false);
+          // The drawer went away while one write was still pending after another had already failed: nobody saw that failure inline.
+          if (this.unshownFailure) {
+            this.unshownFailure = false;
+            this.messageService.add({ severity: 'error', summary: 'Not saved', detail: FORMATION_RECORD_ERROR_MESSAGES.generic });
+          }
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(([record, sources]) => {
+        this.unshownFailure = false;
+        const failures = [record, sources].filter((outcome): outcome is FormationWriteOutcome => !!outcome && !outcome.ok);
+        if (failures.length === 0) {
+          this.dialogRef.close(true);
+          return;
+        }
+        this.confirmingStage.set(null);
+        if (record?.ok) this.baseline.set(sentRecord);
+        if (sources?.ok) this.sourcesBaseline.set(sent);
+        // A conflict on either write wins, so "Reload latest" is offered even when the other write failed for another reason.
+        const conflictError = failures.map((outcome) => outcome.error).find((error) => error?.status === 409);
+        const error: FormationWriteError = conflictError ?? failures[0].error ?? { status: 0 };
+        this.conflict.set(!!conflictError);
+        if (record?.ok && sources && !sources.ok) {
+          this.errorMessage.set(`${FORMATION_SOURCES_ERROR_MESSAGES.savedRecordOnly} ${this.messageForError(error, true)}`);
+        } else if (sources?.ok && record && !record.ok) {
+          this.errorMessage.set(`${FORMATION_SOURCES_ERROR_MESSAGES.savedSourcesOnly} ${this.messageForError(error)}`);
+        } else {
+          this.errorMessage.set(this.messageForError(error, !record && !!sources));
+        }
+      });
+  }
+
+  /** Turns one write into a value that never errors, so both writes can be waited on together and told apart. */
+  private settle(write$: Observable<void> | null): Observable<FormationWriteOutcome | null> {
+    if (!write$) {
+      return of(null);
+    }
+    const ok: FormationWriteOutcome = { ok: true };
+    return write$.pipe(
+      map(() => ok),
+      catchError((error: HttpErrorResponse) => {
+        this.unshownFailure = true;
+        return of<FormationWriteOutcome>({ ok: false, error });
+      }),
+      defaultIfEmpty(null)
+    );
+  }
+
+  /** Reads the project's markers and the committees and mailing lists to pick from. A failed read shows a retry and never blocks the record fields. */
+  private loadSources(): void {
+    // A newer read replaces an older one still in flight, so a late response or failure cannot overwrite the newer result.
+    this.sourcesLoadSubscription?.unsubscribe();
+    this.sourcesLoading.set(true);
+    this.sourcesLoadFailed.set(false);
+    this.sourcesLoadSubscription = this.formationService
+      .getFormationSources(this.data.projectUid)
+      .pipe(
+        finalize(() => this.sourcesLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: () => this.dialogRef.close(true),
-        error: (error: HttpErrorResponse) => {
-          this.confirmingStage.set(null);
-          this.conflict.set(error.status === 409);
-          this.errorMessage.set(this.messageForError(error));
+        next: (response) => {
+          const stored: UpdateFormationSourcesRequest = {
+            formation_committee_uid: response.formation_committee_uid ?? '',
+            formation_mailing_list_uid: response.formation_mailing_list_uid ?? '',
+          };
+          this.committeeOptions.set(response.committees);
+          this.mailingListOptions.set(response.mailing_lists);
+          this.sourcesBaseline.set(stored);
+          this.formationCommitteeUid.set(stored.formation_committee_uid ?? '');
+          this.formationMailingListUid.set(stored.formation_mailing_list_uid ?? '');
         },
+        error: () => this.sourcesLoadFailed.set(true),
       });
+  }
+
+  /** Only the markers whose value differs from what was loaded; `''` clears. Nothing is sent while the options failed to load. */
+  private collectSourceChanges(): UpdateFormationSourcesRequest {
+    if (this.sourcesLoading() || this.sourcesLoadFailed()) {
+      return {};
+    }
+    const baseline = this.sourcesBaseline();
+    const current = this.currentSourceValues();
+    const changes: UpdateFormationSourcesRequest = {};
+    if (current.formation_committee_uid !== (baseline.formation_committee_uid ?? '')) {
+      changes.formation_committee_uid = current.formation_committee_uid;
+    }
+    if (current.formation_mailing_list_uid !== (baseline.formation_mailing_list_uid ?? '')) {
+      changes.formation_mailing_list_uid = current.formation_mailing_list_uid;
+    }
+    return changes;
+  }
+
+  private currentSourceValues(): UpdateFormationSourcesRequest {
+    return {
+      formation_committee_uid: this.normalize(this.formationCommitteeUid()),
+      formation_mailing_list_uid: this.normalize(this.formationMailingListUid()),
+    };
+  }
+
+  private withStoredOption(options: FormationSourceOption[], storedUid: string | undefined): FormationSourcePickerOption[] {
+    const mapped = options.map((option) => ({ value: option.uid, label: option.name, disabled: false }));
+    if (storedUid && !options.some((option) => option.uid === storedUid)) {
+      return [{ value: storedUid, label: 'Not on this project', disabled: true }, ...mapped];
+    }
+    return mapped;
   }
 
   /** Reads the stored record once for this open; a failed read shows a retry instead of a stale form. */
@@ -216,10 +375,16 @@ export class FormationRecordEditDrawerComponent {
     return (value ?? '').trim();
   }
 
-  private messageForError(error: HttpErrorResponse): string {
+  private messageForError(error: FormationWriteError, markersOnly = false): string {
     const code = (error.error as { code?: string } | null)?.code;
+    if (error.status === 403 && markersOnly && code === FORMATION_TEAM_REQUIRED_CODE) {
+      return FORMATION_SOURCES_ERROR_MESSAGES.notFormationTeam;
+    }
     if (error.status === 403) {
       return code === FORMATION_TEAM_REQUIRED_CODE ? FORMATION_RECORD_ERROR_MESSAGES.notFormationTeam : FORMATION_RECORD_ERROR_MESSAGES.notWriter;
+    }
+    if (error.status === 400 && (error.error as { code?: string } | null)?.code === INVALID_FORMATION_SOURCE_CODE) {
+      return FORMATION_SOURCES_ERROR_MESSAGES.invalidSource;
     }
     if (error.status === 400) {
       // Only the Archived rule (e.g. another writer cleared the stored date) has its own code; a malformed date on the same field stays generic.
