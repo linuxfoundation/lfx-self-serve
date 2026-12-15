@@ -48,7 +48,14 @@
     } @else {
       @if (!readOnly()) {
         <div class="flex gap-2">
-          <lfx-button label="Edit" icon="fa-light fa-pen" size="small" severity="secondary" data-testid="edit-button" (click)="enterEditMode()"></lfx-button>
+          <lfx-button
+            label="Edit"
+            icon="fa-light fa-pen"
+            size="small"
+            severity="secondary"
+            data-testid="edit-button"
+            [disabled]="isApproving()"
+            (click)="enterEditMode()"></lfx-button>
           @if (!isApproved()) {
             <lfx-button
               label="Approve"

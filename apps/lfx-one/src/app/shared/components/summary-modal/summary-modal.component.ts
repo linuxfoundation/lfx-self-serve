@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, Signal, signal, WritableSignal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, Signal, signal, WritableSignal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
@@ -30,6 +30,7 @@ export class SummaryModalComponent {
   private readonly messageService = inject(MessageService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly destroyRef = inject(DestroyRef);
 
   // Inputs from dialog config
   private readonly summaryUid = this.dialogConfig.data.summaryUid as string;
@@ -66,8 +67,15 @@ export class SummaryModalComponent {
   // Raw content for display — rendered as markdown by MarkdownRendererComponent
   public readonly summaryContent: Signal<string> = this.originalContent;
 
+  public constructor() {
+    // A read still pending when the dialog closes must not report into a dialog that is gone.
+    this.destroyRef.onDestroy(() => this.editRead?.unsubscribe());
+  }
+
   // Public methods
   public enterEditMode(): void {
+    // Approving bumps the revision, so an edit opened meanwhile could not be guarded by the ETag it reads.
+    if (this.isApproving()) return;
     this.editRead?.unsubscribe();
     this.summaryEtag = null;
     const control = this.editForm.get('content');

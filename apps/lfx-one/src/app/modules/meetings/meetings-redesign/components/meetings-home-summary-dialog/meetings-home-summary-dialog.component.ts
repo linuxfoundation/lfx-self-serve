@@ -4,7 +4,7 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Signal, signal } from '@angular/core';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
 import { MEETING_SUMMARY_EXPORT_FORMATS } from '@lfx-one/shared/constants';
 import { MeetingExportFormatOption, MeetingSummaryDialogData, PastMeetingSummary } from '@lfx-one/shared/interfaces';
@@ -50,6 +50,7 @@ export class MeetingsHomeSummaryDialogComponent {
   private readonly artifactDelete = inject(MeetingArtifactDeleteService);
   private readonly dialogRef = inject(DialogRef);
   private readonly toast = inject(UiToastService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly clipboard = inject(Clipboard);
   private readonly exporter = inject(MeetingsHomeExportService);
   // showPending skips the approval gate, the helper's only reviewer branch.
@@ -86,6 +87,11 @@ export class MeetingsHomeSummaryDialogComponent {
   protected readonly pendingReview: Signal<boolean> = computed(
     () => this.readOnly && !!this.data.showPending && isPastMeetingSummaryAwaitingApproval(this.summary())
   );
+
+  public constructor() {
+    // A read still pending when the dialog closes must not report into a dialog that is gone.
+    this.destroyRef.onDestroy(() => this.editRead?.unsubscribe());
+  }
 
   protected edit(): void {
     this.editRead?.unsubscribe();
