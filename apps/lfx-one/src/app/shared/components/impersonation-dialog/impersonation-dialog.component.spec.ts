@@ -16,8 +16,8 @@ import { ImpersonationPickerRow, ImpersonationSuggestion, RecentImpersonation } 
 import { ImpersonationService } from '@services/impersonation.service';
 import { UserService } from '@services/user.service';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
-import { NEVER, of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NEVER, of, Subject, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ImpersonationDialogComponent } from './impersonation-dialog.component';
 
@@ -125,7 +125,7 @@ describe('ImpersonationDialogComponent', () => {
     it('disables the action until a person is picked or text is entered', () => {
       expect(dialog().canSubmit()).toBe(false);
       expect(root().querySelector('[data-testid="impersonation-submit-button"] button')?.hasAttribute('disabled')).toBe(true);
-      enterTyped('jdoe');
+      enterTyped('jdoe@example.com');
       fixture.detectChanges();
       expect(root().querySelector('[data-testid="impersonation-submit-button"] button')?.hasAttribute('disabled')).toBe(false);
     });
@@ -285,9 +285,9 @@ describe('ImpersonationDialogComponent', () => {
 
     it('starts once there is something to start', () => {
       startImpersonation.mockReturnValue(NEVER);
-      enterTyped('jdoe');
+      enterTyped('jdoe@example.com');
       dialog().onEnter();
-      expect(startImpersonation).toHaveBeenCalledWith('jdoe', false);
+      expect(startImpersonation).toHaveBeenCalledWith('jdoe@example.com', false);
     });
   });
 
@@ -373,22 +373,9 @@ describe('ImpersonationDialogComponent', () => {
       searchUsers.mockReturnValue(NEVER);
       dialog().onQueryChange('bob');
       expect(dialog().rows()).toEqual([]);
+      expect(dialog().offerTyped()).toBe(false);
       dialog().onValueChange('asmith');
       expect(dialog().picked()).toBeNull();
-    });
-
-    it('keeps an exact email typed into the field when focus leaves it before the lookup returns', () => {
-      searchUsers.mockReturnValue(NEVER);
-      const input = root().querySelector('[data-testid="ui-combobox-input"]') as HTMLInputElement;
-      input.value = 'someone@example.com';
-      input.dispatchEvent(new Event('input'));
-      fixture.detectChanges();
-      input.dispatchEvent(new Event('blur'));
-      fixture.detectChanges();
-
-      expect(dialog().value()).toBe('someone@example.com');
-      expect(dialog().canSubmit()).toBe(true);
-      expect(input.value).toBe('someone@example.com');
     });
 
     it('falls back to the recents when the search fails', async () => {
@@ -407,6 +394,100 @@ describe('ImpersonationDialogComponent', () => {
       await search('alex');
       dialog().onValueChange('asmith');
       expect(dialog().picked()?.email).toBe('alex.smith@example.com');
+    });
+  });
+
+  describe('a search still running', () => {
+    let results: Subject<ImpersonationSuggestion[]>;
+
+    function field(): HTMLInputElement {
+      return root().querySelector('[data-testid="ui-combobox-input"]') as HTMLInputElement;
+    }
+
+    function type(text: string): void {
+      field().focus();
+      field().value = text;
+      field().dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    }
+
+    function leave(): void {
+      field().blur();
+      fixture.detectChanges();
+    }
+
+    // Passes the search's 250ms wait, then answers it.
+    function answer(people: ImpersonationSuggestion[]): void {
+      vi.advanceTimersByTime(250);
+      results.next(people);
+      fixture.detectChanges();
+    }
+
+    beforeEach(() => {
+      results = new Subject();
+      searchUsers.mockReturnValue(results);
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('keeps an email when focus leaves the field, ready to start, and after the results list other people', () => {
+      type('someone@example.com');
+      leave();
+      expect(field().value).toBe('someone@example.com');
+      expect(dialog().canSubmit()).toBe(true);
+
+      answer([person()]);
+      expect(field().value).toBe('someone@example.com');
+      expect(dialog().picked()).toBeNull();
+      expect(dialog().canSubmit()).toBe(true);
+    });
+
+    it.each(['JDoe', 'Jane.Doe@example.com'])('picks the listed person whose exact username or email was left in the field (%s)', (text) => {
+      type(text);
+      leave();
+      answer([person({ targetUser: 'other', username: 'other', email: 'other@example.com', name: 'JDoe Other' }), person()]);
+
+      expect(dialog().picked()?.targetUser).toBe('jdoe');
+      expect(dialog().value()).toBe('jdoe');
+      expect(field().value).toBe('Jane Doe');
+      expect(root().querySelector('[data-testid="impersonation-picked-username"]')?.textContent).toBe('jdoe');
+      expect(root().querySelector('[data-testid="impersonation-picked-email"]')?.textContent).toBe('jane.doe@example.com');
+    });
+
+    it('never starts with a name left in the field, and drops it once people are listed', () => {
+      type('jane');
+      leave();
+      expect(field().value).toBe('jane');
+      expect(dialog().canSubmit()).toBe(false);
+      dialog().onEnter();
+      expect(startImpersonation).not.toHaveBeenCalled();
+
+      answer([person()]);
+      expect(dialog().value()).toBeNull();
+      expect(field().value).toBe('');
+      expect(dialog().canSubmit()).toBe(false);
+    });
+
+    it('lets text left in the field start once the search lists nobody', () => {
+      type('unlisted');
+      leave();
+      expect(dialog().canSubmit()).toBe(false);
+
+      answer([]);
+      expect(field().value).toBe('unlisted');
+      expect(dialog().canSubmit()).toBe(true);
+    });
+
+    it('ignores Enter, so a name typed quickly is not taken as an exact username', () => {
+      type('jane');
+      field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      fixture.detectChanges();
+      expect(dialog().value()).toBeNull();
+      expect(field().value).toBe('jane');
+      expect(startImpersonation).not.toHaveBeenCalled();
     });
   });
 

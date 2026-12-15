@@ -30,6 +30,7 @@
       [value]="value()"
       (valueChange)="onValueChange($event)"
       (queryChange)="onQueryChange($event)"
+      (focusout)="onFieldLeave()"
       data-testid="impersonation-target-input">
       @for (row of rows(); track row.person.targetUser) {
         <lfx-ui-option [value]="row.person.targetUser" [label]="row.label" data-testid="impersonation-target-option">
