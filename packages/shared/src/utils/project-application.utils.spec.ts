@@ -134,7 +134,7 @@ describe('buildProjectApplicationAnswerSections', () => {
   it('flags long-form answers and hides a label that repeats its one-answer section title', () => {
     const sections = buildProjectApplicationAnswerSections({ mission_statement: 'Mission', license: 'MIT', description: 'About' });
     const governance = sections.find((section) => section.title === 'Governance and licensing');
-    const about = sections.find((section) => section.title === 'About the project');
+    const about = sections.find((section) => section.title === 'Website Description');
     expect(governance?.rows.map((row) => [row.key, row.long, row.labelHidden])).toEqual([
       ['license', false, false],
       ['mission_statement', true, false],
