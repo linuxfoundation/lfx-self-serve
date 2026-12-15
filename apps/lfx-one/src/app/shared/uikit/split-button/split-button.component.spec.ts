@@ -167,6 +167,8 @@ describe('UiSplitButtonComponent', () => {
 
     expect(divider()).toBeNull();
     expect(chevron().className).toContain('bg-transparent');
+    // The main half draws the shared line; a second translucent border on top would darken it.
+    expect(chevron().className).toContain('border-l-transparent');
   });
 
   it('disables both halves and never opens the menu', async () => {
