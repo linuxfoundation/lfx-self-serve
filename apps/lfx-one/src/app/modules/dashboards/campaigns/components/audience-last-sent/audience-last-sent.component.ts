@@ -321,12 +321,13 @@ export class AudienceLastSentComponent {
     // the operator chose), so the row is blocked for it here rather than offered and then refused.
     const includeIds = new Set(usable.map((list) => list.listId));
     const registrantsId = this.registrantsListId();
-    const sentExclusions = new Set(
-      [...email.suppressionLists.map((list) => list.listId), ...this.pendingExclusionIds()].filter(
-        (id) => !id.startsWith('registrants:') && (registrantsId === '' || id !== registrantsId)
-      )
-    );
-    if ([...sentExclusions].some((id) => includeIds.has(id))) {
+    // Every exclusion, registrants included, for the overlap check: campaign-service refuses a send
+    // whose include list is also the current-registrants list it excludes by edition.
+    const allExclusions = new Set([...email.suppressionLists.map((list) => list.listId), ...this.pendingExclusionIds()]);
+    // Only the posted suppression ids for the caps: the registrants list and its placeholder go up
+    // as the edition instead.
+    const sentExclusions = new Set([...allExclusions].filter((id) => !id.startsWith('registrants:') && (registrantsId === '' || id !== registrantsId)));
+    if ([...allExclusions].some((id) => includeIds.has(id))) {
       return 'A list this send went to is also excluded here. Remove that exclusion, or copy the selection and review it instead.';
     }
     if (usable.length > AUDIENCE_ATTACH_MAX_LIST_IDS || sentExclusions.size > AUDIENCE_ATTACH_MAX_LIST_IDS) {

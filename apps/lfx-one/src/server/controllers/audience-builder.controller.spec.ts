@@ -5,6 +5,7 @@ import {
   AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS,
   AUDIENCE_ATTACH_MAX_LIST_IDS,
   AUDIENCE_CUSTOM_OPERATORS,
+  AUDIENCE_PREVIEW_MAX_LIST_IDS,
   AUDIENCE_SPEAKER_SCOPES,
 } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
@@ -785,6 +786,14 @@ describe('composeMaster payload', () => {
 
     await controller.composeMaster(buildReq({ listIds: ['101'], excludeListIds: ['201'], currentRegistrantsEvent: '   ' }), buildRes(), vi.fn());
     expect(proxyMethods.composeMaster.mock.calls.at(-1)?.[2]).not.toHaveProperty('currentRegistrantsEvent');
+  });
+});
+
+describe('previewCount bound', () => {
+  it('keeps preview-count at its own 50-list bound, not the 200 attach cap', async () => {
+    const ids = Array.from({ length: AUDIENCE_PREVIEW_MAX_LIST_IDS + 1 }, (_, i) => String(1000 + i));
+    await controller.previewCount(buildReq({ listIds: ids }), buildRes(), next);
+    expect(nextError(next).toResponse()['errors']).toMatchObject([{ field: 'listIds' }]);
   });
 });
 

@@ -290,6 +290,16 @@ describe('AudienceLastSentComponent', () => {
       expect(button?.disabled, 'a reuse within the cap was blocked by the registrants list').toBe(false);
     });
 
+    it('still blocks a send that went to the ticked registrants list, which the attach refuses', () => {
+      // The registrants list is left out of the caps, never out of the overlap check.
+      const lists = [brief({ listId: '777', name: 'Synthetic Summit 2027 - Current Registrants' })];
+      render({ emails: [email({ includedLists: lists })], canAttach: true, pendingExclusionIds: ['777'], registrantsListId: '777' });
+
+      const button = host().querySelector<HTMLButtonElement>('[data-testid="audience-last-sent-use-' + email({}).emailId + '"]');
+      expect(button?.disabled, 'a reuse the attach refuses was offered').toBe(true);
+      expect(host().textContent ?? '').toContain('also excluded here');
+    });
+
     it('blocks reusing a send whose include list is also excluded, which the attach would refuse', () => {
       // Subtracting the overlap from the count offered a reuse the attach handler then refused.
       render({ emails: [email({})], canAttach: true, pendingExclusionIds: [email({}).includedLists[0].listId] });

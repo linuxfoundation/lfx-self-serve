@@ -7,6 +7,7 @@ import {
   AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH,
   AUDIENCE_CUSTOM_OPERATORS,
   AUDIENCE_DESCRIBE_MAX_LIST_IDS,
+  AUDIENCE_PREVIEW_MAX_LIST_IDS,
   AUDIENCE_INCLUSION_SUMMARY_MAX_LENGTH,
   AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH,
   AUDIENCE_REGISTRANTS_EVENT_MESSAGE,
@@ -674,6 +675,13 @@ export class AudienceBuilderController {
 
     if (!listIds) {
       next(invalid(req, 'audience_preview_count', 'listIds', 'listIds must be an array of strings'));
+      return;
+    }
+    // preview-count has its own, narrower bound (campaign-service unions at most 50 lists), so it is
+    // checked explicitly rather than inherited from `stringArray`'s per-array cap, which is the
+    // attach and compose bound of 200.
+    if (listIds.length > AUDIENCE_PREVIEW_MAX_LIST_IDS) {
+      next(invalid(req, 'audience_preview_count', 'listIds', `at most ${AUDIENCE_PREVIEW_MAX_LIST_IDS} lists can be counted at once`));
       return;
     }
 
