@@ -5,7 +5,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ApplicationRef, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, convertToParamMap, RedirectCommand, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
-import { TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
+import { PROJECT_ACCESS_LOOKUP, TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
 import { Project, ProjectContext } from '@lfx-one/shared/interfaces';
 import { PersonaService } from '@shared/services/persona.service';
 import { ProjectContextService } from '@shared/services/project-context.service';
@@ -89,6 +89,13 @@ describe('newsletterAccessGuard', () => {
 
   afterEach(() => vi.useRealTimers());
 
+  // Runs the real ProjectService over a stubbed HttpClient: the one transient retry lives inside
+  // its shared lookup entry (#6980), not in the guard, so recovery is proven through the service.
+  const useRealProjectService = (request: () => Observable<Partial<Project>>): void => {
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get: () => defer(request) } }] });
+    TestBed.overrideProvider(ProjectService, { useFactory: () => new ProjectService() });
+  };
+
   it.each([400, 401, 403, 404])('renders in-place not-found for a query-slug HTTP %s', async (status) => {
     getProjectStrict.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
 
@@ -106,14 +113,13 @@ describe('newsletterAccessGuard', () => {
       .fn()
       .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
       .mockReturnValueOnce(of({ slug: 'query-slug', writer: true }));
-    getProjectStrict.mockReturnValue(defer(request));
+    useRealProjectService(request);
 
     const result = runGuard(route({ query: { project: 'query-slug' } }));
     await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS);
 
     expect(await result).toBe(true);
     expect(request).toHaveBeenCalledTimes(2);
-    expect(getProject).not.toHaveBeenCalled();
   });
 
   it('keeps a persistent query-slug failure in-place with the full retry destination', async () => {
@@ -149,7 +155,7 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route({ params: { projectUid: 'uid-a', id: 'n1' } }));
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('uid-a');
+    expect(getProjectStrict).toHaveBeenCalledWith('uid-a', PROJECT_ACCESS_LOOKUP);
   });
 
   it.each([404, 503])('does not deny the executive-director persona when the route-project lookup fails with HTTP %s', async (status) => {
@@ -159,7 +165,7 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route({ params: { projectUid: 'uid-gone', id: 'n1' } }));
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('uid-gone');
+    expect(getProjectStrict).toHaveBeenCalledWith('uid-gone', PROJECT_ACCESS_LOOKUP);
   });
 
   it('authorizes against the route :projectUid rather than a stale query param or cookie-restored context', async () => {
@@ -174,8 +180,8 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route({ params: { projectUid: 'uid-a', id: 'n1' }, query: { project: 'stale-slug' } }));
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('uid-a');
-    expect(getProject).not.toHaveBeenCalledWith('stale-slug', false);
+    expect(getProjectStrict).toHaveBeenCalledWith('uid-a', PROJECT_ACCESS_LOOKUP);
+    expect(getProject).not.toHaveBeenCalled();
   });
 
   it('resolves :projectUid from the child snapshot when the guard runs at the lens mount', async () => {
@@ -184,7 +190,7 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route({ childParams: { projectUid: 'uid-a', id: 'n1' } }));
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('uid-a');
+    expect(getProjectStrict).toHaveBeenCalledWith('uid-a', PROJECT_ACCESS_LOOKUP);
   });
 
   it.each([400, 404])('degrades to the legacy slug chain when the uid lookup confirms HTTP %s', async (status) => {
@@ -195,8 +201,8 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route({ params: { projectUid: 'uid-gone', id: 'n1' } }));
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('uid-gone');
-    expect(getProject).toHaveBeenCalledWith('ctx-slug', false);
+    expect(getProjectStrict).toHaveBeenCalledWith('uid-gone', PROJECT_ACCESS_LOOKUP);
+    expect(getProject).toHaveBeenCalledWith('ctx-slug', false, PROJECT_ACCESS_LOOKUP);
   });
 
   it('redirects to the overview when the uid lookup fails and no slug context exists to fall back to', async () => {
@@ -216,14 +222,14 @@ describe('newsletterAccessGuard', () => {
       .fn()
       .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status })))
       .mockReturnValueOnce(of({ slug: 'route-project', writer: true }));
-    getProjectStrict.mockReturnValue(defer(request));
+    useRealProjectService(request);
 
     const result = runGuard(route({ params: { projectUid: 'uid-a' }, query: { project: 'stale-slug' } }));
     await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS);
 
     expect(await result).toBe(true);
+    // The failed attempt plus the shared entry's retry — no stale-slug legacy lookup.
     expect(request).toHaveBeenCalledTimes(2);
-    expect(getProject).not.toHaveBeenCalled();
     expect(router.createUrlTree).not.toHaveBeenCalled();
   });
 
@@ -233,14 +239,13 @@ describe('newsletterAccessGuard', () => {
       .fn()
       .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
       .mockReturnValueOnce(of({ slug: 'route-project', writer: false }));
-    getProjectStrict.mockReturnValue(defer(request));
+    useRealProjectService(request);
 
     const result = runGuard(route({ params: { projectUid: 'uid-a' }, query: { project: 'stale-slug' } }));
     await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS);
 
     expect(await result).toEqual({ denied: '/project/overview', opts: { queryParams: { project: 'route-project', _notice: 'access' } } });
     expect(request).toHaveBeenCalledTimes(2);
-    expect(getProject).not.toHaveBeenCalled();
   });
 
   it.each(['browser', 'server'])('reuses a recovered UID lookup across stacked guards and context reconciliation on %s', async (platform) => {
@@ -283,6 +288,13 @@ describe('newsletterAccessGuard', () => {
     await TestBed.inject(ApplicationRef).whenStable();
 
     expect(activeContext()).toEqual({ uid: 'uid-a', slug: 'route-project', name: 'Route Project', parent_uid: '', logoUrl: '' });
+    // ProjectContextService's activeProject then requests the reconciled slug with PROJECT_ACCESS_LOOKUP:
+    // the guard's uid entry registered that alias, so the deep link still made one project read (#6980).
+    let contextProject: Project | null | undefined;
+    TestBed.inject(ProjectService)
+      .getProject('route-project', false, PROJECT_ACCESS_LOOKUP)
+      .subscribe((p) => (contextProject = p));
+    expect(contextProject).toEqual(project);
     expect(request).toHaveBeenCalledTimes(2);
   });
 
@@ -297,7 +309,8 @@ describe('newsletterAccessGuard', () => {
     await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS);
 
     expect(await result).toEqual({ denied: '/project/overview', opts: { queryParams: { _notice: 'error' } } });
-    expect(request).toHaveBeenCalledTimes(2);
+    // ProjectService already spent the one retry inside the shared entry; the guard adds none.
+    expect(request).toHaveBeenCalledTimes(1);
     expect(getProject).not.toHaveBeenCalled();
     expect(router.parseUrl).not.toHaveBeenCalled();
     expect(router.createUrlTree).toHaveBeenCalledExactlyOnceWith(['/project/overview'], { queryParams: { _notice: 'error' } });
@@ -332,7 +345,7 @@ describe('newsletterAccessGuard', () => {
 
     expect(result).toEqual({ redirect: '/project/overview' });
     expect(request).toHaveBeenCalledTimes(1);
-    expect(getProjectStrict).toHaveBeenCalledExactlyOnceWith('uid-a');
+    expect(getProjectStrict).toHaveBeenCalledExactlyOnceWith('uid-a', PROJECT_ACCESS_LOOKUP);
     expect(getProject).not.toHaveBeenCalled();
     expect(router.createUrlTree).not.toHaveBeenCalled();
   });
@@ -343,7 +356,7 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route({ params: { projectUid: 'uid-a' } }));
 
     expect(result).toEqual({ redirect: '/project/overview' });
-    expect(getProjectStrict).toHaveBeenCalledExactlyOnceWith('uid-a');
+    expect(getProjectStrict).toHaveBeenCalledExactlyOnceWith('uid-a', PROJECT_ACCESS_LOOKUP);
     expect(getProject).not.toHaveBeenCalled();
     expect(router.createUrlTree).not.toHaveBeenCalled();
   });
@@ -354,7 +367,7 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route({ params: { projectUid: 'uid-a', id: 'n1' } }));
 
     expect(result).toEqual({ denied: '/project/overview', opts: { queryParams: { project: 'route-project', _notice: 'access' } } });
-    expect(getProjectStrict).toHaveBeenCalledWith('uid-a');
+    expect(getProjectStrict).toHaveBeenCalledWith('uid-a', PROJECT_ACCESS_LOOKUP);
   });
 
   it('prefers the ?project= query param over the active context on routes without :projectUid', async () => {
@@ -367,8 +380,8 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route({ query: { project: 'query-slug' } }));
 
     expect(result).toBe(true);
-    expect(getProjectStrict).toHaveBeenCalledWith('query-slug');
-    expect(getProject).not.toHaveBeenCalledWith('ctx-slug', false);
+    expect(getProjectStrict).toHaveBeenCalledWith('query-slug', PROJECT_ACCESS_LOOKUP);
+    expect(getProject).not.toHaveBeenCalled();
   });
 
   it('falls back to the active context slug when the URL carries no project hint', async () => {
@@ -378,7 +391,7 @@ describe('newsletterAccessGuard', () => {
     const result = await runGuard(route());
 
     expect(result).toBe(true);
-    expect(getProject).toHaveBeenCalledWith('ctx-slug', false);
+    expect(getProject).toHaveBeenCalledWith('ctx-slug', false, PROJECT_ACCESS_LOOKUP);
   });
 
   it('denies fail-closed when the legacy-chain project lookup fails', async () => {
@@ -414,6 +427,6 @@ describe('newsletterAccessGuard', () => {
     projectsByKey['aaif'] = { slug: 'aaif', writer: false };
     const result = await runGuard(route({ query: { project: 'aaif' }, lens: 'foundation' }));
     expect(result).toEqual({ denied: '/foundation/overview', opts: { queryParams: { project: 'aaif' } } });
-    expect(getProjectStrict).toHaveBeenCalledWith('aaif');
+    expect(getProjectStrict).toHaveBeenCalledWith('aaif', PROJECT_ACCESS_LOOKUP);
   });
 });
