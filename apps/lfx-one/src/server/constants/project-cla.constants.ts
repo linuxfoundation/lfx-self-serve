@@ -3,6 +3,7 @@
 
 export const PROJECT_CLA_SFID_LOCALS_KEY = 'projectClaSfid';
 
+/** Holds EasyCLA's own record of the group, which carries the fields the lens payload withholds by default. */
 export const PROJECT_CLA_GROUP_LOCALS_KEY = 'projectClaGroup';
 
 export const PROJECT_CLA_READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);

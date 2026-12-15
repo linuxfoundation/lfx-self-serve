@@ -48,7 +48,8 @@ export class ProjectClaAccessService {
     }
   }
 
-  private async isLfStaff(req: Request): Promise<boolean> {
+  /** Fails closed: a failed read answers `false`. */
+  public async isLfStaff(req: Request): Promise<boolean> {
     const operation = 'check_project_cla_lf_staff';
     try {
       if (isImpersonating(req) && !req.bearerToken) {

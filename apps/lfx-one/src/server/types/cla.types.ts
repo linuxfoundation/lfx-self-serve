@@ -767,3 +767,9 @@ export interface EasyClaGroupSummary {
 export interface EasyClaGroupSummaryList {
   list?: EasyClaGroupSummary[];
 }
+
+/** One entry of EasyCLA `GET /v4/template`; only the fields the lens reads. */
+export interface EasyClaTemplate {
+  ID?: string;
+  Name?: string;
+}

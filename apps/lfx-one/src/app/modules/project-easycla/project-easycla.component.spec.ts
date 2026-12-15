@@ -36,6 +36,7 @@ function claGroup(claGroupId: string, claGroupName: string): ProjectClaGroup {
     cclaEnabled: true,
     cclaRequiresIcla: false,
     templateId: 'synthetic-template',
+    customTemplate: false,
     repositoriesCount: 1,
     totalSignatures: 0,
     setupCompletionPct: 100,

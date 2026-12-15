@@ -1516,10 +1516,21 @@ export interface ProjectClaGroup {
   cclaEnabled: boolean;
   cclaRequiresIcla: boolean;
   templateId: string;
+  /** No template ID: a custom template, which cannot be changed in the lens. */
+  customTemplate: boolean;
   repositoriesCount: number;
   totalSignatures: number;
   setupCompletionPct: number;
   projects: ProjectClaGroupProject[];
+}
+
+/** `GET /api/projects/:projectUid/easycla/cla-groups/:claGroupId`. */
+export interface ProjectClaGroupDetail extends ProjectClaGroup {
+  /** EasyCLA's template name; empty for a custom template or when the template list cannot be read. */
+  templateName: string;
+  /** Set only for LF staff (ACS `lf-staff`), who alone may download template PDFs in the lens. */
+  iclaPdfUrl: string | null;
+  cclaPdfUrl: string | null;
 }
 
 export interface ProjectClaGroupList {
