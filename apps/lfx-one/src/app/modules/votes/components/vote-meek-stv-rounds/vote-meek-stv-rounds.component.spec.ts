@@ -248,16 +248,13 @@ describe('VoteMeekStvRoundsComponent', () => {
     expect(textOf(el.querySelector('[data-testid="vote-meek-stv-rounds-step-1"]'))).not.toContain('fewest votes');
   });
 
-  it('names several tie-break losers for the remaining seats', () => {
+  it('counts the remaining seat by the options elected, not by the tie-break losers', () => {
     const el = render({
       ...VIEW,
       steps: [
         step(1, {
           quota: 2.5,
-          elected: [
-            { choiceText: 'Candidate A', votes: 2.5, surplus: 0 },
-            { choiceText: 'Candidate B', votes: 2.5, surplus: 0 },
-          ],
+          elected: [{ choiceText: 'Candidate A', votes: 2.5, surplus: 0 }],
           eliminated: [
             { choiceText: 'Candidate C', votes: 2.5 },
             { choiceText: 'Candidate D', votes: 2.5 },
@@ -268,8 +265,27 @@ describe('VoteMeekStvRoundsComponent', () => {
     });
 
     expect(stepParts(el, 1)[2]).toBe(
-      'Candidate C and Candidate D reached the quota but were eliminated in a tie-break for the remaining seats (Candidate C with 2.5; Candidate D with 2.5).'
+      'Candidate C and Candidate D reached the quota but were eliminated in a tie-break for the remaining seat (Candidate C with 2.5; Candidate D with 2.5).'
     );
+  });
+
+  it('counts the remaining seats by the options elected when one option loses the tie-break', () => {
+    const el = render({
+      ...VIEW,
+      steps: [
+        step(1, {
+          quota: 2,
+          elected: [
+            { choiceText: 'Candidate A', votes: 2, surplus: 0 },
+            { choiceText: 'Candidate B', votes: 2, surplus: 0 },
+          ],
+          eliminated: [{ choiceText: 'Candidate C', votes: 2 }],
+          eliminatedInTieBreak: true,
+        }),
+      ],
+    });
+
+    expect(stepParts(el, 1)[2]).toBe('Candidate C reached the quota but was eliminated in a tie-break for the remaining seats (Candidate C with 2).');
   });
 
   it('keeps the fewest-votes sentence for an ordinary elimination, even at a count equal to the quota', () => {
