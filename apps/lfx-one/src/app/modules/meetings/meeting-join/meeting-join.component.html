@@ -643,6 +643,19 @@
                             <span>See Recording</span>
                           </button>
                         </span>
+                        @if (canDeleteArtifacts()) {
+                          <lfx-button
+                            label="Restore recording"
+                            icon="fa-light fa-rotate-left"
+                            severity="secondary"
+                            size="small"
+                            [text]="true"
+                            [loading]="recordingRestoring()"
+                            styleClass="w-full"
+                            data-testid="restore-recording-button"
+                            (onClick)="restoreArtifact('recording')">
+                          </lfx-button>
+                        }
                       } @else if (primaryRecordingUrl()) {
                         @if (canDeleteArtifacts()) {
                           <lfx-meeting-artifact-actions
@@ -763,6 +776,19 @@
                             <span>View Transcript</span>
                           </button>
                         </span>
+                        @if (canDeleteArtifacts()) {
+                          <lfx-button
+                            label="Restore transcript"
+                            icon="fa-light fa-rotate-left"
+                            severity="secondary"
+                            size="small"
+                            [text]="true"
+                            [loading]="transcriptRestoring()"
+                            styleClass="w-full"
+                            data-testid="restore-transcript-button"
+                            (onClick)="restoreArtifact('transcript')">
+                          </lfx-button>
+                        }
                       } @else if (transcriptUrl()) {
                         @if (canDeleteArtifacts()) {
                           <lfx-meeting-artifact-actions

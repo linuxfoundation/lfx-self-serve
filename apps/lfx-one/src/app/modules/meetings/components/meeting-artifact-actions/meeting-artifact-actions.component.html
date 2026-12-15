@@ -4,8 +4,8 @@
 @if (deleted()) {
   <!-- A disabled button gets no pointer events, so the tooltip sits on a focusable wrapper. -->
   <span
-    class="flex"
-    [class.w-full]="fluid()"
+    class="flex min-w-0"
+    [class.flex-1]="fluid()"
     tabindex="0"
     role="group"
     [attr.aria-label]="deletedTooltip()"
@@ -26,6 +26,20 @@
       [attr.data-testid]="testId()">
     </lfx-button>
   </span>
+  @if (restorable()) {
+    <lfx-button
+      class="ml-2 flex-none"
+      icon="fa-light fa-rotate-left"
+      label="Restore"
+      [severity]="severity()"
+      [size]="size()"
+      [outlined]="true"
+      [loading]="restoring()"
+      [ariaLabel]="restoreLabel()"
+      [attr.data-testid]="'meeting-artifact-actions-restore-' + kind()"
+      (onClick)="restoreRequested.emit(kind())">
+    </lfx-button>
+  }
 } @else if (canDelete()) {
   <div #group class="flex" [class.w-full]="fluid()" role="group" [attr.aria-label]="label()" [attr.data-testid]="'meeting-artifact-actions-split-' + kind()">
     <!-- Square off the inner corners so the two buttons read as one; the raised z-index keeps the focus ring unclipped. -->

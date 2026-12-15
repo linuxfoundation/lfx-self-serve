@@ -54,6 +54,7 @@ import {
   getPastMeetingTranscriptUrl,
   getPastMeetingArtifactDeletedTooltip,
   isPastMeetingArtifactDeleted,
+  isPastMeetingArtifactRestorable,
   MaterialsChangedEvent,
   MeetingAttachment,
   MeetingCancelOccurrenceResult,
@@ -112,6 +113,7 @@ import { extractErrorMessage, isBffValidationError } from '@shared/utils/http-er
 import { MeetingInviteResendService } from '@services/meeting-invite-resend.service';
 import { MeetingService } from '@services/meeting.service';
 import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
+import { PastMeetingArtifactRestoreService } from '@services/past-meeting-artifact-restore.service';
 import { OverlayStateService } from '@services/overlay-state.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -215,6 +217,7 @@ export class MeetingJoinComponent implements OnInit {
   // Public meeting load: SSR seed, password, not-found and error routing, occurrence and clock.
   private readonly pageData = inject(MeetingPageDataService);
   private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly artifactRestore = inject(PastMeetingArtifactRestoreService);
 
   // Class variables with types
   public authenticated: WritableSignal<boolean>;
@@ -339,6 +342,8 @@ export class MeetingJoinComponent implements OnInit {
   // otherwise fetched once per series and would keep the occurrence at its old slot.
   private seriesOccurrencesRefresh$ = new BehaviorSubject<void>(undefined);
   private pastMeetingAttachmentsRefresh$ = new BehaviorSubject<void>(undefined);
+  // Fires after a restore, so the recording and transcript are fetched again with their links back.
+  private pastMeetingArtifactsRefresh$ = new BehaviorSubject<void>(undefined);
   // Set immediately on self-registration success so the UI responds before the meeting refetch
   // settles the invited flag (query-service indexing lag).
   private optimisticInvited = signal(false);
@@ -379,9 +384,10 @@ export class MeetingJoinComponent implements OnInit {
   // Deleted artifacts keep a disabled button: deleted on this page, fetched as a tombstone, or flagged by the past meetings feed.
   protected recordingDeleted = computed(
     () =>
-      this.isArtifactDeletedHere('recording') ||
-      isPastMeetingArtifactDeleted(this.pastMeetingRecording()) ||
-      !!(this.meeting() as Partial<PastMeeting> | undefined)?.recording_deleted
+      !this.isArtifactRestoredHere('recording') &&
+      (this.isArtifactDeletedHere('recording') ||
+        isPastMeetingArtifactDeleted(this.pastMeetingRecording()) ||
+        !!(this.meeting() as Partial<PastMeeting> | undefined)?.recording_deleted)
   );
   protected summaryDeleted = computed(
     () =>
@@ -389,10 +395,15 @@ export class MeetingJoinComponent implements OnInit {
       isPastMeetingArtifactDeleted(this.pastMeetingSummary()) ||
       !!(this.meeting() as Partial<PastMeeting> | undefined)?.ai_summary_deleted
   );
-  protected transcriptDeleted = computed(() => this.isArtifactDeletedHere('transcript') || isPastMeetingArtifactDeleted(this.pastMeetingTranscript()));
+  protected transcriptDeleted = computed(
+    () => !this.isArtifactRestoredHere('transcript') && (this.isArtifactDeletedHere('transcript') || isPastMeetingArtifactDeleted(this.pastMeetingTranscript()))
+  );
   // An organizer's delete of the artifact is in flight.
   protected recordingDeleting = computed(() => this.artifactDelete.isDeleting('recording', this.artifactResourceId()));
   protected summaryDeleting = computed(() => this.artifactDelete.isDeleting('summary', this.artifactResourceId()));
+  // An organizer's restore of the artifact is in flight.
+  protected recordingRestoring = computed(() => this.artifactRestore.isRestoring('recording', this.artifactResourceId()));
+  protected transcriptRestoring = computed(() => this.artifactRestore.isRestoring('transcript', this.artifactResourceId()));
   protected transcriptDeleting = computed(() => this.artifactDelete.isDeleting('transcript', this.artifactResourceId()));
   // The id the artifacts were fetched by, so a delete or a local "deleted" mark addresses the same resource.
   private artifactResourceId = computed(() => {
@@ -1127,6 +1138,13 @@ export class MeetingJoinComponent implements OnInit {
     );
   }
 
+  /** Restores the organizer's deleted recording or transcript from Zoom's trash, then fetches it again so its button works. */
+  public restoreArtifact(kind: PastMeetingArtifactKind): void {
+    const pastMeetingUid = this.artifactResourceId();
+    if (!this.canDeleteArtifacts() || !pastMeetingUid || !isPastMeetingArtifactRestorable(kind)) return;
+    this.artifactRestore.restore({ kind, pastMeetingUid }, () => this.pastMeetingArtifactsRefresh$.next());
+  }
+
   private initializeAutoJoin(): void {
     // Use toObservable to create an Observable from the signals, then subscribe once
     // This executes only when all conditions are met
@@ -1856,7 +1874,7 @@ export class MeetingJoinComponent implements OnInit {
 
   private initializePastMeetingRecording(): Signal<PastMeetingRecording | null> {
     return toSignal(
-      this.pastMeetingResourceKey$(of(null)).pipe(
+      this.pastMeetingResourceKey$(this.pastMeetingArtifactsRefresh$).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
           return this.meetingService.getPastMeetingRecording(id).pipe(catchError(() => of(null)));
@@ -1928,7 +1946,7 @@ export class MeetingJoinComponent implements OnInit {
     // Transcripts are a separate query-service resource — NOT part of the
     // recording's recording_files — so they must be fetched independently.
     return toSignal(
-      this.pastMeetingResourceKey$(of(null)).pipe(
+      this.pastMeetingResourceKey$(this.pastMeetingArtifactsRefresh$).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
           return this.meetingService.getPastMeetingTranscript(id).pipe(catchError(() => of(null)));
@@ -1940,6 +1958,10 @@ export class MeetingJoinComponent implements OnInit {
 
   private isArtifactDeletedHere(kind: PastMeetingArtifactKind): boolean {
     return this.deletedArtifactKeys().has(`${kind}:${this.artifactResourceId()}`) || this.artifactDelete.isDeleted(kind, this.artifactResourceId());
+  }
+
+  private isArtifactRestoredHere(kind: PastMeetingArtifactKind): boolean {
+    return this.artifactDelete.isRestored(kind, this.artifactResourceId());
   }
 
   private markArtifactDeleted(kind: PastMeetingArtifactKind | undefined, pastMeetingUid: string): void {
