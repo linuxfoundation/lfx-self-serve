@@ -2139,6 +2139,12 @@ export interface CampaignImplementationDraft {
    */
   linkedInEventObjectiveSeedPending?: boolean;
   /**
+   * Whether a Lead Generation brief may still seed its LinkedIn objective (#7204): true until the seed applies or the
+   * operator changes the objective. Saved so that an objective the operator set back to the default (`null`) is not
+   * reseeded on reopen. Absent on drafts saved before #7204.
+   */
+  linkedInLeadGenGoalSeedPending?: boolean;
+  /**
    * Whether an events brief may still seed its Meta objective (#6976) from the Meta Pixel ID and the conversion event
    * capability: true until the operator changes the objective or the conversion event. Saved so that a reopened draft
    * keeps following the seed. Absent on drafts saved before #6976.

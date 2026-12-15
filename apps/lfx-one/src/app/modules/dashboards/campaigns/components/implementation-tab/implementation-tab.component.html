@@ -497,7 +497,7 @@
         <h3 class="mb-4 text-sm font-semibold text-gray-900">Campaign Details</h3>
         @if (campaignNames().length > 0) {
           <div class="mb-4 flex flex-col gap-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2" data-testid="implementation-campaign-names">
-            <span class="text-xs font-medium text-gray-500">{{ campaignNames().length > 1 ? 'Campaign names' : 'Campaign name' }}</span>
+            <span class="text-xs font-medium text-gray-500">{{ campaignNames().length > 1 ? 'Google campaign names' : 'Google campaign name' }}</span>
             @for (name of campaignNames(); track name) {
               <span class="font-mono text-xs text-gray-700">{{ name }}</span>
             }
