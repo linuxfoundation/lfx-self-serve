@@ -409,6 +409,67 @@ describe('UserService profile visibility', () => {
 
       await expect(service.updateProfileVisibility(req, body)).rejects.toMatchObject({ statusCode: 500 });
     });
+
+    it('omits Name and AppName from the PATCH body to avoid upstream duplicate-name 409 (lfx-self-serve-ops#2459)', async () => {
+      mockProfile({ IsPublic: true });
+      routeGateway(pref(undefined, 'existing-id'));
+
+      await service.updateProfileVisibility(req, body);
+
+      const patchCall = gw.mock.calls.find((c) => c[2].method === 'PATCH' && c[1].includes('/preferences/existing-id'));
+      expect(patchCall).toBeDefined();
+      const patchBody = patchCall![2].body;
+      expect(patchBody).not.toHaveProperty('Name');
+      expect(patchBody).not.toHaveProperty('AppName');
+      expect(patchBody).toHaveProperty('Value');
+      expect(patchBody).toHaveProperty('Type', 'json');
+    });
+  });
+
+  describe('fetchVisibilityPreference duplicate self-healing (lfx-self-serve-ops#2459)', () => {
+    const body = { isPublic: true, sections: { basic: true } } as unknown as ProfileVisibilityUpdateRequest;
+
+    it('deletes duplicate rows and keeps the first match', async () => {
+      mockProfile({ IsPublic: true });
+      const dup1 = pref(JSON.stringify({ basic: true }), 'keep-id');
+      const dup2 = pref(JSON.stringify({ basic: false }), 'dup-id');
+      gw.mockImplementation(async (_req, url, options) => {
+        const method = options.method ?? 'GET';
+        if (method === 'GET' && url.includes('/preferences')) {
+          return { Data: [dup1, dup2] };
+        }
+        if (method === 'DELETE' && url.includes('/preferences/dup-id')) {
+          return null;
+        }
+        return method === 'POST' ? { ID: 'created-id' } : null;
+      });
+
+      const result = await service.updateProfileVisibility(req, body);
+
+      expect(result.preferenceId).toBe('keep-id');
+      expect(gw.mock.calls.some((c) => c[2].method === 'DELETE' && c[1].includes('/preferences/dup-id'))).toBe(true);
+      expect(gw.mock.calls.some((c) => c[2].method === 'DELETE' && c[1].includes('/preferences/keep-id'))).toBe(false);
+    });
+
+    it('still returns the preference even if duplicate deletion fails', async () => {
+      mockProfile({ IsPublic: true });
+      const dup1 = pref(JSON.stringify({ basic: true }), 'keep-id');
+      const dup2 = pref(JSON.stringify({ basic: false }), 'dup-id');
+      gw.mockImplementation(async (_req, url, options) => {
+        const method = options.method ?? 'GET';
+        if (method === 'GET' && url.includes('/preferences')) {
+          return { Data: [dup1, dup2] };
+        }
+        if (method === 'DELETE') {
+          throw new MicroserviceError('forbidden', 403, 'DELETE_FAILED', { operation: 'delete_duplicate_visibility_preference', service: 'user_service' });
+        }
+        return null;
+      });
+
+      const result = await service.updateProfileVisibility(req, body);
+
+      expect(result.preferenceId).toBe('keep-id');
+    });
   });
 
   describe('updateProfileVisibility write ordering', () => {
