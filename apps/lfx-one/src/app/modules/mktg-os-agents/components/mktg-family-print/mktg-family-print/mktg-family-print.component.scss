@@ -18,8 +18,9 @@
 }
 
 .fpc-tagline {
-  /* A tagline longer than the measure wraps (printed as stored, never cut); the lines keep their own room,
-     balanced so the last line is never one word alone ("THEM."), as the title's are. */
+  /* A tagline longer than the measure wraps; one that would carry the stack into the tiles is shortened at a word
+     (mktgFamilyPrintCoverTagline). The lines keep their own room, balanced so the last line is never one word alone
+     ("THEM."), as the title's are. */
   font: 500 11.5px/1.5 var(--pp-font);
   letter-spacing: 0.14em;
   text-transform: uppercase;
