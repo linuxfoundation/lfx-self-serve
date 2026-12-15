@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { GOOGLE_ASSET_PLAN_SLOT_CONTROLS } from '../constants/campaign.constants';
 import type { CreativeSlotAssignment } from '../interfaces/campaign.interface';
 import {
+  GOOGLE_LOGO_SLOT_NOT_STORED_REASON,
+  googlePlanSlotCoverage,
   googleSuggestedApplyBlockedMessage,
   googleSuggestedAssetsForSlot,
   googleSuggestedLogoInAdSlot,
@@ -93,5 +95,25 @@ describe('googleSuggestedApplyBlockedMessage (#7040)', () => {
 
   it('says when the library could not be read', () => {
     expect(googleSuggestedApplyBlockedMessage('error')).toContain('could not be read');
+  });
+});
+
+describe('googlePlanSlotCoverage (#7224)', () => {
+  const library = [{ id: 'logo', role: 'logo' as const }, { id: 'card' }];
+  const need1 = (row: CreativeSlotAssignment): CreativeSlotAssignment => ({ ...row, minCount: 1 });
+  it.each([
+    [
+      'a logo slot whose pick is only a card, once read',
+      need1(slot('logoImages', ['card'])),
+      library,
+      { filled: 0, need: 1, reason: GOOGLE_LOGO_SLOT_NOT_STORED_REASON },
+    ],
+    ['a logo slot with a stored logo among its picks', need1(slot('logoImages', ['card', 'logo'])), library, { filled: 1, need: 0, reason: '' }],
+    ['a logo slot before the library is read', need1(slot('logoImages', ['card'])), null, { filled: 1, need: 0, reason: '' }],
+    ['an optional logo slot with no stored logo', slot('LOGO', ['card']), library, { filled: 0, need: 0, reason: '' }],
+    ['an ad image slot', need1(slot('marketingImages', ['card'])), library, { filled: 1, need: 0, reason: '' }],
+    ['another platform', need1(slot('logo', ['card'], 'meta-ads')), library, { filled: 1, need: 0, reason: '' }],
+  ])('%s', (_name, row, lib, want) => {
+    expect(googlePlanSlotCoverage(row, lib)).toEqual(want);
   });
 });

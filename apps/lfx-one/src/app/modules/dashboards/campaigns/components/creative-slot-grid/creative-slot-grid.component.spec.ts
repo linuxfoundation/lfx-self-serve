@@ -128,6 +128,16 @@ describe('CreativeSlotGridComponent', () => {
     expect(row).toContain('No stored image is 4:5.');
   });
 
+  // #7224: the plan picks an unroled square card for a logo slot; once the library is read, only a stored logo covers it.
+  it('reads a Google logo slot as missing when the library holds no stored logo among its picks', async () => {
+    const logoPicked: CreativeAssetPlan = { ...PLAN, assignments: [{ ...PLAN.assignments[1], assetIds: ['card'], minCount: 1 }], gaps: [] };
+    await build(logoPicked);
+    render({ projectSlug: 'tlf', briefId: 'b-1', platforms: ['google-ads'], library: [{ id: 'card' }] });
+    const row = text('creative-slot-row-google-ads/PERFORMANCE_MAX/LOGO');
+    expect(row).toContain('Missing');
+    expect(row).toContain('stored as a logo');
+  });
+
   it('reports a slot with no gap as covered', () => {
     render({ projectSlug: 'tlf', briefId: 'b-1', platforms: ['google-ads'] });
     expect(text('creative-slot-row-google-ads/PERFORMANCE_MAX/MARKETING_IMAGE')).toContain('Covered');
