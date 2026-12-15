@@ -622,13 +622,18 @@ export class MailingListService {
     // and each groupsio_member document carries both `email:` and `username:` tags. The max page
     // size returns up to 1000 memberships in a single search (#6982).
     const identityTags = [email && `email:${email}`, username && `username:${username}`].filter((tag): tag is string => !!tag);
-    const members = await fetchAllQueryResources<MailingListMember>(req, (pageToken) =>
-      this.microserviceProxy.proxyRequest<QueryServiceResponse<MailingListMember>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-        type: 'groupsio_member',
-        tags: identityTags,
-        page_size: String(QUERY_SERVICE_MAX_PAGE_SIZE),
-        ...(pageToken && { page_token: pageToken }),
-      })
+    // failOnPartial: a partial membership set would offer Join on lists the user already belongs
+    // to, so a failed later page fails the request, like the list batches below (D-3).
+    const members = await fetchAllQueryResources<MailingListMember>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<MailingListMember>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'groupsio_member',
+          tags: identityTags,
+          page_size: String(QUERY_SERVICE_MAX_PAGE_SIZE),
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
     );
 
     // Deduplicate members by uid (the same membership can be returned for both identities)
@@ -1207,8 +1212,9 @@ export class MailingListService {
   /**
    * Enriches mailing-list committee references with committee names. Collects all unique
    * committee UIDs across the given lists and fetches them in one batched query-service call
-   * (chunked at 100 UIDs), then mutates each list's `committees` entries in place with the
-   * resolved name. On fetch failure, names are left unset — callers render a fallback.
+   * (chunked at QUERY_SERVICE_FILTERS_OR_BATCH_SIZE UIDs), then mutates each list's `committees`
+   * entries in place with the resolved name. On fetch failure, names are left unset — callers
+   * render a fallback.
    */
   private async enrichCommitteeNames(req: Request, lists: GroupsIOMailingList[]): Promise<void> {
     const uniqueCommitteeUids = Array.from(
@@ -1221,11 +1227,9 @@ export class MailingListService {
     );
     if (uniqueCommitteeUids.length === 0) return;
 
-    // URL-length guard — 100 UIDs per batch keeps query strings under ~5KB.
-    const BATCH_SIZE = 100;
     const batches: string[][] = [];
-    for (let i = 0; i < uniqueCommitteeUids.length; i += BATCH_SIZE) {
-      batches.push(uniqueCommitteeUids.slice(i, i + BATCH_SIZE));
+    for (let i = 0; i < uniqueCommitteeUids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
+      batches.push(uniqueCommitteeUids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
     }
 
     const batchResults = await Promise.all(
@@ -1243,7 +1247,7 @@ export class MailingListService {
         ).catch((error) => {
           logger.warning(req, 'enrich_committee_names', 'Batched committee fetch failed, names left unset', {
             batch_size: batch.length,
-            error: error instanceof Error ? error.message : String(error),
+            err: error,
           });
           return [] as { uid: string; name: string }[];
         })

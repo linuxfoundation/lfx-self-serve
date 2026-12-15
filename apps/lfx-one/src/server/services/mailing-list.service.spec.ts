@@ -744,11 +744,13 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
     missingLists = new Set<string>(),
     listError,
     serviceError,
+    committeeError,
   }: {
     members: MailingListMember[];
     missingLists?: Set<string>;
     listError?: Error;
     serviceError?: Error;
+    committeeError?: Error;
   }): void {
     proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: string, _method: string, params?: Record<string, unknown>) => {
       switch (params?.['type']) {
@@ -763,6 +765,7 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
           if (serviceError) throw serviceError;
           return resourcesOf(tagsOf(params).map((tag) => serviceFor(tag.replace('service_uid:', ''))));
         case 'committee':
+          if (committeeError) throw committeeError;
           return resourcesOf([{ uid: 'committee-1', name: 'Technical Steering Committee' }]);
         default:
           return resourcesOf([]);
@@ -899,6 +902,36 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
         operation: 'enrich_mailing_list_services',
         err: expect.objectContaining({ message: 'query service down' }),
         data: { batch_size: 2 },
+      }),
+      expect.any(String)
+    );
+  });
+
+  it('fails the request when a later page of the member search fails, instead of returning partial memberships', async () => {
+    proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: string, _method: string, params?: Record<string, unknown>) => {
+      if (params?.['type'] === 'groupsio_member') {
+        if (params['page_token']) throw new Error('member page 2 down');
+        return { ...resourcesOf([memberFor(0)]), page_token: 'page-2' };
+      }
+      return resourcesOf([]);
+    });
+
+    await expect(service.getMyMailingLists(req)).rejects.toThrow('member page 2 down');
+    expect(callsOfType('groupsio_member')).toHaveLength(2);
+    expect(callsOfType('groupsio_mailing_list')).toHaveLength(0);
+  });
+
+  it('still returns the lists, without committee names, when the committee batch fails', async () => {
+    routeQueries({ members: [memberFor(0)], committeeError: new Error('committee lookup down') });
+
+    const result = await service.getMyMailingLists(req);
+
+    expect(result.map((row) => row.uid)).toEqual(['list-0']);
+    expect(req.log.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'enrich_committee_names',
+        err: expect.objectContaining({ message: 'committee lookup down' }),
+        data: { batch_size: 1 },
       }),
       expect.any(String)
     );
