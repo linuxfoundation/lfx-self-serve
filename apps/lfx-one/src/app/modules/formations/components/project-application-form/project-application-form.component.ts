@@ -34,6 +34,7 @@ import {
   PROJECT_APPLICATION_DESCRIPTION_MAX,
   PROJECT_APPLICATION_DUPLICATE_NAME_MESSAGE,
   PROJECT_APPLICATION_FIELD_LABELS,
+  PROJECT_APPLICATION_FIELD_TOOLTIPS,
   PROJECT_APPLICATION_FORMATION_LIST_MAX,
   PROJECT_APPLICATION_LEGAL_BACK_TO_SEARCH_LABEL,
   PROJECT_APPLICATION_LEGAL_MANUAL_ENTRY_LABEL,
@@ -41,6 +42,7 @@ import {
   PROJECT_APPLICATION_LEGAL_SEARCH_PLACEHOLDER,
   PROJECT_APPLICATION_LICENSE_OPTIONS,
   PROJECT_APPLICATION_MISSION_MAX,
+  PROJECT_APPLICATION_MISSION_PREFIX,
   PROJECT_APPLICATION_NAME_SEARCH_DEBOUNCE_MS,
   PROJECT_APPLICATION_NAME_SEARCH_MIN_CHARS,
   PROJECT_APPLICATION_SPEC_OPTIONS,
@@ -49,9 +51,15 @@ import {
 } from '@lfx-one/shared/constants';
 import type { ProjectApplicationAnswers, ProjectApplicationFormMode, ProjectApplicationLegalContactMode } from '@lfx-one/shared/interfaces';
 import { isEmailShape, parseEmailList } from '@lfx-one/shared/utils';
-import { projectApplicationEmailListValidator, projectApplicationLegalEmailValidator, projectApplicationUrlValidator } from '@lfx-one/shared/validators';
+import {
+  projectApplicationEmailListValidator,
+  projectApplicationLegalEmailValidator,
+  projectApplicationMissionValidator,
+  projectApplicationUrlValidator,
+} from '@lfx-one/shared/validators';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
+import { TooltipModule } from 'primeng/tooltip';
 import { concat, map, Observable, of, switchMap, timer } from 'rxjs';
 
 /**
@@ -72,6 +80,7 @@ import { concat, map, Observable, of, switchMap, timer } from 'rxjs';
     SelectButtonComponent,
     SelectComponent,
     TextareaComponent,
+    TooltipModule,
     UserSearchComponent,
   ],
   templateUrl: './project-application-form.component.html',
@@ -103,6 +112,7 @@ export class ProjectApplicationFormComponent {
 
   // === Template constants ===
   protected readonly labels = PROJECT_APPLICATION_FIELD_LABELS;
+  protected readonly tooltips = PROJECT_APPLICATION_FIELD_TOOLTIPS;
   protected readonly trademarkOptions = PROJECT_APPLICATION_TRADEMARK_OPTIONS;
   protected readonly chatOptions = PROJECT_APPLICATION_CHAT_OPTIONS;
   protected readonly agreementOptions = PROJECT_APPLICATION_AGREEMENT_OPTIONS;
@@ -133,7 +143,11 @@ export class ProjectApplicationFormComponent {
     chat_platform: new FormControl<string | null>(null),
     mission_statement: new FormControl<string>('', {
       nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(PROJECT_APPLICATION_MISSION_MAX)],
+      validators: [
+        Validators.required,
+        projectApplicationMissionValidator(PROJECT_APPLICATION_MISSION_PREFIX),
+        Validators.maxLength(PROJECT_APPLICATION_MISSION_MAX),
+      ],
     }),
     agreement_type: new FormControl<string | null>(null),
     is_spec_project: new FormControl<boolean | null>(null),
@@ -369,7 +383,8 @@ export class ProjectApplicationFormComponent {
       formation_list: Array.isArray(source.formation_list) ? source.formation_list.join('\n') : '',
       license: optional('license'),
       chat_platform: optional('chat_platform'),
-      mission_statement: text('mission_statement'),
+      // Only a new application starts with the opening words; a saved or resumed one keeps exactly what it holds.
+      mission_statement: text('mission_statement') || (this.mode() === 'create' ? PROJECT_APPLICATION_MISSION_PREFIX : ''),
       agreement_type: optional('agreement_type'),
       is_spec_project: typeof source.is_spec_project === 'boolean' ? source.is_spec_project : null,
       description: text('description'),

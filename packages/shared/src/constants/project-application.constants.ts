@@ -164,21 +164,31 @@ export const PROJECT_APPLICATION_FIELD_LABELS: Record<string, string> = {
   formation_list: 'Additional formation contact emails',
   license: 'Code license',
   chat_platform: 'Chat platform',
-  mission_statement: 'Mission statement',
+  mission_statement: 'Charter Mission Statement',
   agreement_type: 'CLA/DCO',
   is_spec_project: 'Will the project publish a specification or standard?',
-  description: 'About the project',
+  description: 'Website Description',
   parent_project_uid: 'Parent project',
   project_slug: 'Project slug',
   project_uid: 'Created project',
 };
+
+/** Info-tooltip copy per answer key, shown beside the field label in the intake form. */
+export const PROJECT_APPLICATION_FIELD_TOOLTIPS: Record<string, string> = {
+  project_name: 'Put acronyms in parentheses',
+  description: 'Shown publicly on the LF website',
+  mission_statement: 'Please enter a concise, single-sentence mission statement',
+};
+
+/** Opening words a new application's mission starts with. A mission that is only this prefix is treated as empty. */
+export const PROJECT_APPLICATION_MISSION_PREFIX = 'The mission of the project is to ';
 
 /** Detail-view grouping — mirrors the intake form's section cards. */
 export const PROJECT_APPLICATION_SECTIONS: ProjectApplicationSectionConfig[] = [
   { title: 'Project', keys: ['project_name', 'project_repository_url', 'project_website', 'trademark_status'] },
   { title: 'Contributing company', keys: ['contributing_organization', 'legal_contact_email', 'formation_list'] },
   { title: 'Governance and licensing', keys: ['license', 'chat_platform', 'mission_statement', 'agreement_type', 'is_spec_project'] },
-  { title: 'About the project', keys: ['description'] },
+  { title: 'Website Description', keys: ['description'] },
 ];
 
 export const PROJECT_APPLICATION_TRADEMARK_OPTIONS: ProjectApplicationOption[] = [
