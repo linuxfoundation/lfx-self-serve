@@ -7103,11 +7103,11 @@ export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
 
 /**
  * The Targeting segment of a Google convention campaign name (#7193): the marketing naming doc's list,
- * `Prospecting | Retargeting | Other`, chosen on the Google create. Prospecting is the default, because
- * it is what an event campaign does unless told otherwise; the name used to say `Intent` on every type
- * but Search, a value the doc does not list.
+ * `Prospecting | Retargeting | Other`, plus `Intent` (#7198), which marketing uses for a campaign that
+ * both prospects and retargets. Chosen on the Google create. Prospecting is the default, because it is
+ * what an event campaign does unless told otherwise.
  */
-export const GOOGLE_CAMPAIGN_TARGETINGS = ['prospecting', 'retargeting', 'other'] as const;
+export const GOOGLE_CAMPAIGN_TARGETINGS = ['prospecting', 'retargeting', 'intent', 'other'] as const;
 
 /** The default Targeting segment (#7193). */
 export const GOOGLE_CAMPAIGN_TARGETING_DEFAULT = 'prospecting';
@@ -7116,10 +7116,11 @@ export const GOOGLE_CAMPAIGN_TARGETING_DEFAULT = 'prospecting';
 export const GOOGLE_CAMPAIGN_TARGETING_LABELS = {
   prospecting: 'Prospecting',
   retargeting: 'Retargeting',
+  intent: 'Intent',
   other: 'Other',
 } as const;
 
-/** The Targeting choices as the Implement tab's picker offers them (#7193), in the naming doc's order. */
+/** The Targeting choices as the Implement tab's picker offers them (#7193), in the naming doc's order, Intent before Other (#7198). */
 export const GOOGLE_CAMPAIGN_TARGETING_OPTIONS = GOOGLE_CAMPAIGN_TARGETINGS.map((id) => ({ id, label: GOOGLE_CAMPAIGN_TARGETING_LABELS[id] }));
 
 /**
