@@ -57,12 +57,10 @@ import {
   committeeRequiresOrganization,
   committeeRouteIdMatches,
   findPendingInvitationForCommittee,
-  getActiveOccurrences,
   getGroupCommands,
   getGroupEditLink,
-  hasMeetingEnded,
-  hasUpcomingOccurrenceEnded,
   invitationRequiresOrganization,
+  isMeetingStillUpcoming,
 } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { CommitteeService } from '@services/committee.service';
@@ -580,23 +578,7 @@ export class CommitteeViewComponent {
   // one occurrence is non-cancelled and non-ended (for recurring), or the meeting itself hasn't
   // ended (for one-time). This is what the Meetings tab's "Upcoming" view actually shows, so the
   // badge count is guaranteed to match the tab list.
-  public upcomingMeetingsFiltered: Signal<Meeting[]> = computed(() =>
-    this.upcomingMeetings().filter((m) => {
-      if (m.occurrences?.length) {
-        const activeOccurrences = getActiveOccurrences(m.occurrences, m.cancelled_occurrences);
-        if (activeOccurrences.some((o) => !hasMeetingEnded(m, o))) {
-          return true;
-        }
-      } else if (!hasMeetingEnded(m)) {
-        return true;
-      }
-      // The cached occurrences array found nothing still active (empty, or every cached entry is
-      // cancelled) — fall back to the upstream-resolved next_occurrence_start_time instead of sinking
-      // a long-running series on a stale/narrow cached array (#7185; matches the Project/Foundation
-      // lens fix in meetings-dashboard.component.ts, PR #7158).
-      return !hasUpcomingOccurrenceEnded(m);
-    })
-  );
+  public upcomingMeetingsFiltered: Signal<Meeting[]> = computed(() => this.upcomingMeetings().filter((m) => isMeetingStillUpcoming(m)));
 
   // -- Tab visibility signals --
   // Same rule the BFF roster endpoint enforces (basic_profile, writer or auditor), plus the

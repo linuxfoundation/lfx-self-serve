@@ -15,10 +15,9 @@ import { EventClickArg, EventInput } from '@fullcalendar/core';
 import { MEETING_TYPE_CONFIGS, PAST_MEETING_SORT } from '@lfx-one/shared/constants';
 import { Committee, Meeting, MeetingCalendarClickProps, PastMeeting, Survey, TimeFilter, ViewMode, Vote } from '@lfx-one/shared/interfaces';
 import {
-  getActiveOccurrences,
   getCurrentOrNextOccurrence,
-  hasMeetingEnded,
-  hasUpcomingOccurrenceEnded,
+  getUpcomingMeetingStartTime,
+  isMeetingStillUpcoming,
   meetingToCalendarEvents,
   resolveMeetingCalendarClickRoute,
   sortPastMeetingsDescending,
@@ -214,28 +213,17 @@ export class CommitteeMeetingsComponent {
 
   private initUpcomingMeetings(): Signal<Meeting[]> {
     return computed(() => {
-      const active = this.meetings().filter((m) => {
-        if (m.occurrences?.length) {
-          const activeOccurrences = getActiveOccurrences(m.occurrences, m.cancelled_occurrences);
-          if (activeOccurrences.some((o) => !hasMeetingEnded(m, o))) {
-            return true;
-          }
-        } else if (!hasMeetingEnded(m)) {
-          return true;
-        }
-        // The cached occurrences array found nothing still active (empty, or every cached entry is
-        // cancelled) — fall back to the upstream-resolved next_occurrence_start_time instead of sinking
-        // a long-running series on a stale/narrow cached array (#7185; matches the Project/Foundation
-        // lens fix in meetings-dashboard.component.ts, PR #7158).
-        return !hasUpcomingOccurrenceEnded(m);
-      });
+      const active = this.meetings().filter((m) => isMeetingStillUpcoming(m));
       return active.sort((a, b) => {
         const oA = getCurrentOrNextOccurrence(a);
         const oB = getCurrentOrNextOccurrence(b);
-        return (
-          (oA ? new Date(oA.start_time).getTime() : new Date(a.start_time).getTime()) -
-          (oB ? new Date(oB.start_time).getTime() : new Date(b.start_time).getTime())
-        );
+        // getUpcomingMeetingStartTime falls back through next_occurrence_start_time before the series'
+        // own start_time, which can be months in the past for a long-running recurring meeting — sorting
+        // on the raw start_time here would sink such a series to the top instead of its true place
+        // (#7209 review: cursor/Bugbot, greptile-apps, copilot-pull-request-reviewer).
+        const timeA = new Date(getUpcomingMeetingStartTime(a, oA) ?? a.start_time).getTime();
+        const timeB = new Date(getUpcomingMeetingStartTime(b, oB) ?? b.start_time).getTime();
+        return timeA - timeB;
       });
     });
   }

@@ -739,8 +739,36 @@ export function hasUpcomingOccurrenceEnded(meeting: Meeting): boolean {
   if (Number.isNaN(startMs)) {
     return true;
   }
+  // next_occurrence_start_time is a bare timestamp — it carries no cancelled state of its own. If the
+  // cache already knows this exact date was cancelled (either cancellation signal — see
+  // isMeetingOccurrenceCancelled), trust that over the raw timestamp instead of resurrecting a cancelled
+  // occurrence just because its date hasn't passed yet (#7209 review: greptile-apps).
+  const occurrenceId = String(Math.floor(startMs / 1000));
+  const cancelledDirectly = meeting?.cancelled_occurrences?.includes(occurrenceId) ?? false;
+  const cancelledByStatus = meeting?.occurrences?.some((o) => o.occurrence_id === occurrenceId && o.status === 'cancel') ?? false;
+  if (cancelledDirectly || cancelledByStatus) {
+    return true;
+  }
   const endMs = startMs + resolveUpcomingMeetingDurationMinutes(meeting) * 60_000 + MEETING_END_BUFFER_MS;
   return Date.now() > endMs;
+}
+
+/**
+ * Whether a meeting still belongs in an "Upcoming" list: a cached occurrence is still active, or — when
+ * the cache has nothing active (empty, or every cached entry cancelled) — the upstream-resolved
+ * `next_occurrence_start_time` hasn't ended either. Shared by the Me/Project/Foundation lens and committee
+ * upcoming-meetings filters so the fallback logic lives in one place instead of four (#7209 review: lfx-one).
+ */
+export function isMeetingStillUpcoming(meeting: Meeting): boolean {
+  if (meeting.occurrences && meeting.occurrences.length > 0) {
+    const activeOccurrences = getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences);
+    if (activeOccurrences.some((occurrence) => !hasMeetingEnded(meeting, occurrence))) {
+      return true;
+    }
+  } else if (!hasMeetingEnded(meeting)) {
+    return true;
+  }
+  return !hasUpcomingOccurrenceEnded(meeting);
 }
 
 /**
