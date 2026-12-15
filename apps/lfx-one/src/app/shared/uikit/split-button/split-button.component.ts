@@ -158,7 +158,7 @@ export class UiSplitButtonComponent {
         // The divider is an inset shadow: white at 30%, so it shows on the green fill in both themes.
         recording:
           'border-transparent bg-ui-success-600 text-ui-white shadow-[inset_1px_0_0_color-mix(in_srgb,var(--ui-white)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--ui-success-600)_86%,var(--ui-slate-900))] active:bg-[color-mix(in_srgb,var(--ui-success-600)_76%,var(--ui-slate-900))]',
-        secondary: '-ml-px border-ui-neutral-alpha-300 bg-ui-background-100 text-ui-neutral-900 hover:bg-ui-neutral-alpha-50 active:bg-ui-neutral-alpha-100',
+        secondary: '-ml-px border-ui-neutral-alpha-300 bg-transparent text-ui-neutral-900 hover:bg-ui-neutral-alpha-50 active:bg-ui-neutral-alpha-100',
       };
       // Disabled keeps the variant's colours at 45% opacity without hover or pressed steps; the glyph takes no pointer, so the native disabled button gets the click.
       const disabled = `${variants[this.variant()]

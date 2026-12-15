@@ -166,7 +166,7 @@ describe('UiSplitButtonComponent', () => {
     await fixture.whenStable();
 
     expect(divider()).toBeNull();
-    expect(chevron().className).toContain('bg-ui-background-100');
+    expect(chevron().className).toContain('bg-transparent');
   });
 
   it('disables both halves and never opens the menu', async () => {
