@@ -5,7 +5,7 @@ import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { FORMATION_TEAM_REQUIRED_CODE } from '@lfx-one/shared/constants';
+import { FORMATION_TEAM_REQUIRED_CODE, INVALID_FORMATION_SOURCE_CODE } from '@lfx-one/shared/constants';
 import type { FormationSourcesResponse, Project, UpdateFormationRecordRequest, UpdateFormationSourcesRequest } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
@@ -478,6 +478,7 @@ describe('FormationRecordEditDrawerComponent', () => {
 
       expect(close).not.toHaveBeenCalled();
       expect(query('[data-testid="formation-record-edit-error"]')?.textContent).toContain('stage and legal entity were saved');
+      expect(query('[data-testid="formation-record-edit-error"]')?.textContent).toContain("Couldn't save. Try again.");
 
       // A retry resends only the markers: the record is now the baseline.
       await save();
@@ -542,6 +543,36 @@ describe('FormationRecordEditDrawerComponent', () => {
       expect(loadSources).toHaveBeenCalledTimes(2);
       expect(query('[data-testid="formation-record-sources-load-error"]')).toBeNull();
       expect(query('[data-testid="formation-record-formation-committee"]')).not.toBeNull();
+    });
+
+    it('says why the markers were rejected when the record saved, so the same pick is not simply retried', async () => {
+      await render({
+        sources: SOURCES,
+        updateSources: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 400, error: { code: INVALID_FORMATION_SOURCE_CODE } }))),
+      });
+      state().legalEntityName.set('Cascade Data Inc.');
+      state().formationCommitteeUid.set('committee-2');
+
+      await save();
+
+      const text = query('[data-testid="formation-record-edit-error"]')?.textContent ?? '';
+      expect(text).toContain('stage and legal entity were saved');
+      expect(text).toContain('Pick one from the list');
+    });
+
+    it('shows a toast for a failure the drawer never got to show because it was dismissed while the other write was pending', async () => {
+      const { add } = await render({
+        sources: SOURCES,
+        update: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 500 }))),
+        updateSources: vi.fn(() => NEVER),
+      });
+      state().legalEntityName.set('Cascade Data Inc.');
+      state().formationCommitteeUid.set('committee-2');
+
+      state().onSave();
+      fixture.destroy();
+
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Not saved' }));
     });
 
     it('still saves the record fields, and sends no markers, when the committees and lists could not be loaded', async () => {

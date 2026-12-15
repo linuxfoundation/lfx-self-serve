@@ -117,6 +117,6 @@ export const FORMATION_SOURCES_ERROR_MESSAGES = {
   invalidSource: "That committee or mailing list isn't on this project. Pick one from the list.",
   loadFailed: "Couldn't load this project's committees and mailing lists. The fields above can still be saved.",
   notFormationTeam: 'Only the formation team can change the formation committee and mailing list.',
-  savedRecordOnly: "The stage and legal entity were saved, but the formation committee and mailing list weren't. Try again.",
-  savedSourcesOnly: "The formation committee and mailing list were saved, but the stage and legal entity weren't. Try again.",
+  savedRecordOnly: "The stage and legal entity were saved, but the formation committee and mailing list weren't.",
+  savedSourcesOnly: "The formation committee and mailing list were saved, but the stage and legal entity weren't.",
 } as const;

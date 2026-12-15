@@ -81,6 +81,8 @@ export class FormationRecordEditDrawerComponent {
   protected readonly sourcesLoading = signal(true);
   protected readonly sourcesLoadFailed = signal(false);
   private sourcesLoadSubscription: Subscription | null = null;
+  /** A write failed but the inline outcome was not shown yet (the other write is still pending). */
+  private unshownFailure = false;
   protected readonly sourcesLoadFailedMessage = FORMATION_SOURCES_ERROR_MESSAGES.loadFailed;
   private readonly sourcesBaseline = signal<UpdateFormationSourcesRequest>({});
 
@@ -199,10 +201,18 @@ export class FormationRecordEditDrawerComponent {
       this.settle(Object.keys(sourceChanges).length > 0 ? this.data.saveSources(sourceChanges) : null),
     ])
       .pipe(
-        finalize(() => this.saving.set(false)),
+        finalize(() => {
+          this.saving.set(false);
+          // The drawer went away while one write was still pending after another had already failed: nobody saw that failure inline.
+          if (this.unshownFailure) {
+            this.unshownFailure = false;
+            this.messageService.add({ severity: 'error', summary: 'Not saved', detail: FORMATION_RECORD_ERROR_MESSAGES.generic });
+          }
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe(([record, sources]) => {
+        this.unshownFailure = false;
         const failures = [record, sources].filter((outcome): outcome is FormationWriteOutcome => !!outcome && !outcome.ok);
         if (failures.length === 0) {
           this.dialogRef.close(true);
@@ -216,9 +226,9 @@ export class FormationRecordEditDrawerComponent {
         const error: FormationWriteError = conflictError ?? failures[0].error ?? { status: 0 };
         this.conflict.set(!!conflictError);
         if (record?.ok && sources && !sources.ok) {
-          this.errorMessage.set(FORMATION_SOURCES_ERROR_MESSAGES.savedRecordOnly);
+          this.errorMessage.set(`${FORMATION_SOURCES_ERROR_MESSAGES.savedRecordOnly} ${this.messageForError(error, true)}`);
         } else if (sources?.ok && record && !record.ok) {
-          this.errorMessage.set(FORMATION_SOURCES_ERROR_MESSAGES.savedSourcesOnly);
+          this.errorMessage.set(`${FORMATION_SOURCES_ERROR_MESSAGES.savedSourcesOnly} ${this.messageForError(error)}`);
         } else {
           this.errorMessage.set(this.messageForError(error, !record && !!sources));
         }
@@ -233,7 +243,10 @@ export class FormationRecordEditDrawerComponent {
     const ok: FormationWriteOutcome = { ok: true };
     return write$.pipe(
       map(() => ok),
-      catchError((error: HttpErrorResponse) => of<FormationWriteOutcome>({ ok: false, error })),
+      catchError((error: HttpErrorResponse) => {
+        this.unshownFailure = true;
+        return of<FormationWriteOutcome>({ ok: false, error });
+      }),
       defaultIfEmpty(null)
     );
   }
