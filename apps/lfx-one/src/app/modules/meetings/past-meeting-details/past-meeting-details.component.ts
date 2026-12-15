@@ -9,6 +9,7 @@ import { AttendanceReconciliationDrawerComponent } from '@app/modules/meetings/c
 import { MeetingMaterialsDrawerComponent } from '@app/modules/meetings/components/meeting-materials-drawer/meeting-materials-drawer.component';
 import { MeetingOrganizerComponent } from '@app/modules/meetings/components/meeting-organizer/meeting-organizer.component';
 import { MeetingSummaryModalComponent } from '@app/modules/meetings/components/meeting-summary-modal/meeting-summary-modal.component';
+import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { AvatarComponent } from '@components/avatar/avatar.component';
 import { ButtonComponent } from '@components/button/button.component';
 import { MenuComponent } from '@components/menu/menu.component';
@@ -96,6 +97,7 @@ export class PastMeetingDetailsComponent {
   private readonly projectService = inject(ProjectService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly composer = inject(MeetingComposerService);
 
   // Simple writable signals
   public loading = signal(true);
@@ -218,6 +220,20 @@ export class PastMeetingDetailsComponent {
 
   public openReconciliationDrawer(): void {
     this.reconciliationDrawerVisible.set(true);
+  }
+
+  /**
+   * Opens the composer to duplicate this past meeting (#6847). There is no live meeting record
+   * to edit here, so the form seeds via `sourcePastMeetingUid` — guests are still fetched from the
+   * source's live `meeting_id`, not from past-meeting attendance.
+   */
+  public onDuplicateMeeting(): void {
+    const meeting = this.meeting();
+    if (!meeting) {
+      return;
+    }
+
+    this.composer.open({ mode: 'duplicate', sourcePastMeetingUid: this.pastMeetingResourceId(), projectUid: meeting.project_uid });
   }
 
   public onReconciliationChanged(): void {

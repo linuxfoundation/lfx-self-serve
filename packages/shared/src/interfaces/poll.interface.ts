@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { MY_VOTES_RESPONSE_TAB, VOTE_DETAIL_SUMMARY_CARD_ACTIONS } from '../constants/vote.constants';
+import type {
+  MY_VOTES_RESPONSE_TAB,
+  VOTE_DEADLINE_GROUP,
+  VOTE_DEADLINE_TONE,
+  VOTE_DETAIL_SUMMARY_CARD_ACTIONS,
+  VOTE_STATUS_GROUP,
+} from '../constants/vote.constants';
 import type {
   CondorcetOutcome,
   IndexedVoteResponseStatus,
@@ -329,6 +335,11 @@ export interface Vote {
    * a row confirms the ballot is still uncast, and absent when the response is unknown. Absent on raw upstream Vote responses.
    */
   response_status?: VoteResponseStatus;
+  /**
+   * Server-decorated by getMyVotes (#6220): latest submission time (RFC3339) of the viewer's own ballot. Absent when the response is
+   * not RESPONDED or its time is unknown, on a partial response scan, and in Admin Mode. Absent on raw upstream Vote responses.
+   */
+  response_submitted_at?: string;
 }
 
 /** Personal feed retains usable votes even when enumeration or required detail reads are incomplete. */
@@ -352,6 +363,48 @@ export type MyVotesResponseTab = (typeof MY_VOTES_RESPONSE_TAB)[keyof typeof MY_
  * ballot (Me lens only); `disabled` is Drafts (vote managers only).
  */
 export type VotesListTab = 'needs-vote' | 'active' | 'disabled' | 'ended' | 'all';
+
+/** Deadline group key of the redesigned votes list (#6220), derived from `VOTE_DEADLINE_GROUP`. */
+export type VoteDeadlineGroupKey = (typeof VOTE_DEADLINE_GROUP)[keyof typeof VOTE_DEADLINE_GROUP];
+
+/** All-tab status group key of the redesigned votes list (#6220), derived from `VOTE_STATUS_GROUP`. */
+export type VoteStatusGroupKey = (typeof VOTE_STATUS_GROUP)[keyof typeof VOTE_STATUS_GROUP];
+
+/** Any group key of the redesigned votes list (#6220). */
+export type VoteListGroupKey = VoteDeadlineGroupKey | VoteStatusGroupKey;
+
+/** Colour tone of a votes-list deadline label (#6220), derived from `VOTE_DEADLINE_TONE`. */
+export type VoteDeadlineTone = (typeof VOTE_DEADLINE_TONE)[keyof typeof VOTE_DEADLINE_TONE];
+
+/** One section of the grouped redesigned votes list (#6220): its votes keep the incoming order. */
+export interface VoteListGroup {
+  key: VoteListGroupKey;
+  /** Section header copy */
+  label: string;
+  /** True only for Closes today, which renders as an urgent (red) header */
+  urgent: boolean;
+  votes: Vote[];
+}
+
+/** What decides whether, and how, the redesigned votes list groups its rows (#6220). */
+export interface VoteListGroupingContext {
+  tab: VotesListTab;
+  sort: VoteSort;
+  /** Current search text; any non-blank value shows a flat list */
+  search: string;
+  /** Me lens (voter) grouping on the All tab: Needs your vote, Open, Closed */
+  meLens: boolean;
+  /** Evaluation instant in epoch ms; callers re-evaluate on a ticking clock */
+  nowMs: number;
+  /** Viewer's IANA time zone, which decides where "today" ends */
+  timeZone: string;
+}
+
+/** A vote's deadline label on the redesigned votes list (#6220), e.g. "Closes in 7h" in the urgent tone. */
+export interface VoteDeadlineLabel {
+  text: string;
+  tone: VoteDeadlineTone;
+}
 
 /** One tab of the redesigned votes list (#6219). */
 export interface VotesListTabDefinition {
@@ -480,7 +533,7 @@ export interface IndexedVoteResponse {
   user_role?: string;
   /** Invitee's voting eligibility status (e.g. `'Voting Rep'`) */
   user_voting_status?: string;
-  /** When the ballot was cast — empty until the invitee votes; ITX rewrites it on every ballot change */
+  /** Known indexed ballot time — empty until the invitee votes; not a verified guarantee of the latest ballot edit */
   vote_creation_time?: string;
   /** Whether the submitted ballot was an abstention */
   abstained?: boolean;

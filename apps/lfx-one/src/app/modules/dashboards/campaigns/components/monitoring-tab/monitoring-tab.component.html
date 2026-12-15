@@ -206,7 +206,7 @@
           Retry
         </button>
       </div>
-    } @else if (!hasCampaigns()) {
+    } @else if (googleEmpty()) {
       <div
         class="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-12"
         data-testid="monitoring-empty">
@@ -266,73 +266,80 @@
         </div>
       }
 
-      <!-- Campaign Table -->
-      <div class="overflow-hidden rounded-lg border border-gray-200 bg-white" data-testid="monitoring-campaign-table">
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm">
-            <thead>
-              <tr class="border-b border-gray-200 bg-gray-50">
-                <th class="px-4 py-3 text-xs font-medium text-gray-500">Campaign</th>
-                <th class="px-4 py-3 text-xs font-medium text-gray-500">Flight Dates</th>
-                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Total Budget</th>
-                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Spend</th>
-                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Impr.</th>
-                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Clicks</th>
-                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">CTR</th>
-                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Avg CPC</th>
-                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
-                <th class="px-4 py-3 text-xs font-medium text-gray-500">Pacing</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of googleCampaignRows(); track row.campaignId) {
-                <tr class="border-b border-gray-100 last:border-0" [attr.data-testid]="'monitoring-campaign-row-' + $index">
-                  <td class="px-4 py-3">
-                    <div class="flex items-center gap-1.5">
-                      <span class="font-medium text-gray-900">{{ row.title }}</span>
-                      <button
-                        type="button"
-                        (click)="copyName(row.name)"
-                        class="text-gray-400 hover:text-blue-600"
-                        [attr.title]="'Copy: ' + row.name"
-                        aria-label="Copy campaign name to find in Google Ads">
-                        <i [class]="copiedName() === row.name ? 'fa-light fa-check text-xs text-green-500' : 'fa-light fa-copy text-xs'" aria-hidden="true"></i>
-                      </button>
-                      @if (row.provenance) {
-                        <span
-                          class="inline-flex shrink-0 items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700"
-                          data-testid="monitoring-campaign-provenance">
-                          {{ row.provenance }}
-                        </span>
-                      }
-                    </div>
-                    <p class="text-xs text-gray-400">{{ row.shortName }}</p>
-                  </td>
-                  <td class="px-4 py-3">
-                    <p class="text-xs text-gray-700">{{ row.startDate }}</p>
-                    <p class="text-xs text-gray-400">{{ row.endDate }}</p>
-                  </td>
-                  <td class="px-4 py-3 text-right text-gray-700">{{ row.totalBudget }}</td>
-                  <td class="px-4 py-3 text-right text-gray-700">{{ row.spend }}</td>
-                  <td class="px-4 py-3 text-right text-gray-700">{{ row.impressions }}</td>
-                  <td class="px-4 py-3 text-right text-gray-700">{{ row.clicks }}</td>
-                  <td class="px-4 py-3 text-right text-gray-700">{{ row.ctr }}</td>
-                  <td class="px-4 py-3 text-right text-gray-700">{{ row.avgCpc }}</td>
-                  <td class="px-4 py-3 text-right text-gray-700">{{ row.conversions }}</td>
-                  <td class="px-4 py-3">
-                    <div class="flex items-center gap-2">
-                      <div class="h-2 w-16 overflow-hidden rounded-full bg-gray-200">
-                        <div class="h-full rounded-full" [class]="row.pacingBarClass" [style.width.%]="row.pacingBarWidth"></div>
-                      </div>
-                      <span class="text-xs text-gray-500">{{ row.pacingText }}</span>
-                    </div>
-                  </td>
+      @if (googleEmptyListNote(); as emptyListNote) {
+        <!-- The totals show delivery but no campaign is listed (#7189): an account-wide read lists only enabled campaigns. -->
+        <p class="text-sm text-gray-500" data-testid="monitoring-empty-list-note">{{ emptyListNote }}</p>
+      } @else {
+        <!-- Campaign Table -->
+        <div class="overflow-hidden rounded-lg border border-gray-200 bg-white" data-testid="monitoring-campaign-table">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead>
+                <tr class="border-b border-gray-200 bg-gray-50">
+                  <th class="px-4 py-3 text-xs font-medium text-gray-500">Campaign</th>
+                  <th class="px-4 py-3 text-xs font-medium text-gray-500">Flight Dates</th>
+                  <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Total Budget</th>
+                  <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Spend</th>
+                  <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Impr.</th>
+                  <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Clicks</th>
+                  <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">CTR</th>
+                  <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Avg CPC</th>
+                  <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
+                  <th class="px-4 py-3 text-xs font-medium text-gray-500">Pacing</th>
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                @for (row of googleCampaignRows(); track row.campaignId) {
+                  <tr class="border-b border-gray-100 last:border-0" [attr.data-testid]="'monitoring-campaign-row-' + $index">
+                    <td class="px-4 py-3">
+                      <div class="flex items-center gap-1.5">
+                        <span class="font-medium text-gray-900">{{ row.title }}</span>
+                        <button
+                          type="button"
+                          (click)="copyName(row.name)"
+                          class="text-gray-400 hover:text-blue-600"
+                          [attr.title]="'Copy: ' + row.name"
+                          aria-label="Copy campaign name to find in Google Ads">
+                          <i
+                            [class]="copiedName() === row.name ? 'fa-light fa-check text-xs text-green-500' : 'fa-light fa-copy text-xs'"
+                            aria-hidden="true"></i>
+                        </button>
+                        @if (row.provenance) {
+                          <span
+                            class="inline-flex shrink-0 items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700"
+                            data-testid="monitoring-campaign-provenance">
+                            {{ row.provenance }}
+                          </span>
+                        }
+                      </div>
+                      <p class="text-xs text-gray-400">{{ row.shortName }}</p>
+                    </td>
+                    <td class="px-4 py-3">
+                      <p class="text-xs text-gray-700">{{ row.startDate }}</p>
+                      <p class="text-xs text-gray-400">{{ row.endDate }}</p>
+                    </td>
+                    <td class="px-4 py-3 text-right text-gray-700">{{ row.totalBudget }}</td>
+                    <td class="px-4 py-3 text-right text-gray-700">{{ row.spend }}</td>
+                    <td class="px-4 py-3 text-right text-gray-700">{{ row.impressions }}</td>
+                    <td class="px-4 py-3 text-right text-gray-700">{{ row.clicks }}</td>
+                    <td class="px-4 py-3 text-right text-gray-700">{{ row.ctr }}</td>
+                    <td class="px-4 py-3 text-right text-gray-700">{{ row.avgCpc }}</td>
+                    <td class="px-4 py-3 text-right text-gray-700">{{ row.conversions }}</td>
+                    <td class="px-4 py-3">
+                      <div class="flex items-center gap-2">
+                        <div class="h-2 w-16 overflow-hidden rounded-full bg-gray-200">
+                          <div class="h-full rounded-full" [class]="row.pacingBarClass" [style.width.%]="row.pacingBarWidth"></div>
+                        </div>
+                        <span class="text-xs text-gray-500">{{ row.pacingText }}</span>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      }
 
       <ng-container [ngTemplateOutlet]="googleInsights" />
     }
@@ -400,7 +407,7 @@
             </button>
           }
         </div>
-      } @else if (linkedInData() && linkedInCampaigns().length === 0) {
+      } @else if (linkedInView()?.empty) {
         <div class="flex flex-col items-center gap-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-12" data-testid="linkedin-empty">
           <i class="fa-brands fa-linkedin text-3xl text-gray-400" aria-hidden="true"></i>
           <p class="text-sm text-gray-500">{{ linkedInEmptyMessage() }}</p>
@@ -487,7 +494,7 @@
             </button>
           }
         </div>
-      } @else if (redditData() && redditCampaigns().length === 0) {
+      } @else if (redditView()?.empty) {
         <div class="flex flex-col items-center gap-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-12" data-testid="reddit-empty">
           <i class="fa-brands fa-reddit text-3xl text-gray-400" aria-hidden="true"></i>
           <p class="text-sm text-gray-500">{{ redditEmptyMessage() }}</p>
@@ -565,7 +572,7 @@
             </button>
           }
         </div>
-      } @else if (metaData() && metaCampaigns().length === 0) {
+      } @else if (metaView()?.empty) {
         <div class="flex flex-col items-center gap-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-12" data-testid="meta-empty">
           <i class="fa-brands fa-meta text-3xl text-gray-400" aria-hidden="true"></i>
           <p class="text-sm text-gray-500">{{ metaEmptyMessage() }}</p>
@@ -656,7 +663,7 @@
             Spend and budgets are in the ad account's own currency.
           </p>
         }
-        @if (view.rows.length === 0) {
+        @if (view.empty) {
           <div
             class="flex flex-col items-center gap-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-12"
             [attr.data-testid]="reportBackedPanel() + '-empty'">
@@ -892,91 +899,98 @@
       }
     }
 
-    <!-- Campaign Table -->
-    <div class="overflow-hidden rounded-lg border border-gray-200 bg-white" [attr.data-testid]="panel + '-campaign-table'">
-      <div class="overflow-x-auto">
-        <table class="w-full text-left text-sm">
-          <thead>
-            <tr class="border-b border-gray-200 bg-gray-50">
-              <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500">Campaign</th>
-              <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500">Status</th>
-              <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500">Flight</th>
-              <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Budget</th>
-              <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Spend</th>
-              <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Pacing</th>
-              <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Impr.</th>
-              <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Clicks</th>
-              <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">CTR</th>
-              <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
-              @if (panel === 'linkedin') {
-                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Creatives</th>
-              }
-              @if (actPlatform) {
-                <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500"><span class="sr-only">Actions</span></th>
-              }
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100">
-            @for (row of view.rows; track row.campaignId) {
-              <tr class="hover:bg-gray-50" [attr.data-testid]="panel + '-campaign-row-' + $index">
-                <td class="px-4 py-3">
-                  <div class="flex items-center gap-2">
-                    <p class="max-w-xs truncate font-medium text-gray-900" [title]="row.campaignName">{{ row.title }}</p>
-                    @if (row.fetchFailed) {
-                      <span
-                        class="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600"
-                        title="This campaign's metrics could not be read"
-                        [attr.data-testid]="panel + '-campaign-fetch-failed'">
-                        Couldn't read
-                      </span>
-                    }
-                    @if (row.provenance) {
-                      <span
-                        class="inline-flex shrink-0 items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700"
-                        [attr.data-testid]="panel + '-campaign-provenance'">
-                        {{ row.provenance }}
-                      </span>
-                    }
-                  </div>
-                  @if (row.subtitle) {
-                    <p class="max-w-xs truncate text-xs text-gray-400" [title]="row.subtitle">{{ row.subtitle }}</p>
-                  }
-                </td>
-                <td class="px-4 py-3">
-                  <span [class]="row.statusClass">{{ row.status }}</span>
-                </td>
-                <td class="px-4 py-3 text-xs text-gray-500">{{ row.flight }}</td>
-                <td class="px-4 py-3 text-right text-xs text-gray-700" [attr.data-testid]="panel + '-campaign-budget'">{{ row.budget }}</td>
-                <td [class]="'px-4 py-3 text-right text-xs ' + row.spend.className">{{ row.spend.text }}</td>
-                <td [class]="'px-4 py-3 text-right text-xs ' + row.pacing.className" [attr.data-testid]="panel + '-campaign-pacing'">{{ row.pacing.text }}</td>
-                <td [class]="'px-4 py-3 text-right text-xs ' + row.impressions.className">{{ row.impressions.text }}</td>
-                <td [class]="'px-4 py-3 text-right text-xs ' + row.clicks.className">{{ row.clicks.text }}</td>
-                <td [class]="'px-4 py-3 text-right text-xs ' + row.ctr.className">{{ row.ctr.text }}</td>
-                <td [class]="'px-4 py-3 text-right text-xs ' + row.conversions.className" [attr.data-testid]="panel + '-campaign-conversions'">
-                  {{ row.conversions.text }}
-                </td>
-                @if (row.creatives; as creatives) {
-                  <td [class]="'px-4 py-3 text-right text-xs ' + creatives.className" [attr.data-testid]="panel + '-campaign-creatives'">
-                    {{ creatives.text }}
-                  </td>
+    @if (view.emptyListNote; as emptyListNote) {
+      <!-- The totals show delivery but no campaign is listed (#7189): an account-wide read lists only enabled campaigns. -->
+      <p class="text-sm text-gray-500" [attr.data-testid]="panel + '-empty-list-note'">{{ emptyListNote }}</p>
+    } @else {
+      <!-- Campaign Table -->
+      <div class="overflow-hidden rounded-lg border border-gray-200 bg-white" [attr.data-testid]="panel + '-campaign-table'">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead>
+              <tr class="border-b border-gray-200 bg-gray-50">
+                <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500">Campaign</th>
+                <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500">Status</th>
+                <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500">Flight</th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Budget</th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Spend</th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Pacing</th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Impr.</th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Clicks</th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">CTR</th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
+                @if (panel === 'linkedin') {
+                  <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Creatives</th>
                 }
                 @if (actPlatform) {
-                  <td class="px-4 py-3">
-                    @if (row.managedUnder) {
-                      <p class="text-right text-xs text-gray-500" [attr.data-testid]="panel + '-campaign-managed-under'">
-                        Managed under {{ row.managedUnder }}
-                      </p>
-                    } @else {
-                      <ng-container *ngTemplateOutlet="actCell; context: { platform: actPlatform, id: row.campaignId, name: row.campaignName }" />
-                    }
-                  </td>
+                  <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500"><span class="sr-only">Actions</span></th>
                 }
               </tr>
-            }
-          </tbody>
-        </table>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+              @for (row of view.rows; track row.campaignId) {
+                <tr class="hover:bg-gray-50" [attr.data-testid]="panel + '-campaign-row-' + $index">
+                  <td class="px-4 py-3">
+                    <div class="flex items-center gap-2">
+                      <p class="max-w-xs truncate font-medium text-gray-900" [title]="row.campaignName">{{ row.title }}</p>
+                      @if (row.fetchFailed) {
+                        <span
+                          class="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600"
+                          title="This campaign's metrics could not be read"
+                          [attr.data-testid]="panel + '-campaign-fetch-failed'">
+                          Couldn't read
+                        </span>
+                      }
+                      @if (row.provenance) {
+                        <span
+                          class="inline-flex shrink-0 items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700"
+                          [attr.data-testid]="panel + '-campaign-provenance'">
+                          {{ row.provenance }}
+                        </span>
+                      }
+                    </div>
+                    @if (row.subtitle) {
+                      <p class="max-w-xs truncate text-xs text-gray-400" [title]="row.subtitle">{{ row.subtitle }}</p>
+                    }
+                  </td>
+                  <td class="px-4 py-3">
+                    <span [class]="row.statusClass">{{ row.status }}</span>
+                  </td>
+                  <td class="px-4 py-3 text-xs text-gray-500">{{ row.flight }}</td>
+                  <td class="px-4 py-3 text-right text-xs text-gray-700" [attr.data-testid]="panel + '-campaign-budget'">{{ row.budget }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.spend.className">{{ row.spend.text }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.pacing.className" [attr.data-testid]="panel + '-campaign-pacing'">
+                    {{ row.pacing.text }}
+                  </td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.impressions.className">{{ row.impressions.text }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.clicks.className">{{ row.clicks.text }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.ctr.className">{{ row.ctr.text }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.conversions.className" [attr.data-testid]="panel + '-campaign-conversions'">
+                    {{ row.conversions.text }}
+                  </td>
+                  @if (row.creatives; as creatives) {
+                    <td [class]="'px-4 py-3 text-right text-xs ' + creatives.className" [attr.data-testid]="panel + '-campaign-creatives'">
+                      {{ creatives.text }}
+                    </td>
+                  }
+                  @if (actPlatform) {
+                    <td class="px-4 py-3">
+                      @if (row.managedUnder) {
+                        <p class="text-right text-xs text-gray-500" [attr.data-testid]="panel + '-campaign-managed-under'">
+                          Managed under {{ row.managedUnder }}
+                        </p>
+                      } @else {
+                        <ng-container *ngTemplateOutlet="actCell; context: { platform: actPlatform, id: row.campaignId, name: row.campaignName }" />
+                      }
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
+    }
   </ng-template>
 
   <!--

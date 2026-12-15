@@ -18,6 +18,7 @@ import {
   formatTo12HourInTimezone,
   formatVoteDeadline,
   getLongTimezoneName,
+  getStartOfNextDayInTimezone,
   getTimezoneAbbreviation,
   isLocalDateOnlyString,
   isSameMinute,
@@ -720,5 +721,32 @@ describe('formatAnnouncementDateLabel timestamps (#7028)', () => {
   it('still handles a date-only value and an absent one', () => {
     expect(formatAnnouncementDateLabel('2026-06-01')).toBe('Jun 1, 2026');
     expect(formatAnnouncementDateLabel(null)).toBe('Not set');
+  });
+});
+
+describe('getStartOfNextDayInTimezone (#6220)', () => {
+  it.each([
+    ['UTC', '2026-06-01T12:00:00Z', '2026-06-02T00:00:00.000Z'],
+    // 23-hour spring-forward day, from noon and from 1ms before the midnight that starts it
+    ['America/New_York', '2026-03-08T12:00:00Z', '2026-03-09T04:00:00.000Z'],
+    ['America/New_York', '2026-03-08T04:59:59.999Z', '2026-03-08T05:00:00.000Z'],
+    // 25-hour fall-back day
+    ['America/New_York', '2026-11-01T12:00:00Z', '2026-11-02T05:00:00.000Z'],
+    ['Asia/Kolkata', '2026-06-01T12:00:00Z', '2026-06-01T18:30:00.000Z'],
+    ['Pacific/Kiritimati', '2026-06-01T12:00:00Z', '2026-06-02T10:00:00.000Z'],
+    ['Pacific/Pago_Pago', '2026-06-01T12:00:00Z', '2026-06-02T11:00:00.000Z'],
+    // DST starts at local midnight, so 00:00 never happens: the day starts at 01:00 -03 (fromZonedTime alone says 03:00Z, still Sept 5)
+    ['America/Santiago', '2026-09-05T15:00:00Z', '2026-09-06T04:00:00.000Z'],
+    // DST ends at local midnight, repeating 23:00–24:00
+    ['America/Santiago', '2026-04-04T15:00:00Z', '2026-04-05T04:00:00.000Z'],
+    ['Not/AZone', '2026-06-01T12:00:00Z', '2026-06-02T00:00:00.000Z'],
+  ])('%s at %s ends the day at %s', (zone, now, expected) => {
+    expect(new Date(getStartOfNextDayInTimezone(Date.parse(now), zone)).toISOString()).toBe(expected);
+  });
+
+  it('moves to the following day exactly at local midnight', () => {
+    const midnight = Date.parse('2026-06-01T18:30:00Z');
+    expect(getStartOfNextDayInTimezone(midnight - 1, 'Asia/Kolkata')).toBe(midnight);
+    expect(getStartOfNextDayInTimezone(midnight, 'Asia/Kolkata')).toBe(Date.parse('2026-06-02T18:30:00Z'));
   });
 });

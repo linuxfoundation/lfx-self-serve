@@ -4,7 +4,7 @@ description: How to edit, cancel, and delete project meetings in LFX Self Serve.
 audience: [all]
 product_area: Meetings
 tags: [meetings, manage, edit, cancel, delete, recurring, occurrence]
-last_updated: 2026-12-08
+last_updated: 2026-12-10
 intercom_collection: Meetings
 ---
 
@@ -14,7 +14,7 @@ This article applies to users with **maintainer**, **board-member**, or **execut
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
 2. Select **Meetings** from the left navigation, in your **Project** or **Foundation** lens. Your personal **Meetings** view also shows meetings across your projects, and the edit and delete buttons still appear there for meetings you organize.
-3. On the **Upcoming** tab, find the meeting. Each meeting you organize shows **Edit** and **Delete** icon buttons on its card, and an upcoming one also shows **Message guests** (an envelope icon, see [Manage Participants](../manage-participants/#message-your-guests)). You can also open a meeting's page and manage it from there.
+3. On the **Upcoming** tab, find the meeting. Each meeting you organize shows **Edit**, **Delete**, and **Duplicate meeting** icon buttons on its card, next to **Copy meeting link**, and also shows **Message guests** (an envelope icon, see [Manage Participants](../manage-participants/#message-your-guests)). You can also open a meeting's page and manage it from there. The **Past** tab shows **Delete** and **Duplicate meeting** too, but not **Edit** — a meeting that already ran can't be changed, only removed or copied into a new one.
 
 ## Edit a meeting
 
@@ -59,6 +59,14 @@ Select the delete (trash) icon on a meeting you organize.
 ### Cancel one occurrence
 
 Before an occurrence is cancelled, you see its **Occurrence Details** (title, date, time, and series). You can add an optional **Reason**, which is included in the cancellation email sent to guests. Cancelling permanently cancels that occurrence, notifies guests, and can't be undone.
+
+## Duplicate a meeting
+
+Select **Duplicate meeting** on a meeting's card (Upcoming or Past) or on a past meeting's details page. This opens the meeting composer prefilled with the original's title, type, description, agenda, duration, timezone, platform features, visibility and join restriction, recurrence, and invited guests and groups.
+
+Nothing is created yet. Review the prefilled sections, set a new date and time, and select **Duplicate meeting** to create the new meeting. Recordings, summaries, and attendance from the original meeting are never copied — only its settings and guest list.
+
+If the original meeting's guest list can't be loaded, the composer still opens so you can duplicate it, with an inline notice and an empty guest list — add guests before saving.
 
 ## Share the meeting join link
 

@@ -670,6 +670,12 @@ export const SECONDS_IN_MINUTE = 60;
 export const MS_IN_SECOND = 1000;
 
 /**
+ * Number of milliseconds in one hour
+ * @description Calculated as: 60 minutes × 60 seconds × 1000 milliseconds = 3,600,000 ms
+ */
+export const MS_IN_HOUR = MINUTES_IN_HOUR * SECONDS_IN_MINUTE * MS_IN_SECOND;
+
+/**
  * Number of days in a week
  * @description Standard 7-day week
  */

@@ -2452,6 +2452,105 @@ describe('VoteService', () => {
       });
     });
 
+    describe('response_submitted_at (#6220)', () => {
+      const EARLY = '2026-10-01T08:00:00Z';
+      const LATE = '2026-10-03T17:45:00Z';
+      const LATER = '2026-10-05T12:00:00Z';
+      const own = { username: 'spec-user' };
+      const ownEmail = { user_email: 'spec-user@example.org' };
+
+      const loadMyVote = async (rows: Record<string, unknown>[]): Promise<Vote> => {
+        fetchAllQueryResources.mockResolvedValue(rows.map((row) => ({ vote_uid: MY_VOTE_UID, ...row })));
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+        const { votes } = await service.getMyVotes(req);
+        expect(votes).toHaveLength(1);
+        return votes[0];
+      };
+
+      it('returns the latest ballot time across the viewer canonical and legacy rows', async () => {
+        fetchAllQueryResources.mockResolvedValue([
+          { vote_uid: MY_VOTE_UID, ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: EARLY },
+          { poll_id: MY_VOTE_UID, ...ownEmail, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATE },
+        ]);
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes, complete } = await service.getMyVotes(req);
+
+        expect(complete).toBe(true);
+        expect(votes).toEqual([
+          expect.objectContaining({ uid: MY_VOTE_UID, response_status: VoteResponseStatus.RESPONDED, response_submitted_at: '2026-10-03T17:45:00.000Z' }),
+        ]);
+      });
+
+      it("ignores another voter's later ballot that the identity re-check drops", async () => {
+        const vote = await loadMyVote([
+          { ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: EARLY },
+          { username: 'other-voter', user_email: 'other-voter@example.org', vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATER },
+        ]);
+
+        expect(vote.response_submitted_at).toBe('2026-10-01T08:00:00.000Z');
+      });
+
+      it('ignores a later ballot on a removed invitation', async () => {
+        const vote = await loadMyVote([
+          { ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: EARLY },
+          { ...ownEmail, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATER, voter_removed: true },
+        ]);
+
+        expect(vote.response_submitted_at).toBe('2026-10-01T08:00:00.000Z');
+      });
+
+      it.each([
+        ['an awaiting ballot', [{ ...own, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }]],
+        ['an unknown response', [{ ...own, vote_status: 'withdrawn' }]],
+        ['a responded row with no ballot time', [{ ...own, vote_status: IndexedVoteResponseStatus.RESPONDED }]],
+        ['an ended row with no ballot time', [{ ...own, vote_status: IndexedVoteResponseStatus.ENDED }]],
+        ['a responded row with an unparseable ballot time', [{ ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: 'not-a-date' }]],
+      ])('leaves it absent for %s', async (_label, rows) => {
+        const vote = await loadMyVote(rows);
+
+        expect(vote).not.toHaveProperty('response_submitted_at');
+      });
+
+      it('leaves it absent after a partial response scan, which may hide a later change', async () => {
+        fetchAllQueryResources.mockImplementationOnce((_req: unknown, _fetchPage: unknown, options?: { onPartial?: () => void }) => {
+          options?.onPartial?.();
+          return Promise.resolve([{ vote_uid: MY_VOTE_UID, ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATE }]);
+        });
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes, complete } = await service.getMyVotes(req);
+
+        expect(complete).toBe(false);
+        expect(votes[0].response_status).toBe(VoteResponseStatus.RESPONDED);
+        expect(votes[0]).not.toHaveProperty('response_submitted_at');
+      });
+
+      it('leaves it absent in Admin Mode while keeping response_status', async () => {
+        req.impersonationActive = true;
+
+        const vote = await loadMyVote([{ ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATE }]);
+
+        expect(vote.response_status).toBe(VoteResponseStatus.RESPONDED);
+        expect(vote).not.toHaveProperty('response_submitted_at');
+      });
+
+      it("still returns the viewer's own ballot time on a pseudo-anonymous vote", async () => {
+        fetchAllQueryResources.mockResolvedValue([
+          { vote_uid: MY_VOTE_UID, ...own, vote_status: IndexedVoteResponseStatus.RESPONDED, vote_creation_time: LATE },
+        ]);
+        proxyRequest.mockResolvedValue({ ...detailVote, pseudo_anonymity: true });
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes } = await service.getMyVotes(req);
+
+        expect(votes[0]).toMatchObject({ pseudo_anonymity: true, response_submitted_at: '2026-10-03T17:45:00.000Z' });
+      });
+    });
+
     it('orders by the canonical recency comparator — active tier first, creation_time desc within it (GH-1558)', async () => {
       // end_time desc (the pre-GH-1558 inline sort) would put UID_B before UID_A; creation_time desc must win.
       const UID_A = 'v0000000-0000-0000-0000-00000000d201';

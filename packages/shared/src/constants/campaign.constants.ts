@@ -2277,6 +2277,13 @@ export const MONITOR_SHARED_ACCOUNT_RESTRICTED_MESSAGE =
  */
 export const MONITOR_GOOGLE_ROLE_REFUSAL_FALLBACK_MESSAGE = 'Your account needs the campaign manager role on this project to see its Google Ads campaigns.';
 
+/**
+ * The note under a Monitor panel's KPI strip when the account delivered in the window but lists no campaign (#7189).
+ * An account-wide read (campaign-service#788) lists only the enabled campaigns while its totals cover every campaign
+ * that ran in the window, so an account whose campaigns all ended has real totals and no rows.
+ */
+export const MONITOR_NO_ENABLED_CAMPAIGNS_NOTE = 'No campaigns are enabled right now. Totals include campaigns that ran in this window.';
+
 /** The BFF's own Google Ads account read is missing a credential or account setting (#4526). */
 export const GOOGLE_ADS_NOT_CONFIGURED_MESSAGE = 'Google Ads is not configured on this server. Ask an LF administrator to check its credentials.';
 
@@ -7095,6 +7102,28 @@ export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
 } as const;
 
 /**
+ * The Targeting segment of a Google convention campaign name (#7193): the marketing naming doc's list,
+ * `Prospecting | Retargeting | Other`, plus `Intent` (#7198), which marketing uses for a campaign that
+ * both prospects and retargets. Chosen on the Google create. Prospecting is the default, because it is
+ * what an event campaign does unless told otherwise.
+ */
+export const GOOGLE_CAMPAIGN_TARGETINGS = ['prospecting', 'retargeting', 'intent', 'other'] as const;
+
+/** The default Targeting segment (#7193). */
+export const GOOGLE_CAMPAIGN_TARGETING_DEFAULT = 'prospecting';
+
+/** Each Targeting choice's label, which is also its name segment (#7193). */
+export const GOOGLE_CAMPAIGN_TARGETING_LABELS = {
+  prospecting: 'Prospecting',
+  retargeting: 'Retargeting',
+  intent: 'Intent',
+  other: 'Other',
+} as const;
+
+/** The Targeting choices as the Implement tab's picker offers them (#7193), in the naming doc's order, Intent before Other (#7198). */
+export const GOOGLE_CAMPAIGN_TARGETING_OPTIONS = GOOGLE_CAMPAIGN_TARGETINGS.map((id) => ({ id, label: GOOGLE_CAMPAIGN_TARGETING_LABELS[id] }));
+
+/**
  * The Google channels whose creative this application can COLLECT and send.
  *
  * `search` is here for its campaign assets alone (#5262): the ad images, business logo and business
@@ -7111,6 +7140,13 @@ export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
  * only possible outcome is `ErrVideoCreateUnsupported`.
  */
 export const GOOGLE_CHANNELS_WITH_CREATIVE = ['demand-gen', 'performance-max', 'display', 'search'] as const;
+
+/**
+ * Why the image coverage panel reads a Google logo slot as short (#7224): the plan picked images for it, but too few of
+ * them are stored as logos for "Use suggested images" to fill it.
+ */
+export const GOOGLE_LOGO_SLOT_NOT_STORED_REASON =
+  'Too few of the images suggested for this slot are stored as logos. Upload a logo into a logo field, or pick one in the form.';
 
 /**
  * campaign-service's asset-plan `slot` for each Google image field, per channel, mapped to the
@@ -7774,6 +7810,21 @@ export const GOOGLE_DEMAND_GEN_AUDIENCE_RESOURCE_PATTERN = /^customers\/([0-9]+)
 /** Why the single ad group's Audience is refused beside named ad groups, as campaign-service refuses it. */
 export const GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS =
   'The Demand Gen audience for the single ad group cannot be sent with named ad groups. Pick an audience on each ad group instead.';
+
+/**
+ * The warning when a Demand Gen create names no audience (#7193): no Audience and no demographics on the
+ * single ad group, or on a named ad group. It does not hold Create; a campaign may rely on optimized
+ * targeting on purpose.
+ */
+export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING =
+  "No audience is set, so Google's optimized targeting alone decides who sees these ads. Pick an Audience or set demographics if this campaign should reach a defined audience.";
+
+/**
+ * {@link GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING} for a creator the Audience picker is not offered to (#7193):
+ * anyone who can create the campaign can set demographics, so the advice names only those.
+ */
+export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY =
+  "No audience is set, so Google's optimized targeting alone decides who sees these ads. Set demographics if this campaign should reach a defined audience.";
 
 /** The note under the split when the single ad group's Audience is kept but not sent because the campaign is split (#5244). */
 export const GOOGLE_DEMAND_GEN_AUDIENCE_HELD_WHILE_SPLIT =
@@ -8506,15 +8557,17 @@ export const GOOGLE_BIDDING_DEFAULT_BY_CHANNEL = {
 export const GOOGLE_EVENT_BIDDING_STRATEGY = 'maximize-conversions' satisfies (typeof GOOGLE_BIDDING_STRATEGIES)[number];
 
 /**
- * The LF Google Ads account's custom conversion action for event ticket purchases, by name (#6522). An
- * events brief picks it once the account's list loads. Matched by name because its id belongs to the
- * account, not to this code.
+ * The LF Google Ads account's conversion action for event registrations, by name (#6522, #7217): the one action of the
+ * account's "Event Registrations" goal, which the paid team optimises every event campaign for. An events brief picks
+ * it once the account's list loads. That pick is not an account goal, so campaign-service makes it a campaign goal and,
+ * because Google holds one goal per action list, reuses Event Registrations rather than creating another. Matched by
+ * name because its id belongs to the account, not to this code.
  */
-export const GOOGLE_EVENT_CONVERSION_ACTION_NAME = 'Events - Purchase';
+export const GOOGLE_EVENT_CONVERSION_ACTION_NAME = 'Events site - GA4 (web) confirmation_page_reached';
 
-/** Under the conversion-action picker when the pick creates a campaign-specific goal (#7140). */
+/** Under the conversion-action picker when the pick sets a campaign-level goal (#7140), reused or new (#7217). */
 export const GOOGLE_CUSTOM_CONVERSION_GOAL_NOTE =
-  'This pick is not one of the account goals, so LFX creates a conversion goal in Google Ads for this campaign. To use an account goal instead, pick every primary action of one category and source.';
+  'This pick is not one of the account goals, so LFX sets a campaign-level conversion goal in Google Ads: the goal that already holds exactly these actions (such as Event Registrations), or a new one. To use an account goal instead, pick every primary action of one category and source.';
 
 /**
  * The strategies that carry a target CPA, and the ones that carry a target ROAS.
@@ -8910,6 +8963,14 @@ export const GOOGLE_SEARCH_DESCRIPTION_REASONS: readonly string[] = [
   'logistics (date and place) and a call to action',
   'team and community value',
 ];
+
+/**
+ * The direct-response line of an event brief's Demand Gen copy prompt (#7218): LF Ads asked for stronger, event-specific
+ * headlines for the prospecting audience Demand Gen reaches. Concrete lines beat positioning claims by far on click rate
+ * ("Event Ad Copy Rules for Google Ads").
+ */
+export const GOOGLE_DEMAND_GEN_DIRECT_RESPONSE_PROMPT =
+  'Direct response: these ads reach people who have not heard of the event, so every headline and long headline says something concrete that only this event offers (a format, speaker group, topic or community, in concrete words; this does not mean naming the event in more headlines) and gives a reason to register. Never generic positioning such as "The Premier Event" or "Where Innovation Happens". At least one long headline is a plain invitation to register that names the event and its dates, and its city, or that it is online for a virtual event.';
 
 /**
  * The Demand Gen ad's five headlines take one job each from this list (#7002): short forms of

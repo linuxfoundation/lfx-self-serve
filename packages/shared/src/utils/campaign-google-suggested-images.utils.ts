@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { GOOGLE_LOGO_SLOT_NOT_STORED_REASON } from '../constants/campaign.constants';
 import type { CreativeAssetLibraryState, CreativeSlotAssignment, StoredCreativeAsset } from '../interfaces/campaign.interface';
 
 /**
@@ -60,4 +61,23 @@ export function googleSuggestedApplyBlockedMessage(status: CreativeAssetLibraryS
   if (status === 'ready') return null;
   if (status === 'error') return "Suggested images were not applied: the brief's image library could not be read. Reload the page and try again.";
   return "Suggested images were not applied yet: the brief's image library is still loading. Try again in a moment.";
+}
+
+/**
+ * How much of one asset-plan slot the coverage panel counts as covered (#7224): `filled` images, `need` more to reach
+ * the slot's minimum, and the `reason` when it falls short. A Google logo slot counts only the plan's picks stored as
+ * logos, the same ones "Use suggested images" applies ({@link googleSuggestedAssetsForSlot}); otherwise the panel said
+ * Covered for an event card the plan picked on shape, and Create then refused the empty logo field. Every other slot,
+ * and every slot while `library` is `null` (not read yet, or the read failed), counts the plan's picks as they are.
+ */
+export function googlePlanSlotCoverage(
+  assignment: Pick<CreativeSlotAssignment, 'platform' | 'slot' | 'assetIds' | 'minCount'>,
+  library: readonly Pick<StoredCreativeAsset, 'id' | 'role'>[] | null
+): { filled: number; need: number; reason: string } {
+  if (assignment.platform !== 'google-ads' || !isGoogleLogoSlot(assignment.slot) || library === null) {
+    return { filled: assignment.assetIds.length, need: 0, reason: '' };
+  }
+  const filled = googleSuggestedAssetsForSlot(assignment.slot, assignment.assetIds, library).length;
+  const need = Math.max(0, assignment.minCount - filled);
+  return { filled, need, reason: need > 0 ? GOOGLE_LOGO_SLOT_NOT_STORED_REASON : '' };
 }

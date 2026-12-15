@@ -1,7 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { LINKEDIN_EVENT_OBJECTIVE_CAPABILITY_PENDING_MESSAGE, LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE } from '../constants/campaign.constants';
+import {
+  LINKEDIN_EVENT_OBJECTIVE_CAPABILITY_PENDING_MESSAGE,
+  LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE,
+  LINKEDIN_LEAD_GEN_OBJECTIVE,
+} from '../constants/campaign.constants';
 import type {
   CampaignImplementationDraft,
   LinkedInConversionRule,
@@ -50,6 +54,17 @@ export function linkedInEventObjectiveSeed(draft: LinkedInObjectiveDraft, input:
   const seeded: LinkedInObjectiveDraft = { ...draft, objective };
   const rule = linkedInEventSeedRule(input.rules?.conversions ?? []);
   return { settled: true, draft: rule === null ? seeded : linkedInObjectiveDraftWithConversions(seeded, [rule.id], owner) };
+}
+
+/**
+ * The objective draft a Lead Generation brief seeds (#7204): Lead generation (LinkedIn form) once lead gen is offered, with
+ * no conversion rules (they go only with the conversions objective) and anything else (a target cost) kept. `null` for
+ * any other goal, and while lead gen is not offered or not yet read, so the draft stays as it is. It wins over the events
+ * seed above: the brief asked for leads, and a website-conversions campaign would send people off LinkedIn instead.
+ */
+export function linkedInLeadGenGoalSeed(draft: LinkedInObjectiveDraft, campaignGoal: unknown, leadGenEnabled: boolean | null): LinkedInObjectiveDraft | null {
+  if (campaignGoal !== 'lead-generation' || leadGenEnabled !== true) return null;
+  return { ...draft, objective: LINKEDIN_LEAD_GEN_OBJECTIVE, conversions: [], conversionsOwner: null };
 }
 
 /** The rule an events seed picks: the account's only rule, else its only `REGISTRATION` rule, else none (the operator picks). */
@@ -112,4 +127,17 @@ export function linkedInEventObjectiveSeedPendingFromDraft(
 ): boolean | null {
   if (typeof draft.linkedInEventObjectiveSeedPending === 'boolean') return draft.linkedInEventObjectiveSeedPending;
   return draft.linkedInObjectiveDraft !== undefined ? false : null;
+}
+
+/**
+ * What a restored draft says about the Lead Generation goal seed (#7204): its saved `linkedInLeadGenGoalSeedPending`
+ * when it has one, so an objective set back to the default stays the operator's. A draft saved before that flag existed
+ * stands the seed down when it holds an objective that the events seed did not write while still pending (`false`); any
+ * other draft says nothing (`null`), and the brief's own seed state stands.
+ */
+export function linkedInLeadGenGoalSeedPendingFromDraft(
+  draft: Pick<CampaignImplementationDraft, 'linkedInLeadGenGoalSeedPending' | 'linkedInEventObjectiveSeedPending' | 'linkedInObjectiveDraft'>
+): boolean | null {
+  if (typeof draft.linkedInLeadGenGoalSeedPending === 'boolean') return draft.linkedInLeadGenGoalSeedPending;
+  return draft.linkedInObjectiveDraft?.objective && linkedInEventObjectiveSeedPendingFromDraft(draft) !== true ? false : null;
 }

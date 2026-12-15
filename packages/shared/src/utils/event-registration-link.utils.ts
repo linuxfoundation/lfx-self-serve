@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { EVENT_SERVICE_LINK_CODE_HOST, EVENT_SERVICE_LINK_CODE_PATTERN } from '../constants/event-service-registration.constants';
 import {
   CVENT_REGISTRATION_HOSTS,
   REGISTRATION_DEFAULT_UTM_MEDIUM,
@@ -50,6 +51,19 @@ export function extractEventSlugFromUrl(eventUrl: string | null | undefined): st
   const segments = url.pathname.split('/').filter((segment) => segment.length > 0);
   const last = segments.at(-1)?.toLowerCase();
   return last && SHARE_KIT_SLUG_PATTERN.test(last) ? last : null;
+}
+
+/**
+ * The event service's `link_code` from a `https://register.linuxfoundation.org/d/<code>[/...]` link: the first path segment after `/d/`, not Cvent's
+ * own event code. Null for any other host or shape.
+ */
+export function extractLinkCodeFromUrl(raw: string | null | undefined): string | null {
+  const url = toEventPageUrl(raw);
+  if (!url || url.hostname.toLowerCase() !== EVENT_SERVICE_LINK_CODE_HOST) return null;
+  const segments = url.pathname.split('/').filter((segment) => segment.length > 0);
+  if (segments[0]?.toLowerCase() !== 'd') return null;
+  const code = segments[1];
+  return code && EVENT_SERVICE_LINK_CODE_PATTERN.test(code) ? code : null;
 }
 
 /** True for cvent.com / cvent.me and their subdomains. */

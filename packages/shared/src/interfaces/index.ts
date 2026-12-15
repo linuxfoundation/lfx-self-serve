@@ -496,3 +496,4 @@ export * from './rate-limiter.interface';
 export * from './event-service-registration.interface';
 export * from './wallet-pass.interface';
 export * from './formation-companies.interface';
+export * from './meeting-export-document.interface';

@@ -89,7 +89,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
-import { campaignNameEvent, campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import { campaignNameEvent, campaignNameRegion, campaignNameTargeting } from '@lfx-one/shared/utils/campaign-google-name.utils';
 import {
   googleDemandGenEventCopyJobsPrompt,
   googleDescriptionLengthPrompt,
@@ -760,7 +760,7 @@ REDDIT PROMOTED POSTS (key: "reddit_promoted"):
 - variants: array of 2-3 ad variations, each containing:
   - headline: ≤ 300 characters (the post title — must feel native to Reddit, not corporate)
   - body: ≤ 500 characters (optional body text for text ads — conversational, community-focused)
-- recommended_subreddits: array of 10-15 REAL subreddit names that exist on Reddit (e.g. "kubernetes", "devops", "opensource", "programming", "cloudcomputing", "docker", "homelab", "sysadmin", "linux", "CNCF"). Use lowercase subreddit names WITHOUT the "r/" prefix. Only include subreddits that actually exist and are active. Select based on event topic and target audience.
+- recommended_subreddits: array of 5-15 subreddit names that exist on Reddit as large, long-established, active communities (e.g. "kubernetes", "devops", "opensource", "programming", "cloudcomputing", "docker", "homelab", "sysadmin", "linux"). Use lowercase subreddit names WITHOUT the "r/" prefix. Never invent a subreddit from a project, foundation, event or topic name: Reddit refuses the whole campaign if one name is not a community it can target, so a short list of names you are sure of is better than a padded one. Select based on event topic and target audience.
 - recommended_keywords: array of 10-15 high-intent keywords related to the event topic (e.g. "kubernetes conference", "cloud native summit", "devops training", "container orchestration"). These are used for Reddit keyword targeting.
 - recommended_geos: array of ISO 3166-1 alpha-2 country codes, host country first. For a course, return the countries its audience is concentrated in. For an event, return the host country and only countries in its own region whose people realistically travel to it: an event in Japan targets ["JP", "KR", "TW"], one in San Francisco ["US", "CA"]. Never a country in another region, and never "IN" or "CN" unless the event is held there. There is no minimum: a short list is better than padding.
 
@@ -4254,7 +4254,8 @@ function sanitizeDelimiter(value: string): string {
 export function buildCampaignName(body: CampaignCreateRequest, campaignType: string): string {
   const region = campaignNameRegion(body.countryCode);
   const adFormat = campaignType === 'Search' ? 'Search' : 'DG Display';
-  const targeting = campaignType === 'Search' ? 'Prospecting' : 'Intent';
+  // The create's Targeting choice (#7193), as the campaign-service path names it.
+  const targeting = campaignNameTargeting(body.googleTargeting);
   const funnel = campaignType === 'Search' ? 'BoFU' : 'MoFU';
   const project = sanitizeDelimiter(body.project || 'Linux Foundation');
   // Sanitized first, so a missing event name still throws before any budget is created, and trimmed,

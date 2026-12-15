@@ -30,7 +30,7 @@ tags:
     images,
     implement,
   ]
-last_updated: 2026-12-09
+last_updated: 2026-12-15
 intercom_collection: Dashboards
 ---
 
@@ -56,7 +56,7 @@ Under the box, a line shows what the budget means over the campaign's start and 
 
 LinkedIn spreads a lifetime budget evenly over the campaign's dates and needs at least $10 of it a day, so a lifetime budget with no daily cap must be at least $10 for every day of the campaign, and never under $100. For example, a 45-day campaign needs at least $450. Below that, a message appears under the box and **Create** stays disabled with "LinkedIn Ads: LinkedIn needs at least $450 for a 45-day flight. Raise the budget or shorten the flight." Days are counted in UTC, and a start date that has already begun counts from today.
 
-When the brief has a total budget, the box starts with LinkedIn's share of it and **Lifetime budget** on. The total is split evenly across the brief's selected Google Ads, LinkedIn, Meta and Reddit platforms, so a $20,000 brief for all four starts LinkedIn at $5,000. A note under the box says "Seeded from the brief total ($20,000), split evenly across Google Ads, LinkedIn, Meta and Reddit." until you change the amount. A share below LinkedIn's minimum for the flight is not raised: the minimum message shows and **Create** stays disabled until you raise the budget or shorten the flight. Without a total, the box starts with the lifetime budget the brief's LinkedIn strategy recommends, if it has one, and otherwise at a $500 daily budget. A budget you entered, or one saved in a draft, is always kept.
+When the brief has a total budget, the box starts with LinkedIn's share of it and **Lifetime budget** on. The total is split evenly across the brief's selected Google Ads, LinkedIn, Meta and Reddit platforms, so a $20,000 brief for all four starts LinkedIn at $5,000. A note under the box says "Seeded from the brief total ($20,000), split evenly across Google Ads, LinkedIn, Meta and Reddit." until you change the amount. A share below LinkedIn's minimum for the flight is not raised. Instead, when the event is so far away that the share can't cover $10 a day up to its first day, the **End Date** starts earlier, on the last day the share covers at $10 a day, so **Create** is not held: a $300 share starts a 30-day campaign. Every platform on the brief uses the same **End Date**, so theirs moves too. A share under $100 covers no campaign, so the **End Date** is kept, the minimum message shows and **Create** stays disabled until you raise the budget. Without a total, the box starts with the lifetime budget the brief's LinkedIn strategy recommends, if it has one, and otherwise at a $500 daily budget. A budget you entered, or one saved in a draft, is always kept.
 
 With **Lifetime budget** on, you can also set an optional **Daily cap (USD)**: the most LinkedIn spends on any one day. For example, a $1,000 lifetime budget with a $20 daily cap. The cap must be at least $10 and no more than the lifetime budget. Leave it empty for no cap.
 
@@ -81,6 +81,8 @@ For a brief about an event, the **Campaign objective** starts on **Website conve
 This needs your deployment to support LinkedIn conversion tracking and the ad account to have at least one enabled conversion rule. Without them, the campaign is created as before, optimizing for website visits, and a note under the **Campaign objective** says so and why: for example, "This event campaign will optimize for clicks (website visits), not registrations: the ad account has no enabled conversion rule. Add one in LinkedIn Campaign Manager." The note goes away when you choose an objective yourself, a manual bid or a document ad.
 
 Briefs for courses keep the **Set by bidding (default)** objective.
+
+A brief whose **Campaign Goal** is **Lead Generation** starts on **Lead generation (LinkedIn form)** instead, where your deployment offers LinkedIn lead gen, for events and courses alike; pick the form under **Lead gen form**. You can change it, and a choice you made, or one saved with your draft, is never replaced.
 
 ## Website visits with a manual bid
 

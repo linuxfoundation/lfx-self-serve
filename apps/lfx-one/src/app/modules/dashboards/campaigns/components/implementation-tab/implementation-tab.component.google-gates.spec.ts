@@ -749,8 +749,19 @@ describe('ImplementationTabComponent google channels capability gate', () => {
 
       expect(c['campaignNames']()).toEqual([
         'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU',
-        'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | Display | CNCF | MoFU',
+        'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Display | CNCF | MoFU',
       ]);
+    });
+
+    it('puts the Targeting choice in every previewed name and in the create request (#7193)', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
+      c['campaignForm'].patchValue({ eventName: 'KubeCon + CloudNativeCon Europe 2027', countryCode: 'ES' });
+      expect(c['buildCreateRequest'](['google-ads']).googleTargeting).toBeUndefined();
+
+      c['campaignForm'].controls.googleTargeting.setValue('retargeting');
+
+      expect(c['campaignNames']().every((name: string) => name.includes('| Conversions | Retargeting |'))).toBe(true);
+      expect(c['buildCreateRequest'](['google-ads']).googleTargeting).toBe('retargeting');
     });
 
     it('holds Create with the reason while the split does not add up to 100%', () => {

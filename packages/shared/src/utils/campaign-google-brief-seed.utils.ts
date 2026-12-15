@@ -51,7 +51,7 @@ export function googleEventConversionActionSeed(programType: unknown, actions: r
 }
 
 /**
- * What a restored draft says about the Events - Purchase seed (#6522): its saved `googleEventConversionSeedPending`
+ * What a restored draft says about the Event Registrations seed (#6522): its saved `googleEventConversionSeedPending`
  * when it has one. A draft saved before that flag existed but holding the conversion-action box is the operator's
  * answer (`false`); any other draft says nothing (`null`), and the brief's own seed state stands.
  */

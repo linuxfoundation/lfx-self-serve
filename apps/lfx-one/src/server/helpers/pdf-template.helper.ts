@@ -9,21 +9,31 @@ import { fileURLToPath } from 'node:url';
 // and pdf-templates are copied there by the build script.
 // In dev (ng serve), import.meta.url resolves to Vite's virtual root, so we fall back
 // to the source tree via process.cwd() (which is apps/lfx-one/ when running ng serve).
-export function resolvePdfTemplateDir(): string {
-  const bundlePath = join(dirname(fileURLToPath(import.meta.url)), 'pdf-templates', 'visa-letter-manual');
+export function resolvePdfTemplateDir(template = 'visa-letter-manual'): string {
+  const bundlePath = join(dirname(fileURLToPath(import.meta.url)), 'pdf-templates', template);
   if (existsSync(bundlePath)) return bundlePath;
 
-  const devPath = join(process.cwd(), 'src', 'server', 'pdf-templates', 'visa-letter-manual');
+  const devPath = join(process.cwd(), 'src', 'server', 'pdf-templates', template);
   if (existsSync(devPath)) return devPath;
 
   return bundlePath; // will produce a clear ENOENT if neither exists
 }
 
-let helveticaFont: Buffer | undefined;
+const pdfFonts = new Map<string, Buffer>();
 
-// Read once per process: the font is a static multi-MB asset shared by every generated PDF.
+// Read once per process: fonts are static assets shared by every generated PDF.
+export function loadPdfFontFile(template: string, file: string): Buffer {
+  const key = `${template}/${file}`;
+  let font = pdfFonts.get(key);
+  if (!font) {
+    font = readFileSync(join(resolvePdfTemplateDir(template), 'fonts', file));
+    pdfFonts.set(key, font);
+  }
+  return font;
+}
+
 export function loadPdfFont(): Buffer {
-  return (helveticaFont ??= readFileSync(join(resolvePdfTemplateDir(), 'fonts', 'Helvetica.ttc')));
+  return loadPdfFontFile('visa-letter-manual', 'Helvetica.ttc');
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

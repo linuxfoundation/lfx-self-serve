@@ -31,6 +31,7 @@ import type {
   GOOGLE_BIDDING_STRATEGIES,
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_CAMPAIGN_CHANNELS,
+  GOOGLE_CAMPAIGN_TARGETINGS,
   GOOGLE_CHANNELS_WITH_CREATIVE,
   GOOGLE_USER_LIST_TYPE_FILTER_ALL,
   GOOGLE_USER_LIST_TYPE_GROUPS,
@@ -129,6 +130,9 @@ export type CampaignStatus = 'draft' | 'paused' | 'enabled' | 'removed' | 'limit
 export type CampaignType = 'search' | 'demand-gen' | 'performance-max' | 'video' | 'display' | 'sponsored' | 'social';
 
 export type GoogleCampaignChannel = (typeof GOOGLE_CAMPAIGN_CHANNELS)[number];
+
+/** The Targeting segment chosen for a Google create's convention names (#7193). */
+export type GoogleCampaignTargeting = (typeof GOOGLE_CAMPAIGN_TARGETINGS)[number];
 
 /** One ticked Google channel's share of the daily budget when several are created together. */
 export interface GoogleChannelBudgetShare {
@@ -2135,6 +2139,12 @@ export interface CampaignImplementationDraft {
    */
   linkedInEventObjectiveSeedPending?: boolean;
   /**
+   * Whether a Lead Generation brief may still seed its LinkedIn objective (#7204): true until the seed applies or the
+   * operator changes the objective. Saved so that an objective the operator set back to the default (`null`) is not
+   * reseeded on reopen. Absent on drafts saved before #7204.
+   */
+  linkedInLeadGenGoalSeedPending?: boolean;
+  /**
    * Whether an events brief may still seed its Meta objective (#6976) from the Meta Pixel ID and the conversion event
    * capability: true until the operator changes the objective or the conversion event. Saved so that a reopened draft
    * keeps following the seed. Absent on drafts saved before #6976.
@@ -2252,6 +2262,8 @@ export interface CampaignImplementationDraft {
    * one the create would send. Absent restores the default, `image`.
    */
   demandGenAdFormat?: GoogleDemandGenAdFormat;
+  /** The Targeting segment chosen for the Google campaign names (#7193). Absent restores the default, Prospecting. */
+  googleTargeting?: GoogleCampaignTargeting;
   /**
    * Whether the Demand Gen campaign is split into named ad groups (#5226). Absent restores the
    * default, off, which sends the single ad exactly as before.
@@ -2501,7 +2513,7 @@ export interface CampaignImplementationDraft {
   googleCpcBid?: string;
   googleConversionActions?: string;
   /**
-   * Whether an events brief still waits to pick its Events - Purchase conversion action (#6522) when the account's list
+   * Whether an events brief still waits to pick its Event Registrations conversion action (#6522) when the account's list
    * loads: true until the pick is tried or the operator edits the box. Saved so that leaving Implement while the list
    * loads does not read the untouched empty box as the operator's answer. Absent on drafts saved before #6522.
    */
@@ -7269,6 +7281,12 @@ export interface CampaignCreateRequest {
    * year the dates write when no start day can be placed. Absent when the dates name no year.
    */
   eventYear?: string;
+  /**
+   * The Targeting segment of the Google campaign names (#7193): one of `GOOGLE_CAMPAIGN_TARGETINGS`,
+   * Prospecting, Retargeting, Intent (#7198) or Other. The BFF reads an absent or unknown value as
+   * Prospecting.
+   */
+  googleTargeting?: GoogleCampaignTargeting;
   countryCode: string;
   registrationUrl: string;
   hsToken?: string;
@@ -8905,7 +8923,10 @@ export interface AccountMonitorPanelReadState {
   /** A read has answered, so `campaigns` and `note` describe what the panel shows. */
   loaded: boolean;
   campaigns: number;
-  /** What the panel's visible empty state says, repeated verbatim so both audiences hear the same claim. */
+  /**
+   * What the panel's visible empty state says, repeated verbatim so both audiences hear the same claim: its empty
+   * message, or the note under the KPI strip when the totals show delivery with no campaign listed (#7189).
+   */
   emptyMessage: string;
   /** The panel's totals-coverage note, or null when the totals cover every campaign. */
   note: string | null;
@@ -8942,6 +8963,10 @@ export interface AccountMonitorCampaignRowView {
 export interface AccountMonitorPanelView {
   kpis: AccountMonitorKpisView | null;
   rows: AccountMonitorCampaignRowView[];
+  /** No rows and no delivery in the totals: the panel shows its empty state instead of the KPI strip (#7189). */
+  empty: boolean;
+  /** No rows, but the totals show delivery: the note shown under the KPI strip in place of the table (#7189); else null. */
+  emptyListNote: string | null;
 }
 
 /** The Google Ads panel's KPI tiles. */

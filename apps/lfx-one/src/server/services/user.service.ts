@@ -59,8 +59,9 @@ import {
   getLargestSessionShareUrl,
   getPastMeetingSummaryContent,
   getSurveyDisplayStatus,
-  hasMeetingEnded,
+  getUpcomingMeetingStartTime,
   isMeetingInviteResponsesEnabled,
+  isMeetingStillUpcoming,
   isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
   normalizeIndexedMeetingAiSummary,
@@ -586,12 +587,7 @@ export class UserService {
           const durationMinutes = parseToInt(meeting.duration) ?? 0;
           return now < startMs + durationMinutes * 60 * 1000;
         })
-      : normalizedMeetings.filter((meeting) => {
-          if (meeting.occurrences && meeting.occurrences.length > 0) {
-            return meeting.occurrences.some((occurrence) => occurrence.status !== 'cancel' && !hasMeetingEnded(meeting, occurrence));
-          }
-          return !hasMeetingEnded(meeting);
-        });
+      : normalizedMeetings.filter((meeting) => isMeetingStillUpcoming(meeting));
 
     // Sort by the next active occurrence so recurring meetings — whose meeting.start_time is the
     // series start (often in the past) — are ordered by when the user will actually attend next.
@@ -599,8 +595,12 @@ export class UserService {
     const sortedMeetings = [...upcomingMeetings].sort((a, b) => {
       const occurrenceA = getCurrentOrNextOccurrence(a);
       const occurrenceB = getCurrentOrNextOccurrence(b);
-      const timeA = occurrenceA ? new Date(occurrenceA.start_time).getTime() : new Date(a.start_time).getTime();
-      const timeB = occurrenceB ? new Date(occurrenceB.start_time).getTime() : new Date(b.start_time).getTime();
+      // getUpcomingMeetingStartTime falls back through next_occurrence_start_time before the series' own
+      // start_time, which can be months in the past for a long-running recurring meeting — sorting on the
+      // raw start_time here would sink such a series to the top instead of its true place (#7209 review:
+      // cursor/Bugbot, greptile-apps, copilot-pull-request-reviewer).
+      const timeA = new Date(getUpcomingMeetingStartTime(a, occurrenceA) ?? a.start_time).getTime();
+      const timeB = new Date(getUpcomingMeetingStartTime(b, occurrenceB) ?? b.start_time).getTime();
       return timeA - timeB;
     });
 

@@ -154,6 +154,14 @@ describe('OrgSearchFieldComponent', () => {
       const autocomplete = fixture.debugElement.query(By.directive(AutocompleteComponent)).componentInstance as AutocompleteComponent;
       expect(autocomplete.itemTemplate).toBeDefined();
     });
+
+    it('opens the list over the page, so the dialog neither cuts it off nor closes it when wheeled past its end', async () => {
+      const { fixture } = await mount('', '', OrgSearchFieldComponent);
+
+      const autocomplete = fixture.debugElement.query(By.directive(AutocompleteComponent)).componentInstance as AutocompleteComponent;
+      expect(autocomplete.appendTo()).toBe('body');
+      expect(autocomplete.panelStyleClass()).toContain('overscroll-contain');
+    });
   });
 
   describe('company help', () => {

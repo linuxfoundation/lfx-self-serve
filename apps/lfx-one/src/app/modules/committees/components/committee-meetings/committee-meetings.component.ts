@@ -16,7 +16,8 @@ import { MEETING_TYPE_CONFIGS, PAST_MEETING_SORT } from '@lfx-one/shared/constan
 import { Committee, Meeting, MeetingCalendarClickProps, PastMeeting, Survey, TimeFilter, ViewMode, Vote } from '@lfx-one/shared/interfaces';
 import {
   getCurrentOrNextOccurrence,
-  hasMeetingEnded,
+  getUpcomingMeetingStartTime,
+  isMeetingStillUpcoming,
   meetingToCalendarEvents,
   resolveMeetingCalendarClickRoute,
   sortPastMeetingsDescending,
@@ -212,19 +213,17 @@ export class CommitteeMeetingsComponent {
 
   private initUpcomingMeetings(): Signal<Meeting[]> {
     return computed(() => {
-      const active = this.meetings().filter((m) => {
-        if (m.occurrences?.length) {
-          return m.occurrences.some((o) => o.status !== 'cancel' && !hasMeetingEnded(m, o));
-        }
-        return !hasMeetingEnded(m);
-      });
+      const active = this.meetings().filter((m) => isMeetingStillUpcoming(m));
       return active.sort((a, b) => {
         const oA = getCurrentOrNextOccurrence(a);
         const oB = getCurrentOrNextOccurrence(b);
-        return (
-          (oA ? new Date(oA.start_time).getTime() : new Date(a.start_time).getTime()) -
-          (oB ? new Date(oB.start_time).getTime() : new Date(b.start_time).getTime())
-        );
+        // getUpcomingMeetingStartTime falls back through next_occurrence_start_time before the series'
+        // own start_time, which can be months in the past for a long-running recurring meeting — sorting
+        // on the raw start_time here would sink such a series to the top instead of its true place
+        // (#7209 review: cursor/Bugbot, greptile-apps, copilot-pull-request-reviewer).
+        const timeA = new Date(getUpcomingMeetingStartTime(a, oA) ?? a.start_time).getTime();
+        const timeB = new Date(getUpcomingMeetingStartTime(b, oB) ?? b.start_time).getTime();
+        return timeA - timeB;
       });
     });
   }

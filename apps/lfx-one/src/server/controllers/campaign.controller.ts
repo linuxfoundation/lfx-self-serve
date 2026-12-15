@@ -9200,9 +9200,18 @@ export class CampaignController {
     return googleExcludedPlacementsRefusal(raw);
   }
 
-  /** The convention campaign name for one Google channel (#6508), or nothing without an event name. */
+  /**
+   * The convention campaign name for one Google channel (#6508), or nothing without an event name. Its
+   * Targeting segment is the create's choice (#7193); an absent or unknown one reads as Prospecting.
+   */
   private googleCampaignName(body: CampaignCreateRequest, channel: GoogleCampaignChannel): { campaignName?: string } {
-    const campaignName = googleCampaignConventionName({ eventName: body.eventName, countryCode: body.countryCode, channel, eventYear: body.eventYear });
+    const campaignName = googleCampaignConventionName({
+      eventName: body.eventName,
+      countryCode: body.countryCode,
+      channel,
+      eventYear: body.eventYear,
+      targeting: body.googleTargeting,
+    });
     return campaignName === '' ? {} : { campaignName };
   }
 

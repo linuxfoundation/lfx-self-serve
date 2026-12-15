@@ -3,7 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GOOGLE_DEMAND_GEN_HEADLINE_JOBS, GOOGLE_SEARCH_DESCRIPTION_REASONS, GOOGLE_SEARCH_HEADLINE_JOBS } from '../constants/campaign.constants';
+import {
+  GOOGLE_DEMAND_GEN_DIRECT_RESPONSE_PROMPT,
+  GOOGLE_DEMAND_GEN_HEADLINE_JOBS,
+  GOOGLE_SEARCH_DESCRIPTION_REASONS,
+  GOOGLE_SEARCH_HEADLINE_JOBS,
+} from '../constants/campaign.constants';
 import {
   googleDemandGenEventCopyJobsPrompt,
   googleDescriptionLengthPrompt,
@@ -48,6 +53,8 @@ describe('google event copy jobs (#7002)', () => {
     GOOGLE_DEMAND_GEN_HEADLINE_JOBS.forEach((job) => expect(prompt).toContain(job));
     expect(prompt).toContain('Exactly one headline names the event');
     expect(prompt).toContain('five different reasons');
+    // #7218: direct response for the prospecting audience Demand Gen reaches.
+    expect(prompt).toContain(GOOGLE_DEMAND_GEN_DIRECT_RESPONSE_PROMPT);
   });
 });
 
