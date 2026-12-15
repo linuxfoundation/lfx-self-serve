@@ -128,6 +128,7 @@ const SAVED_FOUNDATION: ProjectContext = { uid: 'f-saved', name: 'Saved', slug: 
 afterEach(() => {
   TestBed.resetTestingModule();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('NavigationService — on-demand loading (#6981)', () => {
@@ -509,6 +510,53 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(t.messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Unable to load' }));
     consoleError.mockRestore();
   });
+
+  it.each([false, true])('stops failed continuation retries, preserves rows, and retries on explicit open (empty: %s)', (empty) => {
+    vi.spyOn(console, 'error').mockReturnValue(undefined);
+    const t = setup({
+      selectedProject: SAVED_PROJECT,
+      response: () => of(page({ items: empty ? [] : projectPage().items, next_page_token: 'cursor-2' })),
+    });
+    const service = t.create();
+    service.requestLoad('project', 'open');
+    const previousItems = service.items('project')();
+    t.http.get.mockReturnValue(throwError(() => new Error('network')));
+
+    service.loadNextPage('project');
+    expect(service.hasMore('project')()).toBe(false);
+    expect(service.loading('project')()).toBe(false);
+    expect(service.items('project')()).toEqual(previousItems);
+    expect(t.messageService.add).toHaveBeenCalledTimes(empty ? 1 : 0);
+    service.loadNextPage('project');
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+
+    t.http.get.mockReturnValue(of(projectPage()));
+    service.requestLoad('project', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(3);
+    expect(service.items('project')()).toEqual(projectPage().items);
+  });
+
+  it('does not invalidate the new cursor or notify when a superseded continuation fails', async () => {
+    vi.spyOn(console, 'error').mockReturnValue(undefined);
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const continuation = new Subject<LensItemsResponse>();
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ next_page_token: 'old-cursor' })) });
+    const service = t.create();
+    service.requestLoad('project', 'open');
+    t.http.get.mockReturnValueOnce(continuation);
+    service.loadNextPage('project');
+
+    t.http.get.mockReturnValue(of(page({ next_page_token: 'new-cursor' })));
+    service.setSearchTerm('project', 'acme');
+    t.tick();
+    await vi.advanceTimersByTimeAsync(NAV_SEARCH_DEBOUNCE_MS);
+    continuation.error(new Error('old request failed'));
+
+    expect(service.hasMore('project')()).toBe(true);
+    expect(t.messageService.add).not.toHaveBeenCalled();
+    service.loadNextPage('project');
+    expect(t.lastCall().params.get('page_token')).toBe('new-cursor');
+  }, 10000);
 
   it('keeps the default-pick failure path: toast and back to the Me lens', () => {
     const t = setup({ response: () => of(page({ upstream_failed: true })) });

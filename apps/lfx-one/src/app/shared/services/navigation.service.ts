@@ -496,9 +496,19 @@ export class NavigationService {
       map((response) => ({ page: this.toLensPage(response, reset), generation, term, trigger, selectedUid })),
       tap(clearLoadingIfActive),
       catchError((error: unknown) => {
-        // Reset failures emit an empty page so handleEmptyLensResponse can redirect; scroll-triggered failures show no toast.
+        // Reset failures emit an empty page so handleEmptyLensResponse can redirect.
         // Either way the failure is logged, so a failed load-more is not invisible (frontend-checklist §14.6).
         console.error('[navigation] lens-items load failed', { lens, trigger, reset, error });
+        if (!reset && activeGeneration() === generation) {
+          // An empty-list sentinel is recreated when loading ends. Drop the failed cursor first so it cannot retry
+          // automatically; expiring the browse cache lets the next explicit open start a fresh request.
+          const state = this.getState(lens);
+          state.nextPageToken.set(null);
+          state.expiresAt.set(0);
+          if (!state.items().length) {
+            this.notifyLoadFailed();
+          }
+        }
         clearLoadingIfActive();
         if (reset) {
           return of({
