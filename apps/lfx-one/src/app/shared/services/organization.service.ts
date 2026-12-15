@@ -3,8 +3,8 @@
 
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { OrganizationResolveResponse, OrganizationSuggestion, OrganizationSuggestionsResponse } from '@lfx-one/shared';
-import { ORG_SEARCH_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import { OrganizationResolveResponse, OrganizationSearchOptions, OrganizationSuggestion, OrganizationSuggestionsResponse } from '@lfx-one/shared';
+import { ORG_SEARCH_CDP_PARTIAL_PARAM, ORG_SEARCH_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import { matchesOrgQuery, mergeOrgSuggestions, normalizeOrgKey } from '@lfx-one/shared/utils';
 import { catchError, map, Observable, of, timeout } from 'rxjs';
 
@@ -31,9 +31,11 @@ export class OrganizationService {
   /**
    * Search for organizations by name
    * @param searchTerm - The search term to look for
+   * @param options - Opt-ins; `includeCdpPartial` (work-history dialogs only) sends `cdp_partial=true` so CDP
+   *   companies matched on part of their name are listed too. Without it the request carries `query` alone.
    * @returns Observable of organization suggestions
    */
-  public searchOrganizations(searchTerm: string): Observable<OrganizationSuggestion[]> {
+  public searchOrganizations(searchTerm: string, options: OrganizationSearchOptions = {}): Observable<OrganizationSuggestion[]> {
     const trimmed = searchTerm?.trim() || '';
     if (trimmed.length < 2) {
       return of([]);
@@ -43,7 +45,7 @@ export class OrganizationService {
 
     return this.http
       .get<OrganizationSuggestionsResponse>(`${this.baseUrl}/search`, {
-        params: { query: trimmed },
+        params: { query: trimmed, ...(options.includeCdpPartial ? { [ORG_SEARCH_CDP_PARTIAL_PARAM]: 'true' } : {}) },
       })
       .pipe(
         map((response) => mergeOrgSuggestions(localMatches, response.suggestions || [])),

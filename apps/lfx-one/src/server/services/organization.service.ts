@@ -4,6 +4,7 @@
 // Generated with [Claude Code](https://claude.ai/code)
 
 import {
+  CdpCompanySearchResponse,
   CdpOrganization,
   CertifiedEmployeesMonthlyRow,
   CertifiedEmployeesResponse,
@@ -38,6 +39,7 @@ import {
   OrganizationEventAttendanceMonthlyRow,
   OrganizationMaintainersMonthlyRow,
   OrganizationMaintainersResponse,
+  OrganizationSearchOptions,
   OrganizationSuggestion,
   OrganizationSuggestionsResponse,
   TrainingEnrollmentDailyRow,
@@ -48,6 +50,7 @@ import { isValidDomain } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { ResourceNotFoundError } from '../errors';
+import { CdpCompanySearchService } from './cdp-company-search.service';
 import { CdpService } from './cdp.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
@@ -78,11 +81,13 @@ export class OrganizationService {
   private microserviceProxy: MicroserviceProxyService;
   private snowflakeService: SnowflakeService;
   private cdpService: CdpService;
+  private cdpCompanySearchService: CdpCompanySearchService;
 
   public constructor() {
     this.microserviceProxy = new MicroserviceProxyService();
     this.snowflakeService = SnowflakeService.getInstance();
     this.cdpService = new CdpService();
+    this.cdpCompanySearchService = new CdpCompanySearchService();
   }
 
   /**
@@ -107,26 +112,39 @@ export class OrganizationService {
    * lookups. CDP holds orgs (e.g. ones already attached to another member's work history) that
    * Clearbit's directory may never carry, so a CDP hit is prepended ahead of Clearbit results.
    *
-   * All three lookups run concurrently under `Promise.allSettled` so a CDP failure can never
+   * All lookups run concurrently under `Promise.allSettled` so a CDP failure can never
    * affect the Clearbit path: a rejection here only ever means "no CDP hit", never an error
    * surfaced to the client. The name lookup always runs (a CDP org's name can itself look like a
    * domain); the domain lookup only runs when the query is host-shaped, since a query with no dot
    * can never match CDP's exact primary-domain match.
    *
+   * With `includeCdpPartial` (the work-history dialogs' `cdp_partial=true`) a fourth lookup lists CDP
+   * companies whose name contains the query (`CdpCompanySearchService.searchTypeahead`), so a partial
+   * or punctuated name still finds the company CDP stores under its legal name. Its rows carry the
+   * CDP id and no domain, and come after the exact hits and before Clearbit. A rejected or
+   * `unavailable` answer is logged and dropped, leaving today's result unchanged.
+   *
    * @param req - Express request object (needed for authentication)
    * @param query - The search query
-   * @returns Promise of organization suggestions, CDP exact matches first
+   * @param options - Opt-ins; every one defaults off
+   * @returns Promise of organization suggestions: CDP exact matches, then CDP partial matches, then Clearbit
    */
-  public async searchOrganizationsWithCdp(req: Request, query: string): Promise<OrganizationSuggestion[]> {
+  public async searchOrganizationsWithCdp(req: Request, query: string, options: OrganizationSearchOptions = {}): Promise<OrganizationSuggestion[]> {
     const domainQuery = isValidDomain(query) ? OrganizationService.toHostname(query) : null;
 
-    const lookups: [Promise<OrganizationSuggestion[]>, Promise<CdpOrganization | null>, Promise<CdpOrganization | null>] = [
+    const lookups: [
+      Promise<OrganizationSuggestion[]>,
+      Promise<CdpOrganization | null>,
+      Promise<CdpOrganization | null>,
+      Promise<CdpCompanySearchResponse | null>,
+    ] = [
       this.searchOrganizations(req, query),
       this.withCdpTimeout(this.cdpService.findOrganizationByName(req, query)),
       domainQuery ? this.withCdpTimeout(this.cdpService.findOrganizationByDomain(req, domainQuery)) : Promise.resolve(null),
+      options.includeCdpPartial ? this.withCdpTimeout(this.cdpCompanySearchService.searchTypeahead(req, query)) : Promise.resolve(null),
     ];
 
-    const [clearbitResult, nameResult, domainResult] = await Promise.allSettled(lookups);
+    const [clearbitResult, nameResult, domainResult, partialResult] = await Promise.allSettled(lookups);
 
     const cdpHits: OrganizationSuggestion[] = [];
     const seenIds = new Set<string>();
@@ -147,6 +165,25 @@ export class OrganizationService {
           err: result.reason,
         });
       }
+    }
+
+    if (partialResult.status === 'fulfilled' && partialResult.value) {
+      if (partialResult.value.unavailable) {
+        // `searchTypeahead` has already warned with the reason (`search_cdp_companies_typeahead`).
+        logger.debug(req, 'search_organizations_with_cdp', 'CDP partial-name lookup unavailable, continuing without it', { query });
+      }
+      for (const item of partialResult.value.items) {
+        if (seenIds.has(item.cdpId)) {
+          continue;
+        }
+        seenIds.add(item.cdpId);
+        cdpHits.push({ id: item.cdpId, name: item.name, domain: '', ...(item.logoUrl ? { logo: item.logoUrl } : {}) });
+      }
+    } else if (partialResult.status === 'rejected') {
+      logger.warning(req, 'search_organizations_with_cdp', 'CDP partial-name lookup failed, continuing without it', {
+        query,
+        err: partialResult.reason,
+      });
     }
 
     if (clearbitResult.status === 'rejected') {

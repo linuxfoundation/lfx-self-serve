@@ -9,7 +9,7 @@ import { OrganizationSuggestion } from '@lfx-one/shared';
 import { OrganizationService } from '@services/organization.service';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
 import { of } from 'rxjs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrganizationSearchComponent } from './organization-search.component';
 
@@ -152,6 +152,71 @@ describe('OrganizationSearchComponent', () => {
 
     expect(fixture.componentInstance.manualMode()).toBe(false);
     expect(fixture.componentInstance.resolvedOrg()?.id).toBe('cdp-1');
+  });
+});
+
+/**
+ * includeCdpPartial (lfx-self-serve-ops#2420): only the work-history dialogs set it. The component forwards it to the
+ * search call, and a CDP partial-name row (an id, no domain) takes the resolved-id path with no /resolve call.
+ */
+describe('OrganizationSearchComponent includeCdpPartial', () => {
+  const wait = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 350));
+  let fixture: ComponentFixture<OrganizationSearchComponent>;
+  let searchOrganizations: ReturnType<typeof vi.fn>;
+  let resolveOrganization: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    searchOrganizations = vi.fn(() => of([]));
+    resolveOrganization = vi.fn();
+    await TestBed.configureTestingModule({
+      imports: [OrganizationSearchComponent],
+      providers: [{ provide: OrganizationService, useValue: { searchOrganizations, resolveOrganization, registerSessionOrg: () => undefined } }],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(OrganizationSearchComponent);
+    fixture.componentRef.setInput(
+      'form',
+      new FormGroup({ organization: new FormControl(''), domain: new FormControl(''), organizationId: new FormControl('') })
+    );
+    fixture.componentRef.setInput('nameControl', 'organization');
+    fixture.componentRef.setInput('domainControl', 'domain');
+    fixture.componentRef.setInput('idControl', 'organizationId');
+  });
+
+  async function search(term: string): Promise<void> {
+    const searchControl = (fixture.componentInstance as unknown as { organizationForm: FormGroup }).organizationForm.get('organizationSearch')!;
+    searchControl.setValue(term);
+    await wait();
+  }
+
+  it('searches without the opt-in by default', async () => {
+    await fixture.whenStable();
+    await search('acme');
+
+    expect(searchOrganizations).toHaveBeenCalledWith('acme', { includeCdpPartial: false });
+  });
+
+  it('forwards the opt-in to the search when set', async () => {
+    fixture.componentRef.setInput('includeCdpPartial', true);
+    await fixture.whenStable();
+    await search('acme');
+
+    expect(searchOrganizations).toHaveBeenCalledWith('acme', { includeCdpPartial: true });
+  });
+
+  it('emits a picked CDP partial-name row as resolved with its id, with no website prompt and no /resolve call', async () => {
+    fixture.componentRef.setInput('includeCdpPartial', true);
+    fixture.componentRef.setInput('domainRequired', true);
+    await fixture.whenStable();
+    const resolved: unknown[] = [];
+    fixture.componentInstance.onOrganizationResolved.subscribe((result) => resolved.push(result));
+
+    fixture.componentInstance.onOrganizationSelected({ value: { id: 'cdp-1', name: 'Acme Motors, Inc.', domain: '' } } as AutoCompleteSelectEvent);
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.manualMode()).toBe(false);
+    expect(resolved).toEqual([expect.objectContaining({ id: 'cdp-1', name: 'Acme Motors, Inc.' })]);
+    expect(resolveOrganization).not.toHaveBeenCalled();
   });
 });
 

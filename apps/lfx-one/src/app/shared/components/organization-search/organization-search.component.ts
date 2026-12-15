@@ -74,6 +74,11 @@ export class OrganizationSearchComponent {
    *  so the control always holds what the box shows. Defaults to true, which leaves every existing
    *  consumer's behavior unchanged. */
   public resolveOnSelect = input<boolean>(true);
+  /** When true, the search also lists CDP companies matched on part of their name (`cdp_partial=true`), under
+   *  their CDP name with a CDP id and no domain, so a pick takes the resolved-id path with no website prompt. Only
+   *  the work-history dialogs set it: they store the id. Defaults to false, which leaves every other consumer's
+   *  request unchanged. */
+  public includeCdpPartial = input<boolean>(false);
 
   public readonly onOrganizationSelect = output<OrganizationSuggestion>();
   public readonly onOrganizationResolved = output<OrganizationResolveResult>();
@@ -187,7 +192,7 @@ export class OrganizationSearchComponent {
           }
         }
 
-        return this.organizationService.searchOrganizations(trimmedTerm);
+        return this.organizationService.searchOrganizations(trimmedTerm, { includeCdpPartial: this.includeCdpPartial() });
       }),
       catchError(() => of([]))
     );

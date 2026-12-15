@@ -6,8 +6,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // Mirrors access-check.service.spec.ts: the `@lfx-one/shared/*` alias isn't wired into this app's
 // vitest config, so runtime collaborators (constants used at import time) and heavier services
 // need mocking to isolate searchOrganizationsWithCdp from real network/DB behavior.
-const { proxyRequest, findOrganizationByName, findOrganizationByDomain, loggerWarning, snowflakeExecute, withOrgCache } = vi.hoisted(() => ({
+const { proxyRequest, findOrganizationByName, findOrganizationByDomain, searchTypeahead, loggerWarning, snowflakeExecute, withOrgCache } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
+  searchTypeahead: vi.fn(),
   snowflakeExecute: vi.fn(),
   // Pass-through: the cache is not what these tests are about, so the fetcher always runs.
   withOrgCache: vi.fn((_id: string, _sub: string, _ttl: number, fetcher: () => Promise<unknown>) => fetcher()),
@@ -29,6 +30,11 @@ vi.mock('./cdp.service', () => ({
 }));
 vi.mock('./snowflake.service', () => ({
   SnowflakeService: { getInstance: () => ({ execute: snowflakeExecute }) },
+}));
+vi.mock('./cdp-company-search.service', () => ({
+  CdpCompanySearchService: class {
+    public searchTypeahead = searchTypeahead;
+  },
 }));
 vi.mock('./valkey.service', () => ({ withOrgCache, withOrgCompactCache: vi.fn(), valkeyService: {} }));
 // The `@lfx-one/shared` barrel pulls in Angular-dependent modules that need `@angular/compiler`
@@ -64,6 +70,7 @@ describe('OrganizationService.searchOrganizationsWithCdp', () => {
     proxyRequest.mockReset();
     findOrganizationByName.mockReset();
     findOrganizationByDomain.mockReset();
+    searchTypeahead.mockReset();
     loggerWarning.mockReset();
     service = new OrganizationService();
   });
@@ -151,6 +158,75 @@ describe('OrganizationService.searchOrganizationsWithCdp', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('CDP partial-name matches (cdp_partial opt-in)', () => {
+    const CLEARBIT_ROW = { name: 'Acme Corp Inc', domain: 'acme-corp.example', logo: '' };
+    const EXACT_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+    const PARTIAL_ID = '7c1e4a2b-5d3f-4e6a-9b8c-1d2e3f4a5b6c';
+
+    it('never runs the partial lookup without the option, leaving the answer as before', async () => {
+      proxyRequest.mockResolvedValueOnce({ suggestions: [CLEARBIT_ROW] });
+      findOrganizationByName.mockResolvedValueOnce(null);
+
+      const result = await service.searchOrganizationsWithCdp(req, 'Acme Corp');
+
+      expect(searchTypeahead).not.toHaveBeenCalled();
+      expect(result).toEqual([CLEARBIT_ROW]);
+    });
+
+    it('lists partial rows after the exact hits and before Clearbit, deduped by CDP id, with no domain', async () => {
+      proxyRequest.mockResolvedValueOnce({ suggestions: [CLEARBIT_ROW] });
+      findOrganizationByName.mockResolvedValueOnce({ id: EXACT_ID, name: 'Acme Corp', domain: '', logo: '' });
+      searchTypeahead.mockResolvedValueOnce({
+        items: [
+          { cdpId: EXACT_ID, name: 'Acme Corp' },
+          { cdpId: PARTIAL_ID, name: 'Acme Corp Holdings, Inc.', logoUrl: 'https://logos.example/acme.png' },
+        ],
+      });
+
+      const result = await service.searchOrganizationsWithCdp(req, 'Acme Corp', { includeCdpPartial: true });
+
+      expect(searchTypeahead).toHaveBeenCalledWith(req, 'Acme Corp');
+      expect(result).toEqual([
+        { id: EXACT_ID, name: 'Acme Corp', domain: '', logo: '' },
+        { id: PARTIAL_ID, name: 'Acme Corp Holdings, Inc.', domain: '', logo: 'https://logos.example/acme.png' },
+        CLEARBIT_ROW,
+      ]);
+    });
+
+    it.each([
+      ['rejects', () => searchTypeahead.mockRejectedValueOnce(new Error('warehouse down'))],
+      ['answers unavailable', () => searchTypeahead.mockResolvedValueOnce({ items: [], unavailable: true })],
+    ])('leaves the exact and Clearbit rows unchanged when the partial lookup %s', async (_case, arrange) => {
+      proxyRequest.mockResolvedValueOnce({ suggestions: [CLEARBIT_ROW] });
+      findOrganizationByName.mockResolvedValueOnce({ id: EXACT_ID, name: 'Acme Corp', domain: '', logo: '' });
+      arrange();
+
+      const result = await service.searchOrganizationsWithCdp(req, 'Acme Corp', { includeCdpPartial: true });
+
+      expect(result).toEqual([{ id: EXACT_ID, name: 'Acme Corp', domain: '', logo: '' }, CLEARBIT_ROW]);
+    });
+
+    it('logs a rejected partial lookup at WARN', async () => {
+      proxyRequest.mockResolvedValueOnce({ suggestions: [] });
+      findOrganizationByName.mockResolvedValueOnce(null);
+      searchTypeahead.mockRejectedValueOnce(new Error('warehouse down'));
+
+      await service.searchOrganizationsWithCdp(req, 'Acme Corp', { includeCdpPartial: true });
+
+      expect(loggerWarning).toHaveBeenCalledWith(req, 'search_organizations_with_cdp', expect.stringContaining('partial-name'), expect.anything());
+    });
+
+    it('returns the partial rows alone when Clearbit rejects and no exact hit exists', async () => {
+      proxyRequest.mockRejectedValueOnce(new Error('upstream down'));
+      findOrganizationByName.mockResolvedValueOnce(null);
+      searchTypeahead.mockResolvedValueOnce({ items: [{ cdpId: PARTIAL_ID, name: 'Acme Corp Holdings, Inc.' }] });
+
+      const result = await service.searchOrganizationsWithCdp(req, 'Acme Corp', { includeCdpPartial: true });
+
+      expect(result).toEqual([{ id: PARTIAL_ID, name: 'Acme Corp Holdings, Inc.', domain: '' }]);
+    });
   });
 });
 
