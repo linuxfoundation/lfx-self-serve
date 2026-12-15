@@ -7804,6 +7804,13 @@ export const GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS =
 export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING =
   "No audience is set, so Google's optimized targeting alone decides who sees these ads. Pick an Audience or set demographics if this campaign should reach a defined audience.";
 
+/**
+ * {@link GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING} for a creator the Audience picker is not offered to (#7193):
+ * anyone who can create the campaign can set demographics, so the advice names only those.
+ */
+export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY =
+  "No audience is set, so Google's optimized targeting alone decides who sees these ads. Set demographics if this campaign should reach a defined audience.";
+
 /** The note under the split when the single ad group's Audience is kept but not sent because the campaign is split (#5244). */
 export const GOOGLE_DEMAND_GEN_AUDIENCE_HELD_WHILE_SPLIT =
   'The audience you picked for the single ad group is kept but not sent while the campaign is split into ad groups. Pick an audience on each ad group, or turn the split off to send it.';

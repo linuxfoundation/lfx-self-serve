@@ -16530,17 +16530,20 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * {@link demandGenNoAudienceWarning}: the shared judge over what the create would send, while Demand Gen's
-   * section is on screen and its audience picker is offered, so the advice it gives can be followed.
+   * section is on screen, for every creator; its advice names the Audience picker only when it is offered.
    */
   private initDemandGenNoAudienceWarning(): Signal<string | null> {
     return computed(() => {
       void this.campaignFormRevision();
-      if (this.googleDemandGenAudienceEnabled() !== true || !(this.demandGenAdsShown() || this.demandGenAdGroupsActive())) return null;
-      return googleDemandGenNoAudienceWarning({
-        ...this.googleDemandGenAudiencePayload(),
-        ...this.googleDemandGenDemographicsPayload(),
-        ...this.googleDemandGenAdGroupsPayload(),
-      });
+      if (!(this.demandGenAdsShown() || this.demandGenAdGroupsActive())) return null;
+      return googleDemandGenNoAudienceWarning(
+        {
+          ...this.googleDemandGenAudiencePayload(),
+          ...this.googleDemandGenDemographicsPayload(),
+          ...this.googleDemandGenAdGroupsPayload(),
+        },
+        this.googleDemandGenAudienceEnabled() === true
+      );
     });
   }
 

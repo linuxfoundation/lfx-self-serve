@@ -4,6 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY } from '@lfx-one/shared/constants';
 import type { CampaignImplementationDraft, GoogleAdsAudiencesResult, ProjectContext } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -143,6 +144,12 @@ describe('ImplementationTabComponent demand gen audience', () => {
     c['onDemandGenAudiencePicked'](null, AUDIENCE_B);
     fixture.detectChanges();
     expect(query('implementation-demand-gen-no-audience-warning')).toBeNull();
+  });
+
+  it('warns a creator the Audience picker is not offered to, advising demographics only (#7193)', async () => {
+    await setup();
+    seedDemandGen(false);
+    expect(query('implementation-demand-gen-no-audience-warning')?.textContent?.trim()).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY);
   });
 
   it('picks through the combobox itself', async () => {

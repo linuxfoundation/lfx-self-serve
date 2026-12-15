@@ -5,6 +5,7 @@ import {
   GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS,
   GOOGLE_DEMAND_GEN_AUDIENCE_RESOURCE_PATTERN,
   GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING,
+  GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY,
   googleAdsTrimSpace,
   isCanonicalGoogleAdsResourceId,
 } from '../constants/campaign.constants';
@@ -108,13 +109,17 @@ export function googleDemandGenAudienceTypeRefusal(single: unknown, groups: unkn
  * create as sent: with named ad groups, any group with neither an `audience` nor demographics that name a
  * value; otherwise the single ad group with neither `demandGenAudience` nor `demandGenDemographics`. Such
  * a campaign is left to Google's optimized targeting alone. It warns and never refuses: that can be
- * deliberate.
+ * deliberate. It warns every creator; one the Audience picker is not offered to (`audiencePickerOffered`
+ * false) is advised to set demographics only, which anyone who can create the campaign may.
  */
-export function googleDemandGenNoAudienceWarning(sent: {
-  demandGenAudience?: unknown;
-  demandGenDemographics?: unknown;
-  demandGenAdGroups?: readonly unknown[];
-}): string | null {
+export function googleDemandGenNoAudienceWarning(
+  sent: {
+    demandGenAudience?: unknown;
+    demandGenDemographics?: unknown;
+    demandGenAdGroups?: readonly unknown[];
+  },
+  audiencePickerOffered: boolean
+): string | null {
   const set = (value: unknown): boolean => typeof value === 'string' && value.trim() !== '';
   const reaches = (audience: unknown, demographics: unknown): boolean => set(audience) || googleDisplayDemographicsCarried(demographics);
   const groups = sent.demandGenAdGroups ?? [];
@@ -125,5 +130,6 @@ export function googleDemandGenNoAudienceWarning(sent: {
           return !reaches(entry['audience'], entry['demographics']);
         })
       : !reaches(sent.demandGenAudience, sent.demandGenDemographics);
-  return blind ? GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING : null;
+  if (!blind) return null;
+  return audiencePickerOffered ? GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING : GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY;
 }

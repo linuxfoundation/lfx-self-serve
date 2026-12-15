@@ -3,7 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS, GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING } from '../constants/campaign.constants';
+import {
+  GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS,
+  GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING,
+  GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY,
+} from '../constants/campaign.constants';
 import {
   googleDemandGenAudienceCarried,
   googleDemandGenAudienceRefusal,
@@ -109,27 +113,37 @@ describe('googleDemandGenNoAudienceWarning (#7193)', () => {
   const audience = 'customers/123/audiences/456';
 
   it('warns when the single ad group has neither an Audience nor demographics', () => {
-    expect(googleDemandGenNoAudienceWarning({})).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING);
-    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: '  ', demandGenDemographics: { ageRanges: [] } })).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING);
+    expect(googleDemandGenNoAudienceWarning({}, true)).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING);
+    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: '  ', demandGenDemographics: { ageRanges: [] } }, true)).toBe(
+      GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING
+    );
   });
 
   it('is silent when the single ad group has an Audience or demographics that name a value', () => {
-    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: audience })).toBeNull();
-    expect(googleDemandGenNoAudienceWarning({ demandGenDemographics: { ageRanges: ['AGE_RANGE_25_34'] } })).toBeNull();
+    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: audience }, true)).toBeNull();
+    expect(googleDemandGenNoAudienceWarning({ demandGenDemographics: { ageRanges: ['AGE_RANGE_25_34'] } }, true)).toBeNull();
   });
 
   it('with named ad groups, warns when any group reaches no audience, whatever the single group holds', () => {
-    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: audience, demandGenAdGroups: [{ name: 'A', audience }, { name: 'B' }] })).toBe(
+    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: audience, demandGenAdGroups: [{ name: 'A', audience }, { name: 'B' }] }, true)).toBe(
       GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING
     );
     expect(
-      googleDemandGenNoAudienceWarning({
-        demandGenAdGroups: [
-          { name: 'A', audience },
-          { name: 'B', demographics: { genders: ['FEMALE'] } },
-        ],
-      })
+      googleDemandGenNoAudienceWarning(
+        {
+          demandGenAdGroups: [
+            { name: 'A', audience },
+            { name: 'B', demographics: { genders: ['FEMALE'] } },
+          ],
+        },
+        true
+      )
     ).toBeNull();
-    expect(googleDemandGenNoAudienceWarning({ demandGenAdGroups: [null] })).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING);
+    expect(googleDemandGenNoAudienceWarning({ demandGenAdGroups: [null] }, true)).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING);
+  });
+
+  it('advises demographics only when the Audience picker is not offered, and stays silent once they are set', () => {
+    expect(googleDemandGenNoAudienceWarning({}, false)).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY);
+    expect(googleDemandGenNoAudienceWarning({ demandGenDemographics: { genders: ['FEMALE'] } }, false)).toBeNull();
   });
 });
