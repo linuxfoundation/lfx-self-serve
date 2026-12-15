@@ -135,7 +135,7 @@ describe('CreativeSlotGridComponent', () => {
     render({ projectSlug: 'tlf', briefId: 'b-1', platforms: ['google-ads'], library: [{ id: 'card' }] });
     const row = text('creative-slot-row-google-ads/PERFORMANCE_MAX/LOGO');
     expect(row).toContain('Missing');
-    expect(row).toContain('stored as a logo');
+    expect(row).toContain('stored as logos');
   });
 
   it('reports a slot with no gap as covered', () => {

@@ -7142,6 +7142,13 @@ export const GOOGLE_CAMPAIGN_TARGETING_OPTIONS = GOOGLE_CAMPAIGN_TARGETINGS.map(
 export const GOOGLE_CHANNELS_WITH_CREATIVE = ['demand-gen', 'performance-max', 'display', 'search'] as const;
 
 /**
+ * Why the image coverage panel reads a Google logo slot as short (#7224): the plan picked images for it, but too few of
+ * them are stored as logos for "Use suggested images" to fill it.
+ */
+export const GOOGLE_LOGO_SLOT_NOT_STORED_REASON =
+  'Too few of the images suggested for this slot are stored as logos. Upload a logo into a logo field, or pick one in the form.';
+
+/**
  * campaign-service's asset-plan `slot` for each Google image field, per channel, mapped to the
  * Implement tab's creative control it fills (#4825). An explicit table, not an identity, because the
  * plan's slot is the PLATFORM layer's name: Performance Max uses Google's asset field types

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { GOOGLE_LOGO_SLOT_NOT_STORED_REASON } from '../constants/campaign.constants';
 import type { CreativeAssetLibraryState, CreativeSlotAssignment, StoredCreativeAsset } from '../interfaces/campaign.interface';
 
 /**
@@ -61,10 +62,6 @@ export function googleSuggestedApplyBlockedMessage(status: CreativeAssetLibraryS
   if (status === 'error') return "Suggested images were not applied: the brief's image library could not be read. Reload the page and try again.";
   return "Suggested images were not applied yet: the brief's image library is still loading. Try again in a moment.";
 }
-
-/** Why a Google logo slot is still open when the plan picked images for it but none is stored as a logo (#7224). */
-export const GOOGLE_LOGO_SLOT_NOT_STORED_REASON =
-  'No image in the library is stored as a logo, so none is suggested here. Upload the logo as a logo, or pick one in the form.';
 
 /**
  * How much of one asset-plan slot the coverage panel counts as covered (#7224): `filled` images, `need` more to reach
