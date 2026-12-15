@@ -83,6 +83,13 @@ describe('FormationRecordEditDrawerComponent', () => {
     fixture.detectChanges();
   }
 
+  it('labels the stage field "Formation Stage" and titles the drawer to match', async () => {
+    await render();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Edit formation stage and legal entity');
+    expect(query('[data-testid="formation-record-stage"]')?.textContent ?? text).toContain('Formation Stage');
+  });
+
   it('reads the record once when the drawer opens and fills the form', async () => {
     const { getProjectRecord } = await render();
 

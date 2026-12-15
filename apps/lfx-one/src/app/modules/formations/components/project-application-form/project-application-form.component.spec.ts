@@ -126,6 +126,91 @@ describe('ProjectApplicationFormComponent (#3037)', () => {
   });
 });
 
+describe('ProjectApplicationFormComponent field labels, tooltips and mission prefill (#7153)', () => {
+  let fixture: ComponentFixture<ProjectApplicationFormComponent>;
+  let component: ProjectApplicationFormComponent;
+  let emitted: ProjectApplicationAnswers[];
+
+  const form = (): ProjectApplicationFormComponent['form'] => (component as unknown as { form: ProjectApplicationFormComponent['form'] }).form;
+  const submit = (): void => (component as unknown as { onSubmit: () => void }).onSubmit();
+  const text = (): string => fixture.nativeElement.textContent as string;
+
+  const render = async (initialAnswers: ProjectApplicationAnswers | null, mode: ProjectApplicationFormMode): Promise<void> => {
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ProjectApplicationFormComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), MessageService],
+    }).compileComponents();
+    fixture = TestBed.createComponent(ProjectApplicationFormComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput('mode', mode);
+    fixture.componentRef.setInput('initialAnswers', initialAnswers);
+    emitted = [];
+    component.submitted.subscribe((answers) => emitted.push(answers));
+    fixture.detectChanges();
+    await fixture.whenStable();
+  };
+
+  it('renders the renamed labels', async () => {
+    await render(null, 'create');
+    expect(text()).toContain('Website Description');
+    expect(text()).toContain('Charter Mission Statement');
+    expect(text()).not.toContain('About the project');
+    expect(text()).not.toContain('Mission statement');
+  });
+
+  it.each([
+    ['project-name', 'Put acronyms in parentheses'],
+    ['description', 'Shown publicly on the LF website'],
+    ['mission', 'Please enter a concise, single-sentence mission statement'],
+  ])('gives the %s field a keyboard-reachable info tooltip', async (id, copy) => {
+    await render(null, 'create');
+    const button = fixture.nativeElement.querySelector(`[data-testid="project-application-form-${id}-info"]`) as HTMLButtonElement;
+    expect(button).not.toBeNull();
+    expect(button.tagName).toBe('BUTTON');
+    expect(button.getAttribute('type')).toBe('button');
+    const describedBy = button.getAttribute('aria-describedby') as string;
+    expect(fixture.nativeElement.querySelector(`#${describedBy}`)?.textContent).toBe(copy);
+  });
+
+  it('prefills the mission value on a new empty form', async () => {
+    await render(null, 'create');
+    expect(form().controls.mission_statement.value).toBe('The mission of the project is to ');
+  });
+
+  it('keeps the mission a saved application already has, on create and on revise', async () => {
+    await render({ ...VALID, mission_statement: 'To host neutral infrastructure.' }, 'create');
+    expect(form().controls.mission_statement.value).toBe('To host neutral infrastructure.');
+    await render({ ...VALID, mission_statement: 'To host neutral infrastructure.' }, 'revise');
+    expect(form().controls.mission_statement.value).toBe('To host neutral infrastructure.');
+  });
+
+  it('does not prefill a revise that holds no mission', async () => {
+    await render({ ...VALID, mission_statement: '' }, 'revise');
+    expect(form().controls.mission_statement.value).toBe('');
+  });
+
+  it('fails the required check for the bare prefix, with a message, and blocks submit', async () => {
+    await render(null, 'create');
+    form().patchValue({ ...VALID, mission_statement: 'The mission of the project is to ' });
+    submit();
+    expect(emitted).toHaveLength(0);
+    expect(form().controls.mission_statement.hasError('required')).toBe(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="project-application-form-mission-error"]')?.textContent).toContain(
+      'Complete the mission statement'
+    );
+  });
+
+  it('accepts a mission written after the prefix', async () => {
+    await render(null, 'create');
+    form().patchValue({ ...VALID, mission_statement: 'The mission of the project is to build shared tooling.' });
+    submit();
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].mission_statement).toBe('The mission of the project is to build shared tooling.');
+  });
+});
+
 const RESOLVE_URL = '/api/organizations/resolve';
 
 describe('ProjectApplicationFormComponent organization and legal contact pickers (#5251)', () => {
