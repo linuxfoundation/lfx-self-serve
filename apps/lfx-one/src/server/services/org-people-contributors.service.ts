@@ -8,6 +8,7 @@ import {
   EMPTY_ORG_CONTRIBUTORS_RESPONSE,
   ORG_CONTRIBUTOR_PROJECT_COLUMNS,
   ORG_CONTRIBUTOR_ROW_COLUMNS,
+  ORG_PEOPLE_UNKNOWN_MEMBER_NAME,
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import type {
@@ -127,7 +128,7 @@ export class OrgPeopleContributorsService {
     const keptRows = rows.filter(
       (row) => (employmentKeys === null || employmentKeys.has(row.PERSON_KEY)) && (excluded === null || !excluded.has(row.PERSON_KEY))
     );
-    const response = buildResponse(accountId, timeRange, filters, keptRows, roles);
+    const response = buildResponse(accountId, timeRange, filters, keptRows, roles, this.source);
     return teamMemberKeys.unavailable || rolesTeamMembersUnavailable ? { ...response, teamMembersUnavailable: true } : response;
   }
 
@@ -236,13 +237,16 @@ export class OrgPeopleContributorsService {
  * metric), stats, foundationOptions[], projectOptions[]. `commits` is the commit scope's column (authored or merged).
  * A person is a Maintainer when they hold a role in `roles`; a project row, when they hold one on that project.
  * `roles` is `null` when the roles table is missing: nobody is badged and the Maintainer roles stat is `null`.
+ * A person with no name is named by their crowd.dev member id on an account's list; a CDP company's list, which never
+ * shows a member id, names them by their LF username, else as an unknown member.
  */
 function buildResponse(
   accountId: string,
   timeRange: OrgLensTimeRange,
   filters: OrgCommitFilters,
   raw: ContributorPersonProjectRow[],
-  roles: OrgContributorMaintainerRoleRow[] | null
+  roles: OrgContributorMaintainerRoleRow[] | null,
+  source: OrgPeopleSource
 ): OrgContributorsResponse {
   const maintainerPeople = new Set((roles ?? []).map((role) => role.PERSON_KEY));
   const maintainerPersonProjects = new Set((roles ?? []).map((role) => tupleKey([role.PERSON_KEY, role.PROJECT_ID])));
@@ -293,7 +297,7 @@ function buildResponse(
     if (!existing) {
       personMap.set(row.PERSON_KEY, {
         personKey: row.PERSON_KEY,
-        displayName: row.DISPLAY_NAME ?? row.CDP_MEMBER_ID,
+        displayName: row.DISPLAY_NAME ?? (source === 'cdp' ? (row.LF_USERNAME ?? ORG_PEOPLE_UNKNOWN_MEMBER_NAME) : row.CDP_MEMBER_ID),
         title: row.TITLE,
         lfid: row.LFID,
         lfUsername: row.LF_USERNAME,

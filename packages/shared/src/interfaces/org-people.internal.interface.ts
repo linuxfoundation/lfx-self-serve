@@ -190,8 +190,11 @@ export type OrgPeopleRelation =
 export interface CdpPeopleProjectRow {
   PROJECT_ID: string;
   PROJECT_SLUG: string | null;
-  /** `false` only when every row lists the project outside the LF; `null` when no row says. */
-  IS_LF_PROJECT: boolean | null;
+  /**
+   * `true` only when the CDP Projects page lists the project outside the LF: every Insights row of the slug says non-LF
+   * and no LFX project holds the slug. An unclassified project is `false`.
+   */
+  IS_OUTSIDE_LF: boolean | null;
 }
 
 /** One CDP company seat row (CDP_PEOPLE_COMMITTEE_MEMBERSHIP) the People → Board and Committee tabs read; no address column exists. */

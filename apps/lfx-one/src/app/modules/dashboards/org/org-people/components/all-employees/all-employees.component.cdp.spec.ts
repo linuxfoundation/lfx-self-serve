@@ -28,7 +28,6 @@ describe('AllEmployeesComponent — CDP company', () => {
   const el = (): HTMLElement => fixture.nativeElement;
 
   async function settle(): Promise<void> {
-    fixture.detectChanges();
     await fixture.whenStable();
   }
 

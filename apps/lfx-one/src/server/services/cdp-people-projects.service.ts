@@ -24,10 +24,12 @@ import { withOrgCache } from './valkey.service';
 /**
  * The project gate of a CDP company's People reads (lfx-self-serve#2092), as on its Projects page. The People reads are
  * shared per company; per request, a row that names a project is kept only when the caller passes `project#viewer` on
- * it (one strict batch), except a project outside the LF (`IS_LF_PROJECT` false) that no v2 project has the slug of.
- * It covers the Contributors tab's project rows, options and most active project, and the person detail's code rows
- * (which carry the Maintainer pills); counts are not filtered. Seats are limited in the warehouse to projects LF staff
- * may audit, and events and courses name no project, so they pass as read.
+ * it (one strict batch), except a project the Projects page lists outside the LF (`IS_OUTSIDE_LF`) that no v2 project
+ * has the slug of. An unclassified project needs the check. It covers the Contributors tab's people, project rows,
+ * options and most active project, and the person detail's code rows (which carry the Maintainer pills): a contributor
+ * with no project left is not listed. Counts are not filtered. Seats are limited in the warehouse to projects LF staff
+ * may audit; events name no project, and a course names the project of the public LF Education catalog, as the
+ * account Trainees tab shows it, so they pass as read.
  *
  * A failed project read answers 503 `SECTION_COULD_NOT_LOAD` and a failed check 503 `SECTION_COULD_NOT_VERIFY`.
  */
@@ -61,7 +63,10 @@ export class CdpPeopleProjectsService {
       outcome: 'ok',
       value: {
         ...response,
-        contributors: response.contributors.map((person) => withMostActiveProject(person, projectsByPerson.get(person.personKey) ?? [], filters)),
+        contributors: response.contributors.flatMap((person) => {
+          const personProjects = projectsByPerson.get(person.personKey);
+          return personProjects ? [withMostActiveProject(person, personProjects, filters)] : [];
+        }),
         projects,
         foundationOptions: response.foundationOptions.filter((option) => foundationIds.has(option.foundationId)),
         projectOptions: response.projectOptions.filter((option) => kept.value.has(option.projectId)),
@@ -101,21 +106,21 @@ export class CdpPeopleProjectsService {
       return { ok: false, status: 503, code: CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY, outcome: 'could_not_verify' };
     }
 
-    // Anything but a project every row lists outside the LF needs `project#viewer`, as on the Projects page.
+    // Anything but a project the Projects page lists outside the LF needs `project#viewer`.
     const keep = (row: (typeof named)[number]): boolean =>
-      access.viewable.has(row.PROJECT_SLUG) || (row.IS_LF_PROJECT === false && access.unresolved.has(row.PROJECT_SLUG));
+      access.viewable.has(row.PROJECT_SLUG) || (row.IS_OUTSIDE_LF === true && access.unresolved.has(row.PROJECT_SLUG));
     return { ok: true, outcome: 'ok', value: new Set(named.filter(keep).map((row) => row.PROJECT_ID)) };
   }
 
-  /** Every project the company's code rows name, with its slug and LF flag; one shared entry per company. */
+  /** Every project the company's code rows name, with its slug and whether it is outside the LF; one shared entry per company. */
   private readProjects(cdpId: string): Promise<CdpPeopleProjectRow[]> {
     return withOrgCache(
       cdpId,
-      'cdp-people-projects:v1',
+      'cdp-people-projects:v2',
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         const query = `
-          SELECT PROJECT_ID, MAX(PROJECT_SLUG) AS PROJECT_SLUG, BOOLOR_AGG(IS_LF_PROJECT) AS IS_LF_PROJECT
+          SELECT PROJECT_ID, MAX(PROJECT_SLUG) AS PROJECT_SLUG, BOOLAND_AGG(IS_OUTSIDE_LF) AS IS_OUTSIDE_LF
           FROM ${orgPeopleTable('cdp', 'ORG_PEOPLE_CONTRIBUTORS_DAILY')}
           WHERE CDP_ID = ?
           GROUP BY PROJECT_ID

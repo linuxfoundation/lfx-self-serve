@@ -82,7 +82,6 @@ describe('CommitteeMembersComponent — CDP company', () => {
     }).compileComponents();
 
     const fixture = TestBed.createComponent(CommitteeMembersComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
     roster$.next({
       orgUid: CDP_ID,
@@ -106,12 +105,10 @@ describe('CommitteeMembersComponent — CDP company', () => {
       ],
       stats: { individualCount: 1, committeeCount: 1, foundationsCovered: 1 },
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
     el.querySelector<HTMLElement>(`[data-testid="org-people-committee-row-${PERSON_KEY}"]`)?.click();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(el.querySelector(`[data-testid="org-people-committee-subrow-seat-1"]`)).not.toBeNull();

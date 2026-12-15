@@ -33,18 +33,21 @@ import { CdpPeopleController } from './cdp-people.controller';
 const COMPANY = { cdpId: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', name: 'Acme' };
 const QUERY = { timeRange: '730d', projectScope: 'all', commitScope: 'all', metric: 'commits', teamMembers: 'include' };
 
-/** The company's projects: viewable LF, hidden LF, outside the LF with no v2 project, and one with no LF flag. */
+/**
+ * The company's projects: viewable LF, hidden LF, listed outside the LF with no v2 project, and one Insights has not
+ * classified (not outside the LF) with no v2 project either.
+ */
 const PROJECTS = [
-  { PROJECT_ID: 'p-kube', PROJECT_SLUG: 'kubernetes', IS_LF_PROJECT: true },
-  { PROJECT_ID: 'p-hidden', PROJECT_SLUG: 'hidden-project', IS_LF_PROJECT: true },
-  { PROJECT_ID: 'p-outside', PROJECT_SLUG: 'outside-project', IS_LF_PROJECT: false },
-  { PROJECT_ID: 'p-unflagged', PROJECT_SLUG: 'unflagged-project', IS_LF_PROJECT: null },
+  { PROJECT_ID: 'p-kube', PROJECT_SLUG: 'kubernetes', IS_OUTSIDE_LF: false },
+  { PROJECT_ID: 'p-hidden', PROJECT_SLUG: 'hidden-project', IS_OUTSIDE_LF: false },
+  { PROJECT_ID: 'p-outside', PROJECT_SLUG: 'outside-project', IS_OUTSIDE_LF: true },
+  { PROJECT_ID: 'p-unflagged', PROJECT_SLUG: 'unflagged-project', IS_OUTSIDE_LF: false },
 ];
 
-function contributorRow(projectId: string, commits: number) {
+function contributorRow(projectId: string, commits: number, personKey = 'person-1') {
   const project = PROJECTS.find((row) => row.PROJECT_ID === projectId)!;
   return {
-    PERSON_KEY: 'person-1',
+    PERSON_KEY: personKey,
     PROJECT_ID: projectId,
     LFID: null,
     LF_USERNAME: null,
@@ -78,9 +81,15 @@ function codeRow(projectId: string, commits: number) {
 }
 
 function warehouse(sql: string): unknown[] {
-  if (sql.includes('BOOLOR_AGG(IS_LF_PROJECT)')) return PROJECTS;
+  if (sql.includes('BOOLAND_AGG(IS_OUTSIDE_LF)')) return PROJECTS;
   if (sql.includes('GROUP BY person_key, project_id')) {
-    return [contributorRow('p-hidden', 50), contributorRow('p-kube', 20), contributorRow('p-outside', 10), contributorRow('p-unflagged', 5)];
+    return [
+      contributorRow('p-hidden', 50),
+      contributorRow('p-kube', 20),
+      contributorRow('p-outside', 10),
+      contributorRow('p-unflagged', 5),
+      contributorRow('p-hidden', 9, 'person-hidden'),
+    ];
   }
   if (sql.includes('CDP_PEOPLE_CODE_CONTRIBUTIONS')) return [codeRow('p-hidden', 7), codeRow('p-kube', 3), codeRow('p-outside', 2)];
   return [];
@@ -106,7 +115,7 @@ describe('CdpPeopleController', () => {
   });
 
   describe('project visibility', () => {
-    it('keeps a Contributors project row only when the caller views it, or when it is outside the LF with no v2 project', async () => {
+    it('keeps a Contributors project row only when the caller views it, or when the Projects page lists it outside the LF with no v2 project', async () => {
       const { res, next, body } = await run('getContributors');
       const response = body as OrgContributorsResponse;
 
@@ -116,12 +125,34 @@ describe('CdpPeopleController', () => {
       expect(response.projects.map((row) => row.projectId)).toEqual(['p-kube', 'p-outside']);
       expect(response.projectOptions.map((option) => option.projectId).sort()).toEqual(['p-kube', 'p-outside']);
       expect(response.foundationOptions.map((option) => option.foundationId).sort()).toEqual(['f-p-kube', 'f-p-outside']);
-      // The most active project is the most active one the caller may see; the counts are not filtered.
+      // The most active project is the most active one the caller may see; a person with no project left is not listed;
+      // the counts are not filtered.
       expect(response.contributors).toEqual([
         expect.objectContaining({ personKey: 'person-1', mostActiveProjectName: 'Project p-kube', commits: 85, projectsCount: 4 }),
       ]);
       expect(response.stats.projects).toBe(4);
-      expect(JSON.stringify(response)).not.toMatch(/p-hidden|p-unflagged/);
+      expect(JSON.stringify(response)).not.toMatch(/p-hidden|p-unflagged|person-hidden/);
+    });
+
+    it('names a contributor with no name by their LF username, else as an unknown member, never by member id', async () => {
+      execute.mockImplementation(async (sql: string) => {
+        if (sql.includes('GROUP BY person_key, project_id')) {
+          return {
+            rows: [
+              { ...contributorRow('p-kube', 3, 'person-2'), DISPLAY_NAME: null, LF_USERNAME: 'adal', CDP_MEMBER_ID: 'member-2' },
+              { ...contributorRow('p-kube', 2, 'person-3'), DISPLAY_NAME: null, LF_USERNAME: null, CDP_MEMBER_ID: 'member-3' },
+            ],
+          };
+        }
+        return { rows: warehouse(sql) };
+      });
+
+      const response = (await run('getContributors')).body as OrgContributorsResponse;
+
+      expect(response.contributors.map((person) => [person.personKey, person.displayName])).toEqual([
+        ['person-2', 'adal'],
+        ['person-3', 'Unknown member'],
+      ]);
     });
 
     it("keeps a person detail's code row only for a project the caller may see; the total is not filtered", async () => {
@@ -170,7 +201,7 @@ describe('CdpPeopleController', () => {
 
     it('answers 503 SECTION_COULD_NOT_LOAD when the project list cannot be read', async () => {
       execute.mockImplementation(async (sql: string) => {
-        if (sql.includes('BOOLOR_AGG(IS_LF_PROJECT)')) throw missing('CDP_PEOPLE_CONTRIBUTORS_DAILY');
+        if (sql.includes('BOOLAND_AGG(IS_OUTSIDE_LF)')) throw missing('CDP_PEOPLE_CONTRIBUTORS_DAILY');
         return { rows: warehouse(sql) };
       });
 
