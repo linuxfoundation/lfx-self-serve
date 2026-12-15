@@ -935,6 +935,60 @@ describe('MeetingJoinComponent', () => {
       expect(open).toHaveBeenCalledTimes(1);
     });
 
+    // The meeting-fetch pipeline debounces route changes through a real RxJS timer, so a macrotask tick has to pass.
+    const flushNavigation = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+    };
+
+    it('drops a late detail read when the page has moved to another occurrence', async () => {
+      useRecurring();
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      queryParamMap$.next(convertToParamMap({ occurrence: String(new Date(OCCURRENCE_B.start_time).getTime()) }));
+      await flushNavigation();
+      read.next(buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B] }));
+      read.complete();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).not.toHaveBeenCalled();
+    });
+
+    it('drops a late detail read when the page has moved to another meeting', async () => {
+      const recurring = (id: string) => buildMeeting({ id, recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B] });
+      getPublicMeeting.mockImplementation((id: string) => of({ meeting: recurring(id), project: buildProject() }));
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      paramMap$.next(convertToParamMap({ id: 'meeting-2' }));
+      await flushNavigation();
+      read.next(recurring(MEETING_ID));
+      read.complete();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).not.toHaveBeenCalled();
+    });
+
+    it('does not report a failed detail read once the page has moved to another occurrence', async () => {
+      useRecurring();
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      queryParamMap$.next(convertToParamMap({ occurrence: String(new Date(OCCURRENCE_B.start_time).getTime()) }));
+      await flushNavigation();
+      read.error({ status: 500 });
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).not.toHaveBeenCalled();
+    });
+
     it('moves the page to the new start and re-reads the series after a reschedule', async () => {
       useRecurring();
       const { component, open, onClose } = await mountWithDialog();

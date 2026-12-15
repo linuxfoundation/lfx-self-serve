@@ -796,9 +796,17 @@ export class MeetingJoinComponent implements OnInit {
       return;
     }
 
+    // This page stays mounted across /meetings/:id and ?occurrence= changes, so a late read must not open
+    // (or report on) an editor for a meeting or occurrence the organizer has already left.
+    const meetingId = this.meeting().id;
+    const isStillShown = (): boolean => {
+      const shown = this.currentOccurrence()?.occurrence_id;
+      return this.meeting()?.id === meetingId && !!shown && (shown === occurrenceId || isSameOccurrenceId(shown, occurrenceId));
+    };
+
     this.isOpeningReschedule.set(true);
     this.meetingService
-      .getMeetingDetail(this.meeting().id, { skipCache: true })
+      .getMeetingDetail(meetingId, { skipCache: true })
       .pipe(
         take(1),
         finalize(() => this.isOpeningReschedule.set(false)),
@@ -806,6 +814,9 @@ export class MeetingJoinComponent implements OnInit {
       )
       .subscribe({
         next: (detail) => {
+          if (!isStillShown()) {
+            return;
+          }
           const occurrence = detail.occurrences?.find(
             (candidate) => candidate.occurrence_id === occurrenceId || isSameOccurrenceId(candidate.occurrence_id, occurrenceId)
           );
@@ -821,7 +832,9 @@ export class MeetingJoinComponent implements OnInit {
           this.openRescheduleDialog(detail, occurrence);
         },
         error: () => {
-          this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Could not load the occurrence to edit. Please try again.' });
+          if (isStillShown()) {
+            this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Could not load the occurrence to edit. Please try again.' });
+          }
         },
       });
   }
