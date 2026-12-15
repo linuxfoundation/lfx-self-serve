@@ -1192,8 +1192,44 @@ export class UserService {
     };
 
     // Read-first upsert: only the preference's Value changes; AppName/Name/Type/System are preserved.
+    // The dedup lives here (not in fetchVisibilityPreference) so it only runs on the write path —
+    // the read-only GET stays safe during impersonation (lfx-self-serve-ops#2459 review feedback).
     const applySections = async (): Promise<string | null> => {
-      const existing = await this.fetchVisibilityPreference(req, sfid, 'update_profile_visibility');
+      const matches = await this.fetchVisibilityPreferences(req, sfid, 'update_profile_visibility');
+
+      if (matches.length > 1) {
+        // Sort by ID for a deterministic survivor across concurrent requests.
+        matches.sort((a, b) => a.ID.localeCompare(b.ID));
+
+        logger.warning(req, 'update_profile_visibility', 'Duplicate visibility preferences detected; removing extras', {
+          sfid,
+          kept_id: matches[0].ID,
+          duplicate_ids: matches.slice(1).map((p) => p.ID),
+        });
+
+        const deleteBaseUrl = getUserServiceBaseUrl('delete_duplicate_visibility_preference', 'user_service');
+        const results = await Promise.allSettled(
+          matches.slice(1).map((dup) =>
+            gatewayFetch<unknown>(req, `${deleteBaseUrl}/users/${encodeURIComponent(sfid)}/preferences/${encodeURIComponent(dup.ID)}`, {
+              operation: 'delete_duplicate_visibility_preference',
+              service: 'user_service',
+              errorMessage: 'Duplicate visibility preference deletion failed',
+              errorCode: 'VISIBILITY_PREFERENCE_DELETE_FAILED',
+              method: 'DELETE',
+            })
+          )
+        );
+        results.forEach((r, i) => {
+          if (r.status === 'rejected') {
+            logger.warning(req, 'delete_duplicate_visibility_preference', 'Failed to delete duplicate visibility preference', {
+              sfid,
+              duplicate_id: matches[i + 1].ID,
+            });
+          }
+        });
+      }
+
+      const existing = matches[0] ?? null;
       return this.upsertVisibilityPreference(req, sfid, existing, value);
     };
 
@@ -1485,9 +1521,15 @@ export class UserService {
    * target's token while impersonating.
    */
   private async fetchVisibilityPreference(req: Request, sfid: string, operation: string, bearerToken?: string): Promise<UserServicePreference | null> {
+    const matches = await this.fetchVisibilityPreferences(req, sfid, operation, bearerToken);
+    return matches[0] ?? null;
+  }
+
+  /** Returns all matching `visibility`/`myprofile` preference rows (usually 0 or 1; >1 means duplicates). */
+  private async fetchVisibilityPreferences(req: Request, sfid: string, operation: string, bearerToken?: string): Promise<UserServicePreference[]> {
     const baseUrl = getUserServiceBaseUrl(operation, 'user_service');
     // Upstream $filter values are unquoted (`Name eq visibility`) — quoting matches nothing. A failed
-    // filter returns everything, so the find below (by AppName+Name, the uniqueness key) is the real guard.
+    // filter returns everything, so the filter below (by AppName+Name, the uniqueness key) is the real guard.
     const filter = encodeURIComponent(`Name eq ${VISIBILITY_PREFERENCE_NAME}`);
     const url = `${baseUrl}/users/${encodeURIComponent(sfid)}/preferences?$filter=${filter}`;
 
@@ -1501,36 +1543,7 @@ export class UserService {
       bearerToken,
     });
 
-    const matches = list?.Data?.filter((p) => p.Name === VISIBILITY_PREFERENCE_NAME && p.AppName === VISIBILITY_PREFERENCE_APP_NAME) ?? [];
-
-    if (matches.length <= 1) {
-      return matches[0] ?? null;
-    }
-
-    // Self-heal: the upstream table has no unique constraint on (usersfid, name, appname), so a
-    // past race condition may have created duplicate rows. Keep the first and delete the rest so
-    // future PATCHes no longer 409 (lfx-self-serve-ops#2459).
-    logger.warning(req, operation, 'Duplicate visibility preferences detected; removing extras', {
-      sfid,
-      kept_id: matches[0].ID,
-      duplicate_ids: matches.slice(1).map((p) => p.ID),
-    });
-
-    const deleteBaseUrl = getUserServiceBaseUrl('delete_duplicate_visibility_preference', 'user_service');
-    await Promise.allSettled(
-      matches.slice(1).map((dup) =>
-        gatewayFetch<unknown>(req, `${deleteBaseUrl}/users/${encodeURIComponent(sfid)}/preferences/${encodeURIComponent(dup.ID)}`, {
-          operation: 'delete_duplicate_visibility_preference',
-          service: 'user_service',
-          errorMessage: 'Duplicate visibility preference deletion failed',
-          errorCode: 'VISIBILITY_PREFERENCE_DELETE_FAILED',
-          method: 'DELETE',
-          bearerToken,
-        })
-      )
-    );
-
-    return matches[0];
+    return list?.Data?.filter((p) => p.Name === VISIBILITY_PREFERENCE_NAME && p.AppName === VISIBILITY_PREFERENCE_APP_NAME) ?? [];
   }
 
   /**
