@@ -1562,7 +1562,7 @@ export type ProjectEasyclaPageState =
   | { kind: 'no-access' }
   | { kind: 'unavailable' }
   | { kind: 'empty'; detail: string }
-  | { kind: 'ready' };
+  | { kind: 'ready'; claGroups: ProjectClaGroup[] };
 
 export interface ProjectClaAccess {
   projectUid: string;

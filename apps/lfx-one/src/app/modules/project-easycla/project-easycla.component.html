@@ -44,5 +44,19 @@
     @case ('empty') {
       <lfx-empty-state icon="fa-light fa-file-signature" [title]="copy.emptyTitle" [subtitle]="detail()" data-testid="project-easycla-empty" />
     }
+    @case ('ready') {
+      <section class="flex flex-col gap-4" [attr.aria-label]="copy.claGroupsLabel" data-testid="project-easycla-cla-groups">
+        <h2 class="text-base font-semibold text-gray-900" data-testid="project-easycla-cla-groups-heading">
+          {{ copy.claGroupsLabel }} <span class="text-gray-500 font-normal">({{ claGroups().length }})</span>
+        </h2>
+        <ul class="grid grid-cols-1 gap-4 lg:grid-cols-2" role="list">
+          @for (group of claGroups(); track group.claGroupId) {
+            <li>
+              <lfx-project-cla-group-card [group]="group" />
+            </li>
+          }
+        </ul>
+      </section>
+    }
   }
 </div>

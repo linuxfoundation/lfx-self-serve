@@ -1153,4 +1153,16 @@ export const PROJECT_CLA_PAGE_COPY = {
   emptyTitle: 'No CLA Groups Available',
   emptySubtitleSuffix:
     "doesn't require a CLA yet. Create a CLA Group to choose the CLA types and template, pick the projects it covers, and connect repositories.",
+  claGroupsLabel: 'CLA Groups',
+} as const;
+
+export const PROJECT_CLA_GROUP_CARD_COPY = {
+  corporateCla: 'Corporate CLA',
+  individualCla: 'Individual CLA',
+  enabled: 'Enabled',
+  notEnabled: 'Not enabled',
+  projectsCovered: 'Projects Covered',
+  repositories: 'Repositories',
+  signatures: 'Signatures',
+  enrolledProjects: 'Enrolled projects',
 } as const;
