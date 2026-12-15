@@ -57,9 +57,11 @@ import {
   committeeRequiresOrganization,
   committeeRouteIdMatches,
   findPendingInvitationForCommittee,
+  getActiveOccurrences,
   getGroupCommands,
   getGroupEditLink,
   hasMeetingEnded,
+  hasUpcomingOccurrenceEnded,
   invitationRequiresOrganization,
 } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
@@ -581,9 +583,18 @@ export class CommitteeViewComponent {
   public upcomingMeetingsFiltered: Signal<Meeting[]> = computed(() =>
     this.upcomingMeetings().filter((m) => {
       if (m.occurrences?.length) {
-        return m.occurrences.some((o) => o.status !== 'cancel' && !hasMeetingEnded(m, o));
+        const activeOccurrences = getActiveOccurrences(m.occurrences, m.cancelled_occurrences);
+        if (activeOccurrences.some((o) => !hasMeetingEnded(m, o))) {
+          return true;
+        }
+      } else if (!hasMeetingEnded(m)) {
+        return true;
       }
-      return !hasMeetingEnded(m);
+      // The cached occurrences array found nothing still active (empty, or every cached entry is
+      // cancelled) — fall back to the upstream-resolved next_occurrence_start_time instead of sinking
+      // a long-running series on a stale/narrow cached array (#7185; matches the Project/Foundation
+      // lens fix in meetings-dashboard.component.ts, PR #7158).
+      return !hasUpcomingOccurrenceEnded(m);
     })
   );
 

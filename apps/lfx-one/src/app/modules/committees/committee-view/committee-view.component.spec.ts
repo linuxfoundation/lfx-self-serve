@@ -872,4 +872,29 @@ describe('CommitteeViewComponent', () => {
       expect(component.editLink()).not.toBeNull();
     });
   });
+
+  describe('upcomingMeetingsFiltered — no cached occurrences (#7185)', () => {
+    const pastStartTime = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
+    const futureNextOccurrence = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    it('keeps a recurring meeting with a stale start_time and no occurrences array when next_occurrence_start_time is still upcoming', () => {
+      getMeetingsByCommittee.mockReturnValue(
+        of([{ uid: 'meeting-legacy', start_time: pastStartTime, next_occurrence_start_time: futureNextOccurrence } as unknown as Meeting])
+      );
+
+      const component = createComponent();
+      flush();
+
+      expect(component.upcomingMeetingsFiltered().map((m) => m.uid)).toEqual(['meeting-legacy']);
+    });
+
+    it('drops a recurring meeting with a stale start_time, no occurrences array, and no next_occurrence_start_time', () => {
+      getMeetingsByCommittee.mockReturnValue(of([{ uid: 'meeting-ended', start_time: pastStartTime } as unknown as Meeting]));
+
+      const component = createComponent();
+      flush();
+
+      expect(component.upcomingMeetingsFiltered()).toEqual([]);
+    });
+  });
 });

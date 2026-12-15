@@ -15,8 +15,10 @@ import { EventClickArg, EventInput } from '@fullcalendar/core';
 import { MEETING_TYPE_CONFIGS, PAST_MEETING_SORT } from '@lfx-one/shared/constants';
 import { Committee, Meeting, MeetingCalendarClickProps, PastMeeting, Survey, TimeFilter, ViewMode, Vote } from '@lfx-one/shared/interfaces';
 import {
+  getActiveOccurrences,
   getCurrentOrNextOccurrence,
   hasMeetingEnded,
+  hasUpcomingOccurrenceEnded,
   meetingToCalendarEvents,
   resolveMeetingCalendarClickRoute,
   sortPastMeetingsDescending,
@@ -214,9 +216,18 @@ export class CommitteeMeetingsComponent {
     return computed(() => {
       const active = this.meetings().filter((m) => {
         if (m.occurrences?.length) {
-          return m.occurrences.some((o) => o.status !== 'cancel' && !hasMeetingEnded(m, o));
+          const activeOccurrences = getActiveOccurrences(m.occurrences, m.cancelled_occurrences);
+          if (activeOccurrences.some((o) => !hasMeetingEnded(m, o))) {
+            return true;
+          }
+        } else if (!hasMeetingEnded(m)) {
+          return true;
         }
-        return !hasMeetingEnded(m);
+        // The cached occurrences array found nothing still active (empty, or every cached entry is
+        // cancelled) — fall back to the upstream-resolved next_occurrence_start_time instead of sinking
+        // a long-running series on a stale/narrow cached array (#7185; matches the Project/Foundation
+        // lens fix in meetings-dashboard.component.ts, PR #7158).
+        return !hasUpcomingOccurrenceEnded(m);
       });
       return active.sort((a, b) => {
         const oA = getCurrentOrNextOccurrence(a);

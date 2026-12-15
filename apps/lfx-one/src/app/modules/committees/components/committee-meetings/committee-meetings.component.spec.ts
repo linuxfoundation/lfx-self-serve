@@ -4,7 +4,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { Committee } from '@lfx-one/shared/interfaces';
+import { Committee, Meeting } from '@lfx-one/shared/interfaces';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
@@ -120,5 +120,49 @@ describe('CommitteeMeetingsComponent — schedule meeting', () => {
     // Failing closed: an unanswerable permission question is not a yes.
     expect(composerOpen).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith(['/project/overview'], { queryParams: { _notice: 'meetings', project: 'acme' } });
+  });
+});
+
+describe('CommitteeMeetingsComponent — upcomingMeetings, no cached occurrences (#7185)', () => {
+  const pastStartTime = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
+  const futureNextOccurrence = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  /** Mounts the tab with an empty template — this suite exercises `upcomingMeetings`, not the markup. */
+  async function mount(meetings: Meeting[]): Promise<CommitteeMeetingsComponent> {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: CommitteeService, useValue: { fetchCommittee: vi.fn().mockReturnValue(of(COMMITTEE)) } },
+        { provide: LensService, useValue: { activeLens: signal('project') } },
+        { provide: MeetingService, useValue: { getPastMeetingsByCommittee: vi.fn().mockReturnValue(of([])) } },
+        { provide: VoteService, useValue: { getVotesByCommittee: vi.fn().mockReturnValue(of([])) } },
+        { provide: SurveyService, useValue: { getSurveysByCommittee: vi.fn().mockReturnValue(of([])) } },
+        { provide: Router, useValue: { navigate: vi.fn() } },
+        { provide: MeetingComposerService, useValue: { open: vi.fn() } },
+        { provide: DialogService, useValue: { open: vi.fn() } },
+      ],
+    });
+    TestBed.overrideComponent(CommitteeMeetingsComponent, { set: { template: '', imports: [], providers: [] } });
+    await TestBed.compileComponents();
+
+    const fixture = TestBed.createComponent(CommitteeMeetingsComponent);
+    fixture.componentRef.setInput('committee', COMMITTEE);
+    fixture.componentRef.setInput('meetings', meetings);
+    fixture.detectChanges();
+
+    return fixture.componentInstance;
+  }
+
+  it('keeps a recurring meeting with a stale start_time and no occurrences array when next_occurrence_start_time is still upcoming', async () => {
+    const component = await mount([
+      { uid: 'meeting-legacy', start_time: pastStartTime, next_occurrence_start_time: futureNextOccurrence } as unknown as Meeting,
+    ]);
+
+    expect(component.upcomingMeetings().map((m) => m.uid)).toEqual(['meeting-legacy']);
+  });
+
+  it('drops a recurring meeting with a stale start_time, no occurrences array, and no next_occurrence_start_time', async () => {
+    const component = await mount([{ uid: 'meeting-ended', start_time: pastStartTime } as unknown as Meeting]);
+
+    expect(component.upcomingMeetings()).toEqual([]);
   });
 });

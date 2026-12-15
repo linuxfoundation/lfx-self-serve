@@ -55,11 +55,13 @@ import {
 import {
   buildInvitationActions,
   codePointLength,
+  getActiveOccurrences,
   getCurrentOrNextOccurrence,
   getLargestSessionShareUrl,
   getPastMeetingSummaryContent,
   getSurveyDisplayStatus,
   hasMeetingEnded,
+  hasUpcomingOccurrenceEnded,
   isMeetingInviteResponsesEnabled,
   isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
@@ -588,9 +590,19 @@ export class UserService {
         })
       : normalizedMeetings.filter((meeting) => {
           if (meeting.occurrences && meeting.occurrences.length > 0) {
-            return meeting.occurrences.some((occurrence) => occurrence.status !== 'cancel' && !hasMeetingEnded(meeting, occurrence));
+            const activeOccurrences = getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences);
+            if (activeOccurrences.some((occurrence) => !hasMeetingEnded(meeting, occurrence))) {
+              return true;
+            }
+          } else if (!hasMeetingEnded(meeting)) {
+            return true;
           }
-          return !hasMeetingEnded(meeting);
+          // The cached occurrences array found nothing still active (it's empty, or every cached entry is
+          // cancelled) — that array isn't guaranteed to carry every future occurrence (LFXV2-2054), so fall
+          // back to the upstream-resolved next_occurrence_start_time before concluding the series has really
+          // ended, instead of sinking a long-running series on a stale/narrow cached array (#7185; matches
+          // the Project/Foundation lens fix in meetings-dashboard.component.ts, PR #7158).
+          return !hasUpcomingOccurrenceEnded(meeting);
         });
 
     // Sort by the next active occurrence so recurring meetings — whose meeting.start_time is the
