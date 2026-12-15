@@ -426,6 +426,8 @@ export class MeetingComposerHostComponent {
 
     const wasEditMode = this.formService.isEditMode();
     const wasOccurrenceEdit = this.formService.isOccurrenceEdit();
+    const context = this.composer.context();
+    const saved = context ? { mode: context.mode, meetingUid: context.meetingUid } : null;
     const savedEdit = this.redesign() && wasEditMode ? this.redesignEditToast() : null;
 
     // `submit()` completes without emitting when the save outlived its open, so reaching here always
@@ -449,14 +451,15 @@ export class MeetingComposerHostComponent {
           this.announceCreatedMeeting(meeting);
         }
 
-        this.composer.notifySaved();
+        this.composer.notifySaved(saved);
         this.composer.close();
       });
   }
 
   /** The occurrence is gone, so there is nothing left to edit; the cancel dialog has already confirmed it. */
   protected onOccurrenceCancelled(): void {
-    this.composer.notifySaved();
+    const context = this.composer.context();
+    this.composer.notifySaved(context ? { mode: context.mode, meetingUid: context.meetingUid } : null);
     this.composer.close();
   }
 
@@ -647,7 +650,7 @@ export class MeetingComposerHostComponent {
     }
 
     this.toast.show({ variant: 'dark', message: 'Meeting deleted', description: description.join(' · ') });
-    this.composer.notifySaved();
+    this.composer.notifySaved({ mode: 'edit', meetingUid: meeting.id });
     // A late result must not close a composer opened since for another meeting.
     if (!this.composer.isOpen() || this.composer.context()?.meetingUid === meeting.id) {
       this.composer.close();

@@ -317,7 +317,10 @@ describe('MeetingPageDetailsComponent', () => {
     const save = (): void => {
       TestBed.createComponent(MeetingPageDetailsComponent);
       TestBed.tick();
-      TestBed.inject(MeetingComposerService).notifySaved();
+      const composer = TestBed.inject(MeetingComposerService);
+      composer.open({ mode: 'edit', meetingUid: '123', projectUid: 'project-1' });
+      composer.notifySaved({ mode: 'edit', meetingUid: '123' });
+      composer.close();
       TestBed.tick();
     };
 
@@ -339,6 +342,45 @@ describe('MeetingPageDetailsComponent', () => {
 
       expect(getMeetingDetail).not.toHaveBeenCalled();
       expect(refresh).toHaveBeenCalled();
+    });
+
+    it('leaves the page alone when the save was a duplicate', () => {
+      row.set(UPCOMING_ROW);
+      TestBed.createComponent(MeetingPageDetailsComponent);
+      TestBed.tick();
+      const composer = TestBed.inject(MeetingComposerService);
+      composer.open({ mode: 'duplicate', meetingUid: '123', projectUid: 'project-1' });
+      composer.notifySaved({ mode: 'duplicate', meetingUid: '123' });
+      composer.close();
+      TestBed.tick();
+
+      expect(getMeetingDetail).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('reloads for a delete of this meeting that lands after its composer closed', () => {
+      row.set({ ...UPCOMING_ROW, key: '123', meeting: { ...SERIES, recurrence: null }, occurrence: null, occurrenceId: null });
+      TestBed.createComponent(MeetingPageDetailsComponent);
+      TestBed.tick();
+      TestBed.inject(MeetingComposerService).notifySaved({ mode: 'edit', meetingUid: '123' });
+      TestBed.tick();
+
+      expect(refresh).toHaveBeenCalled();
+    });
+
+    it('leaves the page alone when another meeting was edited, such as the new copy', () => {
+      row.set(UPCOMING_ROW);
+      TestBed.createComponent(MeetingPageDetailsComponent);
+      TestBed.tick();
+      const composer = TestBed.inject(MeetingComposerService);
+      composer.open({ mode: 'edit', meetingUid: 'copy-456', projectUid: 'project-1' });
+      composer.notifySaved({ mode: 'edit', meetingUid: 'copy-456' });
+      composer.close();
+      TestBed.tick();
+
+      expect(getMeetingDetail).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
     });
   });
 });

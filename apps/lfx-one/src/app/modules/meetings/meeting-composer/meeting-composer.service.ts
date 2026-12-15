@@ -40,6 +40,9 @@ export class MeetingComposerService {
    */
   private readonly _saveCount = signal(0);
   public readonly saveCount = this._saveCount.asReadonly();
+  /** Mode and meeting of the latest save, so a page can tell an edit of its own meeting from any other save. */
+  private readonly _lastSaved = signal<Pick<MeetingComposerContext, 'mode' | 'meetingUid'> | null>(null);
+  public readonly lastSaved = this._lastSaved.asReadonly();
 
   /**
    * Surface currently showing — held apart from the context, which only the entry point writes.
@@ -87,7 +90,9 @@ export class MeetingComposerService {
     this._visitedSections.update((visited) => new Set([...visited, ...MEETING_QUICK_CREATE_SECTIONS]));
   }
 
-  public notifySaved(): void {
+  /** `saved` comes from the caller, since a late result can land after its composer closed or another opened. */
+  public notifySaved(saved: Pick<MeetingComposerContext, 'mode' | 'meetingUid'> | null = null): void {
+    this._lastSaved.set(saved);
     this._saveCount.update((count) => count + 1);
   }
 
