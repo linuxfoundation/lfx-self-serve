@@ -1,0 +1,50 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<article class="flex h-full flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4" [attr.data-testid]="'project-cla-group-card-' + group().claGroupId">
+  <div class="flex flex-col gap-1">
+    <h3 class="text-base font-semibold text-gray-900" data-testid="project-cla-group-card-name">{{ group().claGroupName }}</h3>
+    @if (group().claGroupDescription) {
+      <p class="text-sm text-gray-500" data-testid="project-cla-group-card-description">{{ group().claGroupDescription }}</p>
+    }
+  </div>
+
+  <div class="flex flex-wrap gap-2" data-testid="project-cla-group-card-types">
+    @if (group().cclaEnabled) {
+      <lfx-tag [value]="copy.corporateCla" severity="info" icon="fa-light fa-check" [rounded]="true" data-testid="project-cla-group-card-ccla-on" />
+    } @else {
+      <lfx-tag [value]="copy.corporateCla" [outlined]="true" [rounded]="true" data-testid="project-cla-group-card-ccla-off" />
+    }
+    @if (group().iclaEnabled) {
+      <lfx-tag [value]="copy.individualCla" severity="info" icon="fa-light fa-check" [rounded]="true" data-testid="project-cla-group-card-icla-on" />
+    } @else {
+      <lfx-tag [value]="copy.individualCla" [outlined]="true" [rounded]="true" data-testid="project-cla-group-card-icla-off" />
+    }
+  </div>
+
+  <dl class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-600">
+    <div class="flex gap-1" data-testid="project-cla-group-card-projects-count">
+      <dt class="order-2">{{ copy.projectsCovered }}</dt>
+      <dd class="order-1 font-semibold text-gray-900">{{ group().projects.length }}</dd>
+    </div>
+    <div class="flex gap-1" data-testid="project-cla-group-card-repositories-count">
+      <dt class="order-2">{{ copy.repositories }}</dt>
+      <dd class="order-1 font-semibold text-gray-900">{{ group().repositoriesCount }}</dd>
+    </div>
+    <div class="flex gap-1" data-testid="project-cla-group-card-signatures-count">
+      <dt class="order-2">{{ copy.signatures }}</dt>
+      <dd class="order-1 font-semibold text-gray-900">{{ group().totalSignatures }}</dd>
+    </div>
+  </dl>
+
+  @if (group().projects.length > 0) {
+    <div class="flex flex-col gap-1 border-t border-gray-100 pt-3">
+      <span class="text-xs font-medium uppercase tracking-wide text-gray-500">{{ copy.enrolledProjects }}</span>
+      <ul class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-gray-700" role="list" data-testid="project-cla-group-card-projects">
+        @for (project of group().projects; track project.projectSfid) {
+          <li data-testid="project-cla-group-card-project">{{ project.projectName }}</li>
+        }
+      </ul>
+    </div>
+  }
+</article>

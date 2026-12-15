@@ -12,13 +12,15 @@ import {
   PROJECT_EASYCLA_LOADING_STATE as LOADING,
 } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { Project, ProjectEasyclaPageState } from '@lfx-one/shared/interfaces';
+import type { Project, ProjectClaGroup, ProjectEasyclaPageState } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
+
+import { ProjectClaGroupCardComponent } from './components/project-cla-group-card/project-cla-group-card.component';
 
 function failureState(error: unknown, isBrowser: boolean): ProjectEasyclaPageState {
   if (error instanceof HttpErrorResponse) {
@@ -33,7 +35,7 @@ function failureState(error: unknown, isBrowser: boolean): ProjectEasyclaPageSta
 
 @Component({
   selector: 'lfx-project-easycla',
-  imports: [PageHeaderComponent, EmptyStateComponent],
+  imports: [PageHeaderComponent, EmptyStateComponent, ProjectClaGroupCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-easycla.component.html',
 })
@@ -65,6 +67,11 @@ export class ProjectEasyclaComponent {
   protected readonly detail = computed((): string => {
     const state = this.state();
     return 'detail' in state ? state.detail : '';
+  });
+
+  protected readonly claGroups = computed((): ProjectClaGroup[] => {
+    const state = this.state();
+    return state.kind === 'ready' ? state.claGroups : [];
   });
 
   protected retry(): void {
@@ -101,7 +108,9 @@ export class ProjectEasyclaComponent {
                 .pipe(
                   map(
                     (list): ProjectEasyclaPageState =>
-                      list.claGroups.length === 0 ? { kind: 'empty', detail: `${project.name} ${this.copy.emptySubtitleSuffix}` } : { kind: 'ready' }
+                      list.claGroups.length === 0
+                        ? { kind: 'empty', detail: `${project.name} ${this.copy.emptySubtitleSuffix}` }
+                        : { kind: 'ready', claGroups: list.claGroups }
                   )
                 )
       ),
