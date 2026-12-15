@@ -4,7 +4,7 @@ description: What your public LFX profile page shows to visitors, its URL, the t
 audience: [all]
 product_area: Profile
 tags: [profile, public-profile, visibility, badges, contributions]
-last_updated: 2026-12-05
+last_updated: 2026-12-15
 intercom_collection: Profile
 ---
 
@@ -27,7 +27,7 @@ app.lfx.dev/u/<username>
 The page is a single column. From top to bottom it shows:
 
 1. **Top bar** — see [The top bar](#the-top-bar) below.
-2. **Hero** — your photo over a cover band, your name, icon links to your **GitHub** and **LinkedIn** accounts, your job title and company (with the company logo), and your **About me** text. If you have no photo, a person icon shows instead.
+2. **Hero** — your photo over a cover band, your name, icon links to your **GitHub** and **LinkedIn** accounts, your job title and company (with the company logo), and your **About me** text from **Personal information** (or, if you have not set one, an older About me text from your previous profile). If you have no photo, a person icon shows instead.
 3. **Recognitions** — your Credly badges.
 4. **Foundations & projects involvement** — the foundations and projects you take part in.
 5. **Footer** — legal links and a **Manage cookie preferences.** link.
@@ -76,7 +76,7 @@ If the page can't be loaded for another reason, visitors see **Something went wr
 
 ## Keeping your public profile up to date
 
-Changes you make in [Public profile settings](../public-profile-settings/) take effect the next time your public profile is regenerated, so a change may not appear instantly. The details themselves (name, photo, job title, company and About me) are the ones you edit on your profile. See [Edit your profile](../edit-profile/).
+Changes you make in [Public profile settings](../public-profile-settings/) take effect the next time your public profile is regenerated, so a change may not appear instantly. The details themselves (name, photo, job title, company and About me) are the ones you edit on your profile; once you set an About me on **Personal information**, that is the text visitors see. See [Edit your profile](../edit-profile/).
 
 ## Related
 
