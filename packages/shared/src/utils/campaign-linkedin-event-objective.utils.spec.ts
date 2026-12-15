@@ -3,7 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { LINKEDIN_EVENT_OBJECTIVE_CAPABILITY_PENDING_MESSAGE, LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE } from '../constants/campaign.constants';
+import {
+  LINKEDIN_EVENT_OBJECTIVE_CAPABILITY_PENDING_MESSAGE,
+  LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE,
+  LINKEDIN_LEAD_GEN_OBJECTIVE,
+} from '../constants/campaign.constants';
 import type {
   CampaignCapabilityReadState,
   CampaignImplementationDraft,
@@ -17,6 +21,8 @@ import {
   linkedInEventObjectiveSeed,
   linkedInEventObjectiveSeedBase,
   linkedInEventObjectiveSeedPendingFromDraft,
+  linkedInLeadGenGoalSeed,
+  linkedInLeadGenGoalSeedPendingFromDraft,
   linkedInObjectiveEditIsAnswer,
 } from './campaign-linkedin-event-objective.utils';
 import { emptyLinkedInObjectiveDraft } from './campaign-linkedin-objective-form.utils';
@@ -197,4 +203,51 @@ describe('linkedInEventObjectiveSeedPendingFromDraft', () => {
       expect(linkedInEventObjectiveSeedPendingFromDraft(draft)).toBe(expected);
     }
   );
+});
+
+describe('linkedInLeadGenGoalSeedPendingFromDraft', () => {
+  const chosen = (objective: LinkedInObjectiveDraft['objective']): LinkedInObjectiveDraft => ({ ...emptyLinkedInObjectiveDraft(), objective });
+  it.each([
+    [{ linkedInLeadGenGoalSeedPending: true, linkedInObjectiveDraft: chosen('conversions') }, true],
+    // The operator set the objective back to the default: a null objective, but their answer all the same.
+    [{ linkedInLeadGenGoalSeedPending: false, linkedInObjectiveDraft: chosen(null) }, false],
+    // Older drafts: an objective the operator chose stands the seed down; one the events seed wrote while pending does not.
+    [{ linkedInObjectiveDraft: chosen('conversions') }, false],
+    [{ linkedInEventObjectiveSeedPending: true, linkedInObjectiveDraft: chosen('conversions') }, null],
+    [{ linkedInObjectiveDraft: chosen(null) }, null],
+    [{}, null],
+  ] satisfies [
+    Pick<CampaignImplementationDraft, 'linkedInLeadGenGoalSeedPending' | 'linkedInEventObjectiveSeedPending' | 'linkedInObjectiveDraft'>,
+    boolean | null,
+  ][])('%o → %s', (draft, expected) => {
+    expect(linkedInLeadGenGoalSeedPendingFromDraft(draft)).toBe(expected);
+  });
+});
+
+describe('linkedInLeadGenGoalSeed', () => {
+  const draft: LinkedInObjectiveDraft = {
+    ...emptyLinkedInObjectiveDraft(),
+    objective: 'conversions',
+    conversions: ['r1'],
+    conversionsOwner: 'o',
+    targetCost: '25',
+  };
+
+  it('seeds lead generation for a lead generation brief once lead gen is offered, keeping the target cost', () => {
+    expect(linkedInLeadGenGoalSeed(draft, 'lead-generation', true)).toEqual({
+      objective: LINKEDIN_LEAD_GEN_OBJECTIVE,
+      conversions: [],
+      conversionsOwner: null,
+      targetCost: '25',
+    });
+  });
+
+  it.each<[string, unknown, boolean | null]>([
+    ['another goal', 'conversions', true],
+    ['no goal', null, true],
+    ['lead gen not offered', 'lead-generation', false],
+    ['lead gen not read yet', 'lead-generation', null],
+  ])('leaves the draft alone for %s', (_name, goal, enabled) => {
+    expect(linkedInLeadGenGoalSeed(draft, goal, enabled)).toBeNull();
+  });
 });

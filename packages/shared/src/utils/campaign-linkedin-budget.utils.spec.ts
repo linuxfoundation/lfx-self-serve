@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { linkedInBudgetPlan, linkedInFlightDays, linkedInNextFlightDayChangeMs } from './campaign-linkedin-budget.utils';
+import { linkedInBudgetPlan, linkedInFlightDays, linkedInFundedEndDate, linkedInNextFlightDayChangeMs } from './campaign-linkedin-budget.utils';
 
 describe('linkedInFlightDays', () => {
   const now = Date.parse('2027-01-01T08:00:00Z');
@@ -116,5 +116,29 @@ describe('linkedInNextFlightDayChangeMs', () => {
     const next = linkedInNextFlightDayChangeMs(before);
     expect(at(next - 1).flightDays).toBe(45);
     expect(at(next)).toMatchObject({ flightDays: 44, minimumUsd: 440, refusal: null });
+  });
+});
+
+describe('linkedInFundedEndDate', () => {
+  const now = Date.parse('2026-12-15T04:00:00Z');
+
+  // The probe's case (#7204): $300 over a 728-day flight to KubeCon NA 2028 opens at 30 days instead.
+  it.each<[string, number | null | undefined, string, string]>([
+    ['a share that funds the whole flight keeps it', 3_000, '2027-03-15', '2027-03-15'],
+    ['a far-off event moves to the funded days', 300, '2028-12-11', '2027-01-13'],
+    ['a share funding exactly the flight keeps it', 300, '2027-01-13', '2027-01-13'],
+    ['cents count as campaign-service rounds them', 309.99, '2028-12-11', '2027-01-13'],
+    ['a share under the $100 lifetime minimum keeps it', 99, '2028-12-11', '2028-12-11'],
+    ['no share keeps it', null, '2028-12-11', '2028-12-11'],
+    ['an unset share keeps it', undefined, '2028-12-11', '2028-12-11'],
+    ['a flight that cannot be counted keeps it', 300, '2026-12-01', '2026-12-01'],
+  ])('%s', (_name, share, end, want) => {
+    expect(linkedInFundedEndDate(share, '2026-12-15', end, now)).toBe(want);
+  });
+
+  it('gives a flight whose LinkedIn minimum the share meets', () => {
+    const end = linkedInFundedEndDate(300, '2026-12-15', '2028-12-11', now);
+    const plan = linkedInBudgetPlan({ budgetUsd: 300, lifetimeBudget: true, dailyCapped: false, startDate: '2026-12-15', endDate: end, nowMs: now });
+    expect(plan).toMatchObject({ flightDays: 30, refusal: null });
   });
 });

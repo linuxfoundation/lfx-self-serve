@@ -83,6 +83,29 @@ export function linkedInBudgetPlan(input: LinkedInBudgetPlanInput): LinkedInBudg
   return { flightDays, minimumUsd, perDayLine, refusal };
 }
 
+/**
+ * The end date a brief's flight opens with once LinkedIn's share is counted (#7204): `endDate` itself when the share funds
+ * LinkedIn's $10 a day over the whole flight, else the end moved earlier to the most days the share funds at $10 a day.
+ *
+ * The flight runs to the event's first day (#1614), which can be years out, and LinkedIn refuses a fixed-date lifetime
+ * budget under $10 × flight days (`linkedInBudgetPlan`), so a far-off event opened with Create held until the operator
+ * moved the end date by hand. The end date is the one control every platform's create reads, so moving it shortens the
+ * others too; that is what the operator had to do anyway, and every other platform's budget then spreads over fewer days.
+ *
+ * Kept as it is when it cannot help: no share, a share under LinkedIn's $100 lifetime minimum (no flight funds it), or a
+ * flight `linkedInFlightDays` cannot count. Days are counted as `linkedInFlightDays` counts them, so the moved end gives
+ * exactly the funded days.
+ */
+export function linkedInFundedEndDate(shareUsd: number | null | undefined, startDate: string, endDate: string, nowMs: number): string {
+  if (typeof shareUsd !== 'number' || !Number.isFinite(shareUsd)) return endDate;
+  const share = roundUsdToCentsLikeGo(shareUsd);
+  const days = linkedInFlightDays(startDate, endDate, nowMs);
+  if (days === null || share < LINKEDIN_MIN_LIFETIME_BUDGET_USD) return endDate;
+  const funded = Math.floor(share / LINKEDIN_MIN_DAILY_BUDGET_USD);
+  if (funded >= days) return endDate;
+  return new Date(Date.parse(`${endDate}T00:00:00Z`) - (days - funded) * CAMPAIGN_DAY_MS).toISOString().slice(0, 10);
+}
+
 /** "About $6.67 a day over 45 days." for a lifetime budget; "$500 a day over 45 days, about $22,500 in total." for a daily one. */
 function linkedInPerDayLine(budgetUsd: number, lifetime: boolean, days: number): string {
   const over = `over ${days} ${days === 1 ? 'day' : 'days'}`;
