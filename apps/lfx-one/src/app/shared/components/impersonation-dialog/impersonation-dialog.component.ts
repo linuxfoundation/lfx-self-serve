@@ -26,7 +26,8 @@ import { catchError, distinctUntilChanged, map, Observable, of, Subject, switchM
 /**
  * Picks a person and starts impersonating them, or, opened from the impersonation banner, switches to another person.
  * @description The field searches by name, email or username. A typed exact email or username can be used as entered when the search lists
- * nobody, since the search can miss an account. Once the request succeeds the page reloads, so the dialog stays open under its loading button.
+ * nobody, since the search can miss an account. Text left in the field before the search returns is kept and settled by its results. Once
+ * the request succeeds the page reloads, so the dialog stays open under its loading button.
  */
 @Component({
   selector: 'lfx-impersonation-dialog',
@@ -84,15 +85,22 @@ export class ImpersonationDialogComponent {
       return { person, label, labelParts };
     });
   });
-  // The field takes typed text as its value only while the list has nobody to pick, so Enter on a listed person picks the person.
-  protected readonly offerTyped: Signal<boolean> = computed(() => !this.searching() && this.rows().length === 0);
+  // The field takes typed text as its value only while the list has nobody to pick, so Enter on a listed person picks the person, and not
+  // while a search runs, so an early Enter cannot turn a name into an exact username. Text already kept as the value goes on showing.
+  protected readonly offerTyped: Signal<boolean> = computed(() => (!this.searching() && this.rows().length === 0) || (!!this.value() && !this.picked()));
 
-  /** The combobox value: a listed person's `targetUser`, or the exact text typed when the list had nobody. */
+  /** The combobox value: a listed person's `targetUser`, or the exact text typed when the list had nobody or kept by `onFieldLeave`. */
   protected readonly value = signal<string | null>(null);
   // The person picked from the list. Kept apart from the list, which changes with every search, so the hint and the start request
   // still have them while the admin types again.
   protected readonly picked = signal<ImpersonationSuggestion | null>(null);
-  protected readonly canSubmit: Signal<boolean> = computed(() => !!this.picked() || !!this.value()?.trim());
+  // Text kept while a search runs may be a name, which must not be sent as an exact username, so it waits for the results. An email cannot
+  // be mistaken for a name.
+  protected readonly canSubmit: Signal<boolean> = computed(() => {
+    if (this.picked()) return true;
+    const typed = this.value()?.trim();
+    return !!typed && (!this.searching() || typed.includes('@'));
+  });
 
   private readonly combobox = viewChild(UiComboboxComponent);
   private readonly options = viewChildren(UiOptionComponent);
@@ -177,10 +185,16 @@ export class ImpersonationDialogComponent {
 
   protected onValueChange(value: string | null): void {
     this.value.set(value);
-    // The list holds people only while typed text is not offered, so a value naming a listed person is a pick. Rows are keyed by
+    // Typed text becomes the value only while nobody is listed, so a value naming a listed person is a pick. Rows are keyed by
     // `targetUser`, what the start request sends: a recent reached by an exact email can have no username.
     this.picked.set(this.rows().find((row) => row.person.targetUser === value)?.person ?? null);
     this.error.set('');
+  }
+
+  // The combobox drops text nobody picked when focus leaves it. While a search runs there is nobody to pick yet, so keep the text for
+  // `settleKeptText`.
+  protected onFieldLeave(): void {
+    if (this.searching() && this.query()) this.onValueChange(this.query());
   }
 
   // The open list keeps Enter for itself (it picks the highlighted row). With the list closed, Enter starts what the field holds.
@@ -224,8 +238,26 @@ export class ImpersonationDialogComponent {
         return [...recents, ...found.filter((person) => !listed.has(person.username.toLowerCase()))];
       }),
       catchError(() => of(recents)),
-      tap(() => this.searching.set(false))
+      tap((people) => {
+        this.searching.set(false);
+        this.settleKeptText(people);
+      })
     );
+  }
+
+  // Text kept by `onFieldLeave` meets the results: a listed person's exact email or username becomes a pick, so the field names them and
+  // shows their details. Otherwise, with people listed, only an email is kept: other text is most likely a name, to be picked from them.
+  private settleKeptText(people: ImpersonationSuggestion[]): void {
+    const kept = this.value()?.trim().toLowerCase();
+    if (!kept || this.picked()) return;
+
+    const match = people.find((person) => [person.targetUser, person.username, person.email].some((identity) => identity.toLowerCase() === kept));
+    if (match) {
+      this.picked.set(match);
+      this.value.set(match.targetUser);
+    } else if (people.length > 0 && !kept.includes('@')) {
+      this.value.set(null);
+    }
   }
 
   private withoutOwnIdentities(recents: RecentImpersonation[]): RecentImpersonation[] {
