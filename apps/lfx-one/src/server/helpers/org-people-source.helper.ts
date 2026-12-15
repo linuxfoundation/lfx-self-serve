@@ -1,28 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { CDP_PEOPLE_RELATIONS } from '@lfx-one/shared/constants';
 import type { OrgMaintainerRolesTable, OrgPeopleRelation, OrgPeopleSource, SnowflakeQueryOptions } from '@lfx-one/shared/interfaces';
 
 import { resolveLfxOnePlatinumSchema } from './snowflake-schema.helper';
-
-/**
- * The People tables of a CDP company (lfx-self-serve#2092): the account tables' twins, keyed by the CDP id in `CDP_ID`
- * instead of the account in `ACCOUNT_ID`, with the columns the People reads select.
- */
-const CDP_PEOPLE_RELATIONS: Readonly<Record<OrgPeopleRelation, string>> = {
-  ORG_PEOPLE_ALL_RANGES: 'CDP_PEOPLE_ALL_RANGES',
-  ORG_PEOPLE_CONTRIBUTORS_DAILY: 'CDP_PEOPLE_CONTRIBUTORS_DAILY',
-  ORG_PEOPLE_CODE_CONTRIBUTIONS: 'CDP_PEOPLE_CODE_CONTRIBUTIONS',
-  ORG_MAINTAINER_ROLES: 'CDP_MAINTAINER_ROLES',
-  ORG_PEOPLE_COMMITTEE_MEMBERSHIP: 'CDP_PEOPLE_COMMITTEE_MEMBERSHIP',
-  ORG_PEOPLE_EVENTS: 'CDP_PEOPLE_EVENTS',
-  ORG_EVENT_PARTICIPATION: 'CDP_EVENT_PARTICIPATION',
-  ORG_EVENT_PARTICIPATION_SUMMARY: 'CDP_EVENT_PARTICIPATION_SUMMARY',
-  ORG_PEOPLE_TRAINING: 'CDP_PEOPLE_TRAINING',
-  ORG_PEOPLE_TRAINING_PAIRS: 'CDP_PEOPLE_TRAINING_PAIRS',
-  ORG_PEOPLE_TRAINING_COURSE_STATUS: 'CDP_PEOPLE_TRAINING_COURSE_STATUS',
-  ORG_TRAINING_OUTSIDE_LEARNERS: 'CDP_TRAINING_OUTSIDE_LEARNERS',
-};
 
 /** The bare table name a People read uses for the source: the account relation itself, or its CDP twin. */
 export function orgPeopleTableName(source: OrgPeopleSource, relation: OrgPeopleRelation): string {

@@ -9,16 +9,17 @@ import type {
   OrgAllEmployeeCompanyEmailFilter,
   OrgAllEmployeeCompanyEmailOption,
   OrgAllEmployeeEmploymentFilter,
+  OrgAllEmployeeEmploymentOption,
   OrgAllEmployeeKeyContactFilter,
   OrgAllEmployeeKeyContactOption,
-  OrgAllEmployeeEmploymentOption,
-  OrgAllEmployeesResponse,
   OrgAllEmployeeStats,
-  OrgContributorsResponse,
+  OrgAllEmployeesResponse,
   OrgContributorStatsBaseline,
+  OrgContributorsResponse,
   OrgEmploymentFilter,
   OrgEmploymentOption,
   OrgEventAttendeesResponse,
+  OrgPeopleRelation,
   OrgScopeFilter,
   OrgScopeOption,
   OrgTeamMembersFilter,
@@ -404,3 +405,22 @@ export const EMPTY_ORG_ACCESS_LIST_RESPONSE: OrgAccessListResponse = {
  * name alone or qualified; the query qualifies it with `DEFAULT_LFX_ONE_PLATINUM_SCHEMA`.
  */
 export const ORG_PEOPLE_FORMER_EMPLOYEES_TABLE = 'ORG_PEOPLE_FORMER_EMPLOYEES';
+
+/**
+ * The People tables of a CDP company (lfx-self-serve#2092): the account tables' twins, keyed by the CDP id in `CDP_ID`
+ * instead of the account in `ACCOUNT_ID`, with the columns the People reads select.
+ */
+export const CDP_PEOPLE_RELATIONS: Readonly<Record<OrgPeopleRelation, string>> = {
+  ORG_PEOPLE_ALL_RANGES: 'CDP_PEOPLE_ALL_RANGES',
+  ORG_PEOPLE_CONTRIBUTORS_DAILY: 'CDP_PEOPLE_CONTRIBUTORS_DAILY',
+  ORG_PEOPLE_CODE_CONTRIBUTIONS: 'CDP_PEOPLE_CODE_CONTRIBUTIONS',
+  ORG_MAINTAINER_ROLES: 'CDP_MAINTAINER_ROLES',
+  ORG_PEOPLE_COMMITTEE_MEMBERSHIP: 'CDP_PEOPLE_COMMITTEE_MEMBERSHIP',
+  ORG_PEOPLE_EVENTS: 'CDP_PEOPLE_EVENTS',
+  ORG_EVENT_PARTICIPATION: 'CDP_EVENT_PARTICIPATION',
+  ORG_EVENT_PARTICIPATION_SUMMARY: 'CDP_EVENT_PARTICIPATION_SUMMARY',
+  ORG_PEOPLE_TRAINING: 'CDP_PEOPLE_TRAINING',
+  ORG_PEOPLE_TRAINING_PAIRS: 'CDP_PEOPLE_TRAINING_PAIRS',
+  ORG_PEOPLE_TRAINING_COURSE_STATUS: 'CDP_PEOPLE_TRAINING_COURSE_STATUS',
+  ORG_TRAINING_OUTSIDE_LEARNERS: 'CDP_TRAINING_OUTSIDE_LEARNERS',
+};

@@ -81,6 +81,23 @@ describe('AllEmployeesComponent — CDP company', () => {
     await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/'));
   });
 
+  it('shows the empty state, not the error state, when the stored roster has no one', async () => {
+    await mount('/');
+    stored$.next(response([], 0, CDP_ID));
+    await settle();
+
+    expect(el().querySelector('[data-testid="org-people-all-employees-empty"]')).not.toBeNull();
+    expect(el().querySelector('[data-testid="org-people-all-employees-error"]')).toBeNull();
+  });
+
+  it('shows the error state when the stored roster cannot be read, with no live read to fall back on', async () => {
+    await mount('/');
+    stored$.error(new Error('warehouse down'));
+    await settle();
+
+    expect(el().querySelector('[data-testid="org-people-all-employees-error"]')).not.toBeNull();
+  });
+
   it('reads "Not available" in the Key Contact and Company Lens Access cells', async () => {
     await mount('/');
     stored$.next(response([row('person-one', 'Ada Example', { commitsCount: 3 })], 1, CDP_ID));
