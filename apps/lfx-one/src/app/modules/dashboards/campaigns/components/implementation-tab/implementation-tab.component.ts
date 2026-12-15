@@ -11922,11 +11922,12 @@ export class ImplementationTabComponent implements OnInit {
     if (linkedInRestore.targetingDraft) this.linkedInTargetingDraft.set(linkedInRestore.targetingDraft);
     // The objective and conversion rules (#5764 rows 2 and 4), present-only.
     if (linkedInRestore.objectiveDraft) this.linkedInObjectiveDraft.set(linkedInRestore.objectiveDraft);
-    // A draft that already holds an objective is the operator's (or the lead gen seed's own), so the goal seed stands down.
-    if (linkedInRestore.objectiveDraft?.objective) this.linkedInLeadGenGoalSeedPending.set(false);
     // Whether the events objective seed (#6881) still waits, as the draft saved it; an older draft's objective is the operator's.
     const linkedInSeedPending = linkedInEventObjectiveSeedPendingFromDraft(draft);
     if (linkedInSeedPending !== null) this.linkedInEventObjectiveSeedPending.set(linkedInSeedPending);
+    // A restored objective the operator chose (or the lead gen seed's own) stands the goal seed down. One the events seed
+    // wrote, saved while that seed still waited, does not: a Lead Generation brief still moves to lead gen (#7204).
+    if (linkedInRestore.objectiveDraft?.objective && linkedInSeedPending !== true) this.linkedInLeadGenGoalSeedPending.set(false);
     if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
