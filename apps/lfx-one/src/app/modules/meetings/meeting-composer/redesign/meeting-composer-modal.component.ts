@@ -50,6 +50,7 @@ import { MeetingComposerAttendeesBarComponent } from './meeting-composer-attende
 import { MeetingComposerDiscardDialogComponent } from './meeting-composer-discard-dialog.component';
 import { MeetingComposerModalPreviewComponent } from './meeting-composer-modal-preview.component';
 import { MeetingComposerModalRailComponent } from './meeting-composer-modal-rail.component';
+import { MeetingComposerMovedNoteComponent } from './meeting-composer-moved-note.component';
 import { MeetingComposerScopeNoteComponent } from './meeting-composer-scope-note.component';
 import { ComposerDateScheduleRedesignComponent } from './sections/composer-date-schedule-redesign.component';
 import { ComposerDetailsAccessRedesignComponent } from './sections/composer-details-access-redesign.component';
@@ -69,6 +70,7 @@ import { ComposerPlatformFeaturesRedesignComponent } from './sections/composer-p
     UiSelectComponent,
     UiOptionComponent,
     MeetingComposerModalRailComponent,
+    MeetingComposerMovedNoteComponent,
     MeetingComposerScopeNoteComponent,
     MeetingComposerModalPreviewComponent,
     MeetingComposerAttendeesBarComponent,
