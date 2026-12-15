@@ -304,15 +304,15 @@ export class SidebarNavService {
       off(CDP_COMPANY_OFF_NAV_ITEMS.initiatives),
       // Donations stays dark-launched here as on B2B pages.
       ...(this.isCfOrgDonationsEnabled() ? [off(CDP_COMPANY_OFF_NAV_ITEMS.donations)] : []),
+      // ROI Metrics keeps its B2B place — the last row of Company Engagement, above the org-admin divider — but
+      // greyed: a CDP company has no modelled portfolio to show.
+      off(CDP_COMPANY_OFF_NAV_ITEMS.roi),
     ];
     const items: SidebarMenuItem[] = [
       sectionItem('overview'),
       off(CDP_COMPANY_OFF_NAV_ITEMS.memberships),
       sectionItem('projects'),
       { label: this.orgEngagementSectionLabel, isSection: true, expanded: true, items: engagement },
-      // ROI Metrics keeps its B2B place — after Company Engagement, above the org-admin divider — but
-      // greyed: a CDP company has no modelled portfolio to show.
-      off(CDP_COMPANY_OFF_NAV_ITEMS.roi),
       { ...off(CDP_COMPANY_OFF_NAV_ITEMS.easycla), dividerBefore: true },
       sectionItem('profile'),
     ];
@@ -338,9 +338,11 @@ export class SidebarNavService {
     const hiddenPages = this.orgLensViewMode.hiddenPages();
     const crowdfundingHidden = hiddenPages.includes('initiatives') && hiddenPages.includes('donations');
     const crowdfundingItems = (hasInitiatives || hasDonations) && !this.accountContext.isRollUp() && !crowdfundingHidden ? [this.orgCrowdfundingNavItem()] : [];
-    // The link closes the Company Engagement section, right below Groups.
-    const withCrowdfunding = this.placeAfterOrgGroups(items, crowdfundingItems);
-    return withoutEmployeeViewHiddenPages(withCrowdfunding, this.orgLensViewMode.hiddenPages());
+    // Crowdfunding then ROI Metrics close the Company Engagement section, right below Groups. ROI Metrics is a row of the
+    // section, not a block of its own, so it keeps the section's row spacing instead of the wider gap between blocks.
+    const roiItems = this.accountContext.isRollUp() ? [] : [this.orgRoiNavItem()];
+    const withSectionTail = this.placeAfterOrgGroups(items, [...crowdfundingItems, ...roiItems]);
+    return withoutEmployeeViewHiddenPages(withSectionTail, this.orgLensViewMode.hiddenPages());
   });
 
   // Me Lens nav with feature-flagged sections stripped (Security/Akrites is dark-launched),
@@ -1100,7 +1102,6 @@ export class SidebarNavService {
               ]),
         ],
       },
-      ...(isRollUp ? [] : [this.orgRoiNavItem()]),
       // Org admin — divider only (no section label); Profile sits under it, with EasyCLA above it.
       //
       // Profile is dropped in roll-up mode. It is single-org by definition (#4125) and will never
@@ -1303,7 +1304,7 @@ export class SidebarNavService {
   }
 
   /**
-   * Splices `extra` onto the end of the Company Engagement section, right below Groups (its last item).
+   * Splices `extra` onto the end of the Company Engagement section, right below Groups.
    * Appends at the top level when the section is absent, so it can't jump to the top.
    */
   private placeAfterOrgGroups(items: SidebarMenuItem[], extra: SidebarMenuItem[]): SidebarMenuItem[] {
