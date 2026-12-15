@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ProjectStage } from '../enums/project-stage.enum';
+import { UUID_REGEX } from './regex.constants';
 
 /**
  * Short display labels for the Formation sub-stages — the project dashboard's "Stage Formation ·
@@ -111,6 +112,12 @@ export const FORMATION_SOURCES_EDITABLE_KEYS = ['formation_committee_uid', 'form
  * while lists created in v2 carry a UUID. Committees are v2-native, so the formation committee uid is still checked as a UUID.
  */
 export const FORMATION_MAILING_LIST_UID_REGEX = /^[A-Za-z0-9._-]{1,128}$/;
+
+/** The accepted shape per editable marker: a committee uid is a UUID, a mailing list uid is any id (v1 lists use a numeric one). */
+export const FORMATION_SOURCE_UID_SHAPE: Record<(typeof FORMATION_SOURCES_EDITABLE_KEYS)[number], RegExp> = {
+  formation_committee_uid: UUID_REGEX,
+  formation_mailing_list_uid: FORMATION_MAILING_LIST_UID_REGEX,
+};
 
 /** `code` on the 400 when a picked committee or mailing list is not one of the project's own. */
 export const INVALID_FORMATION_SOURCE_CODE = 'INVALID_FORMATION_SOURCE';
