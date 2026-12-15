@@ -13,6 +13,7 @@ import {
   EVENT_SOURCE_BACKFILL,
   GITHUB_PRIMARY_SUB_PREFIX,
   MY_EVENT_STATUS,
+  ORG_SEARCH_CREATE_ORG_DEFAULTS,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
   TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID,
   TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH,
@@ -56,7 +57,9 @@ import {
   TravelFundUserServiceCommunityEventFields,
   TravelFundUserServiceProjectFields,
   TravelFundUserServiceRequest,
+  OrgCreateRequest,
   OrgSearchResponse,
+  OrgSearchResult,
   RequestType,
   VisaRequest,
   VisaRequestApplication,
@@ -77,6 +80,7 @@ import {
   isValidLinkedinHandle,
   isValidWebsiteUrl,
   isWebsiteUrlWithinMaxLength,
+  normalizeCompanyWebsite,
   normalizeLinkedinHandle,
   normalizeToUrl,
   toSafeHttpsUrl,
@@ -84,7 +88,9 @@ import {
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
+import { getApiGatewayBaseUrl } from '../helpers/api-gateway.helper';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
+import { gatewayFetch } from '../helpers/gateway-fetch.helper';
 import { mapGithubIdentities } from '../helpers/github-identities.helper';
 import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
 import { Auth0Service } from './auth0.service';
@@ -1310,15 +1316,70 @@ export class EventsService {
       return { data: [] };
     }
 
-    const items = json.Data ?? [];
-
-    const data = items
-      .filter((item): item is { ID: string; Name: string } => typeof item.ID === 'string' && typeof item.Name === 'string')
-      .map((item) => ({ id: item.ID, name: item.Name }));
+    const data = this.toOrgSearchResults(json.Data);
 
     logger.debug(req, 'search_organizations', 'Organization search complete', { result_count: data.length });
 
     return { data };
+  }
+
+  /**
+   * Companies in organization-service whose website matches `website`, reduced to its bare domain first.
+   * The Add Company dialog checks this before creating a company, so a domain already in use is not added twice.
+   */
+  public async findOrganizationsByDomain(req: Request, website: string): Promise<OrgSearchResponse> {
+    const domain = normalizeCompanyWebsite(website);
+    logger.debug(req, 'find_organizations_by_domain', 'Looking up companies by domain', { domain });
+
+    const baseUrl = getApiGatewayBaseUrl('find_organizations_by_domain', 'events_service');
+    const params = new URLSearchParams({ domain, pageSize: '10' });
+    const json = await gatewayFetch<{ Data?: { ID?: string; Name?: string }[] }>(req, `${baseUrl}/organization-service/v1/orgs?${params.toString()}`, {
+      operation: 'find_organizations_by_domain',
+      service: 'events_service',
+      errorMessage: 'Failed to look up companies by domain',
+      errorCode: 'ORGANIZATION_DOMAIN_LOOKUP_FAILED',
+    });
+
+    const data = this.toOrgSearchResults(json?.Data);
+    logger.debug(req, 'find_organizations_by_domain', 'Domain lookup complete', { result_count: data.length });
+
+    return { data };
+  }
+
+  /**
+   * Creates a company in organization-service for the visa letter and travel fund Company field, and returns it in
+   * the search result's shape so the field can select it. A 409 (the company already exists) reaches the client as is.
+   */
+  public async createOrganization(req: Request, payload: OrgCreateRequest): Promise<OrgSearchResult> {
+    const website = normalizeCompanyWebsite(payload.website);
+    logger.debug(req, 'create_organization', 'Creating company in organization-service', { website });
+
+    const baseUrl = getApiGatewayBaseUrl('create_organization', 'events_service');
+    const org = await gatewayFetch<{ ID?: string; Name?: string }>(req, `${baseUrl}/organization-service/v1/orgs`, {
+      operation: 'create_organization',
+      service: 'events_service',
+      method: 'POST',
+      body: {
+        Name: payload.name,
+        Website: website,
+        ...ORG_SEARCH_CREATE_ORG_DEFAULTS,
+        Description: payload.name,
+      },
+      errorMessage: 'Failed to create company',
+      errorCode: 'ORGANIZATION_CREATE_FAILED',
+    });
+
+    const [created] = this.toOrgSearchResults(org ? [org] : []);
+    if (!created) {
+      throw new MicroserviceError('organization-service returned no company ID', 502, 'UPSTREAM_INVALID_RESPONSE', {
+        operation: 'create_organization',
+        service: 'events_service',
+      });
+    }
+
+    logger.info(req, 'create_organization', 'Company created in organization-service', { organization_id: created.id });
+
+    return created;
   }
 
   /**
@@ -1934,5 +1995,12 @@ export class EventsService {
     if (city && country) return `${city}, ${country}`;
     if (location) return location;
     return city ?? country ?? 'Virtual';
+  }
+
+  /** organization-service items as `{ id, name }`, dropping any without a string ID and Name. */
+  private toOrgSearchResults(items: { ID?: string; Name?: string }[] | undefined): OrgSearchResult[] {
+    return (items ?? [])
+      .filter((item): item is { ID: string; Name: string } => typeof item.ID === 'string' && typeof item.Name === 'string')
+      .map((item) => ({ id: item.ID, name: item.Name }));
   }
 }

@@ -25,6 +25,8 @@ vi.mock('../controllers/events.controller', () => ({
     public getTravelFundOnlinePresence = eventsHandler;
     public getTravelFundEmails = eventsHandler;
     public submitTravelFundApplication = eventsHandler;
+    public findOrganizationsByDomain = eventsHandler;
+    public createOrganization = eventsHandler;
   },
 }));
 const registrationHandler = vi.fn((_req: express.Request, res: express.Response) => {
@@ -38,6 +40,10 @@ vi.mock('../controllers/event-service-registration.controller', () => ({
   },
 }));
 let impersonatingStub = false;
+const { orgCreateRateLimiter } = vi.hoisted(() => ({
+  orgCreateRateLimiter: vi.fn((_req: unknown, _res: unknown, next: () => void) => next()),
+}));
+vi.mock('../middleware/rate-limit.middleware', () => ({ orgCreateRateLimiter }));
 vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => impersonatingStub }));
 vi.mock('../services/logger.service', () => ({
   logger: {
@@ -157,5 +163,32 @@ describe('events router — native registration while impersonating', () => {
 
     expect(res.status).toBe(200);
     expect(registrationHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('events router — adding a company while impersonating', () => {
+  // The company is created in organization-service under the caller's identity, so an impersonated session can't add one (#7177).
+  it('refuses to create a company while impersonating', async () => {
+    const res = await fetch(`${baseUrl}/api/events/create-organization`, { method: 'POST' });
+
+    expect(res.status).not.toBe(200);
+    expect(eventsHandler).not.toHaveBeenCalled();
+  });
+
+  it('creates a company when not impersonating, through the per-user rate limit', async () => {
+    impersonatingStub = false;
+
+    const res = await fetch(`${baseUrl}/api/events/create-organization`, { method: 'POST' });
+
+    expect(res.status).toBe(200);
+    expect(orgCreateRateLimiter).toHaveBeenCalledTimes(1);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the domain check open while impersonating, since it only reads', async () => {
+    const res = await fetch(`${baseUrl}/api/events/organizations-by-domain?website=acme-motors.example`);
+
+    expect(res.status).toBe(200);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
   });
 });

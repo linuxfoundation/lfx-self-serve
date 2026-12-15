@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
+  ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_TARGET_RATE_LIMIT_MAX,
   EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX,
@@ -161,6 +163,24 @@ export const surveyWriteRateLimiter = rateLimit({
   max: 10, // limit each user to 10 survey writes per window
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for adding a company from the visa letter and travel fund Company field (#7177).
+ *
+ * Applied per-route to `POST /api/events/create-organization`, which creates a record in
+ * organization-service's shared company data under the caller's identity. Keyed on the
+ * authenticated user, with the /56-masked IP key as the anonymous fallback. Per-pod MemoryStore
+ * like the limiters above, so the effective ceiling is `limit × pods`.
+ */
+export const orgCreateRateLimiter = rateLimit({
+  windowMs: ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
+  max: ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: "You've added the maximum number of companies for now. Try again later.", code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 

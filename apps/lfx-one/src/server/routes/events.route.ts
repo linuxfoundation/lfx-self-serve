@@ -7,6 +7,7 @@ import { EventServiceRegistrationController } from '../controllers/event-service
 import { EventPaymentsController } from '../controllers/event-payments.controller';
 import { EventsController } from '../controllers/events.controller';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
+import { orgCreateRateLimiter } from '../middleware/rate-limit.middleware';
 import { WalletPassController } from '../controllers/wallet-pass.controller';
 
 const router = Router();
@@ -30,6 +31,10 @@ router.post('/visa-applications', (req, res, next) => eventsController.submitVis
 // linked identity, so impersonated submissions are refused rather than mixing the two.
 router.post('/travel-fund-applications', blockDuringImpersonation, (req, res, next) => eventsController.submitTravelFundApplication(req, res, next));
 router.get('/search-organizations', (req, res, next) => eventsController.searchOrganizations(req, res, next));
+router.get('/organizations-by-domain', (req, res, next) => eventsController.findOrganizationsByDomain(req, res, next));
+// Adds a company to organization-service under the caller's identity, so an impersonated session can't add one for the target,
+// and each user can add only a few an hour.
+router.post('/create-organization', blockDuringImpersonation, orgCreateRateLimiter, (req, res, next) => eventsController.createOrganization(req, res, next));
 router.get('/certificate', (req, res, next) => eventsController.getCertificate(req, res, next));
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
 // Native registration through lfx-v2-event-service; the service enforces its own per-person rate limits and refuses impersonated sessions.

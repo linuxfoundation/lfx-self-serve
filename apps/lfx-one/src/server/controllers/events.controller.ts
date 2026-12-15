@@ -24,6 +24,8 @@ import {
   TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
   EVENT_WORKSPACE_FLAG,
   HEALTH_METRICS_PROJECT_SLUG_PATTERN,
+  ORG_SEARCH_COMPANY_NAME_MAX_LENGTH,
+  ORG_SEARCH_COMPANY_NAME_MIN_LENGTH,
   TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
@@ -39,6 +41,7 @@ import {
   GetEventRequestsOptions,
   GetEventsOptions,
   GetUpcomingCountriesResponse,
+  OrgCreateRequest,
   OrgSearchResponse,
   TravelFundApplication,
   TravelFundCommunityEvent,
@@ -47,7 +50,7 @@ import {
   VisaRequestApplication,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
-import { parseIsoDateAsUtcMidnight } from '@lfx-one/shared/utils';
+import { isValidCompanyWebsite, parseIsoDateAsUtcMidnight } from '@lfx-one/shared/utils';
 import { EventsService } from '../services/events.service';
 import { PersonaDetectionService } from '../services/persona-detection.service';
 import { UserService } from '../services/user.service';
@@ -495,6 +498,61 @@ export class EventsController {
   }
 
   /**
+   * GET /api/events/organizations-by-domain
+   * Companies in organization-service whose website matches the given one, checked before a company is added.
+   * Query params: website (string, required)
+   */
+  public async findOrganizationsByDomain(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const website = typeof req.query['website'] === 'string' ? req.query['website'].trim() : '';
+
+    const startTime = logger.startOperation(req, 'find_organizations_by_domain', { website_length: website.length });
+
+    try {
+      assertValidCompanyWebsite(req, 'find_organizations_by_domain', website);
+
+      const response: OrgSearchResponse = await this.eventsService.findOrganizationsByDomain(req, website);
+
+      logger.success(req, 'find_organizations_by_domain', startTime, { result_count: response.data.length });
+
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/events/create-organization
+   * Creates a company in organization-service from the visa letter or travel fund Company field.
+   * Body: { name, website }
+   */
+  public async createOrganization(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const body = (req.body ?? {}) as Partial<Record<keyof OrgCreateRequest, unknown>>;
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const website = typeof body.website === 'string' ? body.website.trim() : '';
+
+    const startTime = logger.startOperation(req, 'create_organization', { website_length: website.length });
+
+    try {
+      if (name.length < ORG_SEARCH_COMPANY_NAME_MIN_LENGTH || name.length > ORG_SEARCH_COMPANY_NAME_MAX_LENGTH) {
+        throw ServiceValidationError.forField(
+          'name',
+          `name must be ${ORG_SEARCH_COMPANY_NAME_MIN_LENGTH} to ${ORG_SEARCH_COMPANY_NAME_MAX_LENGTH} characters`,
+          { operation: 'create_organization', service: 'events_controller', path: req.path }
+        );
+      }
+      assertValidCompanyWebsite(req, 'create_organization', website);
+
+      const created = await this.eventsService.createOrganization(req, { name, website });
+
+      logger.success(req, 'create_organization', startTime, { organization_id: created.id });
+
+      res.status(201).json(created);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * GET /api/events/travel-fund-online-presence
    * The signed-in user's linked GitHub account and LinkedIn pre-fill for the travel fund About Me step
    */
@@ -757,5 +815,12 @@ function validateCommunityEvent(community: TravelFundCommunityEvent | undefined)
 
   if (end < start) {
     throw ServiceValidationError.forField('communityEvent.endDate', 'communityEvent.endDate must not be before startDate', { operation });
+  }
+}
+
+/** Refuses a company website the Add Company dialog would not accept, before it reaches organization-service. */
+function assertValidCompanyWebsite(req: Request, operation: string, website: string): void {
+  if (!isValidCompanyWebsite(website)) {
+    throw ServiceValidationError.forField('website', 'website must be a valid URL', { operation, service: 'events_controller', path: req.path });
   }
 }
