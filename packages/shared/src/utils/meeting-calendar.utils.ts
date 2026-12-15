@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { BEHAVIORAL_CLASS_CALENDAR_COLORS, PUBLIC_CALENDAR_LEGEND } from '../constants/calendar-colors.constants';
+import { RecurrenceType } from '../enums';
 import {
   Meeting,
   MeetingCalendarGridEntry,
   MeetingOccurrenceRoute,
+  MeetingOccurrenceSummary,
+  MeetingRecurrence,
   PastMeeting,
   PublicCalendarItem,
   PublicCalendarMeeting,
@@ -234,8 +237,9 @@ export function publicMeetingToCalendarEvents(meeting: PublicCalendarMeeting, co
   const committee = resolvePublicCalendarCommittee(meeting, context);
   const title = resolvePublicCalendarTitle(meeting.title, committee, context);
 
-  if (meeting.occurrences && meeting.occurrences.length > 0) {
-    return meeting.occurrences.map((occ) => {
+  const occurrences = resolvePublicMeetingOccurrences(meeting);
+  if (occurrences.length > 0) {
+    return occurrences.map((occ) => {
       // `duration` is typed required, but indexed occurrences omit it when there is no per-occurrence
       // override — same fallback the sibling mapper applies. Without it `isOccurrencePast` computes
       // NaN (never past) and `addMinutesToDate` quietly substitutes 60 minutes.
@@ -314,8 +318,9 @@ export function publicMeetingToCalendarGridEntries(meeting: PublicCalendarMeetin
     durationMinutes,
     past: isOccurrencePast(startTime, durationMinutes, now),
   });
-  if (meeting.occurrences?.length) {
-    return meeting.occurrences
+  const occurrences = resolvePublicMeetingOccurrences(meeting, now);
+  if (occurrences.length) {
+    return occurrences
       .filter((occ) => !isMeetingOccurrenceCancelled(occ, meeting.cancelled_occurrences))
       .map((occ) => entry(`${meeting.id}-${occ.occurrence_id}`, occ.start_time, occ.duration ?? meeting.duration));
   }
@@ -501,4 +506,207 @@ function getCalendarProjectPrefix(meeting: Pick<Meeting, 'project_uid' | 'projec
   const projectName = meeting.project_name?.trim();
   if (!contextProjectUid || !projectName || meeting.project_uid === contextProjectUid) return '';
   return `${projectName} · `;
+}
+
+/**
+ * Returns the occurrences to render for a public calendar meeting: the server-provided list when available,
+ * or dates expanded from the recurrence rule when the query service omitted them. Past-meeting rows
+ * (which carry `meeting_and_occurrence_id`) are never expanded — they represent a single archived date.
+ */
+function resolvePublicMeetingOccurrences(meeting: PublicCalendarMeeting, now = new Date()): MeetingOccurrenceSummary[] {
+  if (meeting.occurrences?.length) return meeting.occurrences;
+  if (meeting.meeting_and_occurrence_id) return [];
+  if (!meeting.recurrence) return [];
+  return expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, now);
+}
+
+// ============================================================================
+// Recurrence Expansion
+// ============================================================================
+
+const RECURRENCE_EXPANSION_HORIZON_MS = 6 * 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Generates future occurrence dates by expanding a recurrence rule.
+ *
+ * The query service sometimes returns recurring meetings without their `occurrences` array populated,
+ * so both the public calendar and the project lens calendar fall back to the original series `start_time`
+ * (which can be years in the past) and show no future dates. This function fills that gap by computing
+ * occurrence dates from the recurrence rule itself.
+ *
+ * Generated occurrence ids follow the Zoom convention: 10-digit Unix seconds of the start time.
+ */
+export function expandRecurrenceDates(
+  seriesStart: string,
+  recurrence: MeetingRecurrence,
+  duration: number,
+  cancelledOccurrences?: string[],
+  now = new Date()
+): MeetingOccurrenceSummary[] {
+  const start = new Date(seriesStart);
+  if (isNaN(start.getTime())) return [];
+
+  const endByDate = recurrence.end_date_time ? new Date(recurrence.end_date_time) : null;
+  const horizon = new Date(now.getTime() + RECURRENCE_EXPANSION_HORIZON_MS);
+  const effectiveEnd = endByDate && endByDate < horizon ? endByDate : horizon;
+
+  const cancelled = new Set(cancelledOccurrences ?? []);
+  let dates: Date[];
+
+  switch (recurrence.type) {
+    case RecurrenceType.DAILY:
+      dates = expandDailyDates(start, recurrence.repeat_interval, now, effectiveEnd);
+      break;
+    case RecurrenceType.WEEKLY:
+      dates = expandWeeklyDates(start, recurrence.repeat_interval, recurrence.weekly_days, now, effectiveEnd);
+      break;
+    case RecurrenceType.MONTHLY:
+      dates = expandMonthlyDates(start, recurrence, now, effectiveEnd);
+      break;
+    default:
+      return [];
+  }
+
+  if (recurrence.end_times != null) {
+    const pastCount = countOccurrencesBefore(start, recurrence, now);
+    const remaining = Math.max(0, recurrence.end_times - pastCount);
+    dates = dates.slice(0, remaining);
+  }
+
+  return dates
+    .filter((date) => !cancelled.has(Math.floor(date.getTime() / 1000).toString()))
+    .map((date) => ({
+      occurrence_id: Math.floor(date.getTime() / 1000).toString(),
+      start_time: date.toISOString(),
+      duration,
+      status: 'available',
+    }));
+}
+
+function expandDailyDates(seriesStart: Date, interval: number, from: Date, to: Date): Date[] {
+  const dates: Date[] = [];
+  const dayMs = 24 * 60 * 60 * 1000;
+  const diff = Math.max(0, from.getTime() - seriesStart.getTime());
+  const skipDays = Math.floor(diff / (dayMs * interval)) * interval;
+  const cursor = new Date(seriesStart.getTime() + skipDays * dayMs);
+
+  while (cursor <= to) {
+    if (cursor >= from) dates.push(new Date(cursor));
+    cursor.setTime(cursor.getTime() + interval * dayMs);
+    if (dates.length > 500) break;
+  }
+  return dates;
+}
+
+function expandWeeklyDates(seriesStart: Date, interval: number, weeklyDaysStr: string | undefined, from: Date, to: Date): Date[] {
+  const dates: Date[] = [];
+  const targetDays = parseWeeklyDays(weeklyDaysStr ?? (seriesStart.getDay() + 1).toString());
+  if (!targetDays.length) return [];
+
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  const diff = Math.max(0, from.getTime() - seriesStart.getTime());
+  const skipWeeks = Math.max(0, Math.floor(diff / (weekMs * interval)) * interval - interval);
+  const weekStart = getWeekStart(seriesStart);
+  const cursor = new Date(weekStart.getTime() + skipWeeks * weekMs);
+
+  while (cursor.getTime() <= to.getTime() + weekMs) {
+    for (const jsDay of targetDays) {
+      const date = new Date(cursor);
+      const currentJsDay = date.getDay();
+      const offset = (jsDay - currentJsDay + 7) % 7;
+      date.setDate(date.getDate() + offset);
+      date.setHours(seriesStart.getHours(), seriesStart.getMinutes(), seriesStart.getSeconds(), seriesStart.getMilliseconds());
+      if (date >= from && date <= to) dates.push(new Date(date));
+    }
+    cursor.setTime(cursor.getTime() + interval * weekMs);
+    if (dates.length > 500) break;
+  }
+
+  return dates.sort((a, b) => a.getTime() - b.getTime());
+}
+
+function expandMonthlyDates(seriesStart: Date, recurrence: MeetingRecurrence, from: Date, to: Date): Date[] {
+  const dates: Date[] = [];
+  const interval = recurrence.repeat_interval;
+  const startYear = seriesStart.getFullYear();
+  const startMonth = seriesStart.getMonth();
+  const diffMonths = (from.getFullYear() - startYear) * 12 + (from.getMonth() - startMonth);
+  const skipMonths = Math.max(0, Math.floor(diffMonths / interval) * interval - interval);
+
+  let monthOffset = skipMonths;
+  while (monthOffset < skipMonths + 24 * interval) {
+    const year = startYear + Math.floor((startMonth + monthOffset) / 12);
+    const month = (startMonth + monthOffset) % 12;
+
+    let date: Date | null = null;
+    if (recurrence.monthly_day != null) {
+      const maxDay = new Date(year, month + 1, 0).getDate();
+      const day = Math.min(recurrence.monthly_day, maxDay);
+      date = new Date(year, month, day, seriesStart.getHours(), seriesStart.getMinutes(), seriesStart.getSeconds(), seriesStart.getMilliseconds());
+    } else if (recurrence.monthly_week != null && recurrence.monthly_week_day != null) {
+      date = getNthWeekdayOfMonth(year, month, recurrence.monthly_week, recurrence.monthly_week_day);
+      if (date) date.setHours(seriesStart.getHours(), seriesStart.getMinutes(), seriesStart.getSeconds(), seriesStart.getMilliseconds());
+    }
+
+    if (date && date > to) break;
+    if (date && date >= from) dates.push(date);
+    monthOffset += interval;
+    if (dates.length > 500) break;
+  }
+
+  return dates;
+}
+
+/** Zoom `weekly_days` uses 1=Sunday..7=Saturday; JS `getDay()` uses 0=Sunday..6=Saturday. */
+function parseWeeklyDays(str: string): number[] {
+  return str
+    .split(',')
+    .map((s) => parseInt(s.trim(), 10))
+    .filter((n) => n >= 1 && n <= 7)
+    .map((zoomDay) => zoomDay - 1);
+}
+
+function getWeekStart(date: Date): Date {
+  const d = new Date(date);
+  d.setDate(d.getDate() - d.getDay());
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/** Finds the Nth (1-4) or last (-1) weekday of a month. `weekDay` follows Zoom: 1=Sunday..7=Saturday. */
+function getNthWeekdayOfMonth(year: number, month: number, week: number, weekDay: number): Date | null {
+  const jsDay = weekDay - 1;
+  if (week === -1) {
+    const lastDay = new Date(year, month + 1, 0);
+    const diff = (lastDay.getDay() - jsDay + 7) % 7;
+    lastDay.setDate(lastDay.getDate() - diff);
+    return lastDay;
+  }
+  const first = new Date(year, month, 1);
+  const firstOccurrence = 1 + ((jsDay - first.getDay() + 7) % 7);
+  const day = firstOccurrence + (week - 1) * 7;
+  if (day > new Date(year, month + 1, 0).getDate()) return null;
+  return new Date(year, month, day);
+}
+
+/** Estimates how many occurrences happened before `before`, to enforce `end_times`. */
+function countOccurrencesBefore(seriesStart: Date, recurrence: MeetingRecurrence, before: Date): number {
+  const diffMs = before.getTime() - seriesStart.getTime();
+  if (diffMs <= 0) return 0;
+
+  switch (recurrence.type) {
+    case RecurrenceType.DAILY:
+      return Math.floor(diffMs / (recurrence.repeat_interval * 24 * 60 * 60 * 1000));
+    case RecurrenceType.WEEKLY: {
+      const daysCount = (recurrence.weekly_days ?? '').split(',').filter((s) => s.trim()).length || 1;
+      const weeks = Math.floor(diffMs / (recurrence.repeat_interval * 7 * 24 * 60 * 60 * 1000));
+      return weeks * daysCount;
+    }
+    case RecurrenceType.MONTHLY: {
+      const months = (before.getFullYear() - seriesStart.getFullYear()) * 12 + (before.getMonth() - seriesStart.getMonth());
+      return Math.floor(months / recurrence.repeat_interval);
+    }
+    default:
+      return 0;
+  }
 }

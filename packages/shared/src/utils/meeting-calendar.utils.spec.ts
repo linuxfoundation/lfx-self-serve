@@ -22,10 +22,11 @@ import {
   resolvePublicCalendarModalState,
   resolveMeetingCalendarClickRoute,
   resolvePublicCalendarLegend,
+  expandRecurrenceDates,
 } from './meeting-calendar.utils';
 
-import { MeetingVisibility } from '../enums';
-import type { Meeting, MeetingOccurrenceSummary, PublicCalendarMeeting, PublicCalendarModalFacts } from '../interfaces';
+import { MeetingVisibility, RecurrenceType } from '../enums';
+import type { Meeting, MeetingOccurrenceSummary, MeetingRecurrence, PublicCalendarMeeting, PublicCalendarModalFacts } from '../interfaces';
 import type { PublicCalendarCommittee, PublicCalendarCommitteeContext } from '../interfaces/calendar.interface';
 
 describe('meetingToCalendarEvents', () => {
@@ -550,5 +551,159 @@ describe('toPublicCalendarItems', () => {
     );
 
     expect(items.map((item) => item.entry.key)).toEqual(['series-2', 'series-1-1790000000000']);
+  });
+});
+
+describe('expandRecurrenceDates', () => {
+  const NOW = new Date('2026-10-01T12:00:00Z');
+
+  it('returns empty for an invalid series start', () => {
+    expect(expandRecurrenceDates('not-a-date', { type: RecurrenceType.WEEKLY, repeat_interval: 1 } as MeetingRecurrence, 60, [], NOW)).toEqual([]);
+  });
+
+  it('returns empty for an unknown recurrence type', () => {
+    expect(expandRecurrenceDates('2026-01-01T10:00:00Z', { type: 99 as RecurrenceType, repeat_interval: 1 } as MeetingRecurrence, 60, [], NOW)).toEqual([]);
+  });
+
+  describe('daily', () => {
+    const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1 } as MeetingRecurrence;
+
+    it('generates daily occurrences from now through the horizon', () => {
+      const results = expandRecurrenceDates('2026-09-01T10:00:00Z', recurrence, 30, [], NOW);
+      expect(results.length).toBeGreaterThan(0);
+      expect(results.every((r) => new Date(r.start_time) >= NOW)).toBe(true);
+      expect(new Date(results[0].start_time).getUTCHours()).toBe(10);
+      expect(results[0].duration).toBe(30);
+    });
+
+    it('respects repeat_interval for every-other-day', () => {
+      const biDaily: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 2 } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-10-01T10:00:00Z', biDaily, 60, [], NOW);
+      for (let i = 1; i < Math.min(results.length, 5); i++) {
+        const diff = new Date(results[i].start_time).getTime() - new Date(results[i - 1].start_time).getTime();
+        expect(diff).toBe(2 * 24 * 60 * 60 * 1000);
+      }
+    });
+
+    it('respects end_date_time', () => {
+      const results = expandRecurrenceDates(
+        '2026-10-01T10:00:00Z',
+        { ...recurrence, end_date_time: '2026-10-10T10:00:00Z' } as MeetingRecurrence,
+        60,
+        [],
+        NOW
+      );
+      expect(results.every((r) => new Date(r.start_time) <= new Date('2026-10-10T10:00:00Z'))).toBe(true);
+      expect(results.length).toBeLessThanOrEqual(10);
+    });
+  });
+
+  describe('weekly', () => {
+    const recurrence: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '5' } as MeetingRecurrence;
+
+    it('generates weekly occurrences on the specified day (Thursday = Zoom 5)', () => {
+      const results = expandRecurrenceDates('2026-01-01T14:00:00Z', recurrence, 60, [], NOW);
+      expect(results.length).toBeGreaterThan(0);
+      expect(results.every((r) => new Date(r.start_time).getUTCDay() === 4)).toBe(true);
+    });
+
+    it('handles multiple weekly_days', () => {
+      const multiDay: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '3,5' } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-10-01T14:00:00Z', multiDay, 60, [], NOW);
+      expect(results.length).toBeGreaterThan(0);
+      const days = new Set(results.map((r) => new Date(r.start_time).getUTCDay()));
+      expect(days).toEqual(new Set([2, 4]));
+    });
+
+    it('respects biweekly interval', () => {
+      const biweekly: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 2, weekly_days: '4' } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-10-01T14:00:00Z', biweekly, 60, [], NOW);
+      expect(results.length).toBeGreaterThan(1);
+      for (let i = 1; i < Math.min(results.length, 5); i++) {
+        const daysDiff = Math.round(
+          (new Date(results[i].start_time).getTime() - new Date(results[i - 1].start_time).getTime()) / (24 * 60 * 60 * 1000)
+        );
+        expect(daysDiff).toBe(14);
+      }
+    });
+
+    it('defaults to the series start day when weekly_days is absent', () => {
+      const noWeeklyDays: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 1 } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-10-05T14:00:00Z', noWeeklyDays, 60, [], NOW);
+      const seriesDay = new Date('2026-10-05T14:00:00Z').getUTCDay();
+      expect(results.every((r) => new Date(r.start_time).getUTCDay() === seriesDay)).toBe(true);
+    });
+  });
+
+  describe('monthly', () => {
+    it('generates on a specific day of month', () => {
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.MONTHLY, repeat_interval: 1, monthly_day: 15 } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-01-15T14:00:00Z', recurrence, 60, [], NOW);
+      expect(results.length).toBeGreaterThan(0);
+      expect(results.every((r) => new Date(r.start_time).getUTCDate() === 15)).toBe(true);
+    });
+
+    it('clamps monthly_day=31 to the month length for short months', () => {
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.MONTHLY, repeat_interval: 1, monthly_day: 31 } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-01-31T14:00:00Z', recurrence, 60, [], NOW);
+      const novResult = results.find((r) => new Date(r.start_time).getUTCMonth() === 10);
+      if (novResult) expect(new Date(novResult.start_time).getUTCDate()).toBe(30);
+    });
+
+    it('generates on the Nth weekday of the month', () => {
+      const recurrence: MeetingRecurrence = {
+        type: RecurrenceType.MONTHLY,
+        repeat_interval: 1,
+        monthly_week: 2,
+        monthly_week_day: 4,
+      } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-01-14T14:00:00Z', recurrence, 60, [], NOW);
+      expect(results.length).toBeGreaterThan(0);
+      expect(results.every((r) => new Date(r.start_time).getUTCDay() === 3)).toBe(true);
+    });
+
+    it('handles the last weekday of the month (week=-1)', () => {
+      const recurrence: MeetingRecurrence = {
+        type: RecurrenceType.MONTHLY,
+        repeat_interval: 1,
+        monthly_week: -1,
+        monthly_week_day: 6,
+      } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-01-30T14:00:00Z', recurrence, 60, [], NOW);
+      expect(results.length).toBeGreaterThan(0);
+      expect(results.every((r) => new Date(r.start_time).getUTCDay() === 5)).toBe(true);
+    });
+  });
+
+  describe('cancelled occurrences', () => {
+    it('filters out cancelled occurrence ids', () => {
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1, end_date_time: '2026-10-05T10:00:00Z' } as MeetingRecurrence;
+      const all = expandRecurrenceDates('2026-10-01T10:00:00Z', recurrence, 60, [], NOW);
+      const cancelledId = all[1]?.occurrence_id;
+      const filtered = expandRecurrenceDates('2026-10-01T10:00:00Z', recurrence, 60, [cancelledId], NOW);
+      expect(filtered.length).toBe(all.length - 1);
+      expect(filtered.find((r) => r.occurrence_id === cancelledId)).toBeUndefined();
+    });
+  });
+
+  describe('end_times limit', () => {
+    it('caps the total occurrences by end_times', () => {
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1, end_times: 5 } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-10-01T10:00:00Z', recurrence, 60, [], NOW);
+      expect(results.length).toBeLessThanOrEqual(5);
+    });
+  });
+
+  describe('occurrence shape', () => {
+    it('produces occurrence_id as 10-digit Unix seconds and correct duration/status', () => {
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1, end_date_time: '2026-10-03T10:00:00Z' } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-10-01T10:00:00Z', recurrence, 45, [], NOW);
+      for (const r of results) {
+        expect(r.occurrence_id).toMatch(/^\d{10}$/);
+        expect(r.duration).toBe(45);
+        expect(r.status).toBe('available');
+        expect(Math.floor(new Date(r.start_time).getTime() / 1000).toString()).toBe(r.occurrence_id);
+      }
+    });
   });
 });
