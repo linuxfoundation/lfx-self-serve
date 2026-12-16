@@ -4,7 +4,7 @@ description: How to find, edit, delete, cancel, vote on, and send reminders for 
 audience: [all]
 product_area: Votes
 tags: [votes, manage, drafts, cancel, cast, results, reminders, mailing-list, copy-link, filter, voting-type]
-last_updated: 2026-12-07
+last_updated: 2026-12-16
 intercom_collection: Votes
 ---
 
@@ -99,7 +99,7 @@ The same notice appears when you vote elsewhere. In Pending Actions on your dash
 
 If you are the last invited member who hasn't responded, submitting ends the vote. Before your first ballot is recorded, a **Submitting will end this vote** dialog asks you to confirm. Select **Submit and end vote** to submit your ballot and end the vote, or **Go back** to return to your ballot without submitting. You can't change your choices, comments or abstention afterward. The dialog appears whether or not the vote allows changes. It works the same in the ballot drawer, in Pending Actions on your dashboard, and on a personalized ballot link. Changing a ballot you already submitted never shows it. If the check can't be completed, your ballot is submitted without the dialog.
 
-After you submit, the row's button changes to **Review** and your **Your vote** column shows **Voted**. In the **Me** lens, **Review** opens the same drawer with your recorded choices, rankings, abstention and comments. When changes are allowed, edit your response and select **Update Vote** to resubmit it, or use your personalized ballot link. When changes are not allowed, the drawer stays read-only and says **Your vote is final and can't be changed.** The **Your ballot** section on the voter view of the vote's page shows what is recorded without offering ballot changes. Results stay hidden until the vote closes. If the vote has ended or you've been removed from it, LFX Self Serve tells you so and your ballot can't be changed. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
+After you submit a ballot, select **Review** in **Me → Votes** to see your recorded choices, rankings, abstention and comments. The drawer checks whether you can edit that ballot. If **Update Vote** is available, make your changes and select it to resubmit. You can also use a personalized ballot link if it allows changes. If the ballot can't be changed, the drawer is read-only. The **Your ballot** section on the vote's page shows what is recorded without offering ballot changes. Results stay hidden until the vote closes. If the vote has ended or you've been removed from it, LFX Self Serve tells you so and your ballot can't be changed. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
 
 The creator's management page has no ballot-changing controls. If you also manage the vote and are an invited voter, switch to **Me → Votes → Review** to change your own ballot when allowed. Managing a vote never lets you change anyone else's response.
 

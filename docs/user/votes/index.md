@@ -4,7 +4,7 @@ description: Create votes, cast your ballot, and view results for project govern
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, governance, decisions, elections, filter, voting-type, sort]
-last_updated: 2026-12-09
+last_updated: 2026-12-16
 intercom_collection: Votes
 ---
 
@@ -23,7 +23,7 @@ The Votes section lets you create and manage votes for formal project governance
 
 ## Navigation
 
-To view and cast votes, select **Votes** from the left navigation sidebar in the **Me** lens (route: `/votes`) — this lists the votes you're eligible for across your projects and foundations. Votes opens on the **Active** tab; select **All** or **Ended** to see your other votes. Selecting an active vote you haven't voted on yet opens its ballot right on the list, so you can vote without leaving the page. Selecting **Review** on an active vote you've already voted on opens the same ballot drawer with your recorded choices. When changes are allowed, edit your choices, abstention or comments and select **Update Vote** to resubmit your own ballot. Otherwise, the drawer is read-only and explains that your vote is final. You can also use your personalized ballot link when changes are allowed. Selecting any other vote opens its page.
+To view and cast votes, select **Votes** from the left navigation sidebar in the **Me** lens (route: `/votes`) — this lists the votes you're eligible for across your projects and foundations. Votes opens on the **Active** tab; select **All** or **Ended** to see your other votes. Select **Vote** to open a ballot you haven't submitted. If you've already voted and the vote is active, select **Review** to see your recorded ballot. The drawer checks whether you can edit that ballot. If **Update Vote** is available, make your changes and select it to resubmit. Otherwise the drawer is read-only. You can also use your personalized ballot link when it allows changes. Select **Results** for an ended vote.
 
 After **Ended**, the **Voted** and **Not Voted** tabs filter your votes by your own response rather than by status. **Voted** lists votes you have submitted a ballot on, including abstentions. **Not Voted** lists votes still waiting for your ballot, including ended votes you didn't vote on. Both tabs can include active and ended votes, and each row keeps its own status. An ended vote you didn't vote on offers only **Results**. If LFX can't confirm your response to a vote, that vote appears under **All**, **Active** or **Ended**, but in neither response tab. For an active vote with an unknown response, select **View details** to open its page; the action does not claim that you have or haven't voted. Like the status tabs, both show a count when it is 1 or more. These tabs appear only in **Me**, never on the Project, Foundation or group Votes lists.
 
