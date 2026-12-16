@@ -219,7 +219,9 @@ export class DocumentService {
       return [];
     }
 
-    const artifacts = await this.fetchLiveGroupsIOArtifacts(req, `group_id:${mailingList.group_id}`);
+    // A failed or incomplete fetch is an error here, not an empty list: the page has a load-error state, and a silent
+    // fallback would read as "no documents" or show a truncated list with a wrong count.
+    const artifacts = await this.fetchLiveGroupsIOArtifacts(req, `group_id:${mailingList.group_id}`, { strict: true });
     const listInfo = { title: getMailingListDisplayName(mailingList), uid: mailingList.uid };
 
     return artifacts.map((a) => this.toMailingListDocumentItem(a, listInfo, mailingList.writer === true));
@@ -363,21 +365,32 @@ export class DocumentService {
 
   /**
    * Fetches the groupsio artifacts matching a tag from the query service, leaving out soft-deleted ones.
-   * Failures are logged and give an empty list, so a broken source never takes the page down.
+   *
+   * By default failures are logged and give an empty list, and a partial fetch returns the rows read so far, so a broken
+   * source never takes the combined Documents page down. With `strict`, a failure or an incomplete fetch throws instead,
+   * for a caller that can show its own error and must not present a truncated list as complete. A filter no artifact
+   * satisfies (nothing is indexed under the tag yet) is an empty list either way.
    */
-  private async fetchLiveGroupsIOArtifacts(req: Request, tags: string): Promise<GroupsIOArtifactQueryResult[]> {
+  private async fetchLiveGroupsIOArtifacts(req: Request, tags: string, options: { strict?: boolean } = {}): Promise<GroupsIOArtifactQueryResult[]> {
+    const { strict = false } = options;
     logger.debug(req, 'get_my_documents', 'Fetching groupsio artifacts', { tags });
 
-    const indexedArtifacts = await fetchAllQueryResources<GroupsIOArtifactQueryResult>(req, (pageToken) =>
-      this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOArtifactQueryResult>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-        type: 'groupsio_artifact',
-        tags,
-        ...(pageToken && { page_token: pageToken }),
-      })
+    const indexedArtifacts = await fetchAllQueryResources<GroupsIOArtifactQueryResult>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOArtifactQueryResult>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'groupsio_artifact',
+          tags,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: strict }
     ).catch((err) => {
       if (isUnsatisfiableFilterError(err)) {
         logger.debug(req, 'get_my_documents', 'groupsio_artifact filter is unsatisfiable, no mailing list documents', { tags });
         return [];
+      }
+      if (strict) {
+        throw err;
       }
       logger.warning(req, 'get_my_documents', 'Failed to fetch groupsio artifacts', {
         tags,

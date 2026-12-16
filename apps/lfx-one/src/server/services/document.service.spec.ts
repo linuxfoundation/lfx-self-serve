@@ -415,6 +415,20 @@ describe('DocumentService.getMyDocuments — mailing list documents', () => {
     expect(documents.find((doc) => doc.id === 'groupsio_artifact:a1')?.mailingListWritable).toBe(false);
   });
 
+  it('keeps the combined Documents page lenient: a failed artifact query lists none, with a warning', async () => {
+    fetchAllQueryResourcesMock.mockImplementation(async (_req: Request, fetchPage: (pageToken?: string) => Promise<{ type?: string }>) => {
+      const { type } = await fetchPage();
+      if (type === 'groupsio_artifact') throw new Error('upstream down');
+      return [];
+    });
+
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    expect(documents.some((doc) => doc.id.startsWith('groupsio_artifact:'))).toBe(false);
+    expect(logger.warning).toHaveBeenCalledWith(expect.anything(), 'get_my_documents', 'Failed to fetch groupsio artifacts', expect.anything());
+    expect(fetchAllQueryResourcesMock.mock.calls.find((c) => c[2]?.failOnPartial)).toBeUndefined();
+  });
+
   it('lists no mailing list documents, without a warning, when the committee filter is unsatisfiable (#6184)', async () => {
     fetchAllQueryResourcesMock.mockImplementation(async (_req: Request, fetchPage: (pageToken?: string) => Promise<{ type?: string }>) => {
       const { type } = await fetchPage();
@@ -518,13 +532,23 @@ describe('DocumentService.getMailingListDocuments', () => {
     expect(fetchAllQueryResourcesMock).not.toHaveBeenCalled();
   });
 
-  it('lists nothing, with a warning, when the index query fails', async () => {
-    respondWith(new Error('upstream down'));
+  it('fails, rather than showing an empty list, when the index query fails', async () => {
+    const failure = new Error('upstream down');
+    respondWith(failure);
 
-    const documents = await call(list());
+    await expect(call(list())).rejects.toBe(failure);
+  });
 
-    expect(documents).toEqual([]);
-    expect(logger.warning).toHaveBeenCalledWith(expect.anything(), 'get_my_documents', 'Failed to fetch groupsio artifacts', expect.anything());
+  it('reads the artifacts to completion, so a partial page set is refused rather than shown', async () => {
+    await call(list());
+
+    expect(fetchAllQueryResourcesMock).toHaveBeenCalledWith(req, expect.any(Function), { failOnPartial: true });
+  });
+
+  it('lists nothing, without failing, when no artifact is indexed under the list yet (an unsatisfiable filter)', async () => {
+    respondWith(unsatisfiable('tag prefix "group_id:" is not carried by any indexed groupsio_artifact document'));
+
+    await expect(call(list())).resolves.toEqual([]);
   });
 });
 
