@@ -54,6 +54,8 @@ export class VoteListRowComponent {
   protected readonly middleToneClass: Signal<string> = this.initMiddleToneClass();
   protected readonly deadlineToneClass: Signal<string> = this.initDeadlineToneClass();
   protected readonly rowClass: Signal<string> = this.initRowClass();
+  protected readonly quorumLabelClass: Signal<string> = this.initQuorumLabelClass();
+  protected readonly barFillClass: Signal<string> = this.initBarFillClass();
 
   // === Protected Methods ===
   /**
@@ -68,8 +70,6 @@ export class VoteListRowComponent {
     if (this.document.getSelection()?.toString()) return;
     this.viewVote.emit(this.view().row.uid);
   }
-  protected readonly quorumLabelClass: Signal<string> = this.initQuorumLabelClass();
-  protected readonly barFillClass: Signal<string> = this.initBarFillClass();
 
   // === Private Initializers ===
   /** The voting method's label, or null for a method this app doesn't know. */
