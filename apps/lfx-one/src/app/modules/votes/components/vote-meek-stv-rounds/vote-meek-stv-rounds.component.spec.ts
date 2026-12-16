@@ -294,12 +294,34 @@ describe('VoteMeekStvRoundsComponent', () => {
     expect(stepParts(el, 1)).toEqual(['Round 1:', 'Candidate D had the fewest votes and was eliminated (Candidate D with 4).']);
   });
 
-  it('explains in the introduction that a tie-break settles more quota winners than seats', () => {
-    const intro = textOf(render(VIEW).querySelector('section > p'));
+  it('explains reported tie-breaks without claiming an elimination for a legacy round', () => {
+    const view = buildMeekStvRoundsView(
+      [
+        {
+          round_number: 1,
+          votes: counts({ a: 4, b: 4 }),
+          total_votes: 8,
+          exhausted_votes: 0,
+          threshold: 4,
+          message: '',
+          elected_choices: [
+            { choice_id: 'a', vote_count: 4, surplus_votes: 0 },
+            { choice_id: 'b', vote_count: 4, surplus_votes: 0 },
+          ],
+        },
+      ],
+      ['a', 'b'],
+      ['a'],
+      (id) => TEXT[id] ?? id
+    ) as MeekStvRoundsView;
+    const el = render(view);
 
-    expect(intro).toContain(
-      'If more options reach the quota than there are seats left, a tie-break decides which of them are elected, and the others are eliminated.'
+    expect(textOf(el.querySelector('section > p'))).toContain(
+      'If a round shows a tie-break for the remaining seats, the options eliminated in that tie-break reached the quota but did not win a seat.'
     );
+    expect(parts(cell(el, 'a', 1))).toEqual(['4', 'Elected']);
+    expect(parts(cell(el, 'b', 1))).toEqual(['4', 'Elected']);
+    expect(stepParts(el, 1).join(' ')).not.toContain('eliminated');
   });
 
   it('says when a round neither elected nor eliminated anyone', () => {
