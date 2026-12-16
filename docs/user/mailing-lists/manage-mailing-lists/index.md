@@ -19,6 +19,8 @@ Use this article to find the mailing lists for a project, join or leave a list, 
 
 If a project has no lists, you see "No mailing lists yet. This project has no mailing lists set up yet." In your own view, an empty page says "Mailing lists you're subscribed to will appear here." If the project has no mailing list service at all, see [Create a Mailing List](../create-mailing-list/).
 
+If you see "Unable to load your mailing list subscriptions" in your own view, select **Retry**. A failed load doesn't mean you have no subscriptions.
+
 ## What the page shows
 
 The summary cards at the top change with the view:
