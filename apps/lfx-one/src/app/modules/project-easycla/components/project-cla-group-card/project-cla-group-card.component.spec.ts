@@ -105,6 +105,24 @@ describe('ProjectClaGroupCardComponent', () => {
     expect(stat('project-cla-group-card-projects-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.projectsCovered, value: '0' });
   });
 
+  it('uses the singular label for a count of 1', () => {
+    render(
+      claGroup({ projects: [{ projectSfid: 'a09000000000002AAA', projectName: 'Alpha', repositoriesCount: 1 }], repositoriesCount: 1, totalSignatures: 1 })
+    );
+
+    expect(stat('project-cla-group-card-projects-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.projectCovered, value: '1' });
+    expect(stat('project-cla-group-card-repositories-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.repository, value: '1' });
+    expect(stat('project-cla-group-card-signatures-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.signature, value: '1' });
+  });
+
+  it('uses the plural label for a count of 2', () => {
+    render(claGroup({ repositoriesCount: 2, totalSignatures: 2 }));
+
+    expect(stat('project-cla-group-card-projects-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.projectsCovered, value: '2' });
+    expect(stat('project-cla-group-card-repositories-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.repositories, value: '2' });
+    expect(stat('project-cla-group-card-signatures-count')).toEqual({ label: PROJECT_CLA_GROUP_CARD_COPY.signatures, value: '2' });
+  });
+
   it('offers no actions: no buttons and no links', () => {
     render(claGroup());
 

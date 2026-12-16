@@ -52,7 +52,13 @@
         <ul class="grid grid-cols-1 gap-4 lg:grid-cols-2" role="list">
           @for (group of claGroups(); track group.claGroupId) {
             <li>
-              <lfx-project-cla-group-card [group]="group" />
+              <a
+                class="block h-full rounded-xl transition-shadow hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                [routerLink]="['/project/easycla/cla-groups', group.claGroupId]"
+                [queryParams]="projectQueryParams()"
+                [attr.data-testid]="'project-easycla-cla-group-link-' + group.claGroupId">
+                <lfx-project-cla-group-card [group]="group" />
+              </a>
             </li>
           }
         </ul>

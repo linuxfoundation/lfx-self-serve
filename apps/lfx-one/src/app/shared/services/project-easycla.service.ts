@@ -7,7 +7,7 @@ import { computed, inject, Injectable, PLATFORM_ID, Signal, signal } from '@angu
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_ACCESS_CACHE_MS, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { ProjectClaAccess, ProjectClaCachedAccess, ProjectClaGroupList } from '@lfx-one/shared/interfaces';
+import type { ProjectClaAccess, ProjectClaCachedAccess, ProjectClaGroupDetail, ProjectClaGroupList } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
 
 import { FeatureFlagService } from './feature-flag.service';
@@ -55,6 +55,10 @@ export class ProjectEasyclaService {
 
   public listClaGroups(projectUid: string): Observable<ProjectClaGroupList> {
     return this.http.get<ProjectClaGroupList>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups`);
+  }
+
+  public getClaGroup(projectUid: string, claGroupId: string): Observable<ProjectClaGroupDetail> {
+    return this.http.get<ProjectClaGroupDetail>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}`);
   }
 
   private initMenuEntryVisible(): Signal<boolean> {

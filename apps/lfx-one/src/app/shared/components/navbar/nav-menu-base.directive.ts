@@ -221,7 +221,7 @@ export abstract class NavMenuBase {
       return null;
     }
     const lensTypeChanged = currentPrefix !== targetLens;
-    const onEntityPage = segments.length === 3;
+    const onEntityPage = segments.length >= 3;
     // A same-lens switch otherwise keeps the page and only rewrites `?project=` (`Location.replaceState`, which never re-runs
     // guards), so on the Project lens landing page re-enter the lens through a real navigation and let its guards run for the new project.
     const onLandingPage = targetLens === 'project' && `/${segments.join('/')}` === LENS_DEFAULT_ROUTES.project;

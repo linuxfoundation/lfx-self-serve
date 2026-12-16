@@ -4,6 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PAGE_COPY, PROJECT_CLA_PERMISSION_CHECKS } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type { ProjectClaAccess, ProjectClaGroup, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
@@ -49,7 +50,7 @@ function httpError(status: number, code: string): HttpErrorResponse {
 }
 
 describe('ProjectEasyclaComponent', () => {
-  const activeProject = signal<{ uid: string; name: string; stage: string } | null>(null);
+  const activeProject = signal<{ uid: string; name: string; slug: string; stage: string } | null>(null);
   const activeContextUid = signal('');
   const activeProjectStageResolved = signal(false);
   const activeProjectStage = signal<string | null>(null);
@@ -70,7 +71,7 @@ describe('ProjectEasyclaComponent', () => {
   };
 
   beforeEach(async () => {
-    activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', stage: ProjectStage.Active });
+    activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', slug: 'synthetic-project', stage: ProjectStage.Active });
     activeContextUid.set(PROJECT_UID);
     activeProjectStageResolved.set(true);
     activeProjectStage.set(ProjectStage.Active);
@@ -88,6 +89,7 @@ describe('ProjectEasyclaComponent', () => {
         },
         { provide: ProjectEasyclaService, useValue: { getAccess, listClaGroups, refreshAccess } },
         { provide: PLATFORM_ID, useValue: 'browser' },
+        provideRouter([]),
       ],
     }).compileComponents();
   });
@@ -103,7 +105,7 @@ describe('ProjectEasyclaComponent', () => {
   it.each([ProjectStage.Archived, ProjectStage.FormationEngaged])(
     'tells a %s project that EasyCLA is only for active projects, without asking anything',
     async (stage) => {
-      activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', stage });
+      activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', slug: 'synthetic-project', stage });
 
       await render();
 
@@ -182,6 +184,17 @@ describe('ProjectEasyclaComponent', () => {
     expect(listClaGroups).toHaveBeenCalledWith(PROJECT_UID);
   });
 
+  it('opens each CLA Group’s detail from its card, keeping the selected project (#7227)', async () => {
+    listClaGroups.mockReturnValue(of({ projectUid: PROJECT_UID, claGroups: [claGroup(GROUP_A_ID, 'Synthetic Project CLA')] }));
+
+    await render();
+
+    const link = query(`project-easycla-cla-group-link-${GROUP_A_ID}`);
+    expect(link?.tagName).toBe('A');
+    expect(link?.getAttribute('href')).toBe(`/project/easycla/cla-groups/${GROUP_A_ID}?project=synthetic-project`);
+    expect(link?.querySelector(`[data-testid="project-cla-group-card-${GROUP_A_ID}"]`)).not.toBeNull();
+  });
+
   it('lists a CLA Group owned by a parent project like any other, since EasyCLA returns it for the enrolled project', async () => {
     const parentGroup: ProjectClaGroup = {
       ...claGroup(GROUP_A_ID, 'Parent Foundation CLA'),
@@ -208,7 +221,7 @@ describe('ProjectEasyclaComponent', () => {
     await render();
     expect(query(`project-cla-group-card-${GROUP_A_ID}`)).not.toBeNull();
 
-    activeProject.set({ uid: nextUid, name: 'Next Project', stage: ProjectStage.Active });
+    activeProject.set({ uid: nextUid, name: 'Next Project', slug: 'next-project', stage: ProjectStage.Active });
     activeContextUid.set(nextUid);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -263,7 +276,7 @@ describe('ProjectEasyclaComponent', () => {
     expect(query('project-easycla-empty')).toBeNull();
     expect(text('page-header-eyebrow')).not.toContain('Synthetic Project');
 
-    activeProject.set({ uid: nextUid, name: 'Next Project', stage: ProjectStage.Archived });
+    activeProject.set({ uid: nextUid, name: 'Next Project', slug: 'next-project', stage: ProjectStage.Archived });
     activeProjectStageResolved.set(true);
     activeProjectStage.set(ProjectStage.Archived);
     fixture.detectChanges();
