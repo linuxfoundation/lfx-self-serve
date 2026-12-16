@@ -232,12 +232,31 @@ describe('VoteListRowComponent', () => {
       const marker = el('votes-quorum-marker-v1')!;
       expect(marker.parentElement).toBe(bar);
       expect(marker.style.left).toBe('calc(67% - 1px)');
-      expect(marker.getAttribute('title')).toBe('Quorum 67%');
       expect(marker.getAttribute('aria-hidden')).toBe('true');
+      // The 2px marker is decorative: the focusable bar carries the quorum tooltip instead.
+      expect(marker.hasAttribute('title')).toBe(false);
       // The marker reaches past the 6px track, so the track must not clip it.
       expect(bar.classList).toContain('relative');
       expect(bar.classList).not.toContain('overflow-hidden');
       expect(bar.getAttribute('aria-label')).toBe('Turnout: 9 of 14 voted, 64%. Quorum 67%: 1 more for quorum');
+    });
+
+    it('shows the quorum tooltip on keyboard focus of the bar, not only on mouse hover', async () => {
+      await render(rowView({ middle: quorumMiddle(VOTE_LIST_QUORUM_TONE.DEFAULT) }));
+
+      const bar = el('votes-participation-bar-v1')!;
+      const directive = fixture.debugElement.query(By.css('[data-testid="votes-participation-bar-v1"]')).injector.get(Tooltip);
+      expect(bar.getAttribute('tabindex')).toBe('0');
+      expect(tooltip('votes-participation-bar-v1')).toBe('Quorum 67%');
+      expect(directive.disabled).toBe(false);
+      expect(directive.tooltipEvent).toBe('both');
+      bar.focus();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(bar);
+      expect(document.querySelector('[role="tooltip"]')?.textContent?.trim()).toBe('Quorum 67%');
+      bar.blur();
+      await fixture.whenStable();
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
     });
 
     it.each([
@@ -258,6 +277,9 @@ describe('VoteListRowComponent', () => {
       expect(el('votes-quorum-label-v1')).toBeNull();
       expect(el('votes-quorum-marker-v1')).toBeNull();
       expect((el('votes-participation-bar-v1')!.firstElementChild as HTMLElement).classList).toContain('bg-blue-500');
+      // Without a quorum the bar has nothing to reveal, so it stays out of the tab order.
+      expect(el('votes-participation-bar-v1')!.hasAttribute('tabindex')).toBe(false);
+      expect(fixture.debugElement.query(By.css('[data-testid="votes-participation-bar-v1"]')).injector.get(Tooltip).disabled).toBe(true);
     });
   });
 

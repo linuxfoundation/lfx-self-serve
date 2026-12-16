@@ -114,23 +114,28 @@
       <span class="text-[11px] text-gray-500" [attr.data-testid]="'votes-participation-secondary-' + row.uid">{{ middle.secondary }}</span>
     }
     @if (middle.percent !== null) {
-      <!-- No overflow-hidden: the quorum marker reaches past the track (design .bar). -->
+      <!-- No overflow-hidden: the quorum marker reaches past the track (design .bar). The quorum tooltip (#6781) sits on the bar,
+           focusable only when it has one, so keyboard and touch users can read it as well as mouse users. -->
       <div
-        class="relative h-[6px] w-full rounded-full bg-gray-100"
+        class="relative h-[6px] w-full rounded-full bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
         role="progressbar"
         [attr.aria-valuenow]="middle.percent"
         aria-valuemin="0"
         aria-valuemax="100"
         [attr.aria-label]="middle.ariaLabel"
+        [pTooltip]="middle.quorum?.markerTitle"
+        [tooltipDisabled]="!middle.quorum"
+        tooltipPosition="top"
+        tooltipEvent="both"
+        [attr.tabindex]="middle.quorum ? 0 : null"
         [attr.data-testid]="'votes-participation-bar-' + row.uid">
         <div class="h-full rounded-full" [class]="barFillClass()" [style.width.%]="middle.percent"></div>
         @if (middle.quorum; as quorum) {
-          <!-- Design .qm: a 2px marker centred on the quorum, 3px above and below the 6px track. The bar's aria-label carries it. -->
+          <!-- Design .qm: a 2px decorative marker centred on the quorum, 3px above and below the 6px track. The bar's aria-label and tooltip carry it. -->
           <span
             class="absolute -bottom-[3px] -top-[3px] w-[2px] rounded-[1px] bg-gray-700"
             aria-hidden="true"
             [style.left]="'calc(' + quorum.markerPercent + '% - 1px)'"
-            [attr.title]="quorum.markerTitle"
             [attr.data-testid]="'votes-quorum-marker-' + row.uid"></span>
         }
       </div>

@@ -949,11 +949,7 @@ export class VotesDashboardComponent {
                     vote.status !== before.status ||
                     vote.end_time !== before.end_time ||
                     vote.early_end_time !== before.early_end_time ||
-                    vote.creation_time !== before.creation_time ||
-                    // Lowest turnout (#6781) also orders by the counts a carrier row may update.
-                    (sort === VoteSort.LOWEST_TURNOUT &&
-                      (vote.num_response_received !== before.num_response_received ||
-                        vote.total_voting_request_invitations !== before.total_voting_request_invitations))
+                    vote.creation_time !== before.creation_time
                   );
                 });
               if (!sort || !changed || (sort === VoteSort.RECENTLY_CLOSED && cutoff === null)) return votes;
