@@ -2,11 +2,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
-@if (recordingUrl() || hasSummary() || deletedNote()) {
+@if (recordingUrl() || recordingPending() || hasSummary() || deletedNote()) {
   <!-- At least the buttons' 28px, so a lone note centres on the row's menu as they do. With only the note left, the whole group hides at 480px or less, as the note does. -->
   <div
     class="flex min-h-[28px] flex-none items-center gap-[6px] @[481px]:flex"
-    [class.hidden]="!recordingUrl() && !hasSummary()"
+    [class.hidden]="!recordingUrl() && !recordingPending() && !hasSummary()"
     data-testid="meetings-home-row-artifacts">
     @if (recordingUrl(); as recordingUrl) {
       <lfx-ui-split-button
@@ -36,6 +36,17 @@
           }
         </lfx-ui-menu>
       </ng-template>
+    } @else if (recordingPending()) {
+      <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
+      <span
+        class="flex"
+        tabindex="0"
+        role="group"
+        [attr.aria-label]="pendingTooltip"
+        [lfxUiTooltip]="pendingTooltip"
+        data-testid="meetings-home-row-recording-pending">
+        <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-circle-play" disabled>Recording</lfx-ui-button>
+      </span>
     }
     @if (hasSummary()) {
       <!-- A summary awaiting review keeps its accent "Review summary" button; its dialog offers the delete. -->

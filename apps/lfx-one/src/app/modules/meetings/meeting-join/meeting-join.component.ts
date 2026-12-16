@@ -84,7 +84,7 @@ import {
   TagSeverity,
   User,
 } from '@lfx-one/shared';
-import { MAX_MEETING_DURATION } from '@lfx-one/shared/constants';
+import { MAX_MEETING_DURATION, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import {
   applyAttachmentScopeOverrides,
   applyMeetingAttachmentChanges,
@@ -392,6 +392,12 @@ export class MeetingJoinComponent implements OnInit {
         isPastMeetingArtifactDeleted(this.pastMeetingRecording()) ||
         !!(this.meeting() as Partial<PastMeeting> | undefined)?.recording_deleted)
   );
+  // A restored recording whose link the search index has not returned yet keeps a disabled button instead of vanishing.
+  protected recordingPending = computed(
+    () =>
+      this.isArtifactRestoredHere('recording') && !this.primaryRecordingUrl() && this.meetingService.isRestoredRecordingLinkPending(this.artifactResourceId())
+  );
+  protected readonly recordingPendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   protected summaryDeleted = computed(
     () =>
       this.isArtifactDeletedHere('summary') ||

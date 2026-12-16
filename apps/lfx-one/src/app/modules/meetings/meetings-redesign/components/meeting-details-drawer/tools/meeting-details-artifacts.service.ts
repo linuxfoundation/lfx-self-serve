@@ -46,6 +46,10 @@ export class MeetingDetailsArtifactsService {
   public readonly recordingDeleted: WritableSignal<boolean> = linkedSignal(
     () => !this.restoredInHost('recording') && (this.loadedRecordingDeleted() || this.deletedInHost('recording'))
   );
+  /** The recording was restored here or in the list behind the drawer, and its link is not back yet. */
+  public readonly recordingLinkPending: Signal<boolean> = computed(
+    () => !!this.artifacts() && !this.artifacts()?.recordingUrl && this.restoredInHost('recording')
+  );
   /** The organizer deleted the transcript, as loaded, from the list behind the drawer or here, this session. */
   public readonly transcriptDeleted: WritableSignal<boolean> = linkedSignal(
     () => !this.restoredInHost('transcript') && (this.loadedTranscriptDeleted() || this.deletedInHost('transcript'))

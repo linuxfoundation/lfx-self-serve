@@ -566,6 +566,11 @@ export class MeetingsHomeStore {
       });
   }
 
+  /** Whether a recording restored this session is still waiting for its link, so its row can show a disabled button meanwhile. */
+  public isRecordingLinkPending(key: string): boolean {
+    return !!this.restoredArtifacts().get(key)?.has('recording') && this.restoredRecordingUrl(key) === null;
+  }
+
   /** The share link of a recording restored this session, until the feed row has it again. */
   public restoredRecordingUrl(key: string): string | null {
     return this.restoredRecordingUrlsState().get(key) ?? null;
