@@ -5,11 +5,13 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, mentors, invite, approve, decline, requests]
 last_generated: 2026-10-26
-last_updated: 2026-12-01
+last_updated: 2026-12-16
 intercom_collection: Mentorship
 ---
 
 The **Mentors** tab is where you bring mentors onto a program and act on the requests mentors raise themselves. It becomes available once the program is approved — mentors are not invited during enrollment.
+
+Mentors can raise requests only while the program's **Accept mentor requests** switch is on and it has a term that has not ended. See [Accept mentor requests](../admin-programs/#accept-mentor-requests).
 
 ## Before you begin
 
