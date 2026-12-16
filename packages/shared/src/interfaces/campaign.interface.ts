@@ -399,7 +399,7 @@ export interface GoogleCopyRuleRewriteBlocks {
 
 /** One text field of a LinkedIn, Meta or Reddit ad variant, as `checkSocialAdVariants` holds it (#6860). */
 export interface SocialAdCopyField {
-  /** The field's key on the variant: `headline`, `intro_text`, `primary_text`, `body` or `description`. */
+  /** The field's key on the variant, such as `headline`, `intro_text`, `primary_text` or `description`. */
   key: string;
   /** The platform's limit for the field, in characters. */
   maxWidth: number;
@@ -407,7 +407,7 @@ export interface SocialAdCopyField {
   required: boolean;
   /**
    * Whether the event's name in this field counts as the ad naming the event; `true` when absent. `false` for a field
-   * the published ad does not show, such as a Reddit body, which an image post leaves out.
+   * the published ad does not show.
    */
   namesEvent?: boolean;
 }
@@ -3752,8 +3752,6 @@ export type RedditAdVariantsCheck = 'every' | 'first' | 'none';
 /** One variant as the Reddit variants editor shows it (#6108 row 6, `redditAdVariantViews`). */
 export interface RedditAdVariantView {
   headline: string;
-  /** The brief's body, shown as preview text only: campaign-service never reads it. */
-  body: string;
   /** The trimmed headline's length in code points, as Reddit counts it. */
   length: number;
   /** How to fix the headline, or `''`: only for a headline the create reads (`RedditAdVariantsCheck`). */

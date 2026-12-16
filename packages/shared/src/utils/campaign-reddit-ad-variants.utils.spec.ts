@@ -158,8 +158,8 @@ describe('redditAdVariantViews', () => {
     expect(views.map((view) => view.length)).toEqual(lengths);
   });
 
-  it('shows a missing body as blank', () => {
-    expect(redditAdVariantViews([{ headline: 'a' }], 'every')[0].body).toBe('');
+  it('never shows a body (#7302): an image post shows only the headline', () => {
+    expect(redditAdVariantViews([{ headline: 'a', body: 'unsent' }], 'every')[0]).toEqual({ headline: 'a', length: 1, error: '' });
   });
 });
 

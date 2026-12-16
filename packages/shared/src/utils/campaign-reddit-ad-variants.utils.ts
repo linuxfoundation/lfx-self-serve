@@ -172,7 +172,7 @@ function redditAdVariantHeadlineError(check: RedditAdVariantsCheck, index: numbe
 export function redditAdVariantViews(variants: readonly RedditAdVariant[], check: RedditAdVariantsCheck): RedditAdVariantView[] {
   return variants.map((variant, i) => {
     const length = [...goTrimSpace(variant.headline)].length;
-    return { headline: variant.headline, body: variant.body ?? '', length, error: redditAdVariantHeadlineError(check, i, length) };
+    return { headline: variant.headline, length, error: redditAdVariantHeadlineError(check, i, length) };
   });
 }
 
@@ -186,7 +186,7 @@ export function redditAdVariantsFirstHeadlineRefusal(variants: readonly RedditAd
   return length > MAX_REDDIT_HEADLINE_LENGTH ? `Variant 1's headline is ${length} characters. Reddit allows at most ${MAX_REDDIT_HEADLINE_LENGTH}.` : null;
 }
 
-/** The variants with variant `index`'s headline replaced; its body is kept as preview text. */
+/** The variants with variant `index`'s headline replaced; an older brief's body is kept, though never shown or sent. */
 export function redditAdVariantsWithHeadline(variants: readonly RedditAdVariant[], index: number, headline: string): RedditAdVariant[] {
   return variants.map((variant, i) => (i === index ? { ...variant, headline } : variant));
 }

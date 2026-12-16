@@ -39,8 +39,7 @@ import {
   META_CHAR_LIMITS,
   CAMPAIGN_NEWSLETTER_SUGGESTION_KINDS,
   LINKEDIN_CHAR_LIMITS,
-  MAX_REDDIT_HEADLINE_LENGTH,
-  REDDIT_GENERATED_BODY_MAX_CHARS,
+  REDDIT_GENERATED_HEADLINE_MAX_CHARS,
   SOCIAL_AD_MIN_VARIANTS,
   TWITTER_GENERATED_TWEET_MAX_CHARS,
 } from '@lfx-one/shared/constants';
@@ -73,7 +72,7 @@ import { googleEventCallToAction, holdGoogleLinesToCopyRules } from '@lfx-one/sh
 import { campaignRegistrationUrlOrPage } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { campaignBriefHubSpotToken } from '@lfx-one/shared/utils/campaign-hubspot-utm.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
-import { checkSocialAdVariants, checkTwitterTweetVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
+import { checkRedditGeneratedVariants, checkSocialAdVariants, checkTwitterTweetVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import {
   googleBriefCampaignTypes,
   googleBriefCampaignTypesFromCopy,
@@ -758,21 +757,25 @@ LINKEDIN COPY RULES:
 const COPY_REDDIT_SECTION = `
 REDDIT PROMOTED POSTS (key: "reddit_promoted"):
 - variants: array of 2-3 ad variations, each containing:
-  - headline: ≤ 300 characters (the post title — must feel native to Reddit, not corporate)
-  - body: ≤ 500 characters (optional body text for text ads — conversational, community-focused)
+  - headline: ≤ ${REDDIT_GENERATED_HEADLINE_MAX_CHARS} characters (the only text the ad shows, beside the image; write no body)
 - recommended_subreddits: array of 5-15 subreddit names that exist on Reddit as large, long-established, active communities (e.g. "kubernetes", "devops", "opensource", "programming", "cloudcomputing", "docker", "homelab", "sysadmin", "linux"). Use lowercase subreddit names WITHOUT the "r/" prefix. Never invent a subreddit from a project, foundation, event or topic name: Reddit refuses the whole campaign if one name is not a community it can target, so a short list of names you are sure of is better than a padded one. Select based on event topic and target audience.
 - recommended_keywords: array of 10-15 high-intent keywords related to the event topic (e.g. "kubernetes conference", "cloud native summit", "devops training", "container orchestration"). These are used for Reddit keyword targeting.
 - recommended_geos: array of ISO 3166-1 alpha-2 country codes, host country first. For a course, return the countries its audience is concentrated in. For an event, return the host country and only countries in its own region whose people realistically travel to it: an event in Japan targets ["JP", "KR", "TW"], one in San Francisco ["US", "CA"]. Never a country in another region, and never "IN" or "CN" unless the event is held there. There is no minimum: a short list is better than padding.
 
 REDDIT COPY RULES:
-- Headlines must feel like organic Reddit posts — no marketing jargon, no ALL CAPS
-- Use a conversational, community tone — Reddit users reject overtly corporate messaging
-- Ask questions or share insights rather than making demands
-- Avoid exclamation marks — Reddit culture finds them inauthentic
-- Include event dates and key value props naturally. Any date must be one of the event's own dates; another day is removed
+- These are conversion campaigns: write direct-response copy that gives one concrete reason to act and asks for it (registration for an event, enrollment for a course), not a community post or a question
+- Plain and specific, no marketing jargon, no ALL CAPS, no hype
 - Every headline names the event by its name: an image post shows only the headline, so one that does not gets the name put at its start
-- Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence, and a body with no complete sentence that fits is left out
+- Give the event dates only where they fit alongside the call to action. Any date must be one of the event's own dates; another day is removed
+- Write complete sentences that end inside the limit: text over it is cut back to its last complete sentence
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods`;
+
+/**
+ * The event copy rules (A6, #6995) for a Reddit event brief only (#7302), as `COPY_GOOGLE_EVENT_RULES_SECTION` is for Google:
+ * Reddit asks for direct response, which must not turn into urgency. A course's copy may offer a bundle discount, which this forbids.
+ */
+const COPY_REDDIT_EVENT_RULES_SECTION = `
+- Never use urgency or early-bird wording: no early bird, discounts, deadlines, price increases, limited seats, last chance or registering early`;
 
 const COPY_META_SECTION = `
 META ADS (key: "meta_ads"):
@@ -845,7 +848,7 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
   if (includeGoogle) prompt += COPY_GOOGLE_RULES_SECTION;
   if (includeGoogle && programType !== 'education') prompt += COPY_GOOGLE_EVENT_RULES_SECTION;
   if (includeLinkedIn) prompt += COPY_LINKEDIN_SECTION;
-  if (includeReddit) prompt += COPY_REDDIT_SECTION;
+  if (includeReddit) prompt += COPY_REDDIT_SECTION + (eventCopy ? COPY_REDDIT_EVENT_RULES_SECTION : '');
   if (includeMeta) prompt += COPY_META_SECTION;
   if (includeX) prompt += COPY_X_SECTION;
   prompt += COPY_RULES_SECTION;
@@ -3539,10 +3542,7 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     ]);
   }
   for (const rd of all('reddit_promoted')) {
-    checkVariants(rd, [
-      { key: 'headline', maxWidth: MAX_REDDIT_HEADLINE_LENGTH, required: true },
-      { key: 'body', maxWidth: REDDIT_GENERATED_BODY_MAX_CHARS, required: false, namesEvent: false },
-    ]);
+    if (Array.isArray(rd['variants'])) rd['variants'] = checkRedditGeneratedVariants(rd['variants'], event);
   }
   for (const ma of all('meta_ads')) {
     checkVariants(ma, [

@@ -4911,8 +4911,12 @@ export const DEFAULT_REDDIT_CALL_TO_ACTION = 'Learn More';
  */
 export const MAX_REDDIT_HEADLINE_LENGTH = 300;
 
-/** The longest body the brief generator writes for a Reddit promoted post: the prompt asks for 500 characters or fewer, and the BFF cuts at it. */
-export const REDDIT_GENERATED_BODY_MAX_CHARS = 500;
+/**
+ * The longest headline the brief generator writes for a Reddit promoted post (#7302): the prompt asks for 100 characters
+ * or fewer, and the BFF cuts at it. Reddit accepts up to `MAX_REDDIT_HEADLINE_LENGTH` but shows only about the first 120
+ * beside an image, so generated copy stays well inside what is shown. A hand-edited headline is still held to Reddit's own limit.
+ */
+export const REDDIT_GENERATED_HEADLINE_MAX_CHARS = 100;
 
 /**
  * The fewest LinkedIn, Meta or Reddit variants a generated brief keeps (#6860). Each platform's ad runs with one, so a
