@@ -1576,7 +1576,7 @@ export type ProjectClaDetailTab = (typeof PROJECT_CLA_DETAIL_TABS)[number]['id']
 
 export type ProjectClaTemplateType = 'icla' | 'ccla';
 
-export type ProjectClaFailureState = { kind: 'loading' } | { kind: 'not-available' } | { kind: 'no-access' } | { kind: 'unavailable' };
+export type ProjectClaFailureState = { kind: 'not-available' } | { kind: 'no-access' } | { kind: 'unavailable' };
 
 export interface ProjectClaGroupDetailReadyState {
   kind: 'ready';

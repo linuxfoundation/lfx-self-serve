@@ -319,13 +319,15 @@ describe('ProjectEasyclaComponent', () => {
     expect(query('project-easycla-empty')).not.toBeNull();
   });
 
-  it('keeps loading during server rendering when the server says EasyCLA is turned off', async () => {
+  it('renders loading on the server without asking EasyCLA, so hydration keeps the page (#7284)', async () => {
     TestBed.overrideProvider(PLATFORM_ID, { useValue: 'server' });
-    getAccess.mockReturnValue(throwError(() => httpError(404, PROJECT_CLA_ERROR_CODES.lensDisabled)));
+    listClaGroups.mockReturnValue(of({ projectUid: PROJECT_UID, claGroups: [claGroup(GROUP_A_ID, 'Synthetic Project CLA')] }));
 
     await render();
 
     expect(query('project-easycla-loading')).not.toBeNull();
-    expect(query('project-easycla-unavailable')).toBeNull();
+    expect(query('project-easycla-cla-groups')).toBeNull();
+    expect(getAccess).not.toHaveBeenCalled();
+    expect(listClaGroups).not.toHaveBeenCalled();
   });
 });

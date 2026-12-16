@@ -90,6 +90,7 @@ export class ProjectEasyclaComponent {
   }
 
   private load(project: Project | null, lookupFailed: boolean): Observable<ProjectEasyclaPageState> {
+    if (!this.isBrowser) return of(LOADING);
     if (!project?.uid) return of(lookupFailed ? { kind: 'unavailable' } : LOADING);
     if (project.stage !== ProjectStage.Active) {
       return of({ kind: 'not-active', detail: projectNotActiveDetail(project) });
@@ -113,7 +114,7 @@ export class ProjectEasyclaComponent {
       catchError((error: unknown) => {
         const httpError = error instanceof HttpErrorResponse ? error : null;
         console.error('Failed to load the project CLA Groups:', httpError?.status ?? 'unknown', httpError?.message ?? String(error));
-        return of(projectClaFailureState(error, this.isBrowser));
+        return of(projectClaFailureState(error));
       }),
       startWith(LOADING)
     );
