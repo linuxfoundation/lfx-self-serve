@@ -112,10 +112,15 @@ describe('otel.mjs invite-token redaction', () => {
     );
   });
 
-  it('suppresses only query-service people searches carrying a name or tags', () => {
+  it('suppresses only query-service people searches carrying a name or a personal tag', () => {
     const base = 'https://api.example.com';
     expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee_member&tags=email%3Aada%40example.com', base))).toBe(true);
     expect(isUpstreamPeopleSearch(new URL('/query/resources?type=v1_meeting_registrant&name=Ada', base))).toBe(true);
+    expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee_member&tags=username%3Aada', base))).toBe(true);
+    expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee_member&tags=committee_uid%3A3f2b8c1e-7a44-4d0e-9b55-0c1d2e3f4a5b', base))).toBe(
+      false
+    );
+    expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee_member&tags=committee_uid%3Aabc&tags=email%3Aada%40example.com', base))).toBe(true);
     expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee_member', base))).toBe(false);
     expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee&name=example', base))).toBe(false);
     expect(isUpstreamPeopleSearch(new URL('/search?type=committee_member&name=Ada', base))).toBe(false);

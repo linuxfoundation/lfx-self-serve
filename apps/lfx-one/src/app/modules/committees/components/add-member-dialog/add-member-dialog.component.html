@@ -66,6 +66,7 @@
       icon="fa-light fa-search"
       styleClass="w-full"
       size="small"
+      data-dd-privacy="mask"
       dataTest="add-member-search-input"></lfx-input-text>
 
     @if (searchLoading()) {
@@ -142,7 +143,8 @@
     }
 
     @if (!searchLoading() && searchResults().length === 0 && queryValue().length >= 2) {
-      <p class="text-xs text-gray-400" data-testid="add-member-search-empty">
+      <!-- data-dd-privacy="mask": the message echoes the typed query, which can be a person's full email; keep it out of Session Replay. -->
+      <p class="text-xs text-gray-400" data-dd-privacy="mask" data-testid="add-member-search-empty">
         No one in groups you can see matches "{{ queryValue() }}". That doesn't mean they have no LF account. You can still
         {{ isDirectAdd() ? 'add them' : 'invite them' }} by typing their email below.
       </p>
@@ -159,9 +161,11 @@
         [rows]="5"
         placeholder="name@example.com, another@example.com — or one address per line"
         styleClass="w-full"
+        data-dd-privacy="mask"
         dataTest="add-member-emails"></lfx-textarea>
 
-      <div class="flex flex-col gap-1 text-xs" data-testid="add-member-preview">
+      <!-- data-dd-privacy="mask": the preview echoes entered addresses (invalid ones are listed verbatim); keep them out of Session Replay. -->
+      <div class="flex flex-col gap-1 text-xs" data-dd-privacy="mask" data-testid="add-member-preview">
         @if (categorized().toInvite.length > 0) {
           <span class="text-emerald-600 font-medium">
             <i class="fa-light fa-{{ isDirectAdd() ? 'user-plus' : 'paper-plane' }}" aria-hidden="true"></i>

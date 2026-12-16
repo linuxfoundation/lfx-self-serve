@@ -45,12 +45,16 @@ export const CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN = /\/contacts\/?$/;
 // Mirrors the incoming route in credential-redaction.utils.ts and the query-service shape in SearchService.
 const PEOPLE_SEARCH_PATH = /^\/api\/search\/users\/?$/i;
 
+// Only `name` and the `email:` / `username:` tags hold a typed term. Other `tags` values (e.g. `committee_uid:<uuid>` on the roster read) carry no
+// personal data, so those requests keep their outbound span.
+const PEOPLE_SEARCH_TAG = /^(email|username):/i;
+
 export function isUpstreamPeopleSearch(url) {
   const type = url.searchParams.get('type');
   return (
     /\/query\/resources\/?$/.test(url.pathname) &&
     (type === 'committee_member' || type === 'v1_meeting_registrant') &&
-    (url.searchParams.has('name') || url.searchParams.has('tags'))
+    (url.searchParams.has('name') || url.searchParams.getAll('tags').some((tag) => PEOPLE_SEARCH_TAG.test(tag)))
   );
 }
 

@@ -515,6 +515,19 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     expect(fixture.nativeElement.querySelector('[data-testid="add-member-name-row"]')?.getAttribute('data-dd-privacy')).toBe('mask');
   });
 
+  it('masks the typed search text, the entered addresses and their preview from Session Replay', async () => {
+    const { fixture, search } = await setup({ accountRow: null, render: true });
+
+    search('nobody@example.test');
+
+    const element: HTMLElement = fixture.nativeElement;
+    const masked = (selector: string) => element.querySelector(selector)?.closest('[data-dd-privacy]')?.getAttribute('data-dd-privacy');
+    expect(masked('[data-test="add-member-search-input"]')).toBe('mask');
+    expect(masked('[data-testid="add-member-search-empty"]')).toBe('mask');
+    expect(masked('[data-test="add-member-emails"]')).toBe('mask');
+    expect(masked('[data-testid="add-member-preview"]')).toBe('mask');
+  });
+
   it('says No matches covers only visible groups, not LF accounts', async () => {
     const { fixture, search } = await setup({ accountRow: null, render: true });
 
