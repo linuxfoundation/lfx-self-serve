@@ -18,7 +18,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
-import { MEETING_VISIBILITY_BG_CLASSES } from '@lfx-one/shared/constants';
+import { MEETING_VISIBILITY_BG_CLASSES, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import { MeetingVisibilityKind } from '@lfx-one/shared/enums';
 import {
   MeetingHomeAttendance,
@@ -159,6 +159,12 @@ export class LastMeetingCardComponent {
 
   protected readonly summaryDeleted: Signal<boolean> = computed(() => this.isDeleted('summary') || isPastMeetingArtifactDeleted(this.summary()));
   protected readonly shownRecordingUrl: Signal<string | null> = computed(() => (this.recordingDeleted() ? null : (this.recordingUrl() ?? null)));
+  /** The recording was restored this session and its link is not back yet: a disabled button stands in for it. */
+  protected readonly recordingPending: Signal<boolean> = computed(() => {
+    const row = this.row();
+    return !!row && !this.recordingDeleted() && !this.recordingUrl() && !!this.store?.isRecordingLinkPending(row.key);
+  });
+  protected readonly pendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   protected readonly shownSummary: Signal<boolean> = computed(() => !this.summaryDeleted() && !!this.summaryContent());
   /** One note in place of every deleted artifact's button, as on the list rows. */
   protected readonly deletedNote: Signal<string | null> = computed(() => {

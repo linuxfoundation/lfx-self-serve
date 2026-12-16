@@ -5,7 +5,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, ElementRef, inject, input, output, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import { MenuComponent } from '@components/menu/menu.component';
-import { PAST_MEETING_ARTIFACT_COPY } from '@lfx-one/shared/constants';
+import { PAST_MEETING_ARTIFACT_COPY, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import { ButtonProps, PastMeetingArtifactKind } from '@lfx-one/shared/interfaces';
 import { getPastMeetingArtifactDeletedTooltip, isPastMeetingArtifactRestorable } from '@lfx-one/shared/utils';
 import { MenuItem } from 'primeng/api';
@@ -61,7 +61,7 @@ export class MeetingArtifactActionsComponent {
   private readonly viewportGutter = 8;
 
   protected readonly menuOpen = signal(false);
-  protected readonly pendingTooltip = 'Restored. The link can take a minute to appear. If it does not, refresh the page.';
+  protected readonly pendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   protected readonly deletedTooltip: Signal<string> = computed(() => getPastMeetingArtifactDeletedTooltip(this.kind()));
   protected readonly restorable: Signal<boolean> = computed(() => this.canRestore() && isPastMeetingArtifactRestorable(this.kind()));
   protected readonly restoreLabel: Signal<string> = computed(() => `Restore ${PAST_MEETING_ARTIFACT_COPY[this.kind()].noun}`);

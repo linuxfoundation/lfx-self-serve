@@ -31,6 +31,7 @@ import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
 import { IcalSubscribeDialogComponent } from '@app/modules/committees/components/ical-subscribe-dialog/ical-subscribe-dialog.component';
 import { OverlayStateService } from '@services/overlay-state.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { PlausibleService } from '@services/plausible.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -61,6 +62,7 @@ describe('MeetingJoinComponent', () => {
   let getMyMeetingRegistrants: ReturnType<typeof vi.fn>;
   let getPastMeetingSummary: ReturnType<typeof vi.fn>;
   let getPastMeetingRecording: ReturnType<typeof vi.fn>;
+  let isRestoredRecordingLinkPending: ReturnType<typeof vi.fn>;
   let getPastMeetingAttachments: ReturnType<typeof vi.fn>;
   let getPastMeetingParticipants: ReturnType<typeof vi.fn>;
   let getPastMeetingTranscript: ReturnType<typeof vi.fn>;
@@ -148,6 +150,7 @@ describe('MeetingJoinComponent', () => {
     getMyMeetingRegistrants = vi.fn().mockReturnValue(of([]));
     getPastMeetingSummary = vi.fn().mockReturnValue(of(null));
     getPastMeetingRecording = vi.fn().mockReturnValue(of(null));
+    isRestoredRecordingLinkPending = vi.fn().mockReturnValue(false);
     getPastMeetingAttachments = vi.fn().mockReturnValue(of([]));
     getPastMeetingParticipants = vi.fn().mockReturnValue(of([]));
     getPastMeetingTranscript = vi.fn().mockReturnValue(of(null));
@@ -204,6 +207,7 @@ describe('MeetingJoinComponent', () => {
             getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
             getPastMeetingSummary,
             getPastMeetingRecording,
+            isRestoredRecordingLinkPending,
             getPastMeetingAttachments,
             getPastMeetingParticipants,
             getPastMeetingTranscript,
@@ -1238,6 +1242,28 @@ describe('MeetingJoinComponent', () => {
 
       expect(getPastMeetingRecording).toHaveBeenLastCalledWith('other-meeting', { waitForRestoredLink: true });
       expect(recordingUrl()).toBeNull();
+    });
+
+    describe('after a restore', () => {
+      const setup = async (linkPending: boolean) => {
+        paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+        getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+        getPastMeetingRecording.mockReturnValue(of({ sessions: [] }));
+        isRestoredRecordingLinkPending.mockReturnValue(linkPending);
+        const component = await createComponent();
+        const internals = component as unknown as { recordingPending: () => boolean; artifactResourceId: () => string };
+        TestBed.inject(PastMeetingArtifactDeleteService).markRestored('recording', internals.artifactResourceId());
+        await TestBed.inject(ApplicationRef).whenStable();
+        return internals;
+      };
+
+      it('keeps a pending Recording state while the service still waits for the restored link', async () => {
+        expect((await setup(true)).recordingPending()).toBe(true);
+      });
+
+      it('shows no pending state when the link already came back, such as on a reopened page', async () => {
+        expect((await setup(false)).recordingPending()).toBe(false);
+      });
     });
 
     it('shows the server attendance counts without loading the participant list', async () => {
