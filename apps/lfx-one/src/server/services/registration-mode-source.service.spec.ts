@@ -10,9 +10,9 @@ vi.mock('@lfx-one/shared/constants', () => ({
   EVENT_REGISTRATION_FLAG: 'event-registration',
   REGISTRATION_RESOLVE_TIMEOUT_MS: 2000,
   EVENT_SERVICE_REGISTRATION_SERVICE: 'LFX_V2_EVENT_SERVICE',
-  WALLET_PASS_EVENT_UID_CACHE_TTL_MS: 5 * 60 * 1000,
-  WALLET_PASS_EVENT_UID_CACHE_MAX_ENTRIES: 1000,
-  WALLET_PASS_EVENT_SERVICE_OPERATION: 'wallet_pass_event_service',
+  EVENT_REGISTRATION_SETTINGS_CACHE_TTL_MS: 5 * 60 * 1000,
+  EVENT_REGISTRATION_SETTINGS_CACHE_MAX_ENTRIES: 1000,
+  EVENT_REGISTRATION_MODE_OPERATION: 'event_registration_mode_check',
 }));
 vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn() } }));
 vi.mock('@lfx-one/shared/utils', async () => vi.importActual('../../../../../packages/shared/src/utils/event-registration-link.utils'));

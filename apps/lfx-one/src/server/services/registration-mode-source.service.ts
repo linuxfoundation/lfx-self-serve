@@ -4,9 +4,9 @@
 import {
   EVENT_REGISTRATION_FLAG,
   EVENT_SERVICE_REGISTRATION_SERVICE,
-  WALLET_PASS_EVENT_SERVICE_OPERATION,
-  WALLET_PASS_EVENT_UID_CACHE_MAX_ENTRIES,
-  WALLET_PASS_EVENT_UID_CACHE_TTL_MS,
+  EVENT_REGISTRATION_MODE_OPERATION,
+  EVENT_REGISTRATION_SETTINGS_CACHE_MAX_ENTRIES,
+  EVENT_REGISTRATION_SETTINGS_CACHE_TTL_MS,
 } from '@lfx-one/shared/constants';
 import {
   EventServiceSettingsResponse,
@@ -35,6 +35,7 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
  *   error or a 404 is never kept.
  */
 export class FlagBackedRegistrationModeSource implements RegistrationModeSource {
+  /** Shared across callers on purpose: assumes `/events/{uid}/settings` answers identically for every authenticated caller (event-level config, no caller data). */
   private readonly settingsCache = new Map<string, { expires: number; native: boolean }>();
 
   public constructor(
@@ -65,7 +66,7 @@ export class FlagBackedRegistrationModeSource implements RegistrationModeSource 
       }
       return { status: (await this.isNativeEvent(request, answer.eventUid)) ? 'native' : 'off' };
     } catch (error) {
-      logger.warning(request, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Register in LFX check failed; not offering it', { status: statusOf(error) });
+      logger.warning(request, EVENT_REGISTRATION_MODE_OPERATION, 'Register in LFX check failed; not offering it', { status: statusOf(error) });
       return { status: 'off' };
     }
   }
@@ -103,14 +104,14 @@ export class FlagBackedRegistrationModeSource implements RegistrationModeSource 
       }
     }
     this.settingsCache.delete(eventUid);
-    while (this.settingsCache.size >= WALLET_PASS_EVENT_UID_CACHE_MAX_ENTRIES) {
+    while (this.settingsCache.size >= EVENT_REGISTRATION_SETTINGS_CACHE_MAX_ENTRIES) {
       const oldest = this.settingsCache.keys().next().value;
       if (oldest === undefined) {
         break;
       }
       this.settingsCache.delete(oldest);
     }
-    this.settingsCache.set(eventUid, { expires: now + WALLET_PASS_EVENT_UID_CACHE_TTL_MS, native });
+    this.settingsCache.set(eventUid, { expires: now + EVENT_REGISTRATION_SETTINGS_CACHE_TTL_MS, native });
   }
 }
 

@@ -335,7 +335,7 @@ export interface EventRegistration {
 /** What the native-registration check says about one event slug. Since #7136 the mode source answers only `native` (flagged person) or `off`; `mixed` and `unavailable` are kept for the resolver's callers and fall back to the Cvent link. */
 export type NativeRegistrationStatus = 'native' | 'mixed' | 'off' | 'unavailable';
 
-/** The ONE seam the resolver uses to ask "is this person offered Register in LFX?". Backed by the `event-registration` user flag (`FlagBackedRegistrationModeSource`). */
+/** The ONE seam the resolver uses to ask "is this person offered Register in LFX?": WHO is the `event-registration` user flag, and for lists WHICH events is the event service (resolve + settings) (`FlagBackedRegistrationModeSource`). */
 export interface RegistrationModeSource {
   /** The flag-only answer (WHO). The register page's own backstop uses this; it never asks the event service. */
   getNativeStatus(req: unknown, slug: string): Promise<NativeRegistrationStatus>;
