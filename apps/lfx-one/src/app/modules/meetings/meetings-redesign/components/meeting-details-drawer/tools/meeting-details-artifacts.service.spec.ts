@@ -99,6 +99,29 @@ describe('MeetingDetailsArtifactsService', () => {
     expect(service.recordingDeleted()).toBe(false);
   });
 
+  it('reports the recording link as pending while a restored recording waits for the index, and not once the link is back', async () => {
+    hostRestored.set(new Map([['synthetic-meeting-1762362000000', new Set<PastMeetingArtifactKind>(['recording'])]]));
+    const link$ = new Subject<unknown>();
+    meetingService['getPastMeetingRecording'].mockImplementation((_id: string, options?: { waitForRestoredLink?: boolean }) =>
+      options?.waitForRestoredLink ? link$ : of({ deleted_at: '2026-12-07T12:00:00Z', sessions: [] })
+    );
+    const service = await create();
+
+    expect(service.recordingLinkPending()).toBe(true);
+
+    link$.next({ sessions: [{ total_size: 1, share_url: 'https://zoom.example/back' }] });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(service.recordingLinkPending()).toBe(false);
+  });
+
+  it('does not report the recording link as pending for a recording that was never restored', async () => {
+    meetingService['getPastMeetingRecording'].mockReturnValue(of({ sessions: [] }));
+    const service = await create();
+
+    expect(service.recordingLinkPending()).toBe(false);
+  });
+
   it('keeps a summary edited and a transcript deleted while the restored recording link is still coming', async () => {
     hostRestored.set(new Map([['synthetic-meeting-1762362000000', new Set<PastMeetingArtifactKind>(['recording'])]]));
     const link$ = new Subject<unknown>();
