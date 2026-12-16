@@ -294,7 +294,7 @@ describe('VoteMeekStvRoundsComponent', () => {
     expect(stepParts(el, 1)).toEqual(['Round 1:', 'Candidate D had the fewest votes and was eliminated (Candidate D with 4).']);
   });
 
-  it('explains reported tie-breaks without claiming an elimination for a legacy round', () => {
+  it('qualifies the quota rule without claiming an elimination for a legacy round', () => {
     const view = buildMeekStvRoundsView(
       [
         {
@@ -316,7 +316,9 @@ describe('VoteMeekStvRoundsComponent', () => {
     ) as MeekStvRoundsView;
     const el = render(view);
 
-    expect(textOf(el.querySelector('section > p'))).toContain(
+    const intro = textOf(el.querySelector('section > p'));
+    expect(intro).toContain('Options that reach the quota are elected if there are enough seats left.');
+    expect(intro).toContain(
       'If a round shows a tie-break for the remaining seats, the options eliminated in that tie-break reached the quota but did not win a seat.'
     );
     expect(parts(cell(el, 'a', 1))).toEqual(['4', 'Elected']);

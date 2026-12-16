@@ -4,9 +4,9 @@
 <section [id]="'vote-meek-stv-rounds-' + questionId()" class="flex flex-col gap-3" [attr.data-testid]="testIds() ? 'vote-meek-stv-rounds' : null">
   <h5 class="text-sm font-semibold text-gray-900">Round-by-round count</h5>
   <p class="text-sm text-slate-600">
-    An option is elected when its votes reach the quota, and the votes it holds above the quota (its surplus) move to the next choices on its ballots, so counts
-    can include fractions of a vote. When no option reaches the quota, the option with the fewest votes is eliminated and its votes move on. If a round shows a
-    tie-break for the remaining seats, the options eliminated in that tie-break reached the quota but did not win a seat.
+    Options that reach the quota are elected if there are enough seats left. An elected option's votes above the quota (its surplus) move to the next choices on
+    its ballots, so counts can include fractions of a vote. When no option reaches the quota, the option with the fewest votes is eliminated and its votes move
+    on. If a round shows a tie-break for the remaining seats, the options eliminated in that tie-break reached the quota but did not win a seat.
   </p>
 
   <div
