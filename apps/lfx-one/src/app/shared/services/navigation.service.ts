@@ -461,6 +461,9 @@ export class NavigationService {
             // Only a successful browse first page may be reused (#6981); a search or a failure leaves the list expired.
             expiresAt.set(!term.trim() && !page.upstreamFailed ? Date.now() + NAV_LENS_ITEMS_CACHE_TTL_MS : 0);
             browseSelectedUid.set(selectedUid);
+          } else if (page.upstreamFailed) {
+            // The BFF can report a failed continuation in a successful HTTP response. Keep the rows but do not reuse the incomplete list.
+            expiresAt.set(0);
           }
           // Pending stays alive across pages so a first page emptied by client-side filtering
           // can auto-fetch the next page and still drive default-selection; applyDefaultSelection
@@ -496,23 +499,24 @@ export class NavigationService {
       map((response) => ({ page: this.toLensPage(response, reset), generation, term, trigger, selectedUid })),
       tap(clearLoadingIfActive),
       catchError((error: unknown) => {
-        // Reset failures emit an empty page so handleEmptyLensResponse can redirect.
-        // Either way the failure is logged, so a failed load-more is not invisible (frontend-checklist §14.6).
+        // Both HTTP transport and upstream failures must settle a pending default pick.
         console.error('[navigation] lens-items load failed', { lens, trigger, reset, error });
-        if (!reset && activeGeneration() === generation) {
+        const state = this.getState(lens);
+        const activeContinuation = !reset && activeGeneration() === generation;
+        const settleDefault = activeContinuation && state.pendingDefaultSelection();
+        if (activeContinuation) {
           // An empty-list sentinel is recreated when loading ends. Drop the failed cursor first so it cannot retry
           // automatically; expiring the browse cache lets the next explicit open start a fresh request.
-          const state = this.getState(lens);
           state.nextPageToken.set(null);
           state.expiresAt.set(0);
-          if (!state.items().length) {
+          if (!settleDefault && !state.items().length) {
             this.notifyLoadFailed();
           }
         }
         clearLoadingIfActive();
-        if (reset) {
+        if (reset || settleDefault) {
           return of({
-            page: { items: [], nextPageToken: null, upstreamFailed: true, reset: true },
+            page: { items: [], nextPageToken: null, upstreamFailed: true, reset },
             generation,
             term,
             trigger,

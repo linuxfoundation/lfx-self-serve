@@ -536,6 +536,24 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(service.items('project')()).toEqual(projectPage().items);
   });
 
+  it('expires the browse cache when the BFF reports a failed continuation', () => {
+    const t = setup({ selectedProject: SAVED_PROJECT, response: () => of(page({ items: projectPage().items, next_page_token: 'cursor-2' })) });
+    const service = t.create();
+    service.requestLoad('project', 'open');
+    t.http.get.mockReturnValueOnce(of(page({ upstream_failed: true })));
+
+    service.loadNextPage('project');
+    expect(service.hasMore('project')()).toBe(false);
+    expect(service.items('project')()).toEqual(projectPage().items);
+    service.loadNextPage('project');
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+
+    t.http.get.mockReturnValueOnce(of(projectPage()));
+    service.requestLoad('project', 'open');
+    expect(t.http.get).toHaveBeenCalledTimes(3);
+    expect(t.lastCall().params.has('page_token')).toBe(false);
+  });
+
   it('does not invalidate the new cursor or notify when a superseded continuation fails', async () => {
     vi.spyOn(console, 'error').mockReturnValue(undefined);
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
@@ -565,6 +583,43 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(t.messageService.add).toHaveBeenCalledTimes(1);
     expect(t.messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Unable to load' }));
     expect(t.lensService.setLens).toHaveBeenCalledWith('me');
+  });
+
+  it.each([false, true])('settles a failed default continuation and protects an explicit project (explicit: %s)', async (explicit) => {
+    vi.spyOn(console, 'error').mockReturnValue(undefined);
+    const continuation = new Subject<LensItemsResponse>();
+    const t = setup();
+    t.http.get.mockReturnValueOnce(of(page({ next_page_token: 'cursor-2' }))).mockReturnValueOnce(continuation);
+    const service = t.create();
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+    expect(t.lastCall().params.get('page_token')).toBe('cursor-2');
+
+    if (explicit) {
+      await TestBed.inject(Router).navigateByUrl('/project/overview?project=p1');
+      t.tick();
+    }
+    continuation.error(new Error('network'));
+
+    expect(service.loading('project')()).toBe(false);
+    expect(service.hasMore('project')()).toBe(false);
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+    expect(t.messageService.add).toHaveBeenCalledTimes(1);
+    expect(t.messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Unable to load' }));
+    if (explicit) {
+      expect(t.projectContext.clearProject).not.toHaveBeenCalled();
+      expect(t.lensService.setLens).not.toHaveBeenCalled();
+    } else {
+      expect(t.lensService.setLens).toHaveBeenCalledWith('me');
+    }
+
+    t.activeLens.set('me');
+    t.tick();
+    await TestBed.inject(Router).navigateByUrl('/project/overview');
+    t.activeLens.set('project');
+    t.tick();
+    expect(t.http.get).toHaveBeenCalledTimes(3);
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('default');
+    expect(t.projectContext.setProject).toHaveBeenCalledWith(expect.objectContaining({ uid: 'p1' }), false);
   });
 
   it('lets a default pick supersede a prefetch already in flight', () => {
