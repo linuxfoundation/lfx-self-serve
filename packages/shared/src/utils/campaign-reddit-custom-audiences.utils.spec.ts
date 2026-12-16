@@ -27,7 +27,7 @@ const IN = 'redditConfig.customAudienceIds';
 const EX = 'redditConfig.excludedCustomAudienceIds';
 const OFF = 'Reddit custom audiences are not enabled on this deployment. Reload the page, then create again without them.';
 const NOT_A_LIST = 'The custom audiences must be a list of Reddit custom audience ids.';
-const BAD_ID = 'Entry 2 is not a Reddit custom audience id (1 to 64 letters, digits or underscores, with no spaces).';
+const BAD_ID = 'Entry 2 is not a Reddit custom audience id (1 to 64 letters, digits, underscores or single dots between them, with no spaces).';
 const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `aud_${i}`);
 
 describe('redditCustomAudiencesRefusal', () => {
@@ -53,6 +53,12 @@ describe('redditCustomAudiencesRefusal', () => {
     ['a target list, flag off', { customAudienceIds: ['a1'] }, false, { field: IN, message: OFF }],
     ['only an exclusion list, flag off', { customAudienceIds: [], excludedCustomAudienceIds: ['a1'] }, false, { field: EX, message: OFF }],
     ['valid lists', { customAudienceIds: ['67547345732543', 't2_abc'], excludedCustomAudienceIds: ['A_1'] }, true, null],
+    ['a dotted id, as Reddit issues them (#7265)', { customAudienceIds: ['ca.129482487242828'], excludedCustomAudienceIds: ['ca.1.2'] }, true, null],
+    ['a leading dot', { customAudienceIds: ['x', '.1'] }, true, { field: IN, message: BAD_ID }],
+    ['a trailing dot', { customAudienceIds: ['x', 'ca.'] }, true, { field: IN, message: BAD_ID }],
+    ['a doubled dot', { customAudienceIds: ['x', 'ca..1'] }, true, { field: IN, message: BAD_ID }],
+    ['a 64-character dotted id', { customAudienceIds: [`ca.${'1'.repeat(61)}`] }, true, null],
+    ['a 65-character dotted id', { customAudienceIds: ['x', `ca.${'1'.repeat(62)}`] }, true, { field: IN, message: BAD_ID }],
     ['a 64-character id', { customAudienceIds: ['a'.repeat(64)] }, true, null],
     ['a 65-character id', { customAudienceIds: ['x', 'a'.repeat(65)] }, true, { field: IN, message: BAD_ID }],
     ['an empty id', { customAudienceIds: ['x', ''] }, true, { field: IN, message: BAD_ID }],
@@ -112,13 +118,17 @@ describe('redditCustomAudiencesFromPayload', () => {
     ['no audiences array', { account_id: 't2_acct', audiences: null }, undefined, null],
     [
       'rows camel-cased, sizes absent read as null',
-      { account_id: 't2_acct', audiences: [visitors, { id: 'b_2', name: 'Registrants', type: 'CUSTOMER_LIST', status: 'PENDING' }], truncated: true },
+      {
+        account_id: 't2_acct',
+        audiences: [visitors, { id: 'ca.129482487242828', name: 'Registrants', type: 'CUSTOMER_LIST', status: 'PENDING' }],
+        truncated: true,
+      },
       undefined,
       {
         accountId: 't2_acct',
         audiences: [
           { id: '67547345732543', name: 'KubeCon site visitors', type: 'PIXEL_RETARGETING', status: 'VALID', sizeLower: 1000, sizeUpper: 5000 },
-          { id: 'b_2', name: 'Registrants', type: 'CUSTOMER_LIST', status: 'PENDING', sizeLower: null, sizeUpper: null },
+          { id: 'ca.129482487242828', name: 'Registrants', type: 'CUSTOMER_LIST', status: 'PENDING', sizeLower: null, sizeUpper: null },
         ],
         truncated: true,
       },
@@ -194,7 +204,13 @@ describe('redditCustomAudienceAddRefusal', () => {
   it.each<[string, RedditCustomAudiencesDraft, 'customAudienceIds' | 'excludedCustomAudienceIds', string, string | null]>([
     ['a new id', picks([]), 'customAudienceIds', 'a1', null],
     ['an id already in the same list', picks(['a1']), 'customAudienceIds', 'a1', null],
-    ['an id with a space', picks([]), 'customAudienceIds', 'a 1', 'Enter a Reddit custom audience id: 1 to 64 letters, digits or underscores.'],
+    [
+      'an id with a space',
+      picks([]),
+      'customAudienceIds',
+      'a 1',
+      'Enter a Reddit custom audience id: 1 to 64 letters, digits, underscores or single dots between them.',
+    ],
     [
       'an id in the other list',
       picks(['a1']),

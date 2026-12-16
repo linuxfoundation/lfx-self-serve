@@ -5454,11 +5454,12 @@ export const DEFAULT_REDDIT_TARGETING_EXCLUSIONS: Readonly<RedditTargetingExclus
 export const REDDIT_CUSTOM_AUDIENCE_KEYS = ['customAudienceIds', 'excludedCustomAudienceIds'] as const;
 
 /**
- * One Reddit custom audience id: 1–64 letters, digits or underscores, compared exactly (never trimmed). Mirrors
- * `ValidCustomAudienceID` (`maxCustomAudienceIDLen` and `accountIDRe`) in lfx-v2-campaign-service
- * `internal/platform/reddit/custom_audiences.go` (#549).
+ * One Reddit custom audience id: 1–64 letters, digits and underscores in dot-separated runs, compared exactly (never
+ * trimmed). Live ids are dotted, like `ca.129482487242828` (#7265); a dot only sits between two runs, so a leading,
+ * trailing or doubled dot is refused. Mirrors `ValidCustomAudienceID` (`maxCustomAudienceIDLen` and
+ * `customAudienceIDRe`) in lfx-v2-campaign-service `internal/platform/reddit/custom_audiences.go` (#549, cs #802).
  */
-export const REDDIT_CUSTOM_AUDIENCE_ID_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
+export const REDDIT_CUSTOM_AUDIENCE_ID_PATTERN = /^(?=.{1,64}$)[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/;
 
 /** At most this many ids in EACH list: campaign-service's `MaxCustomAudienceIDs` (#549). */
 export const MAX_REDDIT_CUSTOM_AUDIENCE_IDS = 100;
