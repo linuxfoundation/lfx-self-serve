@@ -312,13 +312,22 @@ export class MailingListController {
         return;
       }
 
-      // The ETag is an extra upstream read, so only an editing client asks for it (`include_etag=true`).
+      // The ETag is an extra upstream read, so only an editing client asks for it (`include_etag=true`). It reads the source record by
+      // this id, so the id is checked first.
+      const wantsEtag = req.query['include_etag'] === 'true';
+      if (wantsEtag && !isMailingListId(id)) {
+        next(
+          ServiceValidationError.forField('id', 'Mailing List ID is invalid', {
+            operation: 'get_mailing_list_by_id',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
       let etag: string | undefined;
-      const mailingList = await this.mailingListService.getMailingListById(
-        req,
-        id,
-        req.query['include_etag'] === 'true' ? { onEtag: (value) => (etag = value) } : undefined
-      );
+      const mailingList = await this.mailingListService.getMailingListById(req, id, wantsEtag ? { onEtag: (value) => (etag = value) } : undefined);
 
       logger.success(req, 'get_mailing_list_by_id', startTime, {
         mailing_list_id: id,

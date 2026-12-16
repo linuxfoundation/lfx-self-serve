@@ -181,7 +181,7 @@ export class MailingListService {
   /** Reads a member for an edit, with the ETag the update must send back as `If-Match` (null when upstream sent none). */
   public getMemberForEdit(mailingListId: string, memberId: string): Observable<{ member: MailingListMember; etag: string | null }> {
     return this.http
-      .get<MailingListMember>(`${this.baseUrl}/${mailingListId}/members/${memberId}`, { observe: 'response' })
+      .get<MailingListMember>(`${this.baseUrl}/${encodeURIComponent(mailingListId)}/members/${encodeURIComponent(memberId)}`, { observe: 'response' })
       .pipe(map((response) => ({ member: response.body as MailingListMember, etag: this.strongEtag(response.headers.get(HTTP_HEADERS.ETAG)) })));
   }
 

@@ -315,6 +315,10 @@ export class MailingListService {
   /**
    * Fetches a single mailing list by ID. The detail comes from the query index, which carries no ETag, so a caller that is about to
    * edit passes `onEtag` and the revision is read from the source record in parallel; every other read makes no extra call.
+   *
+   * Limitation: the body is the index document and the ETag is the source record's revision, so while the index lags a write the
+   * body can be older than its ETag. An edit built from that body is then not refused. The index catches up within moments of a
+   * write (updates wait for it), so the window is short, but the ETag does not guarantee the body is the latest revision.
    */
   public async getMailingListById(req: Request, mailingListId: string, options?: { onEtag?: (etag: string) => void }): Promise<GroupsIOMailingList> {
     const etagRead = options?.onEtag

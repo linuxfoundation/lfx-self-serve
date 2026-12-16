@@ -131,7 +131,10 @@ export class ManageMemberModalComponent {
           catchError(() => EMPTY),
           takeUntilDestroyed()
         )
-        .subscribe((read) => (this.editRead = read));
+        .subscribe((read) => {
+          this.editRead = read;
+          this.refreshUntouchedFields(read.member);
+        });
 
       // Name and email are immutable in edit mode
       this.form.get('first_name')?.disable();
@@ -197,6 +200,19 @@ export class ManageMemberModalComponent {
 
   public onCancel(): void {
     this.ref.close();
+  }
+
+  /**
+   * The dialog opens from a table row that can be older than the record the ETag was read from. Bring the editable fields the user
+   * has not touched up to that read, so a save can't send an old value with a current ETag and overwrite someone else's change.
+   */
+  private refreshUntouchedFields(fresh: MailingListMember): void {
+    for (const field of ['job_title', 'organization'] as const) {
+      const control = this.form.get(field);
+      if (control && !control.dirty) {
+        control.setValue(fresh[field] || '', { emitEvent: false });
+      }
+    }
   }
 
   private handleSuccess(_member: MailingListMember, message: string): void {

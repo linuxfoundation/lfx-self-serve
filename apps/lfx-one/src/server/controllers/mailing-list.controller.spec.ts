@@ -229,6 +229,13 @@ describe('MailingListController ETag and If-Match', () => {
       expect(res.json).toHaveBeenCalledWith({ uid: LIST_ID });
     });
 
+    it('rejects an invalid id with a 400 before any read when include_etag=true', async () => {
+      await controller.getMailingListById(etagReq({ id: '../x' }, { query: { include_etag: 'true' } }), etagRes(), next as NextFunction);
+
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+      expect(mocks.getMailingListById).not.toHaveBeenCalled();
+    });
+
     it('sets no header when upstream sent no ETag', async () => {
       mocks.getMailingListById.mockResolvedValue({ uid: LIST_ID });
       const res = etagRes();
