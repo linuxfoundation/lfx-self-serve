@@ -286,4 +286,15 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     expect(refreshAccess).toHaveBeenCalledWith(PROJECT_UID);
     expect(text('project-cla-group-detail-title')).toBe('Synthetic Project CLA');
   });
+
+  it('renders loading on the server without asking EasyCLA, so a tab click made before hydration is not dropped (#7284)', async () => {
+    TestBed.overrideProvider(PLATFORM_ID, { useValue: 'server' });
+
+    await render();
+
+    expect(query('project-cla-group-detail-loading')).not.toBeNull();
+    expect(query('project-cla-group-detail-tabs')).toBeNull();
+    expect(getAccess).not.toHaveBeenCalled();
+    expect(getClaGroup).not.toHaveBeenCalled();
+  });
 });

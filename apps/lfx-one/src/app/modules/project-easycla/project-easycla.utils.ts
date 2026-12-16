@@ -9,21 +9,21 @@ export function projectNotActiveDetail(project: Project): string {
   return `${project.name} is ${project.stage || 'not Active'}.`;
 }
 
-export function projectClaFailureState(error: unknown, isBrowser: boolean): ProjectClaFailureState {
+export function projectClaFailureState(error: unknown): ProjectClaFailureState {
   if (error instanceof HttpErrorResponse) {
     const code = (error.error as { code?: unknown } | null)?.code;
     // The browser guard has already let this user in, so a server refusal here must stay retryable.
-    if (code === PROJECT_CLA_ERROR_CODES.lensDisabled) return isBrowser ? { kind: 'unavailable' } : { kind: 'loading' };
+    if (code === PROJECT_CLA_ERROR_CODES.lensDisabled) return { kind: 'unavailable' };
     if (code === PROJECT_CLA_ERROR_CODES.projectUnavailable) return { kind: 'not-available' };
     if (error.status === 403) return { kind: 'no-access' };
   }
   return { kind: 'unavailable' };
 }
 
-export function projectClaGroupDetailFailureState(error: unknown, isBrowser: boolean): ProjectClaGroupDetailPageState {
+export function projectClaGroupDetailFailureState(error: unknown): ProjectClaGroupDetailPageState {
   if (error instanceof HttpErrorResponse) {
     const code = (error.error as { code?: unknown } | null)?.code;
     if ((typeof code === 'string' && PROJECT_CLA_NOT_FOUND_CODES.has(code)) || error.status === 400) return { kind: 'not-found' };
   }
-  return projectClaFailureState(error, isBrowser);
+  return projectClaFailureState(error);
 }
