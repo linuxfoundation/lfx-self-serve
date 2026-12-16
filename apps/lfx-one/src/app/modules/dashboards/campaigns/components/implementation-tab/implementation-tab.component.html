@@ -222,6 +222,10 @@
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-demand-gen-audience-held-live">
   {{ demandGenAudienceHeldMessage() }}
 </div>
+<!-- Why Create is held for a Demand Gen ad group with no audience (#7219), announced as the visible message appears. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-demand-gen-no-audience-hold-live">
+  {{ demandGenNoAudienceHold() ?? '' }}
+</div>
 <!-- Why Create is held for Demand Gen demographics, the single ad group's held while split, and retained ones the request cannot carry. -->
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-demand-gen-demographics-error-live">
   {{ demandGenDemographicsError() ?? '' }}

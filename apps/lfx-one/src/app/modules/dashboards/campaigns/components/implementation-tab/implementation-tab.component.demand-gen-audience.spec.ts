@@ -140,6 +140,7 @@ describe('ImplementationTabComponent demand gen audience', () => {
     await setup();
     const c = seedDemandGen();
     expect(query('implementation-demand-gen-no-audience-hold')?.textContent?.trim()).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD);
+    expect(query('implementation-demand-gen-no-audience-hold-live')?.textContent?.trim()).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD);
     expect(c['canSubmit']()).toBe(false);
 
     c['onDemandGenAudiencePicked'](null, AUDIENCE_B);
