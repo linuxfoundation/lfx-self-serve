@@ -2,11 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 import { REGISTRATION_RESOLVE_TIMEOUT_MS } from '@lfx-one/shared/constants';
-import { isCventHost, mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
+import { extractLinkCodeFromUrl, isCventHost, mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
 import { EventRegistration, NativeRegistrationStatus, RegistrationAnswer, RegistrationModeSource, RegistrationResolverInput } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { FlagBackedRegistrationModeSource } from './registration-mode-source.service';
+
+/** Each event's own deadline, inside the whole-list cap (`REGISTRATION_RESOLVE_TIMEOUT_MS`, the outer safety net): a slow event falls back alone. */
+const PER_EVENT_DEADLINE_MS = Math.floor(REGISTRATION_RESOLVE_TIMEOUT_MS * 0.75);
+
+/** The `link_code` the source asks the event service about for this row (same derivation as `FlagBackedRegistrationModeSource`). */
+function linkCodeOf(input: RegistrationResolverInput): string | null {
+  return extractLinkCodeFromUrl(input.registrationUrl) ?? extractLinkCodeFromUrl(input.eventUrl);
+}
 
 /**
  * Decides, per event, how Register works (#6530 D1-D6): `{ mode, url }`. The UI never decides.
@@ -32,8 +40,8 @@ export class RegistrationModeResolver {
   }
 
   /**
-   * Resolves a list of events, asking the source once per distinct slug. Rejects after `REGISTRATION_RESOLVE_TIMEOUT_MS` so a slow read
-   * cannot hold a list response; callers fall back to the legacy registration URL.
+   * Resolves a list of events, asking the source once per distinct slug. Each event has its own deadline (a slow one falls back to the legacy URL alone); the whole list
+   * still rejects after `REGISTRATION_RESOLVE_TIMEOUT_MS` as an outer safety net, and callers then fall back to the legacy registration URL.
    */
   public async resolveMany(req: Request, inputs: RegistrationResolverInput[]): Promise<EventRegistration[]> {
     let timer: NodeJS.Timeout | undefined;
@@ -48,20 +56,35 @@ export class RegistrationModeResolver {
   }
 
   private async resolveAll(req: Request, inputs: RegistrationResolverInput[]): Promise<EventRegistration[]> {
-    // One answer per distinct slug (#7288): a list never asks the source twice for the same event.
+    // One answer per distinct event (#7288): slug plus the link code the source reads from the row, because two rows can share a slug and name
+    // different events through their registration links. Each answer has its own deadline, so one slow event falls back alone.
     const answers = new Map<string, Promise<RegistrationAnswer>>();
     return Promise.all(
       inputs.map(async (input) => {
         if (!input.slug) return this.decide('off', input);
-        let pending = answers.get(input.slug);
+        const key = `${input.slug}\u0000${linkCodeOf(input) ?? ''}`;
+        let pending = answers.get(key);
         if (!pending) {
-          pending = this.answer(req, input);
-          answers.set(input.slug, pending);
+          pending = this.answerWithin(req, input);
+          answers.set(key, pending);
         }
         const { status, cventRegistrationUrl } = await pending;
         return this.decide(status, input, undefined, cventRegistrationUrl);
       })
     );
+  }
+
+  /** The source's answer, or `off` (the legacy link) when it takes longer than the per-event deadline or fails. Never rejects. */
+  private async answerWithin(req: Request, input: RegistrationResolverInput): Promise<RegistrationAnswer> {
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<RegistrationAnswer>((resolve) => {
+      timer = setTimeout(() => resolve({ status: 'off' }), PER_EVENT_DEADLINE_MS);
+    });
+    try {
+      return await Promise.race([this.answer(req, input).catch((): RegistrationAnswer => ({ status: 'off' })), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async answer(req: Request, input: RegistrationResolverInput): Promise<RegistrationAnswer> {
