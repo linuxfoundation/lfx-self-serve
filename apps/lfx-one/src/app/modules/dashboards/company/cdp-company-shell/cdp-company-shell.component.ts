@@ -37,7 +37,7 @@ const NO_COMPANY: CdpCompanyShellView = { state: 'no-company', page: null };
  * - A merged id moves to its surviving CDP id on the same section; a B2B-linked id moves to that company's Company
  *   Lens home. Both replace the address.
  * - A company below the search rule renders its low-activity state with no counts and no section.
- * - Otherwise the routed page. The Overview and Projects are the Company Lens pages a non-member company gets and
+ * - Otherwise the routed page. The Overview, Projects and People are the Company Lens pages a non-member company gets and
  *   render their own page header: nothing in them marks the company as a CDP company. Every other section keeps the
  *   company header here. Counts and labels only: no edit, invite, permission or settings control, and no way into the
  *   B2B Profile editor.
@@ -74,18 +74,18 @@ export class CdpCompanyShellComponent {
     ),
     { initialValue: this.route.snapshot.firstChild?.routeConfig?.path }
   );
-  /** The routed page when it is one of the Company Lens account pages (Overview, Projects); null otherwise. */
+  /** The routed page when it is one of the Company Lens account pages (Overview, Projects, People); null otherwise. */
   private readonly accountPage: Signal<CdpSectionKey | null> = computed(() => {
     const section = this.section();
     return isCdpSectionKey(section) && CDP_COMPANY_ACCOUNT_PAGE_KEYS.includes(section) ? section : null;
   });
-  /** The Overview and Projects render their own page header, so the company header here is left out on them. */
+  /** The Overview, Projects and People render their own page header, so the company header here is left out on them. */
   protected readonly showCompanyHeader: Signal<boolean> = computed(() => this.accountPage() === null);
   protected readonly view: Signal<CdpCompanyShellView> = this.initView();
   protected readonly state = computed(() => this.view().state);
   protected readonly company = computed(() => this.view().page?.company ?? null);
   /**
-   * The Overview and Projects are the routed pages with no section loader of their own, so their off state is decided
+   * The Overview, Projects and People are the routed pages with no section loader of their own, so their off state is decided
    * here: off unless the page explicitly reports it `on`, as the section loader decides, so a payload from an older pod
    * that does not list it never opens it.
    */

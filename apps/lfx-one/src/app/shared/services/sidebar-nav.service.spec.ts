@@ -1016,6 +1016,30 @@ describe('SidebarNavService', () => {
     });
   });
 
+  // #6611: a CDP company's People page reuses the account People page.
+  it('links People on a CDP company page when the page reports it on', () => {
+    const cdpId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+    activeLens.set('org');
+    cdpContext.set({
+      cdpId,
+      settled: true,
+      page: {
+        state: 'ok',
+        company: { cdpId, name: 'Acme Motors' },
+        sections: [
+          { key: 'overview', state: 'on' },
+          { key: 'people', state: 'on' },
+        ],
+      },
+    } as CdpCompanyNavContext);
+
+    const flatten = (items: SidebarMenuItem[]): SidebarMenuItem[] => items.flatMap((item) => [item, ...flatten(item.items ?? [])]);
+    const people = flatten(TestBed.inject(SidebarNavService).sidebarItems()).find((item) => item.testId === 'sidebar-cdp-people');
+
+    expect(people).toEqual(expect.objectContaining({ label: 'People', routerLink: `/company/${cdpId}/people` }));
+    expect(people?.disabled).toBeFalsy();
+  });
+
   describe('the all employee view hides Memberships (#5855)', () => {
     const MEMBERSHIPS_LINK = '/company/acme-inc/memberships';
 

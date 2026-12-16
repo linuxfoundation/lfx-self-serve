@@ -1,7 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_COMPANY_ERROR_CODES, CDP_COMPANY_ID_PATTERN, CDP_OVERVIEW_COMPANY_LOCALS_KEY, CDP_VIEW_OUTCOME_LOCALS_KEY } from '@lfx-one/shared/constants';
+import {
+  CDP_COMPANY_ERROR_CODES,
+  CDP_COMPANY_ID_PATTERN,
+  CDP_OVERVIEW_COMPANY_LOCALS_KEY,
+  CDP_VIEW_OUTCOME_LOCALS_KEY,
+  ORG_TRAINING_PEOPLE_VIEW,
+  ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM,
+} from '@lfx-one/shared/constants';
 import type { CdpAccountPageKey, CdpCompanyErrorBody, CdpOverviewCompany } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
@@ -13,8 +20,8 @@ import { CdpCompanyService } from '../services/cdp-company.service';
 const cdpCompanyService = new CdpCompanyService();
 
 /**
- * Key resolver of the Company Lens endpoints a CDP company shares with an account (lfx-self-serve#2092): the Overview
- * and the Projects page. Each is keyed by a company id the caller supplies, and the id's shape decides which company it
+ * Key resolver of the Company Lens endpoints a CDP company shares with an account (lfx-self-serve#2092): the Overview,
+ * the Projects page and the People page. Each is keyed by a company id the caller supplies, and the id's shape decides which company it
  * names and which check authorizes it:
  *
  * - an account id (or anything that is not a CDP id) is passed on untouched, to the route's own access check and its
@@ -27,7 +34,11 @@ const cdpCompanyService = new CdpCompanyService();
  * `ROLE_GRANTS_UNAVAILABLE`; a CDP id that opens no page with counts answers 404. Every CDP answer is logged once as a
  * `cdp_company_view` of the section.
  */
-function cdpKeyGate(readKey: (req: Request) => string | undefined, section: CdpAccountPageKey, handler: RequestHandler): RequestHandler {
+function cdpKeyGate(
+  readKey: (req: Request) => string | undefined,
+  section: CdpAccountPageKey | ((req: Request) => CdpAccountPageKey),
+  handler: RequestHandler
+): RequestHandler {
   // Named so the router specs can prove every shared route runs this resolver first.
   return async function cdpCompanyKeyResolver(req: Request, res: Response, next: NextFunction): Promise<void> {
     const key = readKey(req);
@@ -48,7 +59,7 @@ function cdpKeyGate(readKey: (req: Request) => string | undefined, section: CdpA
         return;
       }
 
-      logCdpCompanyViewOnFinish(req, res, key, section);
+      logCdpCompanyViewOnFinish(req, res, key, typeof section === 'function' ? section(req) : section);
 
       const company = await cdpCompanyService.getOverviewCompany(req, key);
       if (!company.ok) {
@@ -81,7 +92,25 @@ export function cdpProjectsByOrgUidParam(handler: RequestHandler): RequestHandle
   return cdpKeyGate((req) => req.params['orgUid'], 'projects', handler);
 }
 
-/** The CDP company the key resolver admitted for this request (Overview or Projects). Throws when the resolver did not run: a handler is never reached without it. */
+/** The resolver for `/api/orgs/:orgUid/lens/people/*` and the Trainees tab's training reads, the People page, keyed by the `:orgUid` path parameter. */
+export function cdpPeopleByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'people', handler);
+}
+
+/**
+ * The resolver for `/api/orgs/:orgUid/lens/training/stats`, read by the Overview tile and by the People → Trainees cards:
+ * the Trainees tab asks for its people-list view (`?view=people`), anything else is the Overview's read.
+ */
+export function cdpTrainingStatsByOrgUidParam(overview: RequestHandler, people: RequestHandler): RequestHandler {
+  const isPeopleView = (req: Request): boolean => getStringQueryParam(req, ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM) === ORG_TRAINING_PEOPLE_VIEW;
+  return cdpKeyGate(
+    (req) => req.params['orgUid'],
+    (req) => (isPeopleView(req) ? 'people' : 'overview'),
+    (req, res, next) => (isPeopleView(req) ? people : overview)(req, res, next)
+  );
+}
+
+/** The CDP company the key resolver admitted for this request (Overview, Projects or People). Throws when the resolver did not run: a handler is never reached without it. */
 export function cdpOverviewCompanyOf(res: Response): CdpOverviewCompany {
   const company = res.locals[CDP_OVERVIEW_COMPANY_LOCALS_KEY] as CdpOverviewCompany | undefined;
   if (!company) {

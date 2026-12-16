@@ -16,7 +16,7 @@ import type {
   PersonDrawerTab,
 } from '@lfx-one/shared/interfaces';
 import { keyContactEmailLookupIds } from '@lfx-one/shared/utils';
-import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { catchError, map, Observable, of, switchMap } from 'rxjs';
 
 /** The opener supplied nothing to look up: no address request is made. */
@@ -25,6 +25,14 @@ const NO_IDENTITY_COMPANY_EMAILS: OrgPersonCompanyEmailsResponse = {
   primaryEmail: null,
   companyEmailsStatus: 'unavailable',
   companyEmailsReason: 'no_identity',
+};
+
+/** A CDP company has no Salesforce account, so no company addresses: no address request is made. */
+const NO_COMPANY_ACCOUNT_EMAILS: OrgPersonCompanyEmailsResponse = {
+  companyEmails: [],
+  primaryEmail: null,
+  companyEmailsStatus: 'unavailable',
+  companyEmailsReason: 'no_company_account',
 };
 
 /** No identity to look up, or the opener already supplied the roles: either way the request is not made. */
@@ -68,7 +76,7 @@ function companyEmailsRequest(orgUid: string, context: PersonDrawerContext | nul
 })
 export class PersonDetailDrawerService {
   private readonly http = inject(HttpClient);
-  private readonly accountContext = inject(AccountContextService);
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
 
   private readonly _activeContext = signal<PersonDrawerContext | null>(null);
   public readonly activeContext = this._activeContext.asReadonly();
@@ -84,7 +92,10 @@ export class PersonDetailDrawerService {
   private readonly _openedOrgUid = signal<string | null | undefined>(undefined);
   /** The selection the drawer was opened under; an opener's own organization (a roll-up row's company) holds only while it stays selected. */
   private readonly _openedSelectedUid = signal<string | null | undefined>(undefined);
-  private readonly selectedUid = computed(() => this.accountContext.selectedAccount().uid);
+  // The company on screen: the selected account, or a CDP company on its People page (lfx-self-serve#2092).
+  private readonly selectedUid = computed(() => this.lensCompany.company().lensKey);
+  /** A CDP company has no key contacts or company addresses: the drawer shows both unavailable and requests neither. */
+  public readonly isCdp = this.lensCompany.isCdp;
   private readonly openerOrganization = computed(() => {
     const organization = this._activeContext()?.organization;
     return organization && this._openedSelectedUid() === this.selectedUid() ? organization : null;
@@ -92,7 +103,7 @@ export class PersonDetailDrawerService {
 
   public readonly orgUid = computed(() => this.openerOrganization()?.accountId ?? this.selectedUid());
   // Activity, addresses and roles are separate requests off the same key, so none waits on another.
-  private readonly detailRequest = computed(() => ({ orgUid: this.orgUid(), context: this._activeContext() }));
+  private readonly detailRequest = computed(() => ({ orgUid: this.orgUid(), context: this._activeContext(), cdp: this.isCdp() }));
   /**
    * Opener-supplied roles, but only while the organization they were read under is still selected. The
    * drawer stays open across an account switch and every other read drops its stale answer at once; a
@@ -149,6 +160,9 @@ export class PersonDetailDrawerService {
   private readonly emailsResult = toSignal(
     toObservable(this.emailsRequest).pipe(
       switchMap((request): Observable<OrgPersonCompanyEmailsResponse & { request: typeof request }> => {
+        if (request.cdp) {
+          return of({ request, ...NO_COMPANY_ACCOUNT_EMAILS });
+        }
         const lookup = request.orgUid ? companyEmailsRequest(request.orgUid, request.context) : null;
         // Nobody to look up: no address request at all.
         if (!lookup) {
@@ -182,8 +196,8 @@ export class PersonDetailDrawerService {
     toObservable(this.keyContactsRequest).pipe(
       switchMap((request): Observable<OrgDrawerKeyContactsResult & { request: typeof request }> => {
         const path = request.orgUid ? personPath(request.orgUid, request.context) : null;
-        // Tab never opened, nothing to look up, or the opener handed us the roles already — no request at all.
-        if (!path || !request.keyContactsRequested || request.supplied) {
+        // Tab never opened, nothing to look up, the opener handed us the roles already, or a CDP company — no request at all.
+        if (!path || !request.keyContactsRequested || request.supplied || request.cdp) {
           return of({ request, ...NO_KEY_CONTACTS });
         }
         // The person-key route resolves the roster username itself; nothing identity-bearing goes in the URL.
@@ -225,8 +239,8 @@ export class PersonDetailDrawerService {
   public readonly detail = computed<OrgAllEmployeeDetail | null>(() => this.currentDetail()?.detail ?? null);
 
   public readonly emailsLoading = computed(() => {
-    const { orgUid, context } = this.detailRequest();
-    return !!(orgUid && context && companyEmailsRequest(orgUid, context) && !this.currentEmails());
+    const { orgUid, context, cdp } = this.detailRequest();
+    return !!(orgUid && context && !cdp && companyEmailsRequest(orgUid, context) && !this.currentEmails());
   });
   public readonly emailError = computed(() => {
     const result = this.currentEmails();
@@ -243,14 +257,15 @@ export class PersonDetailDrawerService {
   /** The listed addresses known only from a key-contact record. */
   public readonly keyContactRecordEmails = computed<string[]>(() => this.currentEmails()?.keyContactRecordEmails ?? []);
   /** The display name of the organization the person is read under, for the address copy; `company` when it has none yet. */
-  public readonly companyName = computed(() => (this.openerOrganization()?.name ?? this.accountContext.selectedAccount().accountName)?.trim() || 'company');
+  public readonly companyName = computed(() => (this.openerOrganization()?.name ?? this.lensCompany.company().name)?.trim() || 'company');
 
   /** Supplied roles win over the fetch, the way `governanceSeats` does for Governance. */
   public readonly keyContacts = computed<OrgKeyContactAssignment[]>(() => this.suppliedKeyContacts() ?? this.currentKeyContacts()?.assignments ?? []);
   public readonly keyContactsLoading = computed(() => {
-    const { orgUid, context, keyContactsRequested } = this.keyContactsRequest();
+    const { orgUid, context, keyContactsRequested, cdp } = this.keyContactsRequest();
     return !!(
       keyContactsRequested &&
+      !cdp &&
       orgUid &&
       context &&
       !this.suppliedKeyContacts() &&

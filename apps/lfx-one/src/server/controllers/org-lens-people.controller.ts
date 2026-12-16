@@ -2,33 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 import {
-  DEFAULT_ORG_EMPLOYMENT,
-  DEFAULT_ORG_EVENTS_PARTICIPATION,
   EMAIL_REGEX,
-  ORG_EMPLOYMENT_OPTIONS,
   ORG_KEY_CONTACT_EMAIL_LOOKUP_MAX_IDS,
   ORG_LENS_DEFAULT_TIME_RANGE,
-  ORG_LENS_TIME_RANGES,
   ORG_PEOPLE_COMPANY_QUERY_PARAM,
   ORG_PERSON_MAINTAINER_ROLES_DEFAULT_RANGE,
-  PERSON_KEY_PATTERN,
 } from '@lfx-one/shared/constants';
-import type {
-  OrgAllEmployeesResponse,
-  OrgEmploymentFilter,
-  OrgLensTimeRange,
-  OrgPeopleFamilyScope,
-  OrgProjectScope,
-  ReassignCommitteeMemberBody,
-} from '@lfx-one/shared/interfaces';
+import type { OrgPeopleFamilyScope, ReassignCommitteeMemberBody } from '@lfx-one/shared/interfaces';
 import {
   agreedUsername,
   isFilterSafeIdentifier,
   isFilterSafeUsername,
   isKeyContactRecordId,
   isOrgLensTimeRange,
-  normalizeLegacyOrgLensTimeRange,
-  parseOrgEmploymentFilter,
   parseOrgProjectScope,
 } from '@lfx-one/shared/utils';
 import { isOrgRollUpSegment } from '@lfx-one/shared/utils/org-lens-url.utils';
@@ -41,6 +27,13 @@ import { withResolvedCompanyEmailStatus } from '../helpers/org-people-company-em
 import { assertOrgUid } from '../helpers/org-uid.helper';
 import { parseOptionalOrgCommitFilters, parseOrgCommitFilters, parseOrgScope, parseOrgTeamMembers } from '../helpers/org-commit-filters.helper';
 import { parseOrgEventsFilters } from '../helpers/org-events-filters.helper';
+import {
+  assertPersonKey,
+  parseContributorsEmployment,
+  parsePeopleTimeRange,
+  readEventAttendeesTotal,
+  withEventAttendeesTotal,
+} from '../helpers/org-people-request.helper';
 import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
 import { getStringQueryParam } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
@@ -113,10 +106,10 @@ export class OrgLensPeopleController {
         : this.service.getAllEmployees(orgUid, range, filters, teamMembers, orgScope);
       const [roster, eventAttendeesTotal, companyEmailKeys] = await Promise.all([
         rosterRead,
-        this.readEventAttendeesTotal(req, orgUid, range, filters.projectScope),
+        readEventAttendeesTotal(req, operation, this.eventAttendeesService, orgUid, range, filters.projectScope),
         this.service.getCompanyEmailKeys(req, orgUid),
       ]);
-      const withAttendees = this.withEventAttendeesTotal(roster, eventAttendeesTotal);
+      const withAttendees = withEventAttendeesTotal(roster, eventAttendeesTotal);
       const { response, uncoveredUsernames, uncoveredKeyContacts } = await withResolvedCompanyEmailStatus(
         req,
         this.service,
@@ -207,7 +200,7 @@ export class OrgLensPeopleController {
 
     try {
       assertOrgUid(orgUid, 'get_org_lens_people_detail');
-      this.assertPersonKey(personKey, 'get_org_lens_people_detail');
+      assertPersonKey(personKey, 'get_org_lens_people_detail');
       const range = parsePeopleTimeRange(getStringQueryParam(req, 'range'), 'range', 'get_org_lens_people_detail') ?? ORG_PERSON_MAINTAINER_ROLES_DEFAULT_RANGE;
       const codeFilters = parseOptionalOrgCommitFilters(req, 'get_org_lens_people_detail');
       // The opener's Team members pick rides with its code filters (lfx-self-serve#4685); a code-free open counts everyone.
@@ -248,7 +241,7 @@ export class OrgLensPeopleController {
 
     try {
       assertOrgUid(orgUid, operation);
-      this.assertPersonKey(personKey, operation);
+      assertPersonKey(personKey, operation);
       const startTime = logger.startOperation(req, operation, { org_uid: orgUid, person_key: personKey });
 
       const range = getStringQueryParam(req, 'range');
@@ -388,7 +381,7 @@ export class OrgLensPeopleController {
 
     try {
       assertOrgUid(orgUid, operation);
-      this.assertPersonKey(personKey, operation);
+      assertPersonKey(personKey, operation);
       const startTime = logger.startOperation(req, operation, { org_uid: orgUid, person_key: personKey });
 
       const identity = await this.service.getPersonKeyContactsIdentity(req, orgUid, personKey);
@@ -750,43 +743,6 @@ export class OrgLensPeopleController {
   }
 
   /**
-   * The All Employees Event Attendees tile is the number the People -> Event Attendees tab shows as Attendees at its defaults
-   * (Employee match, registered or attended; lfx-self-serve#4598, #5158, #5315): the same warehouse summary row, through the same reader and
-   * cache entry, so the two cannot drift. Events are LF constructs, so the Non-LF project scope keeps the listed-employee count
-   * (`undefined`), as does the unranged roster read. A summary that cannot be read gives `null`, which marks the tile unavailable
-   * instead of counting something else; it never fails the roster, and it never rejects.
-   */
-  private async readEventAttendeesTotal(
-    req: Request,
-    orgUid: string,
-    range: OrgLensTimeRange | null,
-    projectScope: OrgProjectScope
-  ): Promise<number | null | undefined> {
-    if (range === null || projectScope === 'non_lf') {
-      return undefined;
-    }
-    try {
-      const { attendeesCount } = await this.eventAttendeesService.readSummary(orgUid, range, DEFAULT_ORG_EVENTS_PARTICIPATION);
-      return attendeesCount;
-    } catch (error) {
-      logger.warning(req, 'get_org_lens_people_all', 'Event attendee summary read failed, the tile is marked unavailable', {
-        err: error,
-        org_uid: orgUid,
-      });
-      return null;
-    }
-  }
-
-  private withEventAttendeesTotal(response: OrgAllEmployeesResponse, eventAttendeesTotal: number | null | undefined): OrgAllEmployeesResponse {
-    if (eventAttendeesTotal === undefined) {
-      return response;
-    }
-    return eventAttendeesTotal === null
-      ? { ...response, eventAttendeesTotal }
-      : { ...response, eventAttendeesTotal, stats: { ...response.stats, eventAttendees: eventAttendeesTotal } };
-  }
-
-  /**
    * Who the org's key-contact assignments with these record ids name now (the per-caller cached read the Key Contacts
    * tab has already warmed): the lower-cased contact emails of the assignments found, which bind the record addresses
    * to the record's current holder, and the LF username they agree on — `null` when they agree on none or when any
@@ -818,15 +774,6 @@ export class OrgLensPeopleController {
         err: error,
       });
       return { username: null, withoutLfAccount: false, currentEmails: new Set() };
-    }
-  }
-
-  private assertPersonKey(personKey: string | undefined, operation: string): asserts personKey is string {
-    if (!personKey || typeof personKey !== 'string') {
-      throw ServiceValidationError.forField('personKey', 'personKey path parameter is required', { operation });
-    }
-    if (!PERSON_KEY_PATTERN.test(personKey)) {
-      throw ServiceValidationError.forField('personKey', 'Invalid personKey format', { operation });
     }
   }
 
@@ -873,39 +820,6 @@ function parseLiveFlag(req: Request): boolean {
   const raw = Array.isArray(value) ? value[value.length - 1] : value;
   if (raw === undefined) return false;
   return raw === '' || raw === 'true' || raw === '1';
-}
-
-/**
- * Validate a People time-range query param (`range` / `timeRange`): missing → `null` (each caller picks its default);
- * the legacy `12mo` → `365d`; any other unknown value → 400 (mirrors `parseEntityType` / `assertHealthMetricsRange`).
- */
-function parsePeopleTimeRange(raw: string | undefined, field: string, operation: string): OrgLensTimeRange | null {
-  if (!raw) {
-    return null;
-  }
-  const range = normalizeLegacyOrgLensTimeRange(raw);
-  if (!isOrgLensTimeRange(range)) {
-    throw ServiceValidationError.forField(field, `Invalid ${field} value. Allowed: ${ORG_LENS_TIME_RANGES.join(', ')}`, { operation });
-  }
-  return range;
-}
-
-/** Validate the Contributors `employment` query param: missing → everyone; an unknown value → 400 (mirrors {@link parseOrgCommitFilters}). */
-function parseContributorsEmployment(raw: string | undefined, operation: string): OrgEmploymentFilter {
-  if (!raw) {
-    return DEFAULT_ORG_EMPLOYMENT;
-  }
-  const employment = parseOrgEmploymentFilter(raw);
-  if (employment === null) {
-    throw ServiceValidationError.forField(
-      'employment',
-      `Invalid employment value. Allowed: ${ORG_EMPLOYMENT_OPTIONS.map((option) => option.value).join(', ')}`,
-      {
-        operation,
-      }
-    );
-  }
-  return employment;
 }
 
 /**

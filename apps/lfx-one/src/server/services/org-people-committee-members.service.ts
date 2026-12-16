@@ -50,7 +50,7 @@ export class OrgPeopleCommitteeMembersService {
     const { names: foundationNames, cachedHits, requested, resolved } = await enrichFoundationNames(req, nonBoard, this.projectService);
     const enrichDurationMs = Date.now() - enrichStartedAt;
     const assignments = nonBoard.map((s) => toAssignment(s, foundationNames));
-    const stats = this.computeStats(assignments);
+    const stats = committeeMemberStats(assignments);
 
     // Read endpoints log success at DEBUG, so this is the one production-visible line that splits
     // the tab's latency into the seat read and the foundation-name lookup.
@@ -115,20 +115,24 @@ export class OrgPeopleCommitteeMembersService {
     });
     return { orgUid, seat };
   }
+}
 
-  /** Filter-independent stats (FR-004): distinct emails / committees / foundations across the FULL roster. */
-  private computeStats(assignments: CommitteeMemberAssignment[]): CommitteeMemberStats {
-    const emails = new Set<string>();
-    const committees = new Set<string>();
-    const foundations = new Set<string>();
-    for (const a of assignments) {
-      if (a.person.email) emails.add(a.person.email);
-      if (a.committeeUid) committees.add(a.committeeUid);
-      // Count by projectUid, but fall back to the foundation slug when the UID is missing so the tile
-      // never shows 0 foundations while the table still renders foundation values (un-enriched seats).
-      const foundationKey = a.projectUid || a.foundationSlug;
-      if (foundationKey) foundations.add(foundationKey);
-    }
-    return { individualCount: emails.size, committeeCount: committees.size, foundationsCovered: foundations.size };
+/**
+ * Filter-independent stats: distinct people / committees / foundations across the FULL roster. A person is their email,
+ * or a CDP seat's person key; a seat with neither is not counted.
+ */
+export function committeeMemberStats(assignments: CommitteeMemberAssignment[]): CommitteeMemberStats {
+  const people = new Set<string>();
+  const committees = new Set<string>();
+  const foundations = new Set<string>();
+  for (const a of assignments) {
+    const person = a.person.email || a.person.personKey;
+    if (person) people.add(person);
+    if (a.committeeUid) committees.add(a.committeeUid);
+    // Count by projectUid, but fall back to the foundation slug when the UID is missing so the tile
+    // never shows 0 foundations while the table still renders foundation values (un-enriched seats).
+    const foundationKey = a.projectUid || a.foundationSlug;
+    if (foundationKey) foundations.add(foundationKey);
   }
+  return { individualCount: people.size, committeeCount: committees.size, foundationsCovered: foundations.size };
 }
