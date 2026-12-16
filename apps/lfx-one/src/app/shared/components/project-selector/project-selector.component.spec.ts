@@ -360,18 +360,29 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
       ]);
     });
 
-    it('synchronizes the active search when hybrid mode turns on without requesting browse rows', async () => {
+    it('synchronizes the active search only from the open popover when hybrid mode turns on', async () => {
       await build(false);
       await type('acme');
+      const hiddenSelector = TestBed.createComponent(ProjectSelectorComponent);
+      hiddenSelector.componentRef.setInput('lens', 'project');
+      // The desktop and mobile navbars mirror one layout-owned backdrop flag.
+      hiddenSelector.componentRef.setInput('isPanelOpen', fixture.componentInstance.isPanelOpen());
+      await hiddenSelector.whenStable();
+      expect(hiddenSelector.componentInstance.isPanelOpen()).toBe(true);
+
       const navigation = TestBed.inject(NavigationService);
       vi.mocked(navigation.setSearchTerm).mockClear();
       requestLoad.mockClear();
 
       fixture.componentRef.setInput('hybridMode', true);
+      hiddenSelector.componentRef.setInput('hybridMode', true);
       await fixture.whenStable();
+      await hiddenSelector.whenStable();
 
-      expect(navigation.setSearchTerm).toHaveBeenCalledWith('foundation', 'acme');
-      expect(navigation.setSearchTerm).toHaveBeenCalledWith('project', 'acme');
+      expect(vi.mocked(navigation.setSearchTerm).mock.calls).toEqual([
+        ['foundation', 'acme'],
+        ['project', 'acme'],
+      ]);
       expect(requestLoad).not.toHaveBeenCalled();
     });
 

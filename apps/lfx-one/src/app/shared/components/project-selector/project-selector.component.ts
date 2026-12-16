@@ -151,9 +151,10 @@ export class ProjectSelectorComponent {
 
     // A hybrid promotion while the panel is open (the post-hydration writer-summary lookup or a persona refresh) adds a
     // tab whose list nothing has asked for; ask now. A closed selector stays lazy until its next open or prefetch (#6981).
+    // Desktop and mobile share the backdrop flag; only the selector with a visible popover owns the search.
     toObservable(this.hybridMode)
       .pipe(
-        filter((hybrid) => hybrid && this.isPanelOpen()),
+        filter((hybrid) => hybrid && this.popoverRef()?.overlayVisible === true),
         takeUntilDestroyed()
       )
       .subscribe(() => {

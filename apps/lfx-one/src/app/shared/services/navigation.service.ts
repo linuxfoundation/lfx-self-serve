@@ -217,6 +217,11 @@ export class NavigationService {
 
   private applyDefaultSelection(lens: NavLens, page: LensPage): void {
     const state = this.getState(lens);
+    // A request can still be current for its list after the user leaves that lens. Its default pick no longer owns navigation.
+    if (this.lensService.activeLens() !== lens) {
+      state.pendingDefaultSelection.set(false);
+      return;
+    }
     const queryParams = this.router.parseUrl(this.router.url).queryParams;
     // Key presence drives URL writes (#949): do not inject ?project= onto entity URLs that omit it.
     // Slug truthiness drives skip: empty `?project=` matches the guard (`if (!slug)`) and must not

@@ -622,6 +622,32 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(t.projectContext.setProject).toHaveBeenCalledWith(expect.objectContaining({ uid: 'p1' }), false);
   });
 
+  it('does not redirect away from another lens when an old default continuation fails', () => {
+    vi.spyOn(console, 'error').mockReturnValue(undefined);
+    const continuation = new Subject<LensItemsResponse>();
+    const t = setup();
+    t.http.get.mockReturnValueOnce(of(page({ next_page_token: 'cursor-2' }))).mockReturnValueOnce(continuation);
+    const service = t.create();
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+    expect(t.lastCall().params.get('page_token')).toBe('cursor-2');
+
+    t.activeLens.set('org');
+    t.tick();
+    continuation.error(new Error('network'));
+
+    expect(service.hasMore('project')()).toBe(false);
+    expect(t.http.get).toHaveBeenCalledTimes(2);
+    expect(t.messageService.add).not.toHaveBeenCalled();
+    expect(t.projectContext.clearProject).not.toHaveBeenCalled();
+    expect(t.lensService.setLens).not.toHaveBeenCalled();
+
+    t.activeLens.set('project');
+    t.tick();
+    expect(t.http.get).toHaveBeenCalledTimes(3);
+    expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('default');
+    expect(t.projectContext.setProject).toHaveBeenCalledWith(expect.objectContaining({ uid: 'p1' }), false);
+  });
+
   it('lets a default pick supersede a prefetch already in flight', () => {
     const prefetch = new Subject<LensItemsResponse>();
     const t = setup({ activeLens: 'foundation', selectedFoundation: SAVED_FOUNDATION });
