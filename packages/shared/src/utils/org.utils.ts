@@ -71,8 +71,8 @@ export function matchesOrgQuery(org: Pick<OrganizationSuggestion, 'name'>, query
  * in favor of the richer record — unless the domainless row carries an `id`
  * and the name maps to 2+ different domains, in which case it can't be
  * attributed to any one of them and survives as its own row.
- * Work-history search also keeps distinct CDP IDs when the same name is shared,
- * rather than using the name to infer that a directory result is the same company.
+ * Work-history search also keeps distinct CDP IDs when the same name is shared.
+ * When a resolved row can be enriched by a directory match, it keeps its position.
  */
 export function mergeOrgSuggestions(
   local: OrganizationSuggestion[],
@@ -133,11 +133,15 @@ export function mergeOrgSuggestions(
       const domained = domainedByName.get(name);
       const domainedId = domained && idByDomainKey.get(normalizeOrgKey(domained));
       const resolvesElsewhere = preserveDistinctCdpIds && org.id && domainedId && domainedId !== org.id;
-      if (domained && !resolvesElsewhere && (nameIsUnambiguous || !org.id)) {
-        continue;
-      }
       const preservedId = nameIsUnambiguous ? idByName.get(name) : org.id;
-      const finalOrg = preservedId && !org.id ? { ...org, id: preservedId } : org;
+      let finalOrg = preservedId && !org.id ? { ...org, id: preservedId } : org;
+      if (domained && !resolvesElsewhere && (nameIsUnambiguous || !org.id)) {
+        if (!preserveDistinctCdpIds || !org.id) {
+          continue;
+        }
+        // Enrich the resolved hit now so it keeps its rank; the later directory row dedupes by domain.
+        finalOrg = { ...domained, id: org.id };
+      }
       const key = normalizeOrgKey(finalOrg, preserveDistinctCdpIds);
       if (seen.has(key)) {
         continue;

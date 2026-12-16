@@ -192,4 +192,15 @@ describe('mergeOrgSuggestions', () => {
     expect(mergeOrgSuggestions([], suggestions, true)).toEqual([exact, partial]);
     expect(mergeOrgSuggestions([], suggestions)).toEqual([exact]);
   });
+
+  it('keeps an exact CDP match ahead of partial matches when enriching it with a directory row', () => {
+    const exact = org({ name: 'Acme', id: 'cdp-exact' });
+    const partial = org({ name: 'Acme Holdings', id: 'cdp-partial' });
+    const directory = org({ name: 'Acme', domain: 'acme.example', logo: 'https://acme.example/logo.svg' });
+    const enriched = { ...directory, id: exact.id };
+    const suggestions = [exact, partial, directory];
+
+    expect(mergeOrgSuggestions([], suggestions, true)).toEqual([enriched, partial]);
+    expect(mergeOrgSuggestions([], suggestions)).toEqual([partial, enriched]);
+  });
 });
