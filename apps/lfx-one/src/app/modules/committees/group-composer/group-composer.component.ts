@@ -357,8 +357,8 @@ export class GroupComposerComponent {
     if (!listUid) {
       return of(true);
     }
-    return this.mailingListService.getMailingList(listUid, { skipCache: true }).pipe(
-      switchMap((list) =>
+    return this.mailingListService.getMailingListForEdit(listUid).pipe(
+      switchMap(({ mailingList: list, etag }) =>
         this.mailingListService.updateMailingList(
           listUid,
           // Auto-sync keeps the step's promise; a new group has no other auto-sync list to clash with.
@@ -367,7 +367,8 @@ export class GroupComposerComponent {
             sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST,
             committee_filters: [],
             committee_role_filters: [],
-          })
+          }),
+          etag
         )
       ),
       map(() => true),

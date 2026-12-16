@@ -12,7 +12,7 @@ import { SelectChipComponent, SelectChipOption } from '@components/select-chip/s
 import { SelectComponent } from '@components/select/select.component';
 import { TableComponent } from '@components/table/table.component';
 import { FullNamePipe } from '@pipes/full-name.pipe';
-import { GROUPSIO_SYSTEM_SUBSCRIBER_EMAILS, MAILING_LIST_MEMBER_LABEL } from '@lfx-one/shared/constants';
+import { GROUPSIO_SYSTEM_SUBSCRIBER_EMAILS, MAILING_LIST_MEMBER_LABEL, MAILING_LIST_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MailingListMemberDeliveryMode, MailingListMemberModStatus } from '@lfx-one/shared/enums';
 import { GroupsIOMailingList, MailingListMember, UpdateMailingListMemberRequest } from '@lfx-one/shared/interfaces';
 import { MailingListService } from '@services/mailing-list.service';
@@ -105,12 +105,12 @@ export class MailingListMembersComponent {
 
   public onDeliveryModeChange(member: MailingListMember, mode: MailingListMemberDeliveryMode): void {
     if (member.delivery_mode === mode) return;
-    this.updateMember({ ...member, delivery_mode: mode }, 'Delivery mode updated', 'Failed to update delivery mode');
+    this.updateMember({ ...member, delivery_mode: mode }, { delivery_mode: mode }, 'Delivery mode updated', 'Failed to update delivery mode');
   }
 
   public onRoleChange(member: MailingListMember, role: MailingListMemberModStatus): void {
     if (member.mod_status === role) return;
-    this.updateMember({ ...member, mod_status: role }, 'Role updated', 'Failed to update role');
+    this.updateMember({ ...member, mod_status: role }, { mod_status: role }, 'Role updated', 'Failed to update role');
   }
 
   public deleteMember(member: MailingListMember): void {
@@ -240,37 +240,54 @@ export class MailingListMembersComponent {
       });
   }
 
-  private updateMember(updatedMember: MailingListMember, successMessage: string, errorMessage: string): void {
+  /**
+   * `updatedMember` is the row as the table will show it after the save; `change` is the one field the user changed. The row has no
+   * ETag, so the member is read fresh first and the PUT is built from that read with only `change` applied, which keeps a field
+   * someone else changed since the row loaded from being overwritten with the row's stale value.
+   */
+  private updateMember(
+    updatedMember: MailingListMember,
+    change: Pick<UpdateMailingListMemberRequest, 'delivery_mode' | 'mod_status'>,
+    successMessage: string,
+    errorMessage: string
+  ): void {
     const ml = this.mailingList();
     if (!ml) return;
 
-    // Build the complete update payload - PUT requires all fields
-    const updatePayload: UpdateMailingListMemberRequest = {
-      name: updatedMember.name || [updatedMember.first_name, updatedMember.last_name].filter(Boolean).join(' ') || undefined,
-      organization: updatedMember.organization || null,
-      job_title: updatedMember.job_title || null,
-      delivery_mode: updatedMember.delivery_mode,
-      mod_status: updatedMember.mod_status,
-    };
-
-    this.mailingListService.updateMember(ml.uid, updatedMember.uid, updatePayload).subscribe({
-      next: () => {
-        const updatedMembers = this.members().map((m) => (m.uid === updatedMember.uid ? updatedMember : m));
-        this.members.set(updatedMembers);
-        this.messageService.add({
-          severity: 'success',
-          summary: 'Success',
-          detail: successMessage,
-        });
-      },
-      error: () => {
-        this.messageService.add({
-          severity: 'error',
-          summary: 'Error',
-          detail: errorMessage,
-        });
-      },
-    });
+    this.mailingListService
+      .getMemberForEdit(ml.uid, updatedMember.uid)
+      .pipe(
+        switchMap(({ member: fresh, etag }) => {
+          // Build the complete update payload - PUT requires all fields
+          const updatePayload: UpdateMailingListMemberRequest = {
+            name: fresh.name || [fresh.first_name, fresh.last_name].filter(Boolean).join(' ') || undefined,
+            organization: fresh.organization || null,
+            job_title: fresh.job_title || null,
+            delivery_mode: fresh.delivery_mode,
+            mod_status: fresh.mod_status,
+            ...change,
+          };
+          return this.mailingListService.updateMember(ml.uid, updatedMember.uid, updatePayload, etag);
+        })
+      )
+      .subscribe({
+        next: () => {
+          const updatedMembers = this.members().map((m) => (m.uid === updatedMember.uid ? updatedMember : m));
+          this.members.set(updatedMembers);
+          this.messageService.add({
+            severity: 'success',
+            summary: 'Success',
+            detail: successMessage,
+          });
+        },
+        error: (error: { status?: number }) => {
+          this.messageService.add(
+            error?.status === 412
+              ? { severity: 'warn', summary: 'Member changed', detail: MAILING_LIST_STALE_WRITE_MESSAGE }
+              : { severity: 'error', summary: 'Error', detail: errorMessage }
+          );
+        },
+      });
   }
 
   // Filter initialization methods

@@ -9,7 +9,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import { SelectButtonComponent } from '@components/select-button/select-button.component';
 import { SettingsCardComponent } from '@components/settings-card/settings-card.component';
 import { ToggleComponent } from '@components/toggle/toggle.component';
-import { COMMITTEE_LABEL, MAILING_LIST_COMMITTEE_SYNC_ENABLED_FLAG } from '@lfx-one/shared/constants';
+import { COMMITTEE_LABEL, MAILING_LIST_COMMITTEE_SYNC_ENABLED_FLAG, MAILING_LIST_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MailingListSyncMode } from '@lfx-one/shared/enums';
 import { CreateMailingListRequest, GroupsIOMailingList, MailingListSyncPreviewDialogResult } from '@lfx-one/shared/interfaces';
 import { getMailingListCommitteeSync } from '@lfx-one/shared/utils';
@@ -291,12 +291,18 @@ export class MailingListSyncSettingsComponent {
     const ml = this.mailingList();
     this.saving.set(true);
     this.savingUid.set(ml.uid);
+    // `ml` is an input snapshot with no ETag, so read the record fresh and save from that read with its ETag.
     this.mailingListService
-      .updateMailingList(ml.uid, this.buildUpdatePayload(ml, syncMode))
+      .getMailingListForEdit(ml.uid)
       .pipe(
+        switchMap(({ mailingList: fresh, etag }) => this.mailingListService.updateMailingList(ml.uid, this.buildUpdatePayload(fresh, syncMode), etag)),
         catchError((error) => {
           console.error('Failed to update mailing list sync settings', error);
-          this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Failed to update sync settings' });
+          this.messageService.add(
+            error?.status === 412
+              ? { severity: 'warn', summary: 'Mailing list changed', detail: MAILING_LIST_STALE_WRITE_MESSAGE }
+              : { severity: 'error', summary: 'Error', detail: 'Failed to update sync settings' }
+          );
           // Restore the toggle and selector to the persisted state — both already picked up the
           // attempted value optimistically (onToggleChange / valueChanges), but the server never
           // accepted it (#4880 review, #4899 review). Gated on the component still displaying the

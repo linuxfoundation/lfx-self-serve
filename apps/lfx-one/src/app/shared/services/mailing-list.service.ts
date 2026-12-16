@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
   CreateGroupsIOServiceRequest,
@@ -21,7 +21,7 @@ import {
   UpdateMailingListArtifactRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
-import { MAILING_LIST_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
+import { HTTP_HEADERS, MAILING_LIST_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
 import { MailingListSyncDirection } from '@lfx-one/shared/enums';
 import { map, Observable, shareReplay, take, tap } from 'rxjs';
 
@@ -93,8 +93,19 @@ export class MailingListService {
     return this.http.post<GroupsIOMailingList>(this.baseUrl, data).pipe(take(1));
   }
 
-  public updateMailingList(uid: string, data: Partial<CreateMailingListRequest>): Observable<GroupsIOMailingList> {
-    return this.http.put<GroupsIOMailingList>(`${this.baseUrl}/${uid}`, data).pipe(
+  /**
+   * Reads a mailing list for an edit: a plain uncached read that also returns the ETag the edit must send back as `If-Match`.
+   * Cached reads never carry one (the ETag costs an extra upstream read), so an editor that wants the guard reads through here.
+   */
+  public getMailingListForEdit(uid: string): Observable<{ mailingList: GroupsIOMailingList; etag: string | null }> {
+    return this.http
+      .get<GroupsIOMailingList>(`${this.baseUrl}/${encodeURIComponent(uid)}`, { params: { include_etag: 'true' }, observe: 'response' })
+      .pipe(map((response) => ({ mailingList: response.body as GroupsIOMailingList, etag: this.strongEtag(response.headers.get(HTTP_HEADERS.ETAG)) })));
+  }
+
+  /** `ifMatch` is the ETag the editor's record was read with; null/absent leaves the update unconditional (upstream sent no ETag). */
+  public updateMailingList(uid: string, data: Partial<CreateMailingListRequest>, ifMatch: string | null = null): Observable<GroupsIOMailingList> {
+    return this.http.put<GroupsIOMailingList>(`${this.baseUrl}/${uid}`, data, { headers: this.ifMatchHeaders(ifMatch) }).pipe(
       take(1),
       tap(() => this.mailingListDetailCache.delete(uid))
     );
@@ -167,8 +178,20 @@ export class MailingListService {
     );
   }
 
-  public updateMember(mailingListId: string, memberId: string, data: UpdateMailingListMemberRequest): Observable<MailingListMember> {
-    return this.http.put<MailingListMember>(`${this.baseUrl}/${mailingListId}/members/${memberId}`, data).pipe(
+  /** Reads a member for an edit, with the ETag the update must send back as `If-Match` (null when upstream sent none). */
+  public getMemberForEdit(mailingListId: string, memberId: string): Observable<{ member: MailingListMember; etag: string | null }> {
+    return this.http
+      .get<MailingListMember>(`${this.baseUrl}/${mailingListId}/members/${memberId}`, { observe: 'response' })
+      .pipe(map((response) => ({ member: response.body as MailingListMember, etag: this.strongEtag(response.headers.get(HTTP_HEADERS.ETAG)) })));
+  }
+
+  public updateMember(
+    mailingListId: string,
+    memberId: string,
+    data: UpdateMailingListMemberRequest,
+    ifMatch: string | null = null
+  ): Observable<MailingListMember> {
+    return this.http.put<MailingListMember>(`${this.baseUrl}/${mailingListId}/members/${memberId}`, data, { headers: this.ifMatchHeaders(ifMatch) }).pipe(
       take(1),
       tap(() => this.mailingListDetailCache.delete(mailingListId))
     );
@@ -200,5 +223,16 @@ export class MailingListService {
         this.mailingListDetailCache.delete(key);
       }
     }
+  }
+
+  /** A weak `W/"…"` value is Express's body hash, not a revision, so it can never guard a write. */
+  private strongEtag(etag: string | null): string | null {
+    return etag && !etag.startsWith('W/') ? etag : null;
+  }
+
+  /** `0` is a real revision, so only a missing ETag omits the header. */
+  private ifMatchHeaders(etag: string | null): HttpHeaders | undefined {
+    const value = etag?.trim();
+    return value && !value.startsWith('W/') ? new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: value }) : undefined;
   }
 }

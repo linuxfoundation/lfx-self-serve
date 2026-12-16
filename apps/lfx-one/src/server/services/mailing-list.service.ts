@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MAILING_LIST_ARTIFACT_WRITE_DENIED_MESSAGE, QUERY_SERVICE_MAX_PAGE_SIZE } from '@lfx-one/shared/constants';
+import { HTTP_HEADERS, MAILING_LIST_ARTIFACT_WRITE_DENIED_MESSAGE, QUERY_SERVICE_MAX_PAGE_SIZE } from '@lfx-one/shared/constants';
 import {
   MailingListAudienceAccess,
   MailingListMemberDeliveryMode,
@@ -313,9 +313,13 @@ export class MailingListService {
   }
 
   /**
-   * Fetches a single mailing list by ID
+   * Fetches a single mailing list by ID. The detail comes from the query index, which carries no ETag, so a caller that is about to
+   * edit passes `onEtag` and the revision is read from the source record in parallel; every other read makes no extra call.
    */
-  public async getMailingListById(req: Request, mailingListId: string): Promise<GroupsIOMailingList> {
+  public async getMailingListById(req: Request, mailingListId: string, options?: { onEtag?: (etag: string) => void }): Promise<GroupsIOMailingList> {
+    const etagRead = options?.onEtag
+      ? this.readEtag(req, `/groupsio/mailing-lists/${mailingListId}`, 'get_mailing_list_by_id', { mailing_list_uid: mailingListId })
+      : undefined;
     const params = {
       type: 'groupsio_mailing_list',
       tags: `groupsio_mailing_list_uid:${mailingListId}`,
@@ -358,6 +362,11 @@ export class MailingListService {
       Object.assign(mailingList, toEntityProjectFields(project));
     }
 
+    const etag = await etagRead;
+    if (etag !== undefined) {
+      options?.onEtag?.(etag);
+    }
+
     // Add writer access field to the mailing list
     return await this.accessCheckService.addAccessToResource(req, mailingList, 'groupsio_mailing_list');
   }
@@ -389,7 +398,7 @@ export class MailingListService {
   /**
    * Updates an existing mailing list
    */
-  public async updateMailingList(req: Request, mailingListId: string, data: Partial<CreateMailingListRequest>): Promise<GroupsIOMailingList> {
+  public async updateMailingList(req: Request, mailingListId: string, data: Partial<CreateMailingListRequest>, ifMatch?: string): Promise<GroupsIOMailingList> {
     // Upstream keeps the committee of an update that omits committee_uid, and JSON null reads as omitted there.
     // A caller that sends committee_uid: null means no committee, so unlink it with the empty string upstream
     // accepts for that.
@@ -401,7 +410,8 @@ export class MailingListService {
       `/groupsio/mailing-lists/${mailingListId}`,
       'PUT',
       undefined,
-      body
+      body,
+      this.ifMatchHeaders(ifMatch)
     );
 
     logger.debug(req, 'update_mailing_list', 'Mailing list updated successfully', {
@@ -761,13 +771,18 @@ export class MailingListService {
   /**
    * Fetches a single member by ID
    */
-  public async getMemberById(req: Request, mailingListId: string, memberId: string): Promise<MailingListMember> {
-    return await this.microserviceProxy.proxyRequest<MailingListMember>(
-      req,
-      'LFX_V2_SERVICE',
-      `/groupsio/mailing-lists/${mailingListId}/members/${memberId}`,
-      'GET'
-    );
+  public async getMemberById(req: Request, mailingListId: string, memberId: string, options?: { onEtag?: (etag: string) => void }): Promise<MailingListMember> {
+    const path = `/groupsio/mailing-lists/${mailingListId}/members/${memberId}`;
+    if (!options?.onEtag) {
+      return await this.microserviceProxy.proxyRequest<MailingListMember>(req, 'LFX_V2_SERVICE', path, 'GET');
+    }
+
+    const upstream = await this.microserviceProxy.proxyRequestWithResponse<MailingListMember>(req, 'LFX_V2_SERVICE', path, 'GET');
+    const etag = this.extractEtag(upstream.headers);
+    if (etag !== undefined) {
+      options.onEtag(etag);
+    }
+    return upstream.data;
   }
 
   /**
@@ -818,7 +833,13 @@ export class MailingListService {
   /**
    * Updates an existing member
    */
-  public async updateMember(req: Request, mailingListId: string, memberId: string, data: UpdateMailingListMemberRequest): Promise<MailingListMember> {
+  public async updateMember(
+    req: Request,
+    mailingListId: string,
+    memberId: string,
+    data: UpdateMailingListMemberRequest,
+    ifMatch?: string
+  ): Promise<MailingListMember> {
     const existingMember = await this.fetchMemberForMutation(req, mailingListId, memberId, 'update_mailing_list_member');
     const grant = await this.assertMemberWriteAccess(req, mailingListId, existingMember.email, existingMember.username);
 
@@ -849,7 +870,8 @@ export class MailingListService {
       `/groupsio/mailing-lists/${mailingListId}/members/${memberId}`,
       'PUT',
       undefined,
-      sanitizedData
+      sanitizedData,
+      this.ifMatchHeaders(ifMatch)
     );
 
     logger.debug(req, 'update_mailing_list_member', 'Mailing list member updated successfully', {
@@ -973,6 +995,31 @@ export class MailingListService {
     return (
       (!!data.mod_status && data.mod_status !== MailingListMemberModStatus.NONE) || (!!data.member_type && data.member_type !== MailingListMemberType.DIRECT)
     );
+  }
+
+  /**
+   * Reads the revision (ETag) of a source record. The caller already has the record from the index, so a failed read only means
+   * the edit goes out without `If-Match` (unconditional, as before) rather than failing a read that otherwise worked.
+   */
+  private async readEtag(req: Request, path: string, operation: string, metadata: Record<string, unknown>): Promise<string | undefined> {
+    try {
+      const upstream = await this.microserviceProxy.proxyRequestWithResponse<unknown>(req, 'LFX_V2_SERVICE', path, 'GET');
+      return this.extractEtag(upstream.headers);
+    } catch (error) {
+      logger.warning(req, operation, 'ETag read failed; the edit will not be conditional', { ...metadata, err: error });
+      return undefined;
+    }
+  }
+
+  private extractEtag(headers: Record<string, string> | undefined): string | undefined {
+    const etag = headers?.[HTTP_HEADERS.ETAG.toLowerCase()] ?? headers?.[HTTP_HEADERS.ETAG];
+    return etag === undefined || etag === '' ? undefined : etag;
+  }
+
+  /** The `If-Match` header for an update. A weak `W/"…"` value is Express's body hash, not a revision, so it is dropped. */
+  private ifMatchHeaders(ifMatch: string | undefined): Record<string, string> | undefined {
+    const etag = ifMatch?.trim();
+    return etag && !etag.startsWith('W/') ? { [HTTP_HEADERS.IF_MATCH]: etag } : undefined;
   }
 
   /**

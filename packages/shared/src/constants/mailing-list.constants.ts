@@ -134,3 +134,6 @@ export const MAILING_LIST_SYNC_POLL_DEADLINE_MS = 10 * 60 * 1000;
  * data reaches the UI: the mailing list members table and the committee sync diff preview.
  */
 export const GROUPSIO_SYSTEM_SUBSCRIBER_EMAILS: readonly string[] = ['groupsio-automation-bot@linuxfoundation.org'];
+
+/** Shown when a mailing list or member update is refused because the record changed after the editor loaded it (HTTP 412). */
+export const MAILING_LIST_STALE_WRITE_MESSAGE = 'This record changed after you opened it, so nothing was saved. Reload it and try again.';

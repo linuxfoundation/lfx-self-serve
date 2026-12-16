@@ -669,9 +669,13 @@ export class CommitteeSettingsTabComponent {
 
     this.removingMlUid.set(ml.uid);
 
+    // `ml` is a list-row snapshot with no ETag, so read the record fresh and unlink from that read.
     this.mailingListService
-      .updateMailingList(ml.uid, this.buildMlUpdatePayload(ml, null))
-      .pipe(finalize(() => this.removingMlUid.set(null)))
+      .getMailingListForEdit(ml.uid)
+      .pipe(
+        switchMap(({ mailingList: fresh, etag }) => this.mailingListService.updateMailingList(ml.uid, this.buildMlUpdatePayload(fresh, null), etag)),
+        finalize(() => this.removingMlUid.set(null))
+      )
       .subscribe({
         next: () => {
           this.messageService.add({ severity: 'success', summary: 'Removed', detail: `${ml.group_name} removed from this group` });
@@ -1024,12 +1028,13 @@ export class CommitteeSettingsTabComponent {
       // drawer (#4899 review).
       const result$ = defer(() =>
         this.mailingListService
-          .getMailingList(uid, { skipCache: true })
+          .getMailingListForEdit(uid)
           .pipe(
-            switchMap((ml) =>
+            switchMap(({ mailingList: ml, etag }) =>
               this.mailingListService.updateMailingList(
                 uid,
-                this.buildMlUpdatePayload(ml, committeeUid, explicitSyncMode, explicitCommitteeFilters, explicitCommitteeRoleFilters)
+                this.buildMlUpdatePayload(ml, committeeUid, explicitSyncMode, explicitCommitteeFilters, explicitCommitteeRoleFilters),
+                etag
               )
             )
           )

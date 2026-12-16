@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { GROUPSIO_SYSTEM_SUBSCRIBER_EMAILS } from '@lfx-one/shared/constants';
+import { GROUPSIO_SYSTEM_SUBSCRIBER_EMAILS, MAILING_LIST_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MailingListMemberDeliveryMode, MailingListMemberModStatus, MailingListMemberType } from '@lfx-one/shared/enums';
 import type { GroupsIOMailingList, MailingListMember } from '@lfx-one/shared/interfaces';
 import { MailingListService } from '@services/mailing-list.service';
@@ -243,5 +243,89 @@ describe('MailingListMembersComponent deleteMember (#5644)', () => {
 
     expect(fixture.componentInstance.deletingUid()).toBeNull();
     expect(rowBButton?.querySelector('button')?.disabled).toBe(false);
+  });
+});
+
+describe('MailingListMembersComponent member edits (If-Match)', () => {
+  const ROW = {
+    uid: 'member-1',
+    first_name: 'Ada',
+    last_name: 'Lovelace',
+    name: 'Ada Lovelace',
+    email: 'ada@example.com',
+    organization: 'Row Org',
+    job_title: 'Row Title',
+    delivery_mode: MailingListMemberDeliveryMode.NORMAL,
+    mod_status: MailingListMemberModStatus.NONE,
+    member_type: MailingListMemberType.DIRECT,
+  } as MailingListMember;
+  // Someone else changed the delivery mode and organization after the row loaded.
+  const FRESH = { ...ROW, organization: 'Fresh Org', delivery_mode: MailingListMemberDeliveryMode.DIGEST } as MailingListMember;
+
+  const getMemberForEdit = vi.fn();
+  const updateMember = vi.fn();
+  const messageAdd = vi.fn();
+
+  const mount = async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: MailingListService, useValue: { getMembers: vi.fn(() => of([ROW])), getMemberForEdit, updateMember } },
+        { provide: MessageService, useValue: { add: messageAdd } },
+        { provide: DialogService, useValue: { open: vi.fn() } },
+        ConfirmationService,
+        provideNoopAnimations(),
+      ],
+    });
+    const fixture = TestBed.createComponent(MailingListMembersComponent);
+    fixture.componentRef.setInput('mailingList', { uid: 'list-1' } as GroupsIOMailingList);
+    await fixture.whenStable();
+    return fixture.componentInstance;
+  };
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    getMemberForEdit.mockReset().mockReturnValue(of({ member: FRESH, etag: '0' }));
+    updateMember.mockReset().mockReturnValue(of({}));
+    messageAdd.mockReset();
+  });
+
+  it('reads the member fresh and sends its ETag, applying only the changed field to the fresh read', async () => {
+    const component = await mount();
+
+    component.onRoleChange(ROW, MailingListMemberModStatus.MODERATOR);
+
+    expect(getMemberForEdit).toHaveBeenCalledWith('list-1', 'member-1');
+    expect(updateMember).toHaveBeenCalledWith(
+      'list-1',
+      'member-1',
+      expect.objectContaining({
+        mod_status: MailingListMemberModStatus.MODERATOR,
+        delivery_mode: MailingListMemberDeliveryMode.DIGEST,
+        organization: 'Fresh Org',
+      }),
+      '0'
+    );
+  });
+
+  it('makes no read or write when the value is unchanged', async () => {
+    const component = await mount();
+
+    component.onRoleChange(ROW, MailingListMemberModStatus.NONE);
+
+    expect(getMemberForEdit).not.toHaveBeenCalled();
+    expect(updateMember).not.toHaveBeenCalled();
+  });
+
+  it('shows the stale-record message on a 412 and an error toast otherwise', async () => {
+    const component = await mount();
+    updateMember
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+    component.onRoleChange(ROW, MailingListMemberModStatus.MODERATOR);
+    component.onDeliveryModeChange(ROW, MailingListMemberDeliveryMode.NONE);
+
+    expect(messageAdd).toHaveBeenNthCalledWith(1, expect.objectContaining({ severity: 'warn', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
+    expect(messageAdd).toHaveBeenNthCalledWith(2, expect.objectContaining({ severity: 'error', detail: 'Failed to update delivery mode' }));
   });
 });

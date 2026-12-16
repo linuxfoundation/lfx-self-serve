@@ -38,6 +38,7 @@ describe('MailingListSyncSettingsComponent', () => {
   let fixture: ComponentFixture<MailingListSyncSettingsComponent>;
   let updateMailingList: ReturnType<typeof vi.fn>;
   let getMailingListsByCommittee: ReturnType<typeof vi.fn>;
+  let getMailingListForEdit: ReturnType<typeof vi.fn>;
   let messageAdd: ReturnType<typeof vi.fn>;
 
   const render = async (
@@ -68,13 +69,14 @@ describe('MailingListSyncSettingsComponent', () => {
             : of(options.updateResult ?? mailingList)
         );
     getMailingListsByCommittee = vi.fn(() => of(options.siblingLists ?? []));
+    getMailingListForEdit = vi.fn(() => of({ mailingList, etag: null }));
     messageAdd = vi.fn();
 
     await TestBed.configureTestingModule({
       imports: [MailingListSyncSettingsComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(options.flagEnabled ?? true)) } },
-        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee } },
+        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee, getMailingListForEdit } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -122,7 +124,8 @@ describe('MailingListSyncSettingsComponent', () => {
         service_id: baseList.service_uid,
         committee_uid: 'committee-1',
         sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST,
-      })
+      }),
+      null
     );
   });
 
@@ -140,7 +143,7 @@ describe('MailingListSyncSettingsComponent', () => {
 
     // Reverting to `committees?.[0]` would write committee-1 here and still pass every other test
     // in this file, since they all use a single-committee fixture (dealako #4899 review).
-    expect(updateMailingList).toHaveBeenCalledWith('list-1', expect.objectContaining({ committee_uid: 'committee-2' }));
+    expect(updateMailingList).toHaveBeenCalledWith('list-1', expect.objectContaining({ committee_uid: 'committee-2' }), null);
   });
 
   it('disables the toggle when another mailing list already syncs with this committee', async () => {
@@ -310,13 +313,14 @@ describe('MailingListSyncSettingsComponent', () => {
     const flagEnabled = signal(false);
     updateMailingList = vi.fn(() => of(baseList));
     getMailingListsByCommittee = vi.fn(() => of([]));
+    getMailingListForEdit = vi.fn(() => of({ mailingList: baseList, etag: null }));
     messageAdd = vi.fn();
 
     await TestBed.configureTestingModule({
       imports: [MailingListSyncSettingsComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => flagEnabled) } },
-        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee } },
+        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee, getMailingListForEdit } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -339,6 +343,7 @@ describe('MailingListSyncSettingsComponent', () => {
     TestBed.resetTestingModule();
     updateMailingList = vi.fn(() => of(baseList));
     getMailingListsByCommittee = vi.fn(() => throwError(() => new Error('upstream down')));
+    getMailingListForEdit = vi.fn(() => of({ mailingList: baseList, etag: null }));
     messageAdd = vi.fn();
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -346,7 +351,7 @@ describe('MailingListSyncSettingsComponent', () => {
       imports: [MailingListSyncSettingsComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
-        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee } },
+        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee, getMailingListForEdit } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -395,7 +400,7 @@ describe('MailingListSyncSettingsComponent', () => {
       imports: [MailingListSyncSettingsComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
-        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee } },
+        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee, getMailingListForEdit } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -450,7 +455,7 @@ describe('MailingListSyncSettingsComponent', () => {
       imports: [MailingListSyncSettingsComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
-        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee } },
+        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee, getMailingListForEdit } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -569,7 +574,7 @@ describe('MailingListSyncSettingsComponent', () => {
 
     fixture.componentInstance['onToggleChange'](false);
 
-    expect(updateMailingList).toHaveBeenCalledWith('list-1', expect.objectContaining({ committee_uid: 'committee-2' }));
+    expect(updateMailingList).toHaveBeenCalledWith('list-1', expect.objectContaining({ committee_uid: 'committee-2' }), null);
   });
 
   it('does not open the Sync Now dialog when no committee is resolved', async () => {
