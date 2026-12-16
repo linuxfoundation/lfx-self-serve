@@ -765,8 +765,8 @@ REDDIT PROMOTED POSTS (key: "reddit_promoted"):
 REDDIT COPY RULES:
 - These are conversion campaigns: write direct-response copy that gives one concrete reason to go and asks for the registration ("Register now", "Save your spot"), not a community post or a question
 - Plain and specific, no marketing jargon, no ALL CAPS, no hype
-- Include event dates and key value props naturally. Any date must be one of the event's own dates; another day is removed
 - Every headline names the event by its name: an image post shows only the headline, so one that does not gets the name put at its start
+- Give the event dates only where they fit alongside the call to action. Any date must be one of the event's own dates; another day is removed
 - Write complete sentences that end inside the limit: text over it is cut back to its last complete sentence
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods`;
 
