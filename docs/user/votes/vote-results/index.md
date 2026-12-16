@@ -4,7 +4,7 @@ description: How to see live and final results, abstentions, ranked questions, c
 audience: [all]
 product_area: Votes
 tags: [votes, results, abstain, comments, ranked, condorcet, meek-stv, seats, tallies, voters, majority, quorum]
-last_updated: 2026-12-10
+last_updated: 2026-12-16
 intercom_collection: Votes
 ---
 
@@ -130,11 +130,11 @@ After the vote ends and its final results load, the status note is replaced by t
   - On a narrow screen, scroll the table sideways. Keyboard users can Tab to it and use the arrow keys. The option names stay in view.
 - On a Meek STV vote, **Round-by-round count** also follows the standings. It shows how the seats were filled:
   - A table has one row per option, in standings order, and one column per counting round. Each cell shows the option's votes in that round. Meek STV moves parts of votes, so counts can have up to two decimal places, such as **3.33**.
-  - An option is marked **Elected** in the round it reached the quota. In later rounds it is marked **Previously elected**, because it keeps its seat. When the count ends with seats still open, the remaining options take them without reaching the quota; those winners are marked **Elected** in the final round. An option is marked **Eliminated** in the round it was knocked out; later rounds show a dash. If a count is missing, its known election or elimination status still appears alongside any count supplied with that event, or a dash when no count was provided.
+  - An option that reaches the quota and wins a seat is marked **Elected** in that round. In later rounds it is marked **Previously elected**, because it keeps its seat. When the count ends with seats still open, the remaining options take them without reaching the quota; those winners are marked **Elected** in the final round. An option is marked **Eliminated** in the round it was knocked out; later rounds show a dash. If a count is missing, its known election or elimination status still appears alongside any count supplied with that event, or a dash when no count was provided.
   - The last column is labelled **Final round**.
-  - Rows under the options show each round's **Total votes**, **Exhausted votes** (votes on ballots with no remaining choices, counted as a running total) and **Quota**, the votes an option needed to be elected in that round.
+  - Rows under the options show each round's **Total votes**, **Exhausted votes** (votes on ballots with no remaining choices, counted as a running total) and **Quota**, the vote threshold for qualifying for a seat in that round.
   - Definitions below the table explain the totals: **Total votes** are the votes held by the options in that round, rounded down to a whole number. **Exhausted votes** are a running total of votes with no ranked options left to receive them, not abstentions. The **Quota** is the votes held by the options, before rounding down, divided by one more than the number of seats.
-  - **How each round was decided** shows a separate card for each counting round, in order. Each card says who reached the quota and was elected, with their votes and surplus (the votes above the quota), and who had the fewest votes and was eliminated. It also says where votes moved at the start of that round: the surplus of the options elected in the round before, and the votes of the option eliminated in the round before, with how much went to each option. The final card also names any options elected to the remaining seats when the count ended, without reaching the quota. A round where nobody was elected or eliminated says **No option reached the quota or was eliminated in this round.**
+  - **How each round was decided** shows a separate card for each counting round, in order. When options are elected after reaching the quota, the card names them and shows their votes and surplus (the votes above the quota). If the option with the fewest votes was eliminated, the card names that option. If the round shows a tie-break for the remaining seats instead, the card names the options that reached the quota but were eliminated in that tie-break. It also says where votes moved at the start of that round: the surplus of the options elected in the round before, and the votes of the option eliminated in the round before, with how much went to each option. The final card also names any options elected to the remaining seats when the count ended, without reaching the quota. A round where nobody was elected or eliminated says **No option reached the quota or was eliminated in this round.**
   - On a narrow screen, scroll the table sideways. Keyboard users can Tab to it and use the arrow keys. The option names stay in view.
 - The per-rank breakdown follows under **Rank distribution**.
 

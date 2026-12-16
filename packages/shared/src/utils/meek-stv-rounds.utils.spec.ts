@@ -174,6 +174,7 @@ describe('buildMeekStvRoundsView', () => {
         quota: 3.67,
         elected: [{ choiceText: 'Candidate A', votes: 5, surplus: 1.33 }],
         eliminated: [],
+        eliminatedInTieBreak: false,
         electedWithoutQuota: [],
         surplusFrom: [],
         surplusMoves: [],
@@ -185,6 +186,7 @@ describe('buildMeekStvRoundsView', () => {
         quota: 3.67,
         elected: [],
         eliminated: [{ choiceText: 'Candidate D', votes: 1 }],
+        eliminatedInTieBreak: false,
         electedWithoutQuota: [],
         surplusFrom: ['Candidate A'],
         surplusMoves: [
@@ -199,6 +201,7 @@ describe('buildMeekStvRoundsView', () => {
         quota: 3.5,
         elected: [{ choiceText: 'Candidate C', votes: 3.5, surplus: 0 }],
         eliminated: [],
+        eliminatedInTieBreak: false,
         electedWithoutQuota: [],
         surplusFrom: [],
         surplusMoves: [],
@@ -209,6 +212,30 @@ describe('buildMeekStvRoundsView', () => {
         ],
       },
     ]);
+  });
+
+  it.each<[string, MeekStvRoundSummary[], string[], boolean[]]>([
+    [
+      'a round that elected options and eliminated others, even at counts equal to the quota',
+      [round(1, { a: 3.67, b: 3.67, c: 3.67 }, { quota: 3.67, elected: { a: [3.67, 0], b: [3.67, 0] }, eliminated: { c: 3.67 } })],
+      ['a', 'b'],
+      [true],
+    ],
+    ['a round that only eliminated', [round(1, { a: 3, d: 1 }, { eliminated: { d: 1 } })], [], [false]],
+    ['a round that only elected', [round(1, { a: 5, b: 3 }, { elected: { a: [5, 0] } })], ['a'], [false]],
+    [
+      'a final round with remaining-seat winners and an ordinary elimination',
+      [
+        round(1, { a: 6, b: 2, c: 2 }, { total: 10, quota: 3.33, elected: { a: [6, 0] } }),
+        round(2, { a: 3.33, b: 3.2, c: 3.3 }, { total: 9, quota: 3.33, eliminated: { b: 3.2 } }),
+      ],
+      ['a', 'c'],
+      [false, false],
+    ],
+  ])('marks eliminations as a quota tie-break only in %s', (_name, rounds, winners, expected) => {
+    const view = buildMeekStvRoundsView(rounds, ['a', 'b', 'c', 'd'], winners, textOf);
+
+    expect(view?.steps.map((step) => step.eliminatedInTieBreak)).toEqual(expected);
   });
 
   it('leaves moves unattributed when the previous round elected and eliminated nobody, and drops zero amounts', () => {

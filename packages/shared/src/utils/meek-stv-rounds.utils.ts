@@ -33,7 +33,13 @@ export function formatMeekStvCount(value: number): string {
  * `elected_choices`, so a winner that never reached the quota is `elected` in the final round and named in the final
  * step's `electedWithoutQuota`. A round's `surplus_votes` and `transferred_votes` are what each option gained from the
  * previous round's elected and eliminated options, so the step names those as the sources. An elected option's surplus
- * is its votes over that round's quota, because the upstream `surplus_votes` on an elected choice is always 0. Counts
+ * is its votes over that round's quota, because the upstream `surplus_votes` on an elected choice is always 0. A round's
+ * eliminations are quota tie-break losses (`eliminatedInTieBreak`) when the same round's `elected_choices` is non-empty,
+ * and ordinary fewest-votes eliminations otherwise (#7244). This relies on the voting service's counter
+ * (itx-service-voting `pkg/results/meek_stv/internal/meekstv/meekstv.go`): it defeats the options that reached the quota
+ * beyond the open seats only in a round that elects, and defeats the option with the fewest votes only in a round that
+ * elected nobody, so the two never share a round. Seats filled when the count ends are not in `elected_choices`, so
+ * they never mark an ordinary elimination as a tie-break. Counts
  * are otherwise passed through unchanged, never summed, so the two-decimal upstream values display exactly. Node-safe:
  * imports types only.
  * @param rounds - The question's `meek_stv_round_summary`
@@ -149,6 +155,7 @@ function buildStep(
     .map((choice) => ({ choiceId: choice.choice_id, choiceText: textOf(choice.choice_id), votes: choice.vote_count }))
     .sort(byRow)
     .map(({ choiceText, votes }) => ({ choiceText, votes }));
+  const eliminatedInTieBreak = elected.length > 0 && eliminated.length > 0;
   const namesOf = (choices: { choice_id: string }[] | undefined): string[] =>
     (choices ?? [])
       .map((choice) => ({ choiceId: choice.choice_id }))
@@ -160,6 +167,7 @@ function buildStep(
     quota: round.threshold,
     elected,
     eliminated,
+    eliminatedInTieBreak,
     electedWithoutQuota: namesOf(electedWithoutQuota.map((choiceId) => ({ choice_id: choiceId }))),
     surplusFrom: namesOf(previous?.elected_choices),
     surplusMoves: buildMoves(round.surplus_votes, byRow, textOf),
