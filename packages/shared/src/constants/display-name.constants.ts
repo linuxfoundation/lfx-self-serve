@@ -8,3 +8,9 @@
  * bracketed suffix ("Ada [[he/him]]") is kept. Read it through `isPlaceholderName` / `cleanNamePart`.
  */
 export const PLACEHOLDER_NAME_PATTERN = /^(?:\s*(?:\[\[[^\]]*\]\]|\[(?:unknown|not provided)\]))+\s*$/i;
+
+/**
+ * One placeholder token inside a longer name, e.g. the "[[unknown]]" in a joined "Ada [[unknown]]".
+ * Same tokens as `PLACEHOLDER_NAME_PATTERN`, unanchored; read it through `stripPlaceholderNames`.
+ */
+export const PLACEHOLDER_NAME_TOKEN_PATTERN = /\[\[[^\]]*\]\]|\[(?:unknown|not provided)\]/i;
