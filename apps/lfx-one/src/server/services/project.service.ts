@@ -1376,10 +1376,16 @@ export class ProjectService {
           });
         }
 
-        // Extract username from JSON success response or JSON string
-        username = typeof parsed === 'string' ? parsed : (parsed?.username ?? '');
+        // Structured success replies are supported, but a raw LFID can also parse as a JSON primitive.
+        if (typeof parsed === 'string') {
+          username = parsed;
+        } else if (parsed !== null && typeof parsed === 'object') {
+          username = typeof parsed.username === 'string' ? parsed.username : '';
+        } else {
+          username = responseText;
+        }
       } catch (parseError) {
-        // Preserve classified directory errors; only a non-JSON reply is a plain-text username.
+        // Preserve classified directory errors; a non-JSON reply is a plain-text username.
         if (!(parseError instanceof SyntaxError)) {
           throw parseError;
         }

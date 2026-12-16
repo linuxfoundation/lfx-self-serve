@@ -153,7 +153,7 @@ export class AddMemberDialogComponent {
   );
   /** Lets a directory row found by a member's secondary email still read "Already member". */
   private readonly existingMemberUsernames = new Set<string>(
-    ((this.config.data?.existingMembers as CommitteeMember[]) ?? []).map((m) => (m.username ?? '').trim().toLowerCase()).filter(Boolean)
+    ((this.config.data?.existingMembers as CommitteeMember[]) ?? []).map((m) => (m.username ?? '').trim()).filter(Boolean)
   );
   // An expired invite no longer blocks a new one: inviting the same email reinstates it with a fresh expiry.
   private readonly existingInviteEmails = new Set<string>(
@@ -303,7 +303,7 @@ export class AddMemberDialogComponent {
     if (!email) {
       return;
     }
-    const username = user.username?.trim().toLowerCase();
+    const username = user.username?.trim();
     if (username) {
       this.pickedUsernamesByEmail.set(email.toLowerCase(), username);
     }
@@ -897,7 +897,7 @@ export class AddMemberDialogComponent {
         })
         .map((r) => {
           const email = (r.email ?? '').toLowerCase();
-          const username = (r.username ?? '').trim().toLowerCase();
+          const username = (r.username ?? '').trim();
           return {
             ...r,
             added: added.has(email) || (!!username && addedUsernames.has(username)),
@@ -911,10 +911,9 @@ export class AddMemberDialogComponent {
 
   /**
    * Group search, plus — for a writer typing a full email — the exact-email LF account lookup (#7229).
-   * The lookup row comes first unless a group row already has the same email. That richer group row
-   * is kept, but takes the account's username when it has none, so it still gets the LF Account label,
-   * the username-based Already member check and the employer prefill. The lookup itself resolves
-   * `null` on any failure or once its budget is spent, so the group rows always show.
+   * A same-email group row can supply richer details if its LFID matches or it has none. When
+   * the index names a different LFID, prefer the verified account rather than copy another person's
+   * details. The lookup resolves `null` on failure or once its budget is spent, leaving group results available.
    */
   private searchWithAccountLookup(query: string): Observable<UserSearchResult[]> {
     const groupSearch = this.searchService.searchUsers(query, 'committee_member');
@@ -929,11 +928,16 @@ export class AddMemberDialogComponent {
         if (!account || !accountEmail) {
           return users;
         }
-        const groupRow = users.find((user) => (user.email ?? '').toLowerCase() === accountEmail);
+        const matchesEmail = (user: UserSearchResult): boolean => (user.email ?? '').toLowerCase() === accountEmail;
+        const groupRow = users.find(matchesEmail);
         if (!groupRow) {
           return [account, ...users];
         }
-        if (hasLfAccount(groupRow)) {
+        const groupUsername = groupRow.username?.trim();
+        if (groupUsername && groupUsername !== account.username?.trim()) {
+          return [account, ...users.filter((user) => !matchesEmail(user))];
+        }
+        if (groupUsername) {
           return users;
         }
         return users.map((user) => (user === groupRow ? { ...user, username: account.username } : user));

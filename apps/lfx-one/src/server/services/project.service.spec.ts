@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { ProjectFunding } from '@lfx-one/shared/enums';
+import { NatsSubjects, type ProjectFunding } from '@lfx-one/shared/enums';
 import type { Project, QueryServiceResponse, ResolvedPeriodRange } from '@lfx-one/shared/interfaces';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -3349,6 +3349,13 @@ describe('ProjectService — directory lookup failure classification', () => {
       transportFailure: undefined,
     });
     expect(natsRequest).toHaveBeenCalledTimes(replies.length);
+  });
+
+  it.each(['12345', 'true', 'false', 'null'])('uses the raw LFID %s for the metadata lookup', async (username) => {
+    natsRequest.mockResolvedValueOnce({ data: username }).mockResolvedValueOnce({ data: JSON.stringify({ success: true, data: { name: 'Ada Lovelace' } }) });
+
+    await expect(service.getUserInfo(req, 'ada@example.com')).resolves.toMatchObject({ name: 'Ada Lovelace', username });
+    expect(natsRequest).toHaveBeenNthCalledWith(2, NatsSubjects.USER_METADATA_READ, username, expect.anything());
   });
 
   it('recognizes an explicit metadata miss after email resolution succeeds', async () => {

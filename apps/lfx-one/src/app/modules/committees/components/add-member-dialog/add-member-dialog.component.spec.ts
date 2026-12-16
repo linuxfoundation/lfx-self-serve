@@ -379,19 +379,26 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     expect(results[0]).toMatchObject({ uid: 'member-1', job_title: 'Engineer', username: 'ada-lovelace', lfAccount: true });
   });
 
-  it('keeps a visible-group row’s own username over the lookup’s', async () => {
-    const groupRow = row({ uid: 'member-1', email: OUTSIDER_EMAIL, username: 'ada-group-record' });
+  it('keeps richer group details when the directory and group LFIDs match', async () => {
+    const groupRow = row({ uid: 'member-1', email: OUTSIDER_EMAIL, username: ACCOUNT_ROW.username, job_title: 'Engineer' });
     const { search } = await setup({ groupRows: [groupRow] });
 
-    const results = search(OUTSIDER_EMAIL);
+    expect(search(OUTSIDER_EMAIL)).toEqual([expect.objectContaining({ uid: 'member-1', job_title: 'Engineer', lfAccount: true })]);
+  });
 
-    expect(results).toHaveLength(1);
-    expect(results[0]).toMatchObject({ uid: 'member-1', username: 'ada-group-record', lfAccount: true });
+  it('does not prefill a conflicting group account or mark the verified account as already a member', async () => {
+    const stale = row({ uid: 'member-1', email: OUTSIDER_EMAIL, username: 'other-lfid', first_name: 'Other', job_title: 'Engineer' });
+    const { search } = await setup({
+      groupRows: [stale],
+      existingMembers: [{ email: 'previous@acme-motors.example', username: stale.username ?? '' }],
+    });
+
+    expect(search(OUTSIDER_EMAIL)).toEqual([expect.objectContaining({ ...ACCOUNT_ROW, alreadyMember: false, lfAccount: true })]);
   });
 
   it('marks a visible-group row Already member when the lookup’s username belongs to a member who joined with another email', async () => {
     const groupRow = row({ uid: 'member-1', email: OUTSIDER_EMAIL, username: null });
-    const { search } = await setup({ groupRows: [groupRow], existingMembers: [{ email: 'ada.primary@acme-motors.example', username: 'Ada-Lovelace' }] });
+    const { search } = await setup({ groupRows: [groupRow], existingMembers: [{ email: 'ada.primary@acme-motors.example', username: 'ada-lovelace' }] });
 
     expect(search(OUTSIDER_EMAIL)).toEqual([expect.objectContaining({ uid: 'member-1', alreadyMember: true, lfAccount: true })]);
   });
@@ -404,7 +411,7 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
   });
 
   it('marks the account row Already member when its username belongs to a member who joined with another email', async () => {
-    const { search } = await setup({ existingMembers: [{ email: 'ada.primary@acme-motors.example', username: 'Ada-Lovelace' }] });
+    const { search } = await setup({ existingMembers: [{ email: 'ada.primary@acme-motors.example', username: 'ada-lovelace' }] });
 
     expect(search(OUTSIDER_EMAIL)[0]).toMatchObject({ email: OUTSIDER_EMAIL, alreadyMember: true });
   });
@@ -415,7 +422,7 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     const [primary] = search(OUTSIDER_EMAIL);
     component.addEmail(primary);
 
-    committeeService.lookupMemberAccount.mockReturnValueOnce(of({ ...ACCOUNT_ROW, email: alternateEmail, username: 'ADA-LOVELACE' }));
+    committeeService.lookupMemberAccount.mockReturnValueOnce(of({ ...ACCOUNT_ROW, email: alternateEmail }));
     const [alternate] = search(alternateEmail);
     expect(alternate).toMatchObject({ email: alternateEmail, added: true });
     component.addEmail(alternate);
@@ -427,6 +434,20 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     // Manually re-entering an email does not reattach the discarded search identity.
     component.form.controls.emails.setValue(OUTSIDER_EMAIL);
     expect(component.searchResults()[0]).toMatchObject({ email: alternateEmail, added: false });
+  });
+
+  it('does not disable a case-distinct LFID that has a different email from picked and existing members', async () => {
+    const { component, committeeService, search } = await setup({
+      existingMembers: [{ email: 'member@acme-motors.example', username: 'ada-lovelace' }],
+      accountRow: { ...ACCOUNT_ROW, username: 'Ada-Lovelace' },
+    });
+    const [picked] = search(OUTSIDER_EMAIL);
+    expect(picked.alreadyMember).toBe(false);
+    component.addEmail(picked);
+
+    const distinctEmail = 'distinct@acme-motors.example';
+    committeeService.lookupMemberAccount.mockReturnValueOnce(of({ ...ACCOUNT_ROW, email: distinctEmail, username: 'ADA-LOVELACE' }));
+    expect(search(distinctEmail)[0]).toMatchObject({ alreadyMember: false, added: false });
   });
 
   it('still shows the group rows when the lookup fails or finds nobody', async () => {
