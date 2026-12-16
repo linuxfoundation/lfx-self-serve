@@ -77,7 +77,8 @@ import { GroupsHomeStore } from './services/groups-home.store';
   providers: [GroupsHomeStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    class: 'block -mx-5 -my-6 md:-mx-8',
+    class: 'block -mx-5 -my-6 bg-white md:-mx-8',
+    '[style.min-height.px]': 'pageMinHeight()',
     '(window:resize)': 'measure()',
     '(window:scroll)': 'updateScroll()',
   },
@@ -89,6 +90,7 @@ export class GroupsRedesignComponent {
   private readonly createArtifactDialog = inject(CreateArtifactDialogService);
   private readonly router = inject(Router);
   private readonly projectContext = inject(ProjectContextService);
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   protected readonly store = inject(GroupsHomeStore);
   protected readonly projectScope = this.store.scope === 'project';
   /** Anyone may create a group from the Me lens; a project page needs write access to the project. */
@@ -120,6 +122,8 @@ export class GroupsRedesignComponent {
   protected readonly headerHeight = signal(0);
   /** Where the sticky header stops: below the mobile menu bar and impersonation banner. */
   protected readonly stickyTop = signal(0);
+  /** Viewport height below the page's top less the layout footer, so the white page reaches the footer. */
+  protected readonly pageMinHeight = signal<number | null>(null);
   /** True once the page has scrolled past the top. */
   protected readonly scrolled = signal(false);
   /** True once the toolbar has reached its sticky position; the fade then sits under it instead of the header. */
@@ -172,6 +176,9 @@ export class GroupsRedesignComponent {
     // The layout's mobile menu bar is `sticky top-0` (below the banner while impersonating) and hidden on desktop.
     const menuBar = document.querySelector<HTMLElement>('[data-testid="mobile-menu-button"]')?.parentElement;
     this.stickyTop.set((this.userService.impersonating() ? IMPERSONATION_BANNER_HEIGHT_PX : 0) + (menuBar?.offsetHeight ?? 0));
+    const top = this.host.nativeElement.getBoundingClientRect().top + window.scrollY;
+    const footer = document.querySelector<HTMLElement>('[data-testid="main-layout-footer"]')?.offsetHeight ?? 0;
+    this.pageMinHeight.set(Math.max(0, window.innerHeight - top - footer));
     this.updateScroll();
   }
 
