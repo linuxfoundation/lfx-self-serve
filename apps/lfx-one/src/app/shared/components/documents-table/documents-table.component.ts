@@ -48,6 +48,9 @@ export class DocumentsTableComponent {
   public readonly documents = input<MyDocumentItem[]>([]);
   public readonly loading = input<boolean>(false);
   public readonly showFoundation = input<boolean>(true);
+  // The Group / Meeting / List and Source columns say where a document came from. A page whose rows all come from one place
+  // (a single mailing list's page, for instance) hides them, since they would repeat the same value on every row.
+  public readonly showOrigin = input<boolean>(true);
   public readonly testIdPrefix = input<string>('documents');
   public readonly emptyMessage = input<string>('No documents found');
   // The group whose own Documents tab this is; its name is plain text instead of a link to the page the user is already on.
@@ -77,15 +80,21 @@ export class DocumentsTableComponent {
   protected readonly showManageColumn = computed(
     () => this.canManage() || this.documents().some((doc) => doc.source === 'mailing_list' && !!doc.manageableType)
   );
-  protected readonly colSpan = computed(() => (this.showFoundation() ? 7 : 6));
+  protected readonly colSpan = computed(() => (this.showFoundation() ? 7 : 6) - (this.showOrigin() ? 0 : 2));
   protected readonly hasDocuments = computed(() => this.documents().length > 0);
   protected readonly rows: Signal<MyDocumentTableRow[]> = this.initRows();
   /** Each manageable row's own menu items, keyed by row id, so a menu can only ever act on the row it belongs to. */
   protected readonly manageMenus: Signal<Map<string, MenuItem[]>> = this.initManageMenus();
   // Widen the Actions column (and narrow Name by the same amount) only when a row can show the extra menu button.
+  // Hiding the origin columns hands their width (Group / Meeting / List plus Source) to Name as well.
   protected readonly nameColumnClass = computed(() => {
-    if (this.showFoundation()) return this.showManageColumn() ? 'w-[24%]' : 'w-[28%]';
-    return this.showManageColumn() ? 'w-[36%]' : 'w-[40%]';
+    const manage = this.showManageColumn();
+    if (this.showFoundation()) {
+      if (this.showOrigin()) return manage ? 'w-[24%]' : 'w-[28%]';
+      return manage ? 'w-[51%]' : 'w-[55%]';
+    }
+    if (this.showOrigin()) return manage ? 'w-[36%]' : 'w-[40%]';
+    return manage ? 'w-[66%]' : 'w-[70%]';
   });
   protected readonly actionsColumnClass = computed(() => (this.showManageColumn() ? 'w-[9%]' : 'w-[5%]'));
 
