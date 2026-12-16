@@ -5,15 +5,15 @@ import { describe, expect, it } from 'vitest';
 
 import {
   GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS,
-  GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING,
-  GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY,
+  GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD,
+  GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD_DEMOGRAPHICS_ONLY,
 } from '../constants/campaign.constants';
 import {
   googleDemandGenAudienceCarried,
   googleDemandGenAudienceRefusal,
   googleDemandGenAudienceTypeRefusal,
   googleDemandGenAudiencesRefusal,
-  googleDemandGenNoAudienceWarning,
+  googleDemandGenNoAudienceHold,
 } from './campaign-google-demand-gen-audience.utils';
 
 const OWNER = 'The Demand Gen audience';
@@ -109,27 +109,25 @@ describe('googleDemandGenAudienceTypeRefusal', () => {
   });
 });
 
-describe('googleDemandGenNoAudienceWarning (#7193)', () => {
+describe('googleDemandGenNoAudienceHold (#7193, #7219)', () => {
   const audience = 'customers/123/audiences/456';
 
-  it('warns when the single ad group has neither an Audience nor demographics', () => {
-    expect(googleDemandGenNoAudienceWarning({}, true)).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING);
-    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: '  ', demandGenDemographics: { ageRanges: [] } }, true)).toBe(
-      GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING
-    );
+  it('holds when the single ad group has neither an Audience nor demographics', () => {
+    expect(googleDemandGenNoAudienceHold({}, true)).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD);
+    expect(googleDemandGenNoAudienceHold({ demandGenAudience: '  ', demandGenDemographics: { ageRanges: [] } }, true)).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD);
   });
 
   it('is silent when the single ad group has an Audience or demographics that name a value', () => {
-    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: audience }, true)).toBeNull();
-    expect(googleDemandGenNoAudienceWarning({ demandGenDemographics: { ageRanges: ['AGE_RANGE_25_34'] } }, true)).toBeNull();
+    expect(googleDemandGenNoAudienceHold({ demandGenAudience: audience }, true)).toBeNull();
+    expect(googleDemandGenNoAudienceHold({ demandGenDemographics: { ageRanges: ['AGE_RANGE_25_34'] } }, true)).toBeNull();
   });
 
-  it('with named ad groups, warns when any group reaches no audience, whatever the single group holds', () => {
-    expect(googleDemandGenNoAudienceWarning({ demandGenAudience: audience, demandGenAdGroups: [{ name: 'A', audience }, { name: 'B' }] }, true)).toBe(
-      GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING
+  it('with named ad groups, holds when any group reaches no audience, whatever the single group holds', () => {
+    expect(googleDemandGenNoAudienceHold({ demandGenAudience: audience, demandGenAdGroups: [{ name: 'A', audience }, { name: 'B' }] }, true)).toBe(
+      GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD
     );
     expect(
-      googleDemandGenNoAudienceWarning(
+      googleDemandGenNoAudienceHold(
         {
           demandGenAdGroups: [
             { name: 'A', audience },
@@ -139,11 +137,11 @@ describe('googleDemandGenNoAudienceWarning (#7193)', () => {
         true
       )
     ).toBeNull();
-    expect(googleDemandGenNoAudienceWarning({ demandGenAdGroups: [null] }, true)).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING);
+    expect(googleDemandGenNoAudienceHold({ demandGenAdGroups: [null] }, true)).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD);
   });
 
-  it('advises demographics only when the Audience picker is not offered, and stays silent once they are set', () => {
-    expect(googleDemandGenNoAudienceWarning({}, false)).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY);
-    expect(googleDemandGenNoAudienceWarning({ demandGenDemographics: { genders: ['FEMALE'] } }, false)).toBeNull();
+  it('advises demographics first when the Audience picker is not offered, and stays silent once they are set', () => {
+    expect(googleDemandGenNoAudienceHold({}, false)).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD_DEMOGRAPHICS_ONLY);
+    expect(googleDemandGenNoAudienceHold({ demandGenDemographics: { genders: ['FEMALE'] } }, false)).toBeNull();
   });
 });
