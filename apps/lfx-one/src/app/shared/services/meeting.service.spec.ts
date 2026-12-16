@@ -1158,6 +1158,30 @@ describe('MeetingService sends the meeting ETag as If-Match', () => {
     consoleError.mockRestore();
   });
 
+  describe('meeting attachment', () => {
+    it('reads the attachment with its ETag when an edit starts, and null when the server sent none or a weak one', async () => {
+      get
+        .mockReturnValueOnce(of(detailResponse({ uid: 'att-1' }, '4')))
+        .mockReturnValueOnce(of(detailResponse({})))
+        .mockReturnValueOnce(of(detailResponse({}, 'W/"abc"')));
+
+      await expect(firstValueFrom(service.getMeetingAttachmentForEdit('m-1', 'att-1'))).resolves.toEqual({ attachment: { uid: 'att-1' }, etag: '4' });
+      await expect(firstValueFrom(service.getMeetingAttachmentForEdit('m-1', 'att-1'))).resolves.toMatchObject({ etag: null });
+      await expect(firstValueFrom(service.getMeetingAttachmentForEdit('m-1', 'att-1'))).resolves.toMatchObject({ etag: null });
+      expect(get.mock.calls[0][0]).toBe('/api/meetings/m-1/attachments/att-1');
+    });
+
+    it('sends the ETag it was given as If-Match, and none when it has none', async () => {
+      await firstValueFrom(service.updateMeetingAttachment('m-1', 'att-1', { occurrence_id: 'occ-1' } as never, '0'));
+      await firstValueFrom(service.updateMeetingAttachment('m-1', 'att-1', { occurrence_id: 'occ-1' } as never, null));
+      await firstValueFrom(service.updateMeetingAttachment('m-1', 'att-1', { occurrence_id: 'occ-1' } as never));
+
+      expect(sentIfMatch(0)).toBe('0');
+      expect(sentIfMatch(1)).toBeUndefined();
+      expect(sentIfMatch(2)).toBeUndefined();
+    });
+  });
+
   describe('past meeting summary', () => {
     it('reads the summary with its ETag when an edit starts, and null when the server sent none or a weak one', async () => {
       get

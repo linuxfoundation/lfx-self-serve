@@ -2375,7 +2375,13 @@ export class MeetingService {
    * Updates an existing meeting attachment via ITX proxy
    * Returns 204 No Content on success
    */
-  public async updateMeetingAttachment(req: Request, meetingUid: string, attachmentUid: string, updateData: UpdateMeetingAttachmentRequest): Promise<void> {
+  public async updateMeetingAttachment(
+    req: Request,
+    meetingUid: string,
+    attachmentUid: string,
+    updateData: UpdateMeetingAttachmentRequest,
+    ifMatch?: string
+  ): Promise<void> {
     logger.debug(req, 'update_meeting_attachment', 'Updating meeting attachment', { meeting_id: meetingUid, attachment_uid: attachmentUid });
 
     await this.microserviceProxy.proxyRequest<void>(
@@ -2385,7 +2391,7 @@ export class MeetingService {
       'PUT',
       undefined,
       updateData,
-      await this.ifMatchFor(req, `/itx/meetings/${encodePathSegment(meetingUid)}/attachments/${encodePathSegment(attachmentUid)}`)
+      await this.ifMatchFor(req, `/itx/meetings/${encodePathSegment(meetingUid)}/attachments/${encodePathSegment(attachmentUid)}`, ifMatch)
     );
   }
 
@@ -2406,15 +2412,25 @@ export class MeetingService {
   /**
    * Gets metadata for a single meeting attachment via ITX proxy
    */
-  public async getMeetingAttachmentInfo(req: Request, meetingUid: string, attachmentUid: string): Promise<MeetingAttachment> {
+  public async getMeetingAttachmentInfo(
+    req: Request,
+    meetingUid: string,
+    attachmentUid: string,
+    options: { onEtag?: (etag: string) => void } = {}
+  ): Promise<MeetingAttachment> {
     logger.debug(req, 'get_meeting_attachment_info', 'Fetching meeting attachment info', { meeting_id: meetingUid, attachment_uid: attachmentUid });
 
-    return this.microserviceProxy.proxyRequest<MeetingAttachment>(
-      req,
-      'LFX_V2_SERVICE',
-      `/itx/meetings/${encodePathSegment(meetingUid)}/attachments/${encodePathSegment(attachmentUid)}`,
-      'GET'
-    );
+    const attachmentPath = `/itx/meetings/${encodePathSegment(meetingUid)}/attachments/${encodePathSegment(attachmentUid)}`;
+    // The response headers are read only when the caller asked for the ETag, so any other read keeps the data-only call.
+    if (!options.onEtag) {
+      return this.microserviceProxy.proxyRequest<MeetingAttachment>(req, 'LFX_V2_SERVICE', attachmentPath, 'GET');
+    }
+    const upstream = await this.microserviceProxy.proxyRequestWithResponse<MeetingAttachment>(req, 'LFX_V2_SERVICE', attachmentPath, 'GET');
+    const etag = this.readEtag(upstream.headers);
+    if (etag !== undefined) {
+      options.onEtag(etag);
+    }
+    return upstream.data;
   }
 
   /**

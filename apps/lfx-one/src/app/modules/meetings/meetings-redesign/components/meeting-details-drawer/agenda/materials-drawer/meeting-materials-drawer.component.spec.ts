@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MEETING_ATTACHMENT_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MeetingAttachment, MeetingMaterialsDrawerData, MeetingOccurrence, PastMeetingAttachment, PresignAttachmentResponse } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
@@ -80,6 +82,7 @@ describe('MeetingMaterialsDrawerComponent', () => {
       getMeetingAttachments: vi.fn(() => of([SERIES_FILE, DATE_FILE, OTHER_DATE_FILE, DESCRIPTION_LINK])),
       createMeetingAttachment: vi.fn(() => of({ ...SERIES_FILE, uid: 'link-new', type: 'link', name: 'Repo', link: 'https://repo.example' })),
       deleteMeetingAttachment: vi.fn(() => of(undefined)),
+      getMeetingAttachmentForEdit: vi.fn(() => of({ attachment: SERIES_FILE, etag: '3' })),
       updateMeetingAttachment: vi.fn(() => of(undefined)),
       uploadMeetingFile: vi.fn(() => of(UPLOADED)),
       recordAttachmentChanges: vi.fn(),
@@ -330,14 +333,30 @@ describe('MeetingMaterialsDrawerComponent', () => {
 
       await click(query('meeting-materials-save'));
 
-      expect(upcoming['updateMeetingAttachment']).toHaveBeenCalledWith('synthetic-meeting', 'series-1', {
-        type: 'file',
-        category: 'Other',
-        name: 'Charter.pdf',
-        occurrence_id: OCCURRENCE.occurrence_id,
-      });
+      expect(upcoming['updateMeetingAttachment']).toHaveBeenCalledWith(
+        'synthetic-meeting',
+        'series-1',
+        {
+          type: 'file',
+          category: 'Other',
+          name: 'Charter.pdf',
+          occurrence_id: OCCURRENCE.occurrence_id,
+        },
+        '3'
+      );
       expect(upcoming['recordAttachmentScopeChanges']).toHaveBeenCalledWith([{ uid: 'series-1', occurrence_id: OCCURRENCE.occurrence_id }]);
       expect(close).toHaveBeenCalled();
+    });
+
+    it('says the attachment changed when a scope change is refused with a 412', async () => {
+      (upcoming['updateMeetingAttachment'] as ReturnType<typeof vi.fn>).mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
+      await renderUpcoming();
+      await click(rowFor('Charter.pdf')?.querySelector('[data-testid="meeting-materials-scope-toggle"]') as HTMLElement);
+
+      await click(query('meeting-materials-save'));
+
+      expect(lastToast().description).toContain(MEETING_ATTACHMENT_STALE_WRITE_MESSAGE);
+      expect(upcoming['recordAttachmentScopeChanges']).not.toHaveBeenCalled();
     });
 
     it('keeps a scope change that failed to save staged for a retry', async () => {

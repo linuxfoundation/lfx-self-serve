@@ -3,9 +3,10 @@
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ALLOWED_FILE_TYPES, MAX_FILE_SIZE_MB, MAX_FILE_SIZE_BYTES } from '@lfx-one/shared/constants';
+import { ALLOWED_FILE_TYPES, MAX_FILE_SIZE_MB, MAX_FILE_SIZE_BYTES, MEETING_ATTACHMENT_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import {
   AttachmentScope,
   CreateLinkAttachmentRequest,
@@ -282,11 +283,14 @@ export class MeetingMaterialsDrawerComponent {
           const failed =
             deleteResults.some((result) => !result.ok) || scopeResults.some((result) => !result.ok) || uploadResults.some((result) => !result.result);
           if (failed) {
+            const stale = scopeResults.some((result) => result.stale);
             this.toast.show({
               variant: 'warning',
               position: 'bottom-center',
               message: 'Partial Update',
-              description: 'Some changes could not be saved. Please try again.',
+              description: stale
+                ? `Some changes could not be saved. ${MEETING_ATTACHMENT_STALE_WRITE_MESSAGE}`
+                : 'Some changes could not be saved. Please try again.',
             });
             return;
           }
@@ -368,24 +372,31 @@ export class MeetingMaterialsDrawerComponent {
 
   /** The update replaces the attachment, so it carries the existing fields and only `occurrence_id` differs. */
   private updateAttachmentScope(meetingId: string, uid: string, scope: AttachmentScope): Observable<MeetingAttachmentScopeResult> {
-    const attachment = this.findExisting(uid) as MeetingAttachment | undefined;
+    const listed = this.findExisting(uid) as MeetingAttachment | undefined;
     const occurrenceId = this.data.occurrence?.occurrence_id;
-    if (!attachment || (scope === 'occurrence' && !occurrenceId)) return of({ uid, ok: false, scope });
+    if (!listed || (scope === 'occurrence' && !occurrenceId)) return of({ uid, ok: false, scope });
 
-    const body: UpdateMeetingAttachmentRequest = {
-      type: attachment.type,
-      // An uncategorised attachment is indexed as "", which the update rejects.
-      category: attachment.category || 'Other',
-      name: attachment.name,
-      ...(attachment.description && { description: attachment.description }),
-      ...(attachment.type === 'link' && attachment.link && { link: attachment.link }),
-      ...(scope === 'occurrence' && occurrenceId && { occurrence_id: occurrenceId }),
-    };
-    return this.meetingService.updateMeetingAttachment(meetingId, uid, body).pipe(
-      map(() => ({ uid, ok: true, scope })),
+    // The listed row has no ETag and can be older than the attachment, so read it fresh and build the body from that read
+    // with only the scope changed. A failed read saves from the row, unconditionally, as before.
+    return this.meetingService.getMeetingAttachmentForEdit(meetingId, uid).pipe(
+      catchError(() => of(null)),
+      switchMap((read) => {
+        const attachment = read?.attachment ?? listed;
+        const body: UpdateMeetingAttachmentRequest = {
+          type: attachment.type,
+          // An uncategorised attachment is indexed as "", which the update rejects.
+          category: attachment.category || 'Other',
+          name: attachment.name,
+          ...(attachment.description && { description: attachment.description }),
+          ...(attachment.type === 'link' && attachment.link && { link: attachment.link }),
+          ...(scope === 'occurrence' && occurrenceId && { occurrence_id: occurrenceId }),
+        };
+        return this.meetingService.updateMeetingAttachment(meetingId, uid, body, read?.etag ?? null);
+      }),
+      map((): MeetingAttachmentScopeResult => ({ uid, ok: true, scope })),
       catchError((error: unknown) => {
         console.error('Failed to update attachment scope:', uid, error);
-        return of({ uid, ok: false, scope });
+        return of({ uid, ok: false, scope, stale: error instanceof HttpErrorResponse && error.status === 412 });
       })
     );
   }

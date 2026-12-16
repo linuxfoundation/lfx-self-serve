@@ -674,8 +674,28 @@ export class MeetingService {
     return this.http.post<MeetingAttachment>(`/api/meetings/${meetingId}/attachments`, attachmentData).pipe(take(1));
   }
 
-  public updateMeetingAttachment(meetingId: string, attachmentId: string, updateData: UpdateMeetingAttachmentRequest): Observable<void> {
-    return this.http.put<void>(`/api/meetings/${meetingId}/attachments/${attachmentId}`, updateData).pipe(take(1));
+  /** Reads one attachment fresh for an edit, with the ETag (its revision) to send back as `If-Match`; null when upstream sent none. */
+  public getMeetingAttachmentForEdit(meetingId: string, attachmentId: string): Observable<{ attachment: MeetingAttachment; etag: string | null }> {
+    return this.http
+      .get<MeetingAttachment>(`/api/meetings/${encodeURIComponent(meetingId)}/attachments/${encodeURIComponent(attachmentId)}`, { observe: 'response' })
+      .pipe(
+        take(1),
+        map((response) => ({ attachment: response.body as MeetingAttachment, etag: this.strongEtag(response.headers.get(HTTP_HEADERS.ETAG)) }))
+      );
+  }
+
+  public updateMeetingAttachment(
+    meetingId: string,
+    attachmentId: string,
+    updateData: UpdateMeetingAttachmentRequest,
+    ifMatch: string | null = null
+  ): Observable<void> {
+    const etag = this.strongEtag(ifMatch);
+    return this.http
+      .put<void>(`/api/meetings/${meetingId}/attachments/${attachmentId}`, updateData, {
+        headers: etag === null ? undefined : new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: etag }),
+      })
+      .pipe(take(1));
   }
 
   public deleteMeetingAttachment(meetingId: string, attachmentId: string): Observable<void> {

@@ -1,16 +1,18 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, inject, input, model, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { FileUploadComponent } from '@components/file-upload/file-upload.component';
-import { ALLOWED_FILE_TYPES, MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB } from '@lfx-one/shared/constants';
+import { ALLOWED_FILE_TYPES, MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB, MEETING_ATTACHMENT_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import {
   AttachmentScope,
   MaterialsChangedEvent,
   MeetingAttachment,
+  MeetingAttachmentScopeResult,
   MeetingAttachmentUploadResult,
   MeetingOccurrence,
   PastMeetingAttachment,
@@ -337,7 +339,7 @@ export class MeetingMaterialsDrawerComponent {
             mergeMap(([uid, scope]) => this.updateAttachmentScope(id, uid, scope)),
             toArray()
           )
-        : of([] as { uid: string; ok: boolean; scope: AttachmentScope }[]);
+        : of([] as MeetingAttachmentScopeResult[]);
 
     delete$
       .pipe(
@@ -404,7 +406,14 @@ export class MeetingMaterialsDrawerComponent {
           }
           this.materialsChanged.emit({ deletedUids: successfullyDeletedUids, addedAttachments });
           if (hasPartialFailure) {
-            this.messageService.add({ severity: 'warn', summary: 'Partial Update', detail: 'Some changes could not be saved. Please try again.' });
+            const stale = scopeResults.some((r) => r.stale);
+            this.messageService.add({
+              severity: 'warn',
+              summary: 'Partial Update',
+              detail: stale
+                ? `Some changes could not be saved. ${MEETING_ATTACHMENT_STALE_WRITE_MESSAGE}`
+                : 'Some changes could not be saved. Please try again.',
+            });
           } else {
             this.messageService.add({ severity: 'success', summary: 'Materials Updated', detail: 'Meeting materials have been saved.' });
             this.visible.set(false);
@@ -427,28 +436,34 @@ export class MeetingMaterialsDrawerComponent {
    * Saves a staged scope change. The update replaces the attachment, so the body carries its existing fields
    * and only `occurrence_id` differs: set to scope it to the managed occurrence, omitted to apply to all.
    */
-  private updateAttachmentScope(meetingId: string, uid: string, scope: AttachmentScope): Observable<{ uid: string; ok: boolean; scope: AttachmentScope }> {
-    const attachment = this.existingAttachments().find((a) => a.uid === uid);
+  private updateAttachmentScope(meetingId: string, uid: string, scope: AttachmentScope): Observable<MeetingAttachmentScopeResult> {
+    const listed = this.existingAttachments().find((a) => a.uid === uid);
     const occurrenceId = this.occurrence()?.occurrence_id;
-    if (!attachment || (scope === 'occurrence' && !occurrenceId)) {
+    if (!listed || (scope === 'occurrence' && !occurrenceId)) {
       return of({ uid, ok: false, scope });
     }
 
-    const body: UpdateMeetingAttachmentRequest = {
-      type: attachment.type,
-      // The index stores an uncategorised attachment as "", which the update rejects, so fall back on empty as well as missing.
-      category: attachment.category || 'Other',
-      name: attachment.name,
-      ...(attachment.description && { description: attachment.description }),
-      ...(attachment.type === 'link' && attachment.link && { link: attachment.link }),
-      ...(scope === 'occurrence' && occurrenceId && { occurrence_id: occurrenceId }),
-    };
-
-    return this.meetingService.updateMeetingAttachment(meetingId, uid, body).pipe(
-      map(() => ({ uid, ok: true, scope })),
+    // The listed row has no ETag and can be older than the attachment, so read it fresh and build the body from that read
+    // with only the scope changed. A failed read saves from the row, unconditionally, as before.
+    return this.meetingService.getMeetingAttachmentForEdit(meetingId, uid).pipe(
+      catchError(() => of(null)),
+      switchMap((read) => {
+        const attachment = read?.attachment ?? listed;
+        const body: UpdateMeetingAttachmentRequest = {
+          type: attachment.type,
+          // The index stores an uncategorised attachment as "", which the update rejects, so fall back on empty as well as missing.
+          category: attachment.category || 'Other',
+          name: attachment.name,
+          ...(attachment.description && { description: attachment.description }),
+          ...(attachment.type === 'link' && attachment.link && { link: attachment.link }),
+          ...(scope === 'occurrence' && occurrenceId && { occurrence_id: occurrenceId }),
+        };
+        return this.meetingService.updateMeetingAttachment(meetingId, uid, body, read?.etag ?? null);
+      }),
+      map((): MeetingAttachmentScopeResult => ({ uid, ok: true, scope })),
       catchError((error: unknown) => {
         console.error('Failed to update attachment scope', { uid, error });
-        return of({ uid, ok: false, scope });
+        return of({ uid, ok: false, scope, stale: error instanceof HttpErrorResponse && error.status === 412 });
       })
     );
   }

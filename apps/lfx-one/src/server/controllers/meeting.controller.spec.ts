@@ -50,6 +50,8 @@ const {
     cancelOccurrence: vi.fn(),
     deleteMeeting: vi.fn(),
     uploadMeetingAttachment: vi.fn(),
+    getMeetingAttachmentInfo: vi.fn(),
+    updateMeetingAttachment: vi.fn(),
   },
   aiSvc: { generateMeetingAgenda: vi.fn() },
   committeeSvc: { getCommitteeBase: vi.fn(), getCommitteeMembers: vi.fn() },
@@ -1780,5 +1782,62 @@ describe('MeetingController', () => {
       expect(attachRsvpSummariesMock).not.toHaveBeenCalled();
       expect(res.json).toHaveBeenCalledWith({ data: [{ id: 'meeting-a', organizer: true, invited: true, invited_via_committee: false }], page_token: 'next' });
     });
+  });
+});
+
+describe('MeetingController attachment ETag and If-Match', () => {
+  let controller: InstanceType<typeof MeetingController>;
+  const next = vi.fn();
+  const attachmentReq = (headers: Record<string, string> = {}, body: Record<string, unknown> = {}) =>
+    buildReq({ params: { uid: MEETING_ID, attachmentId: 'att-1' } as never, body }, headers);
+
+  beforeEach(() => {
+    controller = new MeetingController();
+    next.mockReset();
+    meetingSvc.getMeetingAttachmentInfo.mockReset();
+    meetingSvc.updateMeetingAttachment.mockReset();
+  });
+
+  it('returns the attachment ETag with no-store when upstream sent one, 0 included', async () => {
+    meetingSvc.getMeetingAttachmentInfo.mockImplementation(async (_req: unknown, _uid: string, _att: string, options: { onEtag: (v: string) => void }) => {
+      options.onEtag('0');
+      return { uid: 'att-1' };
+    });
+    const res = buildRes();
+
+    await controller.getMeetingAttachment(attachmentReq(), res, next);
+
+    expect(res.set).toHaveBeenCalledWith('ETag', '0');
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(res.json).toHaveBeenCalledWith({ uid: 'att-1' });
+  });
+
+  it('sets no ETag headers when upstream sent none', async () => {
+    meetingSvc.getMeetingAttachmentInfo.mockResolvedValue({ uid: 'att-1' });
+    const res = buildRes();
+
+    await controller.getMeetingAttachment(attachmentReq(), res, next);
+
+    expect(res.set).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ uid: 'att-1' });
+  });
+
+  it('forwards the caller If-Match on the update', async () => {
+    meetingSvc.updateMeetingAttachment.mockResolvedValue(undefined);
+    const body = { type: 'link', category: 'Other', name: 'Agenda' };
+    const res = buildRes();
+
+    await controller.updateMeetingAttachment(attachmentReq({ 'if-match': '7' }, body), res, next);
+
+    expect(meetingSvc.updateMeetingAttachment).toHaveBeenCalledWith(expect.anything(), MEETING_ID, 'att-1', body, '7');
+    expect(res.status).toHaveBeenCalledWith(204);
+  });
+
+  it('passes no If-Match when the caller sent none', async () => {
+    meetingSvc.updateMeetingAttachment.mockResolvedValue(undefined);
+
+    await controller.updateMeetingAttachment(attachmentReq({}, { type: 'link', category: 'Other', name: 'Agenda' }), buildRes(), next);
+
+    expect(meetingSvc.updateMeetingAttachment.mock.calls[0][4]).toBeUndefined();
   });
 });
