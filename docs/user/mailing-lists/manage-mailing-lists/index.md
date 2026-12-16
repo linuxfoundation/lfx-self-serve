@@ -21,6 +21,8 @@ If a project has no lists, you see "No mailing lists yet. This project has no ma
 
 If you see "Unable to load your mailing list subscriptions" in your own view, select **Retry**. A failed load doesn't mean you have no subscriptions.
 
+On a project or foundation page, a failed load of your subscriptions shows "Unable to check your subscriptions, so Join is hidden." above the list. Select **Retry** to load them again.
+
 ## What the page shows
 
 The summary cards at the top change with the view:
@@ -65,7 +67,7 @@ You are subscribed with the email address on your account, and you receive messa
 - The list's **Audience & Access** is **Public**. For **Approval Required** and **Invite Only** lists, someone who manages the list adds you. See [Mailing List Settings and Visibility](../mailing-list-settings/).
 - You are not already subscribed. After leaving, **Join** stays hidden until the page can confirm whether you have another subscription to that list.
 - You don't manage mailing lists for this project. The view for people who manage lists has no **Join** button. To add yourself, use **Add Subscriber** on the list's page. See [Manage Subscribers](../manage-subscribers/).
-- Your subscriptions have finished loading. If they couldn't be loaded, **Join** is hidden so you aren't offered a list you already belong to.
+- Your subscriptions have finished loading. If they couldn't be loaded, **Join** is hidden so you aren't offered a list you already belong to, and a notice with **Retry** explains why.
 
 If joining fails, you see "Failed to join" followed by the list's name. Try again.
 
