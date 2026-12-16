@@ -84,7 +84,8 @@
         @if (row.groupName || row.project_name) {
           <span class="text-gray-300" aria-hidden="true">·</span>
         }
-        <span class="whitespace-nowrap" [attr.data-testid]="'votes-method-' + row.uid">{{ method }}</span>
+        <!-- Wraps on narrow rows, where the actions leave the title column little room; one line from the four-column layout up. -->
+        <span class="max-w-full break-words @[861px]:whitespace-nowrap" [attr.data-testid]="'votes-method-' + row.uid">{{ method }}</span>
       }
     </div>
   </div>

@@ -128,6 +128,8 @@ describe('VoteListRowComponent', () => {
     expect(link.textContent?.trim()).toBe('Alpha Group');
     expect(link.getAttribute('href')).toBe('/project/groups/g1?project=synthetic-project');
     expect(metaParts()).toEqual(['Alpha Group', '·', 'Synthetic Project', '·', 'Plurality vote']);
+    // A long method wraps on narrow rows instead of spilling into the actions; it stays on one line from the four-column layout up.
+    expect(el('votes-method-v1')!.className).toBe('max-w-full break-words @[861px]:whitespace-nowrap');
   });
 
   it('shows the group as text when there is no group link', async () => {

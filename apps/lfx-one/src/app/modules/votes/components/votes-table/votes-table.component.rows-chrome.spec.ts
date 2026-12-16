@@ -566,6 +566,16 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(viewed).toEqual([]);
     });
 
+    it('gives mixed-case statuses the same controls and ⋮ menu as lowercase ones', async () => {
+      await managerRows([managed('draft', { status: 'Disabled' as PollStatus }), managed('open', { status: 'Active' as PollStatus })]);
+
+      expect(actions('draft')).toEqual(['edit', 'delete']);
+      expect(actions('open')).toEqual(['remind', 'view', 'more']);
+      control('votes-more-open').click();
+      const table = fixture.componentInstance as unknown as Record<string, () => { label?: string }[]>;
+      expect(table['rowActionMenuItems']().map((item) => item.label)).toContain('Send reminder');
+    });
+
     it.each([
       ['six non-voters', counted, 'Remind 6 voters'],
       ['one non-voter', { num_response_received: 8, total_voting_request_invitations: 9 }, 'Remind 1 voter'],

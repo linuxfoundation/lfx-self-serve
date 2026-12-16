@@ -905,7 +905,11 @@ export class VotesTableComponent {
       // Admin Mode impersonation reads the viewer's ballot without being able to change it.
       const ballotReadOnly = meLens && this.userService.impersonating();
       const timeZone = this.viewerTimezone;
-      const toView = (row: VoteTableRow): VoteListRowView<VoteTableRow> => {
+      const toView = (source: VoteTableRow): VoteListRowView<VoteTableRow> => {
+        // Normalize the status once (#7201) so the template's ⋮ gate and the row menu's Send reminder agree with the shared action rules,
+        // which already normalize: a mixed-case `Disabled` or `Active` row then gets the same controls as a lowercase one.
+        const status = normalizePollStatus(source.status) ?? source.status;
+        const row = status === source.status ? source : { ...source, status };
         // An early-closed vote shows its closure, which can sit on the other side of a DST change from `end_time`.
         const deadlineMs = getVoteListDeadlineMs(row, nowMs);
         return {
