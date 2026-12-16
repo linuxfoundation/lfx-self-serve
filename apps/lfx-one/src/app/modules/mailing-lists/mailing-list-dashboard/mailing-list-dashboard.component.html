@@ -68,7 +68,7 @@
     }
 
     <!-- Summary Stat Cards (Me lens only) -->
-    @if (isMeLens()) {
+    @if (isMeLens() && !myMailingListsError()) {
       <div class="mb-6">
         <lfx-stat-card-grid [cards]="myStatCards()" [loading]="myMailingListsLoading()" data-testid="mailing-lists-me-stats" />
       </div>
@@ -83,6 +83,17 @@
           subtitle="This project has no mailing lists set up yet."
           data-testid="mailing-list-project-empty-state">
         </lfx-empty-state>
+      } @else if (isMeLens() && myMailingListsError()) {
+        <div class="flex flex-col items-center gap-3 py-8" data-testid="mailing-list-me-error-state">
+          <p class="text-sm text-gray-600" role="alert">Unable to load your mailing list subscriptions.</p>
+          <lfx-button
+            label="Retry"
+            icon="fa-light fa-arrow-rotate-right"
+            severity="secondary"
+            size="small"
+            (onClick)="refreshMailingLists()"
+            data-testid="mailing-list-me-retry" />
+        </div>
       } @else if (isMeLens() && !myMailingListsLoading() && filteredMailingLists().length === 0 && !isFiltered()) {
         <lfx-empty-state
           icon="fa-light fa-envelope"

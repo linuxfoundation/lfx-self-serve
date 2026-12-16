@@ -10,7 +10,7 @@ import { MailingListService } from '@services/mailing-list.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MailingListDashboardComponent } from './mailing-list-dashboard.component';
@@ -32,11 +32,16 @@ describe('MailingListDashboardComponent service visibility', () => {
     inherited?: InheritedGroupsIOService[];
     canWrite?: boolean;
     stateOnly?: boolean;
+    lens?: 'me' | 'project';
+    initialMembershipFailure?: boolean;
   }) {
     const getServicesByProject = vi.fn(() => of(options.services));
     const getInheritedServices = vi.fn(() => of(options.inherited ?? []));
     const getMailingListsByProject = vi.fn(() => of(options.lists));
     const getMyMailingLists = vi.fn(() => of([]));
+    if (options.initialMembershipFailure) {
+      getMyMailingLists.mockReturnValueOnce(throwError(() => new Error('Membership lookup failed')));
+    }
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -49,7 +54,7 @@ describe('MailingListDashboardComponent service visibility', () => {
           useValue: { getServicesByProject, getInheritedServices, getMailingListsByProject, getMyMailingLists },
         },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(false), hasProjectRole: signal(false) } },
-        { provide: LensService, useValue: { activeLens: signal('project') } },
+        { provide: LensService, useValue: { activeLens: signal(options.lens ?? 'project') } },
         { provide: MessageService, useValue: { add: vi.fn() } },
       ],
     });
@@ -64,9 +69,11 @@ describe('MailingListDashboardComponent service visibility', () => {
     const component = fixture.componentInstance;
     const element = fixture.nativeElement as HTMLElement;
 
-    expect(getMailingListsByProject).toHaveBeenCalledWith('p-1');
-    expect(getServicesByProject).toHaveBeenCalledWith('p-1');
-    return { component, getServicesByProject, getInheritedServices, getMyMailingLists, element };
+    if (options.lens !== 'me') {
+      expect(getMailingListsByProject).toHaveBeenCalledWith('p-1');
+      expect(getServicesByProject).toHaveBeenCalledWith('p-1');
+    }
+    return { fixture, component, getServicesByProject, getInheritedServices, getMyMailingLists, element };
   }
 
   it('shows readable lists when no service is visible to the caller', async () => {
@@ -132,6 +139,28 @@ describe('MailingListDashboardComponent service visibility', () => {
 
     expect(getMyMailingLists).toHaveBeenCalledTimes(2);
     expect(getMyMailingLists).toHaveBeenLastCalledWith({ skipCache: true });
+  });
+
+  it('distinguishes a failed Me membership lookup from an empty list and retries without the cache', async () => {
+    const { fixture, element, getMyMailingLists } = await createComponent({
+      services: [service],
+      lists: [],
+      lens: 'me',
+      initialMembershipFailure: true,
+    });
+
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain('Unable to load your mailing list subscriptions.');
+    expect(element.querySelector('[data-testid="mailing-list-me-empty-state"]')).toBeNull();
+    expect(element.querySelector('[data-testid="mailing-lists-me-stats"]')).toBeNull();
+
+    element.querySelector('[data-testid="mailing-list-me-retry"]')?.dispatchEvent(new Event('onClick'));
+    await fixture.whenStable();
+
+    expect(getMyMailingLists).toHaveBeenCalledTimes(2);
+    expect(getMyMailingLists).toHaveBeenLastCalledWith({ skipCache: true });
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+    expect(element.querySelector('[data-testid="mailing-list-me-empty-state"]')).not.toBeNull();
+    expect(element.querySelector('[data-testid="mailing-lists-me-stats"]')).not.toBeNull();
   });
 
   it('allows list creation for writers when only the parent project has a service', async () => {

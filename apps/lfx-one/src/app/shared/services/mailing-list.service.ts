@@ -58,10 +58,10 @@ export class MailingListService {
    * No `catchError` here — the dashboard's `myMailingListsError` signal is the error handler for
    * this stream (GH-2984 review); swallowing it here would make that signal permanently dead.
    *
-   * Single-entry short-TTL cache shared by every lens (#6982): a failed request is evicted, member
-   * writes (createMember/updateMember/deleteMember) evict it, and `skipCache` forces a fresh fetch.
-   * A result fetched within MY_MAILING_LISTS_WRITE_SETTLE_MS of a member write is never reused, so a
-   * read that beat the query-service index cannot keep the old memberships for the whole TTL.
+   * Single-entry short-TTL cache shared by every lens (#6982). List edits, member writes and finished
+   * sync applies evict it; failed reads are evicted too, and `skipCache` forces a fresh fetch.
+   * A result fetched within MY_MAILING_LISTS_WRITE_SETTLE_MS of one of those writes is never reused,
+   * so a read that beats the query-service index cannot keep stale list or membership data for the whole TTL.
    */
   public getMyMailingLists(options?: { skipCache?: boolean }): Observable<MyMailingList[]> {
     const cached = this.myMailingListsCache;
@@ -86,7 +86,7 @@ export class MailingListService {
 
   /**
    * Short-TTL detail cache so the writerGuard probe and the manage-page load share one request (GH-1567).
-   * Evicts on error and on writes (updateMailingList, member mutations); `skipCache` forces a fresh fetch.
+   * Evicts on errors, list edits, member writes and finished sync applies; `skipCache` forces a fresh fetch.
    */
   public getMailingList(uid: string, options?: { skipCache?: boolean }): Observable<GroupsIOMailingList> {
     const cached = this.mailingListDetailCache.get(uid);
@@ -132,7 +132,7 @@ export class MailingListService {
   public updateMailingList(uid: string, data: Partial<CreateMailingListRequest>, ifMatch: string | null = null): Observable<GroupsIOMailingList> {
     return this.http.put<GroupsIOMailingList>(`${this.baseUrl}/${uid}`, data, { headers: this.ifMatchHeaders(ifMatch) }).pipe(
       take(1),
-      tap(() => this.mailingListDetailCache.delete(uid))
+      tap(() => this.evictMailingListCaches(uid))
     );
   }
 
@@ -156,12 +156,12 @@ export class MailingListService {
     return this.http.post<SyncJobStart>(`${this.baseUrl}/${mailingListId}/sync-apply/start`, data).pipe(take(1));
   }
 
-  /** Fetches the current progress/result of a sync-apply job started via {@link startSyncApply}. Evicts the mailing list detail cache once the job finishes. */
+  /** Fetches the sync-apply job status. Evicts list and membership caches on terminal results, which may include partial writes. */
   public getSyncApplyStatus(mailingListId: string, jobId: string): Observable<SyncApplyJobStatus> {
     return this.http.get<SyncApplyJobStatus>(`${this.baseUrl}/${mailingListId}/sync-apply/${jobId}/status`).pipe(
       tap((status) => {
         if (status.status === 'completed' || status.status === 'failed') {
-          this.mailingListDetailCache.delete(mailingListId);
+          this.evictMailingListCaches(mailingListId);
         }
       })
     );
@@ -199,7 +199,7 @@ export class MailingListService {
   public createMember(mailingListId: string, data: CreateMailingListMemberRequest): Observable<MailingListMember> {
     return this.http.post<MailingListMember>(`${this.baseUrl}/${mailingListId}/members`, data).pipe(
       take(1),
-      tap(() => this.evictMemberCaches(mailingListId))
+      tap(() => this.evictMailingListCaches(mailingListId))
     );
   }
 
@@ -218,7 +218,7 @@ export class MailingListService {
   ): Observable<MailingListMember> {
     return this.http.put<MailingListMember>(`${this.baseUrl}/${mailingListId}/members/${memberId}`, data, { headers: this.ifMatchHeaders(ifMatch) }).pipe(
       take(1),
-      tap(() => this.evictMemberCaches(mailingListId))
+      tap(() => this.evictMailingListCaches(mailingListId))
     );
   }
 
@@ -242,12 +242,12 @@ export class MailingListService {
   public deleteMember(mailingListId: string, memberId: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/${mailingListId}/members/${memberId}`).pipe(
       take(1),
-      tap(() => this.evictMemberCaches(mailingListId))
+      tap(() => this.evictMailingListCaches(mailingListId))
     );
   }
 
-  /** A member write changes both the list's detail and the caller's own memberships (#6982). */
-  private evictMemberCaches(mailingListId: string): void {
+  /** Both reads include data that list edits or membership changes can invalidate (#6982). */
+  private evictMailingListCaches(mailingListId: string): void {
     this.mailingListDetailCache.delete(mailingListId);
     this.myMailingListsCache = null;
     this.myMailingListsLastWriteAt = Date.now();

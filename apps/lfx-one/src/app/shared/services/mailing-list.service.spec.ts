@@ -214,8 +214,8 @@ describe('MailingListService ETag (If-Match on edit)', () => {
   });
 });
 
-// Pins the My Mailing Lists cache (#6982): every lens shares one request within the TTL, member
-// writes evict it, skipCache bypasses it, and a failed request is never served from the cache.
+// Pins the My Mailing Lists cache (#6982): every lens shares one request within the TTL,
+// relevant writes evict it, skipCache bypasses it, and a failed request is never served from the cache.
 describe('MailingListService my mailing lists cache', () => {
   const MY_LISTS = [{ uid: 'ml-1' }] as unknown as MyMailingList[];
 
@@ -267,6 +267,40 @@ describe('MailingListService my mailing lists cache', () => {
     service.getMyMailingLists().subscribe();
 
     expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('refetches after a successful list edit and does not cache reads taken while the edit is indexing', () => {
+    vi.useFakeTimers();
+    const savedAt = Date.now();
+    http.put.mockReturnValue(of({ uid: 'ml-1', title: 'Updated list' }));
+    service.getMyMailingLists().subscribe();
+
+    service.updateMailingList('ml-1', { title: 'Updated list' }).subscribe();
+    service.getMyMailingLists().subscribe();
+    expect(http.get).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(savedAt + MY_MAILING_LISTS_WRITE_SETTLE_MS);
+    service.getMyMailingLists().subscribe();
+    service.getMyMailingLists().subscribe();
+    expect(http.get).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['completed', 'failed'])('refetches after a %s sync and does not reuse an unsettled result', (status) => {
+    vi.useFakeTimers();
+    const statusUrl = '/api/mailing-lists/ml-1/sync-apply/job-1/status';
+    const myListsUrl = '/api/mailing-lists/my-mailing-lists';
+    service.getMyMailingLists().subscribe();
+
+    http.get.mockReturnValueOnce(of({ status: 'ongoing' }));
+    service.getSyncApplyStatus('ml-1', 'job-1').subscribe();
+    service.getMyMailingLists().subscribe();
+    expect(http.get.mock.calls).toEqual([[myListsUrl], [statusUrl]]);
+
+    http.get.mockReturnValueOnce(of({ status }));
+    service.getSyncApplyStatus('ml-1', 'job-1').subscribe();
+    service.getMyMailingLists().subscribe();
+    service.getMyMailingLists().subscribe();
+    expect(http.get.mock.calls).toEqual([[myListsUrl], [statusUrl], [statusUrl], [myListsUrl], [myListsUrl]]);
   });
 
   it('evicts on createMember so a join shows on the next load', () => {
