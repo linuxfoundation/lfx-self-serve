@@ -128,9 +128,12 @@ export function mergeOrgSuggestions(
       if (hasConflictingIds && (!org.id || domainedIds.has(org.id))) {
         continue;
       }
-      // Redundant only when the name is unambiguous or id-less; an ambiguous id-bearing
-      // domainless row can't be attributed to any domain, so it survives as its own row.
-      if (domainedByName.has(name) && (nameIsUnambiguous || !org.id)) {
+      // A same-name directory row may share a domain with a differently named
+      // CDP company. It represents that domain's ID, not this partial hit.
+      const domained = domainedByName.get(name);
+      const domainedId = domained && idByDomainKey.get(normalizeOrgKey(domained));
+      const resolvesElsewhere = preserveDistinctCdpIds && org.id && domainedId && domainedId !== org.id;
+      if (domained && !resolvesElsewhere && (nameIsUnambiguous || !org.id)) {
         continue;
       }
       const preservedId = nameIsUnambiguous ? idByName.get(name) : org.id;

@@ -182,4 +182,14 @@ describe('mergeOrgSuggestions', () => {
     expect(merged.find((o) => o.domain === 'acme-us.example')?.id).toBeUndefined();
     expect(merged.find((o) => o.domain === 'acme-uk.example')?.id).toBeUndefined();
   });
+
+  it('keeps a partial CDP hit when a same-name directory row shares a different CDP company’s domain', () => {
+    const exact = org({ name: 'Acme', domain: 'acme.example', id: 'cdp-exact' });
+    const partial = org({ name: 'Acme Holdings', domain: '', id: 'cdp-partial' });
+    const directory = org({ name: 'Acme Holdings', domain: 'acme.example' });
+    const suggestions = [exact, partial, directory];
+
+    expect(mergeOrgSuggestions([], suggestions, true)).toEqual([exact, partial]);
+    expect(mergeOrgSuggestions([], suggestions)).toEqual([exact]);
+  });
 });
