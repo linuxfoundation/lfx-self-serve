@@ -16,8 +16,9 @@ function normalize(value: string | null | undefined): string {
  * Falls back to the normalized name for free-text orgs that have no domain
  * (the meetings guest flow creates these). Keys are prefixed so a name that
  * happens to equal a bare domain can never collide with a real domain key.
+ * Work-history callers can opt in to using the CDP ID for domainless results.
  */
-export function normalizeOrgKey(org: Pick<OrganizationSuggestion, 'name' | 'domain'>): string {
+export function normalizeOrgKey(org: Pick<OrganizationSuggestion, 'name' | 'domain' | 'id'>, preserveDistinctCdpIds = false): string {
   const domain = normalize(org.domain);
   if (domain) {
     let host = domain.includes('://') ? safeHost(domain) : domain;
@@ -32,6 +33,9 @@ export function normalizeOrgKey(org: Pick<OrganizationSuggestion, 'name' | 'doma
       host = host.slice(0, slashIndex);
     }
     return `domain:${host}`;
+  }
+  if (preserveDistinctCdpIds && org.id) {
+    return `id:${org.id}`;
   }
   return `name:${normalize(org.name)}`;
 }
@@ -67,8 +71,14 @@ export function matchesOrgQuery(org: Pick<OrganizationSuggestion, 'name'>, query
  * in favor of the richer record — unless the domainless row carries an `id`
  * and the name maps to 2+ different domains, in which case it can't be
  * attributed to any one of them and survives as its own row.
+ * Work-history search also keeps distinct CDP IDs when the same name is shared,
+ * rather than using the name to infer that a directory result is the same company.
  */
-export function mergeOrgSuggestions(local: OrganizationSuggestion[], remote: OrganizationSuggestion[]): OrganizationSuggestion[] {
+export function mergeOrgSuggestions(
+  local: OrganizationSuggestion[],
+  remote: OrganizationSuggestion[],
+  preserveDistinctCdpIds = false
+): OrganizationSuggestion[] {
   const combined = [...local, ...remote];
 
   // First pass: note each name's canonical domained record, every domain key seen under
@@ -77,8 +87,14 @@ export function mergeOrgSuggestions(local: OrganizationSuggestion[], remote: Org
   const domainKeysByName = new Map<string, Set<string>>();
   const idByDomainKey = new Map<string, string>();
   const idByName = new Map<string, string>();
+  const cdpIdsByName = new Map<string, Set<string>>();
   for (const org of combined) {
     const name = normalize(org.name);
+    if (preserveDistinctCdpIds && org.id) {
+      const ids = cdpIdsByName.get(name) ?? new Set<string>();
+      ids.add(org.id);
+      cdpIdsByName.set(name, ids);
+    }
     const domain = normalize(org.domain);
     if (domain) {
       if (!domainedByName.has(name)) {
@@ -97,14 +113,21 @@ export function mergeOrgSuggestions(local: OrganizationSuggestion[], remote: Org
     }
   }
 
+  const domainedIds = new Set(idByDomainKey.values());
   const seen = new Set<string>();
   const merged: OrganizationSuggestion[] = [];
 
   for (const org of combined) {
     const name = normalize(org.name);
-    const nameIsUnambiguous = (domainKeysByName.get(name)?.size ?? 0) <= 1;
+    const hasConflictingIds = (cdpIdsByName.get(name)?.size ?? 0) > 1;
+    const nameIsUnambiguous = !hasConflictingIds && (domainKeysByName.get(name)?.size ?? 0) <= 1;
 
     if (!normalize(org.domain)) {
+      // With conflicting CDP IDs, an unresolved row adds no identity; keep each
+      // resolved row unless an explicit domain match already represents that ID.
+      if (hasConflictingIds && (!org.id || domainedIds.has(org.id))) {
+        continue;
+      }
       // Redundant only when the name is unambiguous or id-less; an ambiguous id-bearing
       // domainless row can't be attributed to any domain, so it survives as its own row.
       if (domainedByName.has(name) && (nameIsUnambiguous || !org.id)) {
@@ -112,7 +135,7 @@ export function mergeOrgSuggestions(local: OrganizationSuggestion[], remote: Org
       }
       const preservedId = nameIsUnambiguous ? idByName.get(name) : org.id;
       const finalOrg = preservedId && !org.id ? { ...org, id: preservedId } : org;
-      const key = normalizeOrgKey(finalOrg);
+      const key = normalizeOrgKey(finalOrg, preserveDistinctCdpIds);
       if (seen.has(key)) {
         continue;
       }

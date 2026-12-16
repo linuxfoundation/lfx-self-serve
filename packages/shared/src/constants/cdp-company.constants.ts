@@ -63,6 +63,10 @@ export const CDP_COMPANY_TYPEAHEAD_MAX_ROWS = 8;
  */
 export const ORG_SEARCH_CDP_PARTIAL_PARAM = 'cdp_partial';
 
+/** Per-user budget for the warehouse-backed opt-in, per pod. */
+export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX = 60;
+
 /**
  * Pages a CDP company can offer, in navigation order. `overview` and `projects` are the Company Lens Overview and
  * Projects pages an account gets; the others are counts-only sections.

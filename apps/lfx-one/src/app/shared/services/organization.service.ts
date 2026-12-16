@@ -48,7 +48,7 @@ export class OrganizationService {
         params: { query: trimmed, ...(options.includeCdpPartial ? { [ORG_SEARCH_CDP_PARTIAL_PARAM]: 'true' } : {}) },
       })
       .pipe(
-        map((response) => mergeOrgSuggestions(localMatches, response.suggestions || [])),
+        map((response) => mergeOrgSuggestions(localMatches, response.suggestions || [], options.includeCdpPartial)),
         // PrimeNG's autocomplete only clears its own internal loading spinner when
         // [suggestions] is reassigned, so an upstream hang anywhere in the request
         // path would otherwise spin forever with no recovery.
@@ -58,23 +58,23 @@ export class OrganizationService {
         // so the collapse/dedupe applies on the error path too.
         catchError((error) => {
           console.error('Error searching organizations:', error);
-          return of(mergeOrgSuggestions(localMatches, []));
+          return of(mergeOrgSuggestions(localMatches, [], options.includeCdpPartial));
         })
       );
   }
 
   /**
    * Remember an organization the user created or selected so it stays selectable
-   * for the rest of the session. Deduped by domain (or name, for free-text orgs)
-   * and kept most-recent-first. No-op for blank names.
+   * for the rest of the session. Deduped by domain, CDP ID when domainless, or
+   * name for free-text orgs; most-recent-first. No-op for blank names.
    */
   public registerSessionOrg(org: OrganizationSuggestion): void {
     if (!org.name?.trim()) {
       return;
     }
 
-    const key = normalizeOrgKey(org);
-    const existingIndex = this.sessionOrgs.findIndex((existing) => normalizeOrgKey(existing) === key);
+    const key = normalizeOrgKey(org, true);
+    const existingIndex = this.sessionOrgs.findIndex((existing) => normalizeOrgKey(existing, true) === key);
     if (existingIndex !== -1) {
       this.sessionOrgs.splice(existingIndex, 1);
     }

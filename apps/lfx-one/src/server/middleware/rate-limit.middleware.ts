@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  ORG_SEARCH_CDP_PARTIAL_PARAM,
+  ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX,
+  ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_RATE_LIMIT_WINDOW_MS,
@@ -379,6 +382,18 @@ export const impersonationSearchRateLimiter = rateLimit({
   legacyHeaders: false,
   statusCode: 429,
   message: { error: 'Too many searches. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/** Budget the work-history warehouse lookup per signed-in user and pod, leaving other company searches alone. */
+export const orgSearchCdpPartialRateLimiter = rateLimit({
+  windowMs: ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS,
+  max: ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many searches. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  skip: (req) => req.query[ORG_SEARCH_CDP_PARTIAL_PARAM] !== 'true',
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 

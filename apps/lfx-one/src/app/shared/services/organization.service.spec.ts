@@ -49,6 +49,30 @@ describe('OrganizationService.searchOrganizations', () => {
     expect(await result).toEqual([cdpRow]);
   });
 
+  it('returns both same-name CDP companies without assigning either ID to an ambiguous directory row', async () => {
+    const first = { id: 'cdp-1', name: 'Acme Motors', domain: '' };
+    const second = { id: 'cdp-2', name: 'Acme Motors', domain: '' };
+    const directory = { name: 'Acme Motors', domain: 'acme-motors.example' };
+    const result = firstValueFrom(service.searchOrganizations('acme', { includeCdpPartial: true }));
+
+    http.expectOne((request) => request.url === SEARCH_URL).flush({ suggestions: [first, second, directory] });
+
+    expect(await result).toEqual([first, second, directory]);
+  });
+
+  it('remembers both selected CDP IDs and keeps the most recent entry per ID', async () => {
+    const first = { id: 'cdp-1', name: 'Acme Motors', domain: '' };
+    const second = { id: 'cdp-2', name: 'Acme Motors', domain: '' };
+    service.registerSessionOrg(first);
+    service.registerSessionOrg(second);
+    service.registerSessionOrg(first);
+    const result = firstValueFrom(service.searchOrganizations('acme', { includeCdpPartial: true }));
+
+    http.expectOne((request) => request.url === SEARCH_URL).flush({ suggestions: [second] });
+
+    expect(await result).toEqual([first, second]);
+  });
+
   it('makes no request for a term under two characters, opted in or not', async () => {
     expect(await firstValueFrom(service.searchOrganizations(' a ', { includeCdpPartial: true }))).toEqual([]);
 

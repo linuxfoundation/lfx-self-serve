@@ -160,6 +160,16 @@ describe('CdpCompanySearchService.searchTypeahead lists CDP companies on part of
     });
   });
 
+  it('chooses a prefix match over an alphabetically earlier contains match for the same CDP ID before limiting results', async () => {
+    await service.searchTypeahead(req, 'acme');
+
+    const sql = (execute.mock.calls[0][0] as string).replace(/\s+/g, ' ');
+    expect(sql).toContain(
+      'FROM ranked QUALIFY ROW_NUMBER() OVER (PARTITION BY LOWER(cdp_id) ORDER BY prefix_rank, LOWER(name), name) = 1 ' +
+        'ORDER BY prefix_rank, LOWER(name), cdp_id LIMIT 8'
+    );
+  });
+
   it('caches under its own typeahead key, apart from the LF-staff search, one entry however the term was typed', async () => {
     await service.searchTypeahead(req, 'Acme, Inc.');
     await service.searchTypeahead(req, 'acme inc');

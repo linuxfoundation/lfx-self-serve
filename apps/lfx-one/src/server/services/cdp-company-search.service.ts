@@ -174,9 +174,9 @@ export class CdpCompanySearchService {
    * - `ORG_LENS_ACCOUNT_CONTEXT` rows with a crowd.dev id: the B2B-linked companies, which the search list leaves out.
    *   Only the crowd.dev id, name and logo are selected — never an account, membership or tier column.
    *
-   * Names are compared with `.` and `,` dropped and whitespace collapsed, as the term is. Deduped by CDP id (several
-   * accounts can share one crowd.dev org), names starting with the term first, then name, then id, at most
-   * `CDP_COMPANY_TYPEAHEAD_MAX_ROWS`. The term is a bound, `!`-escaped LIKE pattern.
+   * Names are compared with `.` and `,` dropped and whitespace collapsed, as the term is. Keep the best-ranked
+   * name per CDP id (several accounts can share one crowd.dev org): prefix matches first, then name. Limit the
+   * ranked companies to `CDP_COMPANY_TYPEAHEAD_MAX_ROWS`. The term is a bound, `!`-escaped LIKE pattern.
    */
   private async readTypeahead(normalized: string): Promise<CdpCompanySearchCacheEntry> {
     const schema = resolveLfxOnePlatinumSchema();
@@ -198,14 +198,18 @@ export class CdpCompanySearchService {
         WHERE cdev_org_id IS NOT NULL
           AND ${comparableName('cdev_org_name')} ILIKE ? ESCAPE '!'
       ),
-      matches AS (
+      ranked AS (
         SELECT
           cdp_id,
           name,
           logo_url,
           CASE WHEN ${comparableName('name')} ILIKE ? ESCAPE '!' THEN 0 ELSE 1 END AS prefix_rank
         FROM candidates
-        QUALIFY ROW_NUMBER() OVER (PARTITION BY LOWER(cdp_id) ORDER BY LOWER(name), name) = 1
+      ),
+      matches AS (
+        SELECT cdp_id, name, logo_url, prefix_rank
+        FROM ranked
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY LOWER(cdp_id) ORDER BY prefix_rank, LOWER(name), name) = 1
         ORDER BY prefix_rank, LOWER(name), cdp_id
         LIMIT ${CDP_COMPANY_TYPEAHEAD_MAX_ROWS}
       )

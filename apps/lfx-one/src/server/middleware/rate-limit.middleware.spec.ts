@@ -15,11 +15,13 @@ import {
   meetingMessageRateLimiter,
   meetingMessageTestRateLimiter,
   newsletterTestSendRateLimiter,
+  orgSearchCdpPartialRateLimiter,
   publicApiRateLimiter,
   selfResendInviteRateLimiter,
   voteLinkRateLimiter,
   shareKitMemberRateLimiter,
 } from './rate-limit.middleware';
+import { ORG_SEARCH_CDP_PARTIAL_PARAM, ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/cdp-company.constants';
 import { IMPERSONATION_SEARCH_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/impersonation.constants';
 import { MEETING_EXPORT_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/meeting-export-document.constants';
 import {
@@ -80,6 +82,7 @@ function buildReq(opts: {
   method?: string;
   body?: Record<string, unknown>;
   params?: Record<string, string>;
+  query?: Record<string, unknown>;
 }): Request {
   return {
     ip: opts.ip ?? '203.0.113.10',
@@ -89,6 +92,7 @@ function buildReq(opts: {
     app: { get: () => undefined },
     body: opts.body ?? { email: opts.email },
     params: opts.params ?? {},
+    query: opts.query ?? {},
     ...(opts.sub ? { oidc: { user: { sub: opts.sub } } } : {}),
   } as unknown as Request;
 }
@@ -131,6 +135,7 @@ async function request(
     method?: string;
     body?: Record<string, unknown>;
     params?: Record<string, string>;
+    query?: Record<string, unknown>;
     downstreamStatus?: number;
   } = {},
   limiter: typeof aiRateLimiter = aiRateLimiter
@@ -408,6 +413,24 @@ describe('impersonationSearchRateLimiter', () => {
 
     expect((await request({ sub }, impersonationSearchRateLimiter)).allowed).toBe(false);
     expect((await request({ sub: `${sub}-another-admin` }, impersonationSearchRateLimiter)).allowed).toBe(true);
+  });
+});
+
+describe('orgSearchCdpPartialRateLimiter', () => {
+  it('limits only opted-in searches, by signed-in subject rather than IP', async () => {
+    const sub = testSub();
+    const query = { [ORG_SEARCH_CDP_PARTIAL_PARAM]: 'true' };
+    for (let attempt = 0; attempt < ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX; attempt++) {
+      expect((await request({ sub, query }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
+    }
+
+    const rejected = await request({ sub, query, ip: '203.0.113.11' }, orgSearchCdpPartialRateLimiter);
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.statusCode).toBe(429);
+    expect(rejected.body).toMatchObject({ code: 'RATE_LIMITED' });
+    expect((await request({ sub }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
+    expect((await request({ sub, query: { [ORG_SEARCH_CDP_PARTIAL_PARAM]: ['true', 'true'] } }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
+    expect((await request({ sub: `${sub}-other`, query }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
   });
 });
 
