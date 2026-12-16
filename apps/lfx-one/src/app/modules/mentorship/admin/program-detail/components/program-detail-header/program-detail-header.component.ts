@@ -5,13 +5,9 @@ import { isPlatformBrowser } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, output, PLATFORM_ID, signal, viewChild, viewChildren } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import { MenuComponent } from '@components/menu/menu.component';
-import { ToggleComponent } from '@components/toggle/toggle.component';
 import { environment } from '@environments/environment';
 import {
-  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_HELP,
-  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL,
   MENTORSHIP_ADMIN_COUNT_UNAVAILABLE_LABEL,
-  MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE,
   MENTORSHIP_PROGRAM_HIDE_CONFIRM,
   MENTORSHIP_PROGRAM_HIDE_DESCRIPTION,
   MENTORSHIP_PROGRAM_HIDEABLE_STATUSES,
@@ -38,12 +34,12 @@ import { ProgramMetaComponent } from '../../../../components/program-meta/progra
 /**
  * Admin program-detail header: title, season line, status, created date and program admin, View Public Page (published programs only, since the public
  * site has no page for a pending, rejected or hidden one), Edit Program, a `…` menu that hides a
- * published program or unhides a hidden one after a confirm, the "Accept mentor requests" toggle, and underline tabs with count badges; a pending program
+ * published program or unhides a hidden one after a confirm, and underline tabs with count badges; a pending program
  * shows the Terms tab only. Visual spec matches the admin screenshot and the crowdfunding initiative header.
  */
 @Component({
   selector: 'lfx-mentorship-program-detail-header',
-  imports: [ButtonComponent, MenuComponent, ConfirmDialogModule, ProgramMetaComponent, ToggleComponent],
+  imports: [ButtonComponent, MenuComponent, ConfirmDialogModule, ProgramMetaComponent],
   providers: [ConfirmationService],
   templateUrl: './program-detail-header.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -68,27 +64,14 @@ export class ProgramDetailHeaderComponent {
   public readonly editClick = output<void>();
   /** Emitted once the admin confirms Hide or Unhide; the page writes it. */
   public readonly visibilityChange = output<MentorshipProgramVisibilityAction>();
-  /** True while the "Accept mentor requests" setting is saving; the toggle is disabled until it lands. */
-  public readonly mentorRequestsBusy = input(false);
-  /** Emitted with the new "Accept mentor requests" value when the admin flips the toggle; the page writes it. */
-  public readonly mentorRequestsChange = output<boolean>();
 
   /** Whether the `…` menu is open, for the trigger's `aria-expanded`. */
   protected readonly moreMenuOpen = signal(false);
-  protected readonly mentorRequestsLabel = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL;
-  protected readonly mentorRequestsHelp = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_HELP;
-  protected readonly mentorRequestsClosedNote = MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE;
 
   protected readonly statusLabel = computed(() => MENTORSHIP_PROGRAM_STATUS_LABELS[this.program().status]);
   protected readonly statusBadgeClass = computed(() => MENTORSHIP_PROGRAM_STATUS_BADGE_CLASSES[this.program().status]);
   protected readonly publicPageUrl = computed(() => buildMentorshipProgramsUrl(environment.urls.mentorship, this.program().id));
   protected readonly showPublicPage = computed(() => MENTORSHIP_PROGRAM_PUBLISHED_STATUSES.includes(this.program().status));
-  protected readonly acceptMentorRequests = computed(() => this.program().acceptMentorRequests === true);
-  /**
-   * The setting is on, yet upstream says mentors cannot ask to join: the program is not published, or has no term left. Shown
-   * only once upstream has answered (`false`, not unknown), so a save in flight does not flash it.
-   */
-  protected readonly mentorRequestsClosed = computed(() => this.acceptMentorRequests() && this.program().mentorRequestsOpen === false);
 
   /** Hide for a published program, Unhide for a hidden one; a pending or rejected program has no menu. */
   protected readonly moreMenuItems = computed<MentorshipProgramMenuItem[]>(() => {

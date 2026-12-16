@@ -202,9 +202,10 @@ test.describe('Admin enroll wizard — edit a program', () => {
     await nameChecked;
 
     await next.click();
-    const setting = page.getByRole('checkbox', { name: MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL });
+    const setting = page.getByTestId('mentorship-enroll-accept-mentor-requests').getByRole('switch', { name: MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL });
     await expect(setting).toBeChecked();
-    await setting.uncheck();
+    await setting.click();
+    await expect(setting).not.toBeChecked();
     await next.click();
     await next.click();
 

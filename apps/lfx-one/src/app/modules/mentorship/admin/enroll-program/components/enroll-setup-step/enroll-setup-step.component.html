@@ -15,16 +15,14 @@
       idPrefix="mentorship-enroll"
       [error]="errors().skills" />
 
-    <div class="flex items-start gap-3" data-testid="mentorship-enroll-accept-mentor-requests">
-      <lfx-checkbox
+    <div class="flex items-center" data-testid="mentorship-enroll-accept-mentor-requests">
+      <lfx-toggle
         [form]="form()"
         control="acceptMentorRequests"
-        inputId="mentorship-enroll-accept-mentor-requests"
-        ariaDescribedBy="mentorship-enroll-accept-mentor-requests-help" />
-      <div class="flex min-w-0 flex-1 flex-col gap-1">
-        <label class="text-sm font-medium leading-5 text-gray-700" for="mentorship-enroll-accept-mentor-requests">{{ mentorRequestsLabel }}</label>
-        <p id="mentorship-enroll-accept-mentor-requests-help" class="text-sm text-gray-500">{{ mentorRequestsHelp }}</p>
-      </div>
+        [id]="'mentorship-enroll-accept-mentor-requests'"
+        [label]="mentorRequestsLabel"
+        [tooltip]="mentorRequestsTooltip"
+        dataTest="mentorship-enroll-accept-mentor-requests-toggle" />
     </div>
 
     <div class="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-700">

@@ -5,11 +5,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { environment } from '@environments/environment';
 import {
-  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_HELP,
-  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL,
-  MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE,
-} from '@lfx-one/shared/constants';
-import {
   MentorshipProgram,
   MentorshipProgramDetailTab,
   MentorshipProgramMenuItem,
@@ -263,97 +258,5 @@ describe('ProgramDetailHeaderComponent — actions', () => {
     fixture.detectChanges();
 
     expect(query('mentorship-program-detail-more')?.querySelector('button')?.disabled).toBe(true);
-  });
-});
-
-describe('ProgramDetailHeaderComponent — accept mentor requests', () => {
-  let fixture: ComponentFixture<ProgramDetailHeaderComponent>;
-
-  const render = (setting: Pick<MentorshipProgram, 'acceptMentorRequests' | 'mentorRequestsOpen'>): void => {
-    fixture = TestBed.createComponent(ProgramDetailHeaderComponent);
-    fixture.componentRef.setInput('program', {
-      id: 'mp_1',
-      slug: 'program-one',
-      name: 'Program One',
-      projectName: 'CNCF',
-      status: 'accepting',
-      stats: { mentors: 0, mentees: 0, graduated: 0 },
-      createdOn: '2026-03-01T00:00:00.000Z',
-      updatedOn: '2026-03-01T00:00:00.000Z',
-      ...setting,
-    } satisfies MentorshipProgram);
-    fixture.componentRef.setInput('tabCounts', { currentMentees: 0, pastMentees: 0, mentors: 0, terms: 0 });
-    fixture.componentRef.setInput('activeTab', 'current-mentees');
-    fixture.detectChanges();
-  };
-
-  const el = (): HTMLElement => fixture.nativeElement as HTMLElement;
-  /** `ngModel` writes the value after a microtask; render once more so the switch shows it. */
-  const settleModel = async (): Promise<void> => {
-    await fixture.whenStable();
-    fixture.detectChanges();
-  };
-  const toggleInput = (): HTMLInputElement | null =>
-    el().querySelector<HTMLInputElement>('[data-test="mentorship-program-detail-mentor-requests-toggle"] input');
-
-  beforeEach(() => {
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({ imports: [ProgramDetailHeaderComponent], providers: [provideNoopAnimations()] });
-  });
-
-  it('shows the setting with its label and help text', async () => {
-    render({ acceptMentorRequests: true, mentorRequestsOpen: true });
-    await settleModel();
-    const section = el().querySelector('[data-testid="mentorship-program-detail-mentor-requests"]');
-
-    expect(section?.textContent).toContain(MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL);
-    expect(section?.textContent).toContain(MENTORSHIP_ACCEPT_MENTOR_REQUESTS_HELP);
-    expect(toggleInput()?.checked).toBe(true);
-  });
-
-  it('puts the id on the switch input alone, so the label names and toggles it', () => {
-    render({ acceptMentorRequests: false });
-    const matches = el().querySelectorAll('#mentorship-program-detail-mentor-requests-toggle');
-
-    expect(matches).toHaveLength(1);
-    expect(matches[0]).toBe(toggleInput());
-  });
-
-  it('reads a program without the setting as off', async () => {
-    render({});
-    await settleModel();
-
-    expect(toggleInput()?.checked).toBe(false);
-  });
-
-  it('emits the new value when the admin flips the toggle', () => {
-    render({ acceptMentorRequests: false, mentorRequestsOpen: false });
-    const changes: boolean[] = [];
-    fixture.componentInstance.mentorRequestsChange.subscribe((accept) => changes.push(accept));
-
-    toggleInput()?.click();
-
-    expect(changes).toEqual([true]);
-  });
-
-  it('disables the toggle while the setting is saving', () => {
-    render({ acceptMentorRequests: false });
-    fixture.componentRef.setInput('mentorRequestsBusy', true);
-    fixture.detectChanges();
-
-    expect(toggleInput()?.disabled).toBe(true);
-  });
-
-  it.each([
-    ['on but closed', { acceptMentorRequests: true, mentorRequestsOpen: false }, true],
-    ['on and open', { acceptMentorRequests: true, mentorRequestsOpen: true }, false],
-    ['on while saving, open unknown', { acceptMentorRequests: true }, false],
-    ['off', { acceptMentorRequests: false, mentorRequestsOpen: false }, false],
-  ])('shows the closed note only when the setting is %s', (_label, setting, shown) => {
-    render(setting);
-    const note = el().querySelector('[data-testid="mentorship-program-detail-mentor-requests-closed"]');
-
-    expect(note !== null).toBe(shown);
-    if (shown) expect(note?.textContent?.trim()).toBe(MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE);
   });
 });

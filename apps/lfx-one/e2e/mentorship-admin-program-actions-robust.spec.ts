@@ -30,7 +30,7 @@ import {
   stubMenteesExport,
   stubVisibilityWrites,
 } from './helpers/mentorship-admin-actions.helper';
-import { ADMIN_PROGRAM_URL } from './helpers/mentorship-admin-program.helper';
+import { ADMIN_PROGRAM_URL, stubAdminMentors } from './helpers/mentorship-admin-program.helper';
 
 test.beforeEach(() => skipWhenAuthMissing());
 
@@ -75,14 +75,6 @@ test.describe('Admin program header — action structure', () => {
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   });
 
-  test('names the Accept mentor requests switch by its label', async ({ page }) => {
-    await open(page);
-
-    await expect(
-      page.getByTestId('mentorship-program-detail-mentor-requests').getByRole('switch', { name: MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL })
-    ).toBeVisible();
-  });
-
   for (const [status, entry] of [
     ['upcoming', 'hide'],
     ['hidden', 'unhide'],
@@ -96,6 +88,16 @@ test.describe('Admin program header — action structure', () => {
       expect(await entryIds(page, 'mentorship-program-detail-menu-')).toEqual([`mentorship-program-detail-menu-${entry}`]);
     });
   }
+});
+
+test.describe('Admin Mentors tab — Accept mentor requests structure', () => {
+  test('names the switch by its label', async ({ page }) => {
+    await stubAdminMentors(page, []);
+    await open(page);
+    await page.getByTestId('mentorship-program-detail-tab-mentors').click();
+
+    await expect(page.getByTestId('mentorship-mentors-requests').getByRole('switch', { name: MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL })).toBeVisible();
+  });
 });
 
 test.describe('Admin mentees — action structure', () => {
