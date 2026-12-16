@@ -8,6 +8,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   updateArtifactName: vi.fn(),
   deleteArtifact: vi.fn(),
+  getMailingListById: vi.fn(),
+  getMemberById: vi.fn(),
+  updateMailingList: vi.fn(),
+  updateMember: vi.fn(),
 }));
 
 // The utils barrel statically imports @angular/forms, which cannot load in a plain Node runtime.
@@ -19,10 +23,22 @@ vi.mock('../services/mailing-list.service', () => ({
   MailingListService: class {
     public updateArtifactName = mocks.updateArtifactName;
     public deleteArtifact = mocks.deleteArtifact;
+    public getMailingListById = mocks.getMailingListById;
+    public getMemberById = mocks.getMemberById;
+    public updateMailingList = mocks.updateMailingList;
+    public updateMember = mocks.updateMember;
   },
 }));
 vi.mock('../services/logger.service', () => ({
-  logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
+  logger: {
+    startOperation: vi.fn(() => 0),
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    sanitize: vi.fn((value: unknown) => value),
+  },
 }));
 
 import { MailingListController } from './mailing-list.controller';
@@ -160,6 +176,117 @@ describe('MailingListController artifact routes', () => {
       expect(mocks.deleteArtifact).toHaveBeenCalledWith(req, LIST_ID, ARTIFACT_ID);
       expect(res.status).toHaveBeenCalledWith(204);
       expect(res.send).toHaveBeenCalled();
+    });
+  });
+});
+
+describe('MailingListController ETag and If-Match', () => {
+  const controller = new MailingListController();
+  let next: ReturnType<typeof vi.fn>;
+
+  const etagReq = (params: Record<string, string>, opts: { query?: Record<string, string>; ifMatch?: string; body?: unknown } = {}): Request =>
+    ({
+      params,
+      body: opts.body ?? {},
+      query: opts.query ?? {},
+      path: '/mailing-lists/x',
+      get: vi.fn((name: string) => (name.toLowerCase() === 'if-match' ? opts.ifMatch : undefined)),
+    }) as unknown as Request;
+
+  const etagRes = (): Response & { set: ReturnType<typeof vi.fn>; json: ReturnType<typeof vi.fn> } => {
+    const res = { set: vi.fn(), json: vi.fn(), status: vi.fn() };
+    res.status.mockReturnValue(res);
+    return res as unknown as Response & { set: ReturnType<typeof vi.fn>; json: ReturnType<typeof vi.fn> };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    next = vi.fn();
+  });
+
+  describe('getMailingListById', () => {
+    it('reads no ETag and sets no ETag header unless include_etag=true', async () => {
+      mocks.getMailingListById.mockResolvedValue({ uid: LIST_ID });
+      const res = etagRes();
+
+      await controller.getMailingListById(etagReq({ id: LIST_ID }), res, next as NextFunction);
+
+      expect(mocks.getMailingListById).toHaveBeenCalledWith(expect.anything(), LIST_ID, undefined);
+      expect(res.set).not.toHaveBeenCalled();
+    });
+
+    it('returns the ETag with no-store when include_etag=true', async () => {
+      mocks.getMailingListById.mockImplementation(async (_req: unknown, _id: string, options?: { onEtag?: (etag: string) => void }) => {
+        options?.onEtag?.('0');
+        return { uid: LIST_ID };
+      });
+      const res = etagRes();
+
+      await controller.getMailingListById(etagReq({ id: LIST_ID }, { query: { include_etag: 'true' } }), res, next as NextFunction);
+
+      expect(res.set).toHaveBeenCalledWith('ETag', '0');
+      expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(res.json).toHaveBeenCalledWith({ uid: LIST_ID });
+    });
+
+    it('rejects an invalid id with a 400 before any read when include_etag=true', async () => {
+      await controller.getMailingListById(etagReq({ id: '../x' }, { query: { include_etag: 'true' } }), etagRes(), next as NextFunction);
+
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+      expect(mocks.getMailingListById).not.toHaveBeenCalled();
+    });
+
+    it('sets no header when upstream sent no ETag', async () => {
+      mocks.getMailingListById.mockResolvedValue({ uid: LIST_ID });
+      const res = etagRes();
+
+      await controller.getMailingListById(etagReq({ id: LIST_ID }, { query: { include_etag: 'true' } }), res, next as NextFunction);
+
+      expect(res.set).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getMemberById', () => {
+    it('returns the member ETag with no-store', async () => {
+      mocks.getMemberById.mockImplementation(async (_req: unknown, _id: string, _memberId: string, options?: { onEtag?: (etag: string) => void }) => {
+        options?.onEtag?.('3');
+        return { uid: 'member-1' };
+      });
+      const res = etagRes();
+
+      await controller.getMemberById(etagReq({ id: LIST_ID, memberId: 'member-1' }), res, next as NextFunction);
+
+      expect(res.set).toHaveBeenCalledWith('ETag', '3');
+      expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    });
+  });
+
+  describe('updates forward the caller If-Match', () => {
+    it('forwards it on the mailing list update, 0 included', async () => {
+      mocks.updateMailingList.mockResolvedValue({ uid: LIST_ID });
+      const req = etagReq({ id: LIST_ID }, { ifMatch: '0', body: { description: 'D' } });
+
+      await controller.updateMailingList(req, etagRes(), next as NextFunction);
+
+      expect(mocks.updateMailingList).toHaveBeenCalledWith(req, LIST_ID, { description: 'D' }, '0');
+    });
+
+    it('forwards nothing on the mailing list update when the caller sent no If-Match', async () => {
+      mocks.updateMailingList.mockResolvedValue({ uid: LIST_ID });
+      const req = etagReq({ id: LIST_ID }, { body: { description: 'D' } });
+
+      await controller.updateMailingList(req, etagRes(), next as NextFunction);
+
+      expect(mocks.updateMailingList).toHaveBeenCalledWith(req, LIST_ID, { description: 'D' }, undefined);
+    });
+
+    it('forwards it on the member update', async () => {
+      mocks.updateMember.mockResolvedValue({ uid: 'member-1' });
+      const req = etagReq({ id: LIST_ID, memberId: 'member-1' }, { ifMatch: '5', body: { name: 'N' } });
+
+      await controller.updateMember(req, etagRes(), next as NextFunction);
+
+      expect(mocks.updateMember).toHaveBeenCalledWith(req, LIST_ID, 'member-1', { name: 'N' }, '5');
     });
   });
 });

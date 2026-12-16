@@ -974,6 +974,13 @@ describe('getGroupCreatedToast', () => {
   ])('describes %i staged, linked %s, %i failed', (total, linked, failed, variant, description) => {
     expect(getGroupCreatedToast('TSC', total, linked, failed)).toMatchObject({ variant, description });
   });
+
+  it('tells the user to link again when the list changed after it was picked', () => {
+    expect(getGroupCreatedToast('TSC', 0, false, 0, true)).toMatchObject({
+      variant: 'warning',
+      description: '“TSC” · the mailing list changed after it was picked, so it wasn’t linked — link it again from the group settings',
+    });
+  });
 });
 
 describe('getSelectableMeetingCommittees', () => {

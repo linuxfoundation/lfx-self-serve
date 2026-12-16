@@ -100,7 +100,7 @@
       <lfx-button
         [label]="isEditMode() ? 'Update Member' : 'Add Member'"
         [loading]="submitting()"
-        [disabled]="form.invalid || submitting()"
+        [disabled]="form.invalid || submitting() || editReadPending()"
         type="submit"
         size="small"
         data-testid="manage-member-submit-button">
