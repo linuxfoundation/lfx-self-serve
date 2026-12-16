@@ -4,7 +4,7 @@ description: How to find a past meeting, read its attendance, watch its recordin
 audience: [all]
 product_area: Meetings
 tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary, delete recording]
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 intercom_collection: Meetings
 ---
 
@@ -122,7 +122,7 @@ Zoom keeps a deleted recording or transcript in its trash for 30 days, so an org
 1. Find the greyed-out **Recording** or **Transcript** button on the meeting's card, its details page, its join page, or in the meetings list.
 2. Select **Restore recording** or **Restore transcript** next to it.
 
-The recording or transcript comes back for everyone, and the button works again. It can take up to a minute for the link to come back, and LFX checks again on its own. On the meeting card the **Recording** button stays greyed out meanwhile, and elsewhere it appears once the link is back. If it's still missing after a minute, reload the page. Restoring one doesn't restore the other. If Zoom no longer has the file because the 30 days have passed or its trash was emptied, you'll see a message saying it can't be restored. A deleted AI summary can't be restored through LFX.
+The recording or transcript comes back for everyone, and the button works again. It can take up to a minute for the link to come back, and LFX checks again on its own. The **Recording** button stays greyed out meanwhile on the meetings list, the Last meeting card, the meeting details panel and the meeting card; on a meeting's details or join page it appears once the link is back. If it's still missing after a minute, reload the page. Restoring one doesn't restore the other. If Zoom no longer has the file because the 30 days have passed or its trash was emptied, you'll see a message saying it can't be restored. A deleted AI summary can't be restored through LFX.
 
 Only organizers see the restore button.
 

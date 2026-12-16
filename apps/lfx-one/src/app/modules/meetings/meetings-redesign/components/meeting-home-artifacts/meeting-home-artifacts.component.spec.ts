@@ -44,6 +44,7 @@ describe('MeetingHomeArtifactsComponent', () => {
   let applyArtifactRestored: ReturnType<typeof vi.fn>;
   let restoreArtifact: ReturnType<typeof vi.fn>;
   let restoredRecordingUrl: ReturnType<typeof vi.fn>;
+  let isRecordingLinkPending: ReturnType<typeof vi.fn>;
   let lastMeeting: WritableSignal<MeetingHomeRow | null>;
   let applySummaryChange: ReturnType<typeof vi.fn>;
   let lastMeetingSummary: WritableSignal<PastMeetingSummary | null | undefined>;
@@ -72,6 +73,7 @@ describe('MeetingHomeArtifactsComponent', () => {
     applyArtifactRestored = vi.fn();
     restoreArtifact = vi.fn((_id: string, _kind: string, onRestored: () => void) => onRestored());
     restoredRecordingUrl = vi.fn(() => null);
+    isRecordingLinkPending = vi.fn(() => false);
     lastMeeting = signal(null);
     lastMeetingSummary = signal(undefined);
     approvedSummaries = signal(new Map());
@@ -99,6 +101,7 @@ describe('MeetingHomeArtifactsComponent', () => {
             applyArtifactDeleted,
             applyArtifactRestored,
             restoredRecordingUrl,
+            isRecordingLinkPending,
             isArtifactDeleted: (value: MeetingHomeRow, kind: PastMeetingArtifactKind) => !!deletedArtifacts().get(value.key)?.has(kind),
           },
         },
@@ -298,6 +301,15 @@ describe('MeetingHomeArtifactsComponent', () => {
     await render(row({ organizer: false, has_recording: true }));
 
     expect(query('meetings-home-row-recording')).not.toBeNull();
+  });
+
+  it('keeps a disabled Recording button while a restored recording waits for its link', async () => {
+    isRecordingLinkPending.mockReturnValue(true);
+    await render(row({ has_recording: true }));
+
+    expect(query('meetings-home-row-recording-pending')?.getAttribute('title')).toContain('Restored');
+    expect(query('meetings-home-row-recording')).toBeNull();
+    expect(query('meetings-home-row-recording-restore')).toBeNull();
   });
 
   it('gives an invitee no delete option', async () => {

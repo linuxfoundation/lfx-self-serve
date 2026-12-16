@@ -87,6 +87,17 @@
             >Restore recording</lfx-ui-button
           >
         }
+      } @else if (artifactsService.recordingLinkPending()) {
+        <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
+        <span
+          class="flex w-full"
+          tabindex="0"
+          role="group"
+          [attr.aria-label]="pendingTooltip"
+          [attr.title]="pendingTooltip"
+          data-testid="meeting-details-recording-pending">
+          <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-play" fullWidth disabled>Recording</lfx-ui-button>
+        </span>
       } @else if (artifacts.recordingUrl; as recordingUrl) {
         <lfx-ui-split-button
           class="w-full [&>lfx-ui-button>button]:w-full [&>lfx-ui-button]:flex-auto"

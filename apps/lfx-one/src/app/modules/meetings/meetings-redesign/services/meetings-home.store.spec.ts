@@ -20,7 +20,7 @@ import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { getLocalDayKey } from '@lfx-one/shared/utils';
-import { of, Subject, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeFeed, UserMeetingsHomeFeed } from './meetings-home-feed';
@@ -2394,6 +2394,18 @@ describe('MeetingsHomeStore', () => {
       store.applyArtifactRestored('pm-1', 'transcript');
 
       expect(store.deletedArtifacts().get('pm-1')).toEqual(new Set(['recording']));
+    });
+
+    it('counts a restored recording as waiting for its link until the lookup returns it', () => {
+      const store = create();
+      expect(store.isRecordingLinkPending('pm-1')).toBe(false);
+
+      meetingService['getPastMeetingRecording'] = vi.fn(() => NEVER);
+      store.applyArtifactRestored('pm-1', 'recording');
+      expect(store.isRecordingLinkPending('pm-1')).toBe(true);
+
+      store.applyArtifactDeleted('pm-1', 'recording');
+      expect(store.isRecordingLinkPending('pm-1')).toBe(false);
     });
 
     it("keeps a restored recording's link from a fresh lookup, and drops it when the recording is deleted again", () => {

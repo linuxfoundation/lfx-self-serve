@@ -3,7 +3,7 @@
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { PAST_MEETING_PARTICIPANT_PREVIEW_SIZE } from '@lfx-one/shared/constants';
+import { PAST_MEETING_PARTICIPANT_PREVIEW_SIZE, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import {
   MeetingHomeAttendance,
   MeetingReconcileDialogData,
@@ -87,6 +87,7 @@ export class MeetingDetailsToolsComponent {
   protected readonly page = !inject(UiDrawerContext, { optional: true });
 
   /** Disabled-button tooltip of each artifact the organizer deleted. */
+  protected readonly pendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   protected readonly deletedTooltip: Record<PastMeetingArtifactKind, string> = {
     recording: getPastMeetingArtifactDeletedTooltip('recording'),
     transcript: getPastMeetingArtifactDeletedTooltip('transcript'),

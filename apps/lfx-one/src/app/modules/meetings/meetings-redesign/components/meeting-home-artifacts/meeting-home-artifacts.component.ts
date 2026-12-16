@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MEETINGS_HOME_SUMMARY_ARTIFACT } from '@lfx-one/shared/constants';
+import { MEETINGS_HOME_SUMMARY_ARTIFACT, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import { Meeting, MeetingHomeArtifact, MeetingHomeRow, PastMeeting, PastMeetingArtifactKind } from '@lfx-one/shared/interfaces';
 import { getPastMeetingArtifactsDeletedNote, getPastMeetingSummaryContent, isPastMeetingSummaryAwaitingApproval } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
@@ -53,6 +53,12 @@ export class MeetingHomeArtifactsComponent {
     return meeting.recording_share_url || this.store.restoredRecordingUrl(this.row().key);
   });
   protected readonly recordingDeleted: Signal<boolean> = computed(() => this.store.isArtifactDeleted(this.row(), 'recording'));
+  /** The recording was restored this session and its link is not back yet: a disabled button stands in for it. */
+  protected readonly recordingPending: Signal<boolean> = computed(() => {
+    const meeting: Partial<PastMeeting> = this.row().meeting;
+    return !this.recordingUrl() && !meeting.recording_share_url && this.store.isRecordingLinkPending(this.row().key);
+  });
+  protected readonly pendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   /** True while the recording's restore runs. */
   protected readonly restoringRecording: Signal<boolean> = computed(() => this.artifactRestore.isRestoring('recording', this.row().key));
 
