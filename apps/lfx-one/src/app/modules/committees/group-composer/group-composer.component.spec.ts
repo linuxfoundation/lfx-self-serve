@@ -414,6 +414,21 @@ describe('GroupComposerComponent', () => {
     );
   });
 
+  it('tells the user to link the list again when the link is refused with 412', async () => {
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    updateMailingList.mockReturnValue(throwError(() => ({ status: 412 })));
+    await openMembers();
+    fixture.componentInstance['form'].controls.mailing_list_uid.setValue('ml-1');
+
+    button('group-composer-create')?.click();
+    await flush();
+
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Group created with problems', description: expect.stringContaining('link it again from the group settings') })
+    );
+  });
+
   it('sends link schemes lowercase, as upstream matches them case-sensitively', async () => {
     vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     await openMembers();

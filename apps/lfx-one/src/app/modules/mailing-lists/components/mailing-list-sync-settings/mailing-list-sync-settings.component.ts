@@ -299,7 +299,8 @@ export class MailingListSyncSettingsComponent {
       .pipe(
         switchMap(({ mailingList: fresh, etag }) => {
           // The committee link is read from the fresh record too: if it was unlinked or relinked since the snapshot, saving would restore it.
-          if (committeeUid && Array.isArray(fresh.committees) && !fresh.committees.some((c) => c.uid === committeeUid)) {
+          // A record with no `committees` is no longer linked to it, so the field being omitted counts as unlinked too.
+          if (committeeUid && !(fresh.committees ?? []).some((c) => c.uid === committeeUid)) {
             return throwError(() => ({ status: 412 }));
           }
           return this.mailingListService.updateMailingList(ml.uid, this.buildUpdatePayload(fresh, syncMode, committeeUid), etag);

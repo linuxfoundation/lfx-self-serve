@@ -179,6 +179,19 @@ describe('MailingListSyncSettingsComponent', () => {
     consoleErrorSpy.mockRestore();
   });
 
+  it('treats a fresh record that omits committees as unlinked and does not write', async () => {
+    await render(baseList);
+    getMailingListForEdit.mockReturnValueOnce(of({ mailingList: { ...baseList, committees: undefined } as GroupsIOMailingList, etag: '3' }));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    fixture.componentInstance['onToggleChange'](false);
+    await fixture.whenStable();
+
+    expect(updateMailingList).not.toHaveBeenCalled();
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
+    consoleErrorSpy.mockRestore();
+  });
+
   it('flips the toggle immediately on click, then reverts it if the save fails (#4899 review)', async () => {
     // baseList needs sync_mode already set so the attempted "off" click actually moves syncOn — with
     // no sync_mode set, the pre-click and post-revert states are both false and a broken revert
