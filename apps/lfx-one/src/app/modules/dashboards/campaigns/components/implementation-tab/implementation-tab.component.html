@@ -3639,8 +3639,8 @@
             @if (demandGenDemographicsError(); as error) {
               <p class="mt-2 text-xs text-red-600" data-testid="implementation-demand-gen-demographics-error">{{ error }}</p>
             }
-            @if (demandGenNoAudienceWarning(); as warning) {
-              <p class="mt-2 text-xs text-amber-700" data-testid="implementation-demand-gen-no-audience-warning">{{ warning }}</p>
+            @if (demandGenNoAudienceHold(); as hold) {
+              <p class="mt-2 text-xs text-red-600" data-testid="implementation-demand-gen-no-audience-hold">{{ hold }}</p>
             }
           }
           <!--

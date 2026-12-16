@@ -14,11 +14,12 @@ import type { GoogleCopyWarning, GoogleCreativeChannel, GoogleCreativeFieldSpec 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
-  DISPLAY_COMPLETE,
   configureGoogleTab,
+  DISPLAY_COMPLETE,
+  giveDemandGenAudience,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -65,6 +66,7 @@ describe('ImplementationTabComponent google creative minimums', () => {
     STATE_ONLY,
     (control) => {
       const c = seedChannel(fixture, { [control]: true });
+      giveDemandGenAudience(c);
 
       expect(c['googleCreativePayload']()).toEqual({});
       expect(c['googleCreativeError']()).toBeNull();

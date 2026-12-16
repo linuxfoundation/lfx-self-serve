@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY } from '@lfx-one/shared/constants';
+import { GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD, GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD_DEMOGRAPHICS_ONLY } from '@lfx-one/shared/constants';
 import type { CampaignImplementationDraft, GoogleAdsAudiencesResult, ProjectContext } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -14,10 +14,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   configureGoogleTab,
+  giveDemandGenAudience,
   restoreGoogleDraft,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -135,21 +136,22 @@ describe('ImplementationTabComponent demand gen audience', () => {
     expect((await requestOf(c))['demandGenAudience']).toBe(AUDIENCE_A);
   });
 
-  it('warns, without holding Create, while the Demand Gen campaign has no audience, and clears on a pick (#7193)', async () => {
+  it('holds Create while the Demand Gen campaign has no audience, and releases it on a pick (#7219)', async () => {
     await setup();
     const c = seedDemandGen();
-    expect(query('implementation-demand-gen-no-audience-warning')?.textContent).toContain("Google's optimized targeting alone");
-    expect(c['canSubmit']()).toBe(true);
+    expect(query('implementation-demand-gen-no-audience-hold')?.textContent?.trim()).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD);
+    expect(c['canSubmit']()).toBe(false);
 
     c['onDemandGenAudiencePicked'](null, AUDIENCE_B);
     fixture.detectChanges();
-    expect(query('implementation-demand-gen-no-audience-warning')).toBeNull();
+    expect(query('implementation-demand-gen-no-audience-hold')).toBeNull();
+    expect(c['canSubmit']()).toBe(true);
   });
 
-  it('warns a creator the Audience picker is not offered to, advising demographics only (#7193)', async () => {
+  it('holds a creator the Audience picker is not offered to, advising demographics first (#7219)', async () => {
     await setup();
     seedDemandGen(false);
-    expect(query('implementation-demand-gen-no-audience-warning')?.textContent?.trim()).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY);
+    expect(query('implementation-demand-gen-no-audience-hold')?.textContent?.trim()).toBe(GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD_DEMOGRAPHICS_ONLY);
   });
 
   it('picks through the combobox itself', async () => {
@@ -186,6 +188,8 @@ describe('ImplementationTabComponent demand gen audience', () => {
     await setup();
     const c = seedDemandGen();
     split(c, ['Retargeting', 'Prospecting']);
+    // Group 0 reaches its audience through demographics (#7219), so Create is not held for it.
+    c['onDemandGenDemographicsChange'](0, { genders: ['FEMALE'] });
     expect(query('implementation-demand-gen-audience-picker-0')).not.toBeNull();
     expect(query('implementation-demand-gen-audience-picker-1')).not.toBeNull();
     expect(query('implementation-demand-gen-audience-single')).toBeNull();
@@ -227,6 +231,7 @@ describe('ImplementationTabComponent demand gen audience', () => {
     await setup();
     const before = seedDemandGen(false);
     if (splitOn) split(before, ['Retargeting']);
+    giveDemandGenAudience(before);
     const without = JSON.stringify(await requestOf(before));
 
     const other = TestBed.createComponent(tabComponentUnderTest());
@@ -239,6 +244,7 @@ describe('ImplementationTabComponent demand gen audience', () => {
       after['campaignForm'].controls.demandGenAdGroups.at(0).controls.name.setValue('Retargeting');
       after['campaignForm'].controls.demandGenAdGroups.at(0).controls.creative.patchValue(IMAGE_COMPLETE);
     }
+    giveDemandGenAudience(after);
 
     expect(JSON.stringify(await requestOf(after, other))).toBe(without);
     expect(without).not.toContain('udience');
@@ -386,6 +392,7 @@ describe('ImplementationTabComponent demand gen audience', () => {
 
     expect(c['campaignForm'].controls.demandGenAudience.value).toBe('');
     expect(c['demandGenAudienceBlock']()).toBeNull();
+    giveDemandGenAudience(c);
     expect(c['canSubmit']()).toBe(true);
   });
 

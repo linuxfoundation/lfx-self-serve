@@ -17,10 +17,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   configureGoogleTab,
+  giveDemandGenAudience,
   restoreGoogleDraft,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -136,6 +137,7 @@ describe('ImplementationTabComponent demand gen video ad', () => {
       },
     });
     expect(c['googleCreativeError']()).toBeNull();
+    giveDemandGenAudience(c);
     expect(c['canSubmit']()).toBe(true);
     expect(c['campaignForm'].controls.demandGenCreative.controls.headlines.value).toBe('An image headline');
     expect(c['demandGenFormatHeldMessage']()).toContain('The image ad is kept but not sent');
@@ -150,6 +152,7 @@ describe('ImplementationTabComponent demand gen video ad', () => {
     c['campaignForm'].controls.demandGenVideoCreative.patchValue({ ...VIDEO_COMPLETE, youtubeVideoIds: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
 
     expect(c['googleCreativeError']()).toContain('is a link, not a video ID');
+    giveDemandGenAudience(c);
     expect(c['canSubmit']()).toBe(false);
 
     c['campaignForm'].controls.demandGenVideoCreative.patchValue({ youtubeVideoIds: 'dQw4w9WgXcQ', headlines: 'h'.repeat(41) });
@@ -332,6 +335,7 @@ describe('ImplementationTabComponent demand gen ad groups', () => {
     });
     expect(c['demandGenAdGroupsError']()).toBeNull();
     expect(c['googleCreativeEmptyWarning']()).toBeNull();
+    giveDemandGenAudience(c);
     expect(c['canSubmit']()).toBe(true);
   });
 
@@ -433,6 +437,7 @@ describe('ImplementationTabComponent demand gen ad groups', () => {
     // The enabling effect runs on the next change detection, as it does on screen.
     fixture.detectChanges();
     expect(c['campaignForm'].invalid).toBe(false);
+    giveDemandGenAudience(c);
     expect(c['canSubmit']()).toBe(true);
 
     // And the other way: the single ad, not sent while split, cannot hold Create either.
@@ -459,6 +464,7 @@ describe('ImplementationTabComponent demand gen ad groups', () => {
         split(c, [{ name: 'Retargeting' }, { name: 'Prospecting', format: 'video', creative: VIDEO_COMPLETE }]);
         c['campaignForm'].controls.demandGenAdGroupsSplit.setValue(false);
       }
+      giveDemandGenAudience(c);
       f.detectChanges();
       expect(c['canSubmit']()).toBe(true);
       createCampaign.mockClear();
@@ -626,6 +632,7 @@ describe('ImplementationTabComponent several demand gen ads', () => {
       { name: 'Recap', videoCreative: VIDEO_WIRE },
     ]);
     expect(c['demandGenAdsError']()).toBeNull();
+    giveDemandGenAudience(c);
     expect(c['canSubmit']()).toBe(true);
 
     for (let i = 0; i < 5; i++) c['addDemandGenAd'](null);
@@ -687,6 +694,7 @@ describe('ImplementationTabComponent several demand gen ads', () => {
     c['campaignForm'].controls.demandGenAdGroups.at(0).controls.creative.patchValue(IMAGE_COMPLETE);
     fixture.detectChanges();
     expect(c['campaignForm'].invalid).toBe(false);
+    giveDemandGenAudience(c);
     expect(c['canSubmit']()).toBe(true);
   });
 
@@ -749,6 +757,7 @@ describe('ImplementationTabComponent several demand gen ads', () => {
         c['demandGenAdList'](owner).at(0).controls.name.setValue('Recap');
         c['removeDemandGenAd'](owner, 0);
       }
+      giveDemandGenAudience(c);
       f.detectChanges();
       expect(c['canSubmit']()).toBe(true);
       createCampaign.mockClear();

@@ -4,8 +4,8 @@
 import {
   GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS,
   GOOGLE_DEMAND_GEN_AUDIENCE_RESOURCE_PATTERN,
-  GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING,
-  GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY,
+  GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD,
+  GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD_DEMOGRAPHICS_ONLY,
   googleAdsTrimSpace,
   isCanonicalGoogleAdsResourceId,
 } from '../constants/campaign.constants';
@@ -105,14 +105,15 @@ export function googleDemandGenAudienceTypeRefusal(single: unknown, groups: unkn
 }
 
 /**
- * The warning when a Demand Gen create would reach no defined audience (#7193), or `null`. It reads the
- * create as sent: with named ad groups, any group with neither an `audience` nor demographics that name a
- * value; otherwise the single ad group with neither `demandGenAudience` nor `demandGenDemographics`. Such
- * a campaign is left to Google's optimized targeting alone. It warns and never refuses: that can be
- * deliberate. It warns every creator; one the Audience picker is not offered to (`audiencePickerOffered`
- * false) is advised to set demographics only, which anyone who can create the campaign may.
+ * Why Create is held because a Demand Gen create would reach no defined audience (#7193, #7219), or
+ * `null`. It reads the create as sent: with named ad groups, any group with neither an `audience` nor
+ * demographics that name a value; otherwise the single ad group with neither `demandGenAudience` nor
+ * `demandGenDemographics`. Such a campaign targets its locations alone, which LF Ads will not launch, so
+ * the Implement tab holds Create on it. It holds every creator; one the Audience picker is not offered to
+ * (`audiencePickerOffered` false) is advised to set demographics, which anyone who can create the campaign
+ * may, or to ask the LF marketing team for an Audience.
  */
-export function googleDemandGenNoAudienceWarning(
+export function googleDemandGenNoAudienceHold(
   sent: {
     demandGenAudience?: unknown;
     demandGenDemographics?: unknown;
@@ -131,5 +132,5 @@ export function googleDemandGenNoAudienceWarning(
         })
       : !reaches(sent.demandGenAudience, sent.demandGenDemographics);
   if (!blind) return null;
-  return audiencePickerOffered ? GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING : GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY;
+  return audiencePickerOffered ? GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD : GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD_DEMOGRAPHICS_ONLY;
 }
