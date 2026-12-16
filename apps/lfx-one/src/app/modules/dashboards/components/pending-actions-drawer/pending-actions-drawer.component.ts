@@ -27,6 +27,7 @@ import { InvitationService } from '@shared/services/invitation.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { SkeletonModule } from 'primeng/skeleton';
 import { filter, timer } from 'rxjs';
 
@@ -45,6 +46,7 @@ import type {
   imports: [
     ConfirmDialogModule,
     DrawerModule,
+    DrawerOverlayDirective,
     SkeletonModule,
     ButtonComponent,
     BadgeComponent,

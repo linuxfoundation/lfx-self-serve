@@ -13,13 +13,14 @@ import { ProjectContextService } from '@app/shared/services/project-context.serv
 import { COPILOT_COMPANY_PROMPTS, COPILOT_FOUNDATION_PROMPTS } from '@lfx-one/shared/constants';
 import { CopilotContext } from '@lfx-one/shared/interfaces';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { map } from 'rxjs';
 
 import type { Signal } from '@angular/core';
 
 @Component({
   selector: 'lfx-data-copilot',
-  imports: [DrawerModule, ButtonComponent, ReactiveFormsModule, CopilotResponseComponent],
+  imports: [DrawerModule, DrawerOverlayDirective, ButtonComponent, ReactiveFormsModule, CopilotResponseComponent],
   templateUrl: './data-copilot.component.html',
   styleUrl: './data-copilot.component.scss',
 })

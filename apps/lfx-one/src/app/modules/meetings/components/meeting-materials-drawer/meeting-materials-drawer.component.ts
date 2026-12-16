@@ -33,13 +33,14 @@ import {
 import { MeetingService } from '@services/meeting.service';
 import { MessageService } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { catchError, from, map, mergeMap, Observable, of, skip, switchMap, take, tap, toArray } from 'rxjs';
 
 import { AttachmentScopeBadgeComponent } from '../attachment-scope-badge/attachment-scope-badge.component';
 
 @Component({
   selector: 'lfx-meeting-materials-drawer',
-  imports: [DatePipe, DrawerModule, FileUploadComponent, ButtonComponent, AttachmentScopeBadgeComponent],
+  imports: [DatePipe, DrawerModule, DrawerOverlayDirective, FileUploadComponent, ButtonComponent, AttachmentScopeBadgeComponent],
   templateUrl: './meeting-materials-drawer.component.html',
   styleUrl: './meeting-materials-drawer.component.scss',
 })

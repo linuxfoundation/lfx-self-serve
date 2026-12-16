@@ -20,11 +20,12 @@ import { NewsletterService } from '@services/newsletter.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { debounceTime, finalize, take } from 'rxjs';
 
 @Component({
   selector: 'lfx-newsletter-generate-drawer',
-  imports: [DrawerModule, ReactiveFormsModule, ButtonComponent, TextareaComponent],
+  imports: [DrawerModule, DrawerOverlayDirective, ReactiveFormsModule, ButtonComponent, TextareaComponent],
   templateUrl: './newsletter-generate-drawer.component.html',
 })
 export class NewsletterGenerateDrawerComponent {

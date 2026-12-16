@@ -35,6 +35,7 @@ import {
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { TooltipModule } from 'primeng/tooltip';
 import { catchError, combineLatest, of, skip, switchMap, tap } from 'rxjs';
 
@@ -52,6 +53,7 @@ import type {
   selector: 'lfx-project-health-scores-drawer',
   imports: [
     DrawerModule,
+    DrawerOverlayDirective,
     ChartComponent,
     InsightsHandoffSectionComponent,
     TooltipModule,

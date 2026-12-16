@@ -18,11 +18,12 @@ import {
 import { MeetingService } from '@services/meeting.service';
 import { MessageService } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { catchError, of, skip, switchMap, take, tap } from 'rxjs';
 
 @Component({
   selector: 'lfx-attendance-reconciliation-drawer',
-  imports: [DrawerModule, ButtonComponent, CardComponent, CardTabsBarComponent, AvatarComponent, InputTextComponent],
+  imports: [DrawerModule, DrawerOverlayDirective, ButtonComponent, CardComponent, CardTabsBarComponent, AvatarComponent, InputTextComponent],
   templateUrl: './attendance-reconciliation-drawer.component.html',
   styleUrl: './attendance-reconciliation-drawer.component.scss',
 })

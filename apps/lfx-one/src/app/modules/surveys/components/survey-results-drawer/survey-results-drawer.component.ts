@@ -28,6 +28,7 @@ import { SurveyStatusLabelPipe } from '@pipes/survey-status-label.pipe';
 import { ProjectContextService } from '@services/project-context.service';
 import { SurveyService } from '@services/survey.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { DialogService } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
 import { catchError, combineLatest, filter, finalize, of, startWith, switchMap, tap } from 'rxjs';
@@ -37,7 +38,16 @@ import { SurveyResyncDialogComponent } from '../survey-resync-dialog/survey-resy
 
 @Component({
   selector: 'lfx-survey-results-drawer',
-  imports: [DrawerModule, DatePipe, NgTemplateOutlet, SurveyStatusLabelPipe, SkeletonModule, NpsGaugeComponent, SurveyResponsesListComponent],
+  imports: [
+    DrawerModule,
+    DrawerOverlayDirective,
+    DatePipe,
+    NgTemplateOutlet,
+    SurveyStatusLabelPipe,
+    SkeletonModule,
+    NpsGaugeComponent,
+    SurveyResponsesListComponent,
+  ],
   providers: [DialogService],
   templateUrl: './survey-results-drawer.component.html',
   styleUrl: './survey-results-drawer.component.scss',

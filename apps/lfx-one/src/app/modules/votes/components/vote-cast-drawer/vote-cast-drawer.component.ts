@@ -68,6 +68,7 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { CheckboxModule } from 'primeng/checkbox';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TooltipModule } from 'primeng/tooltip';
 import {
@@ -94,6 +95,7 @@ import { ExternalLinksDirective } from '@shared/directives/external-links.direct
   selector: 'lfx-vote-cast-drawer',
   imports: [
     DrawerModule,
+    DrawerOverlayDirective,
     ExternalLinksDirective,
     LinkifyHtmlPipe,
     VoteDescriptionPipe,

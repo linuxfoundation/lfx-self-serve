@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser, Location } from '@angular/common';
-import { Component, computed, DestroyRef, inject, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, TransferState } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, TransferState } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { MAILING_LIST_ACCESS_DENIED_MESSAGE } from '@lfx-one/shared/constants';
@@ -22,6 +22,7 @@ import { AccountContextService } from './shared/services/account-context.service
 import { DataDogRumService } from './shared/services/datadog-rum.service';
 import { FeatureFlagService } from './shared/services/feature-flag.service';
 import { IntercomService } from './shared/services/intercom.service';
+import { OverlayStateService } from './shared/services/overlay-state.service';
 import { PersonaService } from './shared/services/persona.service';
 import { PlausibleService } from './shared/services/plausible.service';
 import { ProjectContextService } from './shared/services/project-context.service';
@@ -53,6 +54,7 @@ export class AppComponent {
   private readonly dataDogRumService = inject(DataDogRumService);
   private readonly accountContextService = inject(AccountContextService);
   private readonly intercomService = inject(IntercomService);
+  private readonly overlayState = inject(OverlayStateService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly personaService = inject(PersonaService);
   private readonly transcendService = inject(TranscendService);
@@ -148,6 +150,11 @@ export class AppComponent {
 
     this.initAccessDeniedToast();
     this.initProjectQueryParamSync();
+
+    // The only caller of setLauncherHidden: Intercom's desktop bubble steps aside while any drawer or modal is open or a page
+    // shows a sticky bottom bar, and comes back when the last one closes (#5676). SupportLauncherComponent applies the same
+    // rule to the phone launcher. setLauncherHidden is a no-op during SSR and before Intercom boots.
+    effect(() => this.intercomService.setLauncherHidden(this.overlayState.anyOpen() || this.overlayState.stickyBarVisible()));
   }
 
   // Fails closed: missing JWT or App ID stages no identity and skips the boot.

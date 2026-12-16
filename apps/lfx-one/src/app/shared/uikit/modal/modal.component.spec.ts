@@ -7,6 +7,7 @@ import { ScrollDispatcher } from '@angular/cdk/scrolling';
 import { Component, inject, TemplateRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { UiModalConfig } from '@lfx-one/shared/interfaces';
+import { OverlayStateService } from '@services/overlay-state.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UiButtonComponent } from '../button/button.component';
@@ -52,6 +53,13 @@ class TestHostComponent {
 class TestContentComponent {
   public readonly data = inject(DIALOG_DATA);
   public readonly ref = inject(DialogRef);
+}
+
+@Component({ selector: 'lfx-ui-test-closing-content', imports: [UiModalComponent], template: '<lfx-ui-modal heading="Closing" />' })
+class TestClosingContentComponent {
+  public constructor() {
+    inject(DialogRef).close();
+  }
 }
 
 // True when the CDK scroll dispatcher tracks the element, so overlays anchored inside it follow its scrolling.
@@ -114,6 +122,43 @@ describe('UiModalComponent and UiModalService', () => {
     expect(container.querySelector('[data-testid="ui-modal-inset"]')?.className).toContain('shadow-ui-neutral-alpha-200');
     expect(container.querySelector('[data-testid="ui-modal-actions"]')?.className).toContain('shadow-ui-neutral-alpha-200');
     expect(container.querySelector('[data-testid="ui-modal-actions"]')?.className).not.toContain('border-t');
+  });
+
+  it('registers with OverlayStateService while open and releases it on close, so the support launcher steps aside (#5676)', async () => {
+    const overlayState = TestBed.inject(OverlayStateService);
+    await open();
+    expect(overlayState.anyOpen()).toBe(true);
+
+    pressEscape();
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(overlayState.anyOpen()).toBe(false);
+  });
+
+  it('keeps the overlay registered until every stacked modal closes', async () => {
+    const overlayState = TestBed.inject(OverlayStateService);
+    const service = TestBed.inject(UiModalService);
+    const first = service.open(TestContentComponent, { data: 'first' });
+    const second = service.open(TestContentComponent, { data: 'second' });
+    await settle();
+
+    second.close();
+    await settle();
+    expect(overlayState.anyOpen()).toBe(true);
+
+    first.close();
+    await settle();
+    expect(overlayState.anyOpen()).toBe(false);
+  });
+
+  it('releases the registration when the content closes itself while it is being created', async () => {
+    const overlayState = TestBed.inject(OverlayStateService);
+    // `closed` has completed before `open` returns, so only its completion can release the registration.
+    TestBed.inject(UiModalService).open(TestClosingContentComponent);
+    await settle();
+
+    expect(dialog()).toBeNull();
+    expect(overlayState.anyOpen()).toBe(false);
   });
 
   it('dims the page with the ui-overlay backdrop', async () => {

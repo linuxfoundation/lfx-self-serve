@@ -7,6 +7,7 @@ import { ComponentType } from '@angular/cdk/overlay';
 import { CdkDialogContainer, Dialog, DialogConfig, DialogRef } from '@angular/cdk/dialog';
 import { inject, Injectable, TemplateRef } from '@angular/core';
 import { UiModalConfig } from '@lfx-one/shared/interfaces';
+import { OverlayStateService } from '@services/overlay-state.service';
 import { filter, takeUntil } from 'rxjs';
 
 /** Skips inert content: focusing it fails silently, so focus would stay outside the modal. */
@@ -29,6 +30,7 @@ class InertAwareInteractivityChecker extends InteractivityChecker {
 export class UiModalService {
   private readonly dialog = inject(Dialog);
   private readonly ids = inject(_IdGenerator);
+  private readonly overlayState = inject(OverlayStateService);
 
   /**
    * Opens the modal and returns its `DialogRef`; `ref.closed` emits the result. `dialogOverrides` replaces the placement and close
@@ -68,6 +70,13 @@ export class UiModalService {
       backdropClass: ['bg-ui-overlay', '!duration-ui-base', '!ease-ui-standard', 'motion-reduce:!transition-none'],
       ...dialogOverrides,
     });
+
+    // Every uikit modal and drawer (UiDrawerService opens through here) registers while it is on screen, so the support launcher
+    // steps aside (#5676). Content that closes itself while it is created has already completed `closed` by now, and a late
+    // subscriber only sees the completion, so that releases the registration too.
+    this.overlayState.register(id);
+    const release = () => this.overlayState.unregister(id);
+    ref.closed.subscribe({ next: release, complete: release });
 
     if (closeOnEscape) {
       ref.keydownEvents

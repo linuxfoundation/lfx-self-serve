@@ -21,9 +21,9 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { combineDateTime, formatMeetingOccurrenceLabel, formatMeetingToastWhen, resolveMeetingBaseCount } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
-import { IntercomService } from '@services/intercom.service';
 import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
+import { OverlayStateService } from '@services/overlay-state.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
@@ -31,6 +31,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { syncEntityProjectContext, syncEntityProjectContextFallback } from '@shared/utils/entity-project-context.util';
 import { MessageService } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { filter, pairwise, take } from 'rxjs';
 
 import { MeetingComposerFormService } from './meeting-composer-form.service';
@@ -58,6 +59,7 @@ import { ComposerPlatformFeaturesComponent } from './sections/composer-platform-
   selector: 'lfx-meeting-composer-host',
   imports: [
     DrawerModule,
+    DrawerOverlayDirective,
     MeetingComposerRailComponent,
     MeetingComposerPreviewComponent,
     ButtonComponent,
@@ -80,11 +82,12 @@ export class MeetingComposerHostComponent {
   private readonly projectService = inject(ProjectService);
   private readonly meetingService = inject(MeetingService);
   private readonly lensService = inject(LensService);
-  private readonly intercomService = inject(IntercomService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly modal = inject(UiModalService);
+  private readonly overlayState = inject(OverlayStateService);
+  private readonly overlayId = 'meeting-composer';
 
   private deleteDialog: DialogRef<boolean, MeetingComposerDeleteDialogComponent> | null = null;
 
@@ -313,12 +316,19 @@ export class MeetingComposerHostComponent {
         this.deleteDialog?.close();
       });
 
-    // Intercom's launcher bubble floats over the drawer's footer and covers its actions, so it is hidden
-    // while the composer is open and restored when it closes or this host goes away.
+    // Intercom's launcher bubble covers the composer's footer actions (#5416), so the composer registers as an open overlay and
+    // AppComponent hides the bubble (#5676). This covers the quick-create <p-dialog>, which no shared hook registers; on the
+    // drawer and modal paths the second registration, under another id, is harmless.
     toObservable(this.composer.isOpen)
       .pipe(takeUntilDestroyed())
-      .subscribe((isOpen) => this.intercomService.setLauncherHidden(isOpen));
-    this.destroyRef.onDestroy(() => this.intercomService.setLauncherHidden(false));
+      .subscribe((isOpen) => {
+        if (isOpen) {
+          this.overlayState.register(this.overlayId);
+        } else {
+          this.overlayState.unregister(this.overlayId);
+        }
+      });
+    this.destroyRef.onDestroy(() => this.overlayState.unregister(this.overlayId));
 
     // The create toast sits above the drawer, so opening the composer retires it; only the newest survives.
     toObservable(this.composer.isOpen)

@@ -33,6 +33,7 @@ import { SelectComponent } from '../../../../../../shared/components/select/sele
 import { TextareaComponent } from '../../../../../../shared/components/textarea/textarea.component';
 import { SkillsPickerComponent } from '../../../../components/skills-picker/skills-picker.component';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { MenteeProfileEditDrawerComponent } from './mentee-profile-edit-drawer.component';
 import { MenteeProfileEditDrawerService } from './mentee-profile-edit-drawer.service';
 
@@ -161,7 +162,7 @@ describe('MenteeProfileEditDrawerComponent', () => {
     })
       .overrideComponent(MenteeProfileEditDrawerComponent, {
         remove: {
-          imports: [DrawerModule, ButtonComponent, RichEditorComponent, SelectComponent, TextareaComponent, SkillsPickerComponent],
+          imports: [DrawerModule, DrawerOverlayDirective, ButtonComponent, RichEditorComponent, SelectComponent, TextareaComponent, SkillsPickerComponent],
         },
         add: {
           imports: [StubDrawerComponent, StubRichEditorComponent, StubSelectComponent, StubTextareaComponent, StubSkillsPickerComponent, StubButtonComponent],

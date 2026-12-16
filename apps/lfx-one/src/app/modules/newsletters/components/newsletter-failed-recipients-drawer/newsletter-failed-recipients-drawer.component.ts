@@ -9,10 +9,11 @@ import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { MessageService } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 
 @Component({
   selector: 'lfx-newsletter-failed-recipients-drawer',
-  imports: [DrawerModule, ButtonComponent, InputTextComponent],
+  imports: [DrawerModule, DrawerOverlayDirective, ButtonComponent, InputTextComponent],
   templateUrl: './newsletter-failed-recipients-drawer.component.html',
 })
 export class NewsletterFailedRecipientsDrawerComponent {

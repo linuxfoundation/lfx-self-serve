@@ -32,6 +32,7 @@ import {
 import { MentorshipMenteeDemographics, MentorshipMenteeProfileUpdateResponse } from '@lfx-one/shared/interfaces';
 import { buildMentorshipMenteeDemographicsUpdate, isMentorshipMenteeProfileUpdateEmpty } from '@lfx-one/shared/utils';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { filter } from 'rxjs';
 
 import { MenteeProfileSaveService } from '../../../../services/mentee-profile-save.service';
@@ -46,7 +47,7 @@ import { MenteeDemographicsSectionComponent } from '../../../mentee-register/com
  */
 @Component({
   selector: 'lfx-mentorship-mentee-demographics-edit-drawer',
-  imports: [DrawerModule, ButtonComponent, MenteeDemographicsSectionComponent],
+  imports: [DrawerModule, DrawerOverlayDirective, ButtonComponent, MenteeDemographicsSectionComponent],
   templateUrl: './mentee-demographics-edit-drawer.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

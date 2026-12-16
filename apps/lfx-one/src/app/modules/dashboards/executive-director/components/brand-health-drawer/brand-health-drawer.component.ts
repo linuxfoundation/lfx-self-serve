@@ -10,6 +10,7 @@ import { TagComponent } from '@components/tag/tag.component';
 import { DRAWER_NO_ACTIVITY_BODY, DRAWER_LOADING_HEADING, DRAWER_UNAVAILABLE_BODY, DRAWER_UNAVAILABLE_HEADING, lfxColors } from '@lfx-one/shared/constants';
 import { formatNumber, hexToRgba, splitByPriority, type MarketingSplitByPriority } from '@lfx-one/shared/utils';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 
 import type { ChartData, ChartOptions } from 'chart.js';
 import type { BrandHealthResponse, MarketingKeyInsight, MarketingRecommendedAction } from '@lfx-one/shared/interfaces';
@@ -17,7 +18,7 @@ import type { BrandHealthResponse, MarketingKeyInsight, MarketingRecommendedActi
 @Component({
   selector: 'lfx-brand-health-drawer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, ChartComponent, DecimalPipe, DrawerModule, NgTemplateOutlet, TagComponent],
+  imports: [ButtonComponent, CardComponent, ChartComponent, DecimalPipe, DrawerModule, DrawerOverlayDirective, NgTemplateOutlet, TagComponent],
   templateUrl: './brand-health-drawer.component.html',
 })
 export class BrandHealthDrawerComponent {
