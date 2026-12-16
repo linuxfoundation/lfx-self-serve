@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@lfx-one/shared/constants', () => ({ REGISTRATION_RESOLVE_TIMEOUT_MS: 50 }));
+vi.mock('@lfx-one/shared/constants', () => ({ REGISTRATION_RESOLVE_TIMEOUT_MS: 50, REGISTRATION_RESOLVE_PER_EVENT_TIMEOUT_MS: 37 }));
 vi.mock('@lfx-one/shared/utils', async () => vi.importActual('../../../../../packages/shared/src/utils/event-registration-link.utils'));
 vi.mock('./registration-mode-source.service', () => ({ FlagBackedRegistrationModeSource: class {} }));
 

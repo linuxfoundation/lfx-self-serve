@@ -1,15 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { REGISTRATION_RESOLVE_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import { REGISTRATION_RESOLVE_PER_EVENT_TIMEOUT_MS, REGISTRATION_RESOLVE_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import { extractLinkCodeFromUrl, isCventHost, mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
 import { EventRegistration, NativeRegistrationStatus, RegistrationAnswer, RegistrationModeSource, RegistrationResolverInput } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { FlagBackedRegistrationModeSource } from './registration-mode-source.service';
-
-/** Each event's own deadline, inside the whole-list cap (`REGISTRATION_RESOLVE_TIMEOUT_MS`, the outer safety net): a slow event falls back alone. */
-const PER_EVENT_DEADLINE_MS = Math.floor(REGISTRATION_RESOLVE_TIMEOUT_MS * 0.75);
 
 /** The `link_code` the source asks the event service about for this row (same derivation as `FlagBackedRegistrationModeSource`). */
 function linkCodeOf(input: RegistrationResolverInput): string | null {
@@ -78,7 +75,7 @@ export class RegistrationModeResolver {
   private async answerWithin(req: Request, input: RegistrationResolverInput): Promise<RegistrationAnswer> {
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<RegistrationAnswer>((resolve) => {
-      timer = setTimeout(() => resolve({ status: 'off' }), PER_EVENT_DEADLINE_MS);
+      timer = setTimeout(() => resolve({ status: 'off' }), REGISTRATION_RESOLVE_PER_EVENT_TIMEOUT_MS);
     });
     try {
       return await Promise.race([this.answer(req, input).catch((): RegistrationAnswer => ({ status: 'off' })), deadline]);
