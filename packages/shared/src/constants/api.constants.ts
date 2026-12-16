@@ -31,6 +31,20 @@ export const MEETING_PASSWORD_HEADER = 'x-meeting-password';
  */
 export const MEETING_REMOVAL_SOURCE_HEADER = 'x-lfx-removal-source';
 
+/**
+ * Request header carrying the route-config pattern of the page that asked for the sidebar lens list (#6981).
+ * @description Telemetry only: the BFF records it on the request span so lens-items searches can be broken down by
+ * page. Never used for authorization. Lowercase to match Express's normalized req.headers keys.
+ */
+export const NAV_LENS_ITEMS_ROUTE_HEADER = 'x-lfx-nav-route';
+
+/**
+ * Request header naming what started a sidebar lens-list request (#6981), one of `NAV_LENS_ITEMS_TRIGGERS`.
+ * @description Telemetry only: recorded beside the route header. Never used for authorization. Lowercase to match
+ * Express's normalized req.headers keys.
+ */
+export const NAV_LENS_ITEMS_TRIGGER_HEADER = 'x-lfx-nav-trigger';
+
 /** Request header that, sent as `'false'`, makes LF v1 services skip their Redis read cache for that request. */
 export const LFX_CACHE_BYPASS_HEADER = 'X-LFX-CACHE';
 

@@ -47,8 +47,9 @@ export class DashboardComponent {
 
   protected readonly activeLens = this.lensService.activeLens;
   protected readonly personaLoaded = this.personaService.personaLoaded;
-  protected readonly foundationLensLoaded = this.navigationService.loaded('foundation');
-  protected readonly projectLensLoaded = this.navigationService.loaded('project');
+  // A saved context is enough to render the lens dashboard; only a context-less first visit waits for the default pick (#6981).
+  protected readonly foundationLensLoaded = this.navigationService.contextReady('foundation');
+  protected readonly projectLensLoaded = this.navigationService.contextReady('project');
   protected readonly loadingText = signal(LOADING_MESSAGES[0]);
 
   protected readonly isMultiPersonaView = computed(() => {
