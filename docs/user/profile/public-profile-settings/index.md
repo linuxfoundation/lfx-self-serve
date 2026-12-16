@@ -4,7 +4,7 @@ description: Make your LFX profile public or private and choose which sections a
 audience: [all]
 product_area: Profile
 tags: [profile, public-profile, visibility, privacy, settings]
-last_updated: 2026-12-05
+last_updated: 2026-12-16
 intercom_collection: Profile
 ---
 
@@ -34,7 +34,7 @@ Switching back to **Private** turns every section off. While the profile is priv
 
 ## Choose which sections appear
 
-When your profile is public, you control each section with a switch. Turning a section off removes it from your public profile even if you have data for it. The switches are on two tabs.
+When your profile is public, you can adjust the section switches on the **Blocks** and **Personal data** tabs. Not every switch corresponds to a separate section on your public page.
 
 ### Blocks tab
 
@@ -53,12 +53,14 @@ When your profile is public, you control each section with a switch. Turning a s
 | Switch                          | What it shows                                                      |
 | ------------------------------- | ------------------------------------------------------------------ |
 | **General profile information** | Name, title, affiliation, and avatar shown on your public profile. |
-| **About me**                    | Your long-form bio.                                                |
+| **About me**                    | An older About me text from your previous profile.                 |
 | **Personal information**        | Location and other personal details.                               |
 
 **About me** and **Personal information** sit under **General profile information**. Turning **General profile information** on or off turns both of them on or off with it, and it stays on while either of them is on.
 
-> **Note:** Some switches are saved but do not add anything to your public profile page. The sections that appear are **General profile information** and **About me** (the hero), **Project contributions** (**Foundations & projects involvement**) and **Badges** (**Recognitions**). **Committees & groups**, **Event speaking**, **Training enrollment**, **Certifications**, **Skills** and **Personal information** can be turned on but are not shown on the public page.
+> **About me:** Don't rely on the **About me** switch to hide the current bio you entered in **Personal information**. It can still appear when the switch is off. The public profile shows the current bio if it's available and uses the older text only as a fallback. See [Your public profile](../public-profile/).
+
+The public page shows your profile header. It can also show **Foundations & projects involvement** and **Recognitions** when there are contributions or badges to display. **Committees & groups**, **Event speaking**, **Training enrollment**, **Certifications**, **Skills**, and **Personal information** don't have separate sections on the public page.
 
 ## Save or cancel your changes
 
