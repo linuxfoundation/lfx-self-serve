@@ -226,6 +226,14 @@ describe('checkRedditGeneratedVariants (#7302)', () => {
     );
     expect(variant['headline']).toBe('KubeCon Japan is in Yokohama. Meet the maintainers of every project.');
   });
+
+  it('leaves out a headline with no whole sentence inside 100 characters, even as the only variant', () => {
+    const fragment = { headline: `KubeCon Japan ${'brings the maintainers of every graduated project '.repeat(3)}together` };
+    expect(checkRedditGeneratedVariants([fragment], JAPAN)).toEqual([]);
+    expect(checkRedditGeneratedVariants([fragment, { headline: 'KubeCon Japan runs August 25-26. Register now.' }], JAPAN)).toEqual([
+      { headline: 'KubeCon Japan runs August 25-26. Register now.' },
+    ]);
+  });
 });
 
 describe('twitterBriefTweetSeed (#7017)', () => {

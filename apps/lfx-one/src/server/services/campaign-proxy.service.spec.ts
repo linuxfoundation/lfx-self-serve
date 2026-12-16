@@ -3538,7 +3538,7 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(nested['demand_gen'].headlines).toEqual(['Register now for ArgoCon']);
     });
 
-    it('cuts LinkedIn, Reddit and Meta copy on a word boundary too, at their own limits', () => {
+    it('cuts LinkedIn and Meta copy on a word boundary too, at their own limits, and leaves out such a Reddit headline', () => {
       const copy: Record<string, unknown> = {
         linkedin_sponsored: { variants: [{ headline: words(41) }] },
         reddit_promoted: { variants: [{ headline: words(61) }] },
@@ -3548,10 +3548,11 @@ describe('CampaignProxyService generated copy and keywords', () => {
       truncateAdCopy(copy);
 
       const li = (copy['linkedin_sponsored'] as { variants: { headline: string }[] }).variants[0].headline;
-      const rd = (copy['reddit_promoted'] as { variants: { headline: string }[] }).variants[0].headline;
+      const rd = (copy['reddit_promoted'] as { variants: { headline: string }[] }).variants;
       const ma = (copy['meta_ads'] as { variants: { primary_text: string }[] }).variants[0].primary_text;
       expect(li).toBe(words(33));
-      expect(rd).toBe(words(16));
+      // Reddit leaves out a headline it could only cut mid-sentence (#7302): the headline is all the ad shows.
+      expect(rd).toEqual([]);
       expect(ma.length).toBeLessThanOrEqual(META_CHAR_LIMITS.primaryText);
       expect(ma.endsWith('cloud')).toBe(true);
     });

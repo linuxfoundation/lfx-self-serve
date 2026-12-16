@@ -258,15 +258,21 @@ const REDDIT_FIELDS: readonly SocialAdCopyField[] = [{ key: 'headline', maxWidth
 
 /**
  * A brief's generated Reddit variants (#7302) held to the checks the LinkedIn and Meta variants get ({@link checkSocialAdVariants}),
- * with the headline at {@link REDDIT_GENERATED_HEADLINE_MAX_CHARS} so all of it shows beside the image. Any `body` is
- * dropped: an image post shows only the headline and campaign-service never sends a body, so the brief no longer
+ * with the headline at {@link REDDIT_GENERATED_HEADLINE_MAX_CHARS} so all of it shows beside the image, and a headline
+ * that could only be cut mid-sentence left out rather than kept to fill the minimum. Any `body` is dropped: an image post shows only the headline and campaign-service never sends a body, so the brief no longer
  * offers one.
  */
 export function checkRedditGeneratedVariants(variants: readonly unknown[], event?: SocialAdVariantCheckOptions['event']): Record<string, unknown>[] {
-  const withoutBody = variants.map((variant) => {
-    if (variant === null || typeof variant !== 'object' || Array.isArray(variant)) return variant;
+  const days = parseGoogleEventDayRange(event?.dates);
+  const kept: Record<string, unknown>[] = [];
+  for (const variant of variants) {
+    if (variant === null || typeof variant !== 'object' || Array.isArray(variant)) continue;
     const { body: _body, ...rest } = variant as Record<string, unknown>;
-    return rest;
-  });
-  return checkSocialAdVariants(withoutBody, { fields: REDDIT_FIELDS, minVariants: SOCIAL_AD_MIN_VARIANTS, event });
+    // A headline with no whole sentence inside the limit is left out, not kept as a word-cut fragment: the headline is
+    // all the ad shows. With none left, the Implement tab opens with no variant and the ad is headed by the event's name.
+    const headline = rest['headline'];
+    if (typeof headline === 'string' && fitField(headline, REDDIT_GENERATED_HEADLINE_MAX_CHARS, days).wordCut) continue;
+    kept.push(rest);
+  }
+  return checkSocialAdVariants(kept, { fields: REDDIT_FIELDS, minVariants: SOCIAL_AD_MIN_VARIANTS, event });
 }
