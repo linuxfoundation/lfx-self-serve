@@ -38,6 +38,7 @@ import {
   UpdateMailingListArtifactRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
+import { chunkArray } from '@lfx-one/shared/utils/formation-pipeline.utils';
 import { Request } from 'express';
 
 import { AuthorizationError, ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -1114,10 +1115,7 @@ export class MailingListService {
     // Fetch services in 100-UID batches. The `type` filter keeps out the service-settings and
     // mailing-list documents that also carry a `service_uid:` tag. A failed batch only leaves
     // those lists without service details (#6982).
-    const batches: string[][] = [];
-    for (let i = 0; i < uniqueServiceUids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
-      batches.push(uniqueServiceUids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
-    }
+    const batches = chunkArray(uniqueServiceUids, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE);
 
     const batchResults = await Promise.all(
       batches.map((batch) =>
@@ -1174,10 +1172,7 @@ export class MailingListService {
    * belongs to. UIDs with no visible document are simply absent from the map.
    */
   private async fetchMailingListsByUids(req: Request, uids: string[]): Promise<Map<string, GroupsIOMailingList>> {
-    const batches: string[][] = [];
-    for (let i = 0; i < uids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
-      batches.push(uids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
-    }
+    const batches = chunkArray(uids, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE);
 
     logger.debug(req, 'get_my_mailing_lists', 'Fetching mailing lists in batches', {
       list_count: uids.length,
@@ -1228,10 +1223,7 @@ export class MailingListService {
     );
     if (uniqueCommitteeUids.length === 0) return;
 
-    const batches: string[][] = [];
-    for (let i = 0; i < uniqueCommitteeUids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
-      batches.push(uniqueCommitteeUids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
-    }
+    const batches = chunkArray(uniqueCommitteeUids, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE);
 
     const batchResults = await Promise.all(
       batches.map((batch) =>

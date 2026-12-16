@@ -779,6 +779,7 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
 
   beforeEach(() => {
     proxyRequest.mockReset();
+    generateM2MToken.mockClear();
     getEffectiveEmail.mockReset().mockReturnValue('self@example.com');
     getUsernameFromAuth.mockReset().mockResolvedValue('auth0|self');
     enrichWithProjectData
@@ -801,6 +802,11 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
 
     expect(result).toHaveLength(100);
     expect(proxyRequest).toHaveBeenCalledTimes(4);
+    expect(generateM2MToken).not.toHaveBeenCalled();
+    for (const call of proxyRequest.mock.calls) {
+      expect(call[0]).toBe(req);
+      expect(call[7]).toBeUndefined();
+    }
     expect(callsOfType('groupsio_member')).toHaveLength(1);
     expect(callsOfType('groupsio_member')[0][4]).toEqual({
       type: 'groupsio_member',
