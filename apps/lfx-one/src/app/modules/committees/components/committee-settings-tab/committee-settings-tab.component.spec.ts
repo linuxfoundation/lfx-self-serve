@@ -5,7 +5,7 @@ import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
-import { MAILING_LIST_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
+import { MAILING_LIST_STALE_WRITE_MESSAGE, MAILING_LIST_STALE_WRITE_PARTIAL_MESSAGE } from '@lfx-one/shared/constants';
 import { CommitteeMemberVotingStatus, MailingListSyncMode } from '@lfx-one/shared/enums';
 import { Committee, GroupsIOMailingList } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
@@ -605,7 +605,7 @@ describe('CommitteeSettingsTabComponent — mailing list write access', () => {
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
   });
 
-  it('keeps the partial-success count and adds the stale-record message when one update is refused with 412', async () => {
+  it('keeps the partial-success count and adds wording that does not claim nothing was saved when one update is refused with 412', async () => {
     await setup([list('ml-1', true), list('ml-2', true)]);
     updateMailingList.mockImplementation((uid: string) => (uid === 'ml-1' ? of({}) : throwError(() => ({ status: 412 }))));
 
@@ -614,7 +614,7 @@ describe('CommitteeSettingsTabComponent — mailing list write access', () => {
     ).saveMailingListAssociation(new Set(['ml-1', 'ml-2']), new Set(), new Map());
 
     expect(messageAdd).toHaveBeenCalledWith(
-      expect.objectContaining({ summary: 'Partial Success', detail: `1 updated, 1 failed. ${MAILING_LIST_STALE_WRITE_MESSAGE}` })
+      expect.objectContaining({ summary: 'Partial Success', detail: `1 updated, 1 failed. ${MAILING_LIST_STALE_WRITE_PARTIAL_MESSAGE}` })
     );
   });
 

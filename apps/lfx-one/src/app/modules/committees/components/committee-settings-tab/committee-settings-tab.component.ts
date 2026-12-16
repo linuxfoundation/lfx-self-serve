@@ -24,6 +24,7 @@ import {
   MAILING_LIST_ACCESS_DENIED_MESSAGE,
   MAILING_LIST_COMMITTEE_SYNC_ENABLED_FLAG,
   MAILING_LIST_STALE_WRITE_MESSAGE,
+  MAILING_LIST_STALE_WRITE_PARTIAL_MESSAGE,
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
 } from '@lfx-one/shared/constants';
@@ -1210,7 +1211,7 @@ export class CommitteeSettingsTabComponent {
             this.messageService.add({
               severity: 'warn',
               summary: 'Partial Success',
-              detail: `${succeeded} updated, ${failed} failed${hasStaleWrite ? `. ${MAILING_LIST_STALE_WRITE_MESSAGE}` : ''}`,
+              detail: `${succeeded} updated, ${failed} failed${hasStaleWrite ? `. ${MAILING_LIST_STALE_WRITE_PARTIAL_MESSAGE}` : ''}`,
             });
           } else if (results.every((r) => r.success || r.status === 403)) {
             this.messageService.add({
