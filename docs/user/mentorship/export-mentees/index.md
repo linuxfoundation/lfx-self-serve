@@ -3,9 +3,9 @@ title: Export Mentees
 description: How a Program Admin downloads an LFX Mentorship program's mentees as a CSV.
 audience: [all]
 product_area: Mentorship
-tags: [mentorship, program-admin, export, csv, download, mentees]
+tags: [mentorship, program-admin, export, csv, download, mentees, files]
 last_generated: 2026-10-26
-last_updated: 2026-10-26
+last_updated: 2026-12-16
 intercom_collection: Mentorship
 ---
 
@@ -38,9 +38,20 @@ One row per application, with these columns in this order:
 | Applied On      |
 | Updated On      |
 
+After these comes one column for each prerequisite task that at least one mentee in the file uploaded a file for, named after the task — for example **Resume** or **Cover Letter**. Each cell holds a link to that mentee's file, or is empty when they uploaded nothing.
+
 The file is named after the tab and the status you picked — for example `current-mentees-accepted.csv` or `past-mentees-all.csv`.
 
 The file contains personal data. Handle and share it accordingly.
+
+## Opening a file link
+
+The links let you and the program's mentors review applicants together, for example in a shared spreadsheet. A link opens the file only for a Program Admin or an approved mentor of the program, the same people who can use **View** and **Download** on the program page. It carries no password or key, so sharing the spreadsheet does not share the files.
+
+1. Select a link. If you are not signed in to LFX, sign in when asked.
+2. The page downloads the file. Select **Download again** if you need another copy.
+
+A link keeps working while the file is there. If the mentee replaces or removes the file, download the mentee list again for up-to-date links.
 
 **Filtering or searching the table does not narrow the export.** The download takes only the tab you are on and the status you pick in the download menu — a term filter or a search term you typed into the table is not sent. If a download comes back incomplete, narrow it by export status; there is no way to export a single term.
 
@@ -52,6 +63,8 @@ The file contains personal data. Handle and share it accordingly.
 | "Download incomplete"                              | The program has more mentees than one download can include; the file holds only the first batch. Narrow by export status and download again. |
 | "You don't have access to this program's mentees." | You are no longer a Program Admin on it.                                                                                                     |
 | "The download failed. Please try again."           | A transient failure.                                                                                                                         |
+| "You don't have access to this file"               | The account you signed in with is not a Program Admin or approved mentor of the program. Sign in with the right LF account.                  |
+| "This file is no longer available"                 | The mentee removed or replaced the file. Download the mentee list again for up-to-date links.                                                |
 
 ## Related
 
