@@ -12,6 +12,7 @@ import {
   GroupsIOService,
   InheritedGroupsIOService,
   MailingListMember,
+  MyDocumentItem,
   MyMailingList,
   QueryServiceCountResponse,
   SyncApplyJobStatus,
@@ -195,6 +196,11 @@ export class MailingListService {
       take(1),
       tap(() => this.mailingListDetailCache.delete(mailingListId))
     );
+  }
+
+  /** Lists the documents (files and links) shared on the list, without the ones removed from LFX. */
+  public getArtifacts(mailingListId: string): Observable<MyDocumentItem[]> {
+    return this.http.get<MyDocumentItem[]>(`${this.baseUrl}/${encodeURIComponent(mailingListId)}/artifacts`).pipe(take(1));
   }
 
   /** Sets the display name of a document shared on the list. The Groups.io filename or link is never changed. */

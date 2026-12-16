@@ -4,7 +4,7 @@ description: How to browse, upload, rename, move, delete, and organize project d
 audience: [maintainer, board-member, executive-director]
 product_area: Documents
 tags: [documents, manage, browse, upload, rename, move, delete, folders, links]
-last_updated: 2026-12-09
+last_updated: 2026-12-16
 intercom_collection: Documents
 ---
 
@@ -133,7 +133,7 @@ A folder can only be deleted when it's empty. If it still has files or links in 
 
 ### Mailing list documents
 
-Files and links shared on a mailing list show **Rename** and **Delete** under **More actions** only if you have write access to that mailing list. Having write access to the project or group isn't enough. They appear on the project Documents page and on a group's **Documents** tab.
+Files and links shared on a mailing list show **Rename** and **Delete** under **More actions** only if you have write access to that mailing list. Having write access to the project or group isn't enough. They appear on the project Documents page, on a group's **Documents** tab, and in the **Documents** section of the mailing list's own page.
 
 - **Rename** changes only the name shown in LFX. The file name or link in the Groups.io message isn't changed, and a mailing list document can't be moved into a folder.
 - **Delete** removes the document from LFX. The message in Groups.io isn't changed, so the file or link stays on the message there. Deleting can't be undone in LFX.

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   updateArtifactName: vi.fn(),
   deleteArtifact: vi.fn(),
   getMailingListById: vi.fn(),
+  getMailingListDocuments: vi.fn(),
   getMemberById: vi.fn(),
   updateMailingList: vi.fn(),
   updateMember: vi.fn(),
@@ -27,6 +28,11 @@ vi.mock('../services/mailing-list.service', () => ({
     public getMemberById = mocks.getMemberById;
     public updateMailingList = mocks.updateMailingList;
     public updateMember = mocks.updateMember;
+  },
+}));
+vi.mock('../services/document.service', () => ({
+  DocumentService: class {
+    public getMailingListDocuments = mocks.getMailingListDocuments;
   },
 }));
 vi.mock('../services/logger.service', () => ({
@@ -176,6 +182,46 @@ describe('MailingListController artifact routes', () => {
       expect(mocks.deleteArtifact).toHaveBeenCalledWith(req, LIST_ID, ARTIFACT_ID);
       expect(res.status).toHaveBeenCalledWith(204);
       expect(res.send).toHaveBeenCalled();
+    });
+  });
+
+  describe('getArtifacts', () => {
+    it.each([
+      ['a path-like id', '../145863'],
+      ['a signed number', '-145863'],
+      ['a non-id string', 'not-a-uuid'],
+    ])('rejects %s as the mailing list id with a 400', async (_label, id) => {
+      await controller.getArtifacts(buildReq({ id }), buildRes(), next as NextFunction);
+
+      expect(lastError().statusCode).toBe(400);
+      expect(mocks.getMailingListById).not.toHaveBeenCalled();
+      expect(mocks.getMailingListDocuments).not.toHaveBeenCalled();
+    });
+
+    it('lists the documents of the list it read, for the numeric id a v1-synced list uses', async () => {
+      const mailingList = { uid: '145863', group_id: 145863, writer: true };
+      const documents = [{ id: 'groupsio_artifact:a1', name: 'Minutes' }];
+      mocks.getMailingListById.mockResolvedValue(mailingList);
+      mocks.getMailingListDocuments.mockResolvedValue(documents);
+      const req = buildReq({ id: '145863' });
+      const res = buildRes();
+
+      await controller.getArtifacts(req, res, next as NextFunction);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(mocks.getMailingListById).toHaveBeenCalledWith(req, '145863');
+      expect(mocks.getMailingListDocuments).toHaveBeenCalledWith(req, mailingList);
+      expect(res.json).toHaveBeenCalledWith(documents);
+    });
+
+    it('forwards the error and fetches no documents when the list cannot be read', async () => {
+      const error = new Error('not found');
+      mocks.getMailingListById.mockRejectedValue(error);
+
+      await controller.getArtifacts(buildReq({ id: LIST_ID }), buildRes(), next as NextFunction);
+
+      expect(next).toHaveBeenCalledWith(error);
+      expect(mocks.getMailingListDocuments).not.toHaveBeenCalled();
     });
   });
 });

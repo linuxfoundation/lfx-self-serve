@@ -205,6 +205,28 @@ export class DocumentService {
     return Math.max(0, liveCount - deletedCount);
   }
 
+  /**
+   * Lists the documents (files and links) shared on one mailing list, for its details page.
+   *
+   * The caller has already read the list through the query service, which only returns lists the user may view, so no
+   * further read check is made. `mailingList.writer` is the writer flag from that same read and decides whether the
+   * rows carry Rename and Delete, so this costs no extra permission call.
+   */
+  public async getMailingListDocuments(req: Request, mailingList: GroupsIOMailingList): Promise<MyDocumentItem[]> {
+    // Artifacts are tagged with the list's numeric group id; a list without one has nothing to show.
+    if (mailingList.group_id == null) {
+      logger.debug(req, 'get_mailing_list_documents', 'Mailing list has no group id, returning no documents', { mailing_list_uid: mailingList.uid });
+      return [];
+    }
+
+    // A failed or incomplete fetch is an error here, not an empty list: the page has a load-error state, and a silent
+    // fallback would read as "no documents" or show a truncated list with a wrong count.
+    const artifacts = await this.fetchLiveGroupsIOArtifacts(req, `group_id:${mailingList.group_id}`, { strict: true });
+    const listInfo = { title: getMailingListDisplayName(mailingList), uid: mailingList.uid };
+
+    return artifacts.map((a) => this.toMailingListDocumentItem(a, listInfo, mailingList.writer === true));
+  }
+
   /** Runs one source's count; an unsatisfiable filter counts as zero, any other failure fails the total. */
   private async countDocumentSource(req: Request, committeeUid: string, type: string, count: () => Promise<number>): Promise<number> {
     try {
@@ -326,18 +348,49 @@ export class DocumentService {
       return [];
     }
 
+    const artifacts = await this.fetchLiveGroupsIOArtifacts(req, tags);
+
+    const mailingListByGroupId = await this.fetchMailingLists(req, artifacts);
+    const writableMailingListUids = await getWritableMailingListUids(
+      req,
+      this.accessCheckService,
+      [...mailingListByGroupId.values()].map((ml) => ml.uid)
+    );
+
+    return artifacts.map((a) => {
+      const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
+      return this.toMailingListDocumentItem(a, mailingList, mailingList ? writableMailingListUids.has(mailingList.uid) : false);
+    });
+  }
+
+  /**
+   * Fetches the groupsio artifacts matching a tag from the query service, leaving out soft-deleted ones.
+   *
+   * By default failures are logged and give an empty list, and a partial fetch returns the rows read so far, so a broken
+   * source never takes the combined Documents page down. With `strict`, a failure or an incomplete fetch throws instead,
+   * for a caller that can show its own error and must not present a truncated list as complete. A filter no artifact
+   * satisfies (nothing is indexed under the tag yet) is an empty list either way.
+   */
+  private async fetchLiveGroupsIOArtifacts(req: Request, tags: string, options: { strict?: boolean } = {}): Promise<GroupsIOArtifactQueryResult[]> {
+    const { strict = false } = options;
     logger.debug(req, 'get_my_documents', 'Fetching groupsio artifacts', { tags });
 
-    const indexedArtifacts = await fetchAllQueryResources<GroupsIOArtifactQueryResult>(req, (pageToken) =>
-      this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOArtifactQueryResult>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-        type: 'groupsio_artifact',
-        tags,
-        ...(pageToken && { page_token: pageToken }),
-      })
+    const indexedArtifacts = await fetchAllQueryResources<GroupsIOArtifactQueryResult>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOArtifactQueryResult>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'groupsio_artifact',
+          tags,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: strict }
     ).catch((err) => {
       if (isUnsatisfiableFilterError(err)) {
         logger.debug(req, 'get_my_documents', 'groupsio_artifact filter is unsatisfiable, no mailing list documents', { tags });
         return [];
+      }
+      if (strict) {
+        throw err;
       }
       logger.warning(req, 'get_my_documents', 'Failed to fetch groupsio artifacts', {
         tags,
@@ -355,34 +408,33 @@ export class DocumentService {
       deleted_count: indexedArtifacts.length - artifacts.length,
     });
 
-    const mailingListByGroupId = await this.fetchMailingLists(req, artifacts);
-    const writableMailingListUids = await getWritableMailingListUids(
-      req,
-      this.accessCheckService,
-      [...mailingListByGroupId.values()].map((ml) => ml.uid)
-    );
+    return artifacts;
+  }
 
-    return artifacts.map((a): MyDocumentItem => {
-      const url = a.type === 'link' ? a.link_url : (a.download_url ?? a.link_url);
-      const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
-      const mailingListName = mailingList?.title;
-      return {
-        id: `${MAILING_LIST_ARTIFACT_UID_PREFIX}${a.artifact_id}`,
-        name: getArtifactDisplayName(a, mailingListName || a.artifact_id),
-        source: 'mailing_list' as MyDocumentSource,
-        foundationName: '',
-        foundationUid: a.project_uid || undefined,
-        groupOrMeetingName: mailingListName || '',
-        groupOrMeetingUid: a.committee_uid || '',
-        date: a.last_posted_at || a.created_at || '',
-        url,
-        mailingListId: a.group_id ? String(a.group_id) : undefined,
-        mailingListUid: mailingList?.uid,
-        mailingListWritable: mailingList ? writableMailingListUids.has(mailingList.uid) : false,
-        fileType: a.media_type,
-        documentKind: a.type === 'link' ? 'link' : 'file',
-      };
-    });
+  /** Maps an indexed artifact to a document row; `mailingList` is the list it was shared on, when it could be resolved. */
+  private toMailingListDocumentItem(
+    a: GroupsIOArtifactQueryResult,
+    mailingList: { title: string; uid: string } | undefined,
+    writable: boolean
+  ): MyDocumentItem {
+    const url = a.type === 'link' ? a.link_url : (a.download_url ?? a.link_url);
+    const mailingListName = mailingList?.title;
+    return {
+      id: `${MAILING_LIST_ARTIFACT_UID_PREFIX}${a.artifact_id}`,
+      name: getArtifactDisplayName(a, mailingListName || a.artifact_id),
+      source: 'mailing_list' as MyDocumentSource,
+      foundationName: '',
+      foundationUid: a.project_uid || undefined,
+      groupOrMeetingName: mailingListName || '',
+      groupOrMeetingUid: a.committee_uid || '',
+      date: a.last_posted_at || a.created_at || '',
+      url,
+      mailingListId: a.group_id ? String(a.group_id) : undefined,
+      mailingListUid: mailingList?.uid,
+      mailingListWritable: writable,
+      fileType: a.media_type,
+      documentKind: a.type === 'link' ? 'link' : 'file',
+    };
   }
 
   /**
