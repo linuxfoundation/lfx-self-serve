@@ -191,11 +191,17 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
     expect(fixture.nativeElement.querySelector('[data-testid="project-dashboard-formation-subtitle"]')).not.toBeNull();
   });
 
-  it('drops the subtitle, and keeps the header badge, while the status block shows (#7083)', async () => {
+  it('drops the subtitle and the header badge while the status block shows, so the stage appears once (#7083, #7120)', async () => {
     await render(true, of(settings('2026-09-01')), 'Engaged', true, 'Formation - Engaged');
 
-    expect(text()).toContain('FORMATION · Engaged');
+    expect(text()).not.toContain('FORMATION · Engaged');
     expect(fixture.nativeElement.querySelector('[data-testid="project-dashboard-formation-subtitle"]')).toBeNull();
+  });
+
+  it('keeps the header badge when the status block does not show (#7120)', async () => {
+    await render(true, of(settings('2026-09-01')), 'Disengaged', true, 'Formation - Disengaged');
+
+    expect(text()).toContain('FORMATION · Disengaged');
   });
 
   it('shows an em dash placeholder, not "Not set", until the settings fetch resolves', async () => {
