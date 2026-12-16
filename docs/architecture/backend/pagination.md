@@ -88,8 +88,9 @@ The `page_token` from the query service passes through unchanged.
 > against one `now` per request, so all comparisons within that request use the same cutoff.
 > `lowest_turnout` (#6781) puts active votes with known counts against a positive electorate first, by exact response
 > rate ascending (ties closing soonest), then every other vote in `closing_soonest` order. The BFF accepts it from any
-> caller, since it only orders rows the caller can already see; the redesigned list offers it to vote managers only, and an
-> older server's `400` on it falls back to Closing soonest with an announcement, as `recently_closed` falls back to Closing latest.
+> caller, since it only orders rows the caller can already see. In the redesigned Project and Foundation lists, Active and All offer
+> it to project writers and writers of a group in the active scope. This does not grant Create or Draft access.
+> An older server's `400` on this key falls back to Closing soonest with an announcement, as `recently_closed` falls back to Closing latest.
 > The response carries that cutoff as `sort_as_of` (epoch milliseconds). Dashboard and table
 > overlays reuse it and preserve server order on untouched pages; a legacy response without
 > a cutoff is not locally re-sorted under `recently_closed`. Closure fields must contain complete

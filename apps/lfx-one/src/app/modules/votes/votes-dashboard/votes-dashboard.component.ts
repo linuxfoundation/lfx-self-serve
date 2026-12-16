@@ -188,24 +188,31 @@ export class VotesDashboardComponent {
 
   // === Lens ===
   protected readonly isMeLens: Signal<boolean> = computed(() => this.lensService.activeLens() === 'me');
+  protected readonly project: Signal<ProjectContext | null> = this.initProject();
+  private readonly managementCommittees: Signal<Committee[]> = this.initManagementCommittees();
   /** Drafts and Create vote: project and foundation lenses only, for writers (same gate as the existing header). */
   protected readonly canManageVotes: Signal<boolean> = computed(() => !this.isMeLens() && this.canWrite());
+  /** Scoped group writer flags are independent of the current list page and do not grant Create or Draft access. */
+  protected readonly canSortByLowestTurnout = computed(() => {
+    const tab = this.redesignTab();
+    if (this.isMeLens() || (tab !== 'active' && tab !== 'all')) return false;
+    return this.canManageVotes() || this.managementCommittees().some((committee) => committee.writer === true);
+  });
   protected readonly personaLoaded = this.personaService.personaLoaded;
   public showFoundationFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasBoardRole() && this.foundationOptions().length > 1);
   public showProjectFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasProjectRole() && this.projectOptions().length > 1);
 
   // === Filter State ===
   // Starts on Active, and on Active's default sort, so the first management list/count requests match the selected tab.
-  protected readonly filters = linkedSignal<{ redesign: boolean; tab: VotesListTab; manage: boolean }, VoteFilterState>({
-    source: () => ({ redesign: this.redesign(), tab: this.redesignTab(), manage: this.canManageVotes() }),
-    computation: ({ redesign, tab, manage }, previous) => {
+  protected readonly filters = linkedSignal<{ redesign: boolean; tab: VotesListTab; lowestTurnout: boolean }, VoteFilterState>({
+    source: () => ({ redesign: this.redesign(), tab: this.redesignTab(), lowestTurnout: this.canSortByLowestTurnout() }),
+    computation: ({ redesign, tab, lowestTurnout }, previous) => {
       const state = previous?.value ?? { search: '', status: PollStatus.ACTIVE, group: null, pollType: null, sort: VoteSort.CLOSING_SOONEST };
       if (!redesign) return state;
       const statusTab = tab === 'needs-vote' ? PollStatus.ACTIVE : tab;
       const next = this.withStatusTab(state, statusTab);
-      // Lowest turnout is a manager-only sort (#6781). Open → Needs your vote keeps the Active status, so withStatusTab keeps the
-      // sort; reset it here so it never carries into the Me lens or past a loss of write access.
-      if (!manage && next.sort === VoteSort.LOWEST_TURNOUT) return { ...next, sort: VOTE_SORT_DEFAULT_BY_TAB[statusTab] ?? VoteSort.CLOSING_SOONEST };
+      // Open → Needs your vote keeps Active status, so reset Lowest turnout explicitly when it is no longer offered.
+      if (!lowestTurnout && next.sort === VoteSort.LOWEST_TURNOUT) return { ...next, sort: VOTE_SORT_DEFAULT_BY_TAB[statusTab] ?? VoteSort.CLOSING_SOONEST };
       return next;
     },
     equal: (a, b) =>
@@ -222,7 +229,6 @@ export class VotesDashboardComponent {
   private pageTokens: string[] = [];
 
   // === Computed Signals ===
-  protected readonly project: Signal<ProjectContext | null> = this.initProject();
   protected readonly searchQuery: Signal<string> = this.initSearchQuery();
   protected readonly groupOptions: Signal<{ label: string; value: string | null }[]> = this.initGroupOptions();
   protected readonly isManagementVotesLens = computed(() => ['project', 'foundation'].includes(this.lensService.activeLens()) && !!this.project()?.uid);
@@ -516,6 +522,7 @@ export class VotesDashboardComponent {
 
   /** The redesign toolbar's search, Group, Voting Type and Sort; the dashboard owns the filter state in the redesign. */
   protected onRedesignFiltersChange(patch: Partial<Pick<VoteFilterState, 'search' | 'groups' | 'pollType' | 'sort'>>): void {
+    if (patch.sort === VoteSort.LOWEST_TURNOUT && !this.canSortByLowestTurnout()) return;
     this.pageTokens = [];
     this.currentFirst.set(0);
     this.filters.update((state) => ({ ...state, ...patch, search: (patch.search ?? state.search).trim() }));
@@ -718,31 +725,34 @@ export class VotesDashboardComponent {
     return computed(() => this.filters().search.trim());
   }
 
-  private initGroupOptions(): Signal<{ label: string; value: string | null }[]> {
-    const project$ = toObservable(this.project);
-    const lens$ = toObservable(this.lensService.activeLens);
-
-    const managementOptions = toSignal(
-      combineLatest([project$, lens$]).pipe(
-        switchMap(([project, lens]) => {
-          if (lens === 'me' || !project?.uid) {
-            return of([]);
-          }
-          return this.committeeService.getCommitteesByProject(project.uid).pipe(catchError(() => of([])));
-        }),
-        map((committees: Committee[]) => {
-          const options: { label: string; value: string | null }[] = [{ label: 'All Groups', value: null }];
-          const sorted = [...committees].sort((a, b) => a.name.localeCompare(b.name));
-          for (const committee of sorted) {
-            options.push({ label: committee.name, value: committee.name });
-          }
-          return options;
+  private initManagementCommittees(): Signal<Committee[]> {
+    const projectUid = computed(() => (this.isMeLens() ? null : (this.project()?.uid ?? null)));
+    const result = toSignal(
+      toObservable(projectUid).pipe(
+        switchMap((uid) => {
+          if (!uid) return of(null);
+          return this.committeeService.getCommitteesByProject(uid).pipe(
+            map((committees) => ({ uid, committees })),
+            catchError(() => of(null)),
+            startWith(null)
+          );
         })
       ),
-      { initialValue: [{ label: 'All Groups', value: null }] }
+      { initialValue: null }
     );
+    // Don't use a previous scope's writer flags before the replacement request starts or completes.
     return computed(() => {
-      if (!this.isMeLens()) return managementOptions();
+      const snapshot = result();
+      return snapshot?.uid === projectUid() ? snapshot.committees : [];
+    });
+  }
+
+  private initGroupOptions(): Signal<{ label: string; value: string | null }[]> {
+    return computed(() => {
+      if (!this.isMeLens()) {
+        const sorted = [...this.managementCommittees()].sort((a, b) => a.name.localeCompare(b.name));
+        return [{ label: 'All Groups', value: null }, ...sorted.map(({ name }) => ({ label: name, value: name }))];
+      }
       const names = new Set<string>();
       for (const vote of this.filteredMyVotes()) {
         if (vote.committee_name?.trim()) names.add(vote.committee_name);

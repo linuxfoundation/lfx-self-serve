@@ -105,8 +105,8 @@ describe('VotesToolbarComponent', () => {
   it.each([
     [false, ['Closing soonest', 'Closing latest', 'Recently closed', 'Newest created', 'Oldest created']],
     [true, ['Closing soonest', 'Lowest turnout', 'Closing latest', 'Recently closed', 'Newest created', 'Oldest created']],
-  ])('offers Lowest turnout only to vote managers (manager %s, #6781)', async (manager, labels) => {
-    await set({ manager });
+  ])('offers Lowest turnout only when enabled (%s, #6781)', async (offerLowestTurnout, labels) => {
+    await set({ offerLowestTurnout });
 
     expect((fixture.componentInstance as unknown as { sortOptions: () => { label: string }[] }).sortOptions().map((option) => option.label)).toEqual(labels);
   });

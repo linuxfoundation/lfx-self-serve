@@ -9,7 +9,7 @@ import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared';
 import { RECENTLY_OPENED_VOTE_TTL_MS, VOTE_SORT_DEFAULT_BY_TAB } from '@lfx-one/shared/constants';
-import { Lens, MyVotesResponse, ProjectContext, Vote, VoteStatusCounts } from '@lfx-one/shared/interfaces';
+import { Committee, Lens, MyVotesResponse, ProjectContext, Vote, VoteStatusCounts } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
 import { MailingListService } from '@services/mailing-list.service';
@@ -863,22 +863,74 @@ describe('VotesDashboardComponent personal summary', () => {
       await management(lens);
     }
 
-    it('is offered to project and foundation vote managers only, never in the Me lens or without write access', async () => {
+    it('is offered to project writers in the Project and Foundation lenses, but not in Me or without a grant', async () => {
       fixture.componentRef.setInput('redesign', true);
       await settle();
-      expect(toolbar().manager()).toBe(false);
       expect(offersLowestTurnout()).toBe(false);
 
       for (const lens of ['project', 'foundation'] as const) {
         await redesignedManagement(lens);
-        expect(toolbar().manager()).toBe(true);
         expect(offersLowestTurnout()).toBe(true);
       }
 
       canWrite.set(false);
       await settle();
-      expect(toolbar().manager()).toBe(false);
       expect(offersLowestTurnout()).toBe(false);
+    });
+
+    it.each<Lens>(['project', 'foundation'])('lets a scoped group writer sort in %s without granting Create or Draft access', async (lens) => {
+      const getGroups = vi.mocked(TestBed.inject(CommitteeService).getCommitteesByProject);
+      getGroups.mockReturnValueOnce(of([{ uid: 'group-a', name: 'Synthetic Group', writer: true } as Committee]));
+      fixture.componentRef.setInput('redesign', true);
+      await management(lens);
+
+      expect(getGroups).toHaveBeenCalledExactlyOnceWith('project-a');
+      expect(offersLowestTurnout()).toBe(true);
+      expect(element('votes-page-create')).toBeNull();
+      expect(dashboard['redesignTabs']().map(({ value }) => value)).toEqual(['active', 'ended', 'all']);
+
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      expect(list().mock.lastCall?.[6]).toBe(VoteSort.LOWEST_TURNOUT);
+
+      const nextGroups = new Subject<Committee[]>();
+      getGroups.mockReturnValueOnce(nextGroups);
+      list().mockClear();
+      activeContext.set({ uid: 'project-b', name: 'Other Synthetic Project', slug: 'other-synthetic-project' });
+      await settle();
+      expect(getGroups).toHaveBeenLastCalledWith('project-b');
+      expect(offersLowestTurnout()).toBe(false);
+      expect(toolbar().sort()).toBe(VoteSort.CLOSING_SOONEST);
+      expect(list().mock.calls.map((call) => [call[0], call[6]])).toEqual([['project-b', VoteSort.CLOSING_SOONEST]]);
+
+      nextGroups.next([{ uid: 'group-b', name: 'Other Synthetic Group', writer: false } as Committee]);
+      await settle();
+      expect(offersLowestTurnout()).toBe(false);
+    });
+
+    it('offers Lowest turnout on Active and All but not Ended or Draft', async () => {
+      await redesignedManagement();
+      expect(offersLowestTurnout()).toBe(true);
+
+      dashboard['onRedesignTabChange']('all');
+      await settle();
+      expect(offersLowestTurnout()).toBe(true);
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      expect(toolbar().sort()).toBe(VoteSort.LOWEST_TURNOUT);
+
+      for (const [tab, defaultSort] of [
+        ['ended', VoteSort.RECENTLY_CLOSED],
+        ['disabled', VoteSort.CREATED_NEWEST],
+      ] as const) {
+        dashboard['onRedesignTabChange'](tab);
+        await settle();
+        expect(offersLowestTurnout()).toBe(false);
+        expect(toolbar().sort()).toBe(defaultSort);
+        dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+        await settle();
+        expect(list().mock.lastCall?.[6]).toBe(defaultSort);
+      }
     });
 
     it('requests sort=lowest_turnout when picked', async () => {
