@@ -4,7 +4,7 @@
 <div class="container mx-auto px-4 sm:px-6 lg:px-8" data-testid="project-dashboard-container">
   @if (selectedProject(); as project) {
     <lfx-page-header class="mb-6" data-testid="project-dashboard-foundation-project" [title]="project.name + ' Overview'">
-      @if (showFormationBadge()) {
+      @if (showFormationBadge() && !showFormationBlock()) {
         <lfx-tag
           pageHeaderTitleSuffix
           [value]="'FORMATION · ' + formationSubStage()"

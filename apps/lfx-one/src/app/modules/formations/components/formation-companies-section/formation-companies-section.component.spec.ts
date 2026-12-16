@@ -84,6 +84,12 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
     expect(text()).not.toMatch(/unknown|not a member|checklist/i);
   });
 
+  it('marks the section "Formation team only" next to its heading (#7120)', async () => {
+    await render(of(respond(ROWS)));
+
+    expect(q('formation-companies-team-only-tag')?.textContent).toContain('Formation team only');
+  });
+
   it('has no checkbox or editable control in the table', async () => {
     await render(of(respond(ROWS)));
 
