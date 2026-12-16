@@ -14,6 +14,7 @@ import type {
   ORG_CLA_INVALIDATION_REASONS,
   ORG_CLA_MANAGER_REFUSALS,
   ORG_CLA_PERMISSION_ACTIONS,
+  PROJECT_CLA_DETAIL_TABS,
 } from '../constants/cla.constants';
 import type { TagSeverity } from './components.interface';
 
@@ -1571,7 +1572,7 @@ export type ProjectEasyclaPageState =
   | { kind: 'empty'; detail: string }
   | { kind: 'ready'; claGroups: ProjectClaGroup[] };
 
-export type ProjectClaDetailTab = 'projects' | 'template';
+export type ProjectClaDetailTab = (typeof PROJECT_CLA_DETAIL_TABS)[number]['id'];
 
 export type ProjectClaTemplateType = 'icla' | 'ccla';
 

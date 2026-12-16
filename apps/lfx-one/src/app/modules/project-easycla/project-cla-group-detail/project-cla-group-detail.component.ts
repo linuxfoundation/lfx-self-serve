@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, PLATFORM_ID, Signal, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
@@ -17,17 +18,16 @@ import {
 } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type { Project, ProjectClaDetailTab, ProjectClaGroupDetailPageState, ProjectClaGroupDetailReadyState } from '@lfx-one/shared/interfaces';
-import { MenuItem } from 'primeng/api';
-import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
-
 import { BreadcrumbComponent } from '@components/breadcrumb/breadcrumb.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
+import type { MenuItem } from 'primeng/api';
+import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
 import { ProjectClaGroupTemplateComponent } from '../components/project-cla-group-template/project-cla-group-template.component';
-import { projectClaGroupDetailFailureState } from '../project-easycla.utils';
+import { projectClaGroupDetailFailureState, projectNotActiveDetail } from '../project-easycla.utils';
 
 @Component({
   selector: 'lfx-project-cla-group-detail',
@@ -62,15 +62,16 @@ export class ProjectClaGroupDetailComponent {
 
   protected readonly state: Signal<ProjectClaGroupDetailPageState> = this.initState();
 
-  protected readonly activeTab = computed((): ProjectClaDetailTab => this.initActiveTab());
-
-  protected readonly breadcrumbItems = computed((): MenuItem[] => this.initBreadcrumbItems());
-
-  protected readonly detail = computed((): string => this.initDetail());
+  protected readonly activeTab = linkedSignal((): ProjectClaDetailTab => this.initActiveTab());
 
   protected readonly ready = computed((): ProjectClaGroupDetailReadyState | null => this.initReady());
 
+  protected readonly detail = computed((): string => this.initDetail());
+
+  protected readonly breadcrumbItems = computed((): MenuItem[] => this.initBreadcrumbItems());
+
   protected selectTab(tab: ProjectClaDetailTab): void {
+    this.activeTab.set(tab);
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { [PROJECT_CLA_DETAIL_TAB_PARAM]: tab, project: this.project()?.slug || null },
@@ -154,7 +155,7 @@ export class ProjectClaGroupDetailComponent {
   private load(project: Project | null, lookupFailed: boolean, claGroupId: string): Observable<ProjectClaGroupDetailPageState> {
     if (!project?.uid) return of(lookupFailed ? { kind: 'unavailable' } : LOADING);
     if (project.stage !== ProjectStage.Active) {
-      return of({ kind: 'not-active', detail: `${project.name} is ${project.stage || 'not Active'}.` });
+      return of({ kind: 'not-active', detail: projectNotActiveDetail(project) });
     }
     if (!claGroupId) return of({ kind: 'not-found' });
     return this.projectEasycla.getAccess(project.uid).pipe(
@@ -166,7 +167,11 @@ export class ProjectClaGroupDetailComponent {
                 .getClaGroup(project.uid, claGroupId)
                 .pipe(map((group): ProjectClaGroupDetailPageState => ({ kind: 'ready', group, isLfStaff: access.isLfStaff })))
       ),
-      catchError((error: unknown) => of(projectClaGroupDetailFailureState(error, this.isBrowser))),
+      catchError((error: unknown) => {
+        const httpError = error instanceof HttpErrorResponse ? error : null;
+        console.error('Failed to load the CLA Group:', httpError?.status ?? 'unknown', httpError?.message ?? String(error));
+        return of(projectClaGroupDetailFailureState(error, this.isBrowser));
+      }),
       startWith(LOADING)
     );
   }

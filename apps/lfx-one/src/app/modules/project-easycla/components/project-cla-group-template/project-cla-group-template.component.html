@@ -20,7 +20,7 @@
           [class.text-gray-600]="type !== option"
           (click)="selectType(option)"
           [attr.data-testid]="'project-cla-template-tab-' + option">
-          {{ tabLabel(option) }}
+          {{ tabLabels[option] }}
         </button>
       }
     </div>
@@ -49,7 +49,7 @@
           [href]="url"
           target="_blank"
           rel="noopener noreferrer"
-          [attr.aria-label]="downloadLabel(type)"
+          [attr.aria-label]="downloadLabel()"
           data-testid="project-cla-template-download">
           <i class="fa-light fa-download" aria-hidden="true"></i>
           {{ copy.download }}

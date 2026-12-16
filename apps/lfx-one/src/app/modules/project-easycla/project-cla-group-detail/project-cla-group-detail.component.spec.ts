@@ -11,7 +11,7 @@ import { ProjectStage } from '@lfx-one/shared/enums';
 import type { ProjectClaAccess, ProjectClaGroupDetail, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectClaGroupDetailComponent } from './project-cla-group-detail.component';
@@ -117,9 +117,23 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     await render();
 
     const rows = Array.from(harness.routeNativeElement?.querySelectorAll('[data-testid="project-cla-group-detail-project"]') ?? []).map((row) =>
-      row.textContent?.replace(/\s+/g, ' ').trim()
+      Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent?.trim())
     );
-    expect(rows).toEqual(['Alpha 4', 'Beta 3']);
+    expect(rows).toEqual([
+      ['Alpha', '4'],
+      ['Beta', '3'],
+    ]);
+  });
+
+  it('announces the loading state while the CLA Group is on its way', async () => {
+    getClaGroup.mockReturnValue(NEVER);
+
+    await render();
+
+    const loading = query('project-cla-group-detail-loading');
+    expect(loading?.getAttribute('role')).toBe('status');
+    expect(loading?.getAttribute('aria-live')).toBe('polite');
+    expect(loading?.textContent).toContain('Loading CLA Group');
   });
 
   it('says so when no project is enrolled', async () => {
@@ -169,6 +183,19 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
 
     expect(query('project-cla-group-detail-tab-template')?.getAttribute('aria-selected')).toBe('true');
     expect(query('project-cla-group-detail-panel-template')).not.toBeNull();
+  });
+
+  it('keeps every arrow press when they come faster than the address updates', async () => {
+    await render();
+
+    const tab = query('project-cla-group-detail-tab-projects');
+    tab?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    tab?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(query('project-cla-group-detail-tab-projects')?.getAttribute('aria-selected')).toBe('true');
+    expect(TestBed.inject(Router).url).toBe(`${DETAIL_URL}?tab=projects&project=synthetic-project`);
   });
 
   it('opens on the Template tab from the address', async () => {

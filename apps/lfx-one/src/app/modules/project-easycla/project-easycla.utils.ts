@@ -3,7 +3,11 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_NOT_FOUND_CODES } from '@lfx-one/shared/constants';
-import type { ProjectClaFailureState, ProjectClaGroupDetailPageState } from '@lfx-one/shared/interfaces';
+import type { Project, ProjectClaFailureState, ProjectClaGroupDetailPageState } from '@lfx-one/shared/interfaces';
+
+export function projectNotActiveDetail(project: Project): string {
+  return `${project.name} is ${project.stage || 'not Active'}.`;
+}
 
 export function projectClaFailureState(error: unknown, isBrowser: boolean): ProjectClaFailureState {
   if (error instanceof HttpErrorResponse) {

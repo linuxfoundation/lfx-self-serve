@@ -7,7 +7,6 @@ import type {
   OrgClaGroup,
   OrgClaManagerRefusal,
   OrgClaStatusDisplay,
-  ProjectClaDetailTab,
   ProjectClaGroupDetailPageState,
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
@@ -1180,10 +1179,10 @@ export const PROJECT_CLA_NOT_FOUND_CODES: ReadonlySet<string> = new Set([PROJECT
 
 export const PROJECT_CLA_DETAIL_TAB_PARAM = 'tab';
 
-export const PROJECT_CLA_DETAIL_TABS: ReadonlyArray<{ id: ProjectClaDetailTab; label: string }> = [
+export const PROJECT_CLA_DETAIL_TABS = [
   { id: 'projects', label: 'Projects' },
   { id: 'template', label: 'Template' },
-];
+] as const;
 
 export const PROJECT_CLA_DETAIL_COPY = {
   breadcrumbRoot: 'EasyCLA',

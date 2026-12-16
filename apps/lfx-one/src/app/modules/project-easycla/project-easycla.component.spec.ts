@@ -221,7 +221,7 @@ describe('ProjectEasyclaComponent', () => {
     await render();
     expect(query(`project-cla-group-card-${GROUP_A_ID}`)).not.toBeNull();
 
-    activeProject.set({ uid: nextUid, name: 'Next Project', stage: ProjectStage.Active });
+    activeProject.set({ uid: nextUid, name: 'Next Project', slug: 'next-project', stage: ProjectStage.Active });
     activeContextUid.set(nextUid);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -276,7 +276,7 @@ describe('ProjectEasyclaComponent', () => {
     expect(query('project-easycla-empty')).toBeNull();
     expect(text('page-header-eyebrow')).not.toContain('Synthetic Project');
 
-    activeProject.set({ uid: nextUid, name: 'Next Project', stage: ProjectStage.Archived });
+    activeProject.set({ uid: nextUid, name: 'Next Project', slug: 'next-project', stage: ProjectStage.Archived });
     activeProjectStageResolved.set(true);
     activeProjectStage.set(ProjectStage.Archived);
     fixture.detectChanges();

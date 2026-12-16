@@ -18,23 +18,17 @@ export class ProjectClaGroupTemplateComponent {
   public readonly isLfStaff = input.required<boolean>();
 
   protected readonly copy = PROJECT_CLA_TEMPLATE_COPY;
+  protected readonly tabLabels: Record<ProjectClaTemplateType, string> = { icla: this.copy.iclaTab, ccla: this.copy.cclaTab };
   private readonly chosenType = signal<ProjectClaTemplateType | null>(null);
 
   protected readonly types = computed((): ProjectClaTemplateType[] => this.initTypes());
   protected readonly activeType = computed((): ProjectClaTemplateType | null => this.initActiveType());
   protected readonly templateName = computed((): string => this.initTemplateName());
   protected readonly pdfUrl = computed((): string | null => this.initPdfUrl());
+  protected readonly downloadLabel = computed((): string => (this.activeType() === 'ccla' ? this.copy.downloadCcla : this.copy.downloadIcla));
 
   protected selectType(type: ProjectClaTemplateType): void {
     this.chosenType.set(type);
-  }
-
-  protected tabLabel(type: ProjectClaTemplateType): string {
-    return type === 'icla' ? this.copy.iclaTab : this.copy.cclaTab;
-  }
-
-  protected downloadLabel(type: ProjectClaTemplateType): string {
-    return type === 'icla' ? this.copy.downloadIcla : this.copy.downloadCcla;
   }
 
   protected onTypeKeydown(event: KeyboardEvent): void {

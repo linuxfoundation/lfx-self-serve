@@ -122,11 +122,9 @@ describe('ProjectEasyclaService', () => {
 
   it('reads one CLA Group of the project (#7227)', () => {
     const service = setUp();
-    const claGroupId = '00000000-0000-4000-8000-0000000000c1';
+    service.getClaGroup(PROJECT_UID, 'group/1 a').subscribe();
 
-    service.getClaGroup(PROJECT_UID, claGroupId).subscribe();
-
-    expect(http.expectOne(`/api/projects/${PROJECT_UID}/easycla/cla-groups/${claGroupId}`).request.method).toBe('GET');
+    expect(http.expectOne(`/api/projects/${PROJECT_UID}/easycla/cla-groups/group%2F1%20a`).request.method).toBe('GET');
   });
 
   describe('menuEntryVisible', () => {

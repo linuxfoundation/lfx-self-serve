@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { Params, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
+import type { Params } from '@angular/router';
 import { PROJECT_CLA_ERROR_MESSAGES, PROJECT_CLA_PAGE_COPY, PROJECT_EASYCLA_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type { Project, ProjectClaGroup, ProjectEasyclaPageState } from '@lfx-one/shared/interfaces';
@@ -16,7 +18,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 
 import { ProjectClaGroupCardComponent } from './components/project-cla-group-card/project-cla-group-card.component';
-import { projectClaFailureState } from './project-easycla.utils';
+import { projectClaFailureState, projectNotActiveDetail } from './project-easycla.utils';
 
 @Component({
   selector: 'lfx-project-easycla',
@@ -90,7 +92,7 @@ export class ProjectEasyclaComponent {
   private load(project: Project | null, lookupFailed: boolean): Observable<ProjectEasyclaPageState> {
     if (!project?.uid) return of(lookupFailed ? { kind: 'unavailable' } : LOADING);
     if (project.stage !== ProjectStage.Active) {
-      return of({ kind: 'not-active', detail: `${project.name} is ${project.stage || 'not Active'}.` });
+      return of({ kind: 'not-active', detail: projectNotActiveDetail(project) });
     }
     return this.projectEasycla.getAccess(project.uid).pipe(
       switchMap(
@@ -108,7 +110,11 @@ export class ProjectEasyclaComponent {
                   )
                 )
       ),
-      catchError((error: unknown) => of(projectClaFailureState(error, this.isBrowser))),
+      catchError((error: unknown) => {
+        const httpError = error instanceof HttpErrorResponse ? error : null;
+        console.error('Failed to load the project CLA Groups:', httpError?.status ?? 'unknown', httpError?.message ?? String(error));
+        return of(projectClaFailureState(error, this.isBrowser));
+      }),
       startWith(LOADING)
     );
   }
