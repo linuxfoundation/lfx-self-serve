@@ -39,6 +39,7 @@ import type {
   VoteListRowActionKind,
   VoteListRowMiddle,
   VoteListRowQuorum,
+  VoteQuorumProgress,
   VoteRowParticipation,
 } from '../interfaces/poll.interface';
 import { getStartOfNextDayInTimezone } from './date-time.utils';
@@ -174,11 +175,17 @@ export function getVoteListRowMiddle(
   if (counts) {
     const primary = `${counts.responses} of ${counts.invited} voted`;
     if (meLens || status !== PollStatus.ACTIVE) return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, primary };
+    const progress = nowMs !== undefined && vote.writer === true ? getVoteQuorumProgress(vote, nowMs) : null;
+    if (progress) {
+      const quorum = getVoteListRowQuorum(progress);
+      // A rounded turnout can reach the marker before the vote actually meets quorum (e.g. 2 of 3 at 67%).
+      const percent = Math.min(100, (progress.responses / progress.invited) * 100);
+      const ariaLabel = `${primary}. ${quorum.markerTitle}: ${quorum.label}`;
+      return { kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, primary, secondary: null, percent, ariaLabel, quorum };
+    }
     const percent = participation.percent;
-    const quorum = nowMs !== undefined && vote.writer === true ? getVoteListRowQuorum(vote, nowMs) : null;
-    const turnoutLabel = `Turnout: ${primary}, ${percent}%`;
-    const ariaLabel = quorum ? `${turnoutLabel}. ${quorum.markerTitle}: ${quorum.label}` : turnoutLabel;
-    return { kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, primary, secondary: null, percent, ariaLabel, quorum };
+    const ariaLabel = `Turnout: ${primary}, ${percent}%`;
+    return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, primary, percent, ariaLabel };
   }
 
   return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.UNAVAILABLE, primary: participation.label, secondary: participation.secondaryLabel };
@@ -246,17 +253,15 @@ export function formatVoteListBallotDate(iso: string | undefined, timeZone: stri
   return Number.isFinite(ms) ? formatInZone(ms, timeZone, VOTE_LIST_BALLOT_DATE_FORMAT) : null;
 }
 
-/** The turnout bar's quorum label, tone and marker (#6781), or null when the vote has no live quorum progress. */
-function getVoteListRowQuorum(vote: Vote, nowMs: number): VoteListRowQuorum | null {
-  const progress = getVoteQuorumProgress(vote, nowMs);
-  if (!progress) return null;
+/** The turnout bar's quorum label, tone and marker (#6781). */
+function getVoteListRowQuorum(progress: VoteQuorumProgress): VoteListRowQuorum {
   let tone: VoteListRowQuorum['tone'] = VOTE_LIST_QUORUM_TONE.DEFAULT;
   if (progress.met) tone = VOTE_LIST_QUORUM_TONE.MET;
   else if (progress.atRisk) tone = VOTE_LIST_QUORUM_TONE.LOW;
   return {
     label: progress.met ? VOTE_LIST_QUORUM_MET_LABEL : `${progress.votersNeeded} more for quorum`,
     tone,
-    markerPercent: Math.min(100, Math.max(0, progress.required)),
+    markerPercent: progress.required,
     markerTitle: `Quorum ${progress.required}%`,
   };
 }

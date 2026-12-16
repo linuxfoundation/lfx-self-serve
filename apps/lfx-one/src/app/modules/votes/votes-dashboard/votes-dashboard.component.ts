@@ -196,7 +196,10 @@ export class VotesDashboardComponent {
   protected readonly canSortByLowestTurnout = computed(() => {
     const tab = this.redesignTab();
     if (this.isMeLens() || (tab !== 'active' && tab !== 'all')) return false;
-    return this.canManageVotes() || this.managementCommittees().some((committee) => committee.writer === true);
+    const uid = this.project()?.uid;
+    // canWrite still reflects the previous project while the destination is loading.
+    const scopedProjectWriter = !!uid && this.canManageVotes() && this.projectContextService.activeProject()?.uid === uid;
+    return scopedProjectWriter || this.managementCommittees().some((committee) => committee.writer === true);
   });
   protected readonly personaLoaded = this.personaService.personaLoaded;
   public showFoundationFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasBoardRole() && this.foundationOptions().length > 1);
@@ -853,7 +856,7 @@ export class VotesDashboardComponent {
     // in-flight first fetch and re-issued it; observed in the network log as duplicate aborted
     // GET /api/votes requests on arrival, GH-2826).
     let previousScope: string | undefined;
-    let previousStatus: PollStatus | null | undefined;
+    let previousFilters: VoteFilterState | undefined;
 
     return toSignal(
       combineLatest([scope$, this.fetch$]).pipe(
@@ -872,15 +875,15 @@ export class VotesDashboardComponent {
             this.currentFirst.set(0);
           }
         }),
-        // A status change with no click behind it (e.g. Drafts falling back to Open when management
-        // access disappears) must not reuse the previous status's cursor or page offset. Kept apart
-        // from the scope reset above so it never clears the closing-only shortcut that sets the status.
+        // A tab or sort reset without a click (e.g. after access changes) must not reuse
+        // the old order's cursor or offset. Keep this apart from the scope reset above
+        // so it does not clear the closing-only shortcut that sets the status.
         tap(([{ filters: filterState }]) => {
-          if (previousStatus !== undefined && filterState.status !== previousStatus) {
+          if (previousFilters && (filterState.status !== previousFilters.status || filterState.sort !== previousFilters.sort)) {
             this.pageTokens = [];
             this.currentFirst.set(0);
           }
-          previousStatus = filterState.status;
+          previousFilters = filterState;
         }),
         switchMap(([{ project, filters: filterState, lens }]) => {
           const silent = this.backgroundRefresh;

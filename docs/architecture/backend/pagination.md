@@ -89,7 +89,8 @@ The `page_token` from the query service passes through unchanged.
 > `lowest_turnout` (#6781) puts active votes with known counts against a positive electorate first, by exact response
 > rate ascending (ties closing soonest), then every other vote in `closing_soonest` order. The BFF accepts it from any
 > caller, since it only orders rows the caller can already see. In the redesigned Project and Foundation lists, Active and All offer
-> it to project writers and writers of a group in the active scope. This does not grant Create or Draft access.
+> it to project writers and writers of a group in the active scope. The previous project's writer grant does not carry over
+> while the new project loads. This does not grant Create or Draft access.
 > An older server's `400` on this key falls back to Closing soonest with an announcement, as `recently_closed` falls back to Closing latest.
 > The response carries that cutoff as `sort_as_of` (epoch milliseconds). Dashboard and table
 > overlays reuse it and preserve server order on untouched pages; a legacy response without
@@ -123,8 +124,9 @@ included. Each entry is `{ uid, name, end_time, quorum_percentage, votes_needed,
 The rule is the shared `isVoteBelowQuorumClosingSoon`, which the redesigned list also uses to turn rows amber, and
 `votes_needed` is the detail page's `computeMajorityQuorumStatus` count. Only votes the caller can manage are listed:
 one batched `addAccessToResources(req, candidates, 'vote')` writer check runs on those candidates alone (none when
-there are no candidates), and a failed check counts as no access. Votes whose index rows lack `quorum_percentage`
-(voting-service before v0.4.0, or not yet reindexed) never appear. The next-step banner (#6223) consumes this list;
+there are no candidates), and a failed check counts as no access. Votes whose index rows lack a valid whole-number
+`quorum_percentage` from 1 to 100 never appear; the redesigned row falls back to plain turnout. Index rows can lack
+the field before voting-service v0.4.0 or until they are reindexed. The next-step banner (#6223) will consume this list;
 the redesigned page does not request the summary yet.
 
 `GET /api/votes?closing_soon=true` applies the shared active/deadline predicate to the complete

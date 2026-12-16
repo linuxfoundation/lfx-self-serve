@@ -8,13 +8,14 @@ import type { Vote, VoteQuorumProgress } from '../interfaces/poll.interface';
 import { computeMajorityQuorumStatus, toMajorityRules } from './majority-results.utils';
 import { normalizePollStatus, normalizeVotePollType } from './poll.utils';
 import { computeVoteRowParticipation } from './vote-participation.utils';
+import { parseMajorityPercent } from './vote-majority.utils';
 
 // Node-safe (no Angular or date-fns): the BFF's votes summary and the browser's votes list share these rules, so the
 // summary's below-quorum list and the rows the list marks amber always agree (#6781).
 
 /**
  * Live quorum progress of an open Majority vote (#6781), from the vote's indexed counts
- * @description Null unless the vote is open, a Majority vote with a quorum, and has known counts against a positive electorate
+ * @description Null unless the vote is open, a Majority vote with a valid quorum, and has known counts against a positive electorate
  * (`computeVoteRowParticipation` PROGRESS, so a missing count is never read as 0). The counts go through the vote detail page's
  * `computeMajorityQuorumStatus`, so `votersNeeded` matches the detail page's voters-needed line for the same counts. The detail
  * page reads `/results` while rows read the search index, so a short index lag can briefly separate them. `closingSoon` is the
@@ -26,7 +27,7 @@ import { computeVoteRowParticipation } from './vote-participation.utils';
 export function getVoteQuorumProgress(vote: Vote, nowMs: number): VoteQuorumProgress | null {
   if (normalizePollStatus(vote.status) !== PollStatus.ACTIVE || normalizeVotePollType(vote.poll_type) !== PollType.MAJORITY) return null;
   const rules = toMajorityRules(vote);
-  const required = rules.quorumPercentage;
+  const required = parseMajorityPercent(rules.quorumPercentage);
   if (required === null) return null;
 
   const participation = computeVoteRowParticipation(vote);

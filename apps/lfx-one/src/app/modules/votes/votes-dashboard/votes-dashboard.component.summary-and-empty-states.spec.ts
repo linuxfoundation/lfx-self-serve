@@ -98,7 +98,7 @@ describe('VotesDashboardComponent personal summary', () => {
         { provide: CommitteeService, useValue: { getCommitteesByProject: vi.fn(() => of([])) } },
         { provide: LensService, useValue: { activeLens } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(true), hasProjectRole: signal(true) } },
-        { provide: ProjectContextService, useValue: { activeContext, canWrite } },
+        { provide: ProjectContextService, useValue: { activeContext, activeProject: activeContext, canWrite } },
         { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: MailingListService, useValue: {} },

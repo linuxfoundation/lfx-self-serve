@@ -34,6 +34,7 @@ describe('VotesDashboardComponent personal summary', () => {
   let table: VotesTableComponent;
   let activeLens: WritableSignal<Lens>;
   let activeContext: WritableSignal<ProjectContext | null>;
+  let activeProject: WritableSignal<ProjectContext | null>;
   let canWrite: WritableSignal<boolean>;
   let getMyVotes: ReturnType<typeof vi.fn>;
   let hasVotesAwaitingInvitationCount: ReturnType<typeof vi.fn>;
@@ -63,6 +64,7 @@ describe('VotesDashboardComponent personal summary', () => {
     vi.setSystemTime(NOW);
     activeLens = signal<Lens>('me');
     activeContext = signal<ProjectContext | null>(null);
+    activeProject = signal<ProjectContext | null>(null);
     canWrite = signal(false);
     getMyVotes = vi.fn(() => of({ votes: feed, complete: true }));
     hasVotesAwaitingInvitationCount = vi.fn(() => false);
@@ -100,7 +102,7 @@ describe('VotesDashboardComponent personal summary', () => {
         { provide: CommitteeService, useValue: { getCommitteesByProject: vi.fn(() => of([])) } },
         { provide: LensService, useValue: { activeLens } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(true), hasProjectRole: signal(true) } },
-        { provide: ProjectContextService, useValue: { activeContext, canWrite } },
+        { provide: ProjectContextService, useValue: { activeContext, activeProject, canWrite } },
         { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }), impersonating: signal(false) } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: MailingListService, useValue: {} },
@@ -125,6 +127,7 @@ describe('VotesDashboardComponent personal summary', () => {
 
   async function management(lens: Lens = 'project'): Promise<void> {
     activeContext.set({ uid: 'project-a', name: 'Synthetic Project', slug: 'synthetic-project' });
+    activeProject.set(activeContext());
     activeLens.set(lens);
     await settle();
     table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance;
@@ -876,6 +879,38 @@ describe('VotesDashboardComponent personal summary', () => {
       canWrite.set(false);
       await settle();
       expect(offersLowestTurnout()).toBe(false);
+    });
+
+    it('does not re-use the old project writer grant while the destination is loading', async () => {
+      await redesignedManagement();
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      expect(toolbar().sort()).toBe(VoteSort.LOWEST_TURNOUT);
+      list().mockClear();
+
+      activeContext.set({ uid: 'project-b', name: 'Other Synthetic Project', slug: 'other-synthetic-project' });
+      await settle();
+
+      expect(canWrite()).toBe(true);
+      expect(activeProject()?.uid).toBe('project-a');
+      expect(offersLowestTurnout()).toBe(false);
+      expect(list().mock.calls.map((call) => [call[0], call[2], call[6]])).toEqual([['project-b', undefined, VoteSort.CLOSING_SOONEST]]);
+    });
+
+    it('returns to page one when the selected sort resets after access is lost', async () => {
+      await redesignedManagement();
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      dashboard['onPageChange']({ first: 10, rows: 10 });
+      await settle();
+      expect(list().mock.lastCall?.[2]).toBe('page-two');
+      list().mockClear();
+
+      canWrite.set(false);
+      await settle();
+
+      expect(dashboard['currentFirst']()).toBe(0);
+      expect(list().mock.calls.map((call) => [call[2], call[6]])).toEqual([[undefined, VoteSort.CLOSING_SOONEST]]);
     });
 
     it.each<Lens>(['project', 'foundation'])('lets a scoped group writer sort in %s without granting Create or Draft access', async (lens) => {

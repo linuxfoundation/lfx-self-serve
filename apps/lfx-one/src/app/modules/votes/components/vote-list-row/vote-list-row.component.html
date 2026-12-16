@@ -122,7 +122,8 @@
         [attr.aria-valuenow]="middle.percent"
         aria-valuemin="0"
         aria-valuemax="100"
-        [attr.aria-label]="middle.ariaLabel"
+        [attr.aria-label]="middle.quorum ? 'Turnout' : middle.ariaLabel"
+        [attr.aria-valuetext]="middle.quorum ? middle.ariaLabel : null"
         [pTooltip]="middle.quorum?.markerTitle"
         [tooltipDisabled]="!middle.quorum"
         tooltipPosition="top"
@@ -131,7 +132,7 @@
         [attr.data-testid]="'votes-participation-bar-' + row.uid">
         <div class="h-full rounded-full" [class]="barFillClass()" [style.width.%]="middle.percent"></div>
         @if (middle.quorum; as quorum) {
-          <!-- Design .qm: a 2px decorative marker centred on the quorum, 3px above and below the 6px track. The bar's aria-label and tooltip carry it. -->
+          <!-- The marker is decorative; the progressbar's accessible value and tooltip describe the quorum. -->
           <span
             class="absolute -bottom-[3px] -top-[3px] w-[2px] rounded-[1px] bg-gray-700"
             aria-hidden="true"

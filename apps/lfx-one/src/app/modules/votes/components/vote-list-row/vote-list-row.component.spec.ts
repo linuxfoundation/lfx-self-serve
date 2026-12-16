@@ -216,7 +216,7 @@ describe('VoteListRowComponent', () => {
       middle({
         primary: '9 of 14 voted',
         percent: 64,
-        ariaLabel: `Turnout: 9 of 14 voted, 64%. Quorum 67%: ${label}`,
+        ariaLabel: `9 of 14 voted. Quorum 67%: ${label}`,
         quorum: { label, tone, markerPercent: 67, markerTitle: 'Quorum 67%' },
       });
 
@@ -238,7 +238,8 @@ describe('VoteListRowComponent', () => {
       // The marker reaches past the 6px track, so the track must not clip it.
       expect(bar.classList).toContain('relative');
       expect(bar.classList).not.toContain('overflow-hidden');
-      expect(bar.getAttribute('aria-label')).toBe('Turnout: 9 of 14 voted, 64%. Quorum 67%: 1 more for quorum');
+      expect(bar.getAttribute('aria-label')).toBe('Turnout');
+      expect(bar.getAttribute('aria-valuetext')).toBe('9 of 14 voted. Quorum 67%: 1 more for quorum');
     });
 
     it('shows the quorum tooltip on keyboard focus of the bar, not only on mouse hover', async () => {

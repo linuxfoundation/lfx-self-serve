@@ -42,6 +42,12 @@ describe('getVoteQuorumProgress (#6781)', () => {
     expect(getVoteQuorumProgress(majority(overrides), NOW)).toBeNull();
   });
 
+  it.each([-1, 0, 50.5, 101])('neither displays nor summarizes an invalid quorum of %s', (quorumPercentage) => {
+    const row = majority({ quorum_percentage: quorumPercentage, end_time: new Date(NOW + HOUR).toISOString() });
+    expect(getVoteQuorumProgress(row, NOW)).toBeNull();
+    expect(isVoteBelowQuorumClosingSoon(row, NOW)).toBe(false);
+  });
+
   it('normalizes status and method casing like the rest of the list', () => {
     const progress = getVoteQuorumProgress(majority({ status: 'ACTIVE' as PollStatus, poll_type: 'Majority' as PollType }), NOW);
     expect(progress?.votersNeeded).toBe(4);

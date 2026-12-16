@@ -428,10 +428,17 @@ describe('getVoteListRowMiddle quorum progress (#6781)', () => {
       kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT,
       primary: '9 of 14 voted',
       secondary: null,
-      percent: 64,
-      ariaLabel: 'Turnout: 9 of 14 voted, 64%. Quorum 67%: 1 more for quorum',
+      percent: (9 / 14) * 100,
+      ariaLabel: '9 of 14 voted. Quorum 67%: 1 more for quorum',
       quorum: { label: '1 more for quorum', tone: VOTE_LIST_QUORUM_TONE.LOW, markerPercent: 67, markerTitle: 'Quorum 67%' },
     });
+  });
+
+  it('keeps the fill below a quorum that rounded turnout would reach', () => {
+    const view = middle(managed({ num_response_received: 2, total_voting_request_invitations: 3 }));
+    expect(view.percent).toBeCloseTo(66.67);
+    expect(view.quorum).toMatchObject({ label: '1 more for quorum', markerPercent: 67 });
+    expect(view.ariaLabel).toBe('2 of 3 voted. Quorum 67%: 1 more for quorum');
   });
 
   it('keeps the default tone below quorum when the vote closes in three days or more', () => {
@@ -442,7 +449,7 @@ describe('getVoteListRowMiddle quorum progress (#6781)', () => {
   it('turns green with "Quorum met" once turnout reaches the quorum', () => {
     const row = managed({ num_response_received: 17, total_voting_request_invitations: 22, quorum_percentage: 50 });
     expect(middle(row)).toMatchObject({
-      ariaLabel: 'Turnout: 17 of 22 voted, 77%. Quorum 50%: Quorum met',
+      ariaLabel: '17 of 22 voted. Quorum 50%: Quorum met',
       quorum: { label: 'Quorum met', tone: VOTE_LIST_QUORUM_TONE.MET, markerPercent: 50, markerTitle: 'Quorum 50%' },
     });
   });
@@ -454,6 +461,7 @@ describe('getVoteListRowMiddle quorum progress (#6781)', () => {
     ['a vote with no writer decoration', managed({ writer: undefined }), false, NOW],
     ['a call without nowMs', managed(), false, null],
     ['a Majority vote without a quorum', managed({ quorum_percentage: undefined }), false, NOW],
+    ['a Majority vote with an unusable quorum', managed({ quorum_percentage: 0 }), false, NOW],
     ['a Plurality vote', managed({ poll_type: PollType.GENERIC }), false, NOW],
     ['a closed vote', managed({ status: PollStatus.ENDED }), false, NOW],
   ])('never shows quorum for %s', (_case, row, meLens, nowMs) => {
