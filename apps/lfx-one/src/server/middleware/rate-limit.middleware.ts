@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX,
+  COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_RATE_LIMIT_WINDOW_MS,
@@ -379,6 +381,27 @@ export const impersonationSearchRateLimiter = rateLimit({
   legacyHeaders: false,
   statusCode: 429,
   message: { error: 'Too many searches. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for the Add Member dialog's exact-email LF account lookup
+ * (`POST /api/committees/:id/members/account-lookup`, #7229).
+ *
+ * Each call is an auth-service `email_to_username` request that spends the Auth0 Management API quota
+ * shared with login and profile flows and answers whether an address belongs to an LF account, so a
+ * script or a stolen group manager's session could otherwise probe the directory at the global
+ * 500/min/IP pace. Keyed on the authenticated user's `sub`; the /56-masked IP key is only the
+ * unauthenticated fallback. Per-pod MemoryStore like the limiters above, so the effective ceiling is
+ * `limit × pods`.
+ */
+export const committeeMemberAccountLookupRateLimiter = rateLimit({
+  windowMs: COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  max: COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many lookups. Please wait a moment and try again.', code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 

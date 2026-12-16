@@ -186,6 +186,13 @@ describe('reqSerializer', () => {
     expect(reqSerializer(req('/meetings/m-1?tab=a')).url).toBe('/meetings/m-1?tab=a');
   });
 
+  it('redacts every people-search name or email term before logging the request URL', () => {
+    const originalUrl = '/api/search/users?type=committee_member&tags=email%3Aada%40example.com&ta%67s=email%3Aother%40example.com&name=Ada';
+    const req = { method: 'GET', originalUrl, headers: {}, socket: {} } as unknown as Parameters<typeof reqSerializer>[0];
+
+    expect(reqSerializer(req).url).toBe('/api/search/users?type=committee_member&tags=redacted&tags=redacted&name=redacted');
+  });
+
   it('emits the UTM tags of a landing URL as plain fields', () => {
     const req = (originalUrl: string) => ({ method: 'GET', originalUrl, headers: {}, socket: {} }) as unknown as Parameters<typeof reqSerializer>[0];
 

@@ -51,8 +51,9 @@ import {
   UpdateDocumentRequest,
   UploadCommitteeDocumentRequest,
   UpstreamDocumentRecord,
+  UserSearchResult,
 } from '@lfx-one/shared/interfaces';
-import { canGroupGrantSocialListening, invitationRequiresOrganization } from '@lfx-one/shared/utils';
+import { canGroupGrantSocialListening, invitationRequiresOrganization, maskEmailForLogs, splitDisplayName } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 import FormData from 'form-data';
 
@@ -1007,6 +1008,55 @@ export class CommitteeService {
     }
 
     return member;
+  }
+
+  /**
+   * Looks up the LF account that owns an exact email for the Add Member dialog (#7229), shaped as a
+   * typeahead row. The caller must already have passed the committee write gate.
+   *
+   * Auth-service `email_to_username` matches verified primary or linked email addresses,
+   * never an unverified or partial address. The row carries
+   * the typed (normalized) email, never the account's other addresses, so a manager learns nothing
+   * beyond "this exact address belongs to the LF account with this name and LFID username" (the
+   * username drives the dialog's LF Account label and its Already member check).
+   *
+   * @returns the row, or `null` on an explicit directory miss
+   * @throws MicroserviceError 503 when the directory answer is lost, 502 on an unusable reply
+   */
+  public async lookupMemberAccountByEmail(req: Request, email: string): Promise<UserSearchResult | null> {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    logger.debug(req, 'lookup_member_account_by_email', 'Looking up LF account by exact email', { email: maskEmailForLogs(normalizedEmail) });
+
+    let userInfo: Awaited<ReturnType<ProjectService['getUserInfoWithNameParts']>>;
+    try {
+      userInfo = await this.projectService.getUserInfoWithNameParts(req, normalizedEmail);
+    } catch (error) {
+      if (error instanceof ResourceNotFoundError) {
+        logger.debug(req, 'lookup_member_account_by_email', 'No LF account matches the email', { email: maskEmailForLogs(normalizedEmail) });
+        return null;
+      }
+      throw error;
+    }
+
+    // Never use the username as a name. If only one structured part exists, leave the other editable
+    // rather than splitting a display name that might repeat the known part.
+    const displayName = userInfo.name === userInfo.username ? null : userInfo.name;
+    const [firstName, lastName] = userInfo.given_name || userInfo.family_name ? [userInfo.given_name, userInfo.family_name] : splitDisplayName(displayName);
+
+    logger.debug(req, 'lookup_member_account_by_email', 'Found LF account for the email', { email: maskEmailForLogs(normalizedEmail) });
+
+    return {
+      uid: userInfo.username,
+      email: normalizedEmail,
+      first_name: firstName ?? '',
+      last_name: lastName ?? '',
+      job_title: null,
+      organization: null,
+      committee: null,
+      type: 'committee_member',
+      username: userInfo.username,
+    };
   }
 
   /**
