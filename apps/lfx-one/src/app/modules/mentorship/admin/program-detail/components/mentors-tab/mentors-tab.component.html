@@ -23,15 +23,19 @@
         dataTest="mentorship-mentors-status" />
     </div>
 
-    <div class="flex shrink-0 items-center whitespace-nowrap" data-testid="mentorship-mentors-requests">
+    <div class="flex shrink-0 items-center gap-2 whitespace-nowrap" data-testid="mentorship-mentors-requests">
       <lfx-toggle
         [id]="'mentorship-mentors-requests-toggle'"
         [checked]="acceptMentorRequests()"
         (checkedChange)="mentorRequestsChange.emit($event)"
         [disabled]="mentorRequestsBusy()"
         [label]="mentorRequestsLabel"
-        [tooltip]="mentorRequestsTooltip()"
         dataTest="mentorship-mentors-requests-toggle" />
+      <lfx-mentorship-info-tip
+        [text]="mentorRequestsTooltip()"
+        [ariaLabel]="mentorRequestsInfoLabel"
+        descriptionId="mentorship-mentors-requests-help"
+        testId="mentorship-mentors-requests-info" />
     </div>
 
     <lfx-button

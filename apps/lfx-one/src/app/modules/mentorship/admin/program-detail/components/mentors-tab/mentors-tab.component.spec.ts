@@ -15,6 +15,7 @@ import {
   MENTORSHIP_ADMIN_MENTOR_INVITED_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_STATUS_LABELS,
   MENTORSHIP_ADMIN_MENTOR_STATUSES,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL,
   MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL,
   MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP,
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
@@ -209,7 +210,7 @@ describe('MentorsTabComponent', () => {
       fixture.detectChanges();
     };
 
-    it('sits between the status filter and Invite mentor, labelled, with an info icon', async () => {
+    it('sits between the status filter and Invite mentor, labelled, with a named info button', async () => {
       await showSetting({ accept: true, open: true });
       const toolbar = Array.from(element().querySelector('[data-testid="mentorship-mentors-tab"] > div')?.children ?? []);
       const position = (selector: string): number => toolbar.findIndex((child) => child.matches(selector) || child.querySelector(selector) !== null);
@@ -218,7 +219,9 @@ describe('MentorsTabComponent', () => {
       expect(position('[data-testid="mentorship-mentors-requests"]')).toBe(position('[data-test="mentorship-mentors-status"]') + 1);
       expect(position('[data-testid="mentorship-mentors-invite"]')).toBe(position('[data-testid="mentorship-mentors-requests"]') + 1);
       expect(section?.textContent).toContain(MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL);
-      expect(section?.querySelector('.fa-info-circle')).not.toBeNull();
+      expect(section?.querySelector('[data-testid="mentorship-mentors-requests-info"]')?.getAttribute('aria-label')).toBe(
+        MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL
+      );
       expect(switchInput()?.checked).toBe(true);
     });
 

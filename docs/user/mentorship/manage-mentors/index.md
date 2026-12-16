@@ -13,7 +13,7 @@ The **Mentors** tab is where you bring mentors onto a program and act on the req
 
 ## Accept mentor requests
 
-The **Accept mentor requests** switch sits in the tab's toolbar, between **Filter By Status** and **Invite mentor**. It chooses whether mentors can ask to join the program. It is off by default, for new programs and for every program enrolled before the setting existed. Flipping it saves at once, and you see **Mentor requests turned on.** or **Mentor requests turned off.** Hover the info icon next to the label for a summary of what it does.
+The **Accept mentor requests** switch sits in the tab's toolbar, between **Filter By Status** and **Invite mentor**. It chooses whether mentors can ask to join the program. It is off by default, for new programs and for every program enrolled before the setting existed. Flipping it saves at once, and you see **Mentor requests turned on.** or **Mentor requests turned off.** Hover over or tab to the info icon next to the label for a summary of what it does.
 
 Mentors can ask to join only while the switch is on, the program is approved and visible, and it has a term that has not ended. Requests therefore stop by themselves after the last term ends, and start again when you add the next term. While the switch is on but requests are closed for one of those reasons, the info icon also says **Right now mentors can't ask to join: the program must be approved and visible, with a term that has not ended.**
 

@@ -178,7 +178,7 @@ test.describe('Admin program header — Hide and Unhide', () => {
 test.describe('Admin Mentors tab — Accept mentor requests', () => {
   const toggle = (page: Page) => page.getByTestId('mentorship-mentors-requests').getByRole('switch');
   const tooltipText = async (page: Page): Promise<string> => {
-    await page.getByTestId('mentorship-mentors-requests').locator('.tooltip i').hover();
+    await page.getByTestId('mentorship-mentors-requests-info').hover();
     const tooltip = page.locator('.p-tooltip');
     await expect(tooltip).toBeVisible();
     return (await tooltip.textContent()) ?? '';
@@ -223,6 +223,14 @@ test.describe('Admin Mentors tab — Accept mentor requests', () => {
 
     await expect(page.getByText(MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE)).toBeVisible();
     await expect.poll(() => tooltipText(page)).toContain(MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE);
+  });
+
+  test('opens the info tooltip from the keyboard', async ({ page }) => {
+    await openMentors(page);
+
+    await page.getByTestId('mentorship-mentors-requests-info').focus();
+
+    await expect(page.locator('.p-tooltip')).toContainText(MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP);
   });
 
   test('puts the toggle back when the save fails', async ({ page }) => {

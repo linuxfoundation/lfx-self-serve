@@ -13,6 +13,7 @@ import { SelectComponent } from '@components/select/select.component';
 import { TableComponent } from '@components/table/table.component';
 import { ToggleComponent } from '@components/toggle/toggle.component';
 import {
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL,
   MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL,
   MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP,
   MENTORSHIP_ADMIN_DECISION_FAILED_MESSAGE,
@@ -55,6 +56,7 @@ import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { catchError, debounceTime, distinctUntilChanged, map, Observable, of, switchMap, take, tap } from 'rxjs';
 
+import { InfoTipComponent } from '../../../../components/info-tip/info-tip.component';
 import { InviteMentorDialogComponent } from '../invite-mentor-dialog/invite-mentor-dialog.component';
 
 /**
@@ -77,6 +79,7 @@ import { InviteMentorDialogComponent } from '../invite-mentor-dialog/invite-ment
     SelectComponent,
     TableComponent,
     ToggleComponent,
+    InfoTipComponent,
     MentorshipPublicUrlPipe,
   ],
   providers: [ConfirmationService],
@@ -115,6 +118,7 @@ export class MentorsTabComponent {
   protected readonly inviteLabel = MENTORSHIP_ADMIN_MENTOR_INVITE_BUTTON_LABEL;
   protected readonly accountPendingLabel = MENTORSHIP_ADMIN_MENTOR_ACCOUNT_PENDING_LABEL;
   protected readonly mentorRequestsLabel = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL;
+  protected readonly mentorRequestsInfoLabel = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL;
   /**
    * The switch's info tooltip. While the setting is on and upstream says requests are closed (`false`, not unknown, so a
    * save in flight does not show it), it also says why mentors can't ask to join right now.

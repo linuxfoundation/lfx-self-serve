@@ -251,6 +251,16 @@ describe('MentorshipMentorService — read error mapping', () => {
       expect(service.unavailableProgramIds()).toEqual([otherId]);
     });
 
+    it('keeps a mark made while an open-programs read was in flight, even when that read lists the program', () => {
+      service.getOpenPrograms().subscribe();
+      const read = http.expectOne((request) => request.url === '/api/mentorship/mentor/open-programs');
+      service.markProgramUnavailable(programId);
+
+      read.flush({ data: [{ id: programId, name: 'Test Program' }], total: 1 });
+
+      expect(service.unavailableProgramIds()).toEqual([programId]);
+    });
+
     it('caches the requests until a write clears them, and bumps the revision', () => {
       service.getMentorRequests().subscribe();
       http.expectOne('/api/mentorship/mentor/requests').flush(requests);
