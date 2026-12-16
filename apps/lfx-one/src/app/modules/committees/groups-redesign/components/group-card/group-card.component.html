@@ -16,7 +16,7 @@
     <span class="relative z-[1] -my-[6px] -mr-[6px] flex-none empty:hidden"><ng-content select="[group-card-menu]" /></span>
   </div>
 
-  <!-- The name wraps; on a project page its last word and the role badge share a nowrap span. -->
+  <!-- The name wraps; the last word and role badge move as one, breaking only on a card too narrow for both. -->
   <h3 class="min-w-0 text-[16px] font-semibold leading-[24px] text-gray-900 [overflow-wrap:anywhere]">
     <a
       class="rounded-[4px] text-gray-900 no-underline after:absolute after:inset-0 after:rounded-[16px] after:content-[''] hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
@@ -25,8 +25,8 @@
       [state]="linkState()"
       data-testid="groups-home-card-name"
       >{{ nameParts().nameLead
-      }}<span class="whitespace-nowrap"
-        ><span class="whitespace-normal">{{ nameParts().nameLast }}</span>
+      }}<span class="inline-block max-w-full"
+        >{{ nameParts().nameLast }}
         @if (projectScope() && role()) {
           <span class="sr-only">&nbsp;</span>
           <lfx-ui-badge class="ml-[8px] align-[2px]" variant="line" size="sm" data-testid="groups-home-card-role">{{ role() }}</lfx-ui-badge>
