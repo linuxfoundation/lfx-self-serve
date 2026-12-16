@@ -28,17 +28,36 @@ describe('buildDisplayName', () => {
   it('drops a placeholder part', () => {
     expect(buildDisplayName('Ada', '[[unknown]]')).toBe('Ada');
     expect(buildDisplayName('[[unknown]]', '[[unknown]]')).toBe('');
+    expect(buildDisplayName('[unknown]', 'Byron')).toBe('Byron');
+  });
+
+  it('keeps a real name that carries a bracketed suffix', () => {
+    expect(buildDisplayName('Ada [[he/him]]', 'Smith')).toBe('Ada [[he/him]] Smith');
   });
 });
 
 describe('isPlaceholderName', () => {
-  it.each(['[[unknown]]', '[[Unknown]]', ' [[unknown]] ', '[[]]', '[[Unknown]] [[unknown]]'])('treats %j as a placeholder', (value) => {
+  it.each([
+    '[[unknown]]',
+    '[[Unknown]]',
+    ' [[unknown]] ',
+    '[[]]',
+    '[[Unknown]] [[unknown]]',
+    '[unknown]',
+    '[Unknown]',
+    '[not provided]',
+    '[Not Provided]',
+    '[[unknown]] [unknown]',
+  ])('treats %j as a placeholder', (value) => {
     expect(isPlaceholderName(value)).toBe(true);
   });
 
-  it.each(['Ada', '', null, undefined, '[unknown]', 'Ada [x]', 'unknown'])('treats %j as not a placeholder', (value) => {
-    expect(isPlaceholderName(value)).toBe(false);
-  });
+  it.each(['Ada', '', null, undefined, 'Ada [x]', 'unknown', 'not provided', 'Ada [[he/him]]', '[[he/him]] Ada', 'Ada [unknown]', '[[unknown]] Smith', '[x]'])(
+    'treats %j as not a placeholder',
+    (value) => {
+      expect(isPlaceholderName(value)).toBe(false);
+    }
+  );
 });
 
 describe('cleanNamePart', () => {
@@ -52,5 +71,11 @@ describe('cleanNamePart', () => {
     expect(cleanNamePart('   ')).toBe('');
     expect(cleanNamePart('[[unknown]]')).toBe('');
     expect(cleanNamePart(' [[Unknown]] ')).toBe('');
+    expect(cleanNamePart('[unknown]')).toBe('');
+    expect(cleanNamePart('[not provided]')).toBe('');
+  });
+
+  it('keeps a real name with a bracketed suffix', () => {
+    expect(cleanNamePart(' Ada [[he/him]] ')).toBe('Ada [[he/him]]');
   });
 });
