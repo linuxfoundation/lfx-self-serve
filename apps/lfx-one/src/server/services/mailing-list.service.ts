@@ -604,7 +604,7 @@ export class MailingListService {
    * Matches memberships by email or username in one search, then loads the lists and their
    * services in 100-UID batches, so a user on 100 lists costs about five searches (#6982).
    */
-  public async getMyMailingLists(req: Request): Promise<MyMailingList[]> {
+  public async getMyMailingLists(req: Request): Promise<{ mailingLists: MyMailingList[]; committeeLookupFailed: boolean }> {
     // Get user identity from auth context
     const rawUsername = await getUsernameFromAuth(req);
     const username = rawUsername ? stripAuthPrefix(rawUsername) : null;
@@ -616,12 +616,11 @@ export class MailingListService {
     });
 
     if (!username && !email) {
-      return [];
+      return { mailingLists: [], committeeLookupFailed: false };
     }
 
-    // One OR-tag query covers both identities: query-service `tags` matches any of the given tags,
-    // and each groupsio_member document carries both `email:` and `username:` tags. The max page
-    // size returns up to 1000 memberships in a single search (#6982).
+    // Query-service `tags` matches any exact tag. Max page size returns up to 1000
+    // memberships per search; records may carry either or both identity tags (#6982).
     const identityTags = [email && `email:${email}`, username && `username:${username}`].filter((tag): tag is string => !!tag);
     // failOnPartial: a partial membership set would offer Join on lists the user already belongs
     // to, so a failed later page fails the request, like the list batches below (D-3).
@@ -647,7 +646,7 @@ export class MailingListService {
     const allMembers = Array.from(memberMap.values());
 
     if (allMembers.length === 0) {
-      return [];
+      return { mailingLists: [], committeeLookupFailed: false };
     }
 
     logger.debug(req, 'get_my_mailing_lists', 'Found user memberships', {
@@ -656,14 +655,15 @@ export class MailingListService {
       membership_count: allMembers.length,
     });
 
-    // Build a map of mailing_list_uid → member details for quick lookup
-    const membershipMap = new Map<string, { delivery_mode: MailingListMemberDeliveryMode; mod_status: MailingListMemberModStatus; member_uid: string }>();
-    for (const m of allMembers) {
-      membershipMap.set(m.mailing_list_uid, {
-        delivery_mode: m.delivery_mode || MailingListMemberDeliveryMode.NORMAL,
-        mod_status: m.mod_status || MailingListMemberModStatus.NONE,
-        member_uid: m.uid,
-      });
+    // Preserve the old preference for a username match over an email-only match on the
+    // same list, independently of the merged search order. Leave uses the selected UID.
+    const membershipMap = new Map<string, MailingListMember>();
+    for (const member of allMembers) {
+      const existing = membershipMap.get(member.mailing_list_uid);
+      if (username && existing?.username === username && member.username !== username) {
+        continue;
+      }
+      membershipMap.set(member.mailing_list_uid, member);
     }
 
     // Fetch mailing list details in 100-UID batches. A batch that still fails after retries
@@ -673,18 +673,17 @@ export class MailingListService {
     const mailingListsByUid = await this.fetchMailingListsByUids(req, mailingListUids);
 
     const result: MyMailingList[] = [];
-    for (const uid of mailingListUids) {
+    for (const [uid, membership] of membershipMap) {
       const mailingList = mailingListsByUid.get(uid);
       // Deleted lists, or lists the caller cannot see, are skipped as before
       if (!mailingList) {
         continue;
       }
-      const membership = membershipMap.get(uid)!;
       result.push({
         ...mailingList,
-        my_delivery_mode: membership.delivery_mode,
-        my_mod_status: membership.mod_status,
-        my_member_uid: membership.member_uid,
+        my_delivery_mode: membership.delivery_mode || MailingListMemberDeliveryMode.NORMAL,
+        my_mod_status: membership.mod_status || MailingListMemberModStatus.NONE,
+        my_member_uid: membership.uid,
       });
     }
 
@@ -698,14 +697,15 @@ export class MailingListService {
     // Enrich the committees array with committee names. The groupsio_mailing_list index
     // emits committees as { uid } only, so the Linked Groups column on the Me-lens table
     // was rendering empty tags. One batched committee-service query fills in the names.
-    await this.enrichCommitteeNames(req, result);
+    const committeeLookupFailed = await this.enrichCommitteeNames(req, result);
 
     // The Me Lens table still uses the parent service URL when available.
     // Addresses use the list's indexed domain, even when this lookup fails.
     const enrichedWithServices = (await this.enrichWithServices(req, result)) as MyMailingList[];
 
     // Enrich with project data (name, slug, logo, etc.)
-    return this.projectService.enrichWithProjectData(req, enrichedWithServices);
+    const mailingLists = await this.projectService.enrichWithProjectData(req, enrichedWithServices);
+    return { mailingLists, committeeLookupFailed };
   }
 
   // ============================================
@@ -1209,10 +1209,10 @@ export class MailingListService {
    * Enriches mailing-list committee references with committee names. Collects all unique
    * committee UIDs across the given lists and fetches them in one batched query-service call
    * (chunked at QUERY_SERVICE_FILTERS_OR_BATCH_SIZE UIDs), then mutates each list's `committees`
-   * entries in place with the resolved name. On fetch failure, names are left unset — callers
-   * render a fallback.
+   * entries in place with the resolved name. Returns true if any batch failed, so callers
+   * can distinguish degraded results from groups that are genuinely unavailable.
    */
-  private async enrichCommitteeNames(req: Request, lists: GroupsIOMailingList[]): Promise<void> {
+  private async enrichCommitteeNames(req: Request, lists: GroupsIOMailingList[]): Promise<boolean> {
     const uniqueCommitteeUids = Array.from(
       new Set(
         lists
@@ -1221,7 +1221,7 @@ export class MailingListService {
           .filter((uid): uid is string => !!uid)
       )
     );
-    if (uniqueCommitteeUids.length === 0) return;
+    if (uniqueCommitteeUids.length === 0) return false;
 
     const batches = chunkArray(uniqueCommitteeUids, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE);
 
@@ -1242,11 +1242,12 @@ export class MailingListService {
             batch_size: batch.length,
             err: error,
           });
-          return [] as { uid: string; name: string }[];
+          return null;
         })
       )
     );
 
+    const lookupFailed = batchResults.includes(null);
     const nameByUid = new Map<string, string>();
     for (const committee of batchResults.flat()) {
       if (committee?.uid && committee?.name) {
@@ -1254,7 +1255,7 @@ export class MailingListService {
       }
     }
 
-    if (nameByUid.size === 0) return;
+    if (nameByUid.size === 0) return lookupFailed;
 
     for (const ml of lists) {
       if (!ml.committees || ml.committees.length === 0) continue;
@@ -1268,6 +1269,7 @@ export class MailingListService {
       unique_committees: uniqueCommitteeUids.length,
       resolved: nameByUid.size,
     });
+    return lookupFailed;
   }
 
   private async queryServicesByProject(req: Request, projectUid: string, options?: ApiRequestOptions): Promise<GroupsIOService[]> {

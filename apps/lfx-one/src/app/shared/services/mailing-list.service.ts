@@ -22,7 +22,13 @@ import {
   UpdateMailingListArtifactRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
-import { HTTP_HEADERS, MAILING_LIST_DETAIL_CACHE_TTL_MS, MY_MAILING_LISTS_CACHE_TTL_MS, MY_MAILING_LISTS_WRITE_SETTLE_MS } from '@lfx-one/shared/constants';
+import {
+  HTTP_HEADERS,
+  MAILING_LIST_DETAIL_CACHE_TTL_MS,
+  MY_MAILING_LISTS_CACHE_TTL_MS,
+  MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER,
+  MY_MAILING_LISTS_WRITE_SETTLE_MS,
+} from '@lfx-one/shared/constants';
 import { MailingListSyncDirection } from '@lfx-one/shared/enums';
 import { map, Observable, shareReplay, take, tap } from 'rxjs';
 
@@ -59,7 +65,8 @@ export class MailingListService {
    * this stream (GH-2984 review); swallowing it here would make that signal permanently dead.
    *
    * Single-entry short-TTL cache shared by every lens (#6982). List edits, member writes and finished
-   * sync applies evict it; failed reads are evicted too, and `skipCache` forces a fresh fetch.
+   * sync applies evict it, as do failed reads and responses with a linked-group lookup failure.
+   * `skipCache` forces a fresh fetch.
    * A result fetched within MY_MAILING_LISTS_WRITE_SETTLE_MS of one of those writes is never reused,
    * so a read that beats the query-service index cannot keep stale list or membership data for the whole TTL.
    */
@@ -69,17 +76,29 @@ export class MailingListService {
     if (!options?.skipCache && cached && fetchedAfterWriteSettled && Date.now() - cached.cachedAt < MY_MAILING_LISTS_CACHE_TTL_MS) {
       return cached.observable;
     }
-    const request$: Observable<MyMailingList[]> = this.http.get<MyMailingList[]>(`${this.baseUrl}/my-mailing-lists`).pipe(
-      tap({
-        error: () => {
-          // Only drop the entry this request owns, so a stale failure never evicts a newer request
-          if (this.myMailingListsCache?.observable === request$) {
-            this.myMailingListsCache = null;
-          }
-        },
-      }),
-      shareReplay(1)
-    );
+    const request$: Observable<MyMailingList[]> = this.http
+      .get<MyMailingList[]>(`${this.baseUrl}/my-mailing-lists`, {
+        observe: 'response',
+        transferCache: { includeHeaders: [MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER] },
+      })
+      .pipe(
+        tap({
+          next: (response) => {
+            if (response.headers.get(MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER) === 'true') {
+              evictIfCurrent();
+            }
+          },
+          error: () => evictIfCurrent(),
+        }),
+        map((response) => response.body ?? []),
+        shareReplay(1)
+      );
+    const evictIfCurrent = (): void => {
+      // A stale request must not evict a newer result.
+      if (this.myMailingListsCache?.observable === request$) {
+        this.myMailingListsCache = null;
+      }
+    };
     this.myMailingListsCache = { observable: request$, cachedAt: Date.now() };
     return request$;
   }

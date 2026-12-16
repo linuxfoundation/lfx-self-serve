@@ -4,13 +4,14 @@
 import { Component, NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { ButtonComponent } from '@components/button/button.component';
 import { GroupsIOMailingList, GroupsIOService, InheritedGroupsIOService } from '@lfx-one/shared/interfaces';
 import { LensService } from '@services/lens.service';
 import { MailingListService } from '@services/mailing-list.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MailingListDashboardComponent } from './mailing-list-dashboard.component';
@@ -60,8 +61,8 @@ describe('MailingListDashboardComponent service visibility', () => {
     });
 
     if (!options.stateOnly) {
-      // Keep the real dashboard template while shallow-rendering its child components.
-      TestBed.overrideComponent(MailingListDashboardComponent, { set: { imports: [], schemas: [NO_ERRORS_SCHEMA] } });
+      // Keep the real Retry control for focus checks; shallow-render the other children.
+      TestBed.overrideComponent(MailingListDashboardComponent, { set: { imports: [ButtonComponent], schemas: [NO_ERRORS_SCHEMA] } });
     }
     await TestBed.compileComponents();
     const fixture = TestBed.createComponent(options.stateOnly ? StateOnlyMailingListDashboardComponent : MailingListDashboardComponent);
@@ -153,7 +154,9 @@ describe('MailingListDashboardComponent service visibility', () => {
     expect(element.querySelector('[data-testid="mailing-list-me-empty-state"]')).toBeNull();
     expect(element.querySelector('[data-testid="mailing-lists-me-stats"]')).toBeNull();
 
-    element.querySelector('[data-testid="mailing-list-me-retry"]')?.dispatchEvent(new Event('onClick'));
+    const retry = element.querySelector<HTMLButtonElement>('[data-testid="mailing-list-me-retry"] button')!;
+    retry.focus();
+    retry.click();
     await fixture.whenStable();
 
     expect(getMyMailingLists).toHaveBeenCalledTimes(2);
@@ -161,6 +164,28 @@ describe('MailingListDashboardComponent service visibility', () => {
     expect(element.querySelector('[role="alert"]')).toBeNull();
     expect(element.querySelector('[data-testid="mailing-list-me-empty-state"]')).not.toBeNull();
     expect(element.querySelector('[data-testid="mailing-lists-me-stats"]')).not.toBeNull();
+    expect(document.activeElement).toBe(element.querySelector('[aria-label="Mailing list subscriptions"]'));
+  });
+
+  it('restores focus to Retry after a repeated failure', async () => {
+    const { fixture, element, getMyMailingLists } = await createComponent({
+      services: [service],
+      lists: [],
+      lens: 'me',
+      initialMembershipFailure: true,
+    });
+    const pending = new Subject<never[]>();
+    getMyMailingLists.mockReturnValueOnce(pending);
+    const retry = () => element.querySelector<HTMLButtonElement>('[data-testid="mailing-list-me-retry"] button')!;
+    retry().focus();
+    retry().click();
+    await fixture.whenStable();
+    expect(retry()).toBeNull();
+    expect(document.activeElement).toBe(element.querySelector('[aria-label="Mailing list subscriptions"]'));
+
+    pending.error(new Error('Still unavailable'));
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(retry());
   });
 
   it('allows list creation for writers when only the parent project has a service', async () => {

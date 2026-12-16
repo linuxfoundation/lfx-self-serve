@@ -4,7 +4,7 @@
 import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import type { GroupsIOMailingList, MailingListMember, MyMailingList } from '@lfx-one/shared/interfaces';
-import { MY_MAILING_LISTS_WRITE_SETTLE_MS } from '@lfx-one/shared/constants';
+import { MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER, MY_MAILING_LISTS_WRITE_SETTLE_MS } from '@lfx-one/shared/constants';
 import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -218,6 +218,8 @@ describe('MailingListService ETag (If-Match on edit)', () => {
 // relevant writes evict it, skipCache bypasses it, and a failed request is never served from the cache.
 describe('MailingListService my mailing lists cache', () => {
   const MY_LISTS = [{ uid: 'ml-1' }] as unknown as MyMailingList[];
+  const healthy = new HttpResponse({ body: MY_LISTS });
+  const options = { observe: 'response', transferCache: { includeHeaders: [MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER] } };
 
   let service: MailingListService;
   let http: {
@@ -229,7 +231,7 @@ describe('MailingListService my mailing lists cache', () => {
 
   beforeEach(() => {
     http = { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() };
-    http.get.mockReturnValue(of(MY_LISTS));
+    http.get.mockReturnValue(of(healthy));
     TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
     service = TestBed.inject(MailingListService);
   });
@@ -245,7 +247,7 @@ describe('MailingListService my mailing lists cache', () => {
     service.getMyMailingLists({ skipCache: false }).subscribe((lists) => results.push(lists));
 
     expect(http.get).toHaveBeenCalledTimes(1);
-    expect(http.get).toHaveBeenCalledWith('/api/mailing-lists/my-mailing-lists');
+    expect(http.get).toHaveBeenCalledWith('/api/mailing-lists/my-mailing-lists', options);
     expect(results).toEqual([MY_LISTS, MY_LISTS]);
   });
 
@@ -294,13 +296,13 @@ describe('MailingListService my mailing lists cache', () => {
     http.get.mockReturnValueOnce(of({ status: 'ongoing' }));
     service.getSyncApplyStatus('ml-1', 'job-1').subscribe();
     service.getMyMailingLists().subscribe();
-    expect(http.get.mock.calls).toEqual([[myListsUrl], [statusUrl]]);
+    expect(http.get.mock.calls).toEqual([[myListsUrl, options], [statusUrl]]);
 
     http.get.mockReturnValueOnce(of({ status }));
     service.getSyncApplyStatus('ml-1', 'job-1').subscribe();
     service.getMyMailingLists().subscribe();
     service.getMyMailingLists().subscribe();
-    expect(http.get.mock.calls).toEqual([[myListsUrl], [statusUrl], [statusUrl], [myListsUrl], [myListsUrl]]);
+    expect(http.get.mock.calls).toEqual([[myListsUrl, options], [statusUrl], [statusUrl], [myListsUrl, options], [myListsUrl, options]]);
   });
 
   it('evicts on createMember so a join shows on the next load', () => {
@@ -367,9 +369,22 @@ describe('MailingListService my mailing lists cache', () => {
     expect(http.get).toHaveBeenCalledTimes(2);
   });
 
+  it('delivers degraded rows but reuses only the recovered response', () => {
+    const degraded = new HttpResponse({ body: MY_LISTS, headers: new HttpHeaders({ [MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER]: 'true' }) });
+    http.get.mockReturnValueOnce(of(degraded));
+    const results: MyMailingList[][] = [];
+
+    for (let i = 0; i < 3; i++) {
+      service.getMyMailingLists().subscribe((lists) => results.push(lists));
+    }
+
+    expect(results).toEqual([MY_LISTS, MY_LISTS, MY_LISTS]);
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a newer cached request when an older one fails later', () => {
-    const stale$ = new Subject<MyMailingList[]>();
-    http.get.mockReturnValueOnce(stale$).mockReturnValueOnce(of(MY_LISTS));
+    const stale$ = new Subject<HttpResponse<MyMailingList[]>>();
+    http.get.mockReturnValueOnce(stale$).mockReturnValueOnce(of(healthy));
     service.getMyMailingLists().subscribe({ error: vi.fn() });
     service.getMyMailingLists({ skipCache: true }).subscribe();
 

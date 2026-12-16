@@ -75,7 +75,12 @@
     }
 
     <!-- Content Area -->
-    <div class="min-h-[400px]">
+    <div
+      #membershipContent
+      class="min-h-[400px]"
+      [attr.tabindex]="isMeLens() ? -1 : null"
+      [attr.role]="isMeLens() ? 'region' : null"
+      [attr.aria-label]="isMeLens() ? 'Mailing list subscriptions' : null">
       @if (!isMeLens() && mailingLists().length === 0 && project()?.uid) {
         <lfx-empty-state
           icon="fa-light fa-envelope"
@@ -87,11 +92,12 @@
         <div class="flex flex-col items-center gap-3 py-8" data-testid="mailing-list-me-error-state">
           <p class="text-sm text-gray-600" role="alert">Unable to load your mailing list subscriptions.</p>
           <lfx-button
+            #membershipRetry
             label="Retry"
             icon="fa-light fa-arrow-rotate-right"
             severity="secondary"
             size="small"
-            (onClick)="refreshMailingLists()"
+            (onClick)="retryMyMailingLists()"
             data-testid="mailing-list-me-retry" />
         </div>
       } @else if (isMeLens() && !myMailingListsLoading() && filteredMailingLists().length === 0 && !isFiltered()) {

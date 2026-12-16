@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, signal, Signal, WritableSignal } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, Signal, viewChild, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -58,6 +58,10 @@ export class MailingListDashboardComponent {
   private readonly router = inject(Router);
   private readonly lensService = inject(LensService);
   private readonly messageService = inject(MessageService);
+  private readonly injector = inject(Injector);
+
+  private readonly membershipContent = viewChild<ElementRef<HTMLElement>>('membershipContent');
+  private readonly membershipRetry = viewChild<ButtonComponent, ElementRef<HTMLElement>>('membershipRetry', { read: ElementRef });
 
   // Protected constants
   protected readonly mailingListLabel = MAILING_LIST_LABEL.singular;
@@ -164,6 +168,12 @@ export class MailingListDashboardComponent {
    */
   public onProjectFilterChange(value: string | null): void {
     this.projectFilter.set(value);
+  }
+
+  protected retryMyMailingLists(): void {
+    // Move focus before the error branch (and its Retry button) disappears.
+    this.membershipContent()?.nativeElement.focus();
+    this.refreshMailingLists();
   }
 
   // Private initializer functions
@@ -442,6 +452,15 @@ export class MailingListDashboardComponent {
           return this.mailingListService.getMyMailingLists({ skipCache: index > 0 }).pipe(
             catchError(() => {
               this.myMailingListsError.set(true);
+              afterNextRender(
+                () => {
+                  const content = this.membershipContent()?.nativeElement;
+                  if (content && content.ownerDocument.activeElement === content) {
+                    this.membershipRetry()?.nativeElement.querySelector('button')?.focus();
+                  }
+                },
+                { injector: this.injector }
+              );
               return of([] as MyMailingList[]);
             }),
             finalize(() => this.myMailingListsLoading.set(false))

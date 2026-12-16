@@ -798,8 +798,9 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
   it('loads 100 memberships with one member, list, service and committee search each (AC-1)', async () => {
     routeQueries({ members: Array.from({ length: 100 }, (_, i) => memberFor(i)) });
 
-    const result = await service.getMyMailingLists(req);
+    const { mailingLists: result, committeeLookupFailed } = await service.getMyMailingLists(req);
 
+    expect(committeeLookupFailed).toBe(false);
     expect(result).toHaveLength(100);
     expect(proxyRequest).toHaveBeenCalledTimes(4);
     expect(generateM2MToken).not.toHaveBeenCalled();
@@ -825,7 +826,7 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
   it('splits 150 lists into batches of 100 and 50', async () => {
     routeQueries({ members: Array.from({ length: 150 }, (_, i) => memberFor(i)) });
 
-    const result = await service.getMyMailingLists(req);
+    const { mailingLists: result } = await service.getMyMailingLists(req);
 
     const listCalls = callsOfType('groupsio_mailing_list');
     expect(result).toHaveLength(150);
@@ -842,7 +843,9 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
       ],
     });
 
-    const [first, second] = await service.getMyMailingLists(req);
+    const {
+      mailingLists: [first, second],
+    } = await service.getMyMailingLists(req);
 
     expect(first).toMatchObject({
       uid: 'list-0',
@@ -866,17 +869,34 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
   it('returns a membership document repeated in the search results once', async () => {
     routeQueries({ members: [memberFor(0), memberFor(0)] });
 
-    const result = await service.getMyMailingLists(req);
+    const { mailingLists: result } = await service.getMyMailingLists(req);
 
     expect(result.map((row) => row.uid)).toEqual(['list-0']);
     expect(tagsOf(callsOfType('groupsio_mailing_list')[0][4])).toEqual(['groupsio_mailing_list_uid:list-0']);
+  });
+
+  it.each([false, true])('prefers the username membership regardless of email-match order (email first: %s)', async (emailFirst) => {
+    const emailMatch = memberFor(0, { username: undefined, delivery_mode: MailingListMemberDeliveryMode.NORMAL });
+    const usernameMatch = memberFor(1, {
+      email: 'alias@example.com',
+      username: 'self',
+      mailing_list_uid: emailMatch.mailing_list_uid,
+      delivery_mode: MailingListMemberDeliveryMode.DIGEST,
+    });
+    routeQueries({ members: emailFirst ? [emailMatch, usernameMatch] : [usernameMatch, emailMatch] });
+
+    const { mailingLists } = await service.getMyMailingLists(req);
+
+    expect(mailingLists).toHaveLength(1);
+    expect(mailingLists[0]).toMatchObject({ my_member_uid: usernameMatch.uid, my_delivery_mode: MailingListMemberDeliveryMode.DIGEST });
+    expect(callsOfType('groupsio_member')).toHaveLength(1);
   });
 
   it('makes no search for a user with no email or username', async () => {
     getEffectiveEmail.mockReturnValue(null);
     getUsernameFromAuth.mockResolvedValue(null);
 
-    await expect(service.getMyMailingLists(req)).resolves.toEqual([]);
+    await expect(service.getMyMailingLists(req)).resolves.toEqual({ mailingLists: [], committeeLookupFailed: false });
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 
@@ -884,7 +904,7 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
     getUsernameFromAuth.mockResolvedValue(null);
     routeQueries({ members: [] });
 
-    await expect(service.getMyMailingLists(req)).resolves.toEqual([]);
+    await expect(service.getMyMailingLists(req)).resolves.toEqual({ mailingLists: [], committeeLookupFailed: false });
     expect(proxyRequest).toHaveBeenCalledTimes(1);
     expect(tagsOf(callsOfType('groupsio_member')[0][4])).toEqual(['email:self@example.com']);
   });
@@ -899,7 +919,7 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
   it('still returns the lists, without service details, when the service batch fails', async () => {
     routeQueries({ members: [memberFor(0), memberFor(1)], serviceError: new Error('query service down') });
 
-    const result = await service.getMyMailingLists(req);
+    const { mailingLists: result } = await service.getMyMailingLists(req);
 
     expect(result.map((row) => row.uid)).toEqual(['list-0', 'list-1']);
     expect(result.every((row) => row.service === undefined)).toBe(true);
@@ -930,9 +950,10 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
   it('still returns the lists, without committee names, when the committee batch fails', async () => {
     routeQueries({ members: [memberFor(0)], committeeError: new Error('committee lookup down') });
 
-    const result = await service.getMyMailingLists(req);
+    const { mailingLists: result, committeeLookupFailed } = await service.getMyMailingLists(req);
 
     expect(result.map((row) => row.uid)).toEqual(['list-0']);
+    expect(committeeLookupFailed).toBe(true);
     expect(req.log.warn).toHaveBeenCalledWith(
       expect.objectContaining({
         operation: 'enrich_committee_names',
@@ -946,7 +967,7 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
   it('skips a membership whose list is not returned', async () => {
     routeQueries({ members: [memberFor(0), memberFor(1), memberFor(2)], missingLists: new Set(['list-1']) });
 
-    const result = await service.getMyMailingLists(req);
+    const { mailingLists: result } = await service.getMyMailingLists(req);
 
     expect(result.map((row) => row.uid)).toEqual(['list-0', 'list-2']);
   });
