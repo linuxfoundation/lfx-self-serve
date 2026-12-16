@@ -393,7 +393,10 @@ export class MeetingJoinComponent implements OnInit {
         !!(this.meeting() as Partial<PastMeeting> | undefined)?.recording_deleted)
   );
   // A restored recording whose link the search index has not returned yet keeps a disabled button instead of vanishing.
-  protected recordingPending = computed(() => this.isArtifactRestoredHere('recording') && !this.primaryRecordingUrl());
+  protected recordingPending = computed(
+    () =>
+      this.isArtifactRestoredHere('recording') && !this.primaryRecordingUrl() && this.meetingService.isRestoredRecordingLinkPending(this.artifactResourceId())
+  );
   protected readonly recordingPendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   protected summaryDeleted = computed(
     () =>

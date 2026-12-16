@@ -192,7 +192,12 @@ export class PastMeetingDetailsComponent {
   );
   public hasRecording = this.initHasRecording();
   /** A restored recording whose link the search index has not returned yet keeps a disabled tile instead of vanishing. */
-  public recordingPending: Signal<boolean> = computed(() => this.artifactDelete.isRestored('recording', this.pastMeetingResourceId()) && !this.hasRecording());
+  public recordingPending: Signal<boolean> = computed(
+    () =>
+      this.artifactDelete.isRestored('recording', this.pastMeetingResourceId()) &&
+      !this.hasRecording() &&
+      this.meetingService.isRestoredRecordingLinkPending(this.pastMeetingResourceId())
+  );
   protected readonly recordingPendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   public hasTranscript = this.initHasTranscript();
   public recordingShareUrl = this.initRecordingShareUrl();

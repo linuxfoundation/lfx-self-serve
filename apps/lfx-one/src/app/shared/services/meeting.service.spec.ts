@@ -1269,6 +1269,21 @@ describe('MeetingService restored recording link', () => {
     expect(requests).toBe(3);
   });
 
+  it('reports a restored recording as pending until its link is back', async () => {
+    const answers = [tombstone, live];
+    get.mockImplementation(() => defer(() => of(answers.shift() ?? live)));
+    expect(service.isRestoredRecordingLinkPending('pm-1')).toBe(false);
+
+    service.restorePastMeetingRecording('pm-1').subscribe();
+    expect(service.isRestoredRecordingLinkPending('pm-1')).toBe(true);
+
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }));
+    await vi.advanceTimersByTimeAsync(20_000);
+    await result;
+
+    expect(service.isRestoredRecordingLinkPending('pm-1')).toBe(false);
+  });
+
   it('gives the last answer instead of an error when the index never catches up', async () => {
     get.mockImplementation(() =>
       defer(() => {

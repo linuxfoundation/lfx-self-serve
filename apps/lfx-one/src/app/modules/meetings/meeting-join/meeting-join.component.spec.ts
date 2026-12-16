@@ -62,6 +62,7 @@ describe('MeetingJoinComponent', () => {
   let getMyMeetingRegistrants: ReturnType<typeof vi.fn>;
   let getPastMeetingSummary: ReturnType<typeof vi.fn>;
   let getPastMeetingRecording: ReturnType<typeof vi.fn>;
+  let isRestoredRecordingLinkPending: ReturnType<typeof vi.fn>;
   let getPastMeetingAttachments: ReturnType<typeof vi.fn>;
   let getPastMeetingParticipants: ReturnType<typeof vi.fn>;
   let getPastMeetingTranscript: ReturnType<typeof vi.fn>;
@@ -149,6 +150,7 @@ describe('MeetingJoinComponent', () => {
     getMyMeetingRegistrants = vi.fn().mockReturnValue(of([]));
     getPastMeetingSummary = vi.fn().mockReturnValue(of(null));
     getPastMeetingRecording = vi.fn().mockReturnValue(of(null));
+    isRestoredRecordingLinkPending = vi.fn().mockReturnValue(false);
     getPastMeetingAttachments = vi.fn().mockReturnValue(of([]));
     getPastMeetingParticipants = vi.fn().mockReturnValue(of([]));
     getPastMeetingTranscript = vi.fn().mockReturnValue(of(null));
@@ -205,6 +207,7 @@ describe('MeetingJoinComponent', () => {
             getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
             getPastMeetingSummary,
             getPastMeetingRecording,
+            isRestoredRecordingLinkPending,
             getPastMeetingAttachments,
             getPastMeetingParticipants,
             getPastMeetingTranscript,
@@ -1241,18 +1244,26 @@ describe('MeetingJoinComponent', () => {
       expect(recordingUrl()).toBeNull();
     });
 
-    it('keeps a pending Recording state while a restored recording has no link yet, and drops it once the link arrives', async () => {
-      paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
-      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
-      getPastMeetingRecording.mockReturnValue(of({ sessions: [] }));
-      const component = await createComponent();
-      const internals = component as unknown as { recordingPending: () => boolean; artifactResourceId: () => string };
-      expect(internals.recordingPending()).toBe(false);
+    describe('after a restore', () => {
+      const setup = async (linkPending: boolean) => {
+        paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+        getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+        getPastMeetingRecording.mockReturnValue(of({ sessions: [] }));
+        isRestoredRecordingLinkPending.mockReturnValue(linkPending);
+        const component = await createComponent();
+        const internals = component as unknown as { recordingPending: () => boolean; artifactResourceId: () => string };
+        TestBed.inject(PastMeetingArtifactDeleteService).markRestored('recording', internals.artifactResourceId());
+        await TestBed.inject(ApplicationRef).whenStable();
+        return internals;
+      };
 
-      TestBed.inject(PastMeetingArtifactDeleteService).markRestored('recording', internals.artifactResourceId());
-      await TestBed.inject(ApplicationRef).whenStable();
+      it('keeps a pending Recording state while the service still waits for the restored link', async () => {
+        expect((await setup(true)).recordingPending()).toBe(true);
+      });
 
-      expect(internals.recordingPending()).toBe(true);
+      it('shows no pending state when the link already came back, such as on a reopened page', async () => {
+        expect((await setup(false)).recordingPending()).toBe(false);
+      });
     });
 
     it('shows the server attendance counts without loading the participant list', async () => {

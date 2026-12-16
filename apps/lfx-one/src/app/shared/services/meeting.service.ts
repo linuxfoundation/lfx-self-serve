@@ -1027,6 +1027,11 @@ export class MeetingService {
     );
   }
 
+  /** True while a recording restored this session still waits for its link: the search index has not dropped the old deleted record yet. */
+  public isRestoredRecordingLinkPending(pastMeetingUid: string): boolean {
+    return this.restoredRecordingUids.has(pastMeetingUid);
+  }
+
   /** Restores a past meeting's deleted transcript from Zoom's trash; organizer only. */
   public restorePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
     return this.http.post<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript/restore`, null).pipe(take(1));
