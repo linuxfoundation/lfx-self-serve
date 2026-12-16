@@ -40,9 +40,11 @@ describe('ProjectSelectorComponent ordering', () => {
 
   let fixture: ComponentFixture<ProjectSelectorComponent>;
   const curatedRequestLoad = vi.fn();
+  const curatedSetSearchTerm = vi.fn();
 
   beforeEach(async () => {
     curatedRequestLoad.mockClear();
+    curatedSetSearchTerm.mockClear();
     await TestBed.configureTestingModule({
       imports: [ProjectSelectorComponent],
       providers: [
@@ -56,7 +58,7 @@ describe('ProjectSelectorComponent ordering', () => {
             items: () => signal<LensItem[]>([]),
             hasMore: () => signal(false),
             loading: () => signal(false),
-            setSearchTerm: () => undefined,
+            setSearchTerm: curatedSetSearchTerm,
             loadNextPage: () => undefined,
             requestLoad: curatedRequestLoad,
           },
@@ -142,6 +144,17 @@ describe('ProjectSelectorComponent ordering', () => {
     trigger.dispatchEvent(new Event('pointerenter'));
     trigger.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
 
+    expect(curatedRequestLoad).not.toHaveBeenCalled();
+  });
+
+  it('leaves the navigation lists alone when hybrid mode turns on while a curated panel is searching (#6981)', async () => {
+    await search('cloud');
+    expect(fixture.componentInstance.isPanelOpen()).toBe(true);
+
+    fixture.componentRef.setInput('hybridMode', true);
+    await fixture.whenStable();
+
+    expect(curatedSetSearchTerm).not.toHaveBeenCalled();
     expect(curatedRequestLoad).not.toHaveBeenCalled();
   });
 });
