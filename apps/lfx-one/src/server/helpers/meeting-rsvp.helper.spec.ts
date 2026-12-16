@@ -81,3 +81,18 @@ describe('attachRsvpsToRegistrants', () => {
     expect((original as any).rsvp).toBeUndefined();
   });
 });
+
+describe('attachRsvpsToRegistrants — response resets', () => {
+  const registrants = [{ uid: 'r1' }] as unknown as MeetingRegistrant[];
+  const answer = rsvp({ id: 'a', scope: 'all', modified_at: '2026-12-15T23:46:15Z' });
+  const resets = [{ from_occurrence_id: '1797552000', reset_at: '2026-12-16T00:10:40Z' }];
+
+  it('drops an answer given before a reset that covers the occurrence', () => {
+    expect(attachRsvpsToRegistrants(registrants, [answer], '1797552000', false, resets)[0].rsvp).toBeNull();
+  });
+
+  it('keeps the answer for dates before the reset and when no resets are given', () => {
+    expect(attachRsvpsToRegistrants(registrants, [answer], '1796947200', false, resets)[0].rsvp?.id).toBe('a');
+    expect(attachRsvpsToRegistrants(registrants, [answer], '1797552000')[0].rsvp?.id).toBe('a');
+  });
+});

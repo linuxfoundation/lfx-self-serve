@@ -4,6 +4,7 @@
 import {
   ITXMeetingResponseResult,
   MeetingAttendeePreviewPerson,
+  MeetingResponseReset,
   MeetingOccurrence,
   MeetingRegistrant,
   MeetingRsvp,
@@ -93,6 +94,44 @@ export function getRsvpTimestampMs(rsvp: Pick<MeetingRsvp, 'modified_at' | 'upda
 }
 
 /**
+ * True when a schedule change recorded after `rsvp` was written covers `occurrenceId`, so the calendar
+ * has asked the guest to answer again and the stored answer no longer applies to that date.
+ * Mirrors the rule the ITX service applies to its own invite responses.
+ *
+ * Returns `false` when there is no occurrence to judge against (aggregate views), or when any
+ * date involved cannot be parsed — an unreadable reset must never hide an answer.
+ */
+export function isRsvpStale(
+  rsvp: Pick<MeetingRsvp, 'modified_at' | 'updated_at' | 'created_at'>,
+  occurrenceId: string | null | undefined,
+  resets: MeetingResponseReset[] | null | undefined
+): boolean {
+  if (!resets || resets.length === 0) return false;
+  const occurrenceMs = occurrenceIdToMs(occurrenceId);
+  if (occurrenceMs === null) return false;
+  const respondedAtMs = getRsvpTimestampMs(rsvp);
+  if (!Number.isFinite(respondedAtMs)) return false;
+
+  return resets.some((reset) => {
+    const fromMs = occurrenceIdToMs(reset.from_occurrence_id);
+    const resetAtMs = new Date(reset.reset_at).getTime();
+    if (fromMs === null || !Number.isFinite(resetAtMs)) return false;
+    const covers = reset.single_occurrence ? occurrenceMs === fromMs : occurrenceMs >= fromMs;
+    return covers && resetAtMs > respondedAtMs;
+  });
+}
+
+/** Drops the RSVPs a schedule change has made stale for `occurrenceId`; returns the input untouched when nothing applies. */
+export function filterStaleRsvps(
+  rsvps: MeetingRsvp[],
+  occurrenceId: string | null | undefined,
+  resets: MeetingResponseReset[] | null | undefined
+): MeetingRsvp[] {
+  if (!resets || resets.length === 0 || !occurrenceId) return rsvps;
+  return rsvps.filter((rsvp) => !isRsvpStale(rsvp, occurrenceId, resets));
+}
+
+/**
  * Pick the single RSVP that applies to a given occurrence for one user.
  *
  * Shared between the frontend counts calculator (`calculateRsvpCounts` → per-user
@@ -119,8 +158,14 @@ export function getRsvpTimestampMs(rsvp: Pick<MeetingRsvp, 'modified_at' | 'upda
  *   means the caller has no per-occurrence context (non-recurring meeting or
  *   aggregate view) — most recent RSVP wins.
  * @param userRsvps All RSVPs from a single user for this meeting.
+ * @param resets The meeting's `response_resets`; answers a reset has made stale for `occurrenceId` are ignored.
  */
-export function selectApplicableRsvp(occurrenceId: string | null | undefined, userRsvps: MeetingRsvp[]): MeetingRsvp | null {
+export function selectApplicableRsvp(
+  occurrenceId: string | null | undefined,
+  allUserRsvps: MeetingRsvp[],
+  resets?: MeetingResponseReset[] | null
+): MeetingRsvp | null {
+  const userRsvps = filterStaleRsvps(allUserRsvps, occurrenceId, resets);
   if (userRsvps.length === 0) return null;
 
   const sortedRsvps = [...userRsvps].sort((a, b) => getRsvpTimestampMs(b) - getRsvpTimestampMs(a));
@@ -218,9 +263,10 @@ export function retainConfirmedRsvp(retained: MeetingRsvp[], rsvp: MeetingRsvp):
  *
  * @param occurrence - The meeting occurrence to calculate for (or null for non-recurring meetings)
  * @param allRsvps - All RSVPs for the meeting
+ * @param resets - The meeting's `response_resets`; answers made stale for the occurrence are not counted
  * @returns Object with accepted, declined, maybe, and total counts
  */
-export function calculateRsvpCounts(occurrence: MeetingOccurrence | null, allRsvps: MeetingRsvp[]): RsvpCounts {
+export function calculateRsvpCounts(occurrence: MeetingOccurrence | null, allRsvps: MeetingRsvp[], resets?: MeetingResponseReset[] | null): RsvpCounts {
   if (allRsvps.length === 0) {
     return { accepted: 0, declined: 0, maybe: 0, total: 0 };
   }
@@ -238,7 +284,7 @@ export function calculateRsvpCounts(occurrence: MeetingOccurrence | null, allRsv
   const applicableRsvps: MeetingRsvp[] = [];
 
   for (const userRsvps of rsvpsByRegistrant.values()) {
-    const applicableRsvp = selectApplicableRsvp(occurrence?.occurrence_id, userRsvps);
+    const applicableRsvp = selectApplicableRsvp(occurrence?.occurrence_id, userRsvps, resets);
     if (applicableRsvp) {
       applicableRsvps.push(applicableRsvp);
     }

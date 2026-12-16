@@ -19,13 +19,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { MeetingRegistrant, MeetingRsvp } from '../interfaces';
+import { MeetingRegistrant, MeetingResponseReset, MeetingRsvp } from '../interfaces';
 import {
   buildAttendeePreviewFromRegistrants,
   buildAttendeePreviewFromRsvps,
+  calculateRsvpCounts,
   countRegistrantAttendance,
+  filterStaleRsvps,
   getRegistrantAttendanceStatus,
   getRegistrantStatusLabel,
+  isRsvpStale,
   isRsvpSupersededBy,
   isSameOccurrenceId,
   occurrenceIdToMs,
@@ -729,5 +732,58 @@ describe('getRegistrantStatusLabel', () => {
 
   it('is Pending, not Invite declined, when invite responses are not collected for the meeting', () => {
     expect(getRegistrantStatusLabel({ rsvp: null, invite_accepted: false }, { inviteResponsesEnabled: false })).toBe('Pending');
+  });
+});
+
+describe('response resets', () => {
+  const series = rsvp({ id: 'series', scope: 'all', response_type: 'declined', modified_at: '2026-12-15T23:46:15Z' });
+  const resets: MeetingResponseReset[] = [{ from_occurrence_id: '1797552000', reset_at: '2026-12-16T00:10:40Z' }];
+
+  it('treats an answer given before a covering reset as stale, in seconds or milliseconds', () => {
+    expect(isRsvpStale(series, '1797552000', resets)).toBe(true);
+    expect(isRsvpStale(series, '1797552000000', resets)).toBe(true);
+    expect(isRsvpStale(series, '1798156800', resets)).toBe(true);
+  });
+
+  it('keeps answers on dates before the reset starts', () => {
+    expect(isRsvpStale(series, '1796947200', resets)).toBe(false);
+  });
+
+  it('keeps answers given after the reset', () => {
+    const fresh = rsvp({ id: 'fresh', modified_at: '2026-12-16T01:00:00Z' });
+    expect(isRsvpStale(fresh, '1797552000', resets)).toBe(false);
+  });
+
+  it('limits a single-occurrence reset to its own date', () => {
+    const single: MeetingResponseReset[] = [{ from_occurrence_id: '1797552000', single_occurrence: true, reset_at: '2026-12-16T00:10:40Z' }];
+    expect(isRsvpStale(series, '1797552000', single)).toBe(true);
+    expect(isRsvpStale(series, '1798156800', single)).toBe(false);
+  });
+
+  it('never marks an answer stale without an occurrence, resets, or parseable dates', () => {
+    expect(isRsvpStale(series, undefined, resets)).toBe(false);
+    expect(isRsvpStale(series, '1797552000', [])).toBe(false);
+    expect(isRsvpStale(series, '1797552000', undefined)).toBe(false);
+    expect(isRsvpStale(series, '1797552000', [{ from_occurrence_id: 'nope', reset_at: '2026-12-16T00:10:40Z' }])).toBe(false);
+    expect(isRsvpStale(series, '1797552000', [{ from_occurrence_id: '1797552000', reset_at: 'nope' }])).toBe(false);
+  });
+
+  it('selects no answer when the only candidate is stale, and a newer one when present', () => {
+    expect(selectApplicableRsvp('1797552000', [series], resets)).toBeNull();
+    const fresh = rsvp({ id: 'fresh', scope: 'single', occurrence_id: '1797552000000', response_type: 'accepted', modified_at: '2026-12-16T01:00:00Z' });
+    expect(selectApplicableRsvp('1797552000', [series, fresh], resets)?.id).toBe('fresh');
+  });
+
+  it('filters stale answers per occurrence and leaves the list alone without an occurrence', () => {
+    expect(filterStaleRsvps([series], '1797552000', resets)).toEqual([]);
+    const all = [series];
+    expect(filterStaleRsvps(all, undefined, resets)).toBe(all);
+  });
+
+  it('leaves stale answers out of the counts', () => {
+    const fresh = rsvp({ id: 'fresh', registrant_id: 'reg-2', scope: 'all', modified_at: '2026-12-16T01:00:00Z' });
+    const occurrence = { occurrence_id: '1797552000' } as Parameters<typeof calculateRsvpCounts>[0];
+    expect(calculateRsvpCounts(occurrence, [series, fresh], resets)).toEqual({ accepted: 1, declined: 0, maybe: 0, total: 1 });
+    expect(calculateRsvpCounts(occurrence, [series, fresh])).toEqual({ accepted: 1, declined: 1, maybe: 0, total: 2 });
   });
 });

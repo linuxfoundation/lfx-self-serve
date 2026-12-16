@@ -440,6 +440,9 @@ export interface Meeting {
    * no future occurrence exists. Lets recurring cards show the next scheduled date instead of the
    * series origin (`start_time`) when the list payload's `occurrences` array isn't usable. */
   next_occurrence_start_time?: string;
+  /** Schedule changes after which RSVPs recorded earlier no longer apply to the dates they cover.
+   * Present on the ITX detail payload and the indexed meeting record; absent when the schedule never changed. */
+  response_resets?: MeetingResponseReset[];
   /**
    * Cancelled occurrence IDs — the canonical `occurrence_id` keys (each the occurrence start
    * as a 10-digit Unix-second timestamp, per the upstream meeting-service contract; distinct
@@ -2135,6 +2138,20 @@ export interface RsvpCounts {
  * Meeting RSVP information
  * @description User's RSVP response for a meeting
  */
+/**
+ * A schedule change after which RSVPs recorded before `reset_at` no longer apply to the dates it covers.
+ * Calendar apps ask guests to answer again after such a change without telling LFX, so the stored answers are
+ * kept but ignored once a reset covers their date.
+ */
+export interface MeetingResponseReset {
+  /** First date covered, as an occurrence id (Unix seconds; milliseconds are accepted) */
+  from_occurrence_id: string;
+  /** When true only `from_occurrence_id` is covered; otherwise that date and every later one */
+  single_occurrence?: boolean;
+  /** RFC3339 time the reset was recorded */
+  reset_at: string;
+}
+
 export interface MeetingRsvp {
   /** Unique identifier for the RSVP */
   id: string;

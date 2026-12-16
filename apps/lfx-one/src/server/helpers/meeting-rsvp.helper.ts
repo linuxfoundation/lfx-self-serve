@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MeetingRegistrant, MeetingRsvp } from '@lfx-one/shared/interfaces';
+import { MeetingRegistrant, MeetingResponseReset, MeetingRsvp } from '@lfx-one/shared/interfaces';
 import { selectApplicableRsvp } from '@lfx-one/shared/utils';
 
 /**
@@ -35,12 +35,14 @@ export function filterRsvpsToActiveRegistrants(rsvps: MeetingRsvp[], registrants
  * @param rsvps - RSVPs already filtered to active registrants (see {@link filterRsvpsToActiveRegistrants})
  * @param occurrenceId - Optional occurrence id (seconds or ms) to resolve each registrant's RSVP against
  * @param allDatesOnly - Without an occurrence, select only series-wide (`all`) responses before choosing the newest
+ * @param responseResets - The meeting's `response_resets`; answers made stale for `occurrenceId` are ignored
  */
 export function attachRsvpsToRegistrants<T extends MeetingRegistrant>(
   registrants: T[],
   rsvps: MeetingRsvp[],
   occurrenceId?: string,
-  allDatesOnly: boolean = false
+  allDatesOnly: boolean = false,
+  responseResets: MeetingResponseReset[] = []
 ): (T & { rsvp: MeetingRsvp | null })[] {
   const rsvpsByRegistrant = new Map<string, MeetingRsvp[]>();
   for (const rsvp of rsvps) {
@@ -57,6 +59,6 @@ export function attachRsvpsToRegistrants<T extends MeetingRegistrant>(
     if (!registrantRsvps || registrantRsvps.length === 0) {
       return { ...registrant, rsvp: null };
     }
-    return { ...registrant, rsvp: selectApplicableRsvp(occurrenceId, registrantRsvps) };
+    return { ...registrant, rsvp: selectApplicableRsvp(occurrenceId, registrantRsvps, responseResets) };
   });
 }

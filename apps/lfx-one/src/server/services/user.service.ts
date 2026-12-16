@@ -55,6 +55,7 @@ import {
 import {
   buildInvitationActions,
   codePointLength,
+  filterStaleRsvps,
   getCurrentOrNextOccurrence,
   getLargestSessionShareUrl,
   getPastMeetingSummaryContent,
@@ -806,8 +807,10 @@ export class UserService {
           continue;
         }
         const occurrenceId = resolveRsvpOccurrenceId(meeting);
-        const candidates = meeting.recurrence && !occurrenceId ? meetingRsvps.filter((rsvp) => rsvp.scope === 'all') : meetingRsvps;
-        meeting.my_rsvp = selectApplicableRsvp(occurrenceId, candidates) ?? selectApplicableRsvp(undefined, meetingRsvps);
+        // Answers a schedule change has since made stale for this date are ignored, including by the series fallback.
+        const currentRsvps = filterStaleRsvps(meetingRsvps, occurrenceId, meeting.response_resets);
+        const candidates = meeting.recurrence && !occurrenceId ? currentRsvps.filter((rsvp) => rsvp.scope === 'all') : currentRsvps;
+        meeting.my_rsvp = selectApplicableRsvp(occurrenceId, candidates) ?? selectApplicableRsvp(undefined, currentRsvps);
       }
     } catch (error) {
       logger.warning(req, operation, 'RSVP enrichment failed, continuing without my_rsvp', { err: error });

@@ -219,7 +219,7 @@ export class MeetingRsvpDetailsComponent {
   private isApplicableRsvp(rsvp: MeetingRsvp): boolean {
     const occurrenceId = this.resolvedOccurrenceId();
     if (this.meeting().recurrence && !occurrenceId) return rsvp.scope === 'all';
-    return !!selectApplicableRsvp(occurrenceId, [rsvp]);
+    return !!selectApplicableRsvp(occurrenceId, [rsvp], this.meeting().response_resets);
   }
 
   private initializeUpcomingData(): Signal<{ rsvps: MeetingRsvp[]; registrants: MeetingRegistrant[] }> {
@@ -324,7 +324,7 @@ export class MeetingRsvpDetailsComponent {
       // typical detail-page case has explicit RSVPs anyway.
       const rsvps = this.rsvps();
       const occurrence = this.currentOccurrence() ?? getCurrentOrNextOccurrence(this.meeting());
-      return calculateRsvpCounts(occurrence, rsvps);
+      return calculateRsvpCounts(occurrence, rsvps, this.meeting().response_resets);
     });
   }
 
