@@ -1643,6 +1643,12 @@ describe('CampaignsComponent brief persistence', () => {
         );
       });
 
+      it('reads them again on every Implement entry while the refusal stands (#7301)', STATE_ONLY, () => {
+        readBriefCapabilities.mockClear();
+        (fixture.componentInstance as unknown as { loadCreateCapabilities(withList: boolean): void }).loadCreateCapabilities(true);
+        expect(readBriefCapabilities).toHaveBeenCalledWith('foundation-a', null);
+      });
+
       it('retries that read, not the save-the-brief guidance, from the Retry (#7301)', STATE_ONLY, () => {
         readBriefCapabilities.mockClear();
         (fixture.componentInstance as unknown as { retryCreateCapabilities(): void }).retryCreateCapabilities();

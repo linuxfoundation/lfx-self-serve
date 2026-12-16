@@ -7238,8 +7238,20 @@ export class CampaignsComponent {
    * So this asks only when it can, and stays silent otherwise: the tab treats an unanswered
    * capability as `null` and withholds the control without touching the user's draft. That is
    * the correct reading of "not known", and it is why this is safe to skip.
+   *
+   * While a save stands refused over an unopened saved brief (#7301), every entry reads the
+   * capabilities alone, so returning to Implement (after Optimize cleared them, say) shows the gated
+   * controls again. The list has no brief to read then and stays "not loaded", as before.
    */
   private loadCreateCapabilities(withList = false): void {
+    if (readsCapabilitiesAfterRefusedSave(this.briefPersistence().conflict)) {
+      if (withList) {
+        this.beginBriefCampaignsRead();
+        this.briefCampaignsLoading.set(false);
+      }
+      this.loadCreateCapabilitiesAlone();
+      return;
+    }
     this.loadCreateCapabilitiesFor(this.briefPersistence().briefId, withList);
   }
 
