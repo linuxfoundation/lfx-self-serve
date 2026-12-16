@@ -12,6 +12,9 @@ import {
   MENTORSHIP_ADMIN_MENTEES_EXPORT_FALLBACK_NAME,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_FORBIDDEN_MESSAGE,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_TOAST_LIFE,
+  MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER,
+  MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_MESSAGE,
+  MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_SUMMARY,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_HEADER,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_SUMMARY,
 } from '@lfx-one/shared/constants';
@@ -37,10 +40,11 @@ describe('MentorshipMenteesExportService', () => {
   const originalCreateObjectURL = URL.createObjectURL;
   const originalRevokeObjectURL = URL.revokeObjectURL;
 
-  const responseWith = (body: Blob | null, options: { status?: number; disposition?: string; truncatedAt?: string } = {}) => {
+  const responseWith = (body: Blob | null, options: { status?: number; disposition?: string; truncatedAt?: string; fileLinksTruncated?: boolean } = {}) => {
     let headers = new HttpHeaders();
     if (options.disposition) headers = headers.set('Content-Disposition', options.disposition);
     if (options.truncatedAt) headers = headers.set(MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_HEADER, options.truncatedAt);
+    if (options.fileLinksTruncated) headers = headers.set(MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER, 'true');
     return new HttpResponse<Blob>({ body, status: options.status ?? 200, headers });
   };
 
@@ -118,6 +122,24 @@ describe('MentorshipMenteesExportService', () => {
       severity: 'warn',
       summary: MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_SUMMARY,
       detail: 'The file holds only the first 2,500 mentees: this program has more than one download can include.',
+      life: MENTORSHIP_ADMIN_MENTEES_EXPORT_TOAST_LIFE,
+    });
+    expect(seen).toEqual({ emitted: 1, completed: true, errored: false });
+  });
+
+  it('still saves a file whose term task read was cut short, then warns that some file links are missing', () => {
+    exportProgramMentees.mockReturnValueOnce(
+      of(responseWith(new Blob(['Name\r\nAda']), { disposition: 'attachment; filename="current-mentees-all.csv"', fileLinksTruncated: true }))
+    );
+
+    const seen = run(null, 'current');
+
+    expect(savedAs).toEqual(['current-mentees-all.csv']);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledWith({
+      severity: 'warn',
+      summary: MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_SUMMARY,
+      detail: MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_MESSAGE,
       life: MENTORSHIP_ADMIN_MENTEES_EXPORT_TOAST_LIFE,
     });
     expect(seen).toEqual({ emitted: 1, completed: true, errored: false });

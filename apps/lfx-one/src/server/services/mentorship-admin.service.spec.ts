@@ -543,14 +543,24 @@ describe('MentorshipAdminService.exportProgramMentees', () => {
 
   it('returns only the header when nothing matches, or when the caller has no mentorship record', async () => {
     stubProgramReads({ [`${PROGRAM_PATH}/applications`]: { data: [], meta: { total: 0, limit: 50, offset: 0 } } });
-    expect(await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'past', 'graduated')).toEqual({ csv: header, count: 0, truncated: false });
+    expect(await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'past', 'graduated')).toEqual({
+      csv: header,
+      count: 0,
+      truncated: false,
+      fileLinksTruncated: false,
+    });
 
     vi.restoreAllMocks();
     stubProgramReads({
       '/mentorship/v1/me': {},
       [`${PROGRAM_PATH}/applications`]: new MicroserviceError('Unauthorized', 401, 'UNAUTHORIZED', { errorBody: { error: 'local user is not provisioned' } }),
     });
-    expect(await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined)).toEqual({ csv: header, count: 0, truncated: false });
+    expect(await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined)).toEqual({
+      csv: header,
+      count: 0,
+      truncated: false,
+      fileLinksTruncated: false,
+    });
   });
 
   it('says the export is truncated when upstream still has rows after the page cap', async () => {
@@ -568,6 +578,143 @@ describe('MentorshipAdminService.exportProgramMentees', () => {
     stubProgramReads({ [`${PROGRAM_PATH}/applications`]: new MicroserviceError('Forbidden', 403, 'FORBIDDEN') });
 
     await expect(service.exportProgramMentees(buildReq(), PROGRAM_ID, 'past', undefined)).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  describe('prerequisite file links', () => {
+    const BASE_URL = 'https://app.lfx.example';
+    const FALL_ID = '11111111-1111-4111-8111-111111111111';
+    const SPRING_ID = '22222222-2222-4222-8222-222222222222';
+    const APP_A = 'aaaaaaaa-0000-4000-8000-00000000000a';
+    const APP_B = 'bbbbbbbb-0000-4000-8000-00000000000b';
+    const APP_C = 'cccccccc-0000-4000-8000-00000000000c';
+    const taskId = (n: number) => `dddddddd-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const link = (n: number) => `${BASE_URL}/mentorship/files/${taskId(n)}`;
+    const fall = { id: FALL_ID, name: 'Fall', status: 'open' };
+    const spring = { id: SPRING_ID, name: 'Spring', status: 'open' };
+    const task = (n: number, applicationId: string, name: string, overrides: Record<string, unknown> = {}) => ({
+      id: taskId(n),
+      application_id: applicationId,
+      assignee_id: 'u',
+      name,
+      category: 'prerequisite',
+      status: 'submitted',
+      custom: false,
+      file: `tasks/${n}.pdf`,
+      created_on: '2026-08-01T00:00:00Z',
+      updated_on: '2026-08-02T00:00:00Z',
+      ...overrides,
+    });
+    const list = (data: unknown[]) => ({ data, meta: { total: data.length, limit: 100, offset: 0 } });
+    let savedBaseUrl: string | undefined;
+
+    beforeEach(() => {
+      savedBaseUrl = process.env['PCC_BASE_URL'];
+      process.env['PCC_BASE_URL'] = `${BASE_URL}/`;
+    });
+
+    afterEach(() => {
+      if (savedBaseUrl === undefined) delete process.env['PCC_BASE_URL'];
+      else process.env['PCC_BASE_URL'] = savedBaseUrl;
+    });
+
+    it('reads each term once and adds a column per prerequisite task with a file, in the order first seen', async () => {
+      const spy = stubProgramReads({
+        [`${PROGRAM_PATH}/applications`]: list([
+          applicationRow(APP_A, { term: fall }),
+          applicationRow(APP_B, { term: spring }),
+          applicationRow(APP_C, { term: fall }),
+        ]),
+        [`${PROGRAM_PATH}/terms/${FALL_ID}/tasks`]: list([
+          task(1, APP_A, 'Resume'),
+          task(2, APP_C, 'Cover Letter'),
+          task(3, APP_C, 'Resume'),
+          // Left out: not a prerequisite, no file, or not an exported application.
+          task(4, APP_A, 'Weekly Report', { category: 'non_prerequisite' }),
+          task(5, APP_A, 'Cover Letter', { file: '' }),
+          task(6, 'eeeeeeee-0000-4000-8000-00000000000e', 'Portfolio'),
+        ]),
+        [`${PROGRAM_PATH}/terms/${SPRING_ID}/tasks`]: list([task(7, APP_B, 'Resume'), task(8, APP_B, 'Resume')]),
+      });
+
+      const result = await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined);
+
+      const taskReads = spy.mock.calls.map((call) => call[2]).filter((path) => path.endsWith('/tasks'));
+      expect(taskReads).toEqual([`${PROGRAM_PATH}/terms/${FALL_ID}/tasks`, `${PROGRAM_PATH}/terms/${SPRING_ID}/tasks`]);
+      const lines = result.csv.split('\r\n');
+      expect(lines[0]).toBe(`${header},Resume,Cover Letter`);
+      expect(lines[1].endsWith(`,${link(1)},`)).toBe(true);
+      // Two prerequisites of one name: the first is linked.
+      expect(lines[2].endsWith(`,${link(7)},`)).toBe(true);
+      expect(lines[3].endsWith(`,${link(3)},${link(2)}`)).toBe(true);
+    });
+
+    it('keeps the seven columns when no exported mentee uploaded a file', async () => {
+      stubProgramReads({
+        [`${PROGRAM_PATH}/applications`]: list([applicationRow(APP_A, { term: fall })]),
+        [`${PROGRAM_PATH}/terms/${FALL_ID}/tasks`]: list([task(1, APP_A, 'Resume', { file: undefined })]),
+      });
+
+      const result = await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined);
+
+      expect(result.csv.split('\r\n')).toEqual([header, 'Ada Mentee,ada@mentee.example,Applied,Fall,1 of 2,2026-08-01,2026-08-02']);
+    });
+
+    it('reads no tasks, and adds no columns, without PCC_BASE_URL', async () => {
+      delete process.env['PCC_BASE_URL'];
+      const spy = stubProgramReads({ [`${PROGRAM_PATH}/applications`]: list([applicationRow(APP_A, { term: fall })]) });
+
+      const result = await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined);
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(result.csv.split('\r\n')[0]).toBe(header);
+      expect(logger.warning).toHaveBeenCalledWith(
+        expect.anything(),
+        'mentorship_admin_export_program_mentees',
+        expect.stringContaining('PCC_BASE_URL'),
+        expect.anything()
+      );
+    });
+
+    it('reads no tasks for a term whose id is not a UUID', async () => {
+      const spy = stubProgramReads({ [`${PROGRAM_PATH}/applications`]: list([applicationRow(APP_A, { term: { id: '../x', name: 'Fall' } })]) });
+
+      const result = await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined);
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(result.csv.split('\r\n')[0]).toBe(header);
+    });
+
+    it('keeps the links it read and flags them truncated when a term has more tasks than the page cap', async () => {
+      const page = Array.from({ length: 100 }, (_, i) => task(1, APP_A, 'Resume', { id: `dddddddd-0000-4000-8000-${String(1000 + i).padStart(12, '0')}` }));
+      stubProgramReads({
+        [`${PROGRAM_PATH}/applications`]: list([applicationRow(APP_A, { term: fall })]),
+        [`${PROGRAM_PATH}/terms/${FALL_ID}/tasks`]: { data: page, meta: { total: 9999, limit: 100, offset: 0 } },
+      });
+
+      const result = await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined);
+
+      expect(result.fileLinksTruncated).toBe(true);
+      expect(result.truncated).toBe(false);
+      expect(result.csv.split('\r\n')[0]).toBe(`${header},Resume`);
+    });
+
+    it('does not flag the links when every term was read to the end', async () => {
+      stubProgramReads({
+        [`${PROGRAM_PATH}/applications`]: list([applicationRow(APP_A, { term: fall })]),
+        [`${PROGRAM_PATH}/terms/${FALL_ID}/tasks`]: list([task(1, APP_A, 'Resume')]),
+      });
+
+      expect((await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined)).fileLinksTruncated).toBe(false);
+    });
+
+    it('fails the export when a term task read fails, rather than leaving links out', async () => {
+      stubProgramReads({
+        [`${PROGRAM_PATH}/applications`]: list([applicationRow(APP_A, { term: fall })]),
+        [`${PROGRAM_PATH}/terms/${FALL_ID}/tasks`]: new MicroserviceError('Bad Gateway', 502, 'BAD_GATEWAY'),
+      });
+
+      await expect(service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined)).rejects.toMatchObject({ statusCode: 502 });
+    });
   });
 });
 

@@ -92,12 +92,26 @@ export class MentorshipTaskFileService {
   /** Saves the task's file under the name the server sends. Browser only; a failure is toasted. */
   public download(taskId: string): void {
     if (!isPlatformBrowser(this.platformId)) return;
-    this.mentorshipService.downloadTaskFile(taskId).subscribe({
-      next: (response) => {
-        if (response.body) this.save(response.body, this.fileNameOf(response));
-      },
+    this.saveFile(taskId).subscribe({
       error: (err: HttpErrorResponse) => this.toastFileError(MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_SUMMARY, MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_FALLBACK, err),
     });
+  }
+
+  /**
+   * Saves the task's file under the name the server sends and emits that name, or `null` when the answer holds no file
+   * (no body, or an empty one, as View treats it) and nothing was saved. A failure is left to the caller: the task file
+   * page shows it in place of a toast. Call it in the browser only.
+   */
+  public saveFile(taskId: string): Observable<string | null> {
+    return this.mentorshipService.downloadTaskFile(taskId).pipe(
+      map((response) => {
+        const blob = response.body;
+        if (!blob || blob.size === 0) return null;
+        const fileName = this.fileNameOf(response);
+        this.save(blob, fileName);
+        return fileName;
+      })
+    );
   }
 
   /**

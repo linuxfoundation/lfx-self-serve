@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { VALKEY_CACHE } from '@lfx-one/shared/constants';
-import { ApiRequestOptions, MentorshipSyncClaim, MentorshipUpstreamListResponse, MentorshipUpstreamUser } from '@lfx-one/shared/interfaces';
+import {
+  ApiRequestOptions,
+  MentorshipSyncClaim,
+  MentorshipUpstreamListResponse,
+  MentorshipTermTasksRead,
+  MentorshipUpstreamTask,
+  MentorshipUpstreamUser,
+} from '@lfx-one/shared/interfaces';
 import { isUuid } from '@lfx-one/shared/utils/string.utils';
 import { randomUUID } from 'crypto';
 import { Request } from 'express';
@@ -13,6 +20,7 @@ import {
   MENTORSHIP_LIST_PAGE_SIZE,
   MENTORSHIP_NOT_PROVISIONED_ERROR,
   MENTORSHIP_SESSION_LOGIN_ID_KEY,
+  MENTORSHIP_TERM_TASK_READ_CONCURRENCY,
   MENTORSHIP_USER_SYNC_DONE_TTL_SECONDS,
   MENTORSHIP_USER_SYNC_MEMORY_MAX_ENTRIES,
   MENTORSHIP_USER_SYNC_RETRY_MS,
@@ -221,6 +229,32 @@ export async function listAllMentorshipPages<T>(
  */
 export async function listMentorshipPagesWithoutProvisioning<T>(proxy: MicroserviceProxyService, req: Request, path: string): Promise<T[]> {
   return (await readMentorshipPages<T>(proxy, req, path, {}, MENTORSHIP_LIST_PAGE_SIZE, false)).items;
+}
+
+/**
+ * Every task on the given terms of a program (`{programPath}/terms/{termId}/tasks`), each term read to the end, at most
+ * `MENTORSHIP_TERM_TASK_READ_CONCURRENCY` terms at once. Upstream opens a term listing to the program's managers only. The
+ * term ids go into paths, so callers check they are UUIDs first. A failed read rejects; a term cut short at the page cap
+ * is logged by `readMentorshipPages`, keeps the tasks read, and sets `truncated`.
+ */
+export async function listMentorshipTermTasks(
+  proxy: MicroserviceProxyService,
+  req: Request,
+  programPath: string,
+  termIds: readonly string[]
+): Promise<MentorshipTermTasksRead> {
+  const read: MentorshipTermTasksRead = { tasks: [], truncated: false };
+  for (let start = 0; start < termIds.length; start += MENTORSHIP_TERM_TASK_READ_CONCURRENCY) {
+    const batch = termIds.slice(start, start + MENTORSHIP_TERM_TASK_READ_CONCURRENCY);
+    const pages = await Promise.all(
+      batch.map((termId) => readMentorshipPages<MentorshipUpstreamTask>(proxy, req, `${programPath}/terms/${encodeURIComponent(termId)}/tasks`))
+    );
+    for (const page of pages) {
+      read.tasks.push(...page.items);
+      read.truncated ||= page.truncated;
+    }
+  }
+  return read;
 }
 
 /**

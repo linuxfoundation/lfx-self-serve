@@ -499,6 +499,19 @@ export interface MentorshipAdminMenteesExport {
   csv: string;
   count: number;
   truncated: boolean;
+  /** A term's task read stopped at the page cap, so some mentees' file links may be missing. */
+  fileLinksTruncated: boolean;
+}
+
+/**
+ * The mentee export's file link columns: one per prerequisite task name, and the cells under them for each exported
+ * application, keyed by application id. A cell holds a link to the mentee's file, or is empty.
+ */
+export interface MentorshipAdminMenteesExportFileLinks {
+  columns: string[];
+  cells: Map<string, string[]>;
+  /** A term's task read stopped at the page cap, so some links may be missing. */
+  truncated: boolean;
 }
 
 /**

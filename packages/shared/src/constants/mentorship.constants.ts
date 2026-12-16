@@ -265,6 +265,13 @@ export const MENTORSHIP_ADMIN_DECISION_REFUSALS: Readonly<Partial<Record<Mentors
  * for Past), for one status or all. The header row, in column order; the BFF writes each row in the same order.
  */
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_COLUMNS = ['Name', 'Email', 'Status', 'Term', 'Tasks Submitted', 'Applied On', 'Updated On'] as const;
+/** Column for a prerequisite task with a file but no name; upstream requires a name, so this is only a guard. */
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_UNNAMED_TASK_COLUMN = 'Prerequisite';
+/**
+ * The page a mentee export's file link opens, with the task id after it: it sends a signed-out reader to sign in, then
+ * downloads the file through the access check that View and Download use (lfx-mentorship#530).
+ */
+export const MENTORSHIP_TASK_FILE_PAGE_PATH = '/mentorship/files';
 /** The menu entry that downloads every status. */
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_ALL_LABEL = 'All';
 /** File name stem per tab; the BFF adds the status (or `all`) and `.csv`. */
@@ -288,6 +295,11 @@ export const MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_SUMMARY = 'Download incom
 /** `{count}` is the number of rows the file holds. */
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_TEMPLATE =
   'The file holds only the first {count} mentees: this program has more than one download can include.';
+/** Set by the BFF to `true` when a term's task read stopped at its page cap, so some file link cells may be empty. */
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER = 'X-Export-File-Links-Truncated';
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_SUMMARY = 'Some file links are missing';
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_MESSAGE =
+  "A term has more tasks than one download can read, so some mentees' file links were left out. Their files are still on the program page.";
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_TOAST_LIFE = 5000;
 
 /** Copy of the reviewer-note save toasts on Current Mentees. */

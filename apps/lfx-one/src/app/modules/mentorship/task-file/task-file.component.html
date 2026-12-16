@@ -1,0 +1,60 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="container mx-auto px-4 sm:px-6 lg:px-8" data-testid="mentorship-task-file">
+  <div class="mx-auto flex max-w-2xl flex-col gap-6 py-8">
+    <div role="status" aria-live="polite" [attr.data-testid]="'mentorship-task-file-' + state()">
+      @switch (state()) {
+        @case ('downloading') {
+          <lfx-empty-state icon="fa-light fa-spinner-third fa-spin" title="Downloading the file" subtitle="Your download will start in a moment." />
+        }
+        @case ('downloaded') {
+          <lfx-empty-state icon="fa-light fa-circle-check !text-emerald-600" title="File downloaded" ctaLabel="Download again" (ctaClick)="onDownloadAgain()">
+            <!-- data-dd-privacy="mask": the mentee's file name can carry their name; keep it out of Session Replay.
+                 data-dd-action-name: RUM names click actions from element text regardless of the mask, and a click anywhere in
+                 the sentence takes the paragraph's text, so both sit on the paragraph rather than on the name. -->
+            <p
+              class="text-sm text-gray-500"
+              data-dd-privacy="mask"
+              data-dd-action-name="Task file downloaded message"
+              data-testid="mentorship-task-file-downloaded-message">
+              <strong class="font-semibold text-gray-900">{{ fileName() }}</strong> is in your downloads.
+            </p>
+          </lfx-empty-state>
+        }
+        @case ('signed-out') {
+          <lfx-empty-state
+            icon="fa-light fa-right-to-bracket"
+            title="Your session has expired"
+            subtitle="Sign in again to download the file."
+            ctaLabel="Sign in again"
+            [ctaHref]="signInUrl()" />
+        }
+        @case ('forbidden') {
+          <lfx-empty-state
+            icon="fa-light fa-lock"
+            title="You don't have access to this file"
+            subtitle="Only Program Admins and approved mentors of the mentee's program can open it. Check that you're signed in with the right LF account."
+            ctaLabel="Back to Mentorship"
+            [ctaRoute]="mentorshipRoute" />
+        }
+        @case ('not-found') {
+          <lfx-empty-state
+            icon="fa-light fa-link-slash"
+            title="This file is no longer available"
+            subtitle="The mentee may have removed it, or the task was deleted. Download the mentee list again for up-to-date links."
+            ctaLabel="Back to Mentorship"
+            [ctaRoute]="mentorshipRoute" />
+        }
+        @default {
+          <lfx-empty-state
+            icon="fa-light fa-triangle-exclamation"
+            title="Something went wrong"
+            subtitle="We couldn't download the file. Please try again."
+            ctaLabel="Try again"
+            (ctaClick)="onDownloadAgain()" />
+        }
+      }
+    </div>
+  </div>
+</div>
