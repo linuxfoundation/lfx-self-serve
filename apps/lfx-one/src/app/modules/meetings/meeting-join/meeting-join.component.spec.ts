@@ -31,6 +31,7 @@ import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
 import { IcalSubscribeDialogComponent } from '@app/modules/committees/components/ical-subscribe-dialog/ical-subscribe-dialog.component';
 import { OverlayStateService } from '@services/overlay-state.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { PlausibleService } from '@services/plausible.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -1238,6 +1239,20 @@ describe('MeetingJoinComponent', () => {
 
       expect(getPastMeetingRecording).toHaveBeenLastCalledWith('other-meeting', { waitForRestoredLink: true });
       expect(recordingUrl()).toBeNull();
+    });
+
+    it('keeps a pending Recording state while a restored recording has no link yet, and drops it once the link arrives', async () => {
+      paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+      getPastMeetingRecording.mockReturnValue(of({ sessions: [] }));
+      const component = await createComponent();
+      const internals = component as unknown as { recordingPending: () => boolean; artifactResourceId: () => string };
+      expect(internals.recordingPending()).toBe(false);
+
+      TestBed.inject(PastMeetingArtifactDeleteService).markRestored('recording', internals.artifactResourceId());
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(internals.recordingPending()).toBe(true);
     });
 
     it('shows the server attendance counts without loading the participant list', async () => {

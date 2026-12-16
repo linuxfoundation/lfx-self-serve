@@ -39,6 +39,7 @@ import {
   PastMeetingTranscript,
   TagSeverity,
 } from '@lfx-one/shared';
+import { RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import { LinkifyPipe } from '@pipes/linkify.pipe';
 import { MeetingTimePipe } from '@pipes/meeting-time.pipe';
 import { RecurrenceSummaryPipe } from '@pipes/recurrence-summary.pipe';
@@ -190,6 +191,9 @@ export class PastMeetingDetailsComponent {
     () => this.isArtifactDeletedHere('summary') || isPastMeetingArtifactDeleted(this.summary()) || !!this.meeting()?.ai_summary_deleted
   );
   public hasRecording = this.initHasRecording();
+  /** A restored recording whose link the search index has not returned yet keeps a disabled tile instead of vanishing. */
+  public recordingPending: Signal<boolean> = computed(() => this.artifactDelete.isRestored('recording', this.pastMeetingResourceId()) && !this.hasRecording());
+  protected readonly recordingPendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   public hasTranscript = this.initHasTranscript();
   public recordingShareUrl = this.initRecordingShareUrl();
   public hasSummary = this.initHasSummary();
