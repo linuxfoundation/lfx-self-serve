@@ -821,7 +821,7 @@ export class ProjectService {
     req: Request,
     uids: string[] | Set<string>,
     options?: ApiRequestOptions,
-    lookup: { strict?: boolean } = {}
+    lookup: { strict?: boolean; onBatchFailure?: () => void } = {}
   ): Promise<Map<string, Project>> {
     const idArray = Array.from(new Set(uids)).filter(Boolean);
     if (idArray.length === 0) return new Map();
@@ -832,7 +832,9 @@ export class ProjectService {
       batches.push(idArray.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
     }
 
-    const batchResults = await Promise.all(batches.map((batch) => this.fetchProjectBatchByIds(req, batch, options, lookup.strict ?? false)));
+    const batchResults = await Promise.all(
+      batches.map((batch) => this.fetchProjectBatchByIds(req, batch, options, lookup.strict ?? false, lookup.onBatchFailure))
+    );
 
     // ROOT is an administrative pseudo-project — never surface it even if a caller accidentally passes its UID.
     const byUid = new Map<string, Project>();
@@ -7590,11 +7592,13 @@ export class ProjectService {
    * 100 uids per `filters_or` query, fail-soft per batch) instead of fanning out to per-project
    * `getProjectById` calls — and ungated, so callers without a direct project viewer relation
    * still resolve name/slug/tier/parent (near-live from the index rather than the live record).
+   * `onBatchFailure` reports a degraded response without changing the fail-soft result.
    */
   public async enrichWithProjectData<T extends { project_uid: string }>(
     req: Request,
     items: T[],
-    options?: ApiRequestOptions
+    options?: ApiRequestOptions,
+    onBatchFailure?: () => void
   ): Promise<(T & { project_name: string; project_slug: string; is_foundation?: boolean; parent_project_uid: string; project_logo_url: string })[]> {
     const projectUids = [...new Set(items.map((item) => item.project_uid).filter(Boolean))];
 
@@ -7603,7 +7607,8 @@ export class ProjectService {
       unique_projects: projectUids.length,
     });
 
-    const projectMap = await this.getProjectsByIds(req, projectUids, options);
+    const lookup = onBatchFailure ? { onBatchFailure } : undefined;
+    const projectMap = await this.getProjectsByIds(req, projectUids, options, lookup);
 
     logger.debug(req, 'enrich_with_project_data', 'Project enrichment complete', {
       resolved: projectMap.size,
@@ -9035,7 +9040,13 @@ export class ProjectService {
    * Fetches one bounded UID batch and preserves the existing fail-soft behavior, unless `strict`.
    * Only fully successful paginated responses are checked for omitted UIDs.
    */
-  private async fetchProjectBatchByIds(req: Request, batch: string[], options?: ApiRequestOptions, strict: boolean = false): Promise<Project[]> {
+  private async fetchProjectBatchByIds(
+    req: Request,
+    batch: string[],
+    options?: ApiRequestOptions,
+    strict: boolean = false,
+    onBatchFailure?: () => void
+  ): Promise<Project[]> {
     try {
       const projects = await fetchAllQueryResources<Project>(
         req,
@@ -9074,6 +9085,7 @@ export class ProjectService {
         }
       );
       if (strict) throw error;
+      onBatchFailure?.();
       return [];
     }
   }

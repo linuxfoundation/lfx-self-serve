@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH, MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER } from '@lfx-one/shared/constants';
+import { MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH, MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -65,18 +65,18 @@ function buildRes(): Response {
 }
 
 describe('MailingListController My Mailing Lists', () => {
-  it.each([false, true])('preserves the array response and marks failed group lookups (%s)', async (committeeLookupFailed) => {
+  it.each([false, true])('preserves the array response and marks failed enrichment (%s)', async (enrichmentFailed) => {
     const mailingLists = [{ uid: LIST_ID }];
     const res = buildRes();
     const next = vi.fn();
-    mocks.getMyMailingLists.mockResolvedValue({ mailingLists, committeeLookupFailed });
+    mocks.getMyMailingLists.mockResolvedValue({ mailingLists, enrichmentFailed });
 
     await new MailingListController().getMyMailingLists(buildReq({}), res, next);
 
     expect(res.json).toHaveBeenCalledWith(mailingLists);
     expect(next).not.toHaveBeenCalled();
-    if (committeeLookupFailed) {
-      expect(res.setHeader).toHaveBeenCalledWith(MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER, 'true');
+    if (enrichmentFailed) {
+      expect(res.setHeader).toHaveBeenCalledWith(MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER, 'true');
     } else {
       expect(res.setHeader).not.toHaveBeenCalled();
     }

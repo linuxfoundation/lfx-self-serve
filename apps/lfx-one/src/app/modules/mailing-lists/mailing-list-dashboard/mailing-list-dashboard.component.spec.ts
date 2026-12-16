@@ -52,7 +52,13 @@ describe('MailingListDashboardComponent service visibility', () => {
         },
         {
           provide: MailingListService,
-          useValue: { getServicesByProject, getInheritedServices, getMailingListsByProject, getMyMailingLists },
+          useValue: {
+            getServicesByProject,
+            getInheritedServices,
+            getMailingListsByProject,
+            getMyMailingLists,
+            withPendingSelfMemberships: (lists: unknown) => lists,
+          },
         },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(false), hasProjectRole: signal(false) } },
         { provide: LensService, useValue: { activeLens: signal(options.lens ?? 'project') } },

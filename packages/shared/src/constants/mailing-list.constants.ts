@@ -119,8 +119,8 @@ export const MAILING_LIST_DETAIL_CACHE_TTL_MS = 10 * 1000;
  */
 export const MY_MAILING_LISTS_CACHE_TTL_MS = 60 * 1000;
 
-/** Present on My Mailing Lists responses when a linked-group name lookup failed. */
-export const MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER = 'X-LFX-Mailing-List-Group-Lookup-Failed';
+/** Present when a My Mailing Lists enrichment batch failed. */
+export const MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER = 'X-LFX-Mailing-List-Enrichment-Failed';
 
 /**
  * How long after a successful member write a fetched My Mailing Lists result is not reused from the

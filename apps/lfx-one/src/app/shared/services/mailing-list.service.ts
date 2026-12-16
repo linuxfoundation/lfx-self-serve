@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
 import {
   CreateGroupsIOServiceRequest,
   CreateMailingListMemberRequest,
@@ -26,10 +26,10 @@ import {
   HTTP_HEADERS,
   MAILING_LIST_DETAIL_CACHE_TTL_MS,
   MY_MAILING_LISTS_CACHE_TTL_MS,
-  MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER,
+  MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER,
   MY_MAILING_LISTS_WRITE_SETTLE_MS,
 } from '@lfx-one/shared/constants';
-import { MailingListSyncDirection } from '@lfx-one/shared/enums';
+import { MailingListMemberDeliveryMode, MailingListMemberModStatus, MailingListSyncDirection } from '@lfx-one/shared/enums';
 import { map, Observable, shareReplay, take, tap } from 'rxjs';
 
 /**
@@ -43,6 +43,8 @@ export class MailingListService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = '/api/mailing-lists';
   private readonly mailingListDetailCache = new Map<string, { observable: Observable<GroupsIOMailingList>; cachedAt: number }>();
+  // Per list: the row for a confirmed Join, or the exact member UID removed by Leave.
+  private readonly pendingSelfMemberships = signal<ReadonlyMap<string, MyMailingList | string>>(new Map());
   private myMailingListsCache: { observable: Observable<MyMailingList[]>; cachedAt: number } | null = null;
   private myMailingListsLastWriteAt = Number.NEGATIVE_INFINITY;
 
@@ -64,11 +66,10 @@ export class MailingListService {
    * No `catchError` here — the dashboard's `myMailingListsError` signal is the error handler for
    * this stream (GH-2984 review); swallowing it here would make that signal permanently dead.
    *
-   * Single-entry short-TTL cache shared by every lens (#6982). List edits, member writes and finished
-   * sync applies evict it, as do failed reads and responses with a linked-group lookup failure.
-   * `skipCache` forces a fresh fetch.
-   * A result fetched within MY_MAILING_LISTS_WRITE_SETTLE_MS of one of those writes is never reused,
-   * so a read that beats the query-service index cannot keep stale list or membership data for the whole TTL.
+   * Single-entry short-TTL cache shared by every lens (#6982). Writes evict it, as do failed reads
+   * and responses with failed enrichment. `skipCache` forces a fresh fetch.
+   * The write-settle window covers general edits and syncs. A successful self-service Join or Leave
+   * additionally stays out of the cache until a fresh indexed response agrees with the write.
    */
   public getMyMailingLists(options?: { skipCache?: boolean }): Observable<MyMailingList[]> {
     const cached = this.myMailingListsCache;
@@ -79,12 +80,15 @@ export class MailingListService {
     const request$: Observable<MyMailingList[]> = this.http
       .get<MyMailingList[]>(`${this.baseUrl}/my-mailing-lists`, {
         observe: 'response',
-        transferCache: { includeHeaders: [MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER] },
+        transferCache: { includeHeaders: [MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER] },
       })
       .pipe(
         tap({
           next: (response) => {
-            if (response.headers.get(MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER) === 'true') {
+            // Ignore responses from reads replaced or invalidated after they started.
+            if (this.myMailingListsCache?.observable !== request$) return;
+            const confirmed = response.body !== null && this.reconcileSelfMemberships(response.body);
+            if (!confirmed || response.headers.get(MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER) === 'true') {
               evictIfCurrent();
             }
           },
@@ -101,6 +105,24 @@ export class MailingListService {
     };
     this.myMailingListsCache = { observable: request$, cachedAt: Date.now() };
     return request$;
+  }
+
+  /** Apply confirmed local writes while the query-service index catches up. */
+  public withPendingSelfMemberships(lists: MyMailingList[]): MyMailingList[] {
+    const pending = this.pendingSelfMemberships();
+    if (pending.size === 0) return lists;
+
+    const rows = new Map(lists.map((list) => [list.uid, list]));
+    for (const [uid, change] of pending) {
+      const indexed = rows.get(uid);
+      if (typeof change === 'string') {
+        if (indexed?.my_member_uid === change) rows.delete(uid);
+      } else if (indexed?.my_member_uid !== change.my_member_uid) {
+        // Do not expose Leave for the synthesized row: the server needs an indexed member UID.
+        rows.set(uid, { ...change, my_member_uid: undefined });
+      }
+    }
+    return [...rows.values()];
   }
 
   /**
@@ -215,6 +237,23 @@ export class MailingListService {
     return this.http.get<MailingListMember>(`${this.baseUrl}/${mailingListId}/members/${memberId}`);
   }
 
+  public joinMailingList(list: GroupsIOMailingList, data: CreateMailingListMemberRequest): Observable<MailingListMember> {
+    return this.createMember(list.uid, data).pipe(
+      tap((member) =>
+        this.recordSelfMembership(list.uid, {
+          ...list,
+          my_member_uid: member.uid,
+          my_delivery_mode: member.delivery_mode || MailingListMemberDeliveryMode.NORMAL,
+          my_mod_status: member.mod_status || MailingListMemberModStatus.NONE,
+        })
+      )
+    );
+  }
+
+  public leaveMailingList(mailingListId: string, memberId: string): Observable<void> {
+    return this.deleteMember(mailingListId, memberId).pipe(tap(() => this.recordSelfMembership(mailingListId, memberId)));
+  }
+
   public createMember(mailingListId: string, data: CreateMailingListMemberRequest): Observable<MailingListMember> {
     return this.http.post<MailingListMember>(`${this.baseUrl}/${mailingListId}/members`, data).pipe(
       take(1),
@@ -263,6 +302,26 @@ export class MailingListService {
       take(1),
       tap(() => this.evictMailingListCaches(mailingListId))
     );
+  }
+
+  private recordSelfMembership(uid: string, change: MyMailingList | string): void {
+    this.pendingSelfMemberships.update((pending) => new Map(pending).set(uid, change));
+  }
+
+  private reconcileSelfMemberships(lists: MyMailingList[]): boolean {
+    const pending = this.pendingSelfMemberships();
+    if (pending.size === 0) return true;
+
+    const indexed = new Map(lists.map((list) => [list.uid, list]));
+    const unsettled = new Map(pending);
+    for (const [uid, change] of pending) {
+      const row = indexed.get(uid);
+      // A different member record can still represent a subscription after we leave the selected one.
+      const confirmed = typeof change === 'string' ? row?.my_member_uid !== change : row?.my_member_uid === change.my_member_uid;
+      if (confirmed) unsettled.delete(uid);
+    }
+    if (unsettled.size !== pending.size) this.pendingSelfMemberships.set(unsettled);
+    return unsettled.size === 0;
   }
 
   /** Both reads include data that list edits or membership changes can invalidate (#6982). */

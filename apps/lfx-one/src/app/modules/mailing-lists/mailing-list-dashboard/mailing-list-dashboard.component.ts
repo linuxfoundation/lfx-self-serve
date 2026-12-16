@@ -98,7 +98,8 @@ export class MailingListDashboardComponent {
   public readonly project: Signal<ProjectContext | null> = this.initProject();
   protected readonly canWrite = this.projectContextService.canWrite;
   public readonly mailingLists: Signal<GroupsIOMailingList[]> = this.initMailingLists();
-  public readonly myMailingLists: Signal<MyMailingList[]> = this.initMyMailingLists();
+  private readonly indexedMyMailingLists = this.initMyMailingLists();
+  public readonly myMailingLists: Signal<MyMailingList[]> = computed(() => this.mailingListService.withPendingSelfMemberships(this.indexedMyMailingLists()));
   public readonly myMailingListUids: Signal<Set<string>> = computed(() => new Set(this.myMailingLists().map((ml) => ml.uid)));
   public readonly committeeOptions: Signal<FilterOption[]> = this.initCommitteeOptions();
   public readonly statusOptions: Signal<FilterPillOption[]> = this.initStatusOptions();

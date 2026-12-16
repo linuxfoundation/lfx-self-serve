@@ -4,7 +4,7 @@
 import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import type { GroupsIOMailingList, MailingListMember, MyMailingList } from '@lfx-one/shared/interfaces';
-import { MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER, MY_MAILING_LISTS_WRITE_SETTLE_MS } from '@lfx-one/shared/constants';
+import { MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER, MY_MAILING_LISTS_WRITE_SETTLE_MS } from '@lfx-one/shared/constants';
 import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -219,7 +219,7 @@ describe('MailingListService ETag (If-Match on edit)', () => {
 describe('MailingListService my mailing lists cache', () => {
   const MY_LISTS = [{ uid: 'ml-1' }] as unknown as MyMailingList[];
   const healthy = new HttpResponse({ body: MY_LISTS });
-  const options = { observe: 'response', transferCache: { includeHeaders: [MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER] } };
+  const options = { observe: 'response', transferCache: { includeHeaders: [MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER] } };
 
   let service: MailingListService;
   let http: {
@@ -370,7 +370,7 @@ describe('MailingListService my mailing lists cache', () => {
   });
 
   it('delivers degraded rows but reuses only the recovered response', () => {
-    const degraded = new HttpResponse({ body: MY_LISTS, headers: new HttpHeaders({ [MY_MAILING_LISTS_GROUP_LOOKUP_FAILED_HEADER]: 'true' }) });
+    const degraded = new HttpResponse({ body: MY_LISTS, headers: new HttpHeaders({ [MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER]: 'true' }) });
     http.get.mockReturnValueOnce(of(degraded));
     const results: MyMailingList[][] = [];
 
@@ -379,6 +379,50 @@ describe('MailingListService my mailing lists cache', () => {
     }
 
     expect(results).toEqual([MY_LISTS, MY_LISTS, MY_LISTS]);
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a confirmed Join but does not cache a late snapshot missing the new member', () => {
+    vi.useFakeTimers();
+    const old$ = new Subject<HttpResponse<MyMailingList[]>>();
+    const list = MY_LISTS[0];
+    const joined = { ...list, my_member_uid: 'joined-member' };
+    http.get.mockReturnValueOnce(old$);
+    service.getMyMailingLists().subscribe();
+    http.post.mockReturnValue(of({ uid: 'joined-member' }));
+    service.joinMailingList(list, { email: 'member@example.com' }).subscribe();
+    old$.next(new HttpResponse({ body: [joined] }));
+    old$.complete();
+
+    expect(service.withPendingSelfMemberships([])).toMatchObject([{ uid: list.uid, my_member_uid: undefined }]);
+    vi.setSystemTime(Date.now() + MY_MAILING_LISTS_WRITE_SETTLE_MS);
+    // A previous member UID is not confirmation of the new Join.
+    http.get.mockReturnValueOnce(of(new HttpResponse({ body: [{ ...list, my_member_uid: 'old-member' }] })));
+    service.getMyMailingLists().subscribe((rows) => {
+      expect(service.withPendingSelfMemberships(rows)).toMatchObject([{ uid: list.uid, my_member_uid: undefined }]);
+    });
+
+    http.get.mockReturnValueOnce(of(new HttpResponse({ body: [joined] })));
+    service.getMyMailingLists().subscribe((rows) => expect(service.withPendingSelfMemberships(rows)).toEqual([joined]));
+    service.getMyMailingLists().subscribe();
+    expect(http.get).toHaveBeenCalledTimes(3);
+  });
+
+  it('hides the member removed by Leave and caches only after a fresh read confirms removal', () => {
+    vi.useFakeTimers();
+    const old = { ...MY_LISTS[0], my_member_uid: 'removed-member' };
+    const alternate = { ...old, my_member_uid: 'alternate-member' };
+    http.delete.mockReturnValue(of(undefined));
+    service.leaveMailingList(old.uid, old.my_member_uid).subscribe();
+    expect(service.withPendingSelfMemberships([old])).toEqual([]);
+
+    vi.setSystemTime(Date.now() + MY_MAILING_LISTS_WRITE_SETTLE_MS);
+    http.get.mockReturnValueOnce(of(new HttpResponse({ body: [old] })));
+    service.getMyMailingLists().subscribe((rows) => expect(service.withPendingSelfMemberships(rows)).toEqual([]));
+
+    http.get.mockReturnValueOnce(of(new HttpResponse({ body: [alternate] })));
+    service.getMyMailingLists().subscribe((rows) => expect(service.withPendingSelfMemberships(rows)).toEqual([alternate]));
+    service.getMyMailingLists().subscribe();
     expect(http.get).toHaveBeenCalledTimes(2);
   });
 

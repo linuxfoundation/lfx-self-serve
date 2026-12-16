@@ -154,10 +154,8 @@ export class MailingListTableComponent {
       acceptButtonStyleClass: 'p-button-sm p-button-danger',
       rejectButtonStyleClass: 'p-button-sm p-button-secondary',
       accept: () => {
-        this.mailingListService.deleteMember(row.uid, memberUid).subscribe({
-          // deleteMember already polls the query-service index until the member record is gone
-          // (see pollUntilResourceRemoved server-side), so the index is consistent by the time
-          // this resolves — safe to refresh immediately.
+        this.mailingListService.leaveMailingList(row.uid, memberUid).subscribe({
+          // Leave is confirmed even if the server's best-effort index poll timed out.
           next: () => {
             this.messageService.add({ severity: 'success', summary: 'Left mailing list', detail: `You have left ${listName}.` });
             this.refresh.emit();
@@ -183,7 +181,7 @@ export class MailingListTableComponent {
     const listName = row.title || row.group_name;
 
     this.mailingListService
-      .createMember(row.uid, {
+      .joinMailingList(row, {
         email,
         member_type: MailingListMemberType.DIRECT,
         delivery_mode: MailingListMemberDeliveryMode.NORMAL,

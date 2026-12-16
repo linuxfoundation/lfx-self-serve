@@ -604,7 +604,7 @@ export class MailingListService {
    * Matches memberships by email or username in one search, then loads the lists and their
    * services in 100-UID batches, so a user on 100 lists costs about five searches (#6982).
    */
-  public async getMyMailingLists(req: Request): Promise<{ mailingLists: MyMailingList[]; committeeLookupFailed: boolean }> {
+  public async getMyMailingLists(req: Request): Promise<{ mailingLists: MyMailingList[]; enrichmentFailed: boolean }> {
     // Get user identity from auth context
     const rawUsername = await getUsernameFromAuth(req);
     const username = rawUsername ? stripAuthPrefix(rawUsername) : null;
@@ -616,7 +616,7 @@ export class MailingListService {
     });
 
     if (!username && !email) {
-      return { mailingLists: [], committeeLookupFailed: false };
+      return { mailingLists: [], enrichmentFailed: false };
     }
 
     // Query-service `tags` matches any exact tag. Max page size returns up to 1000
@@ -646,7 +646,7 @@ export class MailingListService {
     const allMembers = Array.from(memberMap.values());
 
     if (allMembers.length === 0) {
-      return { mailingLists: [], committeeLookupFailed: false };
+      return { mailingLists: [], enrichmentFailed: false };
     }
 
     logger.debug(req, 'get_my_mailing_lists', 'Found user memberships', {
@@ -697,15 +697,18 @@ export class MailingListService {
     // Enrich the committees array with committee names. The groupsio_mailing_list index
     // emits committees as { uid } only, so the Linked Groups column on the Me-lens table
     // was rendering empty tags. One batched committee-service query fills in the names.
-    const committeeLookupFailed = await this.enrichCommitteeNames(req, result);
+    let enrichmentFailed = await this.enrichCommitteeNames(req, result);
+    const markEnrichmentFailed = (): void => {
+      enrichmentFailed = true;
+    };
 
     // The Me Lens table still uses the parent service URL when available.
     // Addresses use the list's indexed domain, even when this lookup fails.
-    const enrichedWithServices = (await this.enrichWithServices(req, result)) as MyMailingList[];
+    const enrichedWithServices = await this.enrichWithServices(req, result, markEnrichmentFailed);
 
     // Enrich with project data (name, slug, logo, etc.)
-    const mailingLists = await this.projectService.enrichWithProjectData(req, enrichedWithServices);
-    return { mailingLists, committeeLookupFailed };
+    const mailingLists = await this.projectService.enrichWithProjectData(req, enrichedWithServices, undefined, markEnrichmentFailed);
+    return { mailingLists, enrichmentFailed };
   }
 
   // ============================================
@@ -1099,7 +1102,7 @@ export class MailingListService {
    * Enriches mailing lists with service details
    * @description Fetches service data for mailing lists based on service_uid
    */
-  private async enrichWithServices(req: Request, mailingLists: GroupsIOMailingList[]): Promise<GroupsIOMailingList[]> {
+  private async enrichWithServices<T extends GroupsIOMailingList>(req: Request, mailingLists: T[], onBatchFailure?: () => void): Promise<T[]> {
     // Get unique service UIDs from all mailing lists
     const uniqueServiceUids = [...new Set(mailingLists.filter((ml) => ml.service_uid).map((ml) => ml.service_uid))];
 
@@ -1135,7 +1138,8 @@ export class MailingListService {
             batch_size: batch.length,
             err: error,
           });
-          return [] as GroupsIOService[];
+          onBatchFailure?.();
+          return [];
         })
       )
     );

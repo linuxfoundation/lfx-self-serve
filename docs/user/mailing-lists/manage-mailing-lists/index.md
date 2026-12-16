@@ -58,7 +58,7 @@ The list shows 10 mailing lists per page, and you can switch to 25 or 50. Lists 
 1. Find the list on the project or foundation page.
 2. Select **Join** at the end of the row.
 
-You are subscribed with the email address on your account, and you receive messages individually. You see "Joined mailing list" and "You have joined" followed by the list's name. It can take a moment for the page to show your new subscription.
+You are subscribed with the email address on your account, and you receive messages individually. You see "Joined mailing list" and "You have joined" followed by the list's name. The list shows that you are a member after joining. If you switch to **Me** before the subscription has finished loading, **Leave** may briefly be unavailable. Reopen **Mailing Lists** if you need to check again.
 
 **Join** only appears when:
 
