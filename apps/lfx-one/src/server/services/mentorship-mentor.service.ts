@@ -51,13 +51,18 @@ import {
   MENTORSHIP_MENTORS_PATH,
   MENTORSHIP_MENTOR_INVITES_PATH,
   MENTORSHIP_MENTOR_PROGRAM_MENTEE_STATUSES,
-  MENTORSHIP_MENTOR_TERM_TASK_READ_CONCURRENCY,
   MENTORSHIP_PROGRAM_APPLICATIONS_PAGE_SIZE,
   MENTORSHIP_PROGRAMS_PATH,
   MENTORSHIP_TASKS_PATH,
 } from '../constants';
 import { ConflictError, MicroserviceError, ResourceNotFoundError } from '../errors';
-import { isMentorshipNotProvisionedError, listAllMentorshipPages, proxyMentorshipRequest, readMentorshipLocalUserId } from '../helpers/mentorship-api.helper';
+import {
+  isMentorshipNotProvisionedError,
+  listAllMentorshipPages,
+  listMentorshipTermTasks,
+  proxyMentorshipRequest,
+  readMentorshipLocalUserId,
+} from '../helpers/mentorship-api.helper';
 import { saveMentorshipApplicationNote } from '../helpers/mentorship-application-note.helper';
 import { resolveMentorshipGithubProfileLink, resolveMentorshipPrimaryEmail } from '../helpers/mentorship-lfx-profile.helper';
 import { mapMentorshipMentoringHistory, mapMentorshipMentorProfileDetails } from '../helpers/mentorship-mentor-profile.helper';
@@ -467,21 +472,12 @@ export class MentorshipMentorService {
   }
 
   /**
-   * Every task on the given terms of a program, at most `MENTORSHIP_MENTOR_TERM_TASK_READ_CONCURRENCY` terms at
-   * once, or `undefined` when the gateway refuses the caller a term's listing.
+   * Every task on the given terms of a program (`listMentorshipTermTasks`), or `undefined` when the gateway refuses the
+   * caller a term's listing.
    */
   private async findProgramTasks(req: Request, programPath: string, termIds: readonly string[]): Promise<MentorshipUpstreamTask[] | undefined> {
-    const tasks: MentorshipUpstreamTask[] = [];
     try {
-      for (let start = 0; start < termIds.length; start += MENTORSHIP_MENTOR_TERM_TASK_READ_CONCURRENCY) {
-        const batch = termIds.slice(start, start + MENTORSHIP_MENTOR_TERM_TASK_READ_CONCURRENCY);
-        const batchTasks = await Promise.all(
-          batch.map((termId) =>
-            listAllMentorshipPages<MentorshipUpstreamTask>(this.microserviceProxy, req, `${programPath}/terms/${encodeURIComponent(termId)}/tasks`)
-          )
-        );
-        tasks.push(...batchTasks.flat());
-      }
+      return await listMentorshipTermTasks(this.microserviceProxy, req, programPath, termIds);
     } catch (error) {
       if (error instanceof MicroserviceError && error.statusCode === 403) {
         logger.warning(req, 'mentorship_get_mentor_program', 'Term task listing refused; reading each mentee application instead', {
@@ -491,7 +487,6 @@ export class MentorshipMentorService {
       }
       throw error;
     }
-    return tasks;
   }
 
   /**

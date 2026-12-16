@@ -67,7 +67,6 @@ import {
   MENTORSHIP_ADMIN_APPLICATIONS_MAX_LIMIT,
   MENTORSHIP_ADMIN_MENTEE_STATUS_FILTER_TO_UPSTREAM,
   MENTORSHIP_ADMIN_TASKS_MAX_LIMIT,
-  MENTORSHIP_ADMIN_TERM_TASK_READ_CONCURRENCY,
   MENTORSHIP_ADMIN_TERMS_MAX_LIMIT,
   MENTORSHIP_ADMIN_WITHDRAWABLE_STATUSES,
   MENTORSHIP_APPLICATIONS_PATH,
@@ -85,6 +84,7 @@ import {
 import {
   isMentorshipNotProvisionedError,
   listAllMentorshipPages,
+  listMentorshipTermTasks,
   proxyMentorshipRequest,
   readMentorshipPages,
   withoutQueryInErrorPath,
@@ -723,11 +723,11 @@ export class MentorshipAdminService {
   }
 
   /**
-   * The export's file link columns, from each exported term's tasks read once (`GET /programs/{id}/terms/{termId}/tasks`,
-   * which upstream opens to the program's managers), `MENTORSHIP_ADMIN_TERM_TASK_READ_CONCURRENCY` terms at once, instead
-   * of one tasks read per application. A failed read fails the export, since a missing link would read as a mentee who
-   * uploaded nothing. Links are absolute, so without `PCC_BASE_URL` the export has no link columns; a row whose term id
-   * is not a UUID gets no links, as that id would go into the path.
+   * The export's file link columns, from each exported term's tasks read once (`listMentorshipTermTasks`) instead of one
+   * tasks read per application. A failed read fails the export, since a missing link would read as a mentee who uploaded
+   * nothing. A term with more tasks than the page cap (5,000) is logged and linked from the tasks read: failing would leave
+   * no export at all, and no status filter narrows a term's tasks. Links are absolute, so without `PCC_BASE_URL` the
+   * export has no link columns; a row whose term id is not a UUID gets no links, as that id would go into the path.
    */
   private async readExportFileLinks(
     req: Request,
@@ -754,16 +754,7 @@ export class MentorshipAdminService {
     }
 
     const programPath = `${MENTORSHIP_PROGRAMS_PATH}/${encodeURIComponent(programId)}`;
-    const tasks: MentorshipUpstreamTask[] = [];
-    for (let start = 0; start < validTermIds.length; start += MENTORSHIP_ADMIN_TERM_TASK_READ_CONCURRENCY) {
-      const batch = validTermIds.slice(start, start + MENTORSHIP_ADMIN_TERM_TASK_READ_CONCURRENCY);
-      const batchTasks = await Promise.all(
-        batch.map((termId) =>
-          listAllMentorshipPages<MentorshipUpstreamTask>(this.microserviceProxy, req, `${programPath}/terms/${encodeURIComponent(termId)}/tasks`)
-        )
-      );
-      tasks.push(...batchTasks.flat());
-    }
+    const tasks = await listMentorshipTermTasks(this.microserviceProxy, req, programPath, validTermIds);
 
     const fileLinks = toMentorshipAdminMenteesExportFileLinks(
       rows.map((row) => row.application_id),

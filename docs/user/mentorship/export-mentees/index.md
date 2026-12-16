@@ -51,7 +51,7 @@ The links let you and the program's mentors review applicants together, for exam
 1. Select a link. If you are not signed in to LFX, sign in when asked.
 2. The page downloads the file. Select **Download again** if you need another copy.
 
-A link keeps working while the file is there. If the mentee replaces or removes the file, download the mentee list again for up-to-date links.
+A link always opens the mentee's current file for that task, so it keeps working when they replace the file. If they remove it, the link stops working; download the mentee list again for up-to-date links.
 
 **Filtering or searching the table does not narrow the export.** The download takes only the tab you are on and the status you pick in the download menu — a term filter or a search term you typed into the table is not sent. If a download comes back incomplete, narrow it by export status; there is no way to export a single term.
 
@@ -64,7 +64,7 @@ A link keeps working while the file is there. If the mentee replaces or removes 
 | "You don't have access to this program's mentees." | You are no longer a Program Admin on it.                                                                                                     |
 | "The download failed. Please try again."           | A transient failure.                                                                                                                         |
 | "You don't have access to this file"               | The account you signed in with is not a Program Admin or approved mentor of the program. Sign in with the right LF account.                  |
-| "This file is no longer available"                 | The mentee removed or replaced the file. Download the mentee list again for up-to-date links.                                                |
+| "This file is no longer available"                 | The mentee removed the file, or the task was deleted. Download the mentee list again for up-to-date links.                                   |
 
 ## Related
 

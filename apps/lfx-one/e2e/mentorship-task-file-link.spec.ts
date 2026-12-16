@@ -1,0 +1,93 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+/**
+ * The task file page behind the admin mentee export's file links (linuxfoundation/lfx-mentorship#530):
+ * `/mentorship/files/:taskId`.
+ *
+ * Opening the page downloads the task's file through `GET /api/mentorship/tasks/:taskId/file` and names it, Download
+ * again fetches it once more, and a refused, missing or failed read shows its own state instead. The file read is stubbed
+ * with synthetic data; the page is opened directly, as a link from a spreadsheet would open it.
+ *
+ * Prerequisites:
+ *   - Dev server reachable at the Playwright baseURL (default http://localhost:4200)
+ *   - apps/lfx-one/.env populated with TEST_USERNAME / TEST_PASSWORD (tests skip otherwise)
+ */
+
+import { MENTORSHIP_TASK_FILE_PAGE_PATH } from '@lfx-one/shared/constants/mentorship.constants';
+import { expect, Page, test } from '@playwright/test';
+
+import { skipWhenAuthMissing } from './helpers/auth.helper';
+import { MENTOR_PAGE_LOAD_TIMEOUT } from './helpers/mentor-profile.helper';
+import { stubTaskFile, TaskFileAnswer } from './helpers/mentorship-task-file-view.helper';
+
+test.beforeEach(() => skipWhenAuthMissing());
+
+test.setTimeout(60_000);
+
+const TASK_ID = 'd0e2e530-0000-4000-8000-000000000001';
+
+/** Opens the file page for `taskId` with the file read answering `answer`, and returns the task ids read. */
+async function openFilePage(page: Page, answer?: TaskFileAnswer, taskId = TASK_ID): Promise<string[]> {
+  const reads = await stubTaskFile(page, answer);
+  await page.goto(`${MENTORSHIP_TASK_FILE_PAGE_PATH}/${taskId}`, { waitUntil: 'domcontentloaded' });
+  return reads;
+}
+
+test.describe('Task file page', () => {
+  test('downloads the file on opening and names it', async ({ page }) => {
+    const download = page.waitForEvent('download', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+
+    const reads = await openFilePage(page, { fileName: 'resume.pdf' });
+
+    expect((await download).suggestedFilename()).toBe('resume.pdf');
+    await expect(page.getByTestId('mentorship-task-file-downloaded')).toContainText('File downloaded', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    await expect(page.getByTestId('mentorship-task-file-downloaded-message')).toHaveText('resume.pdf is in your downloads.');
+    expect(reads).toEqual([TASK_ID]);
+  });
+
+  test('downloads the file again on Download again', async ({ page }) => {
+    const reads = await openFilePage(page);
+    await expect(page.getByTestId('mentorship-task-file-downloaded')).toBeVisible({ timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    const download = page.waitForEvent('download');
+
+    await page.getByRole('button', { name: 'Download again' }).click();
+
+    await download;
+    expect(reads).toEqual([TASK_ID, TASK_ID]);
+  });
+
+  test('tells a reader without access to the program that they cannot open the file', async ({ page }) => {
+    await openFilePage(page, { status: 403 });
+
+    const state = page.getByTestId('mentorship-task-file-forbidden');
+    await expect(state).toContainText("You don't have access to this file", { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    await expect(state).toContainText('Only Program Admins and approved mentors');
+  });
+
+  test('says a removed file is no longer available', async ({ page }) => {
+    await openFilePage(page, { status: 404 });
+
+    await expect(page.getByTestId('mentorship-task-file-not-found')).toContainText('This file is no longer available', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+  });
+
+  test('offers Try again after a failed read, and downloads the file on it', async ({ page }) => {
+    await openFilePage(page, { status: 503 });
+    await expect(page.getByTestId('mentorship-task-file-error')).toContainText('Something went wrong', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+
+    await page.unroute('**/api/mentorship/tasks/*/file');
+    await stubTaskFile(page);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await download;
+    await expect(page.getByTestId('mentorship-task-file-downloaded')).toBeVisible();
+  });
+
+  test('says a link with a malformed task id is not available, without reading anything', async ({ page }) => {
+    const reads = await openFilePage(page, undefined, 'not-a-task');
+
+    await expect(page.getByTestId('mentorship-task-file-not-found')).toBeVisible({ timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    expect(reads).toEqual([]);
+  });
+});

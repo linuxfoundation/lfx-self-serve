@@ -369,6 +369,37 @@ describe('MentorshipTaskFileService', () => {
       expect(add).not.toHaveBeenCalled();
     });
 
+    it('saveFile saves the file and emits its name', () => {
+      downloadTaskFile.mockReturnValueOnce(of(responseWith(new Blob(['data']), 'attachment; filename="report.pdf"')));
+      const names: string[] = [];
+
+      service.saveFile(TASK_ID).subscribe((name) => names.push(name));
+
+      expect(names).toEqual(['report.pdf']);
+      expect(savedAs).toEqual(['report.pdf']);
+    });
+
+    it('saveFile emits the name but saves nothing when the response has no body', () => {
+      downloadTaskFile.mockReturnValueOnce(of(responseWith(null, 'attachment; filename="report.pdf"')));
+      const names: string[] = [];
+
+      service.saveFile(TASK_ID).subscribe((name) => names.push(name));
+
+      expect(names).toEqual(['report.pdf']);
+      expect(savedAs).toEqual([]);
+    });
+
+    it('saveFile hands a failure to the caller without a toast', () => {
+      downloadTaskFile.mockReturnValueOnce(throwError(() => httpError(403, new Blob(['{}']))));
+      const errors: unknown[] = [];
+
+      service.saveFile(TASK_ID).subscribe({ error: (err: unknown) => errors.push(err) });
+
+      expect(errors).toHaveLength(1);
+      expect((errors[0] as HttpErrorResponse).status).toBe(403);
+      expect(add).not.toHaveBeenCalled();
+    });
+
     it.each([403, 404, 503])('toasts the mapped copy for a %i', (status) => {
       downloadTaskFile.mockReturnValueOnce(throwError(() => httpError(status, new Blob(['{"error":"upstream text"}']))));
 
