@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ORG_SEARCH_CDP_PARTIAL_PARAM } from '@lfx-one/shared/constants';
+import { ORG_SEARCH_CDP_PARTIAL_PARAM, ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY } from '@lfx-one/shared/constants';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
@@ -20,7 +20,8 @@ export class OrganizationController {
   /**
    * GET /organizations/search
    * `cdp_partial=true` (the work-history dialogs only) adds CDP companies matched on part of their name; absent, the
-   * answer is unchanged. Any other value is a 400.
+   * answer is unchanged. Any other value is a 400. Over the per-user budget (`orgSearchCdpPartialRateLimiter`) the
+   * opt-in is dropped and the answer is the one an absent flag gets.
    */
   public async searchOrganizations(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { query } = req.query;
@@ -67,7 +68,8 @@ export class OrganizationController {
         next(validationError);
         return;
       }
-      const includeCdpPartial = cdpPartial === 'true';
+      const cdpPartialRateLimited = cdpPartial === 'true' && res.locals?.[ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY] === true;
+      const includeCdpPartial = cdpPartial === 'true' && !cdpPartialRateLimited;
 
       // Search for organizations
       const suggestions = await this.organizationService.searchOrganizationsWithCdp(req, trimmedQuery, { includeCdpPartial });
@@ -76,6 +78,7 @@ export class OrganizationController {
       logger.success(req, 'search_organizations', startTime, {
         result_count: suggestions.length,
         cdp_partial: includeCdpPartial,
+        cdp_partial_rate_limited: cdpPartialRateLimited,
       });
 
       // Send the results to the client

@@ -38,7 +38,7 @@ If you have no entries yet, the card shows _No work history yet_ — _Add the co
    - **Company** — search for your employer and pick it. Many companies LFX already knows are listed under their registered name, so typing part of the name, or the full legal name (for example, _Acme Motors, Inc._), can find them. If yours isn't listed, you can add it with its website.
      Among LFX search results, exact matches appear before partial matches.
      If several matches have the same name and no website listed, those suggestions can’t be selected. Search by your employer’s website to tell them apart.
-     If suggestions stop appearing after several rapid searches, wait a minute and try again.
+     After many searches in a short time, partial-name matches pause for about a minute; other suggestions keep appearing.
    - **Job title** — for example, `Senior Software Engineer`.
    - **Start date** — month and year.
    - **End date** — month and year, or select **I currently work here** to mark it as your current role. This hides and clears the end date.

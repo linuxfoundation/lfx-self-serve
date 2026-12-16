@@ -63,9 +63,15 @@ export const CDP_COMPANY_TYPEAHEAD_MAX_ROWS = 8;
  */
 export const ORG_SEARCH_CDP_PARTIAL_PARAM = 'cdp_partial';
 
-/** Per-user budget for the warehouse-backed opt-in, per pod. */
+/**
+ * Per-user budget for the warehouse-backed opt-in, per pod. Over budget, the search still answers, without the CDP
+ * partial matches (`orgSearchCdpPartialRateLimiter` marks the request; the controller drops the opt-in).
+ */
 export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX = 60;
+
+/** `res.locals` flag `orgSearchCdpPartialRateLimiter` sets on an over-budget opted-in search. */
+export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY = 'orgSearchCdpPartialRateLimited';
 
 /**
  * Pages a CDP company can offer, in navigation order. `overview`, `projects` and `people` are the Company Lens Overview,

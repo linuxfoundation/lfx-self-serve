@@ -5,6 +5,7 @@ import {
   ORG_SEARCH_CDP_PARTIAL_PARAM,
   ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX,
   ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS,
+  ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY,
   COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX,
   COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
@@ -387,14 +388,20 @@ export const impersonationSearchRateLimiter = rateLimit({
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 
-/** Budget the work-history warehouse lookup per signed-in user and pod, leaving other company searches alone. */
+/**
+ * Budget the work-history warehouse lookup per signed-in user and pod, leaving other company searches alone.
+ * Over budget it never rejects: it marks `res.locals` and lets the request through, and the controller drops only
+ * the CDP partial-name lookup, so the directory and exact CDP suggestions still answer.
+ */
 export const orgSearchCdpPartialRateLimiter = rateLimit({
   windowMs: ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS,
   max: ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
-  statusCode: 429,
-  message: { error: 'Too many searches. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  handler: (_req, res, next) => {
+    res.locals[ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY] = true;
+    next();
+  },
   skip: (req) => req.query[ORG_SEARCH_CDP_PARTIAL_PARAM] !== 'true',
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });

@@ -22,7 +22,11 @@ import {
   voteLinkRateLimiter,
   shareKitMemberRateLimiter,
 } from './rate-limit.middleware';
-import { ORG_SEARCH_CDP_PARTIAL_PARAM, ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/cdp-company.constants';
+import {
+  ORG_SEARCH_CDP_PARTIAL_PARAM,
+  ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX,
+  ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY,
+} from '../../../../../packages/shared/src/constants/cdp-company.constants';
 import { COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/committees.constants';
 import { IMPERSONATION_SEARCH_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/impersonation.constants';
 import { MEETING_EXPORT_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/meeting-export-document.constants';
@@ -122,6 +126,7 @@ function buildRes(): Response & { statusCode?: number; headers: Record<string, s
     on: vi.fn(),
     // express-rate-limit registers its close/finish/error handlers with `once` when skipFailedRequests is set.
     once: vi.fn(),
+    locals: {} as Record<string, unknown>,
   };
 
   return res as unknown as Response & { statusCode?: number; headers: Record<string, string> };
@@ -146,6 +151,7 @@ async function request(
   statusCode?: number;
   headers: Record<string, string>;
   body: unknown;
+  locals: Record<string, unknown>;
 }> {
   const req = buildReq(opts);
   const res = buildRes();
@@ -175,6 +181,7 @@ async function request(
     headers: res.headers,
     // `undefined` when the limiter let the request through — it only writes a body on reject.
     body: sent.mock.calls[0]?.[0],
+    locals: res.locals,
   };
 }
 
@@ -419,18 +426,21 @@ describe('impersonationSearchRateLimiter', () => {
 });
 
 describe('orgSearchCdpPartialRateLimiter', () => {
-  it('limits only opted-in searches, by signed-in subject rather than IP', async () => {
+  it('marks, never rejects, opted-in searches over the budget, by signed-in subject rather than IP', async () => {
     const sub = testSub();
     const query = { [ORG_SEARCH_CDP_PARTIAL_PARAM]: 'true' };
     for (let attempt = 0; attempt < ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX; attempt++) {
-      expect((await request({ sub, query }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
+      const within = await request({ sub, query }, orgSearchCdpPartialRateLimiter);
+      expect(within.allowed).toBe(true);
+      expect(within.locals[ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY]).toBeUndefined();
     }
 
-    const rejected = await request({ sub, query, ip: '203.0.113.11' }, orgSearchCdpPartialRateLimiter);
-    expect(rejected.allowed).toBe(false);
-    expect(rejected.statusCode).toBe(429);
-    expect(rejected.body).toMatchObject({ code: 'RATE_LIMITED' });
-    expect((await request({ sub }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
+    const over = await request({ sub, query, ip: '203.0.113.11' }, orgSearchCdpPartialRateLimiter);
+    expect(over.allowed).toBe(true);
+    expect(over.statusCode).toBeUndefined();
+    expect(over.body).toBeUndefined();
+    expect(over.locals[ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY]).toBe(true);
+    expect((await request({ sub }, orgSearchCdpPartialRateLimiter)).locals[ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY]).toBeUndefined();
     expect((await request({ sub, query: { [ORG_SEARCH_CDP_PARTIAL_PARAM]: ['true', 'true'] } }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
     expect((await request({ sub: `${sub}-other`, query }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
   });
