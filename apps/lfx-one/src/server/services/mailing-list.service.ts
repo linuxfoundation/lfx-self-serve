@@ -623,7 +623,7 @@ export class MailingListService {
     // memberships per search; records may carry either or both identity tags (#6982).
     const identityTags = [email && `email:${email}`, username && `username:${username}`].filter((tag): tag is string => !!tag);
     // failOnPartial: a partial membership set would offer Join on lists the user already belongs
-    // to, so a failed later page fails the request, like the list batches below (D-3).
+    // to, so a failed later page fails the request, like the list batches below.
     const members = await fetchAllQueryResources<MailingListMember>(
       req,
       (pageToken) =>

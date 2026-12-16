@@ -911,7 +911,7 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
     expect(tagsOf(callsOfType('groupsio_member')[0][4])).toEqual(['email:self@example.com']);
   });
 
-  it('fails the request when a list batch fails, instead of hiding lists (D-3)', async () => {
+  it('fails the request when a list batch fails, instead of hiding lists', async () => {
     routeQueries({ members: [memberFor(0), memberFor(1)], listError: new Error('query service down') });
 
     await expect(service.getMyMailingLists(req)).rejects.toThrow('query service down');

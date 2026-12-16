@@ -35,6 +35,7 @@ describe('MailingListDashboardComponent service visibility', () => {
     stateOnly?: boolean;
     lens?: 'me' | 'project';
     initialMembershipFailure?: boolean;
+    persona?: string;
   }) {
     const getServicesByProject = vi.fn(() => of(options.services));
     const getInheritedServices = vi.fn(() => of(options.inherited ?? []));
@@ -60,7 +61,15 @@ describe('MailingListDashboardComponent service visibility', () => {
             withPendingSelfMemberships: (lists: unknown) => lists,
           },
         },
-        { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(false), hasProjectRole: signal(false) } },
+        {
+          provide: PersonaService,
+          useValue: {
+            personaLoaded: signal(true),
+            hasBoardRole: signal(false),
+            hasProjectRole: signal(false),
+            currentPersona: signal(options.persona ?? 'contributor'),
+          },
+        },
         { provide: LensService, useValue: { activeLens: signal(options.lens ?? 'project') } },
         { provide: MessageService, useValue: { add: vi.fn() } },
       ],
@@ -171,6 +180,48 @@ describe('MailingListDashboardComponent service visibility', () => {
     expect(element.querySelector('[data-testid="mailing-list-me-empty-state"]')).not.toBeNull();
     expect(element.querySelector('[data-testid="mailing-lists-me-stats"]')).not.toBeNull();
     expect(document.activeElement).toBe(element.querySelector('[aria-label="Mailing list subscriptions"]'));
+  });
+
+  it('tells readers why Join is hidden outside Me and retries without the cache', async () => {
+    const { fixture, element, getMyMailingLists } = await createComponent({ services: [service], lists, initialMembershipFailure: true });
+
+    expect(element.querySelector('[data-testid="mailing-list-membership-notice"] [role="alert"]')?.textContent).toContain(
+      'Unable to check your subscriptions, so Join is hidden.'
+    );
+    expect(element.querySelector('lfx-mailing-list-table')).not.toBeNull();
+
+    const retry = element.querySelector<HTMLButtonElement>('[data-testid="mailing-list-membership-notice-retry"] button')!;
+    retry.focus();
+    retry.click();
+    await fixture.whenStable();
+
+    expect(getMyMailingLists).toHaveBeenCalledTimes(2);
+    expect(getMyMailingLists).toHaveBeenLastCalledWith({ skipCache: true });
+    expect(element.querySelector('[data-testid="mailing-list-membership-notice"]')).toBeNull();
+    expect(document.activeElement).toBe(element.querySelector('[role="region"]'));
+  });
+
+  it('restores focus to the notice Retry after a repeated failure outside Me', async () => {
+    const { fixture, element, getMyMailingLists } = await createComponent({ services: [service], lists, initialMembershipFailure: true });
+    const pending = new Subject<never[]>();
+    getMyMailingLists.mockReturnValueOnce(pending);
+    const retry = () => element.querySelector<HTMLButtonElement>('[data-testid="mailing-list-membership-notice-retry"] button')!;
+    retry().focus();
+    retry().click();
+    await fixture.whenStable();
+
+    pending.error(new Error('Still unavailable'));
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(retry());
+  });
+
+  it.each([
+    ['maintainers', { canWrite: true }],
+    ['board members', { persona: 'board-member' }],
+  ])('does not show the Join notice to %s, who never see Join', async (_label, extra) => {
+    const { element } = await createComponent({ services: [service], lists, initialMembershipFailure: true, ...extra });
+
+    expect(element.querySelector('[data-testid="mailing-list-membership-notice"]')).toBeNull();
   });
 
   it('restores focus to Retry after a repeated failure', async () => {

@@ -97,6 +97,10 @@ export class MailingListDashboardComponent {
   // Complex computed/toSignal signals
   public readonly project: Signal<ProjectContext | null> = this.initProject();
   protected readonly canWrite = this.projectContextService.canWrite;
+  /** Readers lose Join when memberships fail to load; maintainers and board members never see Join, so they need no notice. */
+  protected readonly showMembershipNotice: Signal<boolean> = computed(
+    () => !this.isMeLens() && this.myMailingListsError() && !this.canWrite() && this.personaService.currentPersona() !== 'board-member'
+  );
   public readonly mailingLists: Signal<GroupsIOMailingList[]> = this.initMailingLists();
   private readonly indexedMyMailingLists = this.initMyMailingLists();
   public readonly myMailingLists: Signal<MyMailingList[]> = computed(() => this.mailingListService.withPendingSelfMemberships(this.indexedMyMailingLists()));
@@ -451,7 +455,8 @@ export class MailingListDashboardComponent {
           this.myMailingListsLoading.set(true);
           this.myMailingListsError.set(false);
           return this.mailingListService.getMyMailingLists({ skipCache: index > 0 }).pipe(
-            catchError(() => {
+            catchError((error) => {
+              console.error('Failed to load my mailing lists', error);
               this.myMailingListsError.set(true);
               afterNextRender(
                 () => {

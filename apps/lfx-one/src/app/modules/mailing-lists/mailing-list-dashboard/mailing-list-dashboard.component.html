@@ -78,9 +78,24 @@
     <div
       #membershipContent
       class="min-h-[400px]"
-      [attr.tabindex]="isMeLens() ? -1 : null"
-      [attr.role]="isMeLens() ? 'region' : null"
-      [attr.aria-label]="isMeLens() ? 'Mailing list subscriptions' : null">
+      tabindex="-1"
+      role="region"
+      [attr.aria-label]="isMeLens() ? 'Mailing list subscriptions' : mailingListLabelPlural">
+      @if (showMembershipNotice()) {
+        <div
+          class="mb-4 flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3"
+          data-testid="mailing-list-membership-notice">
+          <p class="text-sm text-gray-600" role="alert">Unable to check your subscriptions, so Join is hidden.</p>
+          <lfx-button
+            #membershipRetry
+            label="Retry"
+            icon="fa-light fa-arrow-rotate-right"
+            severity="secondary"
+            size="small"
+            (onClick)="retryMyMailingLists()"
+            data-testid="mailing-list-membership-notice-retry" />
+        </div>
+      }
       @if (!isMeLens() && mailingLists().length === 0 && project()?.uid) {
         <lfx-empty-state
           icon="fa-light fa-envelope"
