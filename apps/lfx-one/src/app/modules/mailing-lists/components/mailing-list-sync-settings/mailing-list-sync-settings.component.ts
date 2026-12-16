@@ -18,7 +18,7 @@ import { FeatureFlagService } from '@services/feature-flag.service';
 import { MailingListService } from '@services/mailing-list.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { MessageService } from 'primeng/api';
-import { catchError, finalize, map, of, switchMap, take } from 'rxjs';
+import { catchError, finalize, map, of, switchMap, take, throwError } from 'rxjs';
 
 /**
  * Sync Settings section for the mailing list view page (#4024) — the ON/OFF toggle and direction
@@ -289,13 +289,21 @@ export class MailingListSyncSettingsComponent {
 
   private save(syncMode: MailingListSyncMode): void {
     const ml = this.mailingList();
+    // Captured now: the input can move to another list while the read below is in flight.
+    const committeeUid = this.committee()?.uid ?? null;
     this.saving.set(true);
     this.savingUid.set(ml.uid);
     // `ml` is an input snapshot with no ETag, so read the record fresh and save from that read with its ETag.
     this.mailingListService
       .getMailingListForEdit(ml.uid)
       .pipe(
-        switchMap(({ mailingList: fresh, etag }) => this.mailingListService.updateMailingList(ml.uid, this.buildUpdatePayload(fresh, syncMode), etag)),
+        switchMap(({ mailingList: fresh, etag }) => {
+          // The committee link is read from the fresh record too: if it was unlinked or relinked since the snapshot, saving would restore it.
+          if (committeeUid && Array.isArray(fresh.committees) && !fresh.committees.some((c) => c.uid === committeeUid)) {
+            return throwError(() => ({ status: 412 }));
+          }
+          return this.mailingListService.updateMailingList(ml.uid, this.buildUpdatePayload(fresh, syncMode, committeeUid), etag);
+        }),
         catchError((error) => {
           console.error('Failed to update mailing list sync settings', error);
           this.messageService.add(
@@ -363,7 +371,7 @@ export class MailingListSyncSettingsComponent {
   // mailing-list-manage.component.ts, both of which already send every field for this reason) —
   // sending only `{ sync_mode }` drops `committee_uid`/`service_id`, which upstream rejects
   // (`sync_mode requires committee_uid`) whenever a committee is linked.
-  private buildUpdatePayload(ml: GroupsIOMailingList, syncMode: MailingListSyncMode): Partial<CreateMailingListRequest> {
+  private buildUpdatePayload(ml: GroupsIOMailingList, syncMode: MailingListSyncMode, committeeUid: string | null): Partial<CreateMailingListRequest> {
     return {
       name: ml.group_name,
       public: ml.public,
@@ -372,7 +380,7 @@ export class MailingListSyncSettingsComponent {
       description: ml.description,
       title: ml.title,
       service_id: ml.service_uid,
-      committee_uid: this.committee()?.uid ?? null,
+      committee_uid: committeeUid,
       subject_tag: ml.subject_tag,
       writers: ml.writers,
       auditors: ml.auditors,

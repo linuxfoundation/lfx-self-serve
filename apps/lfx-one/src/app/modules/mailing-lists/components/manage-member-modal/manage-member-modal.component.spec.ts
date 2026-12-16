@@ -9,7 +9,7 @@ import type { MailingListMember } from '@lfx-one/shared/interfaces';
 import { MailingListService } from '@services/mailing-list.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ManageMemberModalComponent } from './manage-member-modal.component';
@@ -114,6 +114,31 @@ describe('ManageMemberModalComponent edit (If-Match)', () => {
 
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it('holds the save until the edit read settles, then sends its ETag', () => {
+    const read = new Subject<{ member: MailingListMember; etag: string | null }>();
+    getMemberForEdit.mockReturnValue(read);
+    const component = create();
+
+    component.onSubmit();
+
+    expect((component as unknown as { editReadPending: () => boolean }).editReadPending()).toBe(true);
+    expect(updateMember).not.toHaveBeenCalled();
+
+    read.next({ member: FRESH, etag: '7' });
+    read.complete();
+    component.onSubmit();
+
+    expect((component as unknown as { editReadPending: () => boolean }).editReadPending()).toBe(false);
+    expect(updateMember).toHaveBeenCalledWith('list-1', 'member-1', expect.anything(), '7');
+  });
+
+  it('releases the save when the edit read fails', () => {
+    getMemberForEdit.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    const component = create();
+
+    expect((component as unknown as { editReadPending: () => boolean }).editReadPending()).toBe(false);
   });
 
   it('saves without If-Match when the edit read failed', () => {

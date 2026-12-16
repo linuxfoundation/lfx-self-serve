@@ -307,6 +307,37 @@ describe('MailingListMembersComponent member edits (If-Match)', () => {
     );
   });
 
+  it('shows the saved row from the fresh read plus the change, not the old row snapshot', async () => {
+    const component = await mount();
+
+    component.onRoleChange(ROW, MailingListMemberModStatus.MODERATOR);
+
+    expect(component.members()[0]).toMatchObject({
+      mod_status: MailingListMemberModStatus.MODERATOR,
+      delivery_mode: MailingListMemberDeliveryMode.DIGEST,
+      organization: 'Fresh Org',
+    });
+  });
+
+  it('ignores a second change to a member while its first save is in flight', async () => {
+    const component = await mount();
+    const pending = new Subject<unknown>();
+    updateMember.mockReturnValue(pending);
+
+    component.onRoleChange(ROW, MailingListMemberModStatus.MODERATOR);
+    component.onDeliveryModeChange(ROW, MailingListMemberDeliveryMode.NONE);
+
+    expect(component.savingMemberUids().has('member-1')).toBe(true);
+    expect(getMemberForEdit).toHaveBeenCalledTimes(1);
+
+    pending.next({});
+    pending.complete();
+    expect(component.savingMemberUids().has('member-1')).toBe(false);
+
+    component.onDeliveryModeChange(ROW, MailingListMemberDeliveryMode.NONE);
+    expect(getMemberForEdit).toHaveBeenCalledTimes(2);
+  });
+
   it('makes no read or write when the value is unchanged', async () => {
     const component = await mount();
 

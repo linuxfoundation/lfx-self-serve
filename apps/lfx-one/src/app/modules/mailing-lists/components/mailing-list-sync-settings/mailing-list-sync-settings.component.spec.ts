@@ -3,6 +3,7 @@
 
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MAILING_LIST_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MailingListAudienceAccess, MailingListSyncMode } from '@lfx-one/shared/enums';
 import type { GroupsIOMailingList } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
@@ -162,6 +163,19 @@ describe('MailingListSyncSettingsComponent', () => {
 
     expect(consoleErrorSpy).toHaveBeenCalled();
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+    consoleErrorSpy.mockRestore();
+  });
+
+  it('does not write, and shows the stale-record message, when the committee was unlinked after the snapshot', async () => {
+    await render(baseList);
+    getMailingListForEdit.mockReturnValueOnce(of({ mailingList: { ...baseList, committees: [] }, etag: '3' }));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    fixture.componentInstance['onToggleChange'](false);
+    await fixture.whenStable();
+
+    expect(updateMailingList).not.toHaveBeenCalled();
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
     consoleErrorSpy.mockRestore();
   });
 

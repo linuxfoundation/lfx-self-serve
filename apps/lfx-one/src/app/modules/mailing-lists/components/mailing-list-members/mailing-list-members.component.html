@@ -117,6 +117,7 @@
               [options]="deliveryModeOptions"
               color="gray"
               [testIdPrefix]="'member-delivery-mode-' + member.uid"
+              [disabled]="savingMemberUids().has(member.uid)"
               (onChange)="onDeliveryModeChange(member, $event)">
             </lfx-select-chip>
           </td>
@@ -128,6 +129,7 @@
               [options]="roleOptions"
               [color]="member.mod_status === 'moderator' ? 'purple' : 'blue'"
               [testIdPrefix]="'member-role-' + member.uid"
+              [disabled]="savingMemberUids().has(member.uid)"
               (onChange)="onRoleChange(member, $event)">
             </lfx-select-chip>
           </td>

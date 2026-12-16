@@ -61,6 +61,8 @@ export class MailingListMembersComponent {
   public loading = signal<boolean>(true);
   public error = signal<boolean>(false);
   public deletingUid = signal<string | null>(null);
+  // Members with a save in flight. A second change to the same member waits, since it would read the ETag the first save is about to consume.
+  public savingMemberUids = signal<ReadonlySet<string>>(new Set());
 
   // Computed
   public memberCount = computed(() => this.members().length);
@@ -104,12 +106,12 @@ export class MailingListMembersComponent {
   }
 
   public onDeliveryModeChange(member: MailingListMember, mode: MailingListMemberDeliveryMode): void {
-    if (member.delivery_mode === mode) return;
+    if (member.delivery_mode === mode || this.savingMemberUids().has(member.uid)) return;
     this.updateMember({ ...member, delivery_mode: mode }, { delivery_mode: mode }, 'Delivery mode updated', 'Failed to update delivery mode');
   }
 
   public onRoleChange(member: MailingListMember, role: MailingListMemberModStatus): void {
-    if (member.mod_status === role) return;
+    if (member.mod_status === role || this.savingMemberUids().has(member.uid)) return;
     this.updateMember({ ...member, mod_status: role }, { mod_status: role }, 'Role updated', 'Failed to update role');
   }
 
@@ -254,10 +256,14 @@ export class MailingListMembersComponent {
     const ml = this.mailingList();
     if (!ml) return;
 
+    this.setMemberSaving(updatedMember.uid, true);
+    // The row the table shows after the save: the fresh read with only `change` applied, not the older row snapshot.
+    let savedRow: MailingListMember = updatedMember;
     this.mailingListService
       .getMemberForEdit(ml.uid, updatedMember.uid)
       .pipe(
         switchMap(({ member: fresh, etag }) => {
+          savedRow = { ...updatedMember, ...fresh, ...change };
           // Build the complete update payload - PUT requires all fields
           const updatePayload: UpdateMailingListMemberRequest = {
             name: fresh.name || [fresh.first_name, fresh.last_name].filter(Boolean).join(' ') || undefined,
@@ -268,11 +274,12 @@ export class MailingListMembersComponent {
             ...change,
           };
           return this.mailingListService.updateMember(ml.uid, updatedMember.uid, updatePayload, etag);
-        })
+        }),
+        finalize(() => this.setMemberSaving(updatedMember.uid, false))
       )
       .subscribe({
         next: () => {
-          const updatedMembers = this.members().map((m) => (m.uid === updatedMember.uid ? updatedMember : m));
+          const updatedMembers = this.members().map((m) => (m.uid === updatedMember.uid ? savedRow : m));
           this.members.set(updatedMembers);
           this.messageService.add({
             severity: 'success',
@@ -288,6 +295,13 @@ export class MailingListMembersComponent {
           );
         },
       });
+  }
+
+  private setMemberSaving(uid: string, saving: boolean): void {
+    const next = new Set(this.savingMemberUids());
+    if (saving) next.add(uid);
+    else next.delete(uid);
+    this.savingMemberUids.set(next);
   }
 
   // Filter initialization methods

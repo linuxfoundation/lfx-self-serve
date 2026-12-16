@@ -129,6 +129,8 @@ export class GroupComposerComponent {
   protected readonly mailingListsLoadFailed = signal(false);
   protected readonly mailingListsLoading = signal(false);
   private readonly mailingListsAttempt = signal(0);
+  /** Set when the list link was refused because the list changed after it was picked (HTTP 412). */
+  private linkRefused = false;
 
   // Form state isn't a signal; its event stream makes everything read from it below reactive.
   private readonly formEvent = toSignal(this.form.events);
@@ -253,6 +255,7 @@ export class GroupComposerComponent {
     };
     const members = this.members();
 
+    this.linkRefused = false;
     this.submitting.set(true);
     this.committeeService
       .createCommittee(payload)
@@ -348,7 +351,7 @@ export class GroupComposerComponent {
   }
 
   private onCreated(committee: Committee, name: string, total: number, linked: boolean, failed: number): void {
-    this.toast.show(getGroupCreatedToast(name, total, linked, failed));
+    this.toast.show(getGroupCreatedToast(name, total, linked, failed, this.linkRefused));
     void this.router.navigate(getGroupCommands(committee) ?? ['/groups', committee.uid]).finally(() => this.composer.close());
   }
 
@@ -374,6 +377,7 @@ export class GroupComposerComponent {
       map(() => true),
       catchError((error: unknown) => {
         console.error('Failed to link the mailing list to the new group', error);
+        this.linkRefused = (error as { status?: number })?.status === 412;
         return of(false);
       })
     );

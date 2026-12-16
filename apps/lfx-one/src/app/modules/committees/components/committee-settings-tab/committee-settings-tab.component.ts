@@ -23,6 +23,7 @@ import { CommitteeMemberVisibility, CommitteeMemberVotingStatus, MailingListSync
 import {
   MAILING_LIST_ACCESS_DENIED_MESSAGE,
   MAILING_LIST_COMMITTEE_SYNC_ENABLED_FLAG,
+  MAILING_LIST_STALE_WRITE_MESSAGE,
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
 } from '@lfx-one/shared/constants';
@@ -1224,6 +1225,9 @@ export class CommitteeSettingsTabComponent {
   }
 
   private getMlErrorDetail(err: any, fallback: string): string {
+    if (err?.status === 412) {
+      return MAILING_LIST_STALE_WRITE_MESSAGE;
+    }
     if (err?.status === 403) {
       return 'You need Manage access to this mailing list to link or unlink it.';
     }

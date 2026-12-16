@@ -15,7 +15,7 @@ import { markFormControlsAsTouched } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, EMPTY, take } from 'rxjs';
+import { catchError, EMPTY, finalize, take } from 'rxjs';
 
 @Component({
   selector: 'lfx-manage-member-modal',
@@ -46,6 +46,8 @@ export class ManageMemberModalComponent {
   public form: FormGroup;
   /** The member and ETag read when the edit dialog opened; the save sends that ETag as `If-Match` and keeps the fields the form can't edit from that read. */
   private editRead: { member: MailingListMember; etag: string | null } | null = null;
+  // True from dialog open until the edit read settles, so a save can't go out built from the stale row without an ETag.
+  protected readonly editReadPending = signal(false);
 
   // Delivery mode options
   public readonly deliveryModeOptions: CardSelectorOption<MailingListMemberDeliveryMode>[] = [
@@ -124,11 +126,13 @@ export class ManageMemberModalComponent {
       });
 
       // The row that opened this dialog has no ETag. Read the member once for the edit; a failed read leaves the save unconditional.
+      this.editReadPending.set(true);
       this.mailingListService
         .getMemberForEdit(this.mailingListId, this.member.uid)
         .pipe(
           take(1),
           catchError(() => EMPTY),
+          finalize(() => this.editReadPending.set(false)),
           takeUntilDestroyed()
         )
         .subscribe((read) => {
@@ -144,7 +148,7 @@ export class ManageMemberModalComponent {
   }
 
   public onSubmit(): void {
-    if (this.submitting()) {
+    if (this.submitting() || this.editReadPending()) {
       return;
     }
 
