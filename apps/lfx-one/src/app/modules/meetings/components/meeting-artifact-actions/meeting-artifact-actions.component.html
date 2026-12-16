@@ -1,7 +1,31 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-@if (deleted()) {
+@if (pending()) {
+  <!-- A disabled button gets no pointer events, so the tooltip sits on a focusable wrapper. -->
+  <span
+    class="flex min-w-0"
+    [class.flex-1]="fluid()"
+    tabindex="0"
+    role="group"
+    [attr.aria-label]="pendingTooltip"
+    [pTooltip]="pendingTooltip"
+    tooltipPosition="top"
+    tooltipEvent="both"
+    [attr.data-testid]="'meeting-artifact-actions-pending-' + kind()">
+    <lfx-button
+      [class.w-full]="fluid()"
+      [label]="label()"
+      [icon]="icon()"
+      [severity]="severity()"
+      [size]="size()"
+      [outlined]="outlined()"
+      [disabled]="true"
+      [styleClass]="fluid() ? 'w-full' : ''"
+      [attr.data-testid]="testId()">
+    </lfx-button>
+  </span>
+} @else if (deleted()) {
   <!-- A disabled button gets no pointer events, so the tooltip sits on a focusable wrapper. -->
   <span
     class="flex min-w-0"

@@ -13,7 +13,7 @@ import type {
   UpdateMeetingRegistrantRequest,
   UpdateMeetingRequest,
 } from '@lfx-one/shared/interfaces';
-import { firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
+import { defer, firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingService } from './meeting.service';
@@ -1230,5 +1230,103 @@ describe('MeetingService.downloadPastMeetingExport', () => {
 
     await expect(firstValueFrom(service.downloadPastMeetingExport('m-1', 'transcript', 'pdf', ''))).rejects.toBe(failure);
     expect(consoleError).toHaveBeenCalledWith('Failed to export past meeting transcript:', failure);
+  });
+});
+
+describe('MeetingService restored recording link', () => {
+  const tombstone = { deleted_at: '2026-12-07T12:00:00Z', sessions: [] };
+  const live = { sessions: [{ total_size: 1, share_url: 'https://zoom.example/rec' }] };
+  let service: MeetingService;
+  let get: ReturnType<typeof vi.fn>;
+  let requests: number;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    requests = 0;
+    get = vi.fn();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get, post: vi.fn(() => of(undefined)) } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('asks again until the search index returns the link of a recording restored this session', async () => {
+    const answers = [tombstone, tombstone, live];
+    // Like HttpClient, each subscription is its own request.
+    get.mockImplementation(() =>
+      defer(() => {
+        requests++;
+        return of(answers.shift() ?? live);
+      })
+    );
+    service.restorePastMeetingRecording('pm-1').subscribe();
+
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }));
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(await result).toEqual(live);
+    expect(requests).toBe(3);
+  });
+
+  it('gives the last answer instead of an error when the index never catches up', async () => {
+    get.mockImplementation(() =>
+      defer(() => {
+        requests++;
+        return of(tombstone);
+      })
+    );
+    service.restorePastMeetingRecording('pm-1').subscribe();
+
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }));
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(await result).toEqual(tombstone);
+    expect(requests).toBe(7);
+  });
+
+  it('passes a real failure on at once, without asking again', async () => {
+    const failure = new HttpErrorResponse({ status: 403 });
+    get.mockImplementation(() =>
+      defer(() => {
+        requests++;
+        return throwError(() => failure);
+      })
+    );
+    service.restorePastMeetingRecording('pm-1').subscribe();
+
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true })).catch((error) => error);
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(await result).toBe(failure);
+    expect(requests).toBe(1);
+  });
+
+  it('does not hold up a caller that does not ask to wait', async () => {
+    get.mockReturnValue(of(tombstone));
+    service.restorePastMeetingRecording('pm-1').subscribe();
+
+    expect(await firstValueFrom(service.getPastMeetingRecording('pm-1'))).toEqual(tombstone);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops waiting for a link once the recording is deleted again', async () => {
+    const del = vi.fn(() => of(undefined));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get, post: vi.fn(() => of(undefined)), delete: del } }] });
+    service = TestBed.inject(MeetingService);
+    get.mockReturnValue(of(tombstone));
+    service.restorePastMeetingRecording('pm-1').subscribe();
+    service.deletePastMeetingRecording('pm-1').subscribe();
+
+    expect(await firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }))).toEqual(tombstone);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches once, as before, for a recording that was not restored', async () => {
+    get.mockReturnValue(of(tombstone));
+
+    expect(await firstValueFrom(service.getPastMeetingRecording('pm-2'))).toEqual(tombstone);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });

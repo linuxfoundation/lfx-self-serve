@@ -384,7 +384,7 @@ export class MeetingsHomeStore {
   });
   // Only the recording is fetched again after a restore, so the summary keeps edits saved this session.
   private readonly fetchedLastMeetingRecording: Signal<PastMeetingRecording | null | undefined> = this.initLastMeetingArtifact(
-    (id) => this.meetingService.getPastMeetingRecording(id),
+    (id) => this.meetingService.getPastMeetingRecording(id, { waitForRestoredLink: true }),
     this.lastMeetingArtifactRefresh
   );
   /** Share URL of the last meeting's recording: undefined while loading, null when there is none or the lookup failed. */
@@ -555,7 +555,7 @@ export class MeetingsHomeStore {
     if (kind !== 'recording') return;
     if (this.lastMeeting()?.key === key) this.lastMeetingArtifactRefresh.update((count) => count + 1);
     this.meetingService
-      .getPastMeetingRecording(key)
+      .getPastMeetingRecording(key, { waitForRestoredLink: true })
       .pipe(
         take(1),
         catchError(() => of(null))

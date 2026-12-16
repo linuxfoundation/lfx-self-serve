@@ -282,6 +282,10 @@ export class MeetingCardComponent implements OnInit {
   );
   /** An organizer's delete of the recording is in flight. */
   public readonly recordingDeleting: Signal<boolean> = computed(() => this.artifactDelete.isDeleting('recording', this.pastMeetingResourceId()));
+  /** The recording was restored this session but the search index has not returned its link yet. */
+  public readonly recordingLinkPending: Signal<boolean> = computed(
+    () => this.artifactDelete.isRestored('recording', this.pastMeetingResourceId()) && this.recordingShareUrl() === null
+  );
   /** An organizer's restore of the recording is in flight. */
   public readonly recordingRestoring: Signal<boolean> = computed(() => this.artifactRestore.isRestoring('recording', this.pastMeetingResourceId()));
   /** An organizer's delete of the AI summary is in flight. */
@@ -923,7 +927,7 @@ export class MeetingCardComponent implements OnInit {
     const pastMeetingUid = this.pastMeetingResourceId();
     this.artifactRestore.restore({ kind, pastMeetingUid }, () =>
       this.meetingService
-        .getPastMeetingRecording(pastMeetingUid)
+        .getPastMeetingRecording(pastMeetingUid, { waitForRestoredLink: true })
         .pipe(
           take(1),
           catchError(() => of(null))
@@ -1263,7 +1267,7 @@ export class MeetingCardComponent implements OnInit {
     runInInjectionContext(this.injector, () => {
       const pastMeetingId = getPastMeetingResourceId(this.meetingInput());
       toSignal(
-        this.meetingService.getPastMeetingRecording(pastMeetingId).pipe(
+        this.meetingService.getPastMeetingRecording(pastMeetingId, { waitForRestoredLink: true }).pipe(
           catchError(() => of(null)),
           tap((recording) => this.recording.set(recording))
         ),

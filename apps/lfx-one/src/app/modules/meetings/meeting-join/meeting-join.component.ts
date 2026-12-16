@@ -1929,7 +1929,8 @@ export class MeetingJoinComponent implements OnInit {
       this.pastMeetingResourceKey$(this.pastMeetingArtifactsRefresh$).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
-          return this.meetingService.getPastMeetingRecording(id).pipe(catchError(() => of(null)));
+          // Emit null first so the previous occurrence's recording is not offered while a restored one waits for its link.
+          return concat(of(null), this.meetingService.getPastMeetingRecording(id, { waitForRestoredLink: true }).pipe(catchError(() => of(null))));
         })
       ),
       { initialValue: null }

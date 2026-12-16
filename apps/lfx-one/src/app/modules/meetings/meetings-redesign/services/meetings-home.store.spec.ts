@@ -2401,7 +2401,7 @@ describe('MeetingsHomeStore', () => {
       expect(store.restoredRecordingUrl('pm-1')).toBeNull();
 
       store.applyArtifactRestored('pm-1', 'recording');
-      expect(meetingService['getPastMeetingRecording']).toHaveBeenCalledWith('pm-1');
+      expect(meetingService['getPastMeetingRecording']).toHaveBeenCalledWith('pm-1', { waitForRestoredLink: true });
       expect(store.restoredRecordingUrl('pm-1')).toBe('https://zoom.example/large');
 
       store.applyArtifactDeleted('pm-1', 'recording');
