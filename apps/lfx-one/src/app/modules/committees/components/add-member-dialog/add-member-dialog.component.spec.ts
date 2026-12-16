@@ -409,6 +409,26 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     expect(search(OUTSIDER_EMAIL)[0]).toMatchObject({ email: OUTSIDER_EMAIL, alreadyMember: true });
   });
 
+  it('marks another search result for a picked LF account as Added until the original email is removed', async () => {
+    const { component, committeeService, search } = await setup();
+    const alternateEmail = 'ada.secondary@acme-motors.example';
+    const [primary] = search(OUTSIDER_EMAIL);
+    component.addEmail(primary);
+
+    committeeService.lookupMemberAccount.mockReturnValueOnce(of({ ...ACCOUNT_ROW, email: alternateEmail, username: 'ADA-LOVELACE' }));
+    const [alternate] = search(alternateEmail);
+    expect(alternate).toMatchObject({ email: alternateEmail, added: true });
+    component.addEmail(alternate);
+    expect(component.form.controls.emails.value).toBe(OUTSIDER_EMAIL);
+
+    component.form.controls.emails.setValue('');
+    expect(component.searchResults()[0]).toMatchObject({ email: alternateEmail, added: false });
+
+    // Manually re-entering an email does not reattach the discarded search identity.
+    component.form.controls.emails.setValue(OUTSIDER_EMAIL);
+    expect(component.searchResults()[0]).toMatchObject({ email: alternateEmail, added: false });
+  });
+
   it('still shows the group rows when the lookup fails or finds nobody', async () => {
     const groupRow = row({ uid: 'member-3', email: OUTSIDER_EMAIL, username: null });
     const { search } = await setup({ groupRows: [groupRow], accountRow: null });

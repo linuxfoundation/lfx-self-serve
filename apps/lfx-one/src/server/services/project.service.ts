@@ -1328,8 +1328,8 @@ export class ProjectService {
    * @param req - Express request object for logging
    * @param email - Email address to lookup
    * @returns Username associated with the email (used for display purposes)
-   * @throws ResourceNotFoundError only for an explicit directory miss (`success: false`)
-   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on an unusable reply
+   * @throws ResourceNotFoundError only for an explicit directory miss
+   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on a failed or unusable reply
    */
   public async resolveEmailToUsername(req: Request, email: string): Promise<string> {
     const codec = this.natsService.getCodec();
@@ -1351,9 +1351,15 @@ export class ProjectService {
 
         // Check if it's an error response
         if (typeof parsed === 'object' && parsed !== null && parsed.success === false) {
+          if (!this.isDirectoryUserNotFound(parsed.error)) {
+            throw new MicroserviceError('The directory could not complete the lookup. Please try again.', 502, 'BAD_GATEWAY', {
+              operation: 'resolve_email_to_username',
+              service: 'project_service',
+              path: '/nats/email-to-username',
+            });
+          }
           logger.warning(req, 'resolve_email_to_username', 'User email not found via NATS', {
             email: maskEmailForLogs(normalizedEmail),
-            error: parsed.error,
           });
 
           // Masked in the error too, not only in the log call above: `resourceId` is interpolated into
@@ -1371,10 +1377,10 @@ export class ProjectService {
         }
 
         // Extract username from JSON success response or JSON string
-        username = typeof parsed === 'string' ? parsed : parsed.username;
+        username = typeof parsed === 'string' ? parsed : (parsed?.username ?? '');
       } catch (parseError) {
-        // Re-throw ResourceNotFoundError as-is
-        if (parseError instanceof ResourceNotFoundError) {
+        // Preserve classified directory errors; only a non-JSON reply is a plain-text username.
+        if (!(parseError instanceof SyntaxError)) {
           throw parseError;
         }
 
@@ -1433,8 +1439,8 @@ export class ProjectService {
    * @param req - Express request object for logging
    * @param usernameOrEmail - Username or email to lookup
    * @returns UserInfo object with name, email, username, and optional avatar
-   * @throws ResourceNotFoundError only for an explicit directory miss (`success: false`)
-   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on an unusable reply
+   * @throws ResourceNotFoundError only for an explicit directory miss
+   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on a failed or unusable reply
    */
   public async getUserInfo(req: Request, usernameOrEmail: string): Promise<{ name: string; email: string; username: string; avatar?: string }> {
     const codec = this.natsService.getCodec();
@@ -1476,9 +1482,15 @@ export class ProjectService {
 
       // Check if it's an error response
       if (userMetadata.success === false) {
+        if (!this.isDirectoryUserNotFound(userMetadata.error)) {
+          throw new MicroserviceError('The directory could not complete the lookup. Please try again.', 502, 'BAD_GATEWAY', {
+            operation: 'get_user_info',
+            service: 'project_service',
+            path: '/nats/user-metadata-read',
+          });
+        }
         logger.warning(req, 'get_user_info', 'User metadata not found via NATS', {
           username: maskIdentifierForLogs(usernameForLookup),
-          error: userMetadata.error,
         });
 
         throw new ResourceNotFoundError('User', maskIdentifierForLogs(usernameForLookup), {
@@ -8649,6 +8661,12 @@ export class ProjectService {
       });
       return [];
     }
+  }
+
+  private isDirectoryUserNotFound(error: unknown): boolean {
+    // Auth-service uses the same failure envelope for misses and provider errors, with no error code.
+    // Match exact miss messages; other text may contain private provider details and must not be logged.
+    return error === 'user not found' || error === 'not found' || error === 'user not found by criteria';
   }
 
   /**

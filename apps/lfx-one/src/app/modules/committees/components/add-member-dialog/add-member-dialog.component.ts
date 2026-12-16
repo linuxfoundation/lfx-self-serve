@@ -122,6 +122,8 @@ export class AddMemberDialogComponent {
   private resolvedOrganizationName = '';
   /** Set by onCancel() — lets a still-pending async org resolution's collect-only close no-op. */
   private cancelled = false;
+  /** Account identities known from search picks, not from manually entered addresses. */
+  private readonly pickedUsernamesByEmail = new Map<string, string>();
 
   public readonly committee: Committee | null = this.config.data?.committee ?? null;
   public readonly mode: AddMemberDialogMode = this.config.data?.mode ?? 'direct-add';
@@ -268,7 +270,17 @@ export class AddMemberDialogComponent {
   public readonly votingStatusOptions = [...MEMBER_FORM_VOTING_STATUSES];
 
   public constructor() {
-    this.form.controls.emails.valueChanges.pipe(startWith(''), takeUntilDestroyed()).subscribe(() => this.syncMemberNameForms());
+    this.form.controls.emails.valueChanges.pipe(startWith(''), takeUntilDestroyed()).subscribe(() => {
+      if (this.pickedUsernamesByEmail.size) {
+        const listedEmails = new Set(this.parsed().valid);
+        for (const email of this.pickedUsernamesByEmail.keys()) {
+          if (!listedEmails.has(email)) {
+            this.pickedUsernamesByEmail.delete(email);
+          }
+        }
+      }
+      this.syncMemberNameForms();
+    });
     this.form
       .get('organization')!
       .valueChanges.pipe(takeUntilDestroyed())
@@ -290,6 +302,10 @@ export class AddMemberDialogComponent {
     const email = (user.email ?? '').trim();
     if (!email) {
       return;
+    }
+    const username = user.username?.trim().toLowerCase();
+    if (username) {
+      this.pickedUsernamesByEmail.set(email.toLowerCase(), username);
     }
     const current = this.form.get('emails')!.value.trim();
     this.form.get('emails')!.setValue(current ? `${current}\n${email}` : email);
@@ -868,6 +884,7 @@ export class AddMemberDialogComponent {
 
     return computed(() => {
       const added = new Set(this.parsed().valid);
+      const addedUsernames = new Set(this.pickedUsernamesByEmail.values());
       const seen = new Set<string>();
       return rawResults()
         .filter((r) => {
@@ -883,7 +900,7 @@ export class AddMemberDialogComponent {
           const username = (r.username ?? '').trim().toLowerCase();
           return {
             ...r,
-            added: added.has(email),
+            added: added.has(email) || (!!username && addedUsernames.has(username)),
             alreadyMember: this.existingMemberEmails.has(email) || (!!username && this.existingMemberUsernames.has(username)),
             alreadyInvited: !this.isDirectAdd() && this.existingInviteEmails.has(email),
             lfAccount: hasLfAccount(r),
