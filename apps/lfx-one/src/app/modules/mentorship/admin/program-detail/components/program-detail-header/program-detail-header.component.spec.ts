@@ -339,6 +339,7 @@ describe('ProgramDetailHeaderComponent — accept mentor requests', () => {
   it.each([
     ['on but closed', { acceptMentorRequests: true, mentorRequestsOpen: false }, true],
     ['on and open', { acceptMentorRequests: true, mentorRequestsOpen: true }, false],
+    ['on while saving, open unknown', { acceptMentorRequests: true }, false],
     ['off', { acceptMentorRequests: false, mentorRequestsOpen: false }, false],
   ])('shows the closed note only when the setting is %s', (_label, setting, shown) => {
     render(setting);

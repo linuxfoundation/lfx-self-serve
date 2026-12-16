@@ -84,8 +84,11 @@ export class ProgramDetailHeaderComponent {
   protected readonly publicPageUrl = computed(() => buildMentorshipProgramsUrl(environment.urls.mentorship, this.program().id));
   protected readonly showPublicPage = computed(() => MENTORSHIP_PROGRAM_PUBLISHED_STATUSES.includes(this.program().status));
   protected readonly acceptMentorRequests = computed(() => this.program().acceptMentorRequests === true);
-  /** The setting is on, yet upstream says mentors cannot ask to join: the program is not published, or has no term left. */
-  protected readonly mentorRequestsClosed = computed(() => this.acceptMentorRequests() && this.program().mentorRequestsOpen !== true);
+  /**
+   * The setting is on, yet upstream says mentors cannot ask to join: the program is not published, or has no term left. Shown
+   * only once upstream has answered (`false`, not unknown), so a save in flight does not flash it.
+   */
+  protected readonly mentorRequestsClosed = computed(() => this.acceptMentorRequests() && this.program().mentorRequestsOpen === false);
 
   /** Hide for a published program, Unhide for a hidden one; a pending or rejected program has no menu. */
   protected readonly moreMenuItems = computed<MentorshipProgramMenuItem[]>(() => {

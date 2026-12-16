@@ -843,6 +843,8 @@ describe('formFromMentorshipEnrollEdit', () => {
   it("keeps the program's accept mentor requests setting", () => {
     expect(formFromMentorshipEnrollEdit(data, []).acceptMentorRequests).toBe(true);
     expect(formFromMentorshipEnrollEdit({ ...data, acceptMentorRequests: false }, []).acceptMentorRequests).toBe(false);
+    // A template without the field reads as off, so the form never gets an undefined control value.
+    expect(formFromMentorshipEnrollEdit({ ...data, acceptMentorRequests: undefined as unknown as boolean }, []).acceptMentorRequests).toBe(false);
   });
 
   it('leaves the logo empty for a program without one', () => {

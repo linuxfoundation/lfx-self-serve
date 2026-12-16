@@ -65,11 +65,12 @@ export const ENROLL_IMPORT_TEMPLATE = {
     },
   ],
   logoUrl: '',
+  acceptMentorRequests: false,
 };
 
 /** The program the edit specs open (linuxfoundation/lfx-mentorship#265), and the template the BFF returns for it. */
 export const ENROLL_EDIT_PROGRAM_ID = '7d3c2b1a-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
-export const ENROLL_EDIT_TEMPLATE = { ...ENROLL_IMPORT_TEMPLATE, name: 'Example Edited Program', logoUrl: '' };
+export const ENROLL_EDIT_TEMPLATE = { ...ENROLL_IMPORT_TEMPLATE, name: 'Example Edited Program', logoUrl: '', acceptMentorRequests: true };
 
 /** One open term whose dates have passed, which an edit may keep, and one closed term, which it only lists. */
 const ENROLL_EDIT_TERMS = [

@@ -522,7 +522,7 @@ export function formFromMentorshipEnrollEdit(data: MentorshipEnrollImport, terms
     logoFileName: data.logoUrl ? MENTORSHIP_ENROLL_CURRENT_LOGO_LABEL : '',
     logoPreviewUrl: data.logoUrl,
     termsAccepted: true,
-    acceptMentorRequests: data.acceptMentorRequests,
+    acceptMentorRequests: data.acceptMentorRequests === true,
   };
 }
 

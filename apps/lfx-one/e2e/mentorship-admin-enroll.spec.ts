@@ -18,6 +18,7 @@
  *   - apps/lfx-one/.env populated with TEST_USERNAME / TEST_PASSWORD (tests skip otherwise)
  */
 
+import { MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL } from '@lfx-one/shared/constants';
 import { expect, Page, Route, test } from '@playwright/test';
 
 import { skipWhenAuthMissing } from './helpers/auth.helper';
@@ -188,5 +189,26 @@ test.describe('Admin enroll wizard — edit a program', () => {
 
     await expect(page).toHaveURL(new RegExp(`/mentorship/admin/${ENROLL_EDIT_PROGRAM_ID}$`));
     expect(writes).toEqual([`PATCH /api/mentorship/admin/programs/${ENROLL_EDIT_PROGRAM_ID}`]);
+  });
+
+  test("loads the program's Accept mentor requests setting on Program Setup and saves a change", async ({ page }) => {
+    const bodies: unknown[] = [];
+    await page.route(`**/api/mentorship/admin/programs/${ENROLL_EDIT_PROGRAM_ID}`, (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      bodies.push(route.request().postDataJSON());
+      return fulfillJson(route, { id: ENROLL_EDIT_PROGRAM_ID, slug: 'example', status: 'published' });
+    });
+    const next = page.getByTestId('mentorship-enroll-next').getByRole('button');
+    await nameChecked;
+
+    await next.click();
+    const setting = page.getByRole('checkbox', { name: MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL });
+    await expect(setting).toBeChecked();
+    await setting.uncheck();
+    await next.click();
+    await next.click();
+
+    await expect(page).toHaveURL(new RegExp(`/mentorship/admin/${ENROLL_EDIT_PROGRAM_ID}$`));
+    expect(bodies).toEqual([expect.objectContaining({ acceptMentorRequests: false })]);
   });
 });

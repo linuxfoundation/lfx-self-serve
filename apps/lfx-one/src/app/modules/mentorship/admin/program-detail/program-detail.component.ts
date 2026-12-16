@@ -28,6 +28,7 @@ import {
 import {
   Lens,
   MentorshipAdminProgramPage,
+  MentorshipProgram,
   MentorshipProgramDetailTab,
   MentorshipProgramDetailTabSource,
   MentorshipProgramVisibilityAction,
@@ -170,15 +171,18 @@ export class ProgramDetailComponent {
   }
 
   /**
-   * Saves the "Accept mentor requests" setting. The toggle shows the new value at once and goes back to the old one when the
-   * save fails; once saved, the header is read again for upstream's `mentorRequestsOpen`. An impersonation 403 shows the
-   * server's text, anything else a generic failure. Like the other header writes, it is not tied to this page.
+   * Saves the "Accept mentor requests" setting. The toggle shows the new value at once, with whether requests are open
+   * unknown until upstream says, and goes back to the old values when the save fails. Either way the header is read again,
+   * for upstream's `mentorRequestsOpen` or for anything a dropped read missed. An impersonation 403 shows the server's text,
+   * anything else a generic failure. Like the other header writes, it is not tied to this page.
    */
   protected onMentorRequestsChange(accept: boolean): void {
     const programId = this.programId();
-    if (!programId || this.mentorRequestsBusy()) return;
+    const program = this.page()?.program;
+    if (!programId || !program || this.mentorRequestsBusy()) return;
+    const previous = { acceptMentorRequests: program.acceptMentorRequests, mentorRequestsOpen: program.mentorRequestsOpen };
     this.mentorRequestsBusy.set(true);
-    this.setAcceptMentorRequests(accept);
+    this.patchProgram({ acceptMentorRequests: accept, mentorRequestsOpen: undefined });
     this.mentorshipAdminService.setMentorRequests(programId, accept).subscribe({
       next: () => {
         this.mentorRequestsBusy.set(false);
@@ -187,7 +191,8 @@ export class ProgramDetailComponent {
       },
       error: (err: unknown) => {
         this.mentorRequestsBusy.set(false);
-        if (programId === this.programId()) this.setAcceptMentorRequests(!accept);
+        if (programId === this.programId()) this.patchProgram(previous);
+        this.refreshCounts();
         const isImpersonation = err instanceof HttpErrorResponse && err.status === 403 && err.error?.code === MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE;
         this.showToast(
           'error',
@@ -280,12 +285,12 @@ export class ProgramDetailComponent {
   }
 
   /**
-   * Shows the toggle's value on the loaded program, ahead of the header re-read. A page read already on its way is dropped,
-   * since it may carry the old value.
+   * Shows the mentor requests values on the loaded program, ahead of the header re-read. A page read already on its way is
+   * dropped, since it may carry the old values; the caller reads the header again.
    */
-  private setAcceptMentorRequests(accept: boolean): void {
+  private patchProgram(values: Pick<MentorshipProgram, 'acceptMentorRequests' | 'mentorRequestsOpen'>): void {
     this.pageRequest++;
-    this.page.update((page) => (page ? { ...page, program: { ...page.program, acceptMentorRequests: accept } } : page));
+    this.page.update((page) => (page ? { ...page, program: { ...page.program, ...values } } : page));
   }
 
   private showToast(severity: 'success' | 'error', summary: string, detail: string): void {

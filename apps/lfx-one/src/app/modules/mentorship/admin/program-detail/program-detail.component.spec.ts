@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, provideRouter, Router } from '@angular/router';
@@ -23,10 +23,17 @@ import { MentorshipService } from '@services/mentorship.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService, ToastMessageOptions } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, Observable, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 
 import { ProgramDetailComponent } from './program-detail.component';
+
+/**
+ * The real page with no DOM, for the tests that assert on state alone (`.claude/rules/unit-test-cost.md`): the same class, so
+ * its signals, effects and service calls run as on the full template. Keep every DOM check on `ProgramDetailComponent`.
+ */
+@Component({ selector: 'lfx-mentorship-program-detail-state-only', template: '' })
+class StateOnlyProgramDetailComponent extends ProgramDetailComponent {}
 
 describe('ProgramDetailComponent', () => {
   const application = (overrides: Partial<MentorshipProgramApplicant> = {}): MentorshipProgramApplicant => ({
@@ -78,6 +85,8 @@ describe('ProgramDetailComponent', () => {
       lens?: 'me' | 'project';
       activityFlag?: boolean;
       canViewActivity?: boolean;
+      /** Mounts the empty-template page, for a test that asserts on state only. */
+      stateOnly?: boolean;
     } = {}
   ): void => {
     getProgramActivityAccess = vi.fn().mockReturnValue(of(options.canViewActivity ?? false));
@@ -117,7 +126,7 @@ describe('ProgramDetailComponent', () => {
       ],
     });
 
-    fixture = TestBed.createComponent(ProgramDetailComponent);
+    fixture = TestBed.createComponent(options.stateOnly ? StateOnlyProgramDetailComponent : ProgramDetailComponent);
     settle();
   };
 
@@ -419,10 +428,10 @@ describe('ProgramDetailComponent', () => {
   describe('the accept mentor requests setting', () => {
     let addToast: MockInstance<MessageService['add']>;
     const toasts = (): ToastMessageOptions[] => addToast.mock.calls.map(([message]) => message);
-    const accepting = (): boolean | undefined => fixture.componentInstance['page']()?.program.acceptMentorRequests;
+    const program = () => fixture.componentInstance['page']()?.program;
 
     const buildAndSpy = (mentorRequests?: Observable<void>): void => {
-      buildWith({ mentorRequests });
+      buildWith({ mentorRequests, stateOnly: true });
       addToast = vi.spyOn(TestBed.inject(MessageService), 'add');
     };
 
@@ -439,24 +448,32 @@ describe('ProgramDetailComponent', () => {
       expect(fixture.componentInstance['mentorRequestsBusy']()).toBe(false);
     });
 
-    it('shows the new value while saving and ignores a second change', () => {
+    it('shows the new value while saving, with whether requests are open unknown, and ignores a second change', () => {
       const pending = new Subject<void>();
       buildAndSpy(pending);
       fixture.componentInstance['onMentorRequestsChange'](true);
       fixture.componentInstance['onMentorRequestsChange'](false);
 
-      expect(accepting()).toBe(true);
+      expect(program()).toMatchObject({ acceptMentorRequests: true, mentorRequestsOpen: undefined });
       expect(setMentorRequests).toHaveBeenCalledTimes(1);
       expect(fixture.componentInstance['mentorRequestsBusy']()).toBe(true);
     });
 
-    it('puts the old value back and shows a generic failure when the save fails', () => {
-      buildAndSpy(throwError(() => new HttpErrorResponse({ status: 500 })));
+    it('puts the old values back, shows a generic failure and reads the header again when the save fails', () => {
+      const failing = new Subject<void>();
+      buildAndSpy(failing);
+      fixture.componentInstance['page'].update(
+        (page) => page && { ...page, program: { ...page.program, acceptMentorRequests: false, mentorRequestsOpen: false } }
+      );
       fixture.componentInstance['onMentorRequestsChange'](true);
+      // The re-read after the failure stays in flight, so the restored values are what the page shows meanwhile.
+      getProgram.mockReturnValue(NEVER);
+      failing.error(new HttpErrorResponse({ status: 500 }));
 
-      expect(accepting()).toBe(false);
+      expect(program()).toMatchObject({ acceptMentorRequests: false, mentorRequestsOpen: false });
       expect(toasts()).toEqual([expect.objectContaining({ severity: 'error', detail: MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE })]);
       expect(fixture.componentInstance['mentorRequestsBusy']()).toBe(false);
+      expect(getProgram).toHaveBeenCalledTimes(2);
     });
 
     it('shows the server text for the impersonation 403', () => {
@@ -467,7 +484,7 @@ describe('ProgramDetailComponent', () => {
       );
       fixture.componentInstance['onMentorRequestsChange'](true);
 
-      expect(accepting()).toBe(false);
+      expect(program()?.acceptMentorRequests).toBeFalsy();
       expect(toasts()).toEqual([expect.objectContaining({ severity: 'error', detail: 'Read-only while impersonating' })]);
     });
   });
