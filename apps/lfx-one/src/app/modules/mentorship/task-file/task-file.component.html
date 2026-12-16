@@ -10,11 +10,15 @@
         }
         @case ('downloaded') {
           <lfx-empty-state icon="fa-light fa-circle-check !text-emerald-600" title="File downloaded" ctaLabel="Download again" (ctaClick)="onDownloadAgain()">
-            <p class="text-sm text-gray-500" data-testid="mentorship-task-file-downloaded-message">
-              <!-- data-dd-privacy="mask": the mentee's file name can carry their name; keep it out of Session Replay.
-                   data-dd-action-name: RUM names click actions from element text regardless of the mask. -->
-              <strong class="font-semibold text-gray-900" data-dd-privacy="mask" data-dd-action-name="Task file name">{{ fileName() }}</strong> is in your
-              downloads.
+            <!-- data-dd-privacy="mask": the mentee's file name can carry their name; keep it out of Session Replay.
+                 data-dd-action-name: RUM names click actions from element text regardless of the mask, and a click anywhere in
+                 the sentence takes the paragraph's text, so both sit on the paragraph rather than on the name. -->
+            <p
+              class="text-sm text-gray-500"
+              data-dd-privacy="mask"
+              data-dd-action-name="Task file downloaded message"
+              data-testid="mentorship-task-file-downloaded-message">
+              <strong class="font-semibold text-gray-900">{{ fileName() }}</strong> is in your downloads.
             </p>
           </lfx-empty-state>
         }
