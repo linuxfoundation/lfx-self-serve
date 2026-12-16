@@ -763,12 +763,19 @@ REDDIT PROMOTED POSTS (key: "reddit_promoted"):
 - recommended_geos: array of ISO 3166-1 alpha-2 country codes, host country first. For a course, return the countries its audience is concentrated in. For an event, return the host country and only countries in its own region whose people realistically travel to it: an event in Japan targets ["JP", "KR", "TW"], one in San Francisco ["US", "CA"]. Never a country in another region, and never "IN" or "CN" unless the event is held there. There is no minimum: a short list is better than padding.
 
 REDDIT COPY RULES:
-- These are conversion campaigns: write direct-response copy that gives one concrete reason to go and asks for the registration ("Register now", "Save your spot"), not a community post or a question
+- These are conversion campaigns: write direct-response copy that gives one concrete reason to act and asks for it (registration for an event, enrollment for a course), not a community post or a question
 - Plain and specific, no marketing jargon, no ALL CAPS, no hype
 - Every headline names the event by its name: an image post shows only the headline, so one that does not gets the name put at its start
 - Give the event dates only where they fit alongside the call to action. Any date must be one of the event's own dates; another day is removed
 - Write complete sentences that end inside the limit: text over it is cut back to its last complete sentence
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods`;
+
+/**
+ * The event copy rules (A6, #6995) for a Reddit event brief only (#7302), as `COPY_GOOGLE_EVENT_RULES_SECTION` is for Google:
+ * Reddit asks for direct response, which must not turn into urgency. A course's copy may offer a bundle discount, which this forbids.
+ */
+const COPY_REDDIT_EVENT_RULES_SECTION = `
+- Never use urgency or early-bird wording: no early bird, discounts, deadlines, price increases, limited seats, last chance or registering early`;
 
 const COPY_META_SECTION = `
 META ADS (key: "meta_ads"):
@@ -841,7 +848,7 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
   if (includeGoogle) prompt += COPY_GOOGLE_RULES_SECTION;
   if (includeGoogle && programType !== 'education') prompt += COPY_GOOGLE_EVENT_RULES_SECTION;
   if (includeLinkedIn) prompt += COPY_LINKEDIN_SECTION;
-  if (includeReddit) prompt += COPY_REDDIT_SECTION;
+  if (includeReddit) prompt += COPY_REDDIT_SECTION + (eventCopy ? COPY_REDDIT_EVENT_RULES_SECTION : '');
   if (includeMeta) prompt += COPY_META_SECTION;
   if (includeX) prompt += COPY_X_SECTION;
   prompt += COPY_RULES_SECTION;
