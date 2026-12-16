@@ -430,8 +430,8 @@ export class MailingListDashboardComponent {
    * Fetches unconditionally (not gated to Me lens) because `myMailingListUids` — derived from this
    * signal — feeds the Join/Leave state on the Foundation/Project/Org tables too, not just Me lens.
    * The call is shared and cached across lenses, so the first load reuses a fresh cached result;
-   * every later `refresh` emission (the Refresh button, the refreshes after Join and Leave) bypasses
-   * the cache (#6982).
+   * every later `refresh` emission (the table's refreshes after Join and Leave) bypasses the cache
+   * (#6982).
    */
   private initMyMailingLists(): Signal<MyMailingList[]> {
     return toSignal(

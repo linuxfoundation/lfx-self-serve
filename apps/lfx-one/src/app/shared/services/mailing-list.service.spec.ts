@@ -215,7 +215,7 @@ describe('MailingListService ETag (If-Match on edit)', () => {
 });
 
 // Pins the My Mailing Lists cache (#6982): every lens shares one request within the TTL, member
-// writes evict it, Refresh bypasses it, and a failed request is never served from the cache.
+// writes evict it, skipCache bypasses it, and a failed request is never served from the cache.
 describe('MailingListService my mailing lists cache', () => {
   const MY_LISTS = [{ uid: 'ml-1' }] as unknown as MyMailingList[];
 

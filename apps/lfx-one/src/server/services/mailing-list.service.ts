@@ -636,7 +636,8 @@ export class MailingListService {
       { failOnPartial: true }
     );
 
-    // Deduplicate members by uid (the same membership can be returned for both identities)
+    // Deduplicate members by uid. The single OR-tag search returns each membership document once, so
+    // this only guards against a document repeated in the results.
     const memberMap = new Map<string, MailingListMember>();
     for (const member of members) {
       memberMap.set(member.uid, member);

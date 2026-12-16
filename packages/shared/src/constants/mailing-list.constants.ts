@@ -114,8 +114,8 @@ export const MAILING_LIST_DETAIL_CACHE_TTL_MS = 10 * 1000;
 
 /**
  * TTL of the client's My Mailing Lists cache, shared by every lens so switching lenses does not
- * repeat the lookups. Member writes (join, leave, subscription changes) evict it and the Refresh
- * button bypasses it (#6982).
+ * repeat the lookups. Member writes (join, leave, subscription changes) evict it, and the dashboard's
+ * refreshes after Join and Leave bypass it (#6982).
  */
 export const MY_MAILING_LISTS_CACHE_TTL_MS = 60 * 1000;
 

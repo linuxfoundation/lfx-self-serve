@@ -857,7 +857,7 @@ describe('MailingListService.getMyMailingLists batching (#6982)', () => {
     });
   });
 
-  it('returns a membership matched by both email and username once', async () => {
+  it('returns a membership document repeated in the search results once', async () => {
     routeQueries({ members: [memberFor(0), memberFor(0)] });
 
     const result = await service.getMyMailingLists(req);

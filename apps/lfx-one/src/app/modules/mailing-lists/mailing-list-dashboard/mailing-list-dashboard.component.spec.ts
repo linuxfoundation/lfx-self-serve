@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
+import { Component, NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { GroupsIOMailingList, GroupsIOService, InheritedGroupsIOService } from '@lfx-one/shared/interfaces';
@@ -15,6 +15,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { MailingListDashboardComponent } from './mailing-list-dashboard.component';
 
+/** Runs the real dashboard's signals without rendering its template, for state-only assertions (unit-test-cost.md). */
+@Component({ selector: 'lfx-mailing-list-dashboard-state-only', template: '' })
+class StateOnlyMailingListDashboardComponent extends MailingListDashboardComponent {}
+
 describe('MailingListDashboardComponent service visibility', () => {
   const lists = [
     { uid: 'ml-1', group_name: 'general', title: 'General', public: true },
@@ -27,6 +31,7 @@ describe('MailingListDashboardComponent service visibility', () => {
     lists: GroupsIOMailingList[];
     inherited?: InheritedGroupsIOService[];
     canWrite?: boolean;
+    stateOnly?: boolean;
   }) {
     const getServicesByProject = vi.fn(() => of(options.services));
     const getInheritedServices = vi.fn(() => of(options.inherited ?? []));
@@ -49,10 +54,12 @@ describe('MailingListDashboardComponent service visibility', () => {
       ],
     });
 
-    // Keep the real dashboard template while shallow-rendering its child components.
-    TestBed.overrideComponent(MailingListDashboardComponent, { set: { imports: [], schemas: [NO_ERRORS_SCHEMA] } });
+    if (!options.stateOnly) {
+      // Keep the real dashboard template while shallow-rendering its child components.
+      TestBed.overrideComponent(MailingListDashboardComponent, { set: { imports: [], schemas: [NO_ERRORS_SCHEMA] } });
+    }
     await TestBed.compileComponents();
-    const fixture = TestBed.createComponent(MailingListDashboardComponent);
+    const fixture = TestBed.createComponent(options.stateOnly ? StateOnlyMailingListDashboardComponent : MailingListDashboardComponent);
     await fixture.whenStable();
     const component = fixture.componentInstance;
     const element = fixture.nativeElement as HTMLElement;
@@ -116,7 +123,7 @@ describe('MailingListDashboardComponent service visibility', () => {
   });
 
   it('reuses the cached memberships on first load and bypasses the cache on refresh (#6982)', async () => {
-    const { component, getMyMailingLists } = await createComponent({ services: [service], lists });
+    const { component, getMyMailingLists } = await createComponent({ services: [service], lists, stateOnly: true });
 
     expect(getMyMailingLists).toHaveBeenCalledTimes(1);
     expect(getMyMailingLists).toHaveBeenLastCalledWith({ skipCache: false });
