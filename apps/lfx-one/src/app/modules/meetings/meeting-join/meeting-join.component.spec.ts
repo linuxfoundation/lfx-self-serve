@@ -1222,6 +1222,24 @@ describe('MeetingJoinComponent', () => {
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
     });
 
+    it("does not keep the previous occurrence's recording while the next one's lookup is still waiting", async () => {
+      paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+      getPastMeetingRecording.mockReturnValue(of({ sessions: [{ total_size: 1, share_url: 'https://zoom.example/old' }] }));
+      const component = await createComponent();
+      const recordingUrl = (component as unknown as { primaryRecordingUrl: () => string | null }).primaryRecordingUrl;
+      expect(recordingUrl()).toBe('https://zoom.example/old');
+
+      getPastMeetingRecording.mockReturnValue(NEVER);
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting({ id: 'other-meeting' }), project: buildProject(), full_access: true }));
+      paramMap$.next(convertToParamMap({ id: '2-1700000000000' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(getPastMeetingRecording).toHaveBeenLastCalledWith('other-meeting', { waitForRestoredLink: true });
+      expect(recordingUrl()).toBeNull();
+    });
+
     it('shows the server attendance counts without loading the participant list', async () => {
       paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
       getPublicPastMeeting.mockReturnValue(
