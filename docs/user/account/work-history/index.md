@@ -36,7 +36,7 @@ If you have no entries yet, the card shows _No work history yet_ — _Add the co
 1. Select **Add work experience** at the top of the card.
 2. In the **Add work experience** dialog, fill in every field:
    - **Company** — search for your employer and pick it. Many companies LFX already knows are listed under their registered name, so typing part of the name, or the full legal name (for example, _Acme Motors, Inc._), can find them. If yours isn't listed, you can add it with its website.
-     When both are found, new exact matches from LFX are shown ahead of new partial matches.
+     Among LFX search results, exact matches appear before partial matches.
      If suggestions stop appearing after several rapid searches, wait a minute and try again.
    - **Job title** — for example, `Senior Software Engineer`.
    - **Start date** — month and year.

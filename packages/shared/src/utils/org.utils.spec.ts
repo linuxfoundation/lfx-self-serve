@@ -203,4 +203,15 @@ describe('mergeOrgSuggestions', () => {
     expect(mergeOrgSuggestions([], suggestions, true)).toEqual([enriched, partial]);
     expect(mergeOrgSuggestions([], suggestions)).toEqual([partial, enriched]);
   });
+
+  it.each([false, true])('keeps both CDP IDs when their directory rows share a domain (remembered hit: %s)', (remembered) => {
+    const motors = org({ name: 'Acme Motors', id: 'cdp-motors' });
+    const labs = org({ name: 'Acme Labs', id: 'cdp-labs' });
+    const motorsDirectory = org({ name: motors.name, domain: 'https://www.acme.example/' });
+    const labsDirectory = org({ name: labs.name, domain: 'acme.example' });
+    const local = remembered ? [motors] : [];
+    const remote = [...(remembered ? [] : [motors]), labs, motorsDirectory, labsDirectory];
+
+    expect(mergeOrgSuggestions(local, remote, true)).toEqual([motors, labs, motorsDirectory]);
+  });
 });

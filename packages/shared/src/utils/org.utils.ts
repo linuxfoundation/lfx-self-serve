@@ -113,6 +113,27 @@ export function mergeOrgSuggestions(
     }
   }
 
+  // A directory domain without an explicit CDP ID may match several resolved names.
+  // Check all candidates before enriching a hit or assigning an ID to a directory row.
+  const ambiguousDirectoryDomains = new Set<string>();
+  if (preserveDistinctCdpIds) {
+    const candidateIdByDomain = new Map<string, string>();
+    for (const [name, domainKeys] of domainKeysByName) {
+      for (const id of cdpIdsByName.get(name) ?? []) {
+        for (const domainKey of domainKeys) {
+          if (idByDomainKey.has(domainKey)) {
+            continue;
+          }
+          const candidateId = candidateIdByDomain.get(domainKey);
+          if (candidateId && candidateId !== id) {
+            ambiguousDirectoryDomains.add(domainKey);
+          }
+          candidateIdByDomain.set(domainKey, id);
+        }
+      }
+    }
+  }
+
   const domainedIds = new Set(idByDomainKey.values());
   const seen = new Set<string>();
   const merged: OrganizationSuggestion[] = [];
@@ -131,11 +152,12 @@ export function mergeOrgSuggestions(
       // A same-name directory row may share a domain with a differently named
       // CDP company. It represents that domain's ID, not this partial hit.
       const domained = domainedByName.get(name);
-      const domainedId = domained && idByDomainKey.get(normalizeOrgKey(domained));
-      const resolvesElsewhere = preserveDistinctCdpIds && org.id && domainedId && domainedId !== org.id;
+      const directoryDomainKey = domained ? normalizeOrgKey(domained) : '';
+      const domainedId = idByDomainKey.get(directoryDomainKey);
+      const domainConflicts = preserveDistinctCdpIds && org.id && ((domainedId && domainedId !== org.id) || ambiguousDirectoryDomains.has(directoryDomainKey));
       const preservedId = nameIsUnambiguous ? idByName.get(name) : org.id;
       let finalOrg = preservedId && !org.id ? { ...org, id: preservedId } : org;
-      if (domained && !resolvesElsewhere && (nameIsUnambiguous || !org.id)) {
+      if (domained && !domainConflicts && (nameIsUnambiguous || !org.id)) {
         if (!preserveDistinctCdpIds || !org.id) {
           continue;
         }
@@ -152,9 +174,10 @@ export function mergeOrgSuggestions(
     }
 
     // Prefer an existing id, then a same-domain duplicate's, then a same-name domainless
-    // record's id — the latter only when the name maps to exactly one domain.
+    // record's id — the latter only when both the name and domain are unambiguous.
     const domainKey = normalizeOrgKey(org);
-    const preservedId = org.id || idByDomainKey.get(domainKey) || (nameIsUnambiguous ? idByName.get(name) : undefined);
+    const canInferId = nameIsUnambiguous && !ambiguousDirectoryDomains.has(domainKey);
+    const preservedId = org.id || idByDomainKey.get(domainKey) || (canInferId ? idByName.get(name) : undefined);
     const finalOrg = preservedId && !org.id ? { ...org, id: preservedId } : org;
     const key = normalizeOrgKey(finalOrg);
     if (seen.has(key)) {
