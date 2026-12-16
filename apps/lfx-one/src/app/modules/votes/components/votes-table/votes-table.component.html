@@ -584,11 +584,12 @@
       @let remindLabel = 'Remind ' + count + (count === 1 ? ' voter' : ' voters');
       <lfx-button
         icon="fa-light fa-bell"
+        [label]="count.toString()"
         [text]="true"
         [rounded]="true"
         severity="secondary"
         size="small"
-        [styleClass]="moreButtonClass()"
+        [styleClass]="moreButtonClass() + ' focus-visible:![outline:2px_solid_currentColor] focus-visible:![outline-offset:-2px]'"
         [ariaLabel]="remindLabel"
         [tooltip]="remindLabel"
         (onClick)="onReminderBellClick(view.row)"

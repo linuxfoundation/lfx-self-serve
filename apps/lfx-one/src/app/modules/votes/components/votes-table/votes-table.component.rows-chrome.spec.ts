@@ -589,6 +589,8 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(actions('managed')).toEqual(['remind', 'view', 'more']);
       const bell = control('votes-remind-managed');
       expect(bell.getAttribute('aria-label')).toBe(expected);
+      expect(bell.textContent?.trim()).toBe(String(counts.total_voting_request_invitations - counts.num_response_received));
+      expect(bell.classList).toContain('focus-visible:![outline:2px_solid_currentColor]');
       bell.click();
 
       expect(open).toHaveBeenCalledTimes(1);
