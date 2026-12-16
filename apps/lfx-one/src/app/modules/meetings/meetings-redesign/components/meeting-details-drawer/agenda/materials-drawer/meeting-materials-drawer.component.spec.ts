@@ -359,6 +359,17 @@ describe('MeetingMaterialsDrawerComponent', () => {
       expect(upcoming['recordAttachmentScopeChanges']).not.toHaveBeenCalled();
     });
 
+    it('does not save a scope change when the fresh read of the attachment fails', async () => {
+      (upcoming['getMeetingAttachmentForEdit'] as ReturnType<typeof vi.fn>).mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
+      await renderUpcoming();
+      await click(rowFor('Charter.pdf')?.querySelector('[data-testid="meeting-materials-scope-toggle"]') as HTMLElement);
+
+      await click(query('meeting-materials-save'));
+
+      expect(upcoming['updateMeetingAttachment']).not.toHaveBeenCalled();
+      expect(upcoming['recordAttachmentScopeChanges']).not.toHaveBeenCalled();
+    });
+
     it('keeps a scope change that failed to save staged for a retry', async () => {
       (upcoming['updateMeetingAttachment'] as ReturnType<typeof vi.fn>).mockReturnValueOnce(throwError(() => new Error('down')));
       await renderUpcoming();

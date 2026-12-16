@@ -313,14 +313,15 @@ describe('MeetingMaterialsDrawerComponent — occurrence scope', () => {
       );
     });
 
-    it('saves from the listed row without If-Match when the fresh read fails', async () => {
+    it('does not save and keeps the change staged when the fresh read fails', async () => {
       const { component, meetingService } = await mount({ occurrence, attachments: [attachment({ uid: 'series' })] });
       meetingService.getMeetingAttachmentForEdit.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
       component.toggleScope(component.linkAttachments()[0]);
 
       component.onSave();
 
-      expect(meetingService.updateMeetingAttachment).toHaveBeenCalledWith('m1', 'series', expect.objectContaining({ name: 'Agenda' }), null);
+      expect(meetingService.updateMeetingAttachment).not.toHaveBeenCalled();
+      expect(component.pendingScopes().get('series')).toBe('occurrence');
     });
 
     it('keeps a refused change staged and says the attachment changed when the save is a 412', async () => {
