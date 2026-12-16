@@ -42,9 +42,9 @@
     } @else {
       <span class="flex min-w-[200px] max-w-[360px] items-center gap-[10px] py-[8px]">
         <lfx-group-visibility [isPublic]="!!item.group.public" />
-        <span class="flex min-w-0 flex-col">
+        <span class="flex min-w-0 flex-col gap-[2px]">
           <a
-            class="truncate font-medium text-gray-900 no-underline hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            class="truncate font-medium leading-[20px] text-gray-900 no-underline hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             [routerLink]="item.commands"
             [queryParams]="item.queryParams"
             [state]="linkState()"
@@ -52,14 +52,17 @@
             data-testid="groups-table-name"
             >{{ item.group.name }}</a
           >
-          <lfx-group-scope-link [group]="item.group" />
+          <lfx-group-scope-link logo [group]="item.group" />
+          @if (item.description) {
+            <span class="truncate text-[12px] leading-[16px] text-gray-500" data-testid="groups-table-description">{{ item.description }}</span>
+          }
         </span>
       </span>
     }
   </ng-template>
   <ng-template lfxUiTableCell="type" let-row>
     @let item = row | groupsTableRow;
-    <lfx-ui-badge class="max-w-[220px]" [tone]="item.typeTone" [attr.title]="item.typeLabel" data-testid="groups-table-type">
+    <lfx-ui-badge class="max-w-[220px]" variant="line" [tone]="item.typeTone" [attr.title]="item.typeLabel" data-testid="groups-table-type">
       <i slot="icon" [class]="item.typeIcon" aria-hidden="true"></i>
       <span class="truncate">{{ item.typeLabel }}</span>
     </lfx-ui-badge>

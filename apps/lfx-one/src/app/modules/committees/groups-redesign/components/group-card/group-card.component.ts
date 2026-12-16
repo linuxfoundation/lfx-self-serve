@@ -1,26 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import {
-  afterNextRender,
-  booleanAttribute,
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  DestroyRef,
-  ElementRef,
-  inject,
-  input,
-  Signal,
-  signal,
-  viewChild,
-} from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, computed, input, Signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BEHAVIORAL_CLASS_CONFIG, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
-import { BehavioralClassDisplayConfig, GroupLinkState, GroupsPageGroup } from '@lfx-one/shared/interfaces';
+import { BehavioralClassDisplayConfig, GroupLinkState, GroupsPageGroup, GroupsTableRow } from '@lfx-one/shared/interfaces';
 import { getGroupCommands, getGroupRoleLabel } from '@lfx-one/shared/utils';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
-import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
 import { GroupChannelsComponent } from '../group-channels/group-channels.component';
 import { GroupScopeLinkComponent } from '../group-scope-link/group-scope-link.component';
@@ -33,19 +19,16 @@ import { GroupVisibilityComponent } from '../group-visibility/group-visibility.c
  */
 @Component({
   selector: 'lfx-group-card',
-  imports: [RouterLink, UiBadgeComponent, UiTooltipDirective, GroupChannelsComponent, GroupScopeLinkComponent, GroupVisibilityComponent],
+  imports: [RouterLink, UiBadgeComponent, GroupChannelsComponent, GroupScopeLinkComponent, GroupVisibilityComponent],
   templateUrl: './group-card.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
 })
 export class GroupCardComponent {
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly name = viewChild.required<ElementRef<HTMLElement>>('name');
-
   public readonly group = input.required<GroupsPageGroup>();
   /** Navigation state for the group link, so the group page's Back returns to this list. */
   public readonly linkState = input<GroupLinkState | typeof GROUPS_HOME_LINK_STATE>(GROUPS_HOME_LINK_STATE);
-  /** A project or foundation page: no scope link; the viewer's role shows as a badge under the description. */
+  /** A project or foundation page: no scope link; the viewer's role shows as a badge after the name. */
   public readonly projectScope = input<boolean, unknown>(false, { transform: booleanAttribute });
 
   /** The viewer's role, `Member` when they have none; empty when they are not a member. */
@@ -61,15 +44,10 @@ export class GroupCardComponent {
     const slug = this.group().project_slug;
     return slug ? { project: slug } : null;
   });
-  /** True while the name is cut off, so its tooltip shows the full name. */
-  protected readonly nameTruncated = signal(false);
-
-  public constructor() {
-    afterNextRender(() => {
-      const name = this.name().nativeElement;
-      const observer = new ResizeObserver(() => this.nameTruncated.set(name.scrollWidth > name.clientWidth));
-      observer.observe(name);
-      this.destroyRef.onDestroy(() => observer.disconnect());
-    });
-  }
+  /** The name split before its last word, so the role badge never wraps away from it. */
+  protected readonly nameParts: Signal<Pick<GroupsTableRow, 'nameLead' | 'nameLast'>> = computed(() => {
+    const name = this.group().name.trim();
+    const lastSpace = name.lastIndexOf(' ');
+    return { nameLead: name.slice(0, lastSpace + 1), nameLast: name.slice(lastSpace + 1) };
+  });
 }
