@@ -1592,6 +1592,48 @@ describe('CampaignsComponent brief persistence', () => {
     describe('Replace saved brief', () => {
       let loadBrief: Mock;
       let readBriefCapabilities: Mock;
+      /** The capabilities-alone answer (#7301): every flag the endpoint returns, no campaigns, Reddit's authored post on. */
+      const capabilitiesAloneResult: CampaignListResult = {
+        campaigns: [],
+        possiblyStale: true,
+        statusToggleEnabled: false,
+        demandGenEnabled: false,
+        googleChannelsEnabled: false,
+        googleCreativeEnabled: false,
+        redditCreativeEnabled: true,
+        redditAssetUploadEnabled: false,
+        redditConversionPixelEnabled: false,
+        redditConversionEventEnabled: false,
+        googleAssetUploadEnabled: false,
+        metaCreativeEnabled: false,
+        metaAssetUploadEnabled: false,
+        linkedInAssetUploadEnabled: false,
+        linkedInTargetingEditEnabled: false,
+        linkedInAccountSelectionEnabled: false,
+        linkedInDailyCapEnabled: false,
+        linkedInVariantCopyEnabled: false,
+        linkedInCallToActionEnabled: false,
+        linkedInTextAdsEnabled: false,
+        linkedInVideoAdsEnabled: false,
+        linkedInTargetCostEnabled: false,
+        linkedInTargetingEnabled: false,
+        linkedInConversionsEnabled: false,
+        linkedInLeadGenEnabled: false,
+        linkedInCarouselEnabled: false,
+        linkedInDocumentEnabled: false,
+        linkedInBoostEnabled: false,
+        linkedInDeliveryOptionsEnabled: false,
+        linkedInTrafficManualBidEnabled: false,
+        microsoftAssetUploadEnabled: false,
+        biddingEnabled: false,
+        microsoftScheduleEnabled: false,
+        microsoftNegativeKeywordsEnabled: false,
+        twitterGeoTargetsEnabled: false,
+        twitterCreateEnabled: false,
+        metaInstagramDsaEnabled: false,
+        googleAudienceSegmentsEnabled: false,
+        googleGeoSearchEnabled: false,
+      };
 
       function replace(): void {
         (fixture.componentInstance as unknown as { onReplaceSavedBrief(): void }).onReplaceSavedBrief();
@@ -1622,9 +1664,7 @@ describe('CampaignsComponent brief persistence', () => {
         readBriefCapabilities = vi
           .spyOn(campaigns, 'readBriefCapabilities')
           .mockImplementation((projectSlug: string, briefId: string | null) =>
-            briefId === null
-              ? of({ campaigns: [], possiblyStale: true, redditCreativeEnabled: true } as unknown as CampaignListResult)
-              : briefRead(projectSlug, briefId)
+            briefId === null ? of(capabilitiesAloneResult) : briefRead(projectSlug, briefId)
           );
         persistBrief.mockReturnValueOnce(of({ enabled: true, briefId: '', etag: null, created: false, approved: false, conflict: 'unowned-brief-exists' }));
         proceed();
