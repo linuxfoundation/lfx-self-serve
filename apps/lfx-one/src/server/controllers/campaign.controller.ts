@@ -5,6 +5,7 @@
 // re-exports `form.utils`, which imports `@angular/forms`. A server spec that pulls the
 // barrel in dies with "PlatformLocation needs to be compiled using the JIT compiler".
 // Verified by switching to the barrel and watching the suite fail.
+import { campaignListBriefScope } from '@lfx-one/shared/utils/campaign-capability-read.utils';
 import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeDisplayText, stripResourceLoadingHtml } from '@lfx-one/shared/utils/html-utils';
 import { campaignAbandonSaved } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { normalizeDriveShareLink } from '@lfx-one/shared/utils/drive-link.utils';
@@ -4393,10 +4394,15 @@ export class CampaignController {
    * Both scopes are REQUIRED and neither is defaulted: `project` is the authorization boundary
    * the platform applies FGA against, and `brief_id` is what narrows to this brief. Guessing
    * either would widen the read past what the caller asked for.
+   *
+   * The one exception is `capabilities_only=true` (#7301): it lists no brief and answers the create
+   * capabilities alone, for a page whose brief could not be saved and so has no id (`campaignListBriefScope`).
    */
   public async listBriefCampaigns(req: Request, res: Response, next: NextFunction): Promise<void> {
     const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
-    const briefId = typeof req.query['brief_id'] === 'string' ? req.query['brief_id'].trim() : '';
+    const requestedBriefId = typeof req.query['brief_id'] === 'string' ? req.query['brief_id'].trim() : '';
+    const capabilitiesOnly = typeof req.query['capabilities_only'] === 'string' ? req.query['capabilities_only'] : '';
+    const briefId = campaignListBriefScope(requestedBriefId, capabilitiesOnly);
 
     if (projectSlug === '') {
       next(
@@ -4408,7 +4414,7 @@ export class CampaignController {
       );
       return;
     }
-    if (briefId === '') {
+    if (briefId === null) {
       next(
         ServiceValidationError.forField('brief_id', 'brief_id is required', {
           operation: 'list_brief_campaigns',

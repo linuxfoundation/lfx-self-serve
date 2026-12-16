@@ -1234,6 +1234,13 @@ export class CampaignService {
     });
   }
 
+  /** The create capabilities alone, for a brief with no id (#7301): the list route with `capabilities_only`, listing no campaigns. */
+  public readCreateCapabilities(projectSlug: string): Observable<CampaignListResult> {
+    return this.http.get<CampaignListResult>('/api/campaigns/list', {
+      params: new HttpParams().set('project', projectSlug).set('capabilities_only', 'true'),
+    });
+  }
+
   /**
    * Reads campaign-service's own metrics for every campaign on one brief.
    *

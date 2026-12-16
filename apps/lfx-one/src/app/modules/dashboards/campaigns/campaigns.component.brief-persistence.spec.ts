@@ -1591,6 +1591,7 @@ describe('CampaignsComponent brief persistence', () => {
      */
     describe('Replace saved brief', () => {
       let loadBrief: Mock;
+      let readCreateCapabilities: Mock;
 
       function replace(): void {
         (fixture.componentInstance as unknown as { onReplaceSavedBrief(): void }).onReplaceSavedBrief();
@@ -1615,6 +1616,9 @@ describe('CampaignsComponent brief persistence', () => {
         await fixture.whenStable();
         loadBrief = vi.fn();
         vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockImplementation(loadBrief);
+        readCreateCapabilities = vi
+          .spyOn(TestBed.inject(CampaignService), 'readCreateCapabilities')
+          .mockReturnValue(of({ campaigns: [], possiblyStale: true, redditCreativeEnabled: true } as unknown as CampaignListResult));
         persistBrief.mockReturnValueOnce(of({ enabled: true, briefId: '', etag: null, created: false, approved: false, conflict: 'unowned-brief-exists' }));
         proceed();
         await fixture.whenStable();
@@ -1623,6 +1627,13 @@ describe('CampaignsComponent brief persistence', () => {
       it('marks the unowned refusal so the Implementation tab can offer Replace', STATE_ONLY, () => {
         expect(state().status).toBe('error');
         expect(state().conflict).toBe('unowned-brief-exists');
+      });
+
+      it('still reads the create capabilities, alone, so the gated controls show while the user decides (#7301)', STATE_ONLY, () => {
+        expect(readCreateCapabilities).toHaveBeenCalledWith('foundation-a');
+        expect((fixture.componentInstance as unknown as { briefCampaignsRedditCreativeEnabled(): boolean | null }).briefCampaignsRedditCreativeEnabled()).toBe(
+          true
+        );
       });
 
       it('re-saves the brief on screen as the owner of the stored row, with its ETag as the precondition', STATE_ONLY, async () => {
