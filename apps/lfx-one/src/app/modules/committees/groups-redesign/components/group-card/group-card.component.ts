@@ -4,8 +4,8 @@
 import { booleanAttribute, ChangeDetectionStrategy, Component, computed, input, Signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BEHAVIORAL_CLASS_CONFIG, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
-import { BehavioralClassDisplayConfig, GroupLinkState, GroupsPageGroup, GroupsTableRow } from '@lfx-one/shared/interfaces';
-import { getGroupCommands, getGroupRoleLabel } from '@lfx-one/shared/utils';
+import { BehavioralClassDisplayConfig, GroupLinkState, GroupNameParts, GroupsPageGroup } from '@lfx-one/shared/interfaces';
+import { getGroupCommands, getGroupRoleLabel, splitGroupName } from '@lfx-one/shared/utils';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 
 import { GroupChannelsComponent } from '../group-channels/group-channels.component';
@@ -45,9 +45,5 @@ export class GroupCardComponent {
     return slug ? { project: slug } : null;
   });
   /** The name split before its last word, so the role badge never wraps away from it. */
-  protected readonly nameParts: Signal<Pick<GroupsTableRow, 'nameLead' | 'nameLast'>> = computed(() => {
-    const name = this.group().name.trim();
-    const lastSpace = name.lastIndexOf(' ');
-    return { nameLead: name.slice(0, lastSpace + 1), nameLast: name.slice(lastSpace + 1) };
-  });
+  protected readonly nameParts: Signal<GroupNameParts> = computed(() => splitGroupName(this.group().name));
 }

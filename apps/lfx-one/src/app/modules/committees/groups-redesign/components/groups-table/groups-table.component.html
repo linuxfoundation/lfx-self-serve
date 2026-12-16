@@ -54,7 +54,9 @@
           >
           <lfx-group-scope-link logo [group]="item.group" />
           @if (item.description) {
-            <span class="truncate text-[12px] leading-[16px] text-gray-500" data-testid="groups-table-description">{{ item.description }}</span>
+            <span class="truncate text-[12px] leading-[16px] text-gray-500" [attr.title]="item.description" data-testid="groups-table-description">{{
+              item.description
+            }}</span>
           }
         </span>
       </span>

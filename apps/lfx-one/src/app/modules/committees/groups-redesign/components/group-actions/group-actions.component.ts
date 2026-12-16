@@ -31,7 +31,7 @@ import { MeetingProjectLogoComponent } from '../../../../meetings/meetings-redes
 import { GroupsHomeStore } from '../../services/groups-home.store';
 
 /**
- * The "…" menu of a group on the Groups page: Copy group link for a public group, Join group for an open one, Edit group,
+ * The "…" menu of a group on the Groups page: Copy group link for a public group, Join group for an open one, Group settings,
  * Add member and Delete group for a manager, and Leave group for a member. Leave and Delete ask for confirmation first.
  */
 @Component({
