@@ -125,7 +125,7 @@ Open the program and select **Hide Program** from the **⋯** menu. Only an appr
 
 ### How do I contact support?
 
-Use the support chat button at the bottom right of LFX Self Serve pages. It steps aside while a drawer or dialog is open and comes back when you close it.
+Use the support chat button at the bottom right of LFX Self Serve pages. It steps aside while a side panel is open and comes back when you close it.
 
 ### How do I report a problem with someone's behavior?
 

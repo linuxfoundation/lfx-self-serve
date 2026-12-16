@@ -151,9 +151,11 @@ export class AppComponent {
     this.initAccessDeniedToast();
     this.initProjectQueryParamSync();
 
-    // The only caller of setLauncherHidden: Intercom's desktop bubble steps aside while any drawer or modal is open or a page
-    // shows a sticky bottom bar, and comes back when the last one closes (#5676). SupportLauncherComponent applies the same
-    // rule to the phone launcher. setLauncherHidden is a no-op during SSR and before Intercom boots.
+    // The only caller of setLauncherHidden: Intercom's desktop bubble steps aside while a registered overlay is open or a page
+    // shows a sticky bottom bar, and comes back when the last one closes (#5676). Every <p-drawer> registers through
+    // DrawerOverlayDirective, every uikit modal or drawer through UiModalService, and other surfaces (the meeting composer,
+    // meeting join) register themselves; PrimeNG dialogs do not. SupportLauncherComponent applies the same rule to the phone
+    // launcher. setLauncherHidden is a no-op during SSR; before Intercom boots it records the request and boot() applies it.
     effect(() => this.intercomService.setLauncherHidden(this.overlayState.anyOpen() || this.overlayState.stickyBarVisible()));
   }
 

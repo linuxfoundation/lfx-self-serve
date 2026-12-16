@@ -100,8 +100,8 @@ export class IntercomService {
     this.reattachAndUpdate(window.Intercom);
   }
 
-  // Hides or restores the default launcher bubble for a surface whose bottom-right controls it would
-  // cover, like the meeting composer drawer's footer (#5416). Uses Intercom's own
+  // Hides or restores the default launcher bubble while an open overlay or sticky bar has bottom-right
+  // controls it would cover (#5416). AppComponent's OverlayStateService effect is the only caller (#5676). Uses Intercom's own
   // `hide_default_launcher` setting rather than CSS on the widget's internal markup. Restoring goes
   // back to the boot-time choice, so a boot that hid the bubble explicitly keeps it hidden.
   // Phones are left alone entirely: a phone boot already swaps the bubble for the compact shell

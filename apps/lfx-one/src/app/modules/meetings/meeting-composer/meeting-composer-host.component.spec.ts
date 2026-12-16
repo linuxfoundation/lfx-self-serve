@@ -267,8 +267,8 @@ describe('MeetingComposerHostComponent', () => {
     });
 
     // The launcher bubble covers the composer's footer actions (#5416). AppComponent hides it from OverlayStateService (#5676),
-    // so the host registers while the composer is open (this covers the quick-create <p-dialog>, which no shared hook does) and
-    // never calls IntercomService itself: a second direct caller would desync its stored state.
+    // so the host registers while the composer is open (the only registration for the quick-create <p-dialog> and the inline
+    // redesign modal) and never calls IntercomService itself: a second direct caller would desync its stored state.
     it('registers as an open overlay while the composer is open and releases it on close', async () => {
       const overlayState = TestBed.inject(OverlayStateService);
       const register = vi.spyOn(overlayState, 'register');

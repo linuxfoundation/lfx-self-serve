@@ -317,8 +317,9 @@ export class MeetingComposerHostComponent {
       });
 
     // Intercom's launcher bubble covers the composer's footer actions (#5416), so the composer registers as an open overlay and
-    // AppComponent hides the bubble (#5676). This covers the quick-create <p-dialog>, which no shared hook registers; on the
-    // drawer and modal paths the second registration, under another id, is harmless.
+    // AppComponent hides the bubble (#5676). This is the only registration for the quick-create <p-dialog> and the inline
+    // redesign modal, which neither DrawerOverlayDirective nor UiModalService registers; on the legacy drawer path the
+    // directive's second registration, under another id, is harmless.
     toObservable(this.composer.isOpen)
       .pipe(takeUntilDestroyed())
       .subscribe((isOpen) => {
