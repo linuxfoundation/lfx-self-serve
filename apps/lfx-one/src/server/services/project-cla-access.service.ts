@@ -21,6 +21,31 @@ export class ProjectClaAccessService {
     return { projectUid, permissions, isLfStaff };
   }
 
+  public async isLfStaff(req: Request): Promise<boolean> {
+    const operation = 'check_project_cla_lf_staff';
+    try {
+      if (isImpersonating(req) && !req.bearerToken) {
+        throw new Error('No target token while impersonating');
+      }
+      const payload = await gatewayFetch<UserServiceMePermissions>(
+        req,
+        `${getUserServiceBaseUrl(operation, SERVICE)}/me/permissions?role=${encodeURIComponent(ACS_LF_STAFF_ROLE)}`,
+        {
+          operation,
+          service: SERVICE,
+          errorMessage: 'Failed to read the lf-staff role',
+          errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+          redactResponseBody: true,
+          bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        }
+      );
+      return Array.isArray(payload?.Permissions) && payload.Permissions.length > 0;
+    } catch (error: unknown) {
+      logger.warning(req, operation, 'lf-staff role read failed closed', { reason: (error as Error)?.message ?? 'unknown' });
+      return false;
+    }
+  }
+
   private async checkPermissions(req: Request, projectSfid: string): Promise<ProjectClaPermissions> {
     const operation = 'check_project_cla_permissions';
     try {
@@ -45,31 +70,6 @@ export class ProjectClaAccessService {
         clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
         transportFailure: error instanceof MicroserviceError ? error.transportFailure : undefined,
       });
-    }
-  }
-
-  public async isLfStaff(req: Request): Promise<boolean> {
-    const operation = 'check_project_cla_lf_staff';
-    try {
-      if (isImpersonating(req) && !req.bearerToken) {
-        throw new Error('No target token while impersonating');
-      }
-      const payload = await gatewayFetch<UserServiceMePermissions>(
-        req,
-        `${getUserServiceBaseUrl(operation, SERVICE)}/me/permissions?role=${encodeURIComponent(ACS_LF_STAFF_ROLE)}`,
-        {
-          operation,
-          service: SERVICE,
-          errorMessage: 'Failed to read the lf-staff role',
-          errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
-          redactResponseBody: true,
-          bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
-        }
-      );
-      return Array.isArray(payload?.Permissions) && payload.Permissions.length > 0;
-    } catch (error: unknown) {
-      logger.warning(req, operation, 'lf-staff role read failed closed', { reason: (error as Error)?.message ?? 'unknown' });
-      return false;
     }
   }
 }

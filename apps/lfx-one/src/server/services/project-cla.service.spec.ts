@@ -217,7 +217,9 @@ describe('ProjectClaService', () => {
   });
 
   describe('getClaGroupDetail (#7242)', () => {
-    beforeEach(() => gatewayFetch.mockResolvedValue(TEMPLATES));
+    beforeEach(() => {
+      gatewayFetch.mockResolvedValue(TEMPLATES);
+    });
 
     it('gives LF staff the template name and both template PDF addresses', async () => {
       isLfStaff.mockResolvedValue(true);
