@@ -779,7 +779,7 @@ export class MailingListService {
   /**
    * Creates a new member in a mailing list
    */
-  public async createMember(req: Request, mailingListId: string, data: CreateMailingListMemberRequest): Promise<MailingListMember> {
+  public async createMember(req: Request, mailingListId: string, data: CreateMailingListMemberRequest): Promise<GroupsIOMemberResponse> {
     if (typeof data.email !== 'string' || !data.email.trim()) {
       throw ServiceValidationError.forField('email', 'A valid email is required', {
         operation: 'create_mailing_list_member',
@@ -802,7 +802,7 @@ export class MailingListService {
       }
     }
 
-    const newMember = await this.microserviceProxy.proxyRequest<MailingListMember>(
+    const newMember = await this.microserviceProxy.proxyRequest<GroupsIOMemberResponse>(
       req,
       'LFX_V2_SERVICE',
       `/groupsio/mailing-lists/${mailingListId}/members`,
@@ -813,7 +813,7 @@ export class MailingListService {
 
     logger.debug(req, 'create_mailing_list_member', 'Mailing list member created successfully', {
       mailing_list_uid: mailingListId,
-      member_uid: newMember.uid,
+      member_uid: newMember.id,
     });
 
     // Return the POST response immediately rather than blocking on query-service indexing

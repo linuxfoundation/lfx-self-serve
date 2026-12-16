@@ -9,6 +9,7 @@ import {
   CreateMailingListRequest,
   GroupsIOArtifact,
   GroupsIOMailingList,
+  GroupsIOMemberResponse,
   GroupsIOService,
   InheritedGroupsIOService,
   MailingListMember,
@@ -105,6 +106,11 @@ export class MailingListService {
     };
     this.myMailingListsCache = { observable: request$, cachedAt: Date.now() };
     return request$;
+  }
+
+  /** A removed record may still hide another subscription in the index. */
+  public isSelfLeavePending(listUid: string): boolean {
+    return typeof this.pendingSelfMemberships().get(listUid) === 'string';
   }
 
   /** Apply confirmed local writes while the query-service index catches up. */
@@ -255,8 +261,9 @@ export class MailingListService {
   }
 
   public createMember(mailingListId: string, data: CreateMailingListMemberRequest): Observable<MailingListMember> {
-    return this.http.post<MailingListMember>(`${this.baseUrl}/${mailingListId}/members`, data).pipe(
+    return this.http.post<GroupsIOMemberResponse>(`${this.baseUrl}/${mailingListId}/members`, data).pipe(
       take(1),
+      map(({ id, ...member }) => ({ ...member, uid: id, mailing_list_uid: mailingListId })),
       tap(() => this.evictMailingListCaches(mailingListId))
     );
   }
@@ -300,7 +307,13 @@ export class MailingListService {
   public deleteMember(mailingListId: string, memberId: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/${mailingListId}/members/${memberId}`).pipe(
       take(1),
-      tap(() => this.evictMailingListCaches(mailingListId))
+      tap(() => {
+        this.evictMailingListCaches(mailingListId);
+        const pending = this.pendingSelfMemberships().get(mailingListId);
+        if (typeof pending === 'object' && pending.my_member_uid === memberId) {
+          this.recordSelfMembership(mailingListId, memberId);
+        }
+      })
     );
   }
 

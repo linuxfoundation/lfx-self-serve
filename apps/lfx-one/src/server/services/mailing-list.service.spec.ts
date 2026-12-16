@@ -262,7 +262,7 @@ describe('MailingListService member authorization', () => {
     });
 
     it('returns the created member after a single list-level writer check', async () => {
-      const created = { ...existingMember, uid: 'new-member', email: 'other@example.com' };
+      const created = { ...existingMember, id: 'new-member', email: 'other@example.com' };
       getEffectiveEmail.mockReturnValue('writer@example.com');
       checkSingleAccessStrict.mockResolvedValue(true);
       proxyRequest.mockResolvedValue(created);

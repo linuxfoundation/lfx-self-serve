@@ -389,7 +389,7 @@ describe('MailingListService my mailing lists cache', () => {
     const joined = { ...list, my_member_uid: 'joined-member' };
     http.get.mockReturnValueOnce(old$);
     service.getMyMailingLists().subscribe();
-    http.post.mockReturnValue(of({ uid: 'joined-member' }));
+    http.post.mockReturnValue(of({ id: 'joined-member' }));
     service.joinMailingList(list, { email: 'member@example.com' }).subscribe();
     old$.next(new HttpResponse({ body: [joined] }));
     old$.complete();
@@ -406,6 +406,24 @@ describe('MailingListService my mailing lists cache', () => {
     service.getMyMailingLists().subscribe((rows) => expect(service.withPendingSelfMemberships(rows)).toEqual([joined]));
     service.getMyMailingLists().subscribe();
     expect(http.get).toHaveBeenCalledTimes(3);
+  });
+
+  it('only replaces a pending Join when the matching member is deleted through Subscribers', () => {
+    const list = MY_LISTS[0];
+    const joined = { ...list, my_member_uid: 'joined-member' };
+    http.post.mockReturnValue(of({ id: 'joined-member' }));
+    http.delete.mockReturnValue(of(undefined));
+    service.joinMailingList(list, { email: 'member@example.com' }).subscribe();
+    service.deleteMember(list.uid, 'another-member').subscribe();
+    expect(service.withPendingSelfMemberships([])).toHaveLength(1);
+    expect(service.isSelfLeavePending(list.uid)).toBe(false);
+
+    service.deleteMember(list.uid, 'joined-member').subscribe();
+    expect(service.withPendingSelfMemberships([joined])).toEqual([]);
+    expect(service.isSelfLeavePending(list.uid)).toBe(true);
+    http.get.mockReturnValueOnce(of(new HttpResponse({ body: [] })));
+    service.getMyMailingLists().subscribe();
+    expect(service.isSelfLeavePending(list.uid)).toBe(false);
   });
 
   it('hides the member removed by Leave and caches only after a fresh read confirms removal', () => {

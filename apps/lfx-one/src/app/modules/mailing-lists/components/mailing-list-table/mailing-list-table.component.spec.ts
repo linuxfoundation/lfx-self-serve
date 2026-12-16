@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
@@ -40,6 +41,7 @@ describe('MailingListTableComponent — join/leave UI (PR #3211 review)', () => 
   let fixture: ComponentFixture<MailingListTableComponent>;
   let joinMailingList: ReturnType<typeof vi.fn>;
   let leaveMailingList: ReturnType<typeof vi.fn>;
+  const isSelfLeavePending = signal(false);
   let messageAdd: ReturnType<typeof vi.fn>;
   let confirm: MockInstance<(confirmation: Confirmation) => ConfirmationService>;
 
@@ -47,13 +49,14 @@ describe('MailingListTableComponent — join/leave UI (PR #3211 review)', () => 
     TestBed.resetTestingModule();
     joinMailingList = vi.fn(() => of({}));
     leaveMailingList = vi.fn(() => of(undefined));
+    isSelfLeavePending.set(false);
     messageAdd = vi.fn();
 
     await TestBed.configureTestingModule({
       imports: [MailingListTableComponent],
       providers: [
         provideRouter([]),
-        { provide: MailingListService, useValue: { joinMailingList, leaveMailingList } },
+        { provide: MailingListService, useValue: { joinMailingList, leaveMailingList, isSelfLeavePending } },
         { provide: UserService, useValue: { user: () => (userEmail ? { email: userEmail } : null) } },
         { provide: PersonaService, useValue: { currentPersona: () => 'contributor' } },
         ConfirmationService,
@@ -122,6 +125,14 @@ describe('MailingListTableComponent — join/leave UI (PR #3211 review)', () => 
       await fixture.whenStable();
 
       expect(fixture.componentInstance['tableRows']()[0].canJoin).toBe(false);
+    });
+
+    it('does not offer Join until the index confirms a pending Leave', async () => {
+      await render([baseList]);
+      isSelfLeavePending.set(true);
+      expect(fixture.componentInstance['tableRows']()[0].canJoin).toBe(false);
+      isSelfLeavePending.set(false);
+      expect(fixture.componentInstance['tableRows']()[0].canJoin).toBe(true);
     });
 
     it('does not mark a non-public list as joinable', async () => {

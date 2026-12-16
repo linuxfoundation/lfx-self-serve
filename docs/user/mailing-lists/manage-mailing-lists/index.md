@@ -63,7 +63,7 @@ You are subscribed with the email address on your account, and you receive messa
 **Join** only appears when:
 
 - The list's **Audience & Access** is **Public**. For **Approval Required** and **Invite Only** lists, someone who manages the list adds you. See [Mailing List Settings and Visibility](../mailing-list-settings/).
-- You are not already subscribed.
+- You are not already subscribed. After leaving, **Join** stays hidden until the page can confirm whether you have another subscription to that list.
 - You don't manage mailing lists for this project. The view for people who manage lists has no **Join** button. To add yourself, use **Add Subscriber** on the list's page. See [Manage Subscribers](../manage-subscribers/).
 - Your subscriptions have finished loading. If they couldn't be loaded, **Join** is hidden so you aren't offered a list you already belong to.
 

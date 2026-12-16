@@ -811,7 +811,7 @@ export class MailingListController {
 
       logger.success(req, 'create_mailing_list_member', startTime, {
         mailing_list_id: id,
-        member_id: newMember.uid,
+        member_id: newMember.id,
       });
 
       res.status(201).json(newMember);
