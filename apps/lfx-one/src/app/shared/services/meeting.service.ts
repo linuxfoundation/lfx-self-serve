@@ -692,7 +692,7 @@ export class MeetingService {
   ): Observable<void> {
     const etag = this.strongEtag(ifMatch);
     return this.http
-      .put<void>(`/api/meetings/${meetingId}/attachments/${attachmentId}`, updateData, {
+      .put<void>(`/api/meetings/${encodeURIComponent(meetingId)}/attachments/${encodeURIComponent(attachmentId)}`, updateData, {
         headers: etag === null ? undefined : new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: etag }),
       })
       .pipe(take(1));

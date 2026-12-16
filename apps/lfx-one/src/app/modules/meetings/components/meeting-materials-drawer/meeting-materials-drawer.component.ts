@@ -444,9 +444,12 @@ export class MeetingMaterialsDrawerComponent {
     }
 
     // The listed row has no ETag and can be older than the attachment, so read it fresh and build the body from that read
-    // with only the scope changed. A failed read saves from the row, unconditionally, as before.
+    // with only the scope changed. A failed read saves from the row with no client If-Match; the server still conditions the write on its own read just before it.
     return this.meetingService.getMeetingAttachmentForEdit(meetingId, uid).pipe(
-      catchError(() => of(null)),
+      catchError((error: unknown) => {
+        console.error('Failed to read attachment before scope update', { uid, error });
+        return of(null);
+      }),
       switchMap((read) => {
         const attachment = read?.attachment ?? listed;
         const body: UpdateMeetingAttachmentRequest = {

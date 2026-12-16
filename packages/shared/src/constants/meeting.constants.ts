@@ -1194,5 +1194,4 @@ export const MEETING_DETAILS_VISIBLE_FILES = 5;
 export const MEETING_MATERIALS_UPDATED_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Shown when an attachment's scope change was refused because the attachment changed after it was read for the edit. */
-export const MEETING_ATTACHMENT_STALE_WRITE_MESSAGE =
-  'An attachment changed after you opened this, so its scope was not updated. Reopen the materials and try again.';
+export const MEETING_ATTACHMENT_STALE_WRITE_MESSAGE = 'An attachment was changed by someone else while saving, so its scope was not updated. Please try again.';
