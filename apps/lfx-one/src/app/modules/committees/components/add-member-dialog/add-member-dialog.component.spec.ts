@@ -490,6 +490,31 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     expect(element.querySelector<HTMLInputElement>('input[aria-describedby="add-member-search-help"]')?.placeholder).toBe('Search people in your groups…');
   });
 
+  it('masks directory matches from Session Replay and keeps member emails out of test ids and action names', async () => {
+    const { fixture, search } = await setup({ render: true });
+
+    search(OUTSIDER_EMAIL);
+
+    const element: HTMLElement = fixture.nativeElement;
+    const list = element.querySelector('[data-testid="add-member-results"]');
+    const rows = Array.from(element.querySelectorAll('[role="option"]'));
+    expect(list?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].getAttribute('data-testid')).toBe('add-member-result-0');
+    expect(rows[0].getAttribute('data-dd-action-name')).toBe('Select member search result');
+    expect(element.innerHTML.match(/data-testid="[^"]*@[^"]*"/)).toBeNull();
+  });
+
+  it('masks the prefilled name fields from Session Replay', async () => {
+    const { fixture, component, search } = await setup({ render: true });
+
+    search(OUTSIDER_EMAIL);
+    component.addEmail(component.searchResults()[0]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-name-row"]')?.getAttribute('data-dd-privacy')).toBe('mask');
+  });
+
   it('says No matches covers only visible groups, not LF accounts', async () => {
     const { fixture, search } = await setup({ accountRow: null, render: true });
 

@@ -83,10 +83,18 @@
     }
 
     @if (!searchLoading() && searchResults().length > 0) {
-      <ul class="flex flex-col gap-1 max-h-60 overflow-y-auto" role="listbox" aria-label="Search results" data-testid="add-member-results">
-        @for (result of searchResults(); track result.email) {
+      <!-- data-dd-privacy="mask": directory matches show member names and emails; keep them out of Session Replay (and data-dd-action-name on each row
+             keeps them out of click-action names). Row test ids are positional, never the email. -->
+      <ul
+        class="flex flex-col gap-1 max-h-60 overflow-y-auto"
+        role="listbox"
+        aria-label="Search results"
+        data-dd-privacy="mask"
+        data-testid="add-member-results">
+        @for (result of searchResults(); track result.email; let index = $index) {
           <li
             role="option"
+            data-dd-action-name="Select member search result"
             [attr.aria-disabled]="result.alreadyMember || result.alreadyInvited || result.added"
             [attr.aria-selected]="result.added"
             (click)="addEmail(result)"
@@ -99,7 +107,7 @@
                 ? 'border-gray-100 bg-gray-50 opacity-60 cursor-not-allowed'
                 : 'border-gray-200 bg-white hover:bg-blue-50 hover:border-blue-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-400'
             "
-            [attr.data-testid]="'add-member-result-' + result.email">
+            [attr.data-testid]="'add-member-result-' + index">
             <div
               class="flex-none w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-semibold select-none"
               [ngClass]="result | userAvatarColor"
@@ -183,7 +191,8 @@
           Review each person's first and last name before adding them. Names from search or a meeting are filled in when available.
         </p>
         @for (nameForm of memberNamesForm.controls; track nameForm; let index = $index) {
-          <fieldset class="flex flex-col gap-2 rounded-lg border border-gray-200 p-3" data-testid="add-member-name-row">
+          <!-- data-dd-privacy="mask": the legend email and the prefilled first/last names are member identity; keep them out of Session Replay. -->
+          <fieldset class="flex flex-col gap-2 rounded-lg border border-gray-200 p-3" data-dd-privacy="mask" data-testid="add-member-name-row">
             <legend class="break-all px-1 text-sm font-medium text-gray-700">{{ nameForm.controls.email.value }}</legend>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="flex flex-col gap-1">
