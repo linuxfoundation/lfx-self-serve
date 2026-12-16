@@ -8,20 +8,19 @@ import { environment } from '@environments/environment';
 import { fromEvent, Observable, Subscription } from 'rxjs';
 
 import { CREDENTIAL_REDACTION_MARKER } from '@lfx-one/shared/constants';
-import { redactInviteToken, redactMeetingPassword, redactMeetingPasswordInText, redactWalletPassToken } from '@lfx-one/shared/utils';
+import { redactLoggedUrl, redactMeetingPasswordInText } from '@lfx-one/shared/utils';
 
 import { TranscendService } from '../services/transcend.service';
 import { getRuntimeConfig } from './runtime-config.provider';
 
 /**
- * Redacts every credential a URL can carry into Datadog: an invite `?token=`, a meeting passcode,
- * and any URL fragment. Returns the URL unchanged when it carries none.
+ * Redacts credentials and people-search terms from URLs sent to Datadog, then strips any fragment.
  *
  * @param url Absolute or relative URL.
  * @param origin Origin a relative URL is resolved against.
  */
 export function redactRumUrl(url: string, origin: string): string {
-  return stripUrlFragment(redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, origin), origin), origin));
+  return stripUrlFragment(redactLoggedUrl(url, origin));
 }
 
 /**

@@ -1014,8 +1014,8 @@ export class CommitteeService {
    * Looks up the LF account that owns an exact email for the Add Member dialog (#7229), shaped as a
    * typeahead row. The caller must already have passed the committee write gate.
    *
-   * Reuses `ProjectService.getUserInfo`: auth-service `email_to_username` matches only an account's
-   * primary email or a verified linked email, never an unverified or partial address. The row carries
+   * Auth-service `email_to_username` matches verified primary or linked email addresses,
+   * never an unverified or partial address. The row carries
    * the typed (normalized) email, never the account's other addresses, so a manager learns nothing
    * beyond "this exact address belongs to the LF account with this name and LFID username" (the
    * username drives the dialog's LF Account label and its Already member check).
@@ -1028,9 +1028,9 @@ export class CommitteeService {
 
     logger.debug(req, 'lookup_member_account_by_email', 'Looking up LF account by exact email', { email: maskEmailForLogs(normalizedEmail) });
 
-    let userInfo: { name: string; email: string; username: string };
+    let userInfo: Awaited<ReturnType<ProjectService['getUserInfoWithNameParts']>>;
     try {
-      userInfo = await this.projectService.getUserInfo(req, normalizedEmail);
+      userInfo = await this.projectService.getUserInfoWithNameParts(req, normalizedEmail);
     } catch (error) {
       if (error instanceof ResourceNotFoundError) {
         logger.debug(req, 'lookup_member_account_by_email', 'No LF account matches the email', { email: maskEmailForLogs(normalizedEmail) });
@@ -1039,9 +1039,10 @@ export class CommitteeService {
       throw error;
     }
 
-    // getUserInfo falls back to the username when the account has no display name; never show it as a name.
+    // Never use the username as a name. If only one structured part exists, leave the other editable
+    // rather than splitting a display name that might repeat the known part.
     const displayName = userInfo.name === userInfo.username ? null : userInfo.name;
-    const [firstName, lastName] = splitDisplayName(displayName);
+    const [firstName, lastName] = userInfo.given_name || userInfo.family_name ? [userInfo.given_name, userInfo.family_name] : splitDisplayName(displayName);
 
     logger.debug(req, 'lookup_member_account_by_email', 'Found LF account for the email', { email: maskEmailForLogs(normalizedEmail) });
 

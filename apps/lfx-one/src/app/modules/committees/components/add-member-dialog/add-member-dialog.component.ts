@@ -911,9 +911,8 @@ export class AddMemberDialogComponent {
 
   /**
    * Group search, plus — for a writer typing a full email — the exact-email LF account lookup (#7229).
-   * A same-email group row can supply richer details if its LFID matches or it has none. When
-   * the index names a different LFID, prefer the verified account rather than copy another person's
-   * details. The lookup resolves `null` on failure or once its budget is spent, leaving group results available.
+   * Keep richer group details only when the LFID matches the verified account. A blank or different
+   * LFID could belong to a previous owner of the address. On failure or timeout, group results remain available.
    */
   private searchWithAccountLookup(query: string): Observable<UserSearchResult[]> {
     const groupSearch = this.searchService.searchUsers(query, 'committee_member');
@@ -929,18 +928,9 @@ export class AddMemberDialogComponent {
           return users;
         }
         const matchesEmail = (user: UserSearchResult): boolean => (user.email ?? '').toLowerCase() === accountEmail;
-        const groupRow = users.find(matchesEmail);
-        if (!groupRow) {
-          return [account, ...users];
-        }
-        const groupUsername = groupRow.username?.trim();
-        if (groupUsername && groupUsername !== account.username?.trim()) {
-          return [account, ...users.filter((user) => !matchesEmail(user))];
-        }
-        if (groupUsername) {
-          return users;
-        }
-        return users.map((user) => (user === groupRow ? { ...user, username: account.username } : user));
+        const accountUsername = account.username?.trim();
+        const groupRow = accountUsername ? users.find((user) => matchesEmail(user) && user.username?.trim() === accountUsername) : undefined;
+        return [groupRow ?? account, ...users.filter((user) => !matchesEmail(user))];
       })
     );
   }

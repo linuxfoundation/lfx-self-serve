@@ -3358,6 +3358,20 @@ describe('ProjectService — directory lookup failure classification', () => {
     expect(natsRequest).toHaveBeenNthCalledWith(2, NatsSubjects.USER_METADATA_READ, username, expect.anything());
   });
 
+  it('keeps structured names available for prefill without adding them to project user info', async () => {
+    natsRequest.mockResolvedValue({
+      data: JSON.stringify({ success: true, data: { name: 'Lovelace Ada King', email: 'ada@example.com', given_name: ' Ada King ', family_name: 'Lovelace' } }),
+    });
+    const expected = { name: 'Lovelace Ada King', username: 'ada-lovelace', email: 'ada@example.com' };
+
+    await expect(service.getUserInfoWithNameParts(req, 'ada-lovelace')).resolves.toEqual({
+      ...expected,
+      given_name: 'Ada King',
+      family_name: 'Lovelace',
+    });
+    await expect(service.getUserInfo(req, 'ada-lovelace')).resolves.toEqual(expected);
+  });
+
   it('recognizes an explicit metadata miss after email resolution succeeds', async () => {
     natsRequest
       .mockResolvedValueOnce({ data: 'lf-fixture-alice' })

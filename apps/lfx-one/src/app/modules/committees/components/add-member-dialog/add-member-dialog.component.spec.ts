@@ -369,14 +369,14 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     expect(results).toEqual([]);
   });
 
-  it('shows one row when the person is also in a visible group, labelled LF Account through the lookup', async () => {
-    const groupRow = row({ uid: 'member-1', email: 'Ada@Acme-Motors.example', first_name: 'Ada', last_name: 'Lovelace', job_title: 'Engineer' });
+  it('uses the verified account instead of copying details from a same-email group row without an LFID', async () => {
+    const groupRow = row({ uid: 'member-1', email: 'Ada@Acme-Motors.example', first_name: 'Previous', job_title: 'Engineer' });
     const { search } = await setup({ groupRows: [groupRow] });
 
     const results = search(OUTSIDER_EMAIL);
 
     expect(results).toHaveLength(1);
-    expect(results[0]).toMatchObject({ uid: 'member-1', job_title: 'Engineer', username: 'ada-lovelace', lfAccount: true });
+    expect(results[0]).toMatchObject({ ...ACCOUNT_ROW, lfAccount: true });
   });
 
   it('keeps richer group details when the directory and group LFIDs match', async () => {
@@ -396,11 +396,11 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     expect(search(OUTSIDER_EMAIL)).toEqual([expect.objectContaining({ ...ACCOUNT_ROW, alreadyMember: false, lfAccount: true })]);
   });
 
-  it('marks a visible-group row Already member when the lookup’s username belongs to a member who joined with another email', async () => {
+  it('marks the verified row Already member when the same-email group row has no LFID and the member joined with another email', async () => {
     const groupRow = row({ uid: 'member-1', email: OUTSIDER_EMAIL, username: null });
     const { search } = await setup({ groupRows: [groupRow], existingMembers: [{ email: 'ada.primary@acme-motors.example', username: 'ada-lovelace' }] });
 
-    expect(search(OUTSIDER_EMAIL)).toEqual([expect.objectContaining({ uid: 'member-1', alreadyMember: true, lfAccount: true })]);
+    expect(search(OUTSIDER_EMAIL)).toEqual([expect.objectContaining({ ...ACCOUNT_ROW, alreadyMember: true, lfAccount: true })]);
   });
 
   it('puts the account row first, ahead of other group rows', async () => {

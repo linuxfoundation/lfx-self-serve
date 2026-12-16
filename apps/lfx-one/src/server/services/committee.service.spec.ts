@@ -30,7 +30,7 @@ const {
   enrichWithProjectData,
   getEffectiveEmail,
   getEffectiveUsername,
-  getUserInfo,
+  getUserInfoWithNameParts,
 } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
   addAccessToResources: vi.fn(),
@@ -52,7 +52,7 @@ const {
   enrichWithProjectData: vi.fn((_req: unknown, items: unknown[]) => Promise.resolve(items)),
   getEffectiveEmail: vi.fn<() => string | null>(() => 'user@example.com'),
   getEffectiveUsername: vi.fn<() => string | null>(() => 'synthetic-reviewer'),
-  getUserInfo: vi.fn(),
+  getUserInfoWithNameParts: vi.fn(),
 }));
 
 vi.mock('@lfx-one/shared/enums', () => ({
@@ -125,7 +125,7 @@ vi.mock('./etag.service', () => ({
 vi.mock('./project.service', () => ({
   ProjectService: class {
     public enrichWithProjectData = enrichWithProjectData;
-    public getUserInfo = getUserInfo;
+    public getUserInfoWithNameParts = getUserInfoWithNameParts;
   },
 }));
 vi.mock('../helpers/query-service.helper', async () => {
@@ -2528,16 +2528,16 @@ describe('CommitteeService.lookupMemberAccountByEmail (#7229)', () => {
   const EMAIL = 'ada@acme-motors.example';
 
   beforeEach(() => {
-    getUserInfo.mockReset();
+    getUserInfoWithNameParts.mockReset();
     vi.mocked(logger.debug).mockClear();
   });
 
   it('maps a directory hit to a typeahead row that carries the typed email and the split name', async () => {
-    getUserInfo.mockResolvedValueOnce({ name: 'Ada King Lovelace', email: EMAIL, username: 'ada-lovelace' });
+    getUserInfoWithNameParts.mockResolvedValueOnce({ name: 'Ada King Lovelace', email: EMAIL, username: 'ada-lovelace' });
 
     const row = await new CommitteeService().lookupMemberAccountByEmail(req, '  Ada@Acme-Motors.example ');
 
-    expect(getUserInfo).toHaveBeenCalledWith(req, EMAIL);
+    expect(getUserInfoWithNameParts).toHaveBeenCalledWith(req, EMAIL);
     expect(row).toEqual({
       uid: 'ada-lovelace',
       email: EMAIL,
@@ -2551,16 +2551,33 @@ describe('CommitteeService.lookupMemberAccountByEmail (#7229)', () => {
     });
   });
 
+  it.each([
+    { givenName: 'Ada King', familyName: 'Lovelace', firstName: 'Ada King', lastName: 'Lovelace' },
+    { givenName: null, familyName: 'Lovelace', firstName: '', lastName: 'Lovelace' },
+  ])('prefers structured name parts and leaves a missing part blank ($givenName)', async ({ givenName, familyName, firstName, lastName }) => {
+    getUserInfoWithNameParts.mockResolvedValueOnce({
+      name: 'Lovelace Ada King',
+      email: EMAIL,
+      username: 'ada-lovelace',
+      given_name: givenName,
+      family_name: familyName,
+    });
+
+    const result = await new CommitteeService().lookupMemberAccountByEmail(req, EMAIL);
+
+    expect(result).toMatchObject({ first_name: firstName, last_name: lastName });
+  });
+
   it('returns the typed email, not the address the directory reports for the account', async () => {
-    getUserInfo.mockResolvedValueOnce({ name: 'Ada Lovelace', email: 'primary@acme-motors.example', username: 'ada-lovelace' });
+    getUserInfoWithNameParts.mockResolvedValueOnce({ name: 'Ada Lovelace', email: 'primary@acme-motors.example', username: 'ada-lovelace' });
 
     const row = await new CommitteeService().lookupMemberAccountByEmail(req, 'secondary@acme-motors.example');
 
     expect(row?.email).toBe('secondary@acme-motors.example');
   });
 
-  it('leaves the names empty when the account has no display name and getUserInfo fell back to the username', async () => {
-    getUserInfo.mockResolvedValueOnce({ name: 'ada-lovelace', email: EMAIL, username: 'ada-lovelace' });
+  it('leaves the names empty when the account has no display name and getUserInfoWithNameParts fell back to the username', async () => {
+    getUserInfoWithNameParts.mockResolvedValueOnce({ name: 'ada-lovelace', email: EMAIL, username: 'ada-lovelace' });
 
     const row = await new CommitteeService().lookupMemberAccountByEmail(req, EMAIL);
 
@@ -2568,20 +2585,20 @@ describe('CommitteeService.lookupMemberAccountByEmail (#7229)', () => {
   });
 
   it('returns null on an explicit directory miss', async () => {
-    getUserInfo.mockRejectedValueOnce(new ResourceNotFoundError('User', '[masked]@acme-motors.example'));
+    getUserInfoWithNameParts.mockRejectedValueOnce(new ResourceNotFoundError('User', '[masked]@acme-motors.example'));
 
     expect(await new CommitteeService().lookupMemberAccountByEmail(req, EMAIL)).toBeNull();
   });
 
   it('propagates a directory outage instead of reporting a miss', async () => {
     const outage = new MicroserviceError('The directory lookup could not be completed. Please try again.', 503, 'SERVICE_UNAVAILABLE');
-    getUserInfo.mockRejectedValueOnce(outage);
+    getUserInfoWithNameParts.mockRejectedValueOnce(outage);
 
     await expect(new CommitteeService().lookupMemberAccountByEmail(req, EMAIL)).rejects.toBe(outage);
   });
 
   it('logs only masked addresses', async () => {
-    getUserInfo.mockResolvedValueOnce({ name: 'Ada Lovelace', email: EMAIL, username: 'ada-lovelace' });
+    getUserInfoWithNameParts.mockResolvedValueOnce({ name: 'Ada Lovelace', email: EMAIL, username: 'ada-lovelace' });
 
     await new CommitteeService().lookupMemberAccountByEmail(req, EMAIL);
 

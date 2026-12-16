@@ -6,8 +6,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 // Without OTEL_EXPORTER_OTLP_ENDPOINT the module only logs that tracing is disabled, so importing it here is side-effect free.
-const { CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN, MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN, MENTOR_INVITE_UPSTREAM_PATH, redactCredentialUrl } =
-  await import('../../otel.mjs');
+const {
+  CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN,
+  MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN,
+  MENTOR_INVITE_UPSTREAM_PATH,
+  redactCredentialUrl,
+  isUpstreamPeopleSearch,
+} = await import('../../otel.mjs');
 
 describe('otel.mjs invite-token redaction', () => {
   it.each([
@@ -100,6 +105,22 @@ describe('otel.mjs invite-token redaction', () => {
       expect(redactCredentialUrl(url)).toBe(url);
     }
   );
+
+  it('redacts both email and name from inbound people-search span URLs', () => {
+    expect(redactCredentialUrl('/api/search/users?type=committee_member&tags=email%3Aada%40example.com&name=Ada')).toBe(
+      '/api/search/users?type=committee_member&tags=redacted&name=redacted'
+    );
+  });
+
+  it('suppresses only query-service people searches carrying a name or tags', () => {
+    const base = 'https://api.example.com';
+    expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee_member&tags=email%3Aada%40example.com', base))).toBe(true);
+    expect(isUpstreamPeopleSearch(new URL('/query/resources?type=v1_meeting_registrant&name=Ada', base))).toBe(true);
+    expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee_member', base))).toBe(false);
+    expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee&name=example', base))).toBe(false);
+    expect(isUpstreamPeopleSearch(new URL('/search?type=committee_member&name=Ada', base))).toBe(false);
+    expect(readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8')).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamPeopleSearch\(url\)/);
+  });
 
   it('suppresses outgoing spans for the upstream mentor-invite path the BFF calls', () => {
     const service = readFileSync(new URL('./services/mentorship-mentor.service.ts', import.meta.url), 'utf8');

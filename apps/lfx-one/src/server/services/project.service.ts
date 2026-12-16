@@ -179,6 +179,7 @@ import {
   PastMeetingRecordingQueryResult,
   PastMeetingSummaryQueryResult,
   PastMeetingTranscriptQueryResult,
+  OidcNameParts,
   UserInfo,
   WebActivitiesSummaryResponse,
   WebActivityDomainDetail,
@@ -1449,6 +1450,15 @@ export class ProjectService {
    * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on a failed or unusable reply
    */
   public async getUserInfo(req: Request, usernameOrEmail: string): Promise<{ name: string; email: string; username: string; avatar?: string }> {
+    const { name, email, username, avatar } = await this.getUserInfoWithNameParts(req, usernameOrEmail);
+    return avatar === undefined ? { name, email, username } : { name, email, username, avatar };
+  }
+
+  /** Directory lookup with structured names for callers that prefill separate name fields. */
+  public async getUserInfoWithNameParts(
+    req: Request,
+    usernameOrEmail: string
+  ): Promise<{ name: string; email: string; username: string; avatar?: string } & OidcNameParts> {
     const codec = this.natsService.getCodec();
 
     // For emails, resolve to username for the NATS lookup
@@ -1516,11 +1526,13 @@ export class ProjectService {
         });
       }
 
-      const result: { name: string; email: string; username: string; avatar?: string } = {
+      const result: Awaited<ReturnType<ProjectService['getUserInfoWithNameParts']>> = {
         // Use the name from metadata, fallback to constructed name from given_name/family_name
         name: userData.name || `${userData.given_name || ''} ${userData.family_name || ''}`.trim() || usernameForLookup,
         email: resolvedEmail,
         username: usernameForLookup,
+        given_name: typeof userData.given_name === 'string' ? userData.given_name.trim() : null,
+        family_name: typeof userData.family_name === 'string' ? userData.family_name.trim() : null,
       };
 
       // Use picture field as avatar if available
