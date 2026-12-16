@@ -17,6 +17,7 @@ import { isMailingListId, isUuid } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
+import { DocumentService } from '../services/document.service';
 import { logger } from '../services/logger.service';
 import { MailingListService } from '../services/mailing-list.service';
 
@@ -25,6 +26,7 @@ import { MailingListService } from '../services/mailing-list.service';
  */
 export class MailingListController {
   private mailingListService: MailingListService = new MailingListService();
+  private documentService: DocumentService = new DocumentService();
 
   // ============================================
   // Groups.io Service Endpoints
@@ -904,6 +906,38 @@ export class MailingListController {
       });
 
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /mailing-lists/:id/artifacts
+   * Lists the documents (files and links) shared on the list. Reading the list first means a user who cannot view it gets the
+   * same 404 as the list itself, and supplies the list's group id and writer flag.
+   */
+  public async getArtifacts(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    const startTime = logger.startOperation(req, 'get_mailing_list_artifacts', { mailing_list_id: id });
+
+    try {
+      if (!id || !isMailingListId(id)) {
+        next(
+          ServiceValidationError.forField('id', 'Mailing List ID must be a UUID or a numeric group id', {
+            operation: 'get_mailing_list_artifacts',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      const mailingList = await this.mailingListService.getMailingListById(req, id);
+      const documents = await this.documentService.getMailingListDocuments(req, mailingList);
+
+      logger.success(req, 'get_mailing_list_artifacts', startTime, { mailing_list_id: id, document_count: documents.length });
+
+      res.json(documents);
     } catch (error) {
       next(error);
     }

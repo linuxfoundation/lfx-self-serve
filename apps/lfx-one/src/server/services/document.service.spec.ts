@@ -429,6 +429,105 @@ describe('DocumentService.getMyDocuments — mailing list documents', () => {
   });
 });
 
+describe('DocumentService.getMailingListDocuments', () => {
+  const req = { bearerToken: 'user-token' } as unknown as Request;
+
+  const artifact = (id: string, overrides: Record<string, unknown> = {}) => ({
+    artifact_id: id,
+    group_id: 154980,
+    project_uid: 'project-1',
+    type: 'link',
+    link_url: `https://example.com/${id}`,
+    created_at: '2026-10-01T00:00:00Z',
+    ...overrides,
+  });
+  const list = (overrides: Record<string, unknown> = {}) => ({ uid: 'list-uuid-1', group_id: 154980, title: 'Maintainers', writer: true, ...overrides });
+
+  const respondWith = (rows: unknown[] | Error) => {
+    proxyRequestMock.mockImplementation(async () => ({ resources: [] }));
+    fetchAllQueryResourcesMock.mockImplementation(async (_req: Request, fetchPage: () => Promise<unknown>) => {
+      await fetchPage();
+      if (rows instanceof Error) throw rows;
+      return rows;
+    });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    respondWith([artifact('a1'), artifact('a2')]);
+  });
+
+  const call = (mailingList: object) => new DocumentService().getMailingListDocuments(req, mailingList as never);
+
+  it('asks the index for the artifacts tagged with the list group id', async () => {
+    await call(list());
+
+    expect(proxyRequestMock).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { type: 'groupsio_artifact', tags: 'group_id:154980' });
+  });
+
+  it("names the rows for the list and carries the list's writer flag, with no further access check", async () => {
+    const documents = await call(list());
+
+    expect(documents.map((doc) => doc.id)).toEqual(['groupsio_artifact:a1', 'groupsio_artifact:a2']);
+    expect(documents[0]).toMatchObject({
+      groupOrMeetingName: 'Maintainers',
+      mailingListUid: 'list-uuid-1',
+      mailingListId: '154980',
+      mailingListWritable: true,
+    });
+    expect(checkAccessMock).not.toHaveBeenCalled();
+  });
+
+  it('names the rows by the group name for a list synced from v1, whose title is blank and whose uid is the numeric group id', async () => {
+    respondWith([artifact('a1', { group_id: 145863 })]);
+
+    const documents = await call(list({ uid: '145863', group_id: 145863, title: '', group_name: 'technical-committee' }));
+
+    expect(documents[0]).toMatchObject({ groupOrMeetingName: 'technical-committee', mailingListUid: '145863', mailingListWritable: true });
+  });
+
+  it.each([
+    ['is false', { writer: false }],
+    ['is missing', { writer: undefined }],
+  ])('marks no row writable when the list writer flag %s', async (_label, overrides) => {
+    const documents = await call(list(overrides));
+
+    expect(documents.every((doc) => doc.mailingListWritable === false)).toBe(true);
+  });
+
+  it('leaves soft-deleted documents out', async () => {
+    respondWith([artifact('a1'), artifact('a2', { deleted_at: '2026-11-01T00:00:00Z' })]);
+
+    const documents = await call(list());
+
+    expect(documents.map((doc) => doc.id)).toEqual(['groupsio_artifact:a1']);
+  });
+
+  it('shows a renamed document under its LFX name', async () => {
+    respondWith([artifact('a1', { name: 'Q3 roadmap', filename: 'old.pdf' })]);
+
+    const documents = await call(list());
+
+    expect(documents[0].name).toBe('Q3 roadmap');
+  });
+
+  it('lists nothing and queries nothing for a list without a group id', async () => {
+    const documents = await call(list({ group_id: undefined }));
+
+    expect(documents).toEqual([]);
+    expect(fetchAllQueryResourcesMock).not.toHaveBeenCalled();
+  });
+
+  it('lists nothing, with a warning, when the index query fails', async () => {
+    respondWith(new Error('upstream down'));
+
+    const documents = await call(list());
+
+    expect(documents).toEqual([]);
+    expect(logger.warning).toHaveBeenCalledWith(expect.anything(), 'get_my_documents', 'Failed to fetch groupsio artifacts', expect.anything());
+  });
+});
+
 describe('DocumentService.getMyDocuments — committee parent ref documents', () => {
   const req = { bearerToken: 'user-token' } as unknown as Request;
   const unsatisfiableParent = (type: string) => unsatisfiable(`parent kind "committee:" is not carried by any indexed ${type} document`);
