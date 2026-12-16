@@ -19,7 +19,11 @@ import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsor
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
 import { refineKeywordsRequired } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
-import { googleCampaignConventionName } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import {
+  googleCampaignConventionName,
+  googleDemandGenAdGroupNameField,
+  googleDemandGenSingleAdGroupBoundName,
+} from '@lfx-one/shared/utils/campaign-google-name.utils';
 import { googleSearchKeywordGroups } from '@lfx-one/shared/utils/campaign-google-keyword-groups.utils';
 import {
   googleSharedNegativeKeywordListsPayload,
@@ -88,11 +92,7 @@ import {
   googlePerformanceMaxSearchThemesRefusal,
   googlePerformanceMaxShortDescriptionMissing,
 } from '@lfx-one/shared/utils/campaign-google-creative.utils';
-import {
-  googleDemandGenAdGroupsRefusal,
-  googleDemandGenAdsRefusal,
-  googleDemandGenSingleAdGroupName,
-} from '@lfx-one/shared/utils/campaign-google-demand-gen-ad-groups.utils';
+import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-ad-groups.utils';
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
 import {
   googleDisplayAudiencesCarried,
@@ -9336,7 +9336,10 @@ export class CampaignController {
     if (sent[GOOGLE_CREATIVE_REQUEST_KEYS['demand-gen']] !== undefined || sent[GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY] !== undefined) {
       return "Demand Gen ads replace the single Demand Gen ad, so the campaign-level image ad and video ad must be empty. Set each ad's creative instead.";
     }
-    return googleDemandGenAdsRefusal(owner, googleDemandGenSingleAdGroupName(eventName), ads);
+    // The group is named by its Targeting label alone on a convention-named campaign, and
+    // `<event> - Demand Gen | <label>` without one (#7206): bound each ad by the name it will get.
+    const conventionNamed = this.googleCampaignName(body, 'demand-gen').campaignName !== undefined;
+    return googleDemandGenAdsRefusal(owner, googleDemandGenSingleAdGroupBoundName(eventName, conventionNamed, body.googleTargeting), ads);
   }
 
   /**
@@ -10334,6 +10337,8 @@ export class CampaignController {
           GOOGLE_DEMAND_GEN_DEMOGRAPHICS_REQUEST_KEY,
           (body as unknown as Record<string, unknown>)[GOOGLE_DEMAND_GEN_DEMOGRAPHICS_REQUEST_KEY]
         ),
+        // The single ad group named by the create's Targeting choice (#7206); left out beside named groups.
+        ...googleDemandGenAdGroupNameField(body.googleTargeting, (body as unknown as Record<string, unknown>)[GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY]),
       };
     }
     // The named Display ad groups (#475) ride beside the single Display ad on the same terms, for

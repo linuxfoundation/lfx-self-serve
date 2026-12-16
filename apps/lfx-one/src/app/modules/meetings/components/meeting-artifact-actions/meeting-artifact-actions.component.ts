@@ -41,6 +41,8 @@ export class MeetingArtifactActionsComponent {
   public readonly canDelete = input<boolean>(false);
   public readonly deleted = input<boolean>(false);
   public readonly deleting = input<boolean>(false);
+  /** The artifact was just restored and its link is not back yet: shown as a disabled button until it is. */
+  public readonly pending = input<boolean>(false);
   /** The viewer is the meeting organizer; only then is a restore offered, and only for a recording or transcript. */
   public readonly canRestore = input<boolean>(false);
   public readonly restoring = input<boolean>(false);
@@ -59,6 +61,7 @@ export class MeetingArtifactActionsComponent {
   private readonly viewportGutter = 8;
 
   protected readonly menuOpen = signal(false);
+  protected readonly pendingTooltip = 'Restored. The link can take a minute to appear. If it does not, refresh the page.';
   protected readonly deletedTooltip: Signal<string> = computed(() => getPastMeetingArtifactDeletedTooltip(this.kind()));
   protected readonly restorable: Signal<boolean> = computed(() => this.canRestore() && isPastMeetingArtifactRestorable(this.kind()));
   protected readonly restoreLabel: Signal<string> = computed(() => `Restore ${PAST_MEETING_ARTIFACT_COPY[this.kind()].noun}`);

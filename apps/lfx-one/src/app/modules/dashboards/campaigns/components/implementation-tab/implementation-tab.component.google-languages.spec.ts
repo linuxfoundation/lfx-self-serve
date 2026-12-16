@@ -10,10 +10,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   configureGoogleTab,
+  giveDemandGenAudience,
   restoreGoogleDraft,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -184,6 +185,7 @@ describe('ImplementationTabComponent google languages', () => {
     const createCampaign = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: 'job-1' }) as never);
     const c = seedEmpty(fixture, { includeDemandGen: true });
     c['addGoogleLanguage']('EN');
+    giveDemandGenAudience(c);
     fixture.detectChanges();
     expect(c['canSubmit']()).toBe(true);
 

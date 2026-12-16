@@ -18,6 +18,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { OverlayOptions } from 'primeng/api';
 import { AutoComplete, AutoCompleteCompleteEvent, AutoCompleteModule, AutoCompleteSelectEvent } from 'primeng/autocomplete';
 
 @Component({
@@ -53,8 +54,14 @@ export class AutocompleteComponent {
   public completeOnFocus = input<boolean>(false);
   public autoHighlight = input<boolean>(false);
   public appendTo = input<any>(undefined);
-  /** Added to PrimeNG's overlay z-index, so the suggestions can open above a CDK modal. */
+  /**
+   * Added to PrimeNG's overlay z-index, so the suggestions can open above a CDK modal. It reaches the
+   * overlay through `overlayOptions` (see `computedOverlayOptions`): PrimeNG 20's `p-autocomplete`
+   * declares a `baseZIndex` input but never passes it to its `p-overlay`, which reads only `options`.
+   */
   public baseZIndex = input<number>(0);
+  /** Forwarded to p-autocomplete's `[overlayOptions]`, merged with `baseZIndex` when that is set. */
+  public overlayOptions = input<OverlayOptions | undefined>(undefined);
   public dropdown = input<boolean>(false);
   public dropdownMode = input<'blank' | 'current'>('blank');
   public dataKey = input<string>();
@@ -81,6 +88,8 @@ export class AutocompleteComponent {
 
   // Computed style class that includes dropdown-mode and has-clear when applicable
   public readonly computedStyleClass: Signal<string> = this.initComputedStyleClass();
+  // The caller's overlay options, with baseZIndex added when it is set
+  public readonly computedOverlayOptions: Signal<OverlayOptions | undefined> = this.initComputedOverlayOptions();
 
   public constructor() {
     // PrimeNG styles an invalid autocomplete (`[invalid]`, below) but sets neither aria attribute
@@ -164,6 +173,19 @@ export class AutocompleteComponent {
       }
 
       return classes.join(' ');
+    });
+  }
+
+  private initComputedOverlayOptions(): Signal<OverlayOptions | undefined> {
+    return computed(() => {
+      const overlayOptions = this.overlayOptions();
+      const baseZIndex = this.baseZIndex();
+
+      if (baseZIndex > 0) {
+        return { ...overlayOptions, baseZIndex };
+      }
+
+      return overlayOptions;
     });
   }
 }

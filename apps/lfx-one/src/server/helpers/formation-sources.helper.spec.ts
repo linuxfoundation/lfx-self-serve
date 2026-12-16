@@ -19,6 +19,7 @@ describe('validateFormationSourcesBody', () => {
       { formation_committee_uid: COMMITTEE, formation_mailing_list_uid: LIST },
       { formation_committee_uid: COMMITTEE, formation_mailing_list_uid: LIST },
     ],
+    ['a numeric mailing list id (v1 lists)', { formation_mailing_list_uid: '157996' }, { formation_mailing_list_uid: '157996' }],
     ['an empty string clears', { formation_mailing_list_uid: '' }, { formation_mailing_list_uid: '' }],
     ['null counts as clear', { formation_committee_uid: null }, { formation_committee_uid: '' }],
     ['surrounding whitespace is trimmed', { formation_committee_uid: ` ${COMMITTEE} ` }, { formation_committee_uid: COMMITTEE }],
@@ -32,7 +33,10 @@ describe('validateFormationSourcesBody', () => {
     ['an empty object', {}],
     ['an unknown key', { formation_committee_uid: COMMITTEE, stage: 'Active' }],
     ['a non-string value', { formation_committee_uid: 7 }],
-    ['a value that is not a uuid', { formation_mailing_list_uid: 'not-a-uuid' }],
+    ['a committee id that is not a uuid', { formation_committee_uid: '157996' }],
+    ['a mailing list id with a space', { formation_mailing_list_uid: '157 996' }],
+    ['a mailing list id with a slash', { formation_mailing_list_uid: 'a/b' }],
+    ['a mailing list id longer than 128 characters', { formation_mailing_list_uid: 'a'.repeat(129) }],
   ])('rejects %s with a 400', (_name, body) => {
     expect(() => validateFormationSourcesBody(body)).toThrow(ServiceValidationError);
   });

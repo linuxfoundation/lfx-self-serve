@@ -20,6 +20,7 @@ import {
   MENTORSHIP_MENTEE_CONTACT_MESSAGE_MAX,
   MENTORSHIP_MENTEE_CONTACT_MESSAGE_PLACEHOLDER,
   MENTORSHIP_MENTEE_CONTACT_NOBODY,
+  MENTORSHIP_MENTEE_CONTACT_MENTOR_ROLE,
   MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_LABEL,
   MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE,
   MENTORSHIP_MENTEE_CONTACT_RECIPIENTS_CHANGED,
@@ -47,7 +48,7 @@ import { catchError, finalize, of, switchMap, tap } from 'rxjs';
 /**
  * Lets an accepted or graduated mentee email their program's approved mentors and/or its Program Admin
  * (lfx-mentorship#509). The recipients come from upstream each time the dialog opens: "Program Admin" first, with
- * no name, then the mentors by name; no email address is ever shown. Nothing is pre-selected, and Send needs a recipient
+ * no name, then each mentor as "name (Mentor)"; no email address is ever shown. Nothing is pre-selected, and Send needs a recipient
  * and a message. With nobody to contact it shows the Support line instead of the form.
  *
  * The dialog sends the message itself and toasts the outcome. Success closes it with `true`. A 404 or 409, on the
@@ -96,7 +97,7 @@ export class MenteeContactDialogComponent {
   protected readonly contacts: Signal<MentorshipMenteeContacts | null> = this.initContacts();
   private readonly formSnapshot = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
 
-  /** The Program Admin by role only, then the mentors by name. */
+  /** The Program Admin by role only, then each mentor as "name (Mentor)". */
   protected readonly options: Signal<MentorshipMenteeContactOption[]> = this.initOptions();
   protected readonly nobodyToContact = computed(() => this.contacts() !== null && this.options().length === 0);
   protected readonly messageLength = computed(() => codePointLength((this.formSnapshot().message ?? '').trim()));
@@ -172,7 +173,10 @@ export class MenteeContactDialogComponent {
     return computed(() => {
       const contacts = this.contacts();
       if (!contacts) return [];
-      const mentors: MentorshipMenteeContactOption[] = contacts.mentors.map((mentor) => ({ label: mentor.name, value: mentor.memberId }));
+      const mentors: MentorshipMenteeContactOption[] = contacts.mentors.map((mentor) => ({
+        label: `${mentor.name} (${MENTORSHIP_MENTEE_CONTACT_MENTOR_ROLE})`,
+        value: mentor.memberId,
+      }));
       if (!contacts.hasProgramAdmin) return mentors;
       return [{ label: MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_LABEL, value: MENTORSHIP_MENTEE_CONTACT_PROGRAM_ADMIN_VALUE }, ...mentors];
     });

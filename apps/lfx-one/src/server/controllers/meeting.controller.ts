@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  HTTP_HEADERS,
   MAX_MEETING_DURATION,
   MEETING_AGENDA_MAX_LENGTH,
   MEETING_AGENDA_PROMPT_MAX_LENGTH,
@@ -270,7 +271,22 @@ export class MeetingController {
 
       // includeProject: enrich with project_slug/project_name/is_foundation so clients can
       // reconcile project context from the meeting payload itself.
-      const meeting = await this.meetingService.getMeetingById(req, uid, 'v1_meeting', { access: true, includeProject: true });
+      // The ETag is the meeting's revision. The client keeps it with the record it builds an edit
+      // form from and sends it back as `If-Match`, so a save is refused if someone else saved first.
+      let etag: string | undefined;
+      const meeting = await this.meetingService.getMeetingById(req, uid, 'v1_meeting', {
+        access: true,
+        includeProject: true,
+        onEtag: (value) => {
+          etag = value;
+        },
+      });
+      if (etag !== undefined) {
+        res.set(HTTP_HEADERS.ETAG, etag);
+        // The body is enriched with fields that change without a write to the record (for example host-key
+        // visibility), so the revision tag must never let a browser revalidate and reuse an old body.
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
+      }
 
       // Log the success
       logger.success(req, 'get_meeting_by_id', startTime, {
@@ -391,7 +407,7 @@ export class MeetingController {
       }
 
       // Update the meeting
-      const response = await this.meetingService.updateMeeting(req, uid, meetingData);
+      const response = await this.meetingService.updateMeeting(req, uid, meetingData, req.get(HTTP_HEADERS.IF_MATCH));
 
       // Log the success
       logger.success(req, 'update_meeting', startTime, {
@@ -568,12 +584,18 @@ export class MeetingController {
       }
 
       const normalizedStartTime = new Date(newStartMs).toISOString();
-      await this.meetingService.updateOccurrence(req, uid, occurrenceId, {
-        start_time: normalizedStartTime,
-        duration: duration as number,
-        ...(title !== undefined && { title: title as string }),
-        ...(description !== undefined && { description: description as string }),
-      });
+      await this.meetingService.updateOccurrence(
+        req,
+        uid,
+        occurrenceId,
+        {
+          start_time: normalizedStartTime,
+          duration: duration as number,
+          ...(title !== undefined && { title: title as string }),
+          ...(description !== undefined && { description: description as string }),
+        },
+        req.get(HTTP_HEADERS.IF_MATCH)
+      );
 
       logger.success(req, 'update_occurrence', startTime, {
         meeting_id: uid,

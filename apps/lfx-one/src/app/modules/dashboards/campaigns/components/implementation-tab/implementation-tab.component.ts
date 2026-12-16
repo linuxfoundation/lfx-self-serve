@@ -532,7 +532,7 @@ import {
   googleDemandGenAdGroupsRefusal,
   googleDemandGenAdsRefusal,
   googleDemandGenAudiencesRefusal,
-  googleDemandGenNoAudienceWarning,
+  googleDemandGenNoAudienceHold,
   googleDemandGenDemographicsLeftOut,
   googleDemandGenDemographicsRefusal,
   googleDemandGenSingleAdGroupName,
@@ -5472,6 +5472,9 @@ export class ImplementationTabComponent implements OnInit {
     // A retained Demand Gen audience the request cannot carry (#5244), on the audience segments' terms:
     // held, never dropped, whatever the cutover.
     if (this.demandGenAudienceBlock() !== null) return 'Google Ads: resolve the Demand Gen audience notice.';
+    // A Demand Gen ad group with no Audience and no demographics (#7219): LF Ads will not launch one that
+    // targets its locations alone. The message is under the Demand Gen audience.
+    if (googleSelected && this.demandGenNoAudienceHold() !== null) return 'Google Ads: set an audience on every Demand Gen ad group.';
     // Demand Gen demographics campaign-service would refuse (#498, #518).
     if (googleSelected && this.demandGenDemographicsError() !== null) return 'Google Ads: fix the Demand Gen demographics.';
     // Retained Demand Gen demographics the request cannot carry, held on the audience block's terms.
@@ -6275,8 +6278,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleAudiencePickerAnnouncement: Signal<string> = this.initGoogleAudiencePickerAnnouncement();
   /** Why Create is held for a Demand Gen audience the create would carry, or `null` (#5244). */
   protected readonly demandGenAudienceError: Signal<string | null> = this.initDemandGenAudienceError();
-  /** The warning that a Demand Gen create reaches no defined audience (#7193), or `null`. Never holds Create. */
-  protected readonly demandGenNoAudienceWarning: Signal<string | null> = this.initDemandGenNoAudienceWarning();
+  /** Why Create is held because a Demand Gen create reaches no defined audience (#7193, #7219), or `null`. */
+  protected readonly demandGenNoAudienceHold: Signal<string | null> = this.initDemandGenNoAudienceHold();
   /**
    * The audiences {@link demandGenAudienceBlock} holds, each named by its ad group, listed in the block
    * while Demand Gen's creative section is not on screen, so the selection stays visible there too.
@@ -16578,14 +16581,14 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * {@link demandGenNoAudienceWarning}: the shared judge over what the create would send, while Demand Gen's
+   * {@link demandGenNoAudienceHold}: the shared judge over what the create would send, while Demand Gen's
    * section is on screen, for every creator; its advice names the Audience picker only when it is offered.
    */
-  private initDemandGenNoAudienceWarning(): Signal<string | null> {
+  private initDemandGenNoAudienceHold(): Signal<string | null> {
     return computed(() => {
       void this.campaignFormRevision();
       if (!(this.demandGenAdsShown() || this.demandGenAdGroupsActive())) return null;
-      return googleDemandGenNoAudienceWarning(
+      return googleDemandGenNoAudienceHold(
         {
           ...this.googleDemandGenAudiencePayload(),
           ...this.googleDemandGenDemographicsPayload(),
@@ -16664,9 +16667,12 @@ export class ImplementationTabComponent implements OnInit {
         };
       }
       if (this.googleDemandGenAudienceEnabled() === false) {
+        // The demographics step only while demandGenNoAudienceHold can hold (#7219): its own gate.
+        const thenDemographics =
+          this.demandGenAdsShown() || this.demandGenAdGroupsActive() ? ', then set demographics on any ad group left without an audience,' : '';
         return {
           kind: 'restricted',
-          message: `Only the LF marketing team can target a Google Ads Audience on Demand Gen, because every foundation shares one Google Ads account. Remove ${held} on this brief to create the campaign, or ask the LF marketing team to add ${them}.`,
+          message: `Only the LF marketing team can target a Google Ads Audience on Demand Gen, because every foundation shares one Google Ads account. Remove ${held} on this brief${thenDemographics} to create the campaign. Or ask the LF marketing team to create it.`,
         };
       }
       // `unknown` is treated like a failure, as the bidding block records: nothing else starts the read.

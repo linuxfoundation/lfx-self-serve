@@ -60,6 +60,9 @@ router.get('/:uid/transcript/export/:format', meetingExportRateLimiter, (req, re
 // Get past meeting summary by UID
 router.get('/:uid/summary', (req, res, next) => pastMeetingController.getPastMeetingSummary(req, res, next));
 
+// Get one past meeting summary with its ETag, read when someone starts editing it
+router.get('/:uid/summary/:summaryUid', (req, res, next) => pastMeetingController.getPastMeetingSummaryRecord(req, res, next));
+
 // Download the summary as a PDF or DOCX file
 router.get('/:uid/summary/export/:format', meetingExportRateLimiter, (req, res, next) => pastMeetingExportController.exportSummary(req, res, next));
 

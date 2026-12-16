@@ -14,13 +14,14 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
-  DISPLAY_COMPLETE,
-  SEED_KEYWORD,
   configureGoogleTab,
+  DISPLAY_COMPLETE,
+  giveDemandGenAudience,
   restoreGoogleDraft,
+  SEED_KEYWORD,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -423,6 +424,8 @@ describe('ImplementationTabComponent google request with no targeting touched', 
   ])('sends the same %s request it sent before', STATE_ONLY, async (channel, patch) => {
     const createCampaign = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: 'job-1' }) as never);
     const c = seedChannel(fixture, patch);
+    // A Demand Gen create is held without an audience (#7219), so that row sets demographics, its one extra key.
+    if (channel === 'demand-gen') giveDemandGenAudience(c);
     fixture.detectChanges();
 
     c['submit']();
@@ -442,6 +445,7 @@ describe('ImplementationTabComponent google request with no targeting touched', 
         headlines: ['Join us at KubeCon'],
         descriptions: ['Register today for KubeCon EU 2026.'],
         geoTargets: ['US'],
+        ...(channel === 'demand-gen' ? { demandGenDemographics: { genders: ['FEMALE'] } } : {}),
         // English by default (#6451), the one difference from the request sent before languages existed.
         languages: ['EN'],
         platforms: ['google-ads'],

@@ -548,6 +548,13 @@ export const VOTE_VOTER_REMOVED_ERROR_CODE = 'VOTE_VOTER_REMOVED';
 /** Shown when a ballot update is rejected because the vote has ended (#5964). */
 export const VOTE_BALLOT_ENDED_STATE = "This vote has ended, so your ballot can't be changed.";
 
+/** Shown when an edit of a vote is refused because it was saved by someone else after the editor opened (upstream 412). Nothing was changed. */
+export const VOTE_STALE_WRITE_MESSAGE =
+  'This vote was changed by someone else after you opened it, so nothing was saved. Reload the page to see the latest and try again.';
+
+/** Shown when a ballot change is refused because the ballot changed after the editor opened (upstream 412). Nothing was changed. */
+export const VOTE_BALLOT_STALE_STATE = 'Your ballot changed after you opened it, so nothing was saved. Reopen the vote to see the latest and try again.';
+
 /** Shown when a ballot update is rejected because the caller was removed from the vote (#5964). */
 export const VOTE_BALLOT_REMOVED_STATE = "You're no longer a voter on this vote, so your ballot can't be changed.";
 

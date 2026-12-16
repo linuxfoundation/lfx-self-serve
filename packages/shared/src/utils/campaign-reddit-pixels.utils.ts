@@ -58,8 +58,9 @@ export function redditPixelPickerReason(status: number): string {
 
 /**
  * What the pixel picker shows for a read and the held pixel id: a select over the listed pixels (each `name (id)`, or the
- * id alone for an unnamed one) once there are any, keeping a held id the list does not hold as its own option; otherwise
- * the typed-id box, with why. Blank is always "use the connection's pixel".
+ * id alone for an unnamed one or one Reddit names by its own id, as it does an account's default pixel, #7260) once
+ * there are any, keeping a held id the list does not hold as its own option; otherwise the typed-id box, with why.
+ * Blank is always "use the connection's pixel".
  */
 export function redditPixelPickerView(state: RedditPixelPickerState, heldId: string): RedditPixelPickerView {
   if (state.status === 'loading') return { mode: 'loading', choices: [], heldIdUnlisted: false, note: null };
@@ -70,7 +71,10 @@ export function redditPixelPickerView(state: RedditPixelPickerState, heldId: str
   const held = heldId.trim();
   return {
     mode: 'select',
-    choices: state.pixels.map((pixel) => ({ value: pixel.id, label: pixel.name.trim() === '' ? pixel.id : `${pixel.name} (${pixel.id})` })),
+    choices: state.pixels.map((pixel) => {
+      const name = pixel.name.trim();
+      return { value: pixel.id, label: name === '' || name === pixel.id ? pixel.id : `${pixel.name} (${pixel.id})` };
+    }),
     heldIdUnlisted: held !== '' && !state.pixels.some((pixel) => pixel.id === held),
     note: state.truncated ? REDDIT_PIXEL_PICKER_TRUNCATED : null,
   };

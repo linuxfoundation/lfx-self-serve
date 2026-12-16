@@ -5454,11 +5454,12 @@ export const DEFAULT_REDDIT_TARGETING_EXCLUSIONS: Readonly<RedditTargetingExclus
 export const REDDIT_CUSTOM_AUDIENCE_KEYS = ['customAudienceIds', 'excludedCustomAudienceIds'] as const;
 
 /**
- * One Reddit custom audience id: 1–64 letters, digits or underscores, compared exactly (never trimmed). Mirrors
- * `ValidCustomAudienceID` (`maxCustomAudienceIDLen` and `accountIDRe`) in lfx-v2-campaign-service
- * `internal/platform/reddit/custom_audiences.go` (#549).
+ * One Reddit custom audience id: 1–64 letters, digits and underscores in dot-separated runs, compared exactly (never
+ * trimmed). Live ids are dotted, like `ca.129482487242828` (#7265); a dot only sits between two runs, so a leading,
+ * trailing or doubled dot is refused. Mirrors `ValidCustomAudienceID` (`maxCustomAudienceIDLen` and
+ * `customAudienceIDRe`) in lfx-v2-campaign-service `internal/platform/reddit/custom_audiences.go` (#549, cs #802).
  */
-export const REDDIT_CUSTOM_AUDIENCE_ID_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
+export const REDDIT_CUSTOM_AUDIENCE_ID_PATTERN = /^(?=.{1,64}$)[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/;
 
 /** At most this many ids in EACH list: campaign-service's `MaxCustomAudienceIDs` (#549). */
 export const MAX_REDDIT_CUSTOM_AUDIENCE_IDS = 100;
@@ -7812,19 +7813,20 @@ export const GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS =
   'The Demand Gen audience for the single ad group cannot be sent with named ad groups. Pick an audience on each ad group instead.';
 
 /**
- * The warning when a Demand Gen create names no audience (#7193): no Audience and no demographics on the
- * single ad group, or on a named ad group. It does not hold Create; a campaign may rely on optimized
- * targeting on purpose.
+ * Why Create is held when a Demand Gen create names no audience (#7193, #7219): no Audience and no
+ * demographics on the single ad group, or on a named ad group. LF Ads will not launch a Demand Gen
+ * campaign that targets its locations alone, so the Implement tab's Create waits for one. The hold is the
+ * tab's only: the BFF and campaign-service do not refuse such a create.
  */
-export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING =
-  "No audience is set, so Google's optimized targeting alone decides who sees these ads. Pick an Audience or set demographics if this campaign should reach a defined audience.";
+export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD =
+  'Every Demand Gen ad group needs an audience: with none, only the locations limit who sees its ads. Pick an Audience or set demographics on each ad group to create the campaign.';
 
 /**
- * {@link GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING} for a creator the Audience picker is not offered to (#7193):
- * anyone who can create the campaign can set demographics, so the advice names only those.
+ * {@link GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD} for a creator the Audience picker is not offered to (#7193,
+ * #7219): anyone who can create the campaign can set demographics, so the advice names those first.
  */
-export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_WARNING_DEMOGRAPHICS_ONLY =
-  "No audience is set, so Google's optimized targeting alone decides who sees these ads. Set demographics if this campaign should reach a defined audience.";
+export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD_DEMOGRAPHICS_ONLY =
+  'Every Demand Gen ad group needs an audience: with none, only the locations limit who sees its ads. Set demographics on each ad group to create the campaign, or ask the LF marketing team to create it with an Audience.';
 
 /** The note under the split when the single ad group's Audience is kept but not sent because the campaign is split (#5244). */
 export const GOOGLE_DEMAND_GEN_AUDIENCE_HELD_WHILE_SPLIT =
@@ -7847,11 +7849,13 @@ export const GOOGLE_ADS_MAX_AD_GROUP_NAME_RUNES = 255;
 
 /**
  * What campaign-service appends to the event name to name a Demand Gen ad group (`demandGenAdGroupName`
- * in `demandgen.go`). Since lfx-v2-campaign-service#767 a named group of a convention-named campaign is called
- * by its name alone; this tab still holds `<event name> - Display | <its name>` to Google's limit, the stricter
- * bound, which also covers a campaign sent without a convention name.
+ * in `demandgen.go`): ` - Demand Gen` since lfx-v2-campaign-service#781 (v1.0.65), ` - Display` before.
+ * Since lfx-v2-campaign-service#767 a named group of a convention-named campaign is called by its name
+ * alone, and since #7206 the single group by its Targeting label; this tab still holds
+ * `<event name> - Demand Gen | <its name>` to Google's limit, the stricter bound, which also covers a
+ * campaign sent without a convention name.
  */
-export const GOOGLE_DEMAND_GEN_AD_GROUP_NAME_SUFFIX = ' - Display';
+export const GOOGLE_DEMAND_GEN_AD_GROUP_NAME_SUFFIX = ' - Demand Gen';
 
 /** The `googleAdsConfig` key the named Display ad groups ride under (#475), INSTEAD of `displayCreative`. */
 export const GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY = 'displayAdGroups' satisfies keyof CampaignCreateRequest;

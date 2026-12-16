@@ -53,6 +53,7 @@ const PROJECT = 'proj-1';
 const COMMITTEE_A = '11111111-1111-4111-8111-111111111111';
 const COMMITTEE_B = '33333333-3333-4333-8333-333333333333';
 const LIST_A = '22222222-2222-4222-8222-222222222222';
+const LIST_NUMERIC = '157996';
 const req = { path: '/api/formations/proj-1/sources' } as Request;
 
 describe('FormationSourcesService', () => {
@@ -146,6 +147,15 @@ describe('FormationSourcesService', () => {
         'update_formation_sources'
       );
       expect(result).toEqual({ formation_committee_uid: COMMITTEE_A, formation_mailing_list_uid: null });
+    });
+
+    it('accepts a numeric mailing list id, which is what lists synced from v1 carry', async () => {
+      fetchAllQueryResources.mockResolvedValue([{ uid: LIST_NUMERIC, title: 'Formation List', group_name: 'formation' }]);
+
+      const result = await service.updateSources(req, PROJECT, { formation_mailing_list_uid: LIST_NUMERIC });
+
+      expect(updateWithETag.mock.calls[0][4].formation_mailing_list_uid).toBe(LIST_NUMERIC);
+      expect(result.formation_mailing_list_uid).toBe(LIST_NUMERIC);
     });
 
     it('sends a cleared marker as an empty string and needs no committee or list lookup', async () => {

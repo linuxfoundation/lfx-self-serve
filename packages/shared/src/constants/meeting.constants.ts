@@ -1064,6 +1064,10 @@ export const MEETING_ATTACHMENT_WRITE_CONCURRENCY = 3;
 /** Session cache TTL for past-meeting recording fetches; balances dedupe vs post-processing staleness. */
 export const PAST_MEETING_RECORDING_CACHE_TTL_MS = 5 * 60 * 1000;
 
+/** How often, and how many times, a restored recording's lookup is repeated while the search index still lacks its link (about a minute). */
+export const RESTORED_RECORDING_LINK_RETRY_MS = 10 * 1000;
+export const RESTORED_RECORDING_LINK_RETRIES = 6;
+
 /**
  * Short TTL for the meeting-detail cache — just long enough for the writerGuard
  * project probe and the composer's immediate edit-mode hydration to share one request, without

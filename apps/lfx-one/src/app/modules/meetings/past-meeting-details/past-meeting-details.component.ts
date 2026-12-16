@@ -381,10 +381,14 @@ export class PastMeetingDetailsComponent {
     return toSignal(
       toObservable(this.meeting).pipe(
         filter((m): m is PastMeeting => !!m?.id),
-        map((m) => m.id),
+        map((m) => getPastMeetingResourceId(m)),
         distinctUntilChanged(),
         take(1),
-        switchMap((id) => this.recordingRefresh$.pipe(switchMap(() => this.meetingService.getPastMeetingRecording(id).pipe(catchError(() => of(null))))))
+        switchMap((id) =>
+          this.recordingRefresh$.pipe(
+            switchMap(() => this.meetingService.getPastMeetingRecording(id, { waitForRestoredLink: true }).pipe(catchError(() => of(null))))
+          )
+        )
       ),
       { initialValue: null }
     );

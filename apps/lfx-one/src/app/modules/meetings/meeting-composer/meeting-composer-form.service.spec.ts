@@ -2554,6 +2554,17 @@ describe('MeetingComposerFormService — single-occurrence edit', () => {
   // LFXV2-3393: upstream rejects the occurrence write with 409 once the token it read at open no
   // longer matches (someone else saved this meeting first). The organizer's edits must stay on
   // screen rather than a toast they could mistake for "try Save again" -- that would just 409 again.
+  it('raises saveConflict when the occurrence save gets a 412 (stale If-Match)', () => {
+    const service = openOccurrence(SECOND.occurrence_id);
+    service.setDuration(45);
+    updateOccurrence.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+
+    service.submit().subscribe();
+
+    expect(service.saveConflict()).toBe(true);
+    expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Error' }));
+  });
+
   it('raises saveConflict instead of a toast when the occurrence save gets a 409', () => {
     const service = openOccurrence(SECOND.occurrence_id);
     service.setDuration(45);
@@ -3403,6 +3414,18 @@ describe('MeetingComposerFormService — save conflict', () => {
     });
 
     service = TestBed.inject(MeetingComposerFormService);
+  });
+
+  it('raises saveConflict when an edit save gets a 412 (stale If-Match)', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+
+    service.submit().subscribe();
+
+    expect(service.saveConflict()).toBe(true);
+    expect(messageAdd).not.toHaveBeenCalled();
   });
 
   it('raises saveConflict instead of a toast when an edit save gets a 409', () => {

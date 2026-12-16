@@ -80,10 +80,12 @@ describe('redditPixelPickerView', () => {
   const PIXELS = [
     { id: 't2_site', name: 'Site pixel' },
     { id: 't2_bare', name: ' ' },
+    { id: 't2_acct', name: ' t2_acct ' },
   ];
   const CHOICES = [
     { value: 't2_site', label: 'Site pixel (t2_site)' },
     { value: 't2_bare', label: 't2_bare' },
+    { value: 't2_acct', label: 't2_acct' },
   ];
   it.each<[string, RedditPixelPickerState, string, RedditPixelPickerView]>([
     ['a read in flight', state({ status: 'loading' }), '', { mode: 'loading', choices: [], heldIdUnlisted: false, note: null }],
@@ -95,7 +97,12 @@ describe('redditPixelPickerView', () => {
     ],
     ['an empty list, as the typed box', state({}), '', { mode: 'text', choices: [], heldIdUnlisted: false, note: REDDIT_PIXEL_PICKER_REASONS.empty }],
     ['no read (no project), as the typed box', state({ status: 'idle' }), '', { mode: 'text', choices: [], heldIdUnlisted: false, note: null }],
-    ['a list, an unnamed pixel by its id', state({ pixels: PIXELS }), '', { mode: 'select', choices: CHOICES, heldIdUnlisted: false, note: null }],
+    [
+      'a list, an unnamed pixel and one named by its own id (#7260) by the id alone',
+      state({ pixels: PIXELS }),
+      '',
+      { mode: 'select', choices: CHOICES, heldIdUnlisted: false, note: null },
+    ],
     ['a listed held id', state({ pixels: PIXELS }), ' t2_site ', { mode: 'select', choices: CHOICES, heldIdUnlisted: false, note: null }],
     ['an unlisted held id, kept', state({ pixels: PIXELS }), 't2_gone', { mode: 'select', choices: CHOICES, heldIdUnlisted: true, note: null }],
     [
