@@ -35,15 +35,20 @@ export class MeetingDetailsArtifactsService {
 
   /** Undefined while loading, null before the date ends or without access. */
   public readonly artifacts: Signal<MeetingDetailsArtifactData | null | undefined> = this.initArtifacts();
+  // Each piece is its own computed, so a later answer that only brings the recording's link does not reset the edits and deletes made since.
+  private readonly loadedSummary: Signal<PastMeetingSummary | null> = computed(() => this.artifacts()?.summary ?? null);
+  private readonly loadedRecordingDeleted: Signal<boolean> = computed(() => this.artifacts()?.recordingDeleted ?? false);
+  private readonly loadedTranscriptDeleted: Signal<boolean> = computed(() => this.artifacts()?.transcriptDeleted ?? false);
+
   /** The summary, replaced by the reviewer's (organizer or Meeting Host) edits and approval in the summary dialog. */
-  public readonly summary: WritableSignal<PastMeetingSummary | null> = linkedSignal(() => this.artifacts()?.summary ?? null);
+  public readonly summary: WritableSignal<PastMeetingSummary | null> = linkedSignal(() => this.loadedSummary());
   /** The organizer deleted the recording, as loaded, from the list behind the drawer or here, this session. */
   public readonly recordingDeleted: WritableSignal<boolean> = linkedSignal(
-    () => !this.restoredInHost('recording') && ((this.artifacts()?.recordingDeleted ?? false) || this.deletedInHost('recording'))
+    () => !this.restoredInHost('recording') && (this.loadedRecordingDeleted() || this.deletedInHost('recording'))
   );
   /** The organizer deleted the transcript, as loaded, from the list behind the drawer or here, this session. */
   public readonly transcriptDeleted: WritableSignal<boolean> = linkedSignal(
-    () => !this.restoredInHost('transcript') && ((this.artifacts()?.transcriptDeleted ?? false) || this.deletedInHost('transcript'))
+    () => !this.restoredInHost('transcript') && (this.loadedTranscriptDeleted() || this.deletedInHost('transcript'))
   );
   /** The organizer deleted the AI summary; its tombstone keeps the uid. */
   public readonly summaryDeleted: Signal<boolean> = computed(() => isPastMeetingArtifactDeleted(this.summary()) || this.deletedInHost('summary'));
