@@ -1,0 +1,45 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="container mx-auto px-4 sm:px-6 lg:px-8" data-testid="mentorship-task-file">
+  <div class="mx-auto flex max-w-2xl flex-col gap-6 py-8">
+    <div role="status" aria-live="polite" [attr.data-testid]="'mentorship-task-file-' + state()">
+      @switch (state()) {
+        @case ('downloading') {
+          <lfx-empty-state icon="fa-light fa-spinner-third fa-spin" title="Downloading the file" subtitle="Your download will start in a moment." />
+        }
+        @case ('downloaded') {
+          <lfx-empty-state icon="fa-light fa-circle-check !text-emerald-600" title="File downloaded" ctaLabel="Download again" (ctaClick)="onDownloadAgain()">
+            <p class="text-sm text-gray-500" data-testid="mentorship-task-file-downloaded-message">
+              <strong class="font-semibold text-gray-900">{{ fileName() }}</strong> is in your downloads.
+            </p>
+          </lfx-empty-state>
+        }
+        @case ('forbidden') {
+          <lfx-empty-state
+            icon="fa-light fa-lock"
+            title="You don't have access to this file"
+            subtitle="Only Program Admins and approved mentors of the mentee's program can open it. Check that you're signed in with the right LF account."
+            ctaLabel="Back to Mentorship"
+            [ctaRoute]="mentorshipRoute" />
+        }
+        @case ('not-found') {
+          <lfx-empty-state
+            icon="fa-light fa-link-slash"
+            title="This file is no longer available"
+            subtitle="The mentee may have removed or replaced it. Download the mentee list again for up-to-date links."
+            ctaLabel="Back to Mentorship"
+            [ctaRoute]="mentorshipRoute" />
+        }
+        @default {
+          <lfx-empty-state
+            icon="fa-light fa-triangle-exclamation"
+            title="Something went wrong"
+            subtitle="We couldn't download the file. Please try again."
+            ctaLabel="Try again"
+            (ctaClick)="onDownloadAgain()" />
+        }
+      }
+    </div>
+  </div>
+</div>

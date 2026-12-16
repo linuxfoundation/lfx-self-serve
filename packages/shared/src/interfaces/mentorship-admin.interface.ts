@@ -502,6 +502,15 @@ export interface MentorshipAdminMenteesExport {
 }
 
 /**
+ * The mentee export's file link columns: one per prerequisite task name, and the cells under them for each exported
+ * application, keyed by application id. A cell holds a link to the mentee's file, or is empty.
+ */
+export interface MentorshipAdminMenteesExportFileLinks {
+  columns: string[];
+  cells: Map<string, string[]>;
+}
+
+/**
  * Body of `GET /mentorship/v1/programs/{id}/header`. `program.status` is the program's own status, which the
  * page shows once it is grouped with the program's terms (`mapMentorshipAdminHeaderProgram`).
  */

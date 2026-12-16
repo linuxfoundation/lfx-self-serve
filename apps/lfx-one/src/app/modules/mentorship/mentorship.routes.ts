@@ -66,6 +66,13 @@ export const MENTORSHIP_ROUTES: Routes = [
     loadComponent: () => import('./program-review/program-review.component').then((m) => m.ProgramReviewComponent),
   },
   {
+    // Landing page for the file links in the admin mentee export (lfx-mentorship#530). A protected page rather than the
+    // file's API route, so a signed-out reader is sent to sign in first; the page then downloads the file in the browser.
+    path: 'files/:taskId',
+    title: 'Task File',
+    loadComponent: () => import('./task-file/task-file.component').then((m) => m.TaskFileComponent),
+  },
+  {
     // Register form. `pathMatch: 'full'` keeps this route from swallowing the shell's
     // children below — `path: 'mentor'` with the default `prefix` match would otherwise
     // capture `/mentorship/mentor/programs` and `/mentorship/mentor/profile` too.

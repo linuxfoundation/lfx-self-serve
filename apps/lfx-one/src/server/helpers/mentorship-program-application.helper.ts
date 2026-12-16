@@ -1,8 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MENTORSHIP_ADMIN_MENTEE_STATUS_FILTER_LABELS } from '@lfx-one/shared/constants';
 import {
+  MENTORSHIP_ADMIN_MENTEE_STATUS_FILTER_LABELS,
+  MENTORSHIP_ADMIN_MENTEES_EXPORT_UNNAMED_TASK_COLUMN,
+  MENTORSHIP_TASK_FILE_PAGE_PATH,
+} from '@lfx-one/shared/constants';
+import {
+  MentorshipAdminMenteesExportFileLinks,
   MentorshipAdminMenteeTab,
   MentorshipApplicantTask,
   MentorshipMenteeStatus,
@@ -102,3 +107,41 @@ export const toMentorshipAdminMenteesExportRow = (applicant: MentorshipProgramAp
   applicant.createdOn,
   applicant.updatedOn,
 ];
+
+/**
+ * The mentee export's file link columns (lfx-mentorship#530): one per prerequisite task name with a file on an exported
+ * application, in the order first seen (applications in export order, each one's tasks in upstream order). A cell is an
+ * absolute link to the mentee's file through `MENTORSHIP_TASK_FILE_PAGE_PATH`, or empty; a mentee with two such tasks of
+ * one name gets the first. The link carries only the task id, so it opens nothing without signing in.
+ */
+export const toMentorshipAdminMenteesExportFileLinks = (
+  applicationIds: readonly string[],
+  tasks: readonly MentorshipUpstreamTask[],
+  baseUrl: string
+): MentorshipAdminMenteesExportFileLinks => {
+  const exported = new Set(applicationIds);
+  const tasksByApplication = new Map<string, MentorshipUpstreamTask[]>();
+  for (const task of tasks) {
+    if (task.category !== 'prerequisite' || !task.file || !isUuid(task.id) || !task.application_id || !exported.has(task.application_id)) continue;
+    tasksByApplication.set(task.application_id, [...(tasksByApplication.get(task.application_id) ?? []), task]);
+  }
+
+  const columnOf = (task: MentorshipUpstreamTask): string => task.name?.trim() || MENTORSHIP_ADMIN_MENTEES_EXPORT_UNNAMED_TASK_COLUMN;
+  const columns: string[] = [];
+  for (const applicationId of applicationIds) {
+    for (const task of tasksByApplication.get(applicationId) ?? []) {
+      if (!columns.includes(columnOf(task))) columns.push(columnOf(task));
+    }
+  }
+
+  const cells = new Map<string, string[]>();
+  for (const applicationId of applicationIds) {
+    const row = columns.map(() => '');
+    for (const task of tasksByApplication.get(applicationId) ?? []) {
+      const index = columns.indexOf(columnOf(task));
+      if (!row[index]) row[index] = `${baseUrl}${MENTORSHIP_TASK_FILE_PAGE_PATH}/${task.id}`;
+    }
+    cells.set(applicationId, row);
+  }
+  return { columns, cells };
+};

@@ -18,6 +18,7 @@ import {
   MentorshipAdminDeclinePendingResponse,
   MentorshipAdminProgramListOptions,
   MentorshipAdminMenteesExport,
+  MentorshipAdminMenteesExportFileLinks,
   MentorshipAdminMenteesQuery,
   MentorshipAdminMenteesResponse,
   MentorshipAdminMentorsQuery,
@@ -59,13 +60,14 @@ import {
   MentorshipUpstreamTask,
   MentorshipUpstreamTermManagementRow,
 } from '@lfx-one/shared/interfaces';
-import { lastDayOfMentorshipMonth, rowsToCsv } from '@lfx-one/shared/utils';
+import { isUuid, lastDayOfMentorshipMonth, rowsToCsv } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import {
   MENTORSHIP_ADMIN_APPLICATIONS_MAX_LIMIT,
   MENTORSHIP_ADMIN_MENTEE_STATUS_FILTER_TO_UPSTREAM,
   MENTORSHIP_ADMIN_TASKS_MAX_LIMIT,
+  MENTORSHIP_ADMIN_TERM_TASK_READ_CONCURRENCY,
   MENTORSHIP_ADMIN_TERMS_MAX_LIMIT,
   MENTORSHIP_ADMIN_WITHDRAWABLE_STATUSES,
   MENTORSHIP_APPLICATIONS_PATH,
@@ -96,7 +98,12 @@ import {
   toMentorshipUpstreamTermDates,
 } from '../helpers/mentorship-enroll.helper';
 import { escapeMentorshipSearch } from '../helpers/mentorship-params.helper';
-import { mapMentorshipAdminApplicantRow, mapMentorshipProgramTask, toMentorshipAdminMenteesExportRow } from '../helpers/mentorship-program-application.helper';
+import {
+  mapMentorshipAdminApplicantRow,
+  mapMentorshipProgramTask,
+  toMentorshipAdminMenteesExportFileLinks,
+  toMentorshipAdminMenteesExportRow,
+} from '../helpers/mentorship-program-application.helper';
 import { readMentorshipProgramSubmitter } from '../helpers/mentorship-program-submitter.helper';
 
 import { logger } from './logger.service';
@@ -269,9 +276,10 @@ export class MentorshipAdminService {
 
   /**
    * Every application on one mentee tab of the program (Current or Past) with one of that tab's statuses, or all of
-   * them, as CSV: the same upstream read as the tab, page after page, with no search or term filter. The header row is
-   * always there; `count` says how many rows follow it, and `truncated` that the read stopped at the page cap with
-   * more mentees left out. A caller with no mentorship record has no mentees.
+   * them, as CSV: the same upstream read as the tab, page after page, with no search or term filter. After the seven
+   * columns comes one per prerequisite task with an uploaded file, linking to each mentee's file
+   * (`readExportFileLinks`). The header row is always there; `count` says how many rows follow it, and `truncated` that
+   * the read stopped at the page cap with more mentees left out. A caller with no mentorship record has no mentees.
    */
   public async exportProgramMentees(
     req: Request,
@@ -300,15 +308,20 @@ export class MentorshipAdminService {
       }
     }
 
+    const fileLinks = await this.readExportFileLinks(req, programId, rows);
     const csv = rowsToCsv([
-      MENTORSHIP_ADMIN_MENTEES_EXPORT_COLUMNS,
-      ...rows.map((row) => toMentorshipAdminMenteesExportRow(mapMentorshipAdminApplicantRow(row), tab)),
+      [...MENTORSHIP_ADMIN_MENTEES_EXPORT_COLUMNS, ...fileLinks.columns],
+      ...rows.map((row) => [
+        ...toMentorshipAdminMenteesExportRow(mapMentorshipAdminApplicantRow(row), tab),
+        ...(fileLinks.cells.get(row.application_id) ?? fileLinks.columns.map(() => '')),
+      ]),
     ]);
     logger.debug(req, 'mentorship_admin_export_program_mentees', 'Program mentees export built', {
       programId,
       type: tab,
       status,
       count: rows.length,
+      file_columns: fileLinks.columns.length,
       truncated,
     });
     return { csv, count: rows.length, truncated };
@@ -707,6 +720,58 @@ export class MentorshipAdminService {
   public async deleteTerm(req: Request, programId: string, termId: string): Promise<void> {
     logger.debug(req, 'mentorship_admin_delete_term', 'Deleting program term', { programId, termId });
     await proxyMentorshipRequest<unknown>(this.microserviceProxy, req, this.termPath(programId, termId), 'DELETE');
+  }
+
+  /**
+   * The export's file link columns, from each exported term's tasks read once (`GET /programs/{id}/terms/{termId}/tasks`,
+   * which upstream opens to the program's managers), `MENTORSHIP_ADMIN_TERM_TASK_READ_CONCURRENCY` terms at once, instead
+   * of one tasks read per application. A failed read fails the export, since a missing link would read as a mentee who
+   * uploaded nothing. Links are absolute, so without `PCC_BASE_URL` the export has no link columns; a row whose term id
+   * is not a UUID gets no links, as that id would go into the path.
+   */
+  private async readExportFileLinks(
+    req: Request,
+    programId: string,
+    rows: readonly MentorshipUpstreamProgramApplicationRow[]
+  ): Promise<MentorshipAdminMenteesExportFileLinks> {
+    const operation = 'mentorship_admin_export_program_mentees';
+    const none: MentorshipAdminMenteesExportFileLinks = { columns: [], cells: new Map() };
+    if (rows.length === 0) return none;
+
+    const baseUrl = (process.env['PCC_BASE_URL'] ?? '').trim().replace(/\/+$/, '');
+    if (!baseUrl) {
+      logger.warning(req, operation, 'PCC_BASE_URL is not configured; exporting mentees without file links', { programId });
+      return none;
+    }
+
+    const termIds = [...new Set(rows.map((row) => row.term?.id ?? ''))].filter((termId) => termId !== '');
+    const validTermIds = termIds.filter((termId) => isUuid(termId));
+    if (validTermIds.length < termIds.length) {
+      logger.warning(req, operation, 'Upstream returned a term without a valid id; its mentees get no file links', {
+        programId,
+        skipped_terms: termIds.length - validTermIds.length,
+      });
+    }
+
+    const programPath = `${MENTORSHIP_PROGRAMS_PATH}/${encodeURIComponent(programId)}`;
+    const tasks: MentorshipUpstreamTask[] = [];
+    for (let start = 0; start < validTermIds.length; start += MENTORSHIP_ADMIN_TERM_TASK_READ_CONCURRENCY) {
+      const batch = validTermIds.slice(start, start + MENTORSHIP_ADMIN_TERM_TASK_READ_CONCURRENCY);
+      const batchTasks = await Promise.all(
+        batch.map((termId) =>
+          listAllMentorshipPages<MentorshipUpstreamTask>(this.microserviceProxy, req, `${programPath}/terms/${encodeURIComponent(termId)}/tasks`)
+        )
+      );
+      tasks.push(...batchTasks.flat());
+    }
+
+    const fileLinks = toMentorshipAdminMenteesExportFileLinks(
+      rows.map((row) => row.application_id),
+      tasks,
+      baseUrl
+    );
+    logger.debug(req, operation, 'Program mentees export file links built', { programId, term_count: validTermIds.length, task_count: tasks.length });
+    return fileLinks;
   }
 
   /**
