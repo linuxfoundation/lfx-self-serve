@@ -39,13 +39,14 @@ describe('VotesTableComponent — rows chrome', () => {
   beforeEach(async () => {
     // RxJS debounceTime uses intervals; leave Angular's timeout/rAF scheduler real.
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(NOW);
     await TestBed.configureTestingModule({
       imports: [VotesTableComponent],
       providers: [
         provideRouter([]),
         provideNoopAnimations(),
         { provide: VoteService, useValue: { isAwaitingInvitationCount: () => false, cancellingVoteUids: signal(new Set<string>()) } },
-        { provide: MessageService, useValue: {} },
+        { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }), impersonating: signal(false) } },
         { provide: MailingListService, useValue: {} },
@@ -593,6 +594,19 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(open).toHaveBeenCalledTimes(1);
       expect(open).toHaveBeenCalledWith(VoteReminderDialogComponent, expect.objectContaining({ data: { vote: expect.objectContaining({ uid: 'managed' }) } }));
       expect(opened).toEqual([]);
+    });
+
+    it('does not open the reminder dialog when the deadline passes between list clock ticks', async () => {
+      await managerRows([managed('expiring', { end_time: new Date(NOW + MINUTE).toISOString() })]);
+      const open = vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue(null);
+      const messages = TestBed.inject(MessageService);
+      const bell = control('votes-remind-expiring');
+
+      vi.setSystemTime(NOW + MINUTE);
+      bell.click();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(messages.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: 'The vote deadline has passed.' }));
     });
 
     it('renders no bell when the shared reminder rule returns null for a non-writer or a passed deadline', async () => {

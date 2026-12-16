@@ -528,6 +528,16 @@ export class VotesTableComponent {
     this.document.defaultView?.open(votePresenterPath(voteUid), '_blank', 'noopener,noreferrer');
   }
 
+  /** The bell can still be visible between a vote's deadline and the next list clock tick. */
+  protected onReminderBellClick(vote: VoteTableRow): void {
+    const deadline = Date.parse(vote.end_time);
+    if (!Number.isFinite(deadline) || deadline <= Date.now()) {
+      this.messageService.add({ severity: 'warn', summary: 'Reminders unavailable', detail: 'The vote deadline has passed.' });
+      return;
+    }
+    this.openReminderDialog(vote);
+  }
+
   /** Opens the reminder dialog for an active vote's eligible non-voters (#3769). */
   protected openReminderDialog(vote: VoteTableRow): void {
     this.dialogService.open(VoteReminderDialogComponent, {

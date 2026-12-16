@@ -591,7 +591,7 @@
         [styleClass]="moreButtonClass()"
         [ariaLabel]="remindLabel"
         [tooltip]="remindLabel"
-        (onClick)="openReminderDialog(view.row)"
+        (onClick)="onReminderBellClick(view.row)"
         [attr.data-testid]="'votes-remind-' + view.row.uid">
       </lfx-button>
     }
