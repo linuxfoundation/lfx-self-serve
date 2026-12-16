@@ -1142,9 +1142,9 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     it('offers only the groups and group types of the selected projects and type, and clears a group they no longer offer', () => {
       const component = mount();
       openScope(component);
-      // The default shows only the root's own meetings, so only its own groups are offered.
-      expect(component.groupOptions().map((o) => o.label)).toEqual(['Board']);
-      expect(component.groupTypeOptions().map((o) => o.value)).toEqual(['Board']);
+      // The default rolls up the whole tree, so every project's groups are offered.
+      expect(component.groupOptions().map((o) => o.label)).toEqual(['Board', 'Working group (Child project)']);
+      expect(component.groupTypeOptions().map((o) => o.value)).toEqual(['Board', 'Working Group']);
 
       component.onRollupProjectsFilterChange(['scope', 'child']);
       flush();
@@ -1170,12 +1170,12 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     describe('default and saved project selection', () => {
       const lastOptions = (): unknown => vi.mocked(meetings.getMeetingsByProjectPaginated).mock.calls.at(-1)?.[5];
 
-      it("shows only the root's own meetings by default, with no projects param", () => {
+      it('rolls up the whole tree by default, with no projects param', () => {
         const component = mount();
         openScope(component);
 
         expect(component.rollupProjectsFilter()).toEqual([]);
-        expect(lastOptions()).toEqual({ includeSubProjects: true, rootOnly: true, pageSize: 1000 });
+        expect(lastOptions()).toEqual({ includeSubProjects: true, pageSize: 1000 });
         expect(location.replaceState).not.toHaveBeenCalledWith(expect.stringContaining('projects='));
       });
 
@@ -1245,7 +1245,9 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
           complete: true,
         });
         flush();
-        expect(component.rollupProjectsFilter()).toEqual([]);
+        // 'sibling' isn't in the child's own tree, so the saved choice narrows to the root alone — a genuine
+        // root-only subset pick, kept as such rather than collapsed to the default empty picker.
+        expect(component.rollupProjectsFilter()).toEqual(['child']);
       });
 
       it('keeps a saved project the options do not list when the list is incomplete', () => {
@@ -1338,6 +1340,29 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
         expect(component['groupTypeOptions']().map((option: { value: string }) => option.value)).toEqual(['Board']);
       });
 
+      it('offers only the root project groups for a default view over the roll-up project limit', () => {
+        const many = Array.from({ length: 151 }, (_, i) => `p${i}`);
+        vi.mocked(meetings.getRollupFilterOptions).mockReturnValue(
+          of({
+            projects: [{ uid: 'scope', name: 'Synthetic scope', slug: 'scope' }, ...many.map((uid) => ({ uid, name: uid, slug: uid }))],
+            groups: [
+              { uid: 'board', name: 'Board', category: 'Board', project_uid: 'scope' },
+              { uid: 'wg', name: 'Working group', category: 'Working Group', project_uid: 'p1' },
+            ],
+            complete: true,
+          })
+        );
+        const component = mount();
+        openScope(component);
+
+        expect(component.rollupProjectsFilter()).toEqual([]);
+        expect(lastOptions()).toEqual({ includeSubProjects: true, pageSize: 1000 });
+        // The server falls back to the root's own meetings for an oversized tree, so the groups and
+        // group types offered must match the root alone, the same as the equivalent "all" case.
+        expect(component['groupOptions']().map((option: { value: string }) => option.value)).toEqual(['board']);
+        expect(component['groupTypeOptions']().map((option: { value: string }) => option.value)).toEqual(['Board']);
+      });
+
       it('lets a link with projects win over the saved choice', () => {
         route.snapshot.queryParamMap = convertToParamMap({ projects: 'child' });
         vi.mocked(meetings.getRollupProjectsPreference).mockReturnValue(of([]));
@@ -1395,8 +1420,17 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
         expect(lastOptions()).toEqual({ includeSubProjects: true, pageSize: 1000 });
       });
 
-      it('drops a linked group outside the seeded scope instead of matching nothing', () => {
+      it('keeps a linked group from anywhere in the tree under the whole-tree default', () => {
         route.snapshot.queryParamMap = convertToParamMap({ group: 'wg', group_type: 'Working Group' });
+        const component = mount();
+        openScope(component);
+
+        expect(component.groupFilter()).toBe('wg');
+        expect(component.groupTypeFilter()).toBe('Working Group');
+      });
+
+      it('drops a linked group the whole tree does not offer, instead of matching nothing', () => {
+        route.snapshot.queryParamMap = convertToParamMap({ group: 'nonexistent', group_type: 'Nonexistent Type' });
         const component = mount();
         openScope(component);
 
@@ -1404,10 +1438,14 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
         expect(component.groupTypeFilter()).toBeNull();
       });
 
-      it('points an empty default view to the sub-projects, and Show all projects checks them all', () => {
+      it('shows no root-only hint by default, but does once only the root is explicitly chosen, and Show all projects checks them all', () => {
         const component = mount();
         openScope(component);
         const hint = (): boolean => (component as unknown as { showRootOnlyHint: () => boolean }).showRootOnlyHint();
+        expect(hint()).toBe(false);
+
+        component.onRollupProjectsFilterChange(['scope']);
+        flush();
         expect(hint()).toBe(true);
 
         component.showAllRollupProjects();
@@ -1415,10 +1453,6 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
 
         expect(component.rollupProjectsFilter()).toEqual(['scope', 'child']);
         expect(hint()).toBe(false);
-
-        component.onRollupProjectsFilterChange(['scope']);
-        flush();
-        expect(hint()).toBe(true);
       });
 
       it('saves a change for the root after a pause, and Reset filters saves the default', () => {
@@ -1435,13 +1469,14 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
 
         component.resetFilters();
         vi.advanceTimersByTime(600);
-        expect(meetings.saveRollupProjectsPreference).toHaveBeenLastCalledWith('scope', ['scope']);
+        expect(meetings.saveRollupProjectsPreference).toHaveBeenLastCalledWith('scope', []);
         expect(component.rollupProjectsFilter()).toEqual([]);
       });
     });
 
     it('drops a linked group or group type the loaded options do not offer', () => {
-      route.snapshot.queryParamMap = convertToParamMap({ projects: 'scope', group: 'wg', group_type: 'Working Group' });
+      // 'child' is a genuine subset that excludes the root's own 'board' group/'Board' type.
+      route.snapshot.queryParamMap = convertToParamMap({ projects: 'child', group: 'board', group_type: 'Board' });
       const component = mount();
       openScope(component);
 
@@ -1521,7 +1556,6 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     expect(component.hasMore()).toBe(false);
     expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, 'next', undefined, undefined, {
       includeSubProjects: true,
-      rootOnly: true,
       pageSize: 1000,
     });
     component.viewMode.set('calendar');
@@ -1539,7 +1573,6 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     expect(ids(component)).toEqual(['past-other']);
     expect(meetings.getPastMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, true, {
       includeSubProjects: true,
-      rootOnly: true,
     });
     lens.set('me');
     flush();
