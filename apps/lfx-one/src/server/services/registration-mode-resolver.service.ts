@@ -3,7 +3,7 @@
 
 import { REGISTRATION_RESOLVE_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import { isCventHost, mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
-import { EventRegistration, NativeRegistrationStatus, RegistrationModeSource, RegistrationResolverInput } from '@lfx-one/shared/interfaces';
+import { EventRegistration, NativeRegistrationStatus, RegistrationAnswer, RegistrationModeSource, RegistrationResolverInput } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { FlagBackedRegistrationModeSource } from './registration-mode-source.service';
@@ -48,31 +48,41 @@ export class RegistrationModeResolver {
   }
 
   private async resolveAll(req: Request, inputs: RegistrationResolverInput[]): Promise<EventRegistration[]> {
-    const statuses = new Map<string, ReturnType<RegistrationModeSource['getNativeStatus']>>();
+    // One answer per distinct slug (#7288): a list never asks the source twice for the same event.
+    const answers = new Map<string, Promise<RegistrationAnswer>>();
     return Promise.all(
       inputs.map(async (input) => {
         if (!input.slug) return this.decide('off', input);
-        let pending = statuses.get(input.slug);
+        let pending = answers.get(input.slug);
         if (!pending) {
-          pending = this.source.getNativeStatus(req, input.slug);
-          statuses.set(input.slug, pending);
+          pending = this.answer(req, input);
+          answers.set(input.slug, pending);
         }
-        return this.decide(await pending, input);
+        const { status, cventRegistrationUrl } = await pending;
+        return this.decide(status, input, undefined, cventRegistrationUrl);
       })
     );
+  }
+
+  private async answer(req: Request, input: RegistrationResolverInput): Promise<RegistrationAnswer> {
+    if (this.source.getRegistrationAnswer) {
+      return this.source.getRegistrationAnswer(req, input);
+    }
+    return { status: await this.source.getNativeStatus(req, input.slug as string) };
   }
 
   private decide(
     status: 'native' | 'mixed' | 'off' | 'unavailable',
     input: RegistrationResolverInput,
-    incoming?: URLSearchParams | string | null
+    incoming?: URLSearchParams | string | null,
+    serviceRegistrationUrl?: string
   ): EventRegistration {
     if ((status === 'native' || status === 'mixed') && input.slug) {
       return { mode: status, url: `/events/${input.slug}/register` };
     }
 
     // 'off' and 'unavailable' both land here: a switch that is on but unresolvable must not strand people (D2).
-    const cventUrl = mergeRegistrationTracking(input.registrationUrl, incoming, input.slug);
+    const cventUrl = mergeRegistrationTracking(serviceRegistrationUrl ?? input.registrationUrl, incoming, input.slug);
     if (cventUrl) return { mode: 'cvent', url: cventUrl };
 
     const eventUrl = toSafeHttpsUrl(input.eventUrl);

@@ -78,4 +78,27 @@ describe('RegistrationModeResolver', () => {
     expect(out.map((o) => o.mode)).toEqual(['native', 'native', 'cvent']);
     expect(getNativeStatus).toHaveBeenCalledTimes(1);
   });
+
+  it('resolveMany asks for one answer per distinct slug and prefers the not_served Cvent url over the warehouse one, with tracking', async () => {
+    const getRegistrationAnswer = vi.fn(async () => ({ status: 'off' as const, cventRegistrationUrl: 'https://cvent.me/from-service' }));
+    const resolver = new RegistrationModeResolver({ getNativeStatus: vi.fn(), getRegistrationAnswer });
+    const out = await resolver.resolveMany(req, [input, input]);
+    expect(getRegistrationAnswer).toHaveBeenCalledTimes(1);
+    expect(out[0].mode).toBe('cvent');
+    expect(out[0].url).toContain('https://cvent.me/from-service');
+    expect(out[0].url).not.toContain('abc123');
+    expect(new URL(out[0].url as string).searchParams.get('utm_source')).toBeTruthy();
+  });
+
+  it('resolveMany falls back to the legacy link when the answer is off without a service url', async () => {
+    const getRegistrationAnswer = vi.fn(async () => ({ status: 'off' as const }));
+    const out = await new RegistrationModeResolver({ getNativeStatus: vi.fn(), getRegistrationAnswer }).resolveMany(req, [input]);
+    expect(out[0].mode).toBe('cvent');
+    expect(out[0].url).toContain('cvent.me/abc123');
+  });
+
+  it('resolveMany still rejects when the answer is slower than the deadline', async () => {
+    const getRegistrationAnswer = vi.fn(() => new Promise<never>(() => undefined));
+    await expect(new RegistrationModeResolver({ getNativeStatus: vi.fn(), getRegistrationAnswer }).resolveMany(req, [input])).rejects.toThrow('timed out');
+  });
 });
