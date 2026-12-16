@@ -1,7 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PLACEHOLDER_NAME_PATTERN } from '../constants/display-name.constants';
+import { PLACEHOLDER_NAME_PATTERN, PLACEHOLDER_NAME_TOKEN_PATTERN } from '../constants/display-name.constants';
+
+const PLACEHOLDER_NAME_TOKENS = new RegExp(PLACEHOLDER_NAME_TOKEN_PATTERN.source, 'gi');
 
 /**
  * True when a name, or one part of it, is only an upstream placeholder such as "[[unknown]]" or "[unknown]"
@@ -9,6 +11,14 @@ import { PLACEHOLDER_NAME_PATTERN } from '../constants/display-name.constants';
  */
 export function isPlaceholderName(value: string | null | undefined): boolean {
   return !!value && PLACEHOLDER_NAME_PATTERN.test(value);
+}
+
+/**
+ * Removes every placeholder token from a full name that may join a real part with a placeholder
+ * (e.g. "Ada [[unknown]]" becomes "Ada"), collapsing the spaces left behind. Returns '' when nothing real is left.
+ */
+export function stripPlaceholderNames(value: string | null | undefined): string {
+  return (value ?? '').replace(PLACEHOLDER_NAME_TOKENS, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /**
