@@ -927,7 +927,7 @@ export class MeetingCardComponent implements OnInit {
     const pastMeetingUid = this.pastMeetingResourceId();
     this.artifactRestore.restore({ kind, pastMeetingUid }, () =>
       this.meetingService
-        .getPastMeetingRecording(pastMeetingUid)
+        .getPastMeetingRecording(pastMeetingUid, { waitForRestoredLink: true })
         .pipe(
           take(1),
           catchError(() => of(null))

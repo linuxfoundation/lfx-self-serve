@@ -109,6 +109,7 @@ import {
   take,
   tap,
   throwError,
+  timer,
   toArray,
 } from 'rxjs';
 
@@ -863,7 +864,16 @@ export class MeetingService {
     this.pastMeetingRecordingCache.clear();
   }
 
-  public getPastMeetingRecording(pastMeetingUid: string): Observable<PastMeetingRecording> {
+  /**
+   * A past meeting's recording.
+   * @description A recording restored this session may lack its link while the search index lags. `waitForRestoredLink` asks again until the link
+   * returns (about a minute); it is for callers that show the restore, so a caller that loads several artifacts at once leaves it off and is not held up.
+   */
+  public getPastMeetingRecording(pastMeetingUid: string, options?: { waitForRestoredLink?: boolean }): Observable<PastMeetingRecording> {
+    const path = `/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`;
+    const lagging = this.restoredRecordingUids.has(pastMeetingUid);
+    // Never cache a lookup that does not wait: a waiting caller must not be handed it, nor a plain caller a waiting one.
+    if (lagging && !options?.waitForRestoredLink) return this.http.get<PastMeetingRecording>(path);
     this.pruneExpiredPastMeetingRecordingCache();
     const cached = this.pastMeetingRecordingCache.get(pastMeetingUid);
     if (cached && Date.now() - cached.cachedAt < PAST_MEETING_RECORDING_CACHE_TTL_MS) {
@@ -872,8 +882,8 @@ export class MeetingService {
     if (cached) {
       this.pastMeetingRecordingCache.delete(pastMeetingUid);
     }
-    const request$ = this.http.get<PastMeetingRecording>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`);
-    const recording$ = (this.restoredRecordingUids.has(pastMeetingUid) ? this.waitForRestoredRecordingLink(pastMeetingUid, request$) : request$).pipe(
+    const request$ = this.http.get<PastMeetingRecording>(path);
+    const recording$ = (lagging ? this.waitForRestoredRecordingLink(pastMeetingUid, request$) : request$).pipe(
       tap({ error: () => this.pastMeetingRecordingCache.delete(pastMeetingUid) }),
       shareReplay(1)
     );
@@ -988,7 +998,11 @@ export class MeetingService {
   public deletePastMeetingRecording(pastMeetingUid: string): Observable<void> {
     return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`).pipe(
       take(1),
-      tap(() => this.pastMeetingRecordingCache.delete(pastMeetingUid))
+      tap(() => {
+        this.pastMeetingRecordingCache.delete(pastMeetingUid);
+        // A deleted recording has no link to wait for.
+        this.restoredRecordingUids.delete(pastMeetingUid);
+      })
     );
   }
 
@@ -1477,7 +1491,11 @@ export class MeetingService {
         }
         throw new RestoredRecordingLinkPending(recording);
       }),
-      retry({ count: RESTORED_RECORDING_LINK_RETRIES, delay: RESTORED_RECORDING_LINK_RETRY_MS }),
+      // Only a missing link is retried; a real failure (401, 403, 404, 5xx) reaches the caller at once.
+      retry({
+        count: RESTORED_RECORDING_LINK_RETRIES,
+        delay: (error: unknown) => (error instanceof RestoredRecordingLinkPending ? timer(RESTORED_RECORDING_LINK_RETRY_MS) : throwError(() => error)),
+      }),
       catchError((error) => {
         if (!(error instanceof RestoredRecordingLinkPending)) return throwError(() => error);
         this.restoredRecordingUids.delete(pastMeetingUid);

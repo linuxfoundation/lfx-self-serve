@@ -1262,7 +1262,7 @@ describe('MeetingService restored recording link', () => {
     );
     service.restorePastMeetingRecording('pm-1').subscribe();
 
-    const result = firstValueFrom(service.getPastMeetingRecording('pm-1'));
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }));
     await vi.advanceTimersByTimeAsync(20_000);
 
     expect(await result).toEqual(live);
@@ -1278,11 +1278,49 @@ describe('MeetingService restored recording link', () => {
     );
     service.restorePastMeetingRecording('pm-1').subscribe();
 
-    const result = firstValueFrom(service.getPastMeetingRecording('pm-1'));
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }));
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(await result).toEqual(tombstone);
     expect(requests).toBe(7);
+  });
+
+  it('passes a real failure on at once, without asking again', async () => {
+    const failure = new HttpErrorResponse({ status: 403 });
+    get.mockImplementation(() =>
+      defer(() => {
+        requests++;
+        return throwError(() => failure);
+      })
+    );
+    service.restorePastMeetingRecording('pm-1').subscribe();
+
+    const result = firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true })).catch((error) => error);
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(await result).toBe(failure);
+    expect(requests).toBe(1);
+  });
+
+  it('does not hold up a caller that does not ask to wait', async () => {
+    get.mockReturnValue(of(tombstone));
+    service.restorePastMeetingRecording('pm-1').subscribe();
+
+    expect(await firstValueFrom(service.getPastMeetingRecording('pm-1'))).toEqual(tombstone);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops waiting for a link once the recording is deleted again', async () => {
+    const del = vi.fn(() => of(undefined));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get, post: vi.fn(() => of(undefined)), delete: del } }] });
+    service = TestBed.inject(MeetingService);
+    get.mockReturnValue(of(tombstone));
+    service.restorePastMeetingRecording('pm-1').subscribe();
+    service.deletePastMeetingRecording('pm-1').subscribe();
+
+    expect(await firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }))).toEqual(tombstone);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   it('fetches once, as before, for a recording that was not restored', async () => {

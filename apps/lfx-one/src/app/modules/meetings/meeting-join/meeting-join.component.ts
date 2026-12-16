@@ -1929,7 +1929,7 @@ export class MeetingJoinComponent implements OnInit {
       this.pastMeetingResourceKey$(this.pastMeetingArtifactsRefresh$).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
-          return this.meetingService.getPastMeetingRecording(id).pipe(catchError(() => of(null)));
+          return this.meetingService.getPastMeetingRecording(id, { waitForRestoredLink: true }).pipe(catchError(() => of(null)));
         })
       ),
       { initialValue: null }

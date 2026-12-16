@@ -122,7 +122,7 @@ Zoom keeps a deleted recording or transcript in its trash for 30 days, so an org
 1. Find the greyed-out **Recording** or **Transcript** button on the meeting's card, its details page, its join page, or in the meetings list.
 2. Select **Restore recording** or **Restore transcript** next to it.
 
-The recording or transcript comes back for everyone, and the button works again. It can take a minute to show up again, so reload the page if it doesn't. Restoring one doesn't restore the other. If Zoom no longer has the file because the 30 days have passed or its trash was emptied, you'll see a message saying it can't be restored. A deleted AI summary can't be restored through LFX.
+The recording or transcript comes back for everyone, and the button works again. The **Recording** button stays greyed out for up to a minute while the link comes back, and LFX checks again on its own. If it's still greyed out after that, reload the page. Restoring one doesn't restore the other. If Zoom no longer has the file because the 30 days have passed or its trash was emptied, you'll see a message saying it can't be restored. A deleted AI summary can't be restored through LFX.
 
 Only organizers see the restore button.
 

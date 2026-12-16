@@ -105,7 +105,7 @@ describe('MeetingArtifactActionsComponent', () => {
     const host = await mount({ canDelete: true, canRestore: true, pending: true });
 
     expect(host.querySelector('[data-testid="meeting-artifact-actions-pending-recording"]')?.getAttribute('aria-label')).toBe(
-      'Restored. The link is back in about a minute.'
+      'Restored. The link can take a minute to appear. If it does not, refresh the page.'
     );
     expect(host.querySelector<HTMLButtonElement>('[data-testid="see-recording-button"] button')?.disabled).toBe(true);
     expect(host.querySelector('[data-testid="meeting-artifact-actions-restore-recording"]')).toBeNull();
