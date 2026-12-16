@@ -6834,11 +6834,16 @@ export class CampaignsComponent {
    * The Implementation tab's Retry for a failed bidding-capability read (#3299).
    *
    * Never a silent no-op: the read needs a brief id, and without one it would return at once and
-   * leave the tab showing a Retry that did nothing. The tab offers no Retry in that state, but if
-   * this is reached anyway the state is set to `unknown`, which the tab answers with the "save the
-   * brief" guidance — a successful save is what starts the read (see the persist success arm).
+   * leave the tab showing a Retry that did nothing. A save refused over an unopened saved brief
+   * retries its capabilities-alone read (#7301). Otherwise, without an id, the state is set to
+   * `unknown`, which the tab answers with the "save the brief" guidance — a successful save is
+   * what starts the read (see the persist success arm).
    */
   protected retryCreateCapabilities(): void {
+    if (readsCapabilitiesAfterRefusedSave(this.briefPersistence().conflict)) {
+      this.loadCreateCapabilitiesAlone();
+      return;
+    }
     if (!this.briefPersistence().briefId) {
       this.briefCampaignsCapabilityRead.set('unknown');
       return;
@@ -7238,6 +7243,11 @@ export class CampaignsComponent {
     this.loadCreateCapabilitiesFor(this.briefPersistence().briefId, withList);
   }
 
+  /** The create capabilities alone, with no brief id and no list (#7301): for a save refused over an unopened saved brief. */
+  private loadCreateCapabilitiesAlone(): void {
+    this.loadCreateCapabilitiesFor(null, false, true);
+  }
+
   /**
    * The same read against an explicitly supplied brief id.
    *
@@ -7245,18 +7255,18 @@ export class CampaignsComponent {
    * opened before `persistBrief` resolves, so reading `briefPersistence()` at entry finds `null`
    * and the entry-time call guards itself out. The persist success arm passes its own id here.
    *
-   * An EMPTY id is refused here along with `null`, and that is not an oversight. The service
-   * does return `demandGenEnabled` for a blank brief id — but the HTTP path never reaches that
-   * branch: `campaign.controller.ts` 400s on a blank `brief_id` before calling the service, and
-   * `campaign.controller.spec.ts` pins it. Sending one would spend a request per Implementation
-   * entry to receive an error, land in the arm below, and set the capability to `null` — the
-   * control stays hidden either way, with a spurious 400 added.
+   * An EMPTY id is refused here along with `null`, and that is not an oversight: `campaign.controller.ts`
+   * 400s on a blank `brief_id` for a brief-scoped read, and `campaign.controller.spec.ts` pins it.
+   * Sending one would spend a request per Implementation entry to receive an error, land in the arm
+   * below, and set the capability to `null`.
+   *
+   * The one read without a brief id is `capabilitiesAlone` (#7301, `loadCreateCapabilitiesAlone`): the
+   * capabilities with no list, sent as `capabilities_only=true`, for a brief whose save was refused.
    */
   private loadCreateCapabilitiesFor(briefId: string | null, withList = false, capabilitiesAlone = false): void {
     const projectSlug = this.activeFoundationSlug();
     // `withList` also answers the Implement tab's campaign list from the same response (#4983), so
     // entering the tab, a restore and a save each cost one request rather than two identical ones.
-    // `capabilitiesAlone` (#7301) reads the capabilities without a brief id and never a list.
     const listIsCurrent = withList && !capabilitiesAlone ? this.beginBriefCampaignsRead() : null;
     if (projectSlug === '' || (!briefId && !capabilitiesAlone)) {
       this.briefCampaignsLoading.set(false);
@@ -7274,171 +7284,173 @@ export class CampaignsComponent {
     const mayWrite = (): boolean => dispatchedAt === this.capabilityGeneration && projectSlug === this.activeFoundationSlug();
     // Back to `pending` while this read is out, so a Retry after a failure shows "checking" again.
     if (this.briefCampaignsBiddingEnabled() === null) this.briefCampaignsCapabilityRead.set('pending');
-    const read = briefId ? this.campaignService.listBriefCampaigns(projectSlug, briefId) : this.campaignService.readCreateCapabilities(projectSlug);
-    read.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe({
-      // The list is filed only when the caller asked for it (`withList`) and only under the list's
-      // own generation, so a read the list has since moved past cannot overwrite a newer answer.
-      // Without `withList` this stays capability-only, as before.
-      next: (result) => {
-        if (listIsCurrent?.()) {
-          this.applyBriefCampaignsResult(result);
-        }
-        if (!mayWrite()) return;
-        this.capabilityGeneration++;
-        this.briefCampaignsDemandGenEnabled.set(result.demandGenEnabled);
-        this.briefCampaignsGoogleChannelsEnabled.set(result.googleChannelsEnabled);
-        this.briefCampaignsGoogleCreativeEnabled.set(result.googleCreativeEnabled);
-        this.briefCampaignsRedditCreativeEnabled.set(result.redditCreativeEnabled);
-        this.briefCampaignsRedditAssetUploadEnabled.set(result.redditAssetUploadEnabled);
-        this.briefCampaignsMetaCreativeEnabled.set(result.metaCreativeEnabled);
-        this.briefCampaignsRedditConversionPixelEnabled.set(result.redditConversionPixelEnabled);
-        this.briefCampaignsRedditConversionEventEnabled.set(result.redditConversionEventEnabled);
-        this.briefCampaignsMetaAssetUploadEnabled.set(result.metaAssetUploadEnabled);
-        this.briefCampaignsGoogleAssetUploadEnabled.set(result.googleAssetUploadEnabled);
-        this.briefCampaignsLinkedInAssetUploadEnabled.set(result.linkedInAssetUploadEnabled);
-        this.briefCampaignsLinkedInTargetingEditEnabled.set(result.linkedInTargetingEditEnabled);
-        this.briefCampaignsLinkedInAccountSelectionEnabled.set(result.linkedInAccountSelectionEnabled ?? null);
-        this.briefCampaignsLinkedInDailyCapEnabled.set(result.linkedInDailyCapEnabled);
-        this.briefCampaignsLinkedInVariantCopyEnabled.set(result.linkedInVariantCopyEnabled);
-        this.briefCampaignsLinkedInCallToActionEnabled.set(result.linkedInCallToActionEnabled);
-        this.briefCampaignsLinkedInTextAdsEnabled.set(result.linkedInTextAdsEnabled);
-        this.briefCampaignsLinkedInVideoAdsEnabled.set(result.linkedInVideoAdsEnabled);
-        this.briefCampaignsLinkedInTargetingEnabled.set(result.linkedInTargetingEnabled);
-        this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
-        this.briefCampaignsLinkedInLeadGenEnabled.set(result.linkedInLeadGenEnabled);
-        this.briefCampaignsLinkedInCarouselEnabled.set(result.linkedInCarouselEnabled);
-        this.briefCampaignsLinkedInDocumentEnabled.set(result.linkedInDocumentEnabled);
-        this.briefCampaignsLinkedInBoostEnabled.set(result.linkedInBoostEnabled);
-        this.briefCampaignsLinkedInTargetCostEnabled.set(result.linkedInTargetCostEnabled);
-        this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(result.linkedInDeliveryOptionsEnabled);
-        this.briefCampaignsLinkedInTrafficManualBidEnabled.set(result.linkedInTrafficManualBidEnabled);
-        this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
-        this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
-        this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
-        this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(result.microsoftNegativeKeywordsEnabled);
-        this.briefCampaignsTwitterCreateEnabled.set(result.twitterCreateEnabled);
-        this.briefCampaignsTwitterGeoTargetsEnabled.set(result.twitterGeoTargetsEnabled);
-        this.briefCampaignsTwitterWebsiteConversions.set(result.twitterWebsiteConversions ?? null);
-        this.briefCampaignsMetaInstagramDsaEnabled.set(result.metaInstagramDsaEnabled);
-        this.briefCampaignsMetaAudienceTargetingEnabled.set(result.metaAudienceTargetingEnabled ?? null);
-        this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
-        this.briefCampaignsMetaLeadFormsEnabled.set(result.metaLeadFormsEnabled ?? null);
-        this.briefCampaignsMetaCarouselEnabled.set(result.metaCarouselEnabled ?? null);
-        this.briefCampaignsMetaVideoEnabled.set(result.metaVideoEnabled ?? null);
-        this.briefCampaignsMetaInterestTargetingEnabled.set(result.metaInterestTargetingEnabled ?? null);
-        this.briefCampaignsMetaBehaviorTargetingEnabled.set(result.metaBehaviorTargetingEnabled ?? null);
-        this.briefCampaignsMetaLocaleTargetingEnabled.set(result.metaLocaleTargetingEnabled ?? null);
-        this.briefCampaignsMetaRegionTargetingEnabled.set(result.metaRegionTargetingEnabled ?? null);
-        this.briefCampaignsMetaAdScheduleEnabled.set(result.metaAdScheduleEnabled ?? null);
-        this.briefCampaignsMetaFrequencyCapEnabled.set(result.metaFrequencyCapEnabled ?? null);
-        this.briefCampaignsMetaDeviceTargetingEnabled.set(result.metaDeviceTargetingEnabled ?? null);
-        this.briefCampaignsMetaOsTargetingEnabled.set(result.metaOsTargetingEnabled ?? null);
-        this.briefCampaignsMetaConversionEventEnabled.set(result.metaConversionEventEnabled ?? null);
-        this.briefCampaignsMetaOptimizationGoalEnabled.set(result.metaOptimizationGoalEnabled ?? null);
-        this.briefCampaignsMetaCustomAudiencesEnabled.set(result.metaCustomAudiencesEnabled ?? null);
-        this.briefCampaignsRedditCustomAudiencesEnabled.set(result.redditCustomAudiencesEnabled ?? null);
-        this.briefCampaignsRedditTargetingExclusionsEnabled.set(result.redditTargetingExclusionsEnabled ?? null);
-        this.briefCampaignsRedditSubCountryGeoEnabled.set(result.redditSubCountryGeoEnabled ?? null);
-        this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
-        this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
-        this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
-        this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
-        this.briefCampaignsRedditPixelListEnabled.set(result.redditPixelListEnabled ?? null);
-        this.briefCampaignsRedditAdPerVariantEnabled.set(result.redditAdPerVariantEnabled ?? null);
-        this.briefCampaignsRedditTargetingResolutionEnabled.set(result.redditTargetingResolutionEnabled ?? null);
-        this.briefCampaignsRedditVideoEnabled.set(result.redditVideoEnabled ?? null);
-        this.briefCampaignsGoogleAudienceSegmentsEnabled.set(result.googleAudienceSegmentsEnabled);
-        this.briefCampaignsGoogleConversionActionsEnabled.set(result.googleConversionActionsEnabled ?? null);
-        this.briefCampaignsGoogleDemandGenAudienceEnabled.set(result.googleDemandGenAudienceEnabled ?? null);
-        this.briefCampaignsGoogleDisplayAudiencesEnabled.set(result.googleDisplayAudiencesEnabled ?? null);
-        this.briefCampaignsGooglePerformanceMaxAudienceSignalEnabled.set(result.googlePerformanceMaxAudienceSignalEnabled ?? null);
-        this.briefCampaignsGoogleGeoSearchEnabled.set(result.googleGeoSearchEnabled);
-        this.briefCampaignsMultiCampaignPlatforms.set(result.multiCampaignPlatforms ?? []);
-        this.briefCampaignsCapabilityRead.set('ready');
-      },
-      // Cleared to `null`, not left alone and not set `false`. `false` would clear a restored
-      // draft's selection on evidence a failed read does not have; leaving the previous value
-      // keeps offering the control on the strength of a read that has since started failing.
-      // Clears WITHOUT stamping. A failure establishes no capability value, so it must not
-      // take the success ordering with it: two reads dispatched together, the first failing,
-      // would otherwise advance the token and make the second's valid answer fail `mayWrite`.
-      error: () => {
-        if (listIsCurrent?.()) {
-          this.applyBriefCampaignsFailure();
-        }
-        if (!mayWrite()) return;
-        this.briefCampaignsDemandGenEnabled.set(null);
-        this.briefCampaignsGoogleChannelsEnabled.set(null);
-        this.briefCampaignsGoogleCreativeEnabled.set(null);
-        this.briefCampaignsRedditCreativeEnabled.set(null);
-        this.briefCampaignsRedditAssetUploadEnabled.set(null);
-        this.briefCampaignsMetaCreativeEnabled.set(null);
-        this.briefCampaignsRedditConversionPixelEnabled.set(null);
-        this.briefCampaignsRedditConversionEventEnabled.set(null);
-        this.briefCampaignsMetaAssetUploadEnabled.set(null);
-        this.briefCampaignsGoogleAssetUploadEnabled.set(null);
-        this.briefCampaignsLinkedInAssetUploadEnabled.set(null);
-        this.briefCampaignsLinkedInTargetingEditEnabled.set(null);
-        this.briefCampaignsLinkedInAccountSelectionEnabled.set(null);
-        this.briefCampaignsLinkedInDailyCapEnabled.set(null);
-        this.briefCampaignsLinkedInVariantCopyEnabled.set(null);
-        this.briefCampaignsLinkedInCallToActionEnabled.set(null);
-        this.briefCampaignsLinkedInTextAdsEnabled.set(null);
-        this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
-        this.briefCampaignsLinkedInTargetingEnabled.set(null);
-        this.briefCampaignsLinkedInConversionsEnabled.set(null);
-        this.briefCampaignsLinkedInLeadGenEnabled.set(null);
-        this.briefCampaignsLinkedInCarouselEnabled.set(null);
-        this.briefCampaignsLinkedInDocumentEnabled.set(null);
-        this.briefCampaignsLinkedInBoostEnabled.set(null);
-        this.briefCampaignsLinkedInTargetCostEnabled.set(null);
-        this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
-        this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
-        this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
-        this.briefCampaignsBiddingEnabled.set(null);
-        this.briefCampaignsMicrosoftScheduleEnabled.set(null);
-        this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
-        this.briefCampaignsTwitterCreateEnabled.set(null);
-        this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
-        this.briefCampaignsTwitterWebsiteConversions.set(null);
-        this.briefCampaignsMetaInstagramDsaEnabled.set(null);
-        this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
-        this.briefCampaignsMetaCallToActionEnabled.set(null);
-        this.briefCampaignsMetaLeadFormsEnabled.set(null);
-        this.briefCampaignsMetaCarouselEnabled.set(null);
-        this.briefCampaignsMetaVideoEnabled.set(null);
-        this.briefCampaignsMetaInterestTargetingEnabled.set(null);
-        this.briefCampaignsMetaBehaviorTargetingEnabled.set(null);
-        this.briefCampaignsMetaLocaleTargetingEnabled.set(null);
-        this.briefCampaignsMetaRegionTargetingEnabled.set(null);
-        this.briefCampaignsMetaAdScheduleEnabled.set(null);
-        this.briefCampaignsMetaFrequencyCapEnabled.set(null);
-        this.briefCampaignsMetaDeviceTargetingEnabled.set(null);
-        this.briefCampaignsMetaOsTargetingEnabled.set(null);
-        this.briefCampaignsMetaConversionEventEnabled.set(null);
-        this.briefCampaignsMetaOptimizationGoalEnabled.set(null);
-        this.briefCampaignsMetaCustomAudiencesEnabled.set(null);
-        this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
-        this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
-        this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
-        this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
-        this.briefCampaignsRedditDemographicsEnabled.set(null);
-        this.briefCampaignsRedditPlacementsEnabled.set(null);
-        this.briefCampaignsRedditBudgetTypeEnabled.set(null);
-        this.briefCampaignsRedditPixelListEnabled.set(null);
-        this.briefCampaignsRedditAdPerVariantEnabled.set(null);
-        this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
-        this.briefCampaignsRedditVideoEnabled.set(null);
-        this.briefCampaignsGoogleAudienceSegmentsEnabled.set(null);
-        this.briefCampaignsGoogleConversionActionsEnabled.set(null);
-        this.briefCampaignsGoogleDemandGenAudienceEnabled.set(null);
-        this.briefCampaignsGoogleDisplayAudiencesEnabled.set(null);
-        this.briefCampaignsGooglePerformanceMaxAudienceSignalEnabled.set(null);
-        this.briefCampaignsGoogleGeoSearchEnabled.set(null);
-        this.briefCampaignsMultiCampaignPlatforms.set(null);
-        this.briefCampaignsCapabilityRead.set('failed');
-      },
-    });
+    this.campaignService
+      .readBriefCapabilities(projectSlug, capabilitiesAlone ? null : briefId)
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        // The list is filed only when the caller asked for it (`withList`) and only under the list's
+        // own generation, so a read the list has since moved past cannot overwrite a newer answer.
+        // Without `withList` this stays capability-only, as before.
+        next: (result) => {
+          if (listIsCurrent?.()) {
+            this.applyBriefCampaignsResult(result);
+          }
+          if (!mayWrite()) return;
+          this.capabilityGeneration++;
+          this.briefCampaignsDemandGenEnabled.set(result.demandGenEnabled);
+          this.briefCampaignsGoogleChannelsEnabled.set(result.googleChannelsEnabled);
+          this.briefCampaignsGoogleCreativeEnabled.set(result.googleCreativeEnabled);
+          this.briefCampaignsRedditCreativeEnabled.set(result.redditCreativeEnabled);
+          this.briefCampaignsRedditAssetUploadEnabled.set(result.redditAssetUploadEnabled);
+          this.briefCampaignsMetaCreativeEnabled.set(result.metaCreativeEnabled);
+          this.briefCampaignsRedditConversionPixelEnabled.set(result.redditConversionPixelEnabled);
+          this.briefCampaignsRedditConversionEventEnabled.set(result.redditConversionEventEnabled);
+          this.briefCampaignsMetaAssetUploadEnabled.set(result.metaAssetUploadEnabled);
+          this.briefCampaignsGoogleAssetUploadEnabled.set(result.googleAssetUploadEnabled);
+          this.briefCampaignsLinkedInAssetUploadEnabled.set(result.linkedInAssetUploadEnabled);
+          this.briefCampaignsLinkedInTargetingEditEnabled.set(result.linkedInTargetingEditEnabled);
+          this.briefCampaignsLinkedInAccountSelectionEnabled.set(result.linkedInAccountSelectionEnabled ?? null);
+          this.briefCampaignsLinkedInDailyCapEnabled.set(result.linkedInDailyCapEnabled);
+          this.briefCampaignsLinkedInVariantCopyEnabled.set(result.linkedInVariantCopyEnabled);
+          this.briefCampaignsLinkedInCallToActionEnabled.set(result.linkedInCallToActionEnabled);
+          this.briefCampaignsLinkedInTextAdsEnabled.set(result.linkedInTextAdsEnabled);
+          this.briefCampaignsLinkedInVideoAdsEnabled.set(result.linkedInVideoAdsEnabled);
+          this.briefCampaignsLinkedInTargetingEnabled.set(result.linkedInTargetingEnabled);
+          this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
+          this.briefCampaignsLinkedInLeadGenEnabled.set(result.linkedInLeadGenEnabled);
+          this.briefCampaignsLinkedInCarouselEnabled.set(result.linkedInCarouselEnabled);
+          this.briefCampaignsLinkedInDocumentEnabled.set(result.linkedInDocumentEnabled);
+          this.briefCampaignsLinkedInBoostEnabled.set(result.linkedInBoostEnabled);
+          this.briefCampaignsLinkedInTargetCostEnabled.set(result.linkedInTargetCostEnabled);
+          this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(result.linkedInDeliveryOptionsEnabled);
+          this.briefCampaignsLinkedInTrafficManualBidEnabled.set(result.linkedInTrafficManualBidEnabled);
+          this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
+          this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
+          this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
+          this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(result.microsoftNegativeKeywordsEnabled);
+          this.briefCampaignsTwitterCreateEnabled.set(result.twitterCreateEnabled);
+          this.briefCampaignsTwitterGeoTargetsEnabled.set(result.twitterGeoTargetsEnabled);
+          this.briefCampaignsTwitterWebsiteConversions.set(result.twitterWebsiteConversions ?? null);
+          this.briefCampaignsMetaInstagramDsaEnabled.set(result.metaInstagramDsaEnabled);
+          this.briefCampaignsMetaAudienceTargetingEnabled.set(result.metaAudienceTargetingEnabled ?? null);
+          this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
+          this.briefCampaignsMetaLeadFormsEnabled.set(result.metaLeadFormsEnabled ?? null);
+          this.briefCampaignsMetaCarouselEnabled.set(result.metaCarouselEnabled ?? null);
+          this.briefCampaignsMetaVideoEnabled.set(result.metaVideoEnabled ?? null);
+          this.briefCampaignsMetaInterestTargetingEnabled.set(result.metaInterestTargetingEnabled ?? null);
+          this.briefCampaignsMetaBehaviorTargetingEnabled.set(result.metaBehaviorTargetingEnabled ?? null);
+          this.briefCampaignsMetaLocaleTargetingEnabled.set(result.metaLocaleTargetingEnabled ?? null);
+          this.briefCampaignsMetaRegionTargetingEnabled.set(result.metaRegionTargetingEnabled ?? null);
+          this.briefCampaignsMetaAdScheduleEnabled.set(result.metaAdScheduleEnabled ?? null);
+          this.briefCampaignsMetaFrequencyCapEnabled.set(result.metaFrequencyCapEnabled ?? null);
+          this.briefCampaignsMetaDeviceTargetingEnabled.set(result.metaDeviceTargetingEnabled ?? null);
+          this.briefCampaignsMetaOsTargetingEnabled.set(result.metaOsTargetingEnabled ?? null);
+          this.briefCampaignsMetaConversionEventEnabled.set(result.metaConversionEventEnabled ?? null);
+          this.briefCampaignsMetaOptimizationGoalEnabled.set(result.metaOptimizationGoalEnabled ?? null);
+          this.briefCampaignsMetaCustomAudiencesEnabled.set(result.metaCustomAudiencesEnabled ?? null);
+          this.briefCampaignsRedditCustomAudiencesEnabled.set(result.redditCustomAudiencesEnabled ?? null);
+          this.briefCampaignsRedditTargetingExclusionsEnabled.set(result.redditTargetingExclusionsEnabled ?? null);
+          this.briefCampaignsRedditSubCountryGeoEnabled.set(result.redditSubCountryGeoEnabled ?? null);
+          this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
+          this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
+          this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
+          this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
+          this.briefCampaignsRedditPixelListEnabled.set(result.redditPixelListEnabled ?? null);
+          this.briefCampaignsRedditAdPerVariantEnabled.set(result.redditAdPerVariantEnabled ?? null);
+          this.briefCampaignsRedditTargetingResolutionEnabled.set(result.redditTargetingResolutionEnabled ?? null);
+          this.briefCampaignsRedditVideoEnabled.set(result.redditVideoEnabled ?? null);
+          this.briefCampaignsGoogleAudienceSegmentsEnabled.set(result.googleAudienceSegmentsEnabled);
+          this.briefCampaignsGoogleConversionActionsEnabled.set(result.googleConversionActionsEnabled ?? null);
+          this.briefCampaignsGoogleDemandGenAudienceEnabled.set(result.googleDemandGenAudienceEnabled ?? null);
+          this.briefCampaignsGoogleDisplayAudiencesEnabled.set(result.googleDisplayAudiencesEnabled ?? null);
+          this.briefCampaignsGooglePerformanceMaxAudienceSignalEnabled.set(result.googlePerformanceMaxAudienceSignalEnabled ?? null);
+          this.briefCampaignsGoogleGeoSearchEnabled.set(result.googleGeoSearchEnabled);
+          this.briefCampaignsMultiCampaignPlatforms.set(result.multiCampaignPlatforms ?? []);
+          this.briefCampaignsCapabilityRead.set('ready');
+        },
+        // Cleared to `null`, not left alone and not set `false`. `false` would clear a restored
+        // draft's selection on evidence a failed read does not have; leaving the previous value
+        // keeps offering the control on the strength of a read that has since started failing.
+        // Clears WITHOUT stamping. A failure establishes no capability value, so it must not
+        // take the success ordering with it: two reads dispatched together, the first failing,
+        // would otherwise advance the token and make the second's valid answer fail `mayWrite`.
+        error: () => {
+          if (listIsCurrent?.()) {
+            this.applyBriefCampaignsFailure();
+          }
+          if (!mayWrite()) return;
+          this.briefCampaignsDemandGenEnabled.set(null);
+          this.briefCampaignsGoogleChannelsEnabled.set(null);
+          this.briefCampaignsGoogleCreativeEnabled.set(null);
+          this.briefCampaignsRedditCreativeEnabled.set(null);
+          this.briefCampaignsRedditAssetUploadEnabled.set(null);
+          this.briefCampaignsMetaCreativeEnabled.set(null);
+          this.briefCampaignsRedditConversionPixelEnabled.set(null);
+          this.briefCampaignsRedditConversionEventEnabled.set(null);
+          this.briefCampaignsMetaAssetUploadEnabled.set(null);
+          this.briefCampaignsGoogleAssetUploadEnabled.set(null);
+          this.briefCampaignsLinkedInAssetUploadEnabled.set(null);
+          this.briefCampaignsLinkedInTargetingEditEnabled.set(null);
+          this.briefCampaignsLinkedInAccountSelectionEnabled.set(null);
+          this.briefCampaignsLinkedInDailyCapEnabled.set(null);
+          this.briefCampaignsLinkedInVariantCopyEnabled.set(null);
+          this.briefCampaignsLinkedInCallToActionEnabled.set(null);
+          this.briefCampaignsLinkedInTextAdsEnabled.set(null);
+          this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
+          this.briefCampaignsLinkedInTargetingEnabled.set(null);
+          this.briefCampaignsLinkedInConversionsEnabled.set(null);
+          this.briefCampaignsLinkedInLeadGenEnabled.set(null);
+          this.briefCampaignsLinkedInCarouselEnabled.set(null);
+          this.briefCampaignsLinkedInDocumentEnabled.set(null);
+          this.briefCampaignsLinkedInBoostEnabled.set(null);
+          this.briefCampaignsLinkedInTargetCostEnabled.set(null);
+          this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
+          this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+          this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
+          this.briefCampaignsBiddingEnabled.set(null);
+          this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+          this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
+          this.briefCampaignsTwitterCreateEnabled.set(null);
+          this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+          this.briefCampaignsTwitterWebsiteConversions.set(null);
+          this.briefCampaignsMetaInstagramDsaEnabled.set(null);
+          this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
+          this.briefCampaignsMetaCallToActionEnabled.set(null);
+          this.briefCampaignsMetaLeadFormsEnabled.set(null);
+          this.briefCampaignsMetaCarouselEnabled.set(null);
+          this.briefCampaignsMetaVideoEnabled.set(null);
+          this.briefCampaignsMetaInterestTargetingEnabled.set(null);
+          this.briefCampaignsMetaBehaviorTargetingEnabled.set(null);
+          this.briefCampaignsMetaLocaleTargetingEnabled.set(null);
+          this.briefCampaignsMetaRegionTargetingEnabled.set(null);
+          this.briefCampaignsMetaAdScheduleEnabled.set(null);
+          this.briefCampaignsMetaFrequencyCapEnabled.set(null);
+          this.briefCampaignsMetaDeviceTargetingEnabled.set(null);
+          this.briefCampaignsMetaOsTargetingEnabled.set(null);
+          this.briefCampaignsMetaConversionEventEnabled.set(null);
+          this.briefCampaignsMetaOptimizationGoalEnabled.set(null);
+          this.briefCampaignsMetaCustomAudiencesEnabled.set(null);
+          this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
+          this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
+          this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+          this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
+          this.briefCampaignsRedditDemographicsEnabled.set(null);
+          this.briefCampaignsRedditPlacementsEnabled.set(null);
+          this.briefCampaignsRedditBudgetTypeEnabled.set(null);
+          this.briefCampaignsRedditPixelListEnabled.set(null);
+          this.briefCampaignsRedditAdPerVariantEnabled.set(null);
+          this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
+          this.briefCampaignsRedditVideoEnabled.set(null);
+          this.briefCampaignsGoogleAudienceSegmentsEnabled.set(null);
+          this.briefCampaignsGoogleConversionActionsEnabled.set(null);
+          this.briefCampaignsGoogleDemandGenAudienceEnabled.set(null);
+          this.briefCampaignsGoogleDisplayAudiencesEnabled.set(null);
+          this.briefCampaignsGooglePerformanceMaxAudienceSignalEnabled.set(null);
+          this.briefCampaignsGoogleGeoSearchEnabled.set(null);
+          this.briefCampaignsMultiCampaignPlatforms.set(null);
+          this.briefCampaignsCapabilityRead.set('failed');
+        },
+      });
   }
 
   /**
@@ -9129,7 +9141,7 @@ export class CampaignsComponent {
             this.savedBriefRefreshToken.update((token) => token + 1);
             // The capabilities still answer (#7301): without a brief id the read a landed save makes never runs, and
             // every capability-gated control (the Reddit image URL among them) stayed hidden while the user decided.
-            if (readsCapabilitiesAfterRefusedSave(result.conflict)) this.loadCreateCapabilitiesFor(null, false, true);
+            if (readsCapabilitiesAfterRefusedSave(result.conflict)) this.loadCreateCapabilitiesAlone();
             this.briefPersistence.set({
               status: 'error',
               briefId: result.briefId,

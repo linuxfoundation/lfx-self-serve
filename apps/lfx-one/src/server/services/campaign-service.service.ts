@@ -1556,9 +1556,11 @@ export class CampaignServiceClient {
       // `possiblyStale: true` on a REFUSAL, which looks odd until you read what the field means to
       // a caller: `false` asserts the empty list is authoritative — that this brief has no
       // campaigns. Nothing was queried here, so that assertion would be manufactured from a
-      // programming error, and it is exactly the false absence this field exists to prevent. The
-      // HTTP path never reaches this (the controller refuses both blanks first), so this guards
-      // direct callers, where an unqualified "no campaigns" is the most expensive thing to say.
+      // programming error, and it is exactly the false absence this field exists to prevent.
+      //
+      // The HTTP path reaches this on purpose for `capabilities_only=true` (#7301): the controller
+      // sends a blank brief id, and this branch is the capabilities-alone answer, querying nothing.
+      // A plain blank `brief_id` is still refused by the controller first.
       return {
         campaigns: [],
         possiblyStale: true,

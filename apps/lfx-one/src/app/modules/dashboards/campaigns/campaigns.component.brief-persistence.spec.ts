@@ -1591,7 +1591,7 @@ describe('CampaignsComponent brief persistence', () => {
      */
     describe('Replace saved brief', () => {
       let loadBrief: Mock;
-      let readCreateCapabilities: Mock;
+      let readBriefCapabilities: Mock;
 
       function replace(): void {
         (fixture.componentInstance as unknown as { onReplaceSavedBrief(): void }).onReplaceSavedBrief();
@@ -1616,9 +1616,16 @@ describe('CampaignsComponent brief persistence', () => {
         await fixture.whenStable();
         loadBrief = vi.fn();
         vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockImplementation(loadBrief);
-        readCreateCapabilities = vi
-          .spyOn(TestBed.inject(CampaignService), 'readCreateCapabilities')
-          .mockReturnValue(of({ campaigns: [], possiblyStale: true, redditCreativeEnabled: true } as unknown as CampaignListResult));
+        // Only the capabilities-alone read (a `null` id) is answered here; a brief's read goes through as before.
+        const campaigns = TestBed.inject(CampaignService);
+        const briefRead = campaigns.readBriefCapabilities.bind(campaigns);
+        readBriefCapabilities = vi
+          .spyOn(campaigns, 'readBriefCapabilities')
+          .mockImplementation((projectSlug: string, briefId: string | null) =>
+            briefId === null
+              ? of({ campaigns: [], possiblyStale: true, redditCreativeEnabled: true } as unknown as CampaignListResult)
+              : briefRead(projectSlug, briefId)
+          );
         persistBrief.mockReturnValueOnce(of({ enabled: true, briefId: '', etag: null, created: false, approved: false, conflict: 'unowned-brief-exists' }));
         proceed();
         await fixture.whenStable();
@@ -1630,10 +1637,16 @@ describe('CampaignsComponent brief persistence', () => {
       });
 
       it('still reads the create capabilities, alone, so the gated controls show while the user decides (#7301)', STATE_ONLY, () => {
-        expect(readCreateCapabilities).toHaveBeenCalledWith('foundation-a');
+        expect(readBriefCapabilities).toHaveBeenCalledWith('foundation-a', null);
         expect((fixture.componentInstance as unknown as { briefCampaignsRedditCreativeEnabled(): boolean | null }).briefCampaignsRedditCreativeEnabled()).toBe(
           true
         );
+      });
+
+      it('retries that read, not the save-the-brief guidance, from the Retry (#7301)', STATE_ONLY, () => {
+        readBriefCapabilities.mockClear();
+        (fixture.componentInstance as unknown as { retryCreateCapabilities(): void }).retryCreateCapabilities();
+        expect(readBriefCapabilities).toHaveBeenCalledWith('foundation-a', null);
       });
 
       it('re-saves the brief on screen as the owner of the stored row, with its ETag as the precondition', STATE_ONLY, async () => {
