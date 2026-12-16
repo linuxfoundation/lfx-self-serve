@@ -46,6 +46,7 @@ import { AuthenticationError, MicroserviceError, ServiceValidationError } from '
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { parseMentorshipAdminTermInput } from '../helpers/mentorship-admin-term.helper';
 import { parseMentorshipApplicationNote } from '../helpers/mentorship-application-note.helper';
+import { parseMentorshipMentorRequestsSetting } from '../helpers/mentorship-admin-program.helper';
 import { parseMentorshipEnrollCreateRequest, parseMentorshipEnrollUpdateRequest } from '../helpers/mentorship-enroll.helper';
 import { parseMentorshipAdminPaging, parseTrimmedString } from '../helpers/mentorship-params.helper';
 import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
@@ -557,6 +558,27 @@ export class MentorshipAdminController {
   // POST /api/mentorship/admin/programs/:programId/unhide -> 204
   public async unhideProgram(req: Request, res: Response, next: NextFunction): Promise<void> {
     await this.runProgramVisibilityAction(req, res, next, 'unhide');
+  }
+
+  // PUT /api/mentorship/admin/programs/:programId/mentor-requests — the "Accept mentor requests" setting -> 204
+  public async setMentorRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'set_mentorship_admin_program_mentor_requests';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation });
+      }
+
+      const programId = this.requireUuidParam(req, 'programId', operation);
+      const accept = parseMentorshipMentorRequestsSetting(req.body, operation);
+      await this.mentorshipAdminService.setMentorRequests(req, programId, accept);
+
+      logger.success(req, operation, startTime, { programId, accept });
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
   }
 
   // POST /api/mentorship/admin/programs/:programId/logo — raw PNG or JPEG bytes -> 201 + { logoUrl }

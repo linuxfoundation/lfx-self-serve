@@ -8,6 +8,9 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import {
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
+  MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE,
+  MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE,
+  MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE,
   MENTORSHIP_PROGRAM_HIDDEN_MESSAGE,
   MENTORSHIP_PROGRAM_HIDE_BLOCKED_MESSAGE,
   MENTORSHIP_PROGRAM_UNHIDE_BLOCKED_MESSAGE,
@@ -63,6 +66,7 @@ describe('ProgramDetailComponent', () => {
   let getProgram: ReturnType<typeof vi.fn<(programId: string) => Observable<MentorshipAdminProgramPage>>>;
   let getProgramMentees: ReturnType<typeof vi.fn>;
   let setProgramVisibility: ReturnType<typeof vi.fn>;
+  let setMentorRequests: ReturnType<typeof vi.fn>;
   let routeParams: BehaviorSubject<Map<string, string>>;
   let getProgramActivityAccess: ReturnType<typeof vi.fn>;
 
@@ -70,6 +74,7 @@ describe('ProgramDetailComponent', () => {
     options: {
       page?: Observable<MentorshipAdminProgramPage>;
       visibility?: Observable<void>;
+      mentorRequests?: Observable<void>;
       lens?: 'me' | 'project';
       activityFlag?: boolean;
       canViewActivity?: boolean;
@@ -78,6 +83,7 @@ describe('ProgramDetailComponent', () => {
     getProgramActivityAccess = vi.fn().mockReturnValue(of(options.canViewActivity ?? false));
     getProgram = vi.fn().mockReturnValue(options.page ?? of(programPage()));
     setProgramVisibility = vi.fn().mockReturnValue(options.visibility ?? of(undefined));
+    setMentorRequests = vi.fn().mockReturnValue(options.mentorRequests ?? of(undefined));
     getProgramMentees = vi.fn().mockReturnValue(of(menteesPage()));
     routeParams = new BehaviorSubject(new Map([['programId', 'mp_example_fall26']]));
 
@@ -98,6 +104,7 @@ describe('ProgramDetailComponent', () => {
             getProgramTerms: vi.fn().mockReturnValue(of({ data: [], total: 0 })),
             getApplicationTasks: vi.fn().mockReturnValue(of([])),
             setProgramVisibility,
+            setMentorRequests,
             getProgramActivityAccess,
             getProgramActivity: vi.fn().mockReturnValue(of({ data: [] })),
           },
@@ -406,6 +413,62 @@ describe('ProgramDetailComponent', () => {
 
       expect(toasts()).toEqual([expect.objectContaining({ severity: 'error', detail: MENTORSHIP_PROGRAM_VISIBILITY_FAILED_MESSAGE })]);
       expect(getProgram).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the accept mentor requests setting', () => {
+    let addToast: MockInstance<MessageService['add']>;
+    const toasts = (): ToastMessageOptions[] => addToast.mock.calls.map(([message]) => message);
+    const accepting = (): boolean | undefined => fixture.componentInstance['page']()?.program.acceptMentorRequests;
+
+    const buildAndSpy = (mentorRequests?: Observable<void>): void => {
+      buildWith({ mentorRequests });
+      addToast = vi.spyOn(TestBed.inject(MessageService), 'add');
+    };
+
+    it.each([
+      [true, MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE],
+      [false, MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE],
+    ])('saves %s, shows a toast and reads the header again', (accept, message) => {
+      buildAndSpy();
+      fixture.componentInstance['onMentorRequestsChange'](accept);
+
+      expect(setMentorRequests).toHaveBeenCalledWith('mp_example_fall26', accept);
+      expect(toasts()).toEqual([expect.objectContaining({ severity: 'success', detail: message })]);
+      expect(getProgram).toHaveBeenCalledTimes(2);
+      expect(fixture.componentInstance['mentorRequestsBusy']()).toBe(false);
+    });
+
+    it('shows the new value while saving and ignores a second change', () => {
+      const pending = new Subject<void>();
+      buildAndSpy(pending);
+      fixture.componentInstance['onMentorRequestsChange'](true);
+      fixture.componentInstance['onMentorRequestsChange'](false);
+
+      expect(accepting()).toBe(true);
+      expect(setMentorRequests).toHaveBeenCalledTimes(1);
+      expect(fixture.componentInstance['mentorRequestsBusy']()).toBe(true);
+    });
+
+    it('puts the old value back and shows a generic failure when the save fails', () => {
+      buildAndSpy(throwError(() => new HttpErrorResponse({ status: 500 })));
+      fixture.componentInstance['onMentorRequestsChange'](true);
+
+      expect(accepting()).toBe(false);
+      expect(toasts()).toEqual([expect.objectContaining({ severity: 'error', detail: MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE })]);
+      expect(fixture.componentInstance['mentorRequestsBusy']()).toBe(false);
+    });
+
+    it('shows the server text for the impersonation 403', () => {
+      buildAndSpy(
+        throwError(
+          () => new HttpErrorResponse({ status: 403, error: { code: MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE, message: 'Read-only while impersonating' } })
+        )
+      );
+      fixture.componentInstance['onMentorRequestsChange'](true);
+
+      expect(accepting()).toBe(false);
+      expect(toasts()).toEqual([expect.objectContaining({ severity: 'error', detail: 'Read-only while impersonating' })]);
     });
   });
 

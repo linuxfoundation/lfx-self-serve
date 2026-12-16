@@ -15,7 +15,7 @@
  *   - apps/lfx-one/.env populated with TEST_USERNAME / TEST_PASSWORD (tests skip otherwise)
  */
 
-import { MENTORSHIP_ADMIN_MENTEE_STATUS_FILTERS } from '@lfx-one/shared/constants';
+import { MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL, MENTORSHIP_ADMIN_MENTEE_STATUS_FILTERS } from '@lfx-one/shared/constants';
 import { MentorshipProgramStatus } from '@lfx-one/shared/interfaces';
 import { expect, Page, test } from '@playwright/test';
 
@@ -73,6 +73,14 @@ test.describe('Admin program header — action structure', () => {
     await trigger.click();
 
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('names the Accept mentor requests switch by its label', async ({ page }) => {
+    await open(page);
+
+    await expect(
+      page.getByTestId('mentorship-program-detail-mentor-requests').getByRole('switch', { name: MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL })
+    ).toBeVisible();
   });
 
   for (const [status, entry] of [

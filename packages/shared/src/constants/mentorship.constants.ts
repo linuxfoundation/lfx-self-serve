@@ -460,6 +460,16 @@ export const MENTORSHIP_PROGRAM_HIDE_BLOCKED_MESSAGE =
 export const MENTORSHIP_PROGRAM_UNHIDE_BLOCKED_MESSAGE = "This program can't be made visible: its status has changed. The page has been refreshed.";
 export const MENTORSHIP_PROGRAM_VISIBILITY_FAILED_MESSAGE = "The program's visibility couldn't be changed. Please try again.";
 
+/** The "Accept mentor requests" setting, on the program-detail header and the enroll wizard's Program Setup step. */
+export const MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL = 'Accept mentor requests';
+export const MENTORSHIP_ACCEPT_MENTOR_REQUESTS_HELP = 'Mentors can ask to join while the program has a term that has not ended.';
+/** Under the header toggle when the setting is on but upstream says requests are not open: unpublished, or no term left. */
+export const MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE =
+  "Mentors can't ask to join yet: the program must be approved and visible, with a term that has not ended.";
+export const MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE = 'Mentor requests turned on.';
+export const MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE = 'Mentor requests turned off.';
+export const MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE = "The mentor requests setting couldn't be saved. Please try again.";
+
 /**
  * Underline tabs on `/mentorship/admin/:programId`. Order matches the admin screenshot;
  * `countKey` names the `MentorshipAdminProgramTabCounts` field each tab's badge reads; Activity has no count. It is shown

@@ -26,7 +26,9 @@
         (tabChange)="onTabChange($event)"
         [visibilityBusy]="visibilityBusy()"
         (editClick)="onEditProgram()"
-        (visibilityChange)="onVisibilityChange($event)" />
+        (visibilityChange)="onVisibilityChange($event)"
+        [mentorRequestsBusy]="mentorRequestsBusy()"
+        (mentorRequestsChange)="onMentorRequestsChange($event)" />
 
       <div
         role="tabpanel"

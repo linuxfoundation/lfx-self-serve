@@ -232,6 +232,17 @@ describe('parseMentorshipEnrollUpdateRequest', () => {
     });
   });
 
+  it('keeps acceptMentorRequests when it is true or false, and leaves it out when absent', () => {
+    expect(parseMentorshipEnrollUpdateRequest(validBody({ acceptMentorRequests: true }), UPDATE).acceptMentorRequests).toBe(true);
+    expect(parseMentorshipEnrollUpdateRequest(validBody({ acceptMentorRequests: false }), UPDATE).acceptMentorRequests).toBe(false);
+    expect(parseMentorshipEnrollUpdateRequest(validBody(), UPDATE)).not.toHaveProperty('acceptMentorRequests');
+  });
+
+  it('refuses an acceptMentorRequests that is not true or false', () => {
+    expect(() => parseMentorshipEnrollUpdateRequest(validBody({ acceptMentorRequests: 'yes' }), UPDATE)).toThrow(ServiceValidationError);
+    expect(() => parseMentorshipEnrollCreateRequest(validBody({ acceptMentorRequests: null }), OPERATION)).toThrow(ServiceValidationError);
+  });
+
   it('needs no terms and no terms acceptance', () => {
     expect(parseMentorshipEnrollUpdateRequest(validBody({ terms: undefined, termsAccepted: undefined }), UPDATE)).not.toHaveProperty('terms');
   });
@@ -290,6 +301,17 @@ describe('toMentorshipUpstreamProgramUpdate', () => {
       project_name: 'Example Project',
       project_logo_url: '',
     });
+  });
+
+  it('sends accept_mentor_requests only when the request sets it', () => {
+    const update = (acceptMentorRequests?: boolean) =>
+      toMentorshipUpstreamProgramUpdate(
+        parseMentorshipEnrollUpdateRequest(validBody({ terms: undefined, ...(acceptMentorRequests === undefined ? {} : { acceptMentorRequests }) }), 'update')
+      );
+
+    expect(update(true).accept_mentor_requests).toBe(true);
+    expect(update(false).accept_mentor_requests).toBe(false);
+    expect(update()).not.toHaveProperty('accept_mentor_requests');
   });
 
   it('sends a term end date as given, so a stored mid-month end is not moved', () => {
@@ -382,7 +404,13 @@ describe('toMentorshipEnrollImport', () => {
       skills: ['Go'],
       prerequisites: [],
       logoUrl: '',
+      acceptMentorRequests: false,
     });
+  });
+
+  it("keeps the program's accept mentor requests setting for the edit wizard", () => {
+    expect(toMentorshipEnrollImport(template({ accept_mentor_requests: true })).acceptMentorRequests).toBe(true);
+    expect(toMentorshipEnrollImport(template({ accept_mentor_requests: false })).acceptMentorRequests).toBe(false);
   });
 
   it("keeps the program's logo for the edit wizard", () => {

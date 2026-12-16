@@ -4,7 +4,7 @@
 /**
  * Admin program page — its actions (linuxfoundation/lfx-mentorship#378).
  *
- * The header's View Public Page and Hide/Unhide (linuxfoundation/lfx-mentorship#280, #385) on the published statuses
+ * The header's "Accept mentor requests" toggle (#505), and its View Public Page and Hide/Unhide (linuxfoundation/lfx-mentorship#280, #385) on the published statuses
  * In Progress and Upcoming as well as Accepting (#426); Undo graduation and Re-open on Current Mentees (#395); Contact
  * Mentee at every status (#376); and Download By Status on Current and Past Mentees (#296). Every read and write is
  * stubbed with synthetic data (`mentorship-admin-actions.helper.ts`), each recording what it answered, and the page
@@ -17,6 +17,10 @@
 
 import {
   MENTORSHIP_ADMIN_REOPEN_CONFLICT_MESSAGE,
+  MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE,
+  MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE,
+  MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE,
+  MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE,
   MENTORSHIP_ADMIN_UNDO_GRADUATION_CONFIRM_MESSAGE,
   MENTORSHIP_PROGRAM_HIDE_BLOCKED_MESSAGE,
   MENTORSHIP_PROGRAM_STATUS_LABELS,
@@ -36,6 +40,7 @@ import {
   newActionState,
   stubActionProgram,
   stubMenteesExport,
+  stubMentorRequestsWrite,
   stubStatusWrites,
   stubVisibilityWrites,
 } from './helpers/mentorship-admin-actions.helper';
@@ -55,11 +60,15 @@ interface OpenOptions {
   visibilityWrite?: number;
   statusWrite?: number;
   exportAnswer?: ExportAnswer;
+  mentorRequestsWrite?: number;
+  /** Sets the program's starting "Accept mentor requests" state. */
+  mentorRequests?: Pick<ActionState, 'acceptMentorRequests' | 'mentorRequestsOpen' | 'termsEnded'>;
 }
 
 async function open(page: Page, options: OpenOptions = {}): Promise<ActionState> {
-  const state = newActionState(options.status ?? 'accepting');
+  const state = { ...newActionState(options.status ?? 'accepting'), ...options.mentorRequests };
   await stubActionProgram(page, state);
+  await stubMentorRequestsWrite(page, state, options.mentorRequestsWrite);
   await stubVisibilityWrites(page, state, options.visibilityWrite);
   await stubStatusWrites(page, state, options.statusWrite);
   await stubMenteesExport(page, state, options.exportAnswer);
@@ -162,6 +171,52 @@ test.describe('Admin program header — Hide and Unhide', () => {
     await expect(page.getByText(MENTORSHIP_PROGRAM_HIDE_BLOCKED_MESSAGE)).toBeVisible();
     await expect.poll(() => state.pageReads).toBeGreaterThan(readsBefore);
     await expect(statusBadge(page)).toHaveText(MENTORSHIP_PROGRAM_STATUS_LABELS.accepting);
+  });
+});
+
+test.describe('Admin program header — Accept mentor requests', () => {
+  const toggle = (page: Page) => page.getByTestId('mentorship-program-detail-mentor-requests').getByRole('switch');
+  const closedNote = (page: Page) => page.getByTestId('mentorship-program-detail-mentor-requests-closed');
+
+  test('turns mentor requests on, and the header follows', async ({ page }) => {
+    const state = await open(page);
+    await expect(toggle(page)).not.toBeChecked();
+
+    await toggle(page).click();
+
+    await expect(page.getByText(MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE)).toBeVisible();
+    expect(state.writes).toEqual([{ method: 'PUT', path: `${PROGRAM_PATH}/mentor-requests`, body: { accept: true } }]);
+    await expect(toggle(page)).toBeChecked();
+    await expect(closedNote(page)).toHaveCount(0);
+  });
+
+  test('turns mentor requests off', async ({ page }) => {
+    const state = await open(page, { mentorRequests: { acceptMentorRequests: true, mentorRequestsOpen: true, termsEnded: false } });
+    await expect(toggle(page)).toBeChecked();
+
+    await toggle(page).click();
+
+    await expect(page.getByText(MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE)).toBeVisible();
+    expect(state.writes.map((write) => write.body)).toEqual([{ accept: false }]);
+    await expect(toggle(page)).not.toBeChecked();
+  });
+
+  test('says mentors cannot ask to join yet when the program has no term left', async ({ page }) => {
+    await open(page, { mentorRequests: { acceptMentorRequests: false, mentorRequestsOpen: false, termsEnded: true } });
+
+    await toggle(page).click();
+
+    await expect(page.getByText(MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE)).toBeVisible();
+    await expect(closedNote(page)).toHaveText(MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE);
+  });
+
+  test('puts the toggle back when the save fails', async ({ page }) => {
+    await open(page, { mentorRequestsWrite: 500 });
+
+    await toggle(page).click();
+
+    await expect(page.getByText(MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE)).toBeVisible();
+    await expect(toggle(page)).not.toBeChecked();
   });
 });
 

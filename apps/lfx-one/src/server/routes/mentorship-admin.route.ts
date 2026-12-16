@@ -54,6 +54,7 @@ router.post('/programs', blockDuringImpersonation, (req, res, next) => adminCont
 router.patch('/programs/:programId', blockDuringImpersonation, (req, res, next) => adminController.updateProgram(req, res, next));
 router.post('/programs/:programId/hide', blockDuringImpersonation, (req, res, next) => adminController.hideProgram(req, res, next));
 router.post('/programs/:programId/unhide', blockDuringImpersonation, (req, res, next) => adminController.unhideProgram(req, res, next));
+router.put('/programs/:programId/mentor-requests', blockDuringImpersonation, (req, res, next) => adminController.setMentorRequests(req, res, next));
 router.post(
   '/programs/:programId/logo',
   blockDuringImpersonation,

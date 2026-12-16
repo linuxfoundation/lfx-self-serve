@@ -5,7 +5,10 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
+import { CheckboxComponent } from '@components/checkbox/checkbox.component';
 import {
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_HELP,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL,
   MENTORSHIP_ENROLL_DELETE_TERM_CONFIRM,
   MENTORSHIP_ENROLL_SETUP_INTRO,
   MENTORSHIP_ENROLL_SETUP_MENTOR_INFO,
@@ -26,7 +29,7 @@ import { EnrollTermDialogComponent } from '../enroll-term-dialog/enroll-term-dia
 
 @Component({
   selector: 'lfx-mentorship-enroll-setup-step',
-  imports: [ButtonComponent, SkillsPickerComponent],
+  imports: [ButtonComponent, CheckboxComponent, SkillsPickerComponent],
   templateUrl: './enroll-setup-step.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -45,6 +48,8 @@ export class EnrollSetupStepComponent {
   protected readonly mentorInfo = MENTORSHIP_ENROLL_SETUP_MENTOR_INFO;
   protected readonly termsHelper = MENTORSHIP_ENROLL_SETUP_TERMS_HELPER;
   protected readonly mentorDocsUrl = MENTORSHIP_MENTOR_DOCS_URL;
+  protected readonly mentorRequestsLabel = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL;
+  protected readonly mentorRequestsHelp = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_HELP;
   protected readonly maxTerms = MENTORSHIP_MAX_OPEN_TERMS;
   protected readonly maxTermsMessage = MENTORSHIP_MAX_OPEN_TERMS_MESSAGE;
 

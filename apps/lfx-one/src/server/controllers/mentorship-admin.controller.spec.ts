@@ -1137,6 +1137,28 @@ describe('MentorshipAdminController', () => {
       expect(statusCodes()).toEqual([409]);
     });
 
+    it.each([true, false])('setMentorRequests saves accept %s and answers 204', async (accept) => {
+      const write = vi.spyOn(MentorshipAdminService.prototype, 'setMentorRequests').mockResolvedValue();
+      const out = writeRes();
+
+      await controller.setMentorRequests(termReq({ accept }, { programId: PROGRAM_ID }), out, next);
+
+      expect(write).toHaveBeenCalledWith(expect.anything(), PROGRAM_ID, accept);
+      expect(out.status).toHaveBeenCalledWith(204);
+    });
+
+    it.each([
+      ['a program id that is not a UUID', { accept: true }, { programId: '12' }],
+      ['an accept that is not true or false', { accept: 'yes' }, { programId: PROGRAM_ID }],
+    ])('rejects the mentor requests setting with %s with a 400 and no upstream call', async (_label, body, params) => {
+      const write = vi.spyOn(MentorshipAdminService.prototype, 'setMentorRequests');
+
+      await controller.setMentorRequests(termReq(body, params), writeRes(), next);
+
+      expect(statusCodes()).toEqual([400]);
+      expect(write).not.toHaveBeenCalled();
+    });
+
     it('logs ids only, never the term name', async () => {
       vi.spyOn(MentorshipAdminService.prototype, 'createTerm').mockResolvedValue(row as never);
 
@@ -1169,6 +1191,7 @@ describe('MentorshipAdminController', () => {
       ['deleteTerm', 'deleteTerm', { programId: PROGRAM_ID, termId: PROGRAM_ID }, {}],
       ['hideProgram', 'setProgramVisibility', { programId: PROGRAM_ID }, {}],
       ['unhideProgram', 'setProgramVisibility', { programId: PROGRAM_ID }, {}],
+      ['setMentorRequests', 'setMentorRequests', { programId: PROGRAM_ID }, {}],
     ] as const)('%s passes an AuthenticationError to next without reading upstream', async (method, serviceMethod, params, query) => {
       vi.mocked(getUsernameFromAuth).mockResolvedValueOnce(null as unknown as string);
       const read = vi.spyOn(MentorshipAdminService.prototype, serviceMethod);

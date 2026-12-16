@@ -47,7 +47,10 @@ export class MentorshipMentorService {
 
   private readonly unavailableProgramIdsSignal = signal<string[]>([]);
 
-  /** Programs a request found gone (404) this session. The picker lists them disabled, since a page it already read still holds them. */
+  /**
+   * Programs a request found gone (404) or no longer taking mentor requests (422) this session. The picker lists them disabled,
+   * since a page it already read still holds them.
+   */
   public readonly unavailableProgramIds = this.unavailableProgramIdsSignal.asReadonly();
 
   /**
@@ -93,7 +96,7 @@ export class MentorshipMentorService {
   }
 
   /**
-   * One page of published programs for the request picker, optionally narrowed by name. Rethrows; the
+   * One page of published programs taking mentor requests for the request picker, optionally narrowed by name. Rethrows; the
    * picker shows the failure. The search is typed text, so it goes through `strictHttpParams`: the
    * default codec leaves `+` bare and Express would read `C++` as `C  `.
    */
