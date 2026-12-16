@@ -499,6 +499,8 @@ export interface MentorshipAdminMenteesExport {
   csv: string;
   count: number;
   truncated: boolean;
+  /** A term's task read stopped at the page cap, so some mentees' file links may be missing. */
+  fileLinksTruncated: boolean;
 }
 
 /**
@@ -508,6 +510,8 @@ export interface MentorshipAdminMenteesExport {
 export interface MentorshipAdminMenteesExportFileLinks {
   columns: string[];
   cells: Map<string, string[]>;
+  /** A term's task read stopped at the page cap, so some links may be missing. */
+  truncated: boolean;
 }
 
 /**

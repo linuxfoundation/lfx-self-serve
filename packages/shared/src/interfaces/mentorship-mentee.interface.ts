@@ -653,6 +653,12 @@ export interface MentorshipUpstreamTask {
   updated_on: string;
 }
 
+/** Every task on some terms of a program, and whether a term's read stopped at the page cap with tasks left out. */
+export interface MentorshipTermTasksRead {
+  tasks: MentorshipUpstreamTask[];
+  truncated: boolean;
+}
+
 /** `skill_set` column written by the mentee register: mirrors what `mapMentorshipMenteeProfile` reads. */
 export interface MentorshipUpstreamMenteeSkillSetInput {
   skills: string[];

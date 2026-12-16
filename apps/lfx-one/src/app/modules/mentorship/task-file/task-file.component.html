@@ -15,6 +15,14 @@
             </p>
           </lfx-empty-state>
         }
+        @case ('signed-out') {
+          <lfx-empty-state
+            icon="fa-light fa-right-to-bracket"
+            title="Your session has expired"
+            subtitle="Sign in again to download the file."
+            ctaLabel="Sign in again"
+            [ctaHref]="signInUrl()" />
+        }
         @case ('forbidden') {
           <lfx-empty-state
             icon="fa-light fa-lock"

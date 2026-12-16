@@ -295,6 +295,11 @@ export const MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_SUMMARY = 'Download incom
 /** `{count}` is the number of rows the file holds. */
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_TEMPLATE =
   'The file holds only the first {count} mentees: this program has more than one download can include.';
+/** Set by the BFF to `true` when a term's task read stopped at its page cap, so some file link cells may be empty. */
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER = 'X-Export-File-Links-Truncated';
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_SUMMARY = 'Some file links are missing';
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_MESSAGE =
+  "A term has more tasks than one download can read, so some mentees' file links were left out. Their files are still on the program page.";
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_TOAST_LIFE = 5000;
 
 /** Copy of the reviewer-note save toasts on Current Mentees. */

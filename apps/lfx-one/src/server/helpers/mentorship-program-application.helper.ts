@@ -13,6 +13,7 @@ import {
   MentorshipMenteeStatus,
   MentorshipProgramApplicant,
   MentorshipProgramMentee,
+  MentorshipTermTasksRead,
   MentorshipUpstreamApplicationStatus,
   MentorshipUpstreamProgramApplicationRow,
   MentorshipUpstreamTask,
@@ -112,16 +113,17 @@ export const toMentorshipAdminMenteesExportRow = (applicant: MentorshipProgramAp
  * The mentee export's file link columns (lfx-mentorship#530): one per prerequisite task name with a file on an exported
  * application, in the order first seen (applications in export order, each one's tasks in upstream order). A cell is an
  * absolute link to the mentee's file through `MENTORSHIP_TASK_FILE_PAGE_PATH`, or empty; a mentee with two such tasks of
- * one name gets the first. The link carries only the task id, so it opens nothing without signing in.
+ * one name gets the first. The link carries only the task id, so it opens nothing without signing in. `truncated` passes the
+ * term read's on, since a term cut short at the page cap may leave cells empty that should hold a link.
  */
 export const toMentorshipAdminMenteesExportFileLinks = (
   applicationIds: readonly string[],
-  tasks: readonly MentorshipUpstreamTask[],
+  termTasks: MentorshipTermTasksRead,
   baseUrl: string
 ): MentorshipAdminMenteesExportFileLinks => {
   const exported = new Set(applicationIds);
   const tasksByApplication = new Map<string, MentorshipUpstreamTask[]>();
-  for (const task of tasks) {
+  for (const task of termTasks.tasks) {
     if (task.category !== 'prerequisite' || !task.file || !isUuid(task.id) || !task.application_id || !exported.has(task.application_id)) continue;
     tasksByApplication.set(task.application_id, [...(tasksByApplication.get(task.application_id) ?? []), task]);
   }
@@ -143,5 +145,5 @@ export const toMentorshipAdminMenteesExportFileLinks = (
     }
     cells.set(applicationId, row);
   }
-  return { columns, cells };
+  return { columns, cells, truncated: termTasks.truncated };
 };

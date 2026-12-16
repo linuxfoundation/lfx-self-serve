@@ -371,7 +371,7 @@ describe('MentorshipTaskFileService', () => {
 
     it('saveFile saves the file and emits its name', () => {
       downloadTaskFile.mockReturnValueOnce(of(responseWith(new Blob(['data']), 'attachment; filename="report.pdf"')));
-      const names: string[] = [];
+      const names: (string | null)[] = [];
 
       service.saveFile(TASK_ID).subscribe((name) => names.push(name));
 
@@ -379,14 +379,18 @@ describe('MentorshipTaskFileService', () => {
       expect(savedAs).toEqual(['report.pdf']);
     });
 
-    it('saveFile emits the name but saves nothing when the response has no body', () => {
-      downloadTaskFile.mockReturnValueOnce(of(responseWith(null, 'attachment; filename="report.pdf"')));
-      const names: string[] = [];
+    it.each([
+      ['no body', null],
+      ['an empty body', new Blob([])],
+    ])('saveFile emits null and saves nothing for an answer with %s', (_label, body) => {
+      downloadTaskFile.mockReturnValueOnce(of(responseWith(body, 'attachment; filename="report.pdf"')));
+      const names: (string | null)[] = [];
 
       service.saveFile(TASK_ID).subscribe((name) => names.push(name));
 
-      expect(names).toEqual(['report.pdf']);
+      expect(names).toEqual([null]);
       expect(savedAs).toEqual([]);
+      expect(add).not.toHaveBeenCalled();
     });
 
     it('saveFile hands a failure to the caller without a toast', () => {

@@ -278,8 +278,9 @@ export class MentorshipAdminService {
    * Every application on one mentee tab of the program (Current or Past) with one of that tab's statuses, or all of
    * them, as CSV: the same upstream read as the tab, page after page, with no search or term filter. After the seven
    * columns comes one per prerequisite task with an uploaded file, linking to each mentee's file
-   * (`readExportFileLinks`). The header row is always there; `count` says how many rows follow it, and `truncated` that
-   * the read stopped at the page cap with more mentees left out. A caller with no mentorship record has no mentees.
+   * (`readExportFileLinks`). The header row is always there; `count` says how many rows follow it, `truncated` that the
+   * read stopped at the page cap with more mentees left out, and `fileLinksTruncated` that a term's task read did, so
+   * some link cells may be empty. A caller with no mentorship record has no mentees.
    */
   public async exportProgramMentees(
     req: Request,
@@ -323,8 +324,9 @@ export class MentorshipAdminService {
       count: rows.length,
       file_columns: fileLinks.columns.length,
       truncated,
+      file_links_truncated: fileLinks.truncated,
     });
-    return { csv, count: rows.length, truncated };
+    return { csv, count: rows.length, truncated, fileLinksTruncated: fileLinks.truncated };
   }
 
   /**
@@ -725,8 +727,9 @@ export class MentorshipAdminService {
   /**
    * The export's file link columns, from each exported term's tasks read once (`listMentorshipTermTasks`) instead of one
    * tasks read per application. A failed read fails the export, since a missing link would read as a mentee who uploaded
-   * nothing. A term with more tasks than the page cap (5,000) is logged and linked from the tasks read: failing would leave
-   * no export at all, and no status filter narrows a term's tasks. Links are absolute, so without `PCC_BASE_URL` the
+   * nothing. A term with more tasks than the page cap (5,000) is linked from the tasks read and marks the links
+   * `truncated`, so the page can warn: failing would leave no export at all, and no status filter narrows a term's tasks.
+   * Links are absolute, so without `PCC_BASE_URL` the
    * export has no link columns; a row whose term id is not a UUID gets no links, as that id would go into the path.
    */
   private async readExportFileLinks(
@@ -735,7 +738,7 @@ export class MentorshipAdminService {
     rows: readonly MentorshipUpstreamProgramApplicationRow[]
   ): Promise<MentorshipAdminMenteesExportFileLinks> {
     const operation = 'mentorship_admin_export_program_mentees';
-    const none: MentorshipAdminMenteesExportFileLinks = { columns: [], cells: new Map() };
+    const none: MentorshipAdminMenteesExportFileLinks = { columns: [], cells: new Map(), truncated: false };
     if (rows.length === 0) return none;
 
     const baseUrl = (process.env['PCC_BASE_URL'] ?? '').trim().replace(/\/+$/, '');
@@ -754,14 +757,19 @@ export class MentorshipAdminService {
     }
 
     const programPath = `${MENTORSHIP_PROGRAMS_PATH}/${encodeURIComponent(programId)}`;
-    const tasks = await listMentorshipTermTasks(this.microserviceProxy, req, programPath, validTermIds);
+    const termTasks = await listMentorshipTermTasks(this.microserviceProxy, req, programPath, validTermIds);
 
     const fileLinks = toMentorshipAdminMenteesExportFileLinks(
       rows.map((row) => row.application_id),
-      tasks,
+      termTasks,
       baseUrl
     );
-    logger.debug(req, operation, 'Program mentees export file links built', { programId, term_count: validTermIds.length, task_count: tasks.length });
+    logger.debug(req, operation, 'Program mentees export file links built', {
+      programId,
+      term_count: validTermIds.length,
+      task_count: termTasks.tasks.length,
+      truncated: termTasks.truncated,
+    });
     return fileLinks;
   }
 

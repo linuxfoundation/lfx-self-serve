@@ -6,7 +6,7 @@
  * `/mentorship/files/:taskId`.
  *
  * Opening the page downloads the task's file through `GET /api/mentorship/tasks/:taskId/file` and names it, Download
- * again fetches it once more, and a refused, missing or failed read shows its own state instead. The file read is stubbed
+ * again fetches it once more, and an ended session, a refused, missing or failed read shows its own state instead. The file read is stubbed
  * with synthetic data; the page is opened directly, as a link from a spreadsheet would open it.
  *
  * Prerequisites:
@@ -63,6 +63,17 @@ test.describe('Task file page', () => {
     const state = page.getByTestId('mentorship-task-file-forbidden');
     await expect(state).toContainText("You don't have access to this file", { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
     await expect(state).toContainText('Only Program Admins and approved mentors');
+  });
+
+  test('offers Sign in again, back to the same page, when the session has ended', async ({ page }) => {
+    await openFilePage(page, { status: 401 });
+
+    const state = page.getByTestId('mentorship-task-file-signed-out');
+    await expect(state).toContainText('Your session has expired', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    await expect(state.getByRole('link', { name: 'Sign in again' })).toHaveAttribute(
+      'href',
+      `/login?returnTo=${encodeURIComponent(`${MENTORSHIP_TASK_FILE_PAGE_PATH}/${TASK_ID}`)}`
+    );
   });
 
   test('says a removed file is no longer available', async ({ page }) => {

@@ -477,7 +477,7 @@ export class MentorshipMentorService {
    */
   private async findProgramTasks(req: Request, programPath: string, termIds: readonly string[]): Promise<MentorshipUpstreamTask[] | undefined> {
     try {
-      return await listMentorshipTermTasks(this.microserviceProxy, req, programPath, termIds);
+      return (await listMentorshipTermTasks(this.microserviceProxy, req, programPath, termIds)).tasks;
     } catch (error) {
       if (error instanceof MicroserviceError && error.statusCode === 403) {
         logger.warning(req, 'mentorship_get_mentor_program', 'Term task listing refused; reading each mentee application instead', {

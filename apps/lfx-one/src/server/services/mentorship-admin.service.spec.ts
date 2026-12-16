@@ -543,14 +543,24 @@ describe('MentorshipAdminService.exportProgramMentees', () => {
 
   it('returns only the header when nothing matches, or when the caller has no mentorship record', async () => {
     stubProgramReads({ [`${PROGRAM_PATH}/applications`]: { data: [], meta: { total: 0, limit: 50, offset: 0 } } });
-    expect(await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'past', 'graduated')).toEqual({ csv: header, count: 0, truncated: false });
+    expect(await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'past', 'graduated')).toEqual({
+      csv: header,
+      count: 0,
+      truncated: false,
+      fileLinksTruncated: false,
+    });
 
     vi.restoreAllMocks();
     stubProgramReads({
       '/mentorship/v1/me': {},
       [`${PROGRAM_PATH}/applications`]: new MicroserviceError('Unauthorized', 401, 'UNAUTHORIZED', { errorBody: { error: 'local user is not provisioned' } }),
     });
-    expect(await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined)).toEqual({ csv: header, count: 0, truncated: false });
+    expect(await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined)).toEqual({
+      csv: header,
+      count: 0,
+      truncated: false,
+      fileLinksTruncated: false,
+    });
   });
 
   it('says the export is truncated when upstream still has rows after the page cap', async () => {
@@ -672,6 +682,29 @@ describe('MentorshipAdminService.exportProgramMentees', () => {
 
       expect(spy).toHaveBeenCalledTimes(1);
       expect(result.csv.split('\r\n')[0]).toBe(header);
+    });
+
+    it('keeps the links it read and flags them truncated when a term has more tasks than the page cap', async () => {
+      const page = Array.from({ length: 100 }, (_, i) => task(1, APP_A, 'Resume', { id: `dddddddd-0000-4000-8000-${String(1000 + i).padStart(12, '0')}` }));
+      stubProgramReads({
+        [`${PROGRAM_PATH}/applications`]: list([applicationRow(APP_A, { term: fall })]),
+        [`${PROGRAM_PATH}/terms/${FALL_ID}/tasks`]: { data: page, meta: { total: 9999, limit: 100, offset: 0 } },
+      });
+
+      const result = await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined);
+
+      expect(result.fileLinksTruncated).toBe(true);
+      expect(result.truncated).toBe(false);
+      expect(result.csv.split('\r\n')[0]).toBe(`${header},Resume`);
+    });
+
+    it('does not flag the links when every term was read to the end', async () => {
+      stubProgramReads({
+        [`${PROGRAM_PATH}/applications`]: list([applicationRow(APP_A, { term: fall })]),
+        [`${PROGRAM_PATH}/terms/${FALL_ID}/tasks`]: list([task(1, APP_A, 'Resume')]),
+      });
+
+      expect((await service.exportProgramMentees(buildReq(), PROGRAM_ID, 'current', undefined)).fileLinksTruncated).toBe(false);
     });
 
     it('fails the export when a term task read fails, rather than leaving links out', async () => {

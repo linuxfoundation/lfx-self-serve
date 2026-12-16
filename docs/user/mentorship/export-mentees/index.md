@@ -65,6 +65,8 @@ A link always opens the mentee's current file for that task, so it keeps working
 | "The download failed. Please try again."           | A transient failure.                                                                                                                         |
 | "You don't have access to this file"               | The account you signed in with is not a Program Admin or approved mentor of the program. Sign in with the right LF account.                  |
 | "This file is no longer available"                 | The mentee removed the file, or the task was deleted. Download the mentee list again for up-to-date links.                                   |
+| "Your session has expired"                         | Your LFX sign-in ended while the page was open. Select **Sign in again**; you come back to the same file.                                    |
+| "Some file links are missing"                      | A term has more tasks than one download can read, so some file link cells are empty. Those files are still on the program page.              |
 
 ## Related
 

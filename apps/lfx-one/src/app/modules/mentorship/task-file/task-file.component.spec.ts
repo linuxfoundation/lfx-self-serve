@@ -18,7 +18,7 @@ describe('TaskFileComponent', () => {
   let fixture: ComponentFixture<TaskFileComponent>;
   let saveFile: ReturnType<typeof vi.fn>;
 
-  const build = (options: { id?: string; save?: () => Observable<string>; platform?: string } = {}): void => {
+  const build = (options: { id?: string; save?: () => Observable<string | null>; platform?: string } = {}): void => {
     const { id = taskId, save = () => of('resume.pdf'), platform = 'browser' } = options;
     saveFile = vi.fn(save);
 
@@ -81,6 +81,22 @@ describe('TaskFileComponent', () => {
     build({ save: () => httpError(status) });
 
     expect(byTestId(`mentorship-task-file-${state}`)?.textContent).toContain(title);
+  });
+
+  it('offers Sign in again, back to this page, when the session has ended', () => {
+    build({ save: () => httpError(401) });
+
+    const state = byTestId('mentorship-task-file-signed-out');
+    expect(state?.textContent).toContain('Your session has expired');
+    // The test router sits at `/`; in the app this is the page's own URL.
+    expect(state?.querySelector('a')?.getAttribute('href')).toBe(`/login?returnTo=${encodeURIComponent('/')}`);
+  });
+
+  it('shows the error state, not Downloaded, when the answer holds no file', () => {
+    build({ save: () => of(null) });
+
+    expect(byTestId('mentorship-task-file-downloaded')).toBeNull();
+    expect(byTestId('mentorship-task-file-error')).not.toBeNull();
   });
 
   it('tries again after a failure', () => {

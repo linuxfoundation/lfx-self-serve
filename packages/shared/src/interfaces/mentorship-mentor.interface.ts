@@ -296,7 +296,7 @@ export type MentorshipMentorProfileCheck = 'checking' | 'found' | 'missing' | 'f
 export type MentorshipMentorInviteState = 'confirm' | 'submitting' | 'accepted' | 'declined' | 'invalid-link' | 'forbidden' | 'read-only' | 'error';
 
 /** Where the task file page (`/mentorship/files/:taskId`, the mentee export's file link) stands. */
-export type MentorshipTaskFilePageState = 'downloading' | 'downloaded' | 'forbidden' | 'not-found' | 'error';
+export type MentorshipTaskFilePageState = 'downloading' | 'downloaded' | 'signed-out' | 'forbidden' | 'not-found' | 'error';
 
 /** The task file page's download: its state and, once saved, the file's name. */
 export interface MentorshipTaskFilePageRead {
