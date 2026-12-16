@@ -3,7 +3,7 @@
 
 import '@angular/compiler';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   BEHAVIORAL_CLASS_CALENDAR_COLORS,
@@ -222,6 +222,43 @@ describe('publicMeetingToCalendarEvents', () => {
     expect(events[0].classNames).toContain('cursor-default');
     expect(resolveMeetingCalendarClickRoute(events[0].extendedProps!)).toBeNull();
     expect(events[1].classNames).not.toContain('cursor-default');
+  });
+
+  describe('cancelled occurrences of an expanded series whose start_time has drifted from its real occurrences', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    // Series start is 10:00 America/New_York but the real (cancelled) occurrences are at 10:30, so the expanded
+    // ids never equal the cancelled ids.
+    const driftedWeekly = (): PublicCalendarMeeting =>
+      publicMeeting({
+        start_time: '2026-05-04T14:00:00Z',
+        recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2' } as MeetingRecurrence,
+        cancelled_occurrences: ['1797867000', '1798471800'],
+      });
+
+    it('renders the cancelled dates as inert cancelled events and no live event on the same days', () => {
+      vi.useFakeTimers({ now: new Date('2026-12-16T19:00:00Z'), toFake: ['Date'] });
+
+      const events = publicMeetingToCalendarEvents(driftedWeekly());
+      const cancelled = events.filter((e) => e.extendedProps?.cancelled);
+
+      expect(cancelled.map((e) => e.start)).toEqual(['2026-12-21T15:30:00.000Z', '2026-12-28T15:30:00.000Z']);
+      expect(cancelled.every((e) => e.classNames?.includes('cursor-default'))).toBe(true);
+      expect(cancelled.every((e) => resolveMeetingCalendarClickRoute(e.extendedProps!) === null)).toBe(true);
+      expect(events.filter((e) => !e.extendedProps?.cancelled && ['2026-12-21', '2026-12-28'].includes(String(e.start).slice(0, 10)))).toEqual([]);
+      expect(events.some((e) => !e.extendedProps?.cancelled && e.start === '2027-01-04T15:00:00.000Z')).toBe(true);
+    });
+
+    it('leaves cancelled dates out of the grid entries and the ics', () => {
+      const now = new Date('2026-12-16T19:00:00Z');
+      const entries = publicMeetingToCalendarGridEntries(driftedWeekly(), now);
+
+      expect(entries.map((e) => e.startTime)).not.toContain('2026-12-21T15:00:00.000Z');
+      expect(entries.map((e) => e.startTime)).not.toContain('2026-12-21T15:30:00.000Z');
+      expect(buildPublicMeetingIcs(driftedWeekly(), now)).not.toContain('DTSTART:20261221');
+    });
   });
 
   it('falls back to the series duration for an occurrence with no per-occurrence override', () => {

@@ -512,12 +512,47 @@ function getCalendarProjectPrefix(meeting: Pick<Meeting, 'project_uid' | 'projec
  * Returns the occurrences to render for a public calendar meeting: the server-provided list when available,
  * or dates expanded from the recurrence rule when the query service omitted them. Past-meeting rows
  * (which carry `meeting_and_occurrence_id`) are never expanded — they represent a single archived date.
+ *
+ * Expansion works from the series `start_time`, which can drift from the times of the real occurrences (e.g. the series
+ * time was edited), so a cancelled occurrence id may not equal any expanded date's id. Upcoming cancelled ids are therefore
+ * emitted as cancelled occurrences in their own right, and any expanded date on the same local day is dropped, so a
+ * cancelled date never also renders as a live event at the drifted time.
  */
 function resolvePublicMeetingOccurrences(meeting: PublicCalendarMeeting, now = new Date()): MeetingOccurrenceSummary[] {
   if (meeting.occurrences?.length) return meeting.occurrences;
   if (meeting.meeting_and_occurrence_id) return [];
   if (!meeting.recurrence) return [];
-  return expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, now, meeting.timezone);
+
+  const expanded = expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, now, meeting.timezone);
+  const cancelled = buildUpcomingCancelledOccurrences(meeting, now);
+  if (!cancelled.length) return expanded;
+
+  const cancelledDays = new Set(cancelled.map((occ) => getLocalDayKey(new Date(occ.start_time), meeting.timezone)));
+  return [...expanded.filter((occ) => !cancelledDays.has(getLocalDayKey(new Date(occ.start_time), meeting.timezone))), ...cancelled].sort(
+    (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time)
+  );
+}
+
+/** Cancelled occurrence ids (Unix seconds, the Zoom convention) that are still upcoming, as cancelled occurrences. */
+function buildUpcomingCancelledOccurrences(meeting: PublicCalendarMeeting, now: Date): MeetingOccurrenceSummary[] {
+  return (meeting.cancelled_occurrences ?? []).flatMap((id) => {
+    const seconds = Number(id);
+    if (!Number.isFinite(seconds)) return [];
+    const start = new Date(seconds * 1000);
+    if (isNaN(start.getTime()) || start < now) return [];
+    return [{ occurrence_id: id, start_time: start.toISOString(), duration: meeting.duration, status: 'cancel' }];
+  });
+}
+
+/** `YYYY-M-D` of a date in the given timezone, falling back to UTC when the timezone is missing or invalid. */
+function getLocalDayKey(date: Date, timezone?: string): string {
+  let parts: LocalParts;
+  try {
+    parts = getLocalParts(date, timezone || 'UTC');
+  } catch {
+    parts = getLocalParts(date, 'UTC');
+  }
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 // ============================================================================
