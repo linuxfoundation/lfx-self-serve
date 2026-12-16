@@ -1500,7 +1500,7 @@ export class MeetingsDashboardComponent {
         }),
         takeUntilDestroyed()
       )
-      .subscribe(({ rootUid, choice, options }) => {
+      .subscribe(({ choice, options }) => {
         if (this.rollupProjectsTouched) {
           return;
         }
