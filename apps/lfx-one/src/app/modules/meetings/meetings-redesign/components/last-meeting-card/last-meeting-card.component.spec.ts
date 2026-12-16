@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingArtifactRestoreService } from '../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
+import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs.service';
 import { LastMeetingCardComponent } from './last-meeting-card.component';
 
@@ -256,6 +257,21 @@ describe('LastMeetingCardComponent', () => {
       expect(query(fixture, 'meetings-home-last-card-recording')).toBeNull();
       expect(query(fixture, 'meetings-home-last-card-summary')).toBeNull();
       expect(text(fixture, 'meetings-home-last-card-artifacts-deleted')).toBe('Recording and AI summary deleted');
+    });
+
+    it('keeps a disabled Recording button while a restored recording waits for its link, and a click on it stays on the card', async () => {
+      TestBed.overrideProvider(MeetingsHomeStore, {
+        useValue: { isArtifactDeleted: () => false, isRecordingLinkPending: () => true },
+      });
+      const fixture = await render({ row: rowOf(buildMeeting({ organizer: true })), summary: null, recordingUrl: null });
+      const pending = query(fixture, 'meetings-home-last-card-recording-pending');
+
+      expect(pending?.getAttribute('aria-label')).toContain('Restored');
+      expect(query(fixture, 'meetings-home-last-card-recording')).toBeNull();
+
+      pending?.click();
+
+      expect(openDetails).not.toHaveBeenCalled();
     });
 
     it('lets the organizer restore a tombstoned recording', async () => {

@@ -307,7 +307,8 @@ describe('MeetingHomeArtifactsComponent', () => {
     isRecordingLinkPending.mockReturnValue(true);
     await render(row({ has_recording: true }));
 
-    expect(query('meetings-home-row-recording-pending')?.getAttribute('title')).toContain('Restored');
+    const pending = query('meetings-home-row-recording-pending');
+    expect(pending?.getAttribute('aria-label')).toContain('Restored');
     expect(query('meetings-home-row-recording')).toBeNull();
     expect(query('meetings-home-row-recording-restore')).toBeNull();
   });

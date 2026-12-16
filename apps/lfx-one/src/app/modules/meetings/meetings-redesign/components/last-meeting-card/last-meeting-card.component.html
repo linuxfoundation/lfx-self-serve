@@ -179,7 +179,8 @@
             tabindex="0"
             role="group"
             [attr.aria-label]="pendingTooltip"
-            [attr.title]="pendingTooltip"
+            [lfxUiTooltip]="pendingTooltip"
+            (click)="$event.stopPropagation()"
             data-testid="meetings-home-last-card-recording-pending">
             <lfx-ui-button class="w-full" variant="secondary" icon="fa-light fa-play" fullWidth disabled>Recording</lfx-ui-button>
           </span>

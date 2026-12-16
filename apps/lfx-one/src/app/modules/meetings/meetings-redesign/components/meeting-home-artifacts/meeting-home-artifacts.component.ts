@@ -13,6 +13,7 @@ import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
 import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
 import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';
+import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { finalize, Observable, take } from 'rxjs';
 
@@ -28,7 +29,7 @@ import { MeetingsHomeStore } from '../../services/meetings-home.store';
  */
 @Component({
   selector: 'lfx-meeting-home-artifacts',
-  imports: [UiButtonComponent, UiMenuComponent, UiMenuItemComponent, UiMenuSeparatorComponent, UiSplitButtonComponent],
+  imports: [UiButtonComponent, UiMenuComponent, UiMenuItemComponent, UiMenuSeparatorComponent, UiSplitButtonComponent, UiTooltipDirective],
   templateUrl: './meeting-home-artifacts.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents' },
