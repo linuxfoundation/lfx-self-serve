@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { buildDisplayName, cleanNamePart, isPlaceholderName } from './display-name.utils';
+import { buildDisplayName, cleanNamePart, isPlaceholderName, stripPlaceholderNames } from './display-name.utils';
 
 describe('buildDisplayName', () => {
   it('joins first and last name with a single space', () => {
@@ -77,5 +77,30 @@ describe('cleanNamePart', () => {
 
   it('keeps a real name with a bracketed suffix', () => {
     expect(cleanNamePart(' Ada [[he/him]] ')).toBe('Ada [[he/him]]');
+  });
+});
+
+describe('stripPlaceholderNames', () => {
+  it('drops placeholder tokens beside a real part and collapses the spaces', () => {
+    expect(stripPlaceholderNames('Ada [[unknown]]')).toBe('Ada');
+    expect(stripPlaceholderNames('[[Unknown]]  Ada   Byron')).toBe('Ada Byron');
+    expect(stripPlaceholderNames('Ada [not provided] Byron')).toBe('Ada Byron');
+  });
+
+  it('returns an empty string when nothing real is left', () => {
+    expect(stripPlaceholderNames('[[Unknown]] [[unknown]]')).toBe('');
+    expect(stripPlaceholderNames('[unknown]')).toBe('');
+    expect(stripPlaceholderNames('   ')).toBe('');
+    expect(stripPlaceholderNames(null)).toBe('');
+  });
+
+  it('leaves a name without placeholders unchanged, apart from trimming', () => {
+    expect(stripPlaceholderNames(' Ada Byron ')).toBe('Ada Byron');
+    expect(stripPlaceholderNames('Ada [x]')).toBe('Ada [x]');
+  });
+
+  it('gives the same answer on repeated calls', () => {
+    expect(stripPlaceholderNames('Ada [[unknown]]')).toBe('Ada');
+    expect(stripPlaceholderNames('Ada [[unknown]]')).toBe('Ada');
   });
 });
