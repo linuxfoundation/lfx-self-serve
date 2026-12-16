@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, SALESFORCE_ID_PATTERN } from '@lfx-one/shared/constants';
-import type { ProjectClaGroup, ProjectClaGroupProject } from '@lfx-one/shared/interfaces';
+import type { ProjectClaGroup, ProjectClaGroupDetail, ProjectClaGroupProject } from '@lfx-one/shared/interfaces';
+import { isHttpsUrl } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
-import type { EasyClaGroupProject, EasyClaGroupSummary, EasyClaGroupSummaryList } from '../types/cla.types';
+import type { EasyClaGroupProject, EasyClaGroupSummary, EasyClaGroupSummaryList, EasyClaTemplate } from '../types/cla.types';
 import { PROJECT_CLA_RELAYED_REJECTION_STATUSES } from '../constants';
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import { claServiceBaseUrl } from '../helpers/cla-service-url.helper';
@@ -13,6 +14,7 @@ import { gatewayFetch } from '../helpers/gateway-fetch.helper';
 import { isImpersonating } from '../utils/auth-helper';
 import { producerMessageFrom } from './cla.service';
 import { logger } from './logger.service';
+import { ProjectClaAccessService } from './project-cla-access.service';
 import { ProjectService } from './project.service';
 
 const SERVICE = 'project_cla_service';
@@ -58,6 +60,7 @@ export function toProjectClaGroup(group: EasyClaGroupSummary): ProjectClaGroup {
     cclaEnabled: group.ccla_enabled ?? false,
     cclaRequiresIcla: group.ccla_requires_icla ?? false,
     templateId: group.template_id ?? '',
+    customTemplate: !group.template_id,
     repositoriesCount: group.repositories_count ?? 0,
     totalSignatures: group.total_signatures ?? 0,
     setupCompletionPct: group.setup_completion_pct ?? 0,
@@ -83,6 +86,7 @@ function isWellFormedClaGroupList(upstream: unknown): upstream is EasyClaGroupSu
 
 export class ProjectClaService {
   private readonly projectService = new ProjectService();
+  private readonly projectClaAccessService = new ProjectClaAccessService();
 
   public async resolveProjectSfid(req: Request, projectUid: string): Promise<string> {
     const sfid = await this.projectService.getProjectSfidByUid(req, projectUid);
@@ -101,6 +105,21 @@ export class ProjectClaService {
   }
 
   public async listClaGroups(req: Request, projectSfid: string): Promise<ProjectClaGroup[]> {
+    return (await this.listClaGroupSummaries(req, projectSfid)).map(toProjectClaGroup);
+  }
+
+  public async getClaGroupDetail(req: Request, summary: EasyClaGroupSummary): Promise<ProjectClaGroupDetail> {
+    const group = toProjectClaGroup(summary);
+    const [templateName, isLfStaff] = await Promise.all([this.getTemplateName(req, group.templateId), this.projectClaAccessService.isLfStaff(req)]);
+    return {
+      ...group,
+      templateName,
+      iclaPdfUrl: isLfStaff && isHttpsUrl(summary.icla_pdf_url) ? (summary.icla_pdf_url ?? null) : null,
+      cclaPdfUrl: isLfStaff && isHttpsUrl(summary.ccla_pdf_url) ? (summary.ccla_pdf_url ?? null) : null,
+    };
+  }
+
+  public async listClaGroupSummaries(req: Request, projectSfid: string): Promise<EasyClaGroupSummary[]> {
     const operation = 'list_project_cla_groups';
     let upstream: unknown;
     try {
@@ -124,6 +143,28 @@ export class ProjectClaService {
       });
     }
 
-    return (upstream?.list ?? []).map(toProjectClaGroup);
+    return upstream?.list ?? [];
+  }
+
+  private async getTemplateName(req: Request, templateId: string): Promise<string> {
+    if (!templateId) return '';
+    const operation = 'get_project_cla_template_name';
+    try {
+      const templates = await gatewayFetch<unknown>(req, `${claServiceBaseUrl(SERVICE)}/v4/template`, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch CLA templates',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+      });
+      const match = Array.isArray(templates)
+        ? templates.find((template): template is EasyClaTemplate => isRecord(template) && template['ID'] === templateId)
+        : undefined;
+      return typeof match?.Name === 'string' ? match.Name : '';
+    } catch (error: unknown) {
+      logger.warning(req, operation, 'CLA template name lookup failed', { template_id: templateId, reason: (error as Error)?.message ?? 'unknown' });
+      return '';
+    }
   }
 }

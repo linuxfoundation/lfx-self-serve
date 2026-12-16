@@ -20,6 +20,7 @@ function claGroup(overrides: Partial<ProjectClaGroup> = {}): ProjectClaGroup {
     cclaEnabled: true,
     cclaRequiresIcla: false,
     templateId: 'synthetic-template',
+    customTemplate: false,
     repositoriesCount: 7,
     totalSignatures: 42,
     setupCompletionPct: 100,

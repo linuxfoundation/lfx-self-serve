@@ -1516,10 +1516,17 @@ export interface ProjectClaGroup {
   cclaEnabled: boolean;
   cclaRequiresIcla: boolean;
   templateId: string;
+  customTemplate: boolean;
   repositoriesCount: number;
   totalSignatures: number;
   setupCompletionPct: number;
   projects: ProjectClaGroupProject[];
+}
+
+export interface ProjectClaGroupDetail extends ProjectClaGroup {
+  templateName: string;
+  iclaPdfUrl: string | null;
+  cclaPdfUrl: string | null;
 }
 
 export interface ProjectClaGroupList {
