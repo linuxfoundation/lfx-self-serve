@@ -7814,7 +7814,8 @@ export const GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS =
 /**
  * Why Create is held when a Demand Gen create names no audience (#7193, #7219): no Audience and no
  * demographics on the single ad group, or on a named ad group. LF Ads will not launch a Demand Gen
- * campaign that targets its locations alone, so Create waits for one.
+ * campaign that targets its locations alone, so the Implement tab's Create waits for one. The hold is the
+ * tab's only: the BFF and campaign-service do not refuse such a create.
  */
 export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD =
   'Every Demand Gen ad group needs an audience: with none, only the locations limit who sees its ads. Pick an Audience or set demographics on each ad group to create the campaign.';

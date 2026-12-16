@@ -188,7 +188,7 @@ describe('ImplementationTabComponent demand gen audience', () => {
     await setup();
     const c = seedDemandGen();
     split(c, ['Retargeting', 'Prospecting']);
-    // Group 0 reaches its audience through demographics (#7219), so Create is not held for it.
+    // Group 0 reaches its audience through demographics and group 1 through the Audience picked below (#7219).
     c['onDemandGenDemographicsChange'](0, { genders: ['FEMALE'] });
     expect(query('implementation-demand-gen-audience-picker-0')).not.toBeNull();
     expect(query('implementation-demand-gen-audience-picker-1')).not.toBeNull();

@@ -109,7 +109,8 @@ export function googleDemandGenAudienceTypeRefusal(single: unknown, groups: unkn
  * `null`. It reads the create as sent: with named ad groups, any group with neither an `audience` nor
  * demographics that name a value; otherwise the single ad group with neither `demandGenAudience` nor
  * `demandGenDemographics`. Such a campaign targets its locations alone, which LF Ads will not launch, so
- * the Implement tab holds Create on it. It holds every creator; one the Audience picker is not offered to
+ * the Implement tab holds Create on it while Demand Gen's creative section is on screen (the legacy creator
+ * cannot send an audience at all). Only the tab holds: the BFF does not refuse such a create. It holds every creator; one the Audience picker is not offered to
  * (`audiencePickerOffered` false) is advised to set demographics, which anyone who can create the campaign
  * may, or to ask the LF marketing team for an Audience.
  */
