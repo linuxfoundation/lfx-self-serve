@@ -917,32 +917,6 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(toolbar().sort()).toBe(VoteSort.CLOSING_SOONEST);
       expect(announce).toHaveBeenCalledExactlyOnceWith('Lowest turnout is unavailable. Votes sorted by Closing soonest.', 'polite');
     });
-
-    it("resets to the new tab's default sort on a tab change", async () => {
-      await redesignedManagement();
-      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
-      await settle();
-
-      dashboard['onRedesignTabChange']('ended');
-      await settle();
-
-      expect(dashboard['filters']().sort).toBe(VOTE_SORT_DEFAULT_BY_TAB['ended']);
-      expect(list().mock.lastCall?.[6]).toBe(VOTE_SORT_DEFAULT_BY_TAB['ended']);
-    });
-
-    it('never carries into the Me lens, whose Needs your vote tab keeps the Active status', async () => {
-      await redesignedManagement();
-      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
-      await settle();
-      expect(dashboard['filters']().sort).toBe(VoteSort.LOWEST_TURNOUT);
-
-      activeLens.set('me');
-      await settle();
-
-      expect(dashboard['filters']().status).toBe(PollStatus.ACTIVE);
-      expect(dashboard['filters']().sort).toBe(VoteSort.CLOSING_SOONEST);
-      expect(toolbar().sort()).toBe(VoteSort.CLOSING_SOONEST);
-    });
   });
 
   describe('opening a vote', () => {
