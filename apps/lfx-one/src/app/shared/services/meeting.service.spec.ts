@@ -1298,6 +1298,8 @@ describe('MeetingService restored recording link', () => {
 
     expect(await result).toEqual(tombstone);
     expect(requests).toBe(7);
+    // The retries gave up, but the link is still missing, so a page opened now keeps explaining the wait.
+    expect(service.isRestoredRecordingLinkPending('pm-1')).toBe(true);
   });
 
   it('passes a real failure on at once, without asking again', async () => {
@@ -1336,6 +1338,7 @@ describe('MeetingService restored recording link', () => {
 
     expect(await firstValueFrom(service.getPastMeetingRecording('pm-1', { waitForRestoredLink: true }))).toEqual(tombstone);
     expect(get).toHaveBeenCalledTimes(1);
+    expect(service.isRestoredRecordingLinkPending('pm-1')).toBe(false);
   });
 
   it('fetches once, as before, for a recording that was not restored', async () => {

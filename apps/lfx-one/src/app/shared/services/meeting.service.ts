@@ -167,6 +167,8 @@ export class MeetingService {
   private readonly uploadQueue = inject(UploadQueueService);
   /** Recordings restored in this session whose link the search index may not return yet; their lookup waits for it. */
   private readonly restoredRecordingUids = new Set<string>();
+  // Restored recordings whose link is still missing. Unlike `restoredRecordingUids` it outlives the retries, so a page reopened while the index still lags keeps explaining the wait.
+  private readonly recordingLinkMissingUids = new Set<string>();
   private readonly pastMeetingRecordingCache = new Map<string, { observable: Observable<PastMeetingRecording>; cachedAt: number }>();
   private readonly meetingDetailCache = new Map<string, { observable: Observable<Meeting>; cachedAt: number }>();
   /**
@@ -1002,6 +1004,7 @@ export class MeetingService {
         this.pastMeetingRecordingCache.delete(pastMeetingUid);
         // A deleted recording has no link to wait for.
         this.restoredRecordingUids.delete(pastMeetingUid);
+        this.recordingLinkMissingUids.delete(pastMeetingUid);
       })
     );
   }
@@ -1023,13 +1026,14 @@ export class MeetingService {
       tap(() => {
         this.pastMeetingRecordingCache.delete(pastMeetingUid);
         this.restoredRecordingUids.add(pastMeetingUid);
+        this.recordingLinkMissingUids.add(pastMeetingUid);
       })
     );
   }
 
-  /** True while a recording restored this session still waits for its link: the search index has not dropped the old deleted record yet. */
+  /** True while a recording restored this session has no link yet: the search index has not dropped the old deleted record. It stays true after the automatic retries give up. */
   public isRestoredRecordingLinkPending(pastMeetingUid: string): boolean {
-    return this.restoredRecordingUids.has(pastMeetingUid);
+    return this.recordingLinkMissingUids.has(pastMeetingUid);
   }
 
   /** Restores a past meeting's deleted transcript from Zoom's trash; organizer only. */
@@ -1492,6 +1496,7 @@ export class MeetingService {
       map((recording) => {
         if (getLargestSessionShareUrl(recording)) {
           this.restoredRecordingUids.delete(pastMeetingUid);
+          this.recordingLinkMissingUids.delete(pastMeetingUid);
           return recording;
         }
         throw new RestoredRecordingLinkPending(recording);
