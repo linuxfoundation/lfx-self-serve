@@ -803,7 +803,7 @@ describe('OrgPeopleContributorsService organization scope', () => {
   it('resolves the requested scope, insights by default, before reading', async () => {
     await service.getContributors(ACCOUNT, '365d', FILTERS);
 
-    expect(resolveOrgScope).toHaveBeenCalledWith(expect.anything(), ACCOUNT, 'insights');
+    expect(resolveOrgScope).toHaveBeenCalledWith(expect.anything(), ACCOUNT, 'insights', 'account');
   });
 
   it("reads today's columns and no gate under all, and when an insights request resolves to all", async () => {

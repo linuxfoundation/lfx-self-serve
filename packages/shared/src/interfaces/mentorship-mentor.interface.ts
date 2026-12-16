@@ -295,6 +295,15 @@ export type MentorshipMentorProfileCheck = 'checking' | 'found' | 'missing' | 'f
 /** What the invite page shows: the choice, the outcome, or why the link cannot be used. */
 export type MentorshipMentorInviteState = 'confirm' | 'submitting' | 'accepted' | 'declined' | 'invalid-link' | 'forbidden' | 'read-only' | 'error';
 
+/** Where the task file page (`/mentorship/files/:taskId`, the mentee export's file link) stands. */
+export type MentorshipTaskFilePageState = 'downloading' | 'downloaded' | 'signed-out' | 'forbidden' | 'not-found' | 'error';
+
+/** The task file page's download: its state and, once saved, the file's name. */
+export interface MentorshipTaskFilePageRead {
+  state: MentorshipTaskFilePageState;
+  fileName: string;
+}
+
 // ---------------------------------------------------------------------------
 // My Programs and program detail types
 // ---------------------------------------------------------------------------

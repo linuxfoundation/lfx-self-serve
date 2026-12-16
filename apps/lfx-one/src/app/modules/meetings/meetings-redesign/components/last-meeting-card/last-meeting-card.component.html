@@ -140,7 +140,7 @@
       <lfx-meeting-home-attendance class="mb-[14px] mt-[4px]" [attendance]="attendance" data-testid="meetings-home-last-card-attendance" />
     }
 
-    @if (shownRecordingUrl() || shownSummary() || deletedNote()) {
+    @if (shownRecordingUrl() || recordingPending() || shownSummary() || deletedNote()) {
       <div class="flex flex-col gap-[8px]">
         @if (shownRecordingUrl(); as recordingUrl) {
           <!-- Full width: the main half grows and the menu half stays square. -->
@@ -172,6 +172,18 @@
               }
             </lfx-ui-menu>
           </ng-template>
+        } @else if (recordingPending()) {
+          <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
+          <span
+            class="flex w-full"
+            tabindex="0"
+            role="group"
+            [attr.aria-label]="pendingTooltip"
+            [lfxUiTooltip]="pendingTooltip"
+            (click)="$event.stopPropagation()"
+            data-testid="meetings-home-last-card-recording-pending">
+            <lfx-ui-button class="w-full" variant="secondary" icon="fa-light fa-play" fullWidth disabled>Recording</lfx-ui-button>
+          </span>
         }
         @if (shownSummary()) {
           <!-- A summary awaiting review keeps its accent "Review summary" button; its dialog offers the delete. -->
@@ -211,6 +223,17 @@
         }
         @if (deletedNote(); as note) {
           <span class="text-[12px] italic leading-[16px] text-gray-500" data-testid="meetings-home-last-card-artifacts-deleted">{{ note }}</span>
+        }
+        @if (organizer() && recordingDeleted()) {
+          <lfx-ui-button
+            variant="tertiary"
+            size="small"
+            icon="fa-light fa-rotate-left"
+            [loading]="restoringRecording()"
+            (click)="$event.stopPropagation(); restoreRecording()"
+            data-testid="meetings-home-last-card-recording-restore">
+            Restore recording
+          </lfx-ui-button>
         }
       </div>
     }

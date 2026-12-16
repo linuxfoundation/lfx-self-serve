@@ -39,6 +39,7 @@ import {
   extractRegistrantEmails,
   filterUnlistedEmails,
   hasLfAccount,
+  isEmailShape,
   isInviteExpired,
   normalizeToUrl,
   parseEmailList,
@@ -60,6 +61,7 @@ import {
   distinctUntilChanged,
   EMPTY,
   expand,
+  forkJoin,
   from,
   map,
   mergeMap,
@@ -120,6 +122,8 @@ export class AddMemberDialogComponent {
   private resolvedOrganizationName = '';
   /** Set by onCancel() — lets a still-pending async org resolution's collect-only close no-op. */
   private cancelled = false;
+  /** Account identities known from search picks, not from manually entered addresses. */
+  private readonly pickedUsernamesByEmail = new Map<string, string>();
 
   public readonly committee: Committee | null = this.config.data?.committee ?? null;
   public readonly mode: AddMemberDialogMode = this.config.data?.mode ?? 'direct-add';
@@ -136,8 +140,20 @@ export class AddMemberDialogComponent {
   public readonly organizationRequiredForDirectAdd = computed(() => this.showOrganizationField() && this.isDirectAdd());
   /** Voting status is set at creation only on direct-add; invites and staged wizard invites carry no voting status. */
   public readonly showVotingStatusField = computed(() => !!this.committee?.enable_voting && this.isDirectAdd() && !this.collectOnly);
+  /**
+   * Group writers (including those inherited from the project or foundation) may look a full email up
+   * in the LF account directory (#7229). Everyone else only searches people in groups they can see, so
+   * the search can't be used to check whether an address has an LF account; the server enforces the
+   * same gate.
+   */
+  public readonly canLookupAccounts = computed(() => !!this.committee?.uid && !!this.committee?.writer);
+  public readonly searchPlaceholder = computed(() => (this.canLookupAccounts() ? 'Search by name, or enter a full email…' : 'Search people in your groups…'));
   private readonly existingMemberEmails = new Set<string>(
     ((this.config.data?.existingMembers as CommitteeMember[]) ?? []).map((m) => (m.email ?? '').trim().toLowerCase()).filter(Boolean)
+  );
+  /** Lets a directory row found by a member's secondary email still read "Already member". */
+  private readonly existingMemberUsernames = new Set<string>(
+    ((this.config.data?.existingMembers as CommitteeMember[]) ?? []).map((m) => (m.username ?? '').trim()).filter(Boolean)
   );
   // An expired invite no longer blocks a new one: inviting the same email reinstates it with a fresh expiry.
   private readonly existingInviteEmails = new Set<string>(
@@ -254,7 +270,17 @@ export class AddMemberDialogComponent {
   public readonly votingStatusOptions = [...MEMBER_FORM_VOTING_STATUSES];
 
   public constructor() {
-    this.form.controls.emails.valueChanges.pipe(startWith(''), takeUntilDestroyed()).subscribe(() => this.syncMemberNameForms());
+    this.form.controls.emails.valueChanges.pipe(startWith(''), takeUntilDestroyed()).subscribe(() => {
+      if (this.pickedUsernamesByEmail.size) {
+        const listedEmails = new Set(this.parsed().valid);
+        for (const email of this.pickedUsernamesByEmail.keys()) {
+          if (!listedEmails.has(email)) {
+            this.pickedUsernamesByEmail.delete(email);
+          }
+        }
+      }
+      this.syncMemberNameForms();
+    });
     this.form
       .get('organization')!
       .valueChanges.pipe(takeUntilDestroyed())
@@ -276,6 +302,10 @@ export class AddMemberDialogComponent {
     const email = (user.email ?? '').trim();
     if (!email) {
       return;
+    }
+    const username = user.username?.trim();
+    if (username) {
+      this.pickedUsernamesByEmail.set(email.toLowerCase(), username);
     }
     const current = this.form.get('emails')!.value.trim();
     this.form.get('emails')!.setValue(current ? `${current}\n${email}` : email);
@@ -833,7 +863,7 @@ export class AddMemberDialogComponent {
           }
           this.searchLoading.set(true);
           const trimmed = q.trim();
-          return this.searchService.searchUsers(trimmed, 'committee_member').pipe(
+          return this.searchWithAccountLookup(trimmed).pipe(
             map((users) => rankUserSearchResults(users, trimmed)),
             tap(() => this.searchLoading.set(false)),
             catchError(() => {
@@ -854,6 +884,7 @@ export class AddMemberDialogComponent {
 
     return computed(() => {
       const added = new Set(this.parsed().valid);
+      const addedUsernames = new Set(this.pickedUsernamesByEmail.values());
       const seen = new Set<string>();
       return rawResults()
         .filter((r) => {
@@ -866,14 +897,41 @@ export class AddMemberDialogComponent {
         })
         .map((r) => {
           const email = (r.email ?? '').toLowerCase();
+          const username = (r.username ?? '').trim();
           return {
             ...r,
-            added: added.has(email),
-            alreadyMember: this.existingMemberEmails.has(email),
+            added: added.has(email) || (!!username && addedUsernames.has(username)),
+            alreadyMember: this.existingMemberEmails.has(email) || (!!username && this.existingMemberUsernames.has(username)),
             alreadyInvited: !this.isDirectAdd() && this.existingInviteEmails.has(email),
             lfAccount: hasLfAccount(r),
           };
         });
     });
+  }
+
+  /**
+   * Group search, plus — for a writer typing a full email — the exact-email LF account lookup (#7229).
+   * Keep richer group details only when the LFID matches the verified account. A blank or different
+   * LFID could belong to a previous owner of the address. On failure or timeout, group results remain available.
+   */
+  private searchWithAccountLookup(query: string): Observable<UserSearchResult[]> {
+    const groupSearch = this.searchService.searchUsers(query, 'committee_member');
+    const committeeUid = this.committee?.uid;
+    if (!committeeUid || !this.canLookupAccounts() || !isEmailShape(query)) {
+      return groupSearch;
+    }
+
+    return forkJoin([groupSearch, this.committeeService.lookupMemberAccount(committeeUid, query)]).pipe(
+      map(([users, account]) => {
+        const accountEmail = (account?.email ?? '').toLowerCase();
+        if (!account || !accountEmail) {
+          return users;
+        }
+        const matchesEmail = (user: UserSearchResult): boolean => (user.email ?? '').toLowerCase() === accountEmail;
+        const accountUsername = account.username?.trim();
+        const groupRow = accountUsername ? users.find((user) => matchesEmail(user) && user.username?.trim() === accountUsername) : undefined;
+        return [groupRow ?? account, ...users.filter((user) => !matchesEmail(user))];
+      })
+    );
   }
 }

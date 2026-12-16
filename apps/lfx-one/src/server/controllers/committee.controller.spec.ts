@@ -7,8 +7,9 @@ const COMMITTEE_ID = 'a0000000-0000-0000-0000-000000000001';
 const INVITE_ID = 'b0000000-0000-0000-0000-000000000002';
 
 // Hoisted mocks — defined before any module is imported so vi.mock factories can reference them.
-const { getEffectiveEmailMock, committeeSvc } = vi.hoisted(() => ({
+const { getEffectiveEmailMock, assertCommitteeWriteMock, committeeSvc } = vi.hoisted(() => ({
   getEffectiveEmailMock: vi.fn(() => 'user@example.com'),
+  assertCommitteeWriteMock: vi.fn(),
   committeeSvc: {
     getPendingInviteForUser: vi.fn(),
     acceptCommitteeInvite: vi.fn(),
@@ -28,6 +29,7 @@ const { getEffectiveEmailMock, committeeSvc } = vi.hoisted(() => ({
     updateCommitteeDocument: vi.fn(),
     bulkCreateCommitteeMembers: vi.fn(),
     withdrawApplication: vi.fn(),
+    lookupMemberAccountByEmail: vi.fn(),
   },
 }));
 
@@ -55,7 +57,11 @@ vi.mock('@lfx-one/shared/utils', () => ({
   isUuid: (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value),
   canViewCommitteeRoster: (committee: { member_visibility?: string; writer?: boolean; auditor?: boolean } | null | undefined) =>
     !!committee && (committee.member_visibility === 'basic_profile' || !!committee.writer || committee.auditor === true),
+  // Faithful copy of identity.utils.ts's EMAIL_SHAPE_REGEX check (covered in identity.utils.spec.ts).
+  isEmailShape: (value: string) => /^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(value.trim()),
 }));
+
+vi.mock('../helpers/committee-write-access.helper', () => ({ assertCommitteeWrite: assertCommitteeWriteMock }));
 
 vi.mock('../utils/auth-helper', () => ({ getEffectiveEmail: getEffectiveEmailMock }));
 vi.mock('../services/committee.service', () => ({
@@ -117,6 +123,7 @@ vi.mock('../helpers/validation.helper', async () => {
 });
 
 import { CommitteeController } from './committee.controller';
+import { AuthorizationError } from '../errors';
 import { buildVCalendar, fetchAllMeetingPages, meetingsToVEvents } from '../helpers/ics.helper';
 import { getStringQueryParam } from '../helpers/validation.helper';
 import { generateM2MToken } from '../utils/m2m-token.util';
@@ -876,5 +883,109 @@ describe('CommitteeController member routes: route id shape', () => {
     expect(next).not.toHaveBeenCalled();
     expect(committeeSvc.getCommitteeMemberById).toHaveBeenCalledWith(req, COMMITTEE_ID, MEMBER_ID);
     expect(res.json).toHaveBeenCalledWith({ uid: MEMBER_ID });
+  });
+});
+
+describe('CommitteeController.lookupCommitteeMemberAccount (#7229)', () => {
+  const EMAIL = 'ada@acme-motors.example';
+  const ROW = {
+    uid: 'ada-lovelace',
+    email: EMAIL,
+    first_name: 'Ada',
+    last_name: 'Lovelace',
+    job_title: null,
+    organization: null,
+    committee: null,
+    type: 'committee_member',
+    username: 'ada-lovelace',
+  };
+
+  let controller: CommitteeController;
+
+  function buildLookupReqRes(body: unknown, id: string = COMMITTEE_ID) {
+    const req: any = { params: { id }, body, query: {}, path: '/test', log: {} };
+    const res: any = { json: vi.fn(), status: vi.fn().mockReturnThis() };
+    return { req, res, next: vi.fn() };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CommitteeController();
+    assertCommitteeWriteMock.mockResolvedValue(undefined);
+  });
+
+  it.each([
+    ['a committee id that is not a UUID', { email: EMAIL }, `${COMMITTEE_ID}/../other`, 'id'],
+    ['a missing email', {}, COMMITTEE_ID, 'email'],
+    ['an array email', { email: [EMAIL, 'grace@acme-motors.example'] }, COMMITTEE_ID, 'email'],
+    ['a partial email', { email: 'ada@acme' }, COMMITTEE_ID, 'email'],
+    ['a name', { email: 'Ada Lovelace' }, COMMITTEE_ID, 'email'],
+  ])('rejects %s with a 400 before the write gate or any lookup', async (_label, body, id, field) => {
+    const { req, res, next } = buildLookupReqRes(body, id);
+
+    await controller.lookupCommitteeMemberAccount(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, validationErrors: [expect.objectContaining({ field })] }));
+    expect(assertCommitteeWriteMock).not.toHaveBeenCalled();
+    expect(committeeSvc.lookupMemberAccountByEmail).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it('sends a non-writer to next with the 403 and never looks the email up', async () => {
+    const forbidden = new AuthorizationError('You do not have permission to manage this group');
+    assertCommitteeWriteMock.mockRejectedValueOnce(forbidden);
+    const { req, res, next } = buildLookupReqRes({ email: EMAIL });
+
+    await controller.lookupCommitteeMemberAccount(req, res, next);
+
+    expect(assertCommitteeWriteMock).toHaveBeenCalledWith(req, COMMITTEE_ID, 'lookup_committee_member_account');
+    expect(next).toHaveBeenCalledWith(forbidden);
+    expect(committeeSvc.lookupMemberAccountByEmail).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it('checks write access first, then answers 200 with the matching account row', async () => {
+    committeeSvc.lookupMemberAccountByEmail.mockResolvedValueOnce(ROW);
+    const { req, res, next } = buildLookupReqRes({ email: EMAIL });
+
+    await controller.lookupCommitteeMemberAccount(req, res, next);
+
+    expect(assertCommitteeWriteMock.mock.invocationCallOrder[0]).toBeLessThan(committeeSvc.lookupMemberAccountByEmail.mock.invocationCallOrder[0]);
+    expect(committeeSvc.lookupMemberAccountByEmail).toHaveBeenCalledWith(req, EMAIL);
+    expect(res.json).toHaveBeenCalledWith({ result: ROW });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('answers 200 with a null result on a directory miss', async () => {
+    committeeSvc.lookupMemberAccountByEmail.mockResolvedValueOnce(null);
+    const { req, res, next } = buildLookupReqRes({ email: EMAIL });
+
+    await controller.lookupCommitteeMemberAccount(req, res, next);
+
+    expect(res.json).toHaveBeenCalledWith({ result: null });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('never logs the email', async () => {
+    committeeSvc.lookupMemberAccountByEmail.mockResolvedValueOnce(ROW);
+    const { logger } = await import('../services/logger.service');
+    const { req, res, next } = buildLookupReqRes({ email: EMAIL });
+
+    await controller.lookupCommitteeMemberAccount(req, res, next);
+
+    const logged = JSON.stringify([vi.mocked(logger.startOperation).mock.calls[0][2], vi.mocked(logger.success).mock.calls[0][3]]);
+    expect(logged).toContain('"found":true');
+    expect(logged).not.toContain('acme-motors.example');
+  });
+
+  it('sends a directory outage to next', async () => {
+    const outage = new Error('directory unavailable');
+    committeeSvc.lookupMemberAccountByEmail.mockRejectedValueOnce(outage);
+    const { req, res, next } = buildLookupReqRes({ email: EMAIL });
+
+    await controller.lookupCommitteeMemberAccount(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(outage);
+    expect(res.json).not.toHaveBeenCalled();
   });
 });

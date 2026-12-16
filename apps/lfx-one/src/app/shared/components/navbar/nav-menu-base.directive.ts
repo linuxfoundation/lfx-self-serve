@@ -221,7 +221,7 @@ export abstract class NavMenuBase {
       return null;
     }
     const lensTypeChanged = currentPrefix !== targetLens;
-    const onEntityPage = segments.length === 3;
+    const onEntityPage = segments.length >= 3;
     // A same-lens switch otherwise keeps the page and only rewrites `?project=` (`Location.replaceState`, which never re-runs
     // guards), so on the Project lens landing page re-enter the lens through a real navigation and let its guards run for the new project.
     const onLandingPage = targetLens === 'project' && `/${segments.join('/')}` === LENS_DEFAULT_ROUTES.project;
@@ -271,7 +271,11 @@ export abstract class NavMenuBase {
       if (this.isOrgLens()) return true;
       const lens = this.navLens();
       if (!lens) return true;
-      return this.navigationService.loaded(lens)();
+      // A lens the mobile drawer previews (#4208) loads nothing until its selector opens (#6981): show its card (saved
+      // context or the "Select …" placeholder) rather than a skeleton that would never resolve.
+      if (this.lensService.previewingMenuLens()) return true;
+      // A selected context renders the card and menu with no list request; only a context-less visit waits (#6981).
+      return this.navigationService.contextReady(lens)();
     });
   }
 

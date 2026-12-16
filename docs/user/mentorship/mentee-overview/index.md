@@ -71,7 +71,7 @@ When you graduate, LFX Mentorship emails you a completion letter that certifies 
 
 Once you have a place on a program, you can message its mentors or its Program Admin without opening a support ticket. Choose **Contact Mentors/Admin** on an **Active** or **Graduated** card.
 
-1. In **To**, choose who gets the message. The list shows **Program Admin** first, then the program's mentors by name. Nothing is chosen for you, and you can choose more than one.
+1. In **To**, choose who gets the message. The list shows **Program Admin** first, then the program's mentors, each shown as their name followed by **(Mentor)**. Nothing is chosen for you, and you can choose more than one.
 2. Write your message in **Message**. It is plain text, up to 2,000 characters; the count below the box shows how many you have used.
 3. Choose **Send**. It stays disabled until you have chosen someone and written a message.
 

@@ -31,6 +31,9 @@ const {
     deletePastMeetingRecording: vi.fn(),
     deletePastMeetingTranscript: vi.fn(),
     deletePastMeetingSummary: vi.fn(),
+    getPastMeetingSummaryWithEtag: vi.fn(),
+    restorePastMeetingRecording: vi.fn(),
+    restorePastMeetingTranscript: vi.fn(),
   },
   reconciliationSvc: {
     reconcilePastMeetingParticipants: vi.fn(),
@@ -112,7 +115,7 @@ function buildReq(authenticated: boolean): any {
 }
 
 function buildRes(): any {
-  return { json: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
+  return { json: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn(), set: vi.fn() };
 }
 
 function buildPastMeeting(overrides: Record<string, unknown> = {}): any {
@@ -472,6 +475,32 @@ describe('PastMeetingController artifact deletes', () => {
     expect(meetingSvc.deletePastMeetingSummary).toHaveBeenCalledWith(req, PAST_MEETING_UID, 'sum-1');
   });
 
+  it('answers 204 once each restore succeeds', async () => {
+    const req = buildReq(true);
+    for (const handler of ['restorePastMeetingRecording', 'restorePastMeetingTranscript'] as const) {
+      const res = buildRes();
+      const next = vi.fn();
+      await controller[handler](req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(next).not.toHaveBeenCalled();
+    }
+    expect(meetingSvc.restorePastMeetingRecording).toHaveBeenCalledWith(req, PAST_MEETING_UID);
+    expect(meetingSvc.restorePastMeetingTranscript).toHaveBeenCalledWith(req, PAST_MEETING_UID);
+  });
+
+  it("forwards upstream's 409 on a restore to the error handler and sends nothing itself", async () => {
+    const gone = Object.assign(new Error('Conflict'), { statusCode: 409 });
+    meetingSvc.restorePastMeetingTranscript.mockRejectedValueOnce(gone);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.restorePastMeetingTranscript(buildReq(true), res, next);
+
+    expect(next).toHaveBeenCalledWith(gone);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
   it("forwards upstream's 403 to the error handler and sends nothing itself", async () => {
     const forbidden = Object.assign(new Error('Forbidden'), { statusCode: 403 });
     meetingSvc.deletePastMeetingRecording.mockRejectedValueOnce(forbidden);
@@ -491,5 +520,50 @@ describe('PastMeetingController artifact deletes', () => {
     await controller.deletePastMeetingSummary(req, buildRes(), vi.fn());
 
     expect(meetingSvc.deletePastMeetingSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe('PastMeetingController.getPastMeetingSummaryRecord — ETag', () => {
+  let controller: PastMeetingController;
+  const req = { ...buildReq(true), params: { uid: PAST_MEETING_UID, summaryUid: 'sum-1' } };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    validateUidParameterMock.mockReturnValue(true);
+    controller = new PastMeetingController();
+  });
+
+  it('answers the summary with its ETag header when upstream sent one', async () => {
+    meetingSvc.getPastMeetingSummaryWithEtag.mockResolvedValueOnce({ summary: { uid: 'sum-1' }, etag: '0' });
+    const res = buildRes();
+
+    await controller.getPastMeetingSummaryRecord(req, res, vi.fn());
+
+    expect(meetingSvc.getPastMeetingSummaryWithEtag).toHaveBeenCalledWith(req, PAST_MEETING_UID, 'sum-1');
+    expect(res.set).toHaveBeenCalledWith('ETag', '0');
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(res.json).toHaveBeenCalledWith({ uid: 'sum-1' });
+  });
+
+  it('sets no ETag header when upstream sent none', async () => {
+    meetingSvc.getPastMeetingSummaryWithEtag.mockResolvedValueOnce({ summary: { uid: 'sum-1' }, etag: undefined });
+    const res = buildRes();
+
+    await controller.getPastMeetingSummaryRecord(req, res, vi.fn());
+
+    expect(res.set).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ uid: 'sum-1' });
+  });
+
+  it('stops before the service when a uid fails validation, and forwards upstream errors', async () => {
+    validateUidParameterMock.mockReturnValueOnce(false);
+    await controller.getPastMeetingSummaryRecord(req, buildRes(), vi.fn());
+    expect(meetingSvc.getPastMeetingSummaryWithEtag).not.toHaveBeenCalled();
+
+    const forbidden = Object.assign(new Error('Forbidden'), { statusCode: 403 });
+    meetingSvc.getPastMeetingSummaryWithEtag.mockRejectedValueOnce(forbidden);
+    const next = vi.fn();
+    await controller.getPastMeetingSummaryRecord(req, buildRes(), next);
+    expect(next).toHaveBeenCalledWith(forbidden);
   });
 });

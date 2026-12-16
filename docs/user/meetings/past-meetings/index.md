@@ -4,7 +4,7 @@ description: How to find a past meeting, read its attendance, watch its recordin
 audience: [all]
 product_area: Meetings
 tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary, delete recording]
-last_updated: 2026-12-10
+last_updated: 2026-12-16
 intercom_collection: Meetings
 ---
 
@@ -111,9 +111,20 @@ Organizers can delete a past meeting's recording, transcript, or AI summary, for
 2. Select the **⋯** button next to it, then **Delete recording**, **Delete AI summary**, or **Delete transcript**. You can also select **Delete** in the summary or transcript window.
 3. Confirm in the window that opens.
 
-Deleting removes it for everyone, and from everywhere else it appears in LFX, such as **Documents**. It can't be undone. Afterwards the button stays on the page but is greyed out, and hovering over it shows, for example, "Recording deleted by meeting organizer".
+Deleting removes it for everyone, and from everywhere else it appears in LFX, such as **Documents**. Afterwards the button stays on the page but is greyed out, and hovering over it shows, for example, "Recording deleted by meeting organizer". A deleted AI summary can't be brought back. A recording or transcript can, for a limited time (see below).
 
 Only organizers can delete these. Meeting Hosts and guests don't see the **⋯** button.
+
+### Restore a recording or transcript
+
+Zoom keeps a deleted recording or transcript in its trash for 30 days, so an organizer can bring it back during that time.
+
+1. Find the greyed-out **Recording** or **Transcript** button on the meeting's card, its details page, its join page, or in the meetings list.
+2. Select **Restore recording** or **Restore transcript** next to it.
+
+The recording or transcript comes back for everyone, and the button works again. It can take up to a minute for the link to come back, and LFX checks again on its own. The **Recording** button stays greyed out meanwhile, wherever you restored it: the meetings list, the Last meeting card, the meeting details panel, the meeting card, and a meeting's details or join page. If it's still missing after a minute, reload the page. Restoring one doesn't restore the other. If Zoom no longer has the file because the 30 days have passed or its trash was emptied, you'll see a message saying it can't be restored. A deleted AI summary can't be restored through LFX.
+
+Only organizers see the restore button.
 
 ## Related
 

@@ -54,6 +54,7 @@ import {
   getPastMeetingTranscriptUrl,
   getPastMeetingArtifactDeletedTooltip,
   isPastMeetingArtifactDeleted,
+  isPastMeetingArtifactRestorable,
   MaterialsChangedEvent,
   MeetingAttachment,
   MeetingCancelOccurrenceResult,
@@ -83,7 +84,7 @@ import {
   TagSeverity,
   User,
 } from '@lfx-one/shared';
-import { MAX_MEETING_DURATION } from '@lfx-one/shared/constants';
+import { MAX_MEETING_DURATION, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import {
   applyAttachmentScopeOverrides,
   applyMeetingAttachmentChanges,
@@ -100,6 +101,7 @@ import {
   isHostKeyVisible,
   isMeetingAttendeeListShared,
   isMeetingInviteResponsesEnabled,
+  isSameOccurrenceId,
   reconcileOptimisticPad,
   selectApplicableRsvp,
 } from '@lfx-one/shared/utils';
@@ -112,6 +114,7 @@ import { extractErrorMessage, isBffValidationError } from '@shared/utils/http-er
 import { MeetingInviteResendService } from '@services/meeting-invite-resend.service';
 import { MeetingService } from '@services/meeting.service';
 import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
+import { PastMeetingArtifactRestoreService } from '@services/past-meeting-artifact-restore.service';
 import { OverlayStateService } from '@services/overlay-state.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -215,6 +218,7 @@ export class MeetingJoinComponent implements OnInit {
   // Public meeting load: SSR seed, password, not-found and error routing, occurrence and clock.
   private readonly pageData = inject(MeetingPageDataService);
   private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly artifactRestore = inject(PastMeetingArtifactRestoreService);
 
   // Class variables with types
   public authenticated: WritableSignal<boolean>;
@@ -255,6 +259,8 @@ export class MeetingJoinComponent implements OnInit {
   public canJoinMeeting: Signal<boolean>;
   public fetchedJoinUrl: Signal<string | undefined>;
   public isLoadingJoinUrl: WritableSignal<boolean> = signal<boolean>(false);
+  /** True while the edit-start read for the Edit Occurrence dialog is in flight. */
+  protected readonly isOpeningReschedule: WritableSignal<boolean> = signal<boolean>(false);
   public joinUrlError: WritableSignal<string | null> = signal<string | null>(null);
   public joinUrlErrorCode: WritableSignal<string | null> = signal<string | null>(null);
   public attachments: Signal<MeetingAttachment[]>;
@@ -339,6 +345,8 @@ export class MeetingJoinComponent implements OnInit {
   // otherwise fetched once per series and would keep the occurrence at its old slot.
   private seriesOccurrencesRefresh$ = new BehaviorSubject<void>(undefined);
   private pastMeetingAttachmentsRefresh$ = new BehaviorSubject<void>(undefined);
+  // Fires after a restore, so the recording and transcript are fetched again with their links back.
+  private pastMeetingArtifactsRefresh$ = new BehaviorSubject<void>(undefined);
   // Set immediately on self-registration success so the UI responds before the meeting refetch
   // settles the invited flag (query-service indexing lag).
   private optimisticInvited = signal(false);
@@ -379,20 +387,32 @@ export class MeetingJoinComponent implements OnInit {
   // Deleted artifacts keep a disabled button: deleted on this page, fetched as a tombstone, or flagged by the past meetings feed.
   protected recordingDeleted = computed(
     () =>
-      this.isArtifactDeletedHere('recording') ||
-      isPastMeetingArtifactDeleted(this.pastMeetingRecording()) ||
-      !!(this.meeting() as Partial<PastMeeting> | undefined)?.recording_deleted
+      !this.isArtifactRestoredHere('recording') &&
+      (this.isArtifactDeletedHere('recording') ||
+        isPastMeetingArtifactDeleted(this.pastMeetingRecording()) ||
+        !!(this.meeting() as Partial<PastMeeting> | undefined)?.recording_deleted)
   );
+  // A restored recording whose link the search index has not returned yet keeps a disabled button instead of vanishing.
+  protected recordingPending = computed(
+    () =>
+      this.isArtifactRestoredHere('recording') && !this.primaryRecordingUrl() && this.meetingService.isRestoredRecordingLinkPending(this.artifactResourceId())
+  );
+  protected readonly recordingPendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   protected summaryDeleted = computed(
     () =>
       this.isArtifactDeletedHere('summary') ||
       isPastMeetingArtifactDeleted(this.pastMeetingSummary()) ||
       !!(this.meeting() as Partial<PastMeeting> | undefined)?.ai_summary_deleted
   );
-  protected transcriptDeleted = computed(() => this.isArtifactDeletedHere('transcript') || isPastMeetingArtifactDeleted(this.pastMeetingTranscript()));
+  protected transcriptDeleted = computed(
+    () => !this.isArtifactRestoredHere('transcript') && (this.isArtifactDeletedHere('transcript') || isPastMeetingArtifactDeleted(this.pastMeetingTranscript()))
+  );
   // An organizer's delete of the artifact is in flight.
   protected recordingDeleting = computed(() => this.artifactDelete.isDeleting('recording', this.artifactResourceId()));
   protected summaryDeleting = computed(() => this.artifactDelete.isDeleting('summary', this.artifactResourceId()));
+  // An organizer's restore of the artifact is in flight.
+  protected recordingRestoring = computed(() => this.artifactRestore.isRestoring('recording', this.artifactResourceId()));
+  protected transcriptRestoring = computed(() => this.artifactRestore.isRestoring('transcript', this.artifactResourceId()));
   protected transcriptDeleting = computed(() => this.artifactDelete.isDeleting('transcript', this.artifactResourceId()));
   // The id the artifacts were fetched by, so a delete or a local "deleted" mark addresses the same resource.
   private artifactResourceId = computed(() => {
@@ -769,35 +789,60 @@ export class MeetingJoinComponent implements OnInit {
     });
   }
 
-  /** Opens the edit dialog (time, duration, title, agenda) for the occurrence this page is showing. */
+  /**
+   * Opens the edit dialog (time, duration, title, agenda) for the occurrence this page is showing.
+   * @description The page's own meeting comes from the public endpoint, which carries no ETag, so the
+   * dialog is seeded from a fresh detail read instead. That read stores the meeting's ETag, and the
+   * occurrence PUT sends it as `If-Match`, so the fields the organizer edits and the revision guarding
+   * Save come from the same snapshot. Without it a stale draft could overwrite another organizer's change.
+   */
   public rescheduleCurrentOccurrence(): void {
-    const meeting = this.meeting();
-    const occurrence = this.currentOccurrence();
-    if (!occurrence) {
+    const occurrenceId = this.currentOccurrence()?.occurrence_id;
+    if (!occurrenceId || this.isOpeningReschedule()) {
       return;
     }
 
-    const dialogRef = this.dialogService.open(RescheduleOccurrenceDialogComponent, {
-      header: 'Edit Occurrence',
-      width: '520px',
-      modal: true,
-      closable: true,
-      dismissableMask: false,
-      data: { meeting, occurrence, maxDuration: MAX_MEETING_DURATION },
-    }) as DynamicDialogRef;
+    // This page stays mounted across /meetings/:id and ?occurrence= changes, so a late read must not open
+    // (or report on) an editor for a meeting or occurrence the organizer has already left.
+    const meetingId = this.meeting().id;
+    const isStillShown = (): boolean => {
+      const shown = this.currentOccurrence()?.occurrence_id;
+      return this.meeting()?.id === meetingId && !!shown && (shown === occurrenceId || isSameOccurrenceId(shown, occurrenceId));
+    };
 
-    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: MeetingRescheduleOccurrenceResult | undefined) => {
-      if (!result?.confirmed || !result.start_time) {
-        return;
-      }
-
-      this.messageService.add({
-        severity: 'success',
-        summary: 'Occurrence updated',
-        detail: 'Only this occurrence was changed. The rest of the series is unchanged.',
+    this.isOpeningReschedule.set(true);
+    this.meetingService
+      .getMeetingDetail(meetingId, { skipCache: true })
+      .pipe(
+        take(1),
+        finalize(() => this.isOpeningReschedule.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (detail) => {
+          if (!isStillShown()) {
+            return;
+          }
+          const occurrence = detail.occurrences?.find(
+            (candidate) => candidate.occurrence_id === occurrenceId || isSameOccurrenceId(candidate.occurrence_id, occurrenceId)
+          );
+          if (!occurrence) {
+            // Someone moved or cancelled it since this page loaded, so editing the old slot would fail anyway.
+            this.messageService.add({
+              severity: 'warn',
+              summary: 'Occurrence changed',
+              detail: 'This occurrence was changed or removed by someone else. Reload the page to see the latest.',
+            });
+            return;
+          }
+          this.openRescheduleDialog(detail, occurrence);
+        },
+        error: () => {
+          if (isStillShown()) {
+            this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Could not load the occurrence to edit. Please try again.' });
+          }
+        },
       });
-      this.showOccurrenceAfterChange(new Date(result.start_time).getTime());
-    });
   }
 
   /** Opens the cancel confirmation for the occurrence this page is showing. */
@@ -1125,6 +1170,37 @@ export class MeetingJoinComponent implements OnInit {
     this.artifactDelete.confirmDelete(this.confirmationService, { kind, pastMeetingUid, summaryUid }, (deleted) =>
       this.markArtifactDeleted(deleted, pastMeetingUid)
     );
+  }
+
+  /** Restores the organizer's deleted recording or transcript from Zoom's trash, then fetches it again so its button works. */
+  public restoreArtifact(kind: PastMeetingArtifactKind): void {
+    const pastMeetingUid = this.artifactResourceId();
+    if (!this.canDeleteArtifacts() || !pastMeetingUid || !isPastMeetingArtifactRestorable(kind)) return;
+    this.artifactRestore.restore({ kind, pastMeetingUid }, () => this.pastMeetingArtifactsRefresh$.next());
+  }
+
+  private openRescheduleDialog(meeting: Meeting, occurrence: MeetingOccurrence): void {
+    const dialogRef = this.dialogService.open(RescheduleOccurrenceDialogComponent, {
+      header: 'Edit Occurrence',
+      width: '520px',
+      modal: true,
+      closable: true,
+      dismissableMask: false,
+      data: { meeting, occurrence, maxDuration: MAX_MEETING_DURATION },
+    }) as DynamicDialogRef;
+
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: MeetingRescheduleOccurrenceResult | undefined) => {
+      if (!result?.confirmed || !result.start_time) {
+        return;
+      }
+
+      this.messageService.add({
+        severity: 'success',
+        summary: 'Occurrence updated',
+        detail: 'Only this occurrence was changed. The rest of the series is unchanged.',
+      });
+      this.showOccurrenceAfterChange(new Date(result.start_time).getTime());
+    });
   }
 
   private initializeAutoJoin(): void {
@@ -1856,10 +1932,11 @@ export class MeetingJoinComponent implements OnInit {
 
   private initializePastMeetingRecording(): Signal<PastMeetingRecording | null> {
     return toSignal(
-      this.pastMeetingResourceKey$(of(null)).pipe(
+      this.pastMeetingResourceKey$(this.pastMeetingArtifactsRefresh$).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
-          return this.meetingService.getPastMeetingRecording(id).pipe(catchError(() => of(null)));
+          // Emit null first so the previous occurrence's recording is not offered while a restored one waits for its link.
+          return concat(of(null), this.meetingService.getPastMeetingRecording(id, { waitForRestoredLink: true }).pipe(catchError(() => of(null))));
         })
       ),
       { initialValue: null }
@@ -1928,7 +2005,7 @@ export class MeetingJoinComponent implements OnInit {
     // Transcripts are a separate query-service resource — NOT part of the
     // recording's recording_files — so they must be fetched independently.
     return toSignal(
-      this.pastMeetingResourceKey$(of(null)).pipe(
+      this.pastMeetingResourceKey$(this.pastMeetingArtifactsRefresh$).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
           return this.meetingService.getPastMeetingTranscript(id).pipe(catchError(() => of(null)));
@@ -1940,6 +2017,10 @@ export class MeetingJoinComponent implements OnInit {
 
   private isArtifactDeletedHere(kind: PastMeetingArtifactKind): boolean {
     return this.deletedArtifactKeys().has(`${kind}:${this.artifactResourceId()}`) || this.artifactDelete.isDeleted(kind, this.artifactResourceId());
+  }
+
+  private isArtifactRestoredHere(kind: PastMeetingArtifactKind): boolean {
+    return this.artifactDelete.isRestored(kind, this.artifactResourceId());
   }
 
   private markArtifactDeleted(kind: PastMeetingArtifactKind | undefined, pastMeetingUid: string): void {

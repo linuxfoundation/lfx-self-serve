@@ -946,3 +946,22 @@ export const COMMITTEE_BACK_PATHS: readonly string[] = ['/groups', '/profile', '
 
 /** How often the Members tab re-evaluates which pending invitations have expired while it stays open. */
 export const COMMITTEE_INVITE_EXPIRY_TICK_MS = 60 * 1000;
+
+/**
+ * Per-user budget for the Add Member dialog's exact-email LF account lookup
+ * (`POST /api/committees/:id/members/account-lookup`, #7229). Each call is an auth-service
+ * `email_to_username` request, which has no rate limit of its own and spends the Auth0 Management
+ * API quota shared with login and profile flows, and a manager typing full addresses stays far
+ * below this pace.
+ */
+export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX = 30;
+
+/**
+ * Wall-clock budget for one Add Member exact-email LF account lookup (#7229). The BFF answers only after
+ * auth-service `email_to_username` and then `user_metadata.read`, each of which can wait up to
+ * `NATS_CONFIG.REQUEST_TIMEOUT` when the responder is slow, and the dialog shows its group search results
+ * only once the lookup settles. Past the budget the lookup resolves `null`, so the group rows still render
+ * (same pattern as `FORMATION_PEOPLE_ENRICHMENT_BUDGET_MS`).
+ */
+export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS = 4000;

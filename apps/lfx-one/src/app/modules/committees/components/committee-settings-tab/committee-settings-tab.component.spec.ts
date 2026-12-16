@@ -5,6 +5,7 @@ import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
+import { MAILING_LIST_STALE_WRITE_MESSAGE, MAILING_LIST_STALE_WRITE_PARTIAL_MESSAGE } from '@lfx-one/shared/constants';
 import { CommitteeMemberVotingStatus, MailingListSyncMode } from '@lfx-one/shared/enums';
 import { Committee, GroupsIOMailingList } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
@@ -62,6 +63,7 @@ describe('CommitteeSettingsTabComponent — Slack webhook (LFXV2-3080)', () => {
           useValue: {
             getMailingListsByCommittee: vi.fn(() => of([])),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -376,6 +378,7 @@ describe('CommitteeSettingsTabComponent — general settings (name, type, parent
           useValue: {
             getMailingListsByCommittee: vi.fn(() => of([])),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -521,6 +524,7 @@ describe('CommitteeSettingsTabComponent — mailing list write access', () => {
             getMailingListsByCommittee: vi.fn(() => of(associatedLists)),
             getMailingListsByProject: vi.fn(() => of(projectLists)),
             getMailingList: vi.fn((uid: string) => of([...projectLists, ...associatedLists].find((l) => l.uid === uid))),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: [...projectLists, ...associatedLists].find((l) => l.uid === uid), etag: null })),
             updateMailingList,
           },
         },
@@ -588,6 +592,39 @@ describe('CommitteeSettingsTabComponent — mailing list write access', () => {
     ).saveMailingListAssociation(new Set(['ml-1', 'ml-2']), new Set(), new Map());
 
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Failed to update mailing list associations' }));
+  });
+
+  it('shows the stale-record message when every association update is refused with 412', async () => {
+    await setup([list('ml-1', true), list('ml-2', true)]);
+    updateMailingList.mockImplementation(() => throwError(() => ({ status: 412 })));
+
+    (
+      component as unknown as { saveMailingListAssociation(a: Set<string>, b: Set<string>, c: Map<string, MailingListSyncMode>): void }
+    ).saveMailingListAssociation(new Set(['ml-1', 'ml-2']), new Set(), new Map());
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
+  });
+
+  it('keeps the partial-success count and adds wording that does not claim nothing was saved when one update is refused with 412', async () => {
+    await setup([list('ml-1', true), list('ml-2', true)]);
+    updateMailingList.mockImplementation((uid: string) => (uid === 'ml-1' ? of({}) : throwError(() => ({ status: 412 }))));
+
+    (
+      component as unknown as { saveMailingListAssociation(a: Set<string>, b: Set<string>, c: Map<string, MailingListSyncMode>): void }
+    ).saveMailingListAssociation(new Set(['ml-1', 'ml-2']), new Set(), new Map());
+
+    expect(messageAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: 'Partial Success', detail: `1 updated, 1 failed. ${MAILING_LIST_STALE_WRITE_PARTIAL_MESSAGE}` })
+    );
+  });
+
+  it('shows the stale-record message when removing a list is refused with 412', async () => {
+    await setup([list('ml-1', true)], [list('ml-1', true)]);
+    updateMailingList.mockImplementation(() => throwError(() => ({ status: 412 })));
+
+    component.removeMailingList(list('ml-1', true));
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
   });
 
   it('shows the permission message when removing a list is rejected with 403', async () => {
@@ -663,6 +700,7 @@ describe('CommitteeSettingsTabComponent — mailing list sync_mode on committee 
             getMailingListsByCommittee: vi.fn(() => of(projectMailingLists)),
             getMailingListsByProject: vi.fn(() => of(projectMailingLists)),
             getMailingList: vi.fn((uid: string) => of(projectMailingLists.find((l) => l.uid === uid))),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: projectMailingLists.find((l) => l.uid === uid), etag: null })),
             updateMailingList,
           },
         },
@@ -812,6 +850,7 @@ describe('CommitteeSettingsTabComponent — committee/role filters for auto_c_to
             getMailingListsByCommittee: vi.fn(() => of(projectMailingLists)),
             getMailingListsByProject: vi.fn(() => of(projectMailingLists)),
             getMailingList: vi.fn((uid: string) => of(projectMailingLists.find((m) => m.uid === uid))),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: projectMailingLists.find((m) => m.uid === uid), etag: null })),
             updateMailingList,
           },
         },
@@ -1059,6 +1098,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
             // release, so every sequencing test below failed before exercising its intended
             // behavior (#4899 review, Copilot).
             getMailingList: vi.fn((uid: string) => of(projectMailingLists.find((l) => l.uid === uid))),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: projectMailingLists.find((l) => l.uid === uid), etag: null })),
             updateMailingList,
           },
         },
@@ -1089,13 +1129,13 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
       ])
     );
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.MANUAL }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.MANUAL }), null);
     expect(updateMailingList).not.toHaveBeenCalledWith('ml-B', expect.anything());
 
     calls['ml-A'].next({});
     calls['ml-A'].complete();
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }), null);
     expect(component.savingMl()).toBe(true);
 
     calls['ml-B'].next({});
@@ -1166,7 +1206,7 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
     calls['ml-A'].complete();
     calls['ml-C'].error({ status: 500 });
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }), null);
 
     calls['ml-B'].next({});
     calls['ml-B'].complete();
@@ -1190,13 +1230,13 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
       ])
     );
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST }), null);
     expect(updateMailingList).not.toHaveBeenCalledWith('ml-B', expect.anything());
 
     calls['ml-A'].next({});
     calls['ml-A'].complete();
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE }), null);
   });
 
   it('does not race a list switching from AUTO_COMMITTEE_TO_MAILING_LIST straight to AUTO_MAILING_LIST_TO_COMMITTEE against a sibling releasing to MANUAL in the same save (cursor/greptile/copilot/lfx-one #5790 round 2 review)', async () => {
@@ -1217,13 +1257,13 @@ describe('CommitteeSettingsTabComponent — release-before-activate sequencing (
 
     // ml-B's release must go out immediately, but ml-A's activation must wait for it to resolve —
     // if ml-A is wrongly routed into the release phase, it fires here too, before ml-B's release lands.
-    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.MANUAL }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-B', expect.objectContaining({ sync_mode: MailingListSyncMode.MANUAL }), null);
     expect(updateMailingList).not.toHaveBeenCalledWith('ml-A', expect.anything());
 
     calls['ml-B'].next({});
     calls['ml-B'].complete();
 
-    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-A', expect.objectContaining({ sync_mode: MailingListSyncMode.AUTO_MAILING_LIST_TO_COMMITTEE }), null);
   });
 });
 
@@ -1273,6 +1313,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee: vi.fn(() => of(options.associatedMailingLists ?? [])),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1359,6 +1400,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               return subject.asObservable();
             }),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1420,6 +1462,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               return subject.asObservable();
             }),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1484,6 +1527,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               .mockReturnValueOnce(of([makeMl({})]))
               .mockReturnValueOnce(throwError(() => new Error('network error'))),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1531,6 +1575,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               .fn()
               .mockReturnValueOnce(of(PROJECT_LISTS))
               .mockReturnValueOnce(throwError(() => new Error('network error'))),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1634,6 +1679,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([])),
             getMailingListsByProject: vi.fn(() => of([NEW_ML])),
             getMailingList: vi.fn(() => of(NEW_ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: NEW_ML, etag: null })),
             updateMailingList: vi.fn(() => of(NEW_ML)),
           },
         },
@@ -1695,6 +1741,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               .mockReturnValueOnce(of(LISTS_A))
               .mockReturnValueOnce(throwError(() => new Error('network error'))),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1744,6 +1791,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               .mockReturnValueOnce(throwError(() => new Error('network error')))
               .mockReturnValueOnce(of([makeMl({})])),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -1793,6 +1841,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([ML])),
             getMailingListsByProject: vi.fn(() => of([ML])),
             getMailingList: vi.fn(() => of(ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: ML, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -1854,6 +1903,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee,
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -1900,6 +1950,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([ML])),
             getMailingListsByProject: vi.fn(() => of([ML])),
             getMailingList: vi.fn(() => of(ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: ML, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -1949,6 +2000,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee: vi.fn(() => throwError(() => new Error('network error'))),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -2001,6 +2053,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee,
             getMailingListsByProject: vi.fn(() => of([NEW_ML])),
             getMailingList: vi.fn(() => of(NEW_ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: NEW_ML, etag: null })),
             updateMailingList: vi.fn(() => of(NEW_ML)),
           },
         },
@@ -2052,6 +2105,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
               .mockReturnValueOnce(throwError(() => new Error('network error'))),
             getMailingListsByProject: vi.fn(() => of([ML])),
             getMailingList: vi.fn(() => of(ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: ML, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -2107,6 +2161,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([ML])),
             getMailingListsByProject: vi.fn(() => of([ML])),
             getMailingList: vi.fn(() => of(ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: ML, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -2156,6 +2211,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([ML])),
             getMailingListsByProject: vi.fn(() => of([ML])),
             getMailingList: vi.fn(() => of(ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: ML, etag: null })),
             updateMailingList: vi.fn(() => of(ML)),
           },
         },
@@ -2203,6 +2259,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee: vi.fn(() => of([makeMl({ uid: 'ml-1' })])),
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -2299,6 +2356,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee,
             getMailingListsByProject: vi.fn(() => of([NEW_ML])),
             getMailingList: vi.fn(() => of(NEW_ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: NEW_ML, etag: null })),
             updateMailingList: vi.fn(() => of(NEW_ML)),
           },
         },
@@ -2416,6 +2474,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
     const mlService = {
       getMailingListsByCommittee: vi.fn(),
       getMailingListsByProject: vi.fn(() => of([])),
+      getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
       updateMailingList: vi.fn(() => of({})),
     };
     // Present by default so the initial committee-driven fetch, and onSyncSettingsUpdated's own
@@ -2565,6 +2624,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
             getMailingListsByCommittee: vi.fn(() => of([])),
             getMailingListsByProject: vi.fn(() => of([NEW_ML])),
             getMailingList: vi.fn(() => of(NEW_ML)),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: NEW_ML, etag: null })),
             updateMailingList: vi.fn(() => updateResult$.asObservable()),
           },
         },
@@ -2627,6 +2687,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee,
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },
@@ -2678,6 +2739,7 @@ describe('CommitteeSettingsTabComponent — Auto Sync drawer (#4899 review)', ()
           useValue: {
             getMailingListsByCommittee,
             getMailingListsByProject: vi.fn(() => of([])),
+            getMailingListForEdit: vi.fn((uid: string) => of({ mailingList: { uid }, etag: null })),
             updateMailingList: vi.fn(() => of({})),
           },
         },

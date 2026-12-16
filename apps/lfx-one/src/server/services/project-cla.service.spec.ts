@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Request } from 'express';
 
-const { gatewayFetch, isImpersonating, getProjectSfidByUid } = vi.hoisted(() => ({
+const { gatewayFetch, isImpersonating, getProjectSfidByUid, isLfStaff } = vi.hoisted(() => ({
   gatewayFetch: vi.fn(),
   isImpersonating: vi.fn(),
   getProjectSfidByUid: vi.fn(),
+  isLfStaff: vi.fn(),
 }));
 
 vi.mock('../helpers/gateway-fetch.helper', () => ({ gatewayFetch }));
@@ -21,6 +22,11 @@ vi.mock('./project.service', () => ({
     public getProjectSfidByUid = getProjectSfidByUid;
   },
 }));
+vi.mock('./project-cla-access.service', () => ({
+  ProjectClaAccessService: class {
+    public isLfStaff = isLfStaff;
+  },
+}));
 vi.mock('./logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -28,11 +34,31 @@ vi.mock('./logger.service', () => ({
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES } from '@lfx-one/shared/constants';
 
 import { MicroserviceError } from '../errors';
+import type { EasyClaGroupSummary } from '../types/cla.types';
 import { ProjectClaService, toProjectClaError } from './project-cla.service';
 
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
 const PROJECT_SFID = 'a0900000000TestAAA';
 const CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c1';
+const TEMPLATE_ID = '00000000-0000-4000-8000-0000000000a1';
+const ICLA_PDF = 'https://files.example.org/icla.pdf';
+const CCLA_PDF = 'https://files.example.org/ccla.pdf';
+
+const SUMMARY: EasyClaGroupSummary = {
+  cla_group_id: CLA_GROUP_ID,
+  cla_group_name: 'Synthetic CLA Group',
+  icla_enabled: true,
+  ccla_enabled: true,
+  template_id: TEMPLATE_ID,
+  icla_pdf_url: ICLA_PDF,
+  ccla_pdf_url: CCLA_PDF,
+  project_list: [],
+};
+
+const TEMPLATES = [
+  { ID: 'another-template', Name: 'ASWF Style' },
+  { ID: TEMPLATE_ID, Name: 'Apache Style', iclaHtmlBody: '<p>body</p>' },
+];
 
 function req(overrides: Partial<Request> = {}): Request {
   return { apiGatewayToken: 'gateway-token', bearerToken: 'v2-token', ...overrides } as unknown as Request;
@@ -52,6 +78,7 @@ describe('ProjectClaService', () => {
     vi.clearAllMocks();
     isImpersonating.mockReturnValue(false);
     getProjectSfidByUid.mockResolvedValue(PROJECT_SFID);
+    isLfStaff.mockResolvedValue(false);
     service = new ProjectClaService();
   });
 
@@ -115,6 +142,7 @@ describe('ProjectClaService', () => {
           cclaEnabled: true,
           cclaRequiresIcla: false,
           templateId: 'synthetic-template',
+          customTemplate: false,
           repositoriesCount: 0,
           totalSignatures: 7,
           setupCompletionPct: 80,
@@ -163,6 +191,108 @@ describe('ProjectClaService', () => {
       expect(error.clientMessage).toBe(PROJECT_CLA_ERROR_MESSAGES.forbidden);
       expect(error.errorBody).toBeUndefined();
       expect(JSON.stringify(error.toResponse())).not.toContain('someone');
+    });
+  });
+
+  describe('custom template', () => {
+    it.each([
+      ['no template id', undefined],
+      ['an empty template id', ''],
+    ])('marks a group with %s as custom', async (_case, templateId) => {
+      gatewayFetch.mockResolvedValue({ list: [{ cla_group_id: CLA_GROUP_ID, template_id: templateId }] });
+
+      const [group] = await service.listClaGroups(req(), PROJECT_SFID);
+
+      expect(group.customTemplate).toBe(true);
+      expect(group.templateId).toBe('');
+    });
+  });
+
+  describe('listClaGroupSummaries', () => {
+    it('returns EasyCLA’s records as they came, for the membership check', async () => {
+      gatewayFetch.mockResolvedValue({ list: [SUMMARY] });
+
+      await expect(service.listClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+    });
+  });
+
+  describe('getClaGroupDetail (#7242)', () => {
+    beforeEach(() => {
+      gatewayFetch.mockResolvedValue(TEMPLATES);
+    });
+
+    it('gives LF staff the template name and both template PDF addresses', async () => {
+      isLfStaff.mockResolvedValue(true);
+
+      const detail = await service.getClaGroupDetail(req(), SUMMARY);
+
+      expect(detail).toMatchObject({
+        claGroupId: CLA_GROUP_ID,
+        templateId: TEMPLATE_ID,
+        customTemplate: false,
+        templateName: 'Apache Style',
+        iclaPdfUrl: ICLA_PDF,
+        cclaPdfUrl: CCLA_PDF,
+      });
+      const [, url] = gatewayFetch.mock.calls[0];
+      expect(url).toBe('https://gw.example.org/cla-service/v4/template');
+    });
+
+    it('withholds the template PDF addresses from anyone who is not LF staff', async () => {
+      const detail = await service.getClaGroupDetail(req(), SUMMARY);
+
+      expect(detail.iclaPdfUrl).toBeNull();
+      expect(detail.cclaPdfUrl).toBeNull();
+      expect(detail.templateName).toBe('Apache Style');
+      expect(JSON.stringify(detail)).not.toContain('files.example.org');
+    });
+
+    it('drops an address that is not https, even for LF staff', async () => {
+      isLfStaff.mockResolvedValue(true);
+
+      const detail = await service.getClaGroupDetail(req(), {
+        ...SUMMARY,
+        icla_pdf_url: 'javascript:alert(1)',
+        ccla_pdf_url: 'http://files.example.org/ccla.pdf',
+      });
+
+      expect(detail.iclaPdfUrl).toBeNull();
+      expect(detail.cclaPdfUrl).toBeNull();
+    });
+
+    it('gives LF staff null for a template type EasyCLA has no PDF for', async () => {
+      isLfStaff.mockResolvedValue(true);
+
+      const detail = await service.getClaGroupDetail(req(), { ...SUMMARY, ccla_pdf_url: '' });
+
+      expect(detail.iclaPdfUrl).toBe(ICLA_PDF);
+      expect(detail.cclaPdfUrl).toBeNull();
+    });
+
+    it('does not look up a name for a custom template', async () => {
+      const detail = await service.getClaGroupDetail(req(), { ...SUMMARY, template_id: '' });
+
+      expect(detail.customTemplate).toBe(true);
+      expect(detail.templateName).toBe('');
+      expect(gatewayFetch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the template list fails', () => gatewayFetch.mockRejectedValue(upstreamError(503))],
+      ['the template list is not an array', () => gatewayFetch.mockResolvedValue({ list: TEMPLATES })],
+      ['no template has the id', () => gatewayFetch.mockResolvedValue([{ ID: 'another-template', Name: 'ASWF Style' }])],
+    ])('leaves the name empty and still answers when %s', async (_case, arrange) => {
+      arrange();
+
+      await expect(service.getClaGroupDetail(req(), SUMMARY)).resolves.toMatchObject({ templateName: '', claGroupId: CLA_GROUP_ID });
+    });
+
+    it('reads the template list as the impersonated user while impersonating', async () => {
+      isImpersonating.mockReturnValue(true);
+
+      await service.getClaGroupDetail(req(), SUMMARY);
+
+      expect(gatewayFetch.mock.calls[0][2].bearerToken).toBe('v2-token');
     });
   });
 

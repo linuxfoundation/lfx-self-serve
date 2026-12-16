@@ -123,6 +123,42 @@ describe('PublicProfileHeroRedesignComponent', () => {
     expect(query('hero-avatar-fallback')).not.toBeNull();
   });
 
+  it('prefers the Bio over the legacy About', async () => {
+    const { host, query } = await render(BASIC, '**Old** about');
+
+    expect(query('hero-bio')?.textContent).toBe('I build compilers.');
+    expect(host.querySelector('lfx-markdown-renderer')).toBeNull();
+  });
+
+  it('falls back to the legacy About when there is no Bio', async () => {
+    const { query } = await render({ ...BASIC, Bio: '' }, '**Old** about');
+
+    expect(query('hero-bio')?.querySelector('lfx-markdown-renderer')).not.toBeNull();
+    expect(query('hero-bio')?.querySelector('lfx-markdown-renderer strong')?.textContent).toBe('Old');
+    expect(query('hero-bio')?.textContent?.trim()).toBe('Old about');
+  });
+
+  it('treats a whitespace-only Bio as empty and shows the legacy About', async () => {
+    const { query } = await render({ ...BASIC, Bio: '   ' }, 'Old about');
+
+    expect(query('hero-bio')?.querySelector('lfx-markdown-renderer')).not.toBeNull();
+    expect(query('hero-bio')?.textContent?.trim()).toBe('Old about');
+  });
+
+  it("keeps the Bio's line breaks", async () => {
+    const bio = 'I build compilers.\n\nI also teach.';
+    const { query } = await render({ ...BASIC, Bio: bio });
+
+    expect(query('hero-bio')?.classList.contains('whitespace-pre-line')).toBe(true);
+    expect(query('hero-bio')?.textContent).toBe(bio);
+  });
+
+  it('shows no bio block when there is neither a Bio nor an About', async () => {
+    const { query } = await render({ ...BASIC, Bio: '' });
+
+    expect(query('hero-bio')).toBeNull();
+  });
+
   it('shows the person icon when there is no photo', async () => {
     const { query } = await render({ Name: 'Ada Lovelace' });
 

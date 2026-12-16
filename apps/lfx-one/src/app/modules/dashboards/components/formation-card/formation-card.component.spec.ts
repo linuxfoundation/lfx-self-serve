@@ -5,6 +5,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { FormationCardRecord, Project, ProjectSettings } from '@lfx-one/shared/interfaces';
 import { getFormationSubStageLabel } from '@lfx-one/shared/utils';
+import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
 import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
@@ -99,6 +100,7 @@ describe('FormationCardComponent', () => {
       imports: [FormationCardComponent],
       providers: [
         { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: FormationService, useValue: { updateFormationSources: vi.fn() } },
         {
           provide: ProjectService,
           useValue: {
@@ -289,6 +291,8 @@ describe('FormationCardComponent', () => {
     let updateFormationRecord: ReturnType<typeof vi.fn>;
     let messageAdd: ReturnType<typeof vi.fn>;
     let putRequest: Subject<Project>;
+    let updateFormationSources: ReturnType<typeof vi.fn>;
+    let sourcesRequest: Subject<{ formation_committee_uid: string | null; formation_mailing_list_uid: string | null }>;
 
     async function renderWithInput(value: FormationCardRecord, admin: { sfid?: string | null; auditor?: boolean } = {}): Promise<void> {
       TestBed.resetTestingModule();
@@ -297,6 +301,8 @@ describe('FormationCardComponent', () => {
       refreshActiveProject = vi.fn();
       putRequest = new Subject<Project>();
       updateFormationRecord = vi.fn(() => putRequest);
+      sourcesRequest = new Subject<{ formation_committee_uid: string | null; formation_mailing_list_uid: string | null }>();
+      updateFormationSources = vi.fn(() => sourcesRequest);
       messageAdd = vi.fn();
       getProjectSpy = vi.fn(() => of(project('Formation - Engaged', { auditor: admin.auditor ?? false })));
       getProjectSfidSpy = vi.fn(() => of(admin.sfid ?? null));
@@ -315,6 +321,7 @@ describe('FormationCardComponent', () => {
           { provide: ProjectContextService, useValue: throwingProjectContext() },
           { provide: UiDrawerService, useValue: { open: openDrawer } },
           { provide: MessageService, useValue: { add: messageAdd } },
+          { provide: FormationService, useValue: { updateFormationSources } },
         ],
       }).compileComponents();
 
@@ -371,7 +378,11 @@ describe('FormationCardComponent', () => {
     });
 
     interface DrawerConfig {
-      data: { projectUid: string; save: (changes: { legal_entity_name: string }) => Observable<void> };
+      data: {
+        projectUid: string;
+        save: (changes: { legal_entity_name: string }) => Observable<void>;
+        saveSources: (changes: { formation_committee_uid?: string; formation_mailing_list_uid?: string }) => Observable<void>;
+      };
       canClose: () => boolean;
     }
     async function openEditDrawer(value = formation()): Promise<DrawerConfig> {
@@ -385,7 +396,7 @@ describe('FormationCardComponent', () => {
     it('opens the edit drawer through UiDrawerService with the project uid and a save callback', async () => {
       const config = await openEditDrawer();
 
-      expect(config.data).toEqual({ projectUid: 'child-uid', save: expect.any(Function) });
+      expect(config.data).toEqual({ projectUid: 'child-uid', save: expect.any(Function), saveSources: expect.any(Function) });
     });
 
     it('owns the write: the PUT runs once, refreshes the active project, tells the host and toasts, with the drawer only listening', async () => {
@@ -403,6 +414,33 @@ describe('FormationCardComponent', () => {
       expect(saved).toHaveBeenCalledOnce();
       expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
       expect(outcome).toHaveBeenCalledOnce();
+    });
+
+    it('owns the markers write too: runs it once, toasts, and does not refresh the project record', async () => {
+      const config = await openEditDrawer();
+      const saved = vi.fn();
+      fixture.componentInstance.recordSaved.subscribe(saved);
+      const outcome = vi.fn();
+
+      config.data.saveSources({ formation_committee_uid: 'committee-1' }).subscribe(outcome);
+      expect(updateFormationSources).toHaveBeenCalledWith('child-uid', { formation_committee_uid: 'committee-1' });
+
+      sourcesRequest.next({ formation_committee_uid: 'committee-1', formation_mailing_list_uid: null });
+      expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+      expect(refreshActiveProject).not.toHaveBeenCalled();
+      expect(saved).not.toHaveBeenCalled();
+      expect(outcome).toHaveBeenCalledOnce();
+    });
+
+    it('completes the markers write even if the drawer is destroyed mid-PUT', async () => {
+      const config = await openEditDrawer();
+
+      config.data.saveSources({ formation_committee_uid: '' }).subscribe().unsubscribe();
+      drawerClosed.next(undefined);
+      expect(sourcesRequest.observed).toBe(true);
+
+      sourcesRequest.next({ formation_committee_uid: null, formation_mailing_list_uid: null });
+      expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
     });
 
     it('completes the write and runs the refreshes even if the drawer is destroyed mid-PUT', async () => {

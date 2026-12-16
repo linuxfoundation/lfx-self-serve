@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { LensItem } from '@lfx-one/shared/interfaces';
 import { FavoriteProjectsService } from '@services/favorite-projects.service';
@@ -39,8 +39,12 @@ describe('ProjectSelectorComponent ordering', () => {
   ];
 
   let fixture: ComponentFixture<ProjectSelectorComponent>;
+  const curatedRequestLoad = vi.fn();
+  const curatedSetSearchTerm = vi.fn();
 
   beforeEach(async () => {
+    curatedRequestLoad.mockClear();
+    curatedSetSearchTerm.mockClear();
     await TestBed.configureTestingModule({
       imports: [ProjectSelectorComponent],
       providers: [
@@ -54,8 +58,9 @@ describe('ProjectSelectorComponent ordering', () => {
             items: () => signal<LensItem[]>([]),
             hasMore: () => signal(false),
             loading: () => signal(false),
-            setSearchTerm: () => undefined,
+            setSearchTerm: curatedSetSearchTerm,
             loadNextPage: () => undefined,
+            requestLoad: curatedRequestLoad,
           },
         },
         // No persona grants: every item lands in the same role tier, so browse order collapses to
@@ -133,6 +138,25 @@ describe('ProjectSelectorComponent ordering', () => {
     expect(fixture.componentInstance.isPanelOpen()).toBe(false);
     expect(renderedSlugs()).toEqual([]);
   });
+
+  it('never asks NavigationService for a list in curated mode, on open or prefetch (#6981)', () => {
+    const trigger = fixture.nativeElement.querySelector('[data-testid="project-selector"]') as HTMLButtonElement;
+    trigger.dispatchEvent(new Event('pointerenter'));
+    trigger.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    expect(curatedRequestLoad).not.toHaveBeenCalled();
+  });
+
+  it('leaves the navigation lists alone when hybrid mode turns on while a curated panel is searching (#6981)', async () => {
+    await search('cloud');
+    expect(fixture.componentInstance.isPanelOpen()).toBe(true);
+
+    fixture.componentRef.setInput('hybridMode', true);
+    await fixture.whenStable();
+
+    expect(curatedSetSearchTerm).not.toHaveBeenCalled();
+    expect(curatedRequestLoad).not.toHaveBeenCalled();
+  });
 });
 
 /**
@@ -151,6 +175,7 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
 
   let fixture: ComponentFixture<ProjectSelectorComponent>;
   let resultsTerm: ReturnType<typeof signal<string>>;
+  let requestLoad: ReturnType<typeof vi.fn>;
 
   // Nav mode (unlike curated) runs the sidebar-relative panel alignment on popover show, which
   // reads `window.matchMedia` — absent in jsdom. Reporting no match takes the early return, so the
@@ -164,25 +189,31 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
     favoriteProjectsServiceStub.state.set({ data: new Set(uids), loading: false, readOnly: false, error: null });
   }
 
-  async function build(hybrid: boolean): Promise<void> {
+  async function build(hybrid: boolean, emptyWithMore = false): Promise<void> {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     resultsTerm = signal('');
+    requestLoad = vi.fn();
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
+      deferBlockBehavior: DeferBlockBehavior.Manual,
       imports: [ProjectSelectorComponent],
       providers: [
         provideNoopAnimations(),
         {
           provide: NavigationService,
           useValue: {
-            items: (lens: string) => signal(lens === 'foundation' ? foundations : projects),
-            hasMore: () => signal(false),
+            items: (lens: string) => {
+              if (emptyWithMore) return signal([]);
+              return signal(lens === 'foundation' ? foundations : projects);
+            },
+            hasMore: () => signal(emptyWithMore),
             loading: () => signal(false),
             // Both lenses are searched with the same term and share this signal, mirroring the
             // parallel dispatch the component performs in hybrid mode.
             resultsTerm: () => resultsTerm,
-            setSearchTerm: () => undefined,
-            loadNextPage: () => undefined,
+            setSearchTerm: vi.fn(),
+            loadNextPage: vi.fn(),
+            requestLoad,
           },
         },
         {
@@ -292,5 +323,113 @@ describe('ProjectSelectorComponent nav-backed ordering', () => {
     // but each group keeps its own relevance order and nothing is nested out of view (GH-2030).
     expect(nestedSlugs()).toEqual([]);
     expect(renderedSlugs()).toEqual(['zeta-foundation', 'alpha-foundation', 'zeta-project', 'alpha-project']);
+  });
+
+  // The list loads on demand (#6981): the panel opening, or the pointer or focus reaching its trigger, asks for it.
+  describe('on-demand list requests (#6981)', () => {
+    function trigger(): HTMLButtonElement {
+      return fixture.nativeElement.querySelector('[data-testid="project-selector"]') as HTMLButtonElement;
+    }
+
+    it("requests the selector's lens when the panel opens", async () => {
+      await build(false);
+
+      expect(requestLoad).toHaveBeenCalledTimes(1);
+      expect(requestLoad).toHaveBeenCalledWith('project', 'open');
+    });
+
+    it('requests both lenses when the hybrid merged selector opens', async () => {
+      await build(true);
+
+      expect(requestLoad.mock.calls).toEqual([
+        ['foundation', 'open'],
+        ['project', 'open'],
+      ]);
+    });
+
+    it('prefetches when the pointer or keyboard focus reaches the trigger', async () => {
+      await build(false);
+      requestLoad.mockClear();
+
+      trigger().dispatchEvent(new Event('pointerenter'));
+      trigger().dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+      expect(requestLoad.mock.calls).toEqual([
+        ['project', 'prefetch'],
+        ['project', 'prefetch'],
+      ]);
+    });
+
+    it('requests both lenses when hybrid mode turns on while the panel is open', async () => {
+      await build(false);
+      requestLoad.mockClear();
+
+      fixture.componentRef.setInput('hybridMode', true);
+      await fixture.whenStable();
+
+      expect(requestLoad.mock.calls).toEqual([
+        ['foundation', 'open'],
+        ['project', 'open'],
+      ]);
+    });
+
+    it('synchronizes the active search only from the open popover when hybrid mode turns on', async () => {
+      await build(false);
+      await type('acme');
+      const hiddenSelector = TestBed.createComponent(ProjectSelectorComponent);
+      hiddenSelector.componentRef.setInput('lens', 'project');
+      // The desktop and mobile navbars mirror one layout-owned backdrop flag.
+      hiddenSelector.componentRef.setInput('isPanelOpen', fixture.componentInstance.isPanelOpen());
+      await hiddenSelector.whenStable();
+      expect(hiddenSelector.componentInstance.isPanelOpen()).toBe(true);
+
+      const navigation = TestBed.inject(NavigationService);
+      vi.mocked(navigation.setSearchTerm).mockClear();
+      requestLoad.mockClear();
+
+      fixture.componentRef.setInput('hybridMode', true);
+      hiddenSelector.componentRef.setInput('hybridMode', true);
+      await fixture.whenStable();
+      await hiddenSelector.whenStable();
+
+      expect(vi.mocked(navigation.setSearchTerm).mock.calls).toEqual([
+        ['foundation', 'acme'],
+        ['project', 'acme'],
+      ]);
+      expect(requestLoad).not.toHaveBeenCalled();
+    });
+
+    it('loads a continuation when an empty filtered page has more results', async () => {
+      // jsdom has no viewport observer; the test explicitly renders the defer block below.
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          public observe = vi.fn();
+          public unobserve = vi.fn();
+          public disconnect = vi.fn();
+        }
+      );
+      await build(false, true);
+      const blocks = await fixture.getDeferBlocks();
+      expect(blocks).toHaveLength(1);
+      await blocks[0].render(DeferBlockState.Complete);
+      await fixture.whenStable();
+
+      expect(TestBed.inject(NavigationService).loadNextPage).toHaveBeenCalledWith('project');
+      expect(document.body.querySelector('[data-testid="project-selector-empty-continuation"]')).not.toBeNull();
+    });
+
+    it('stays lazy when hybrid mode turns on while the panel is closed', async () => {
+      await build(false);
+      trigger().click();
+      await fixture.whenStable();
+      expect(fixture.componentInstance.isPanelOpen()).toBe(false);
+      requestLoad.mockClear();
+
+      fixture.componentRef.setInput('hybridMode', true);
+      await fixture.whenStable();
+
+      expect(requestLoad).not.toHaveBeenCalled();
+    });
   });
 });

@@ -140,7 +140,7 @@
             data-testid="votes-table-empty-state">
           </lfx-empty-state>
         }
-      } @else {
+      } @else if (!rowsChrome()) {
         <lfx-table
           [value]="displayedVotes()"
           [paginator]="displayedVotes().length > 0 && !paginationLoading()"
@@ -251,6 +251,64 @@
             }
           </ng-template>
         </lfx-table>
+      } @else if (loading()) {
+        <div class="flex items-center justify-center gap-2 py-8" role="status" aria-busy="true" data-testid="votes-list-loading">
+          <lfx-ui-spinner [size]="20" aria-hidden="true" />
+          <span>Loading {{ voteLabel.plural.toLowerCase() }}…</span>
+        </div>
+      } @else {
+        <!-- Redesigned grouped rows (#7101). Exact [Npx] design values (votes-list-modern-v3 .sections/.shead/.list/.foot): rem undershoots at the 14px root. -->
+        <!-- The @container sizes each row's columns; the actions, ⋮ menu and dialogs are this table's own, projected into the row. -->
+        <div class="@container flex flex-col gap-[22px]" data-testid="votes-list">
+          @for (section of listSections(); track section.key) {
+            <section
+              class="flex flex-col gap-[8px]"
+              [attr.aria-labelledby]="section.key ? 'votes-list-group-label-' + section.key : null"
+              [attr.data-testid]="section.key ? 'votes-list-group-' + section.key : 'votes-list-flat'">
+              @if (section.label) {
+                <div class="flex items-center gap-2 px-[2px]">
+                  <h2
+                    [id]="'votes-list-group-label-' + section.key"
+                    class="m-0 text-[11px] font-semibold uppercase tracking-[.08em]"
+                    [class]="section.urgent ? 'text-red-700' : 'text-gray-600'"
+                    [attr.data-testid]="'votes-list-group-label-' + section.key">
+                    {{ section.label }}
+                  </h2>
+                  <span class="text-[11px] tabular-nums text-gray-400" [attr.data-testid]="'votes-list-group-count-' + section.key"
+                    >{{ section.rows.length }}<span class="sr-only"> {{ section.rows.length === 1 ? 'vote' : 'votes' }}</span></span
+                  >
+                </div>
+              }
+              <ul class="m-0 list-none overflow-hidden rounded-xl border border-gray-200 bg-white p-0">
+                @for (view of section.rows; track view.row.uid) {
+                  <li class="border-t border-gray-100 first:border-t-0">
+                    <lfx-vote-list-row [view]="view" [viewerTimezone]="viewerTimezone" [groupLinkState]="groupLinkState()" (viewVote)="openListRow(view.row)">
+                      <span voteRowTitleSuffix class="contents">
+                        @if (sendingSummaryUids().has(view.row.uid)) {
+                          <ng-container *ngTemplateOutlet="sendingSummaryStatus; context: { $implicit: view.row }" />
+                        }
+                      </span>
+                      <span voteRowDeadlineSuffix class="contents">
+                        <ng-container *ngTemplateOutlet="endedEarlyInfo; context: { $implicit: view.row }" />
+                      </span>
+                      <div voteRowActions>
+                        <ng-container *ngTemplateOutlet="listRowActions; context: { $implicit: view }" />
+                      </div>
+                    </lfx-vote-list-row>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+          @if (displayedVotes().length > 0) {
+            <div class="flex flex-wrap items-center justify-between gap-2 px-[2px] text-[12px] text-gray-500" data-testid="votes-list-footer">
+              @if (!paginationLoading() && !listPaged() && resultsComplete()) {
+                <span data-testid="votes-list-footer-count">Showing {{ listFooter().shown }} of {{ listFooter().total }} {{ listFooter().noun }}</span>
+              }
+              <span data-testid="votes-list-footer-zone">Times in your time zone ({{ listFooter().zone }})</span>
+            </div>
+          }
+        </div>
       }
     </div>
   } @else {
@@ -262,6 +320,18 @@
         subtitle="Votes you've been invited to participate in will appear here.">
       </lfx-empty-state>
     </div>
+  }
+  @if (chrome() === 'rows' && lazy()) {
+    <!-- Keep keyboard focus in the pager while foreground reloads replace the rows. -->
+    <lfx-ui-pagination
+      #listPager
+      class="mt-[22px] px-5 pb-5"
+      [total]="totalRecords()"
+      [pageSize]="rowsPerPage()"
+      [page]="listPage()"
+      [showInfo]="!paginationLoading()"
+      [attr.aria-disabled]="loading() || paginationLoading()"
+      (pageChange)="onListPageChange($event, listPager)" />
   }
 </lfx-card>
 
@@ -369,19 +439,7 @@
         [attr.aria-label]="(vote.end_time | voteDeadline: viewerTimezone) + ' (' + (vote.end_time | longTimezone: viewerTimezone) + ')'">
         {{ vote.end_time | voteDeadline: viewerTimezone }}
       </span>
-      @if (vote.endedEarlyTooltip; as earlyCloseTooltip) {
-        <button
-          type="button"
-          (click)="$event.stopPropagation()"
-          class="inline-flex items-center justify-center max-sm:min-w-[44px] max-sm:min-h-[44px] max-sm:-my-3 p-0 border-0 bg-transparent text-slate-400 hover:text-slate-600 cursor-help"
-          [pTooltip]="earlyCloseTooltip"
-          tooltipEvent="both"
-          tooltipPosition="top"
-          [attr.aria-label]="earlyCloseTooltip"
-          [attr.data-testid]="'votes-ended-early-info-' + vote.uid">
-          <i class="fa-light fa-circle-info text-sm pointer-events-none"></i>
-        </button>
-      }
+      <ng-container *ngTemplateOutlet="endedEarlyInfo; context: { $implicit: vote }" />
     </span>
   } @else if (vote.status === PollStatus.DISABLED) {
     <span class="text-sm text-gray-700">Draft</span>
@@ -404,6 +462,24 @@
     </div>
   } @else {
     <span class="text-sm text-gray-700">-</span>
+  }
+</ng-template>
+
+<!-- Shared by the table's Due cell and the redesigned row's deadline column (#7101). -->
+<ng-template #endedEarlyInfo let-vote>
+  @if (vote.status === PollStatus.ENDED && vote.endedEarlyTooltip) {
+    @let earlyCloseTooltip = vote.endedEarlyTooltip;
+    <button
+      type="button"
+      (click)="$event.stopPropagation()"
+      class="inline-flex items-center justify-center max-sm:min-w-[44px] max-sm:min-h-[44px] max-sm:-my-3 p-0 border-0 bg-transparent text-slate-400 hover:text-slate-600 cursor-help"
+      [pTooltip]="earlyCloseTooltip"
+      tooltipEvent="both"
+      tooltipPosition="top"
+      [attr.aria-label]="earlyCloseTooltip"
+      [attr.data-testid]="'votes-ended-early-info-' + vote.uid">
+      <i class="fa-light fa-circle-info text-sm pointer-events-none"></i>
+    </button>
   }
 </ng-template>
 
@@ -494,6 +570,119 @@
         [ariaExpanded]="rowActionMenuOpen() && rowActionMenuVoteUid() === vote.uid"
         [attr.data-testid]="'votes-more-' + vote.uid"
         (onClick)="toggleRowActionMenu($event, vote, rowActionMenu)">
+      </lfx-button>
+    }
+  </div>
+</ng-template>
+
+<!-- Redesigned rows' persona actions (#7201): the reminder bell, one primary action from getVoteListRowAction, a draft's Delete and today's ⋮.
+     The full-chrome actionsCell above stays for the flag-off page and the group Votes tab. Every control is a button or link, so the row's
+     own click handler leaves it alone. -->
+<ng-template #listRowActions let-view>
+  <div #actions class="flex items-center justify-end gap-1">
+    @let focused = focusedReminder();
+    @if (view.remindCount ?? (focused?.uid === view.row.uid ? focused?.count : null); as count) {
+      @let remindLabel = 'Remind ' + count + (count === 1 ? ' voter' : ' voters');
+      <lfx-button
+        icon="fa-light fa-bell"
+        [label]="count.toString()"
+        [text]="true"
+        [rounded]="true"
+        severity="secondary"
+        size="small"
+        [styleClass]="moreButtonClass() + ' focus-visible:![outline:2px_solid_currentColor] focus-visible:![outline-offset:-2px]'"
+        [ariaLabel]="remindLabel"
+        [tooltip]="remindLabel"
+        (onClick)="onReminderBellClick(view.row)"
+        (focusin)="onReminderBellFocus($event, view.row.uid, count, actions)"
+        (focusout)="focusedReminder.set(null)"
+        [attr.data-testid]="'votes-remind-' + view.row.uid">
+      </lfx-button>
+    }
+    @switch (view.action) {
+      @case (rowAction.VOTE) {
+        <lfx-button
+          label="Vote"
+          icon="fa-light fa-check-to-slot"
+          severity="primary"
+          size="small"
+          [styleClass]="actionButtonClass()"
+          (onClick)="onViewVote(view.row.uid)"
+          [attr.data-testid]="'votes-cast-' + view.row.uid">
+        </lfx-button>
+      }
+      @case (rowAction.REVIEW) {
+        <lfx-button
+          label="Review"
+          severity="secondary"
+          [outlined]="true"
+          size="small"
+          [styleClass]="actionButtonClass()"
+          (onClick)="onViewVote(view.row.uid)"
+          [attr.data-testid]="'votes-review-' + view.row.uid">
+        </lfx-button>
+      }
+      @case (rowAction.VIEW) {
+        <lfx-button
+          label="View"
+          data-reminder-focus-fallback
+          severity="secondary"
+          [outlined]="true"
+          size="small"
+          [styleClass]="actionButtonClass()"
+          (onClick)="onViewVote(view.row.uid)"
+          [attr.data-testid]="'votes-view-' + view.row.uid">
+        </lfx-button>
+      }
+      @case (rowAction.EDIT) {
+        <lfx-button
+          label="Edit"
+          severity="secondary"
+          [outlined]="true"
+          size="small"
+          [styleClass]="actionButtonClass()"
+          [routerLink]="view.row.editCommands"
+          [queryParams]="view.row.editQueryParams"
+          (onClick)="$event.stopPropagation()"
+          [attr.data-testid]="'votes-edit-' + view.row.uid">
+        </lfx-button>
+        <lfx-button
+          label="Delete"
+          severity="danger"
+          size="small"
+          [text]="true"
+          [styleClass]="actionButtonClass()"
+          (onClick)="onDeleteVote(view.row)"
+          [disabled]="isDeleting()"
+          [attr.data-testid]="'votes-delete-' + view.row.uid">
+        </lfx-button>
+      }
+      @case (rowAction.RESULTS) {
+        <lfx-button
+          label="Results"
+          icon="fa-light fa-chart-bar"
+          severity="secondary"
+          [outlined]="true"
+          size="small"
+          [styleClass]="actionButtonClass()"
+          (onClick)="onViewResults(view.row.uid)"
+          [attr.data-testid]="'votes-results-' + view.row.uid">
+        </lfx-button>
+      }
+    }
+    @if (view.row.status !== PollStatus.DISABLED) {
+      <lfx-button
+        icon="fa-light fa-ellipsis-vertical"
+        [styleClass]="moreButtonClass()"
+        [text]="true"
+        [rounded]="true"
+        size="small"
+        severity="secondary"
+        ariaLabel="More actions"
+        ariaHaspopup="menu"
+        [ariaExpanded]="rowActionMenuOpen() && rowActionMenuVoteUid() === view.row.uid"
+        [attr.data-testid]="'votes-more-' + view.row.uid"
+        (onClick)="toggleRowActionMenu($event, view.row, rowActionMenu)">
       </lfx-button>
     }
   </div>

@@ -36,6 +36,7 @@ import {
   getGroupCreatedToast,
   getGroupEditLink,
   getGroupRoleLabel,
+  splitGroupName,
   getMissingCommitteeMemberRequirements,
   getSelectableMeetingCommittees,
   getMissingStagedMemberDetails,
@@ -911,6 +912,16 @@ describe('canGroupGrantSocialListening', () => {
   });
 });
 
+describe('splitGroupName', () => {
+  it.each([
+    ['Docs', { nameLead: '', nameLast: 'Docs' }],
+    ['Docs Working Group', { nameLead: 'Docs Working ', nameLast: 'Group' }],
+    ['  Docs WG  ', { nameLead: 'Docs ', nameLast: 'WG' }],
+  ])('splits %j before its last word', (name, parts) => {
+    expect(splitGroupName(name)).toEqual(parts);
+  });
+});
+
 describe('getGroupRoleLabel', () => {
   it.each([
     [CommitteeMemberRole.CHAIR, 'Chair'],
@@ -962,6 +973,13 @@ describe('getGroupCreatedToast', () => {
     [2, false, 2, 'warning', '“TSC” · the mailing list couldn’t be linked · 2 members couldn’t be added'],
   ])('describes %i staged, linked %s, %i failed', (total, linked, failed, variant, description) => {
     expect(getGroupCreatedToast('TSC', total, linked, failed)).toMatchObject({ variant, description });
+  });
+
+  it('tells the user to link again when the list changed after it was picked', () => {
+    expect(getGroupCreatedToast('TSC', 0, false, 0, true)).toMatchObject({
+      variant: 'warning',
+      description: '“TSC” · the mailing list changed after it was picked, so it wasn’t linked — link it again from the group settings',
+    });
   });
 });
 

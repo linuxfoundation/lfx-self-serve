@@ -6452,8 +6452,9 @@ export interface GoogleDemandGenVideoCreative {
 /**
  * One named Demand Gen ad group (#5226), typed to an entry of `googleAdsConfig.demandGenAdGroups`
  * (`internal/dispatch/googleads.go`'s `googleAdsDemandGenAdGroupConfig`, #460). campaign-service names
- * the group `<event name> - Display | <name>` and gives it one ad from exactly one of the two creatives,
- * or several from {@link ads} instead.
+ * the group by `<name>` alone on a convention-named campaign (linuxfoundation/lfx-v2-campaign-service#767),
+ * `<event name> - Demand Gen | <name>` otherwise, and gives it one ad from exactly one of the two
+ * creatives, or several from {@link ads} instead.
  *
  * `audience` is the group's one Google Ads Audience (#5244), sent only when one was picked.
  * `demographics` (linuxfoundation/lfx-v2-campaign-service#518) is built into an Audience of the group's

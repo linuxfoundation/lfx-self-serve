@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX, USER_MEETINGS_INCLUDE_ATTENDANCE, USER_PAST_MEETINGS_INCLUDE_ARTIFACTS } from '@lfx-one/shared/constants';
+import {
+  HTTP_HEADERS,
+  PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX,
+  USER_MEETINGS_INCLUDE_ATTENDANCE,
+  USER_PAST_MEETINGS_INCLUDE_ARTIFACTS,
+} from '@lfx-one/shared/constants';
 import {
   AttachmentCategory,
   AttachmentDownloadUrlResponse,
@@ -690,6 +695,52 @@ export class PastMeetingController {
   }
 
   /**
+   * GET /past-meetings/:uid/summary/:summaryUid
+   * @description Returns one summary with its `ETag` header. The summary list comes from the query
+   * service and carries no ETag, so this is read when someone starts editing a summary and the ETag
+   * is sent back as `If-Match` on the save.
+   */
+  public async getPastMeetingSummaryRecord(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid, summaryUid } = req.params;
+    const startTime = logger.startOperation(req, 'get_past_meeting_summary_record', {
+      past_meeting_id: uid,
+      summary_uid: summaryUid,
+    });
+
+    try {
+      if (
+        !validateUidParameter(uid, req, next, {
+          operation: 'get_past_meeting_summary_record',
+          service: 'past_meeting_controller',
+        }) ||
+        !validateUidParameter(summaryUid, req, next, {
+          operation: 'get_past_meeting_summary_record',
+          service: 'past_meeting_controller',
+        })
+      ) {
+        return;
+      }
+
+      const { summary, etag } = await this.meetingService.getPastMeetingSummaryWithEtag(req, uid, summaryUid);
+      if (etag !== undefined) {
+        res.set(HTTP_HEADERS.ETAG, etag);
+        // The ETag is a revision to send back as If-Match, not a cache validator: never let a browser reuse an old body.
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
+      }
+
+      logger.success(req, 'get_past_meeting_summary_record', startTime, {
+        past_meeting_id: uid,
+        summary_uid: summaryUid,
+        has_etag: etag !== undefined,
+      });
+
+      res.json(summary);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * PUT /past-meetings/:uid/summary/:summaryUid
    */
   public async updatePastMeetingSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -726,7 +777,7 @@ export class PastMeetingController {
       }
 
       // Update the summary
-      const updatedSummary = await this.meetingService.updatePastMeetingSummary(req, uid, summaryUid, body);
+      const updatedSummary = await this.meetingService.updatePastMeetingSummary(req, uid, summaryUid, body, req.get(HTTP_HEADERS.IF_MATCH));
 
       // Log the success
       logger.success(req, 'update_past_meeting_summary', startTime, {
@@ -1028,6 +1079,52 @@ export class PastMeetingController {
       await this.meetingService.deletePastMeetingTranscript(req, uid);
 
       logger.success(req, 'delete_past_meeting_transcript', startTime, { past_meeting_id: uid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /past-meetings/:uid/recording/restore
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async restorePastMeetingRecording(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'restore_past_meeting_recording', { past_meeting_id: uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'restore_past_meeting_recording', service: 'past_meeting_controller' })) {
+        return;
+      }
+
+      await this.meetingService.restorePastMeetingRecording(req, uid);
+
+      logger.success(req, 'restore_past_meeting_recording', startTime, { past_meeting_id: uid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /past-meetings/:uid/transcript/restore
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async restorePastMeetingTranscript(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'restore_past_meeting_transcript', { past_meeting_id: uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'restore_past_meeting_transcript', service: 'past_meeting_controller' })) {
+        return;
+      }
+
+      await this.meetingService.restorePastMeetingTranscript(req, uid);
+
+      logger.success(req, 'restore_past_meeting_transcript', startTime, { past_meeting_id: uid });
 
       res.status(204).send();
     } catch (error) {

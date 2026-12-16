@@ -13,6 +13,7 @@ import {
   MENTORSHIP_ADMIN_MENTOR_INVITE_LFID_MAX_LENGTH,
   MENTORSHIP_ADMIN_MENTEE_STATUS_FILTERS,
   MENTORSHIP_ADMIN_MENTEE_TABS,
+  MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_PREFIXES,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_HEADER,
   MENTORSHIP_ADMIN_MENTEES_MAX_LIMIT,
@@ -196,8 +197,9 @@ export class MentorshipAdminController {
   // Auth: logged-in user required (401 otherwise). Open while impersonating, since it is a read. `type` is the tab
   // (`current` or `past`) and `status` one of that tab's status filters, or absent for all of them, as on the read
   // (400 otherwise). Upstream's 403 for a caller who does not manage the program passes through. An export that stopped at
-  // the page cap still sends the rows it read, with `X-Export-Truncated` set to their count so the page can warn. Only
-  // the program id, the tab, the status and the row count are logged, never a mentee.
+  // the page cap still sends the rows it read, with `X-Export-Truncated` set to their count so the page can warn; one whose
+  // term task read stopped at the page cap sets `X-Export-File-Links-Truncated: true`, as some file links may be missing.
+  // Only the program id, the tab, the status and the row count are logged, never a mentee.
   public async exportProgramMentees(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'export_mentorship_admin_program_mentees';
     const startTime = logger.startOperation(req, operation);
@@ -210,9 +212,9 @@ export class MentorshipAdminController {
       const programId = this.requireUuidParam(req, 'programId', operation);
 
       const { type, status } = this.parseMenteeTabAndStatus(req, operation);
-      const { csv, count, truncated } = await this.mentorshipAdminService.exportProgramMentees(req, programId, type, status);
+      const { csv, count, truncated, fileLinksTruncated } = await this.mentorshipAdminService.exportProgramMentees(req, programId, type, status);
 
-      logger.success(req, operation, startTime, { programId, type, status, result_count: count, truncated });
+      logger.success(req, operation, startTime, { programId, type, status, result_count: count, truncated, file_links_truncated: fileLinksTruncated });
       res.setHeader('Cache-Control', 'private, no-store');
       if (count === 0) {
         res.status(204).end();
@@ -222,6 +224,7 @@ export class MentorshipAdminController {
       res.setHeader('Content-Disposition', contentDispositionAttachment(`${MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_PREFIXES[type]}-${status ?? 'all'}.csv`));
       res.setHeader('X-Content-Type-Options', 'nosniff');
       if (truncated) res.setHeader(MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_HEADER, String(count));
+      if (fileLinksTruncated) res.setHeader(MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER, 'true');
       // The byte order mark lets Excel read the names as UTF-8.
       res.send(`\ufeff${csv}`);
     } catch (error) {

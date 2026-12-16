@@ -6,6 +6,7 @@ import {
   VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT,
   VOTE_FGA_TUPLE_PROPAGATION_GRACE_MS,
   VOTE_GROUP_FILTER_MAX,
+  HTTP_HEADERS,
   VOTE_REMINDER_INACTIVE,
   VOTE_REMINDER_PRECHECK_FAILED,
   VOTE_REMINDER_SELECTION_STALE,
@@ -424,14 +425,30 @@ export class VoteService {
   /**
    * Fetches a single vote by UID. `includeProject` enriches the payload with the vote's project fields
    * (slug/name/is_foundation) so clients can reconcile project context from the vote itself.
+   * `onEtag` receives the vote's ETag (its revision) when upstream sends one; response headers are read only then.
    */
-  public async getVoteById(req: Request, voteUid: string, options: { includeProject?: boolean; includeWriter?: boolean } = {}): Promise<Vote> {
-    const { includeProject = false, includeWriter = false } = options;
+  public async getVoteById(
+    req: Request,
+    voteUid: string,
+    options: { includeProject?: boolean; includeWriter?: boolean; onEtag?: (etag: string) => void } = {}
+  ): Promise<Vote> {
+    const { includeProject = false, includeWriter = false, onEtag } = options;
     logger.debug(req, 'get_vote_by_id', 'Fetching vote by ID', {
       vote_uid: voteUid,
     });
 
-    const vote = await this.microserviceProxy.proxyRequest<Vote>(req, 'LFX_V2_SERVICE', `/votes/${this.encodeVoteUid(voteUid)}`, 'GET');
+    const votePath = `/votes/${this.encodeVoteUid(voteUid)}`;
+    let vote: Vote;
+    if (onEtag) {
+      const upstream = await this.microserviceProxy.proxyRequestWithResponse<Vote>(req, 'LFX_V2_SERVICE', votePath, 'GET');
+      vote = upstream.data;
+      const etag = this.readEtag(upstream.headers);
+      if (etag !== undefined) {
+        onEtag(etag);
+      }
+    } else {
+      vote = await this.microserviceProxy.proxyRequest<Vote>(req, 'LFX_V2_SERVICE', votePath, 'GET');
+    }
 
     if (!vote || !vote.uid) {
       throw new ResourceNotFoundError('Vote', voteUid, {
@@ -484,13 +501,23 @@ export class VoteService {
   }
 
   /**
-   * Updates a vote directly via microservice proxy
+   * Updates a vote directly via microservice proxy.
+   * @description `ifMatch` is the ETag the caller's edit form was built from; upstream refuses the write with 412 if the
+   * vote changed since. Without one the update stays unconditional, which is also what happens before ITX serves ETags.
    */
-  public async updateVote(req: Request, voteUid: string, voteData: UpdateVoteRequest): Promise<Vote> {
+  public async updateVote(req: Request, voteUid: string, voteData: UpdateVoteRequest, ifMatch?: string): Promise<Vote> {
     const sanitizedPayload = logger.sanitize({ voteData });
     logger.debug(req, 'update_vote', 'Updating vote payload', sanitizedPayload);
 
-    const vote = await this.microserviceProxy.proxyRequest<Vote>(req, 'LFX_V2_SERVICE', `/votes/${this.encodeVoteUid(voteUid)}`, 'PUT', undefined, voteData);
+    const vote = await this.microserviceProxy.proxyRequest<Vote>(
+      req,
+      'LFX_V2_SERVICE',
+      `/votes/${this.encodeVoteUid(voteUid)}`,
+      'PUT',
+      undefined,
+      voteData,
+      this.ifMatchHeaders(ifMatch)
+    );
 
     return vote;
   }
@@ -751,7 +778,7 @@ export class VoteService {
    * removed voter row carries `code: VOTE_VOTER_REMOVED_ERROR_CODE`; a missing row or one that is not RESPONDED
    * keeps the generic `NOT_FOUND`, since an index miss alone does not prove removal.
    */
-  public async updateMyVoteResponse(req: Request, voteUid: string, payload: UpdateMyVoteResponseRequest): Promise<void> {
+  public async updateMyVoteResponse(req: Request, voteUid: string, payload: UpdateMyVoteResponseRequest, ifMatch?: string): Promise<void> {
     const row = await this.getMyVoteResponse(req, voteUid);
     if (row?.voter_removed) {
       throw new ResourceNotFoundError('Vote ballot', voteUid, {
@@ -775,7 +802,7 @@ export class VoteService {
       answer_count: payload.user_vote_content?.length ?? 0,
     });
 
-    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', path, 'PUT', undefined, payload);
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', path, 'PUT', undefined, payload, this.ifMatchHeaders(ifMatch));
 
     logger.debug(req, 'update_my_vote_response', 'Ballot update accepted by upstream voting service', {
       vote_uid: voteUid,
@@ -1368,7 +1395,7 @@ export class VoteService {
    * client, so on a pseudo-anonymous vote the caller still sees only their own ballot. The ballot is read from the
    * voting service rather than the query-service index, which omits ballot content on pseudo-anonymous votes.
    */
-  public async getMyVoteBallot(req: Request, voteUid: string): Promise<MyVoteBallot | null> {
+  public async getMyVoteBallot(req: Request, voteUid: string, options: { onEtag?: (etag: string) => void } = {}): Promise<MyVoteBallot | null> {
     const row = await this.getMyVoteResponse(req, voteUid);
     if (!row || row.voter_removed || row.vote_status !== IndexedVoteResponseStatus.RESPONDED) return null;
 
@@ -1383,12 +1410,16 @@ export class VoteService {
       }
     }
 
-    const detail = await this.microserviceProxy.proxyRequest<VoteResponseDetail>(
-      req,
-      'LFX_V2_SERVICE',
-      `/vote_responses/${encodeURIComponent(row.uid)}`,
-      'GET'
-    );
+    const ballotPath = `/vote_responses/${encodeURIComponent(row.uid)}`;
+    let detail: VoteResponseDetail;
+    let etag: string | undefined;
+    if (options.onEtag) {
+      const upstream = await this.microserviceProxy.proxyRequestWithResponse<VoteResponseDetail>(req, 'LFX_V2_SERVICE', ballotPath, 'GET');
+      detail = upstream.data;
+      etag = this.readEtag(upstream.headers);
+    } else {
+      detail = await this.microserviceProxy.proxyRequest<VoteResponseDetail>(req, 'LFX_V2_SERVICE', ballotPath, 'GET');
+    }
 
     if (!detail) {
       throw new MicroserviceError('Vote ballot response body was empty', 502, 'VOTE_BALLOT_EMPTY', {
@@ -1404,6 +1435,11 @@ export class VoteService {
         vote_response_uid: row.uid,
       });
       return null;
+    }
+
+    // Handed over only once the row is known to be this vote's own ballot, so a mismatched row never leaks its ETag.
+    if (etag !== undefined) {
+      options.onEtag?.(etag);
     }
 
     return {
@@ -1888,6 +1924,23 @@ export class VoteService {
       throw ServiceValidationError.forField('uid', 'Invalid vote UID', { operation: 'encode_vote_uid', service: 'vote_service' });
     }
     return encodeURIComponent(uid);
+  }
+
+  /**
+   * Reads the ETag off an upstream response's headers.
+   * @description The value is the record's revision, passed on exactly as upstream sent it. `0` is a real revision
+   * (a record nobody has written since revisions began), so it is only ever compared against `undefined`. Upstream
+   * sends none until its ITX revision change is deployed, which is how callers know to leave the write unconditional.
+   */
+  private readEtag(headers: Record<string, string> | undefined): string | undefined {
+    const etag = headers?.[HTTP_HEADERS.ETAG.toLowerCase()] ?? headers?.[HTTP_HEADERS.ETAG];
+    return etag === undefined || etag === '' ? undefined : etag;
+  }
+
+  /** The `If-Match` header for an update. A weak `W/"…"` value is Express's body hash, not a revision, so it is dropped. */
+  private ifMatchHeaders(ifMatch: string | undefined): Record<string, string> | undefined {
+    const etag = ifMatch?.trim();
+    return etag && !etag.startsWith('W/') ? { [HTTP_HEADERS.IF_MATCH]: etag } : undefined;
   }
 
   /** Client-requested page size for getVotes' internal slicing — first value wins; missing/invalid → the default; capped at the upstream max so a client can't pull an unbounded slice in one response. */

@@ -105,14 +105,18 @@ export interface GroupsPageGroup extends Committee {
   my_member_uid?: string;
 }
 
-/** One row of the redesigned Groups page table: the group plus what its cells show. */
-export interface GroupsTableRow extends Record<string, unknown> {
-  uid: string;
-  group: GroupsPageGroup;
+/** A group name split before its last word, so a badge after the name never wraps away from it. */
+export interface GroupNameParts {
   /** The name up to and including its last space. */
   nameLead: string;
   /** The name's last word. */
   nameLast: string;
+}
+
+/** One row of the redesigned Groups page table: the group plus what its cells show. */
+export interface GroupsTableRow extends Record<string, unknown>, GroupNameParts {
+  uid: string;
+  group: GroupsPageGroup;
   /** The description without surrounding whitespace; empty when it has none. */
   description: string;
   /** The group's own type, such as "Technical Advisory Committee"; the class label when it has none. */
@@ -425,6 +429,15 @@ export type DecoratedCommitteeSearchResult = UserSearchResult & {
   alreadyInvited: boolean;
   lfAccount: boolean;
 };
+
+/**
+ * Response of `POST /api/committees/:id/members/account-lookup` (#7229): the LF account that owns
+ * the exact primary or verified email a group manager typed, shaped as a typeahead row, or `null`
+ * when no account matches. The row carries only the typed email, never the account's other addresses.
+ */
+export interface CommitteeMemberAccountLookupResponse {
+  result: UserSearchResult | null;
+}
 
 /**
  * Parsed valid invite emails partitioned by what the add-member submit will do with each.

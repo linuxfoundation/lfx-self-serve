@@ -3,6 +3,7 @@
 
 import {
   COMPOSER_ATTENDEE_LOCK,
+  HTTP_HEADERS,
   IMPORT_REGISTRANTS_MAX,
   MEETING_ROLLUP_QUERY_MAX_PROJECTS,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
@@ -273,18 +274,29 @@ export class MeetingService {
     req: Request,
     meetingUid: string,
     meetingType: QueryServiceMeetingType = 'v1_meeting',
-    options: { access?: boolean; includeProject?: boolean } = {}
+    options: { access?: boolean; includeProject?: boolean; onEtag?: (etag: string) => void } = {}
   ): Promise<Meeting> {
-    const { access = true, includeProject = false } = options;
+    const { access = true, includeProject = false, onEtag } = options;
     logger.debug(req, 'get_meeting_by_id', 'Fetching meeting by ID', {
       meeting_id: meetingUid,
       type: meetingType,
     });
 
-    // All meetings are now ITX-managed, use the ITX endpoint
-    const meeting = normalizeIndexedMeetingInviteResponses(
-      await this.microserviceProxy.proxyRequest<Meeting>(req, 'LFX_V2_SERVICE', `/itx/meetings/${encodePathSegment(meetingUid)}`, 'GET')
-    );
+    // All meetings are now ITX-managed, use the ITX endpoint. The response headers are only read
+    // when the caller asked for the ETag (`onEtag`), so every other read keeps the data-only call.
+    const meetingPath = `/itx/meetings/${encodePathSegment(meetingUid)}`;
+    let upstreamMeeting: Meeting;
+    if (onEtag) {
+      const upstream = await this.microserviceProxy.proxyRequestWithResponse<Meeting>(req, 'LFX_V2_SERVICE', meetingPath, 'GET');
+      upstreamMeeting = upstream.data;
+      const etag = this.readEtag(upstream.headers);
+      if (etag !== undefined) {
+        onEtag(etag);
+      }
+    } else {
+      upstreamMeeting = await this.microserviceProxy.proxyRequest<Meeting>(req, 'LFX_V2_SERVICE', meetingPath, 'GET');
+    }
+    const meeting = normalizeIndexedMeetingInviteResponses(upstreamMeeting);
 
     // Set the meeting ID from the URL param
     meeting.id = meetingUid;
@@ -688,9 +700,17 @@ export class MeetingService {
   /**
    * Updates a meeting directly via microservice proxy
    */
-  public async updateMeeting(req: Request, meetingUid: string, meetingData: UpdateMeetingRequest): Promise<ApiResponse<void>> {
-    // Fetch existing meeting to merge organizers
-    const existingMeeting = await this.microserviceProxy.proxyRequest<Meeting>(req, 'LFX_V2_SERVICE', `/itx/meetings/${encodePathSegment(meetingUid)}`, 'GET');
+  public async updateMeeting(req: Request, meetingUid: string, meetingData: UpdateMeetingRequest, ifMatch?: string): Promise<ApiResponse<void>> {
+    // Fetch existing meeting to merge organizers. Its ETag guards the write below unless the caller
+    // supplied the one its form was built from, which is the stronger of the two.
+    const existingResponse = await this.microserviceProxy.proxyRequestWithResponse<Meeting>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/meetings/${encodePathSegment(meetingUid)}`,
+      'GET'
+    );
+    const existingMeeting = existingResponse.data;
+    const writeEtag = this.callerEtag(ifMatch) || this.readEtag(existingResponse.headers);
 
     // Get the logged-in user's username to maintain organizer if not provided
     const username = await getUsernameFromAuth(req);
@@ -759,7 +779,8 @@ export class MeetingService {
       `/itx/meetings/${encodePathSegment(meetingUid)}`,
       'PUT',
       undefined,
-      updatePayload
+      updatePayload,
+      writeEtag === undefined ? undefined : { [HTTP_HEADERS.IF_MATCH]: writeEtag }
     );
   }
 
@@ -827,7 +848,13 @@ export class MeetingService {
    * schedule, title and agenda. The occurrence id is its start time, so a new `start_time` also gives it
    * a new id. LFX `title`/`description` map to upstream `topic`/`agenda`.
    */
-  public async updateOccurrence(req: Request, meetingUid: string, occurrenceId: string, payload: UpdateMeetingOccurrenceRequest): Promise<void> {
+  public async updateOccurrence(
+    req: Request,
+    meetingUid: string,
+    occurrenceId: string,
+    payload: UpdateMeetingOccurrenceRequest,
+    ifMatch?: string
+  ): Promise<void> {
     logger.debug(req, 'update_occurrence', 'Rescheduling meeting occurrence', {
       meeting_id: meetingUid,
       occurrence_id: occurrenceId,
@@ -848,7 +875,9 @@ export class MeetingService {
         duration: payload.duration,
         ...(payload.title !== undefined && { topic: payload.title }),
         ...(payload.description !== undefined && { agenda: payload.description }),
-      }
+      },
+      // An occurrence has no revision of its own: it is guarded by the meeting's.
+      await this.ifMatchFor(req, `/itx/meetings/${encodePathSegment(meetingUid)}`, ifMatch)
     );
   }
 
@@ -1346,7 +1375,8 @@ export class MeetingService {
       `/itx/meetings/${encodePathSegment(meetingUid)}/registrants/${encodePathSegment(registrantUid)}`,
       'PUT',
       undefined,
-      this.toUpstreamRegistrantBody(updateData, 'update')
+      this.toUpstreamRegistrantBody(updateData, 'update'),
+      await this.ifMatchFor(req, `/itx/meetings/${encodePathSegment(meetingUid)}/registrants/${encodePathSegment(registrantUid)}`)
     );
 
     // Where upstream answered, its body is the whole answer — merging the submitted payload underneath
@@ -1962,13 +1992,35 @@ export class MeetingService {
   }
 
   /**
+   * Reads one past meeting summary from ITX together with its ETag (the summary's revision).
+   * @description Only called when someone starts editing a summary, so the edit can be sent with the
+   * ETag of the text it was started from. The ETag is `undefined` until upstream's ITX revision change
+   * is deployed, and the edit is then unconditional.
+   */
+  public async getPastMeetingSummaryWithEtag(
+    req: Request,
+    pastMeetingUid: string,
+    summaryUid: string
+  ): Promise<{ summary: PastMeetingSummary; etag?: string }> {
+    const response = await this.microserviceProxy.proxyRequestWithResponse<PastMeetingSummary>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/summaries/${encodePathSegment(summaryUid)}`,
+      'GET'
+    );
+
+    return { summary: response.data, etag: this.readEtag(response.headers) };
+  }
+
+  /**
    * Updates past meeting summary edited content directly via microservice proxy
    */
   public async updatePastMeetingSummary(
     req: Request,
     pastMeetingUid: string,
     summaryUid: string,
-    updateData: UpdatePastMeetingSummaryRequest
+    updateData: UpdatePastMeetingSummaryRequest,
+    ifMatch?: string
   ): Promise<PastMeetingSummary> {
     logger.debug(req, 'update_past_meeting_summary', 'Updating past meeting summary', {
       past_meeting_id: pastMeetingUid,
@@ -1984,7 +2036,8 @@ export class MeetingService {
       `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/summaries/${encodePathSegment(summaryUid)}`,
       'PUT',
       undefined,
-      updateData
+      updateData,
+      await this.ifMatchFor(req, `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/summaries/${encodePathSegment(summaryUid)}`, ifMatch)
     );
 
     return updatedSummary;
@@ -2331,7 +2384,8 @@ export class MeetingService {
       `/itx/meetings/${encodePathSegment(meetingUid)}/attachments/${encodePathSegment(attachmentUid)}`,
       'PUT',
       undefined,
-      updateData
+      updateData,
+      await this.ifMatchFor(req, `/itx/meetings/${encodePathSegment(meetingUid)}/attachments/${encodePathSegment(attachmentUid)}`)
     );
   }
 
@@ -2592,6 +2646,30 @@ export class MeetingService {
   }
 
   /**
+   * Restores a past meeting's deleted recording via ITX proxy. Upstream recovers the files from Zoom's
+   * trash and clears the recording's tombstone; it never touches the transcript.
+   */
+  public async restorePastMeetingRecording(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'restore_past_meeting_recording', 'Restoring past meeting recording', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/recording/restore`, 'POST');
+  }
+
+  /**
+   * Restores a past meeting's deleted transcript via ITX proxy; never touches the recording
+   */
+  public async restorePastMeetingTranscript(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'restore_past_meeting_transcript', 'Restoring past meeting transcript', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/transcript/restore`,
+      'POST'
+    );
+  }
+
+  /**
    * Deletes a past meeting's AI summary via ITX proxy
    */
   public async deletePastMeetingSummary(req: Request, pastMeetingUid: string, summaryUid: string): Promise<void> {
@@ -2659,7 +2737,8 @@ export class MeetingService {
       `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/participants/${encodePathSegment(participantId)}`,
       'PUT',
       undefined,
-      participantData
+      participantData,
+      await this.ifMatchFor(req, `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/participants/${encodePathSegment(participantId)}`)
     );
   }
 
@@ -3458,5 +3537,40 @@ export class MeetingService {
       ...(registrantData.committee_uid === undefined ? {} : { committee_uid: registrantData.committee_uid }),
       ...(registrantData.attendance === undefined ? {} : { attendance: registrantData.attendance }),
     };
+  }
+
+  /** A caller-supplied `If-Match`, trimmed; a weak `W/"…"` value is Express's body hash, not a revision, so it is dropped. */
+  private callerEtag(value: string | undefined): string | undefined {
+    const etag = value?.trim();
+    return etag && !etag.startsWith('W/') ? etag : undefined;
+  }
+
+  /**
+   * Reads the ETag off an upstream response's headers.
+   * @description The value is the record's revision, passed on exactly as upstream sent it: `0` is a
+   * real revision (a record nobody has written since revisions began), and a participant's is
+   * opaque (`i7.a3`), so it is only ever compared against `undefined` and never parsed. Upstream
+   * sends none until its ITX revision change is deployed, which is how callers know to leave the
+   * write unconditional.
+   */
+  private readEtag(headers: Record<string, string> | undefined): string | undefined {
+    const etag = headers?.[HTTP_HEADERS.ETAG.toLowerCase()] ?? headers?.[HTTP_HEADERS.ETAG];
+    return etag === undefined || etag === '' ? undefined : etag;
+  }
+
+  /**
+   * Builds the `If-Match` header for an update of an ITX-proxied record.
+   * @description A caller-held ETag (what the user's edit form was built from) is forwarded as-is,
+   * which is the only value that detects a change made after the user opened the form. Without one,
+   * the record is read just before the write and that ETag is used, so the write still cannot
+   * clobber a change made between this read and the PUT. If upstream returns no ETag the write goes
+   * out unconditional, exactly as before. A stale value comes back as `412`, which is never retried
+   * here: the next read has to see what changed.
+   */
+  private async ifMatchFor(req: Request, recordPath: string, callerEtag?: string): Promise<Record<string, string> | undefined> {
+    const etag =
+      this.callerEtag(callerEtag) ||
+      this.readEtag((await this.microserviceProxy.proxyRequestWithResponse<unknown>(req, 'LFX_V2_SERVICE', recordPath, 'GET')).headers);
+    return etag === undefined ? undefined : { [HTTP_HEADERS.IF_MATCH]: etag };
   }
 }

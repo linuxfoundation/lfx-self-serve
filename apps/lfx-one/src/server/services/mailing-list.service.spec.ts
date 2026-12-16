@@ -7,17 +7,25 @@ import type { GroupsIOMemberResponse, MailingListMember } from '@lfx-one/shared/
 import type { Request } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { checkSingleAccessStrict, addAccessToResource, addAccessToResources, proxyRequest, getEffectiveEmail, getProjectById, generateM2MToken } = vi.hoisted(
-  () => ({
-    checkSingleAccessStrict: vi.fn(),
-    addAccessToResource: vi.fn(async (_req: unknown, resource: unknown) => resource),
-    addAccessToResources: vi.fn(async (_req: unknown, resources: unknown) => resources),
-    proxyRequest: vi.fn(),
-    getEffectiveEmail: vi.fn(),
-    getProjectById: vi.fn(),
-    generateM2MToken: vi.fn(),
-  })
-);
+const {
+  checkSingleAccessStrict,
+  addAccessToResource,
+  addAccessToResources,
+  proxyRequest,
+  proxyRequestWithResponse,
+  getEffectiveEmail,
+  getProjectById,
+  generateM2MToken,
+} = vi.hoisted(() => ({
+  checkSingleAccessStrict: vi.fn(),
+  addAccessToResource: vi.fn(async (_req: unknown, resource: unknown) => resource),
+  addAccessToResources: vi.fn(async (_req: unknown, resources: unknown) => resources),
+  proxyRequest: vi.fn(),
+  proxyRequestWithResponse: vi.fn(),
+  getEffectiveEmail: vi.fn(),
+  getProjectById: vi.fn(),
+  generateM2MToken: vi.fn(),
+}));
 
 vi.mock('./access-check.service', () => ({
   AccessCheckService: class {
@@ -29,6 +37,7 @@ vi.mock('./access-check.service', () => ({
 vi.mock('./microservice-proxy.service', () => ({
   MicroserviceProxyService: class {
     public proxyRequest = proxyRequest;
+    public proxyRequestWithResponse = proxyRequestWithResponse;
   },
 }));
 vi.mock('./project.service', () => ({
@@ -268,6 +277,46 @@ describe('MailingListService member authorization', () => {
     });
   });
 
+  describe('getMemberById ETag', () => {
+    it('reads the ETag only when asked, and hands it to the caller', async () => {
+      proxyRequestWithResponse.mockResolvedValue({ data: existingMember, status: 200, statusText: 'OK', headers: { etag: '0' } });
+      const onEtag = vi.fn();
+
+      await expect(service.getMemberById(req, 'list-1', 'member-1', { onEtag })).resolves.toEqual(existingMember);
+
+      expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/groupsio/mailing-lists/list-1/members/member-1', 'GET');
+      expect(onEtag).toHaveBeenCalledWith('0');
+    });
+
+    it('does not call back when upstream sent no ETag', async () => {
+      proxyRequestWithResponse.mockResolvedValue({ data: existingMember, status: 200, statusText: 'OK', headers: {} });
+      const onEtag = vi.fn();
+
+      await service.getMemberById(req, 'list-1', 'member-1', { onEtag });
+
+      expect(onEtag).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateMember If-Match', () => {
+    const putCall = () => proxyRequest.mock.calls.find((call) => call[3] === 'PUT');
+
+    it.each([
+      ['0', { 'If-Match': '0' }],
+      ['  7 ', { 'If-Match': '7' }],
+      ['W/"abc"', undefined],
+      ['   ', undefined],
+      [undefined, undefined],
+    ])('sends %j as %j', async (ifMatch, expected) => {
+      getEffectiveEmail.mockReturnValue('self@example.com');
+      routeProxy({ mutation: existingMember });
+
+      await service.updateMember(req, 'list-1', 'member-1', { name: 'N' }, ifMatch as string | undefined);
+
+      expect(putCall()?.[6]).toEqual(expected);
+    });
+  });
+
   describe('updateMember', () => {
     it('allows a self-service caller to update their own already-plain record without escalation', async () => {
       getEffectiveEmail.mockReturnValue('self@example.com');
@@ -335,7 +384,8 @@ describe('MailingListService member authorization', () => {
         '/groupsio/mailing-lists/list-1/members/member-1',
         'PUT',
         undefined,
-        expect.objectContaining({ mod_status: MailingListMemberModStatus.MODERATOR })
+        expect.objectContaining({ mod_status: MailingListMemberModStatus.MODERATOR }),
+        undefined
       );
     });
 
@@ -513,6 +563,55 @@ describe('MailingListService.updateMailingList index wait', () => {
 
     const put = proxyRequest.mock.calls.find((call) => call[3] === 'PUT');
     expect(put?.[5]).toEqual({ committee_uid: 'committee-1' });
+  });
+});
+
+describe('MailingListService mailing list ETag', () => {
+  const service = new MailingListService();
+  const indexed = { uid: 'list-1', project_uid: '', service_uid: '', committees: [] };
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequestWithResponse.mockReset();
+    proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, path: string) =>
+      path === '/query/resources' ? { resources: [{ data: indexed }] } : {}
+    );
+  });
+
+  it('makes no extra upstream read unless the caller asks for the ETag', async () => {
+    await service.getMailingListById(req, 'list-1');
+
+    expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+  });
+
+  it('reads the ETag from the source record, not the index, when asked', async () => {
+    proxyRequestWithResponse.mockResolvedValue({ data: {}, status: 200, statusText: 'OK', headers: { etag: '0' } });
+    const onEtag = vi.fn();
+
+    await service.getMailingListById(req, 'list-1', { onEtag });
+
+    expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/groupsio/mailing-lists/list-1', 'GET');
+    expect(onEtag).toHaveBeenCalledWith('0');
+  });
+
+  it('still returns the list, without an ETag, when the ETag read fails', async () => {
+    proxyRequestWithResponse.mockRejectedValue(new Error('upstream down'));
+    const onEtag = vi.fn();
+
+    await expect(service.getMailingListById(req, 'list-1', { onEtag })).resolves.toMatchObject({ uid: 'list-1' });
+
+    expect(onEtag).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['0', { 'If-Match': '0' }],
+    ['W/"abc"', undefined],
+    [undefined, undefined],
+  ])('sends If-Match %j on the update as %j', async (ifMatch, expected) => {
+    await service.updateMailingList(req, 'list-1', { description: 'D' }, ifMatch as string | undefined);
+
+    const put = proxyRequest.mock.calls.find((call) => call[3] === 'PUT');
+    expect(put?.[6]).toEqual(expected);
   });
 });
 

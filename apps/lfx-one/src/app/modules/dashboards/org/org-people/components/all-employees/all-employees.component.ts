@@ -12,6 +12,7 @@ import {
   combineLatest,
   distinctUntilChanged,
   EMPTY,
+  filter,
   finalize,
   map,
   merge,
@@ -35,6 +36,7 @@ import { MoreFiltersToggleComponent } from '@components/more-filters-toggle/more
 import { OrgScopeSelectComponent } from '@components/org-scope-select/org-scope-select.component';
 import { SelectComponent } from '@components/select/select.component';
 import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { OrgPeopleDirectoryStateService } from '@services/org-people-directory-state.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
@@ -43,6 +45,7 @@ import { runWhenRouterIdle } from '@shared/utils/router-idle.util';
 import { readOrgTeamMembers } from '@shared/utils/org-team-members-url.util';
 
 import {
+  CDP_COMPANY_OFF_BY_DESIGN_REASON,
   DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL,
   DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT,
   DEFAULT_ORG_ALL_EMPLOYEE_EMPLOYMENT,
@@ -171,6 +174,8 @@ export class AllEmployeesComponent {
     'cursor-pointer border-b border-gray-100 hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
 
   private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/people`, lfx-self-serve#2092).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly orgScopeService = inject(OrgLensOrgScopeService);
   private readonly dataService = inject(AllEmployeesService);
   private readonly directory = inject(OrgPeopleDirectoryStateService);
@@ -181,7 +186,10 @@ export class AllEmployeesComponent {
   private readonly router = inject(Router);
 
   protected readonly initialLimit = ORG_ALL_EMPLOYEES_INITIAL_LIMIT;
-  protected readonly isRollUp = this.accountContext.isRollUp;
+  /** A CDP company (lfx-self-serve#2092): no key contacts, Company Lens Access or company addresses, so those cells and filters are unavailable. */
+  protected readonly isCdp = this.lensCompany.isCdp;
+  protected readonly cdpUnavailableReason = CDP_COMPANY_OFF_BY_DESIGN_REASON;
+  protected readonly isRollUp = computed(() => !this.isCdp() && this.accountContext.isRollUp());
   protected readonly rollUpCountNote = ORG_PEOPLE_ROLL_UP_COUNT_NOTE;
 
   // Spread to a mutable array so PrimeNG's mutable [options] input type accepts it without an unsafe cast.
@@ -253,6 +261,9 @@ export class AllEmployeesComponent {
   protected readonly selectedCompanyEmail = signal<OrgAllEmployeeCompanyEmailFilter>(this.initialCompanyEmail);
   // Follows `?keyContact=`: the rows holding any / no / one canonical key-contact role (lfx-self-serve#5628).
   protected readonly selectedKeyContact = signal<OrgAllEmployeeKeyContactFilter>(this.initialKeyContact);
+  // A CDP company has neither filter, so both stay at their default whatever the signals hold.
+  private readonly companyEmailFilter = computed(() => (this.isCdp() ? DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL : this.selectedCompanyEmail()));
+  private readonly keyContactFilter = computed(() => (this.isCdp() ? DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT : this.selectedKeyContact()));
   // Follows `?range=` the same way; the roster, its tiles and the former employees are all read for this range.
   protected readonly selectedRange = signal<OrgLensTimeRange>(this.initialRange);
   // Follows `?projectScope=` / `?metric=`: the project scope picks who is listed, the code-count option (commits, merged
@@ -371,8 +382,8 @@ export class AllEmployeesComponent {
   protected readonly emptyCopy = computed(() => (this.isRollUp() ? ORG_ALL_EMPLOYEES_ROLL_UP_EMPTY : ORG_ALL_EMPLOYEES_EMPTY));
   protected readonly columnCount = computed(() => (this.isRollUp() ? 9 : 8));
 
-  private readonly orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
-    map((account) => account.uid),
+  private readonly orgUid$ = toObservable(this.lensCompany.company).pipe(
+    map((company) => company.lensKey),
     distinctUntilChanged()
   );
 
@@ -426,8 +437,8 @@ export class AllEmployeesComponent {
     () =>
       [
         this.selectedEmployment() !== DEFAULT_ORG_ALL_EMPLOYEE_EMPLOYMENT,
-        this.selectedCompanyEmail() !== DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL,
-        this.selectedKeyContact() !== DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT,
+        this.companyEmailFilter() !== DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL,
+        this.keyContactFilter() !== DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT,
         this.selectedCodeFilters().metric !== DEFAULT_ORG_CODE_MEASURE,
         this.selectedTeamMembers() !== DEFAULT_ORG_TEAM_MEMBERS,
         this.selectedOrgScope() !== DEFAULT_ORG_SCOPE,
@@ -440,7 +451,7 @@ export class AllEmployeesComponent {
   // Precomputed sort-icon class per column — keeps the template free of method calls in [class] bindings on sort indicators.
   protected readonly sortIconMap: Signal<Record<OrgAllEmployeeSortColumn, string>> = computed(() => this.initSortIconMap());
 
-  private readonly currentAccountId = computed(() => this.accountContext.selectedAccount().uid);
+  private readonly currentAccountId = computed(() => this.lensCompany.company().lensKey);
 
   public constructor() {
     // Reset all state and cancel in-flight detail fetches only when the actual org uid changes; subscribing to selectedAccount directly would also fire on object-ref refreshes (e.g. Snowflake enrichment re-setting the same account) and wipe user search/filter state.
@@ -569,6 +580,23 @@ export class AllEmployeesComponent {
           if (this.isRollUp() && this.pickedCompany() && this.selectedCompany() === '') this.onCompanyChange('');
         });
       });
+
+    // A CDP company has no company-email or key-contact filter, so a deep link's values are dropped from the URL.
+    this.route.queryParamMap
+      .pipe(
+        filter((params) => this.isCdp() && (params.has('companyEmail') || params.has('keyContact'))),
+        takeUntilDestroyed()
+      )
+      .subscribe(() =>
+        runWhenRouterIdle(this.router, this.destroyRef, () =>
+          this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { companyEmail: null, keyContact: null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+          })
+        )
+      );
 
     // A default, unknown or legacy (`commitScope=merged`) commit-filter value in the URL is rewritten once the page has rendered.
     if (!orgCommitFiltersUrlMatches(this.selectedFilters(), (name) => this.route.snapshot.queryParamMap.get(name))) {
@@ -769,7 +797,7 @@ export class AllEmployeesComponent {
 
   protected retry(): void {
     // Drop the shared cache so the next fetch re-hits the merged live endpoint instead of replaying the failure.
-    const uid = this.accountContext.selectedAccount().uid;
+    const uid = this.currentAccountId();
     if (uid) {
       this.directory.invalidate(uid);
     }
@@ -877,7 +905,7 @@ export class AllEmployeesComponent {
     const liveRows = current.accountId === accountId ? current.rows : [];
     const formerRows = former?.rows ?? [];
     const view = { showCurrent: this.showCurrent(), showFormer: this.showFormer(), showUnclassified: this.showUnclassified() };
-    return this.accountContext.isRollUp()
+    return this.isRollUp()
       ? reconcileAllEmployeeRowsByCompany(liveRows, formerRows, former?.unclassifiedUsernamesByAccount, view)
       : reconcileAllEmployeeRows(liveRows, formerRows, former?.unclassifiedUsernames ?? [], view);
   }
@@ -930,8 +958,8 @@ export class AllEmployeesComponent {
     const q = foldForSearch(this.searchTerm());
     const foundationId = this.selectedFoundationId();
     const activity = this.selectedActivity();
-    const companyEmail = this.selectedCompanyEmail();
-    const keyContact = this.selectedKeyContact();
+    const companyEmail = this.companyEmailFilter();
+    const keyContact = this.keyContactFilter();
 
     return rows.filter((row) => {
       if (q && !row.searchKeys.some((key) => key.includes(q))) return false;
@@ -983,8 +1011,8 @@ export class AllEmployeesComponent {
       !!this.selectedFoundationId() ||
       this.selectedActivity() !== 'all' ||
       this.selectedEmployment() !== DEFAULT_ORG_ALL_EMPLOYEE_EMPLOYMENT ||
-      this.selectedCompanyEmail() !== DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL ||
-      this.selectedKeyContact() !== DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT ||
+      this.companyEmailFilter() !== DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL ||
+      this.keyContactFilter() !== DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT ||
       this.selectedRange() !== ORG_LENS_DEFAULT_TIME_RANGE ||
       this.selectedFilters().projectScope !== DEFAULT_ORG_COMMIT_FILTERS.projectScope ||
       this.selectedTeamMembers() !== DEFAULT_ORG_TEAM_MEMBERS ||
@@ -1107,11 +1135,13 @@ export class AllEmployeesComponent {
       return EMPTY;
     }
 
+    // A CDP company's live read is the same warehouse read as the stored one, so only the stored read is made.
+    const isCdp = this.isCdp();
     const state = {
       snowflake: 'pending' as 'pending' | 'rows' | 'empty' | 'failed',
       heldLive: null as OrgAllEmployeesResponse | null,
       liveLanded: false,
-      liveFailed: false,
+      liveFailed: isCdp,
     };
     const bothFailed = (): Observable<OrgAllEmployeesResponse> => {
       this.fetchErrorState.set(true);
@@ -1148,6 +1178,7 @@ export class AllEmployeesComponent {
         return state.liveFailed ? bothFailed() : EMPTY;
       })
     );
+    if (isCdp) return snowflake$;
     const live$ = this.directory.getDirectory(orgUid, range, filters, teamMembers, orgScope, ...AllEmployeesComponent.companyArg(company)).pipe(
       take(1),
       mergeMap((res) => {
@@ -1207,7 +1238,7 @@ export class AllEmployeesComponent {
   }
 
   private detailOrgUid(row: Pick<OrgAllEmployeeRow, 'organization'>): string {
-    return row.organization?.accountId ?? this.accountContext.selectedAccount().uid ?? '';
+    return row.organization?.accountId ?? this.currentAccountId();
   }
 
   private clearDetailLoading(key: string): void {

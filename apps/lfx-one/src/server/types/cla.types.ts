@@ -767,3 +767,8 @@ export interface EasyClaGroupSummary {
 export interface EasyClaGroupSummaryList {
   list?: EasyClaGroupSummary[];
 }
+
+export interface EasyClaTemplate {
+  ID?: string;
+  Name?: string;
+}

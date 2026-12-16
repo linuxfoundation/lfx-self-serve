@@ -4,7 +4,7 @@ description: How to view a group's tabs, edit a group, manage members and applic
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, manage, members, governance, csv, import]
-last_updated: 2026-12-09
+last_updated: 2026-12-16
 intercom_collection: Committees
 ---
 
@@ -54,7 +54,7 @@ To change only the name, type, parent, join mode, features, or chat channel, you
 ## Add or remove members
 
 1. Open the group and go to the **Members** tab.
-2. Select **Add Member**, search for the person by name or email (or paste emails), and review each person's **First name** and **Last name** before confirming. Search and meeting imports fill in available names; complete any missing names. Both names are required, must contain more than whitespace, and can be up to 100 characters each. **Add Members** stays unavailable until every person has valid names. If the group has voting, you can also set the new member's **Voting status** when adding them. Voting status dates can still be set from **Edit**. (This applies when you add members directly, not when you send invitations.) For managers, **Add Member** followed by **Import Members** appears on the right of the member filter pills, above search and dropdown filters. On narrower screens, the controls wrap as needed. Members who can only send invitations see **Invite Someone** instead; sending an invitation does not require names.
+2. Select **Add Member**, then find people or type their emails. **Find people** searches people already in groups you can see, by name or email. If you manage the group, entering someone's full primary or verified email also finds their LF account, even when they're in no group you can see; the result shows the **LF Account** label. If you've already picked that account from search, a result for another email on the same account shows **Added** while the first address is still in the list. A partial address or a name only searches groups you can see. No match doesn't mean the person has no LF account: you can always add or invite them by typing or pasting their email in **Email addresses**. Review each person's **First name** and **Last name** before confirming. Search and meeting imports fill in available names; complete any missing names. Both names are required, must contain more than whitespace, and can be up to 100 characters each. **Add Members** stays unavailable until every person has valid names. If the group has voting, you can also set the new member's **Voting status** when adding them. Voting status dates can still be set from **Edit**. (This applies when you add members directly, not when you send invitations.) For managers, **Add Member** followed by **Import Members** appears on the right of the member filter pills, above search and dropdown filters. On narrower screens, the controls wrap as needed. Members who can only send invitations see **Invite Someone** instead; sending an invitation does not require names.
 3. Each row has an actions menu with **Send Message** (opens an email to the member), **Edit** (change role, voting status, or permission), and **Remove** (asks you to confirm).
 
 The roster shows **Name**, **Email** (hidden from visitors), **Company**, and, when the group has voting, **Role** and **Voting Status**. When engagement metrics are turned on for your account, **Meetings** and **Engagement** columns appear for people with access to them. The last column is **Permission**.

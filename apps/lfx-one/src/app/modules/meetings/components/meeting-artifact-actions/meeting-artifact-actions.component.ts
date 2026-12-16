@@ -5,9 +5,9 @@ import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, ElementRef, inject, input, output, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import { MenuComponent } from '@components/menu/menu.component';
-import { PAST_MEETING_ARTIFACT_COPY } from '@lfx-one/shared/constants';
+import { PAST_MEETING_ARTIFACT_COPY, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import { ButtonProps, PastMeetingArtifactKind } from '@lfx-one/shared/interfaces';
-import { getPastMeetingArtifactDeletedTooltip } from '@lfx-one/shared/utils';
+import { getPastMeetingArtifactDeletedTooltip, isPastMeetingArtifactRestorable } from '@lfx-one/shared/utils';
 import { MenuItem } from 'primeng/api';
 import { TooltipModule } from 'primeng/tooltip';
 
@@ -15,7 +15,8 @@ import { TooltipModule } from 'primeng/tooltip';
  * A past meeting artifact's button (recording, transcript or AI summary).
  * @description Organizers get a split control: the main action joined to an ellipsis that opens a
  * menu with the artifact's delete. Everyone else gets the plain button. A deleted artifact keeps a
- * disabled button whose tooltip says the organizer deleted it.
+ * disabled button whose tooltip says the organizer deleted it; an organizer also gets a Restore button
+ * beside it for a recording or transcript (an AI summary cannot be restored).
  */
 @Component({
   selector: 'lfx-meeting-artifact-actions',
@@ -40,11 +41,17 @@ export class MeetingArtifactActionsComponent {
   public readonly canDelete = input<boolean>(false);
   public readonly deleted = input<boolean>(false);
   public readonly deleting = input<boolean>(false);
+  /** The artifact was just restored and its link is not back yet: shown as a disabled button until it is. */
+  public readonly pending = input<boolean>(false);
+  /** The viewer is the meeting organizer; only then is a restore offered, and only for a recording or transcript. */
+  public readonly canRestore = input<boolean>(false);
+  public readonly restoring = input<boolean>(false);
   /** data-testid of the main button, kept from the plain button this replaces. */
   public readonly testId = input<string | undefined>(undefined);
 
   public readonly primaryClick = output<void>();
   public readonly deleteRequested = output<PastMeetingArtifactKind>();
+  public readonly restoreRequested = output<PastMeetingArtifactKind>();
 
   private readonly platformId = inject(PLATFORM_ID);
   private readonly menu = viewChild<MenuComponent>('menu');
@@ -54,7 +61,10 @@ export class MeetingArtifactActionsComponent {
   private readonly viewportGutter = 8;
 
   protected readonly menuOpen = signal(false);
+  protected readonly pendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
   protected readonly deletedTooltip: Signal<string> = computed(() => getPastMeetingArtifactDeletedTooltip(this.kind()));
+  protected readonly restorable: Signal<boolean> = computed(() => this.canRestore() && isPastMeetingArtifactRestorable(this.kind()));
+  protected readonly restoreLabel: Signal<string> = computed(() => `Restore ${PAST_MEETING_ARTIFACT_COPY[this.kind()].noun}`);
   protected readonly moreLabel: Signal<string> = computed(() => `More ${PAST_MEETING_ARTIFACT_COPY[this.kind()].noun} actions`);
   protected readonly menuItems: Signal<MenuItem[]> = this.initMenuItems();
 

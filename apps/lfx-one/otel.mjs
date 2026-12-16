@@ -42,11 +42,25 @@ export const MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN = /\/mentorship\/v1\/progra
 // email address or LFID username, and url.full keeps the query string. Matches the '/contacts' path CventService.listContacts requests; CVENT_API_BASE_URL can move the base, so only the trailing path is
 // matched. Suppressing any `/contacts` upstream call is the safe direction.
 export const CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN = /\/contacts\/?$/;
+// Mirrors the incoming route in credential-redaction.utils.ts and the query-service shape in SearchService.
+const PEOPLE_SEARCH_PATH = /^\/api\/search\/users\/?$/i;
+
+// Only `name` and the `email:` / `username:` tags hold a typed term. Other `tags` values (e.g. `committee_uid:<uuid>` on the roster read) carry no
+// personal data, so those requests keep their outbound span.
+const PEOPLE_SEARCH_TAG = /^(email|username):/i;
+
+export function isUpstreamPeopleSearch(url) {
+  const type = url.searchParams.get('type');
+  return (
+    /\/query\/resources\/?$/.test(url.pathname) &&
+    (type === 'committee_member' || type === 'v1_meeting_registrant') &&
+    (url.searchParams.has('name') || url.searchParams.getAll('tags').some((tag) => PEOPLE_SEARCH_TAG.test(tag)))
+  );
+}
 
 /**
- * Returns a root-relative request URL with every invite `token` replaced by `redacted`, on the
- * credential pages and inside a `returnTo` or other nested URL that points at one; any other URL
- * comes back unchanged. A URL nested more than {@link MAX_RETURN_TO_DEPTH} levels deep loses its query string.
+ * Redacts invite credentials and people-search terms from inbound span URLs,
+ * including nested URLs. A URL nested more than {@link MAX_RETURN_TO_DEPTH} levels deep loses its query string.
  */
 export function redactCredentialUrl(rawUrl) {
   return redactCredentialUrlAt(rawUrl, 0);
@@ -60,7 +74,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
     let redacted = false;
     // Walk every entry rather than get/set by key, so each value of a repeated key is redacted and kept in place.
     const entries = [...url.searchParams].map(([key, value]) => {
-      if (isCredentialPath && key === 'token') {
+      if ((isCredentialPath && key === 'token') || (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags'))) {
         redacted = true;
         return [key, 'redacted'];
       }
@@ -215,7 +229,7 @@ if (!otlpEndpoint) {
           return url === '/livez' || url === '/readyz' || url.startsWith('/.well-known');
         },
         // Server spans record the query string in url.query (the only HTTP semconv emitted since
-        // 0.221), which carries the invite token on the credential pages.
+        // 0.221), which can carry credentials or people-search terms.
         requestHook: (span, request) => {
           if (typeof request.url !== 'string') return;
           const redacted = redactCredentialUrl(request.url);
@@ -297,7 +311,9 @@ if (!otlpEndpoint) {
               url.hostname === 'hooks.slack.com' ||
               url.pathname.includes(MENTOR_INVITE_UPSTREAM_PATH) ||
               MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
-              CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname)
+              CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
+              // The query-service request URL carries the same search term as the inbound people search.
+              isUpstreamPeopleSearch(url)
             );
           } catch {
             return false;

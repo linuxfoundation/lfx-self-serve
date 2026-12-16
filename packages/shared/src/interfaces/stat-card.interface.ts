@@ -60,6 +60,8 @@ export interface StatCardItem {
   icon: string;
   /** Tailwind class string applied to the icon's rounded container (bg + text color). */
   iconContainerClass: string;
+  /** Optional hover-only explanation shown in a tooltip over the whole cell. */
+  tooltip?: string;
   /** Optional period-over-period delta (e.g., "+8% vs. prior period"). */
   delta?: StatCardDelta;
   /** Optional keyed action; absent cells remain display-only. */

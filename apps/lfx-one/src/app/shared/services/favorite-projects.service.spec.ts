@@ -8,7 +8,7 @@ import { FAVORITE_PROJECTS_MAX_VALUES } from '@lfx-one/shared/constants';
 import { PreferenceReadResponse, User } from '@lfx-one/shared/interfaces';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
-import { NEVER, asapScheduler, map, observeOn, of, throwError } from 'rxjs';
+import { NEVER, Subject, asapScheduler, map, observeOn, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { FavoriteProjectsService } from './favorite-projects.service';
@@ -215,5 +215,45 @@ describe('FavoriteProjectsService', () => {
     await flush();
 
     expect(service.state().data.size).toBe(0);
+  });
+
+  // NavigationService waits on `settled` so its first browse request carries the favorited uids (#6981).
+  describe('settled (#6981)', () => {
+    it('is false before the user context has been applied, even though the store is not loading', () => {
+      expect(service.state().loading).toBe(false);
+      expect(service.settled()).toBe(false);
+    });
+
+    it('is true once a signed-out (null) user has been applied', async () => {
+      await flush();
+
+      expect(service.settled()).toBe(true);
+      expect(navigationService.getFavoriteProjectsPreference).not.toHaveBeenCalled();
+    });
+
+    it('is false while the preference GET is in flight and true once it succeeds', async () => {
+      const response$ = new Subject<string | null>();
+      navigationService.getFavoriteProjectsPreference.mockReturnValue(response$);
+      userService.user.set(user);
+      TestBed.inject(ApplicationRef).tick();
+
+      expect(service.settled()).toBe(false);
+
+      response$.next('["p1"]');
+      response$.complete();
+      await flush();
+
+      expect(service.settled()).toBe(true);
+      expect([...service.state().data]).toEqual(['p1']);
+    });
+
+    it('is true after the preference GET fails, so a waiting reader is never blocked', async () => {
+      navigationService.getFavoriteProjectsPreference.mockReturnValue(throwError(() => new Error('read lost')));
+      userService.user.set(user);
+      await flush();
+
+      expect(service.settled()).toBe(true);
+      expect(service.state().data.size).toBe(0);
+    });
   });
 });

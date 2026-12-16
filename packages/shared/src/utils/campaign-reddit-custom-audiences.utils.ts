@@ -43,7 +43,7 @@ function listRefusal(ids: readonly string[]): string | null {
   const seen = new Set<string>();
   for (const [index, id] of ids.entries()) {
     if (!REDDIT_CUSTOM_AUDIENCE_ID_PATTERN.test(id)) {
-      return `Entry ${index + 1} is not a Reddit custom audience id (1 to 64 letters, digits or underscores, with no spaces).`;
+      return `Entry ${index + 1} is not a Reddit custom audience id (1 to 64 letters, digits, underscores or single dots between them, with no spaces).`;
     }
     if (seen.has(id)) return `Entry ${index + 1} repeats an earlier custom audience.`;
     seen.add(id);
@@ -210,7 +210,8 @@ export function redditCustomAudiencesDraftRefusal(audiences: RedditCustomAudienc
  * list, or a full list. An id already in the same list is not an error (adding it again changes nothing).
  */
 export function redditCustomAudienceAddRefusal(audiences: RedditCustomAudiencesDraft, key: RedditCustomAudienceListKey, id: string): string | null {
-  if (!REDDIT_CUSTOM_AUDIENCE_ID_PATTERN.test(id)) return 'Enter a Reddit custom audience id: 1 to 64 letters, digits or underscores.';
+  if (!REDDIT_CUSTOM_AUDIENCE_ID_PATTERN.test(id))
+    return 'Enter a Reddit custom audience id: 1 to 64 letters, digits, underscores or single dots between them.';
   const other = key === 'customAudienceIds' ? audiences.excludedCustomAudienceIds : audiences.customAudienceIds;
   if (other.includes(id)) return `Audience ${id} is already in the other list. An audience cannot be both targeted and excluded.`;
   if (!audiences[key].includes(id) && audiences[key].length >= MAX_REDDIT_CUSTOM_AUDIENCE_IDS) {

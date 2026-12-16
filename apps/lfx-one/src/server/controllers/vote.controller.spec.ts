@@ -19,6 +19,7 @@ const {
   getMyWouldEndVote,
   createVoteResponse,
   updateMyVoteResponse,
+  updateVoteSvc,
   endVoteSvc,
   assertVoteWrite,
   hasVoteWrite,
@@ -38,6 +39,7 @@ const {
   getMyWouldEndVote: vi.fn(),
   createVoteResponse: vi.fn(),
   updateMyVoteResponse: vi.fn(),
+  updateVoteSvc: vi.fn(),
   endVoteSvc: vi.fn(),
   assertVoteWrite: vi.fn(),
   hasVoteWrite: vi.fn(),
@@ -59,6 +61,7 @@ vi.mock('../services/vote.service', () => ({
     public getMyWouldEndVote = getMyWouldEndVote;
     public createVoteResponse = createVoteResponse;
     public updateMyVoteResponse = updateMyVoteResponse;
+    public updateVote = updateVoteSvc;
     public endVote = endVoteSvc;
   },
 }));
@@ -546,7 +549,8 @@ describe('VoteController own ballot (#4331)', () => {
   const json = vi.fn();
   const send = vi.fn();
   const status = vi.fn(() => ({ send }));
-  const res = { json, status } as unknown as Response;
+  const set = vi.fn();
+  const res = { json, status, set } as unknown as Response;
   const next = vi.fn();
   beforeEach(() => vi.resetAllMocks());
 
@@ -558,9 +562,24 @@ describe('VoteController own ballot (#4331)', () => {
 
       await controller.getMyVoteBallot(req, res, next);
 
-      expect(getMyVoteBallot).toHaveBeenCalledWith(req, VOTE_UID);
+      expect(getMyVoteBallot).toHaveBeenCalledWith(req, VOTE_UID, { onEtag: expect.any(Function) });
       expect(json).toHaveBeenCalledWith(ballot);
       expect(next).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it("returns the ballot's revision as the ETag and refuses browser caching of the body", async () => {
+      const ballot = { vote_response_uid: RESPONSE_UID, vote_uid: VOTE_UID, abstained: false, poll_answers: [], comment_responses: [] };
+      getMyVoteBallot.mockImplementation(async (_req: Request, _uid: string, options: { onEtag: (etag: string) => void }) => {
+        options.onEtag('0');
+        return ballot;
+      });
+
+      await controller.getMyVoteBallot({ params: { uid: VOTE_UID } } as unknown as Request, res, next);
+
+      expect(set).toHaveBeenCalledWith('ETag', '0');
+      expect(set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(json).toHaveBeenCalledWith(ballot);
     });
 
     it('responds 404 when the caller has no submitted ballot', async () => {
@@ -641,7 +660,8 @@ describe('VoteController own ballot (#4331)', () => {
   });
 
   describe('updateMyVoteResponse (#4723)', () => {
-    const request = (body: unknown, uid = VOTE_UID) => ({ params: { uid }, body }) as unknown as Request;
+    const request = (body: unknown, uid = VOTE_UID, headers: Record<string, string> = {}) =>
+      ({ params: { uid }, body, get: (name: string) => headers[name] }) as unknown as Request;
     const comments = [{ prompt_id: 'p-1', comment_text: 'Changed my mind' }];
 
     it('forwards the validated ballot for the route vote and responds 204', async () => {
@@ -650,7 +670,7 @@ describe('VoteController own ballot (#4331)', () => {
       await controller.updateMyVoteResponse(req, res, next);
 
       // Only allowlisted fields cross the boundary: a client-sent response uid is dropped.
-      expect(updateMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID, { abstain: false, user_vote_content: answers, comment_responses: comments });
+      expect(updateMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID, { abstain: false, user_vote_content: answers, comment_responses: comments }, undefined);
       expect(status).toHaveBeenCalledWith(204);
       expect(next).not.toHaveBeenCalled();
     });
@@ -660,7 +680,15 @@ describe('VoteController own ballot (#4331)', () => {
 
       await controller.updateMyVoteResponse(req, res, next);
 
-      expect(updateMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID, { abstain: true, comment_responses: [] });
+      expect(updateMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID, { abstain: true, comment_responses: [] }, undefined);
+    });
+
+    it('forwards the caller If-Match so a ballot changed since it was read is refused upstream', async () => {
+      const req = request({ abstain: true }, VOTE_UID, { 'If-Match': '3' });
+
+      await controller.updateMyVoteResponse(req, res, next);
+
+      expect(updateMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID, { abstain: true, comment_responses: undefined }, '3');
     });
 
     it.each([undefined, 'true', 1])('rejects a non-boolean abstain (%s) without calling the service', async (abstain) => {
@@ -692,7 +720,8 @@ describe('VoteController own ballot (#4331)', () => {
 describe('VoteController getVoteById writer decoration (#4140)', () => {
   const controller = new VoteController();
   const json = vi.fn();
-  const res = { json } as unknown as Response;
+  const set = vi.fn();
+  const res = { json, set } as unknown as Response;
   const next = vi.fn();
   const request = (query: Record<string, unknown>) => ({ params: { uid: 'vote-1' }, query }) as unknown as Request;
 
@@ -703,13 +732,56 @@ describe('VoteController getVoteById writer decoration (#4140)', () => {
 
   it('asks for vote#writer only when include_writer=true', async () => {
     await controller.getVoteById(request({ include_writer: 'true' }), res, next);
-    expect(getVoteById).toHaveBeenCalledWith(expect.anything(), 'vote-1', { includeProject: true, includeWriter: true });
+    expect(getVoteById).toHaveBeenCalledWith(expect.anything(), 'vote-1', { includeProject: true, includeWriter: true, onEtag: expect.any(Function) });
   });
 
   it('skips the writer lookup by default so polling and existing callers pay nothing extra', async () => {
     await controller.getVoteById(request({}), res, next);
-    expect(getVoteById).toHaveBeenCalledWith(expect.anything(), 'vote-1', { includeProject: true, includeWriter: false });
+    expect(getVoteById).toHaveBeenCalledWith(expect.anything(), 'vote-1', { includeProject: true, includeWriter: false, onEtag: expect.any(Function) });
     expect(json).toHaveBeenCalledWith(expect.objectContaining({ uid: 'vote-1' }));
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("returns the vote's revision as the ETag and refuses browser caching of the body", async () => {
+    getVoteById.mockImplementationOnce(async (_req: Request, _uid: string, options: { onEtag: (etag: string) => void }) => {
+      options.onEtag('7');
+      return { uid: 'vote-1', name: 'Budget', project_uid: 'p1' };
+    });
+
+    await controller.getVoteById(request({}), res, next);
+
+    expect(set).toHaveBeenCalledWith('ETag', '7');
+    expect(set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+  });
+});
+
+describe('VoteController updateVote If-Match', () => {
+  const controller = new VoteController();
+  const json = vi.fn();
+  const res = { json } as unknown as Response;
+  const next = vi.fn();
+  const request = (headers: Record<string, string> = {}) =>
+    ({ params: { uid: 'vote-1' }, body: { name: 'Budget' }, get: (name: string) => headers[name] }) as unknown as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    updateVoteSvc.mockResolvedValue({ uid: 'vote-1', name: 'Budget', project_uid: 'p1' });
+  });
+
+  it('forwards the caller If-Match so a vote changed since it was read is refused upstream', async () => {
+    const req = request({ 'If-Match': '0' });
+
+    await controller.updateVote(req, res, next);
+
+    expect(updateVoteSvc).toHaveBeenCalledWith(req, 'vote-1', expect.objectContaining({ name: 'Budget' }), '0');
+  });
+
+  it('sends no If-Match when the caller sent none, so the update stays unconditional', async () => {
+    const req = request();
+
+    await controller.updateVote(req, res, next);
+
+    expect(updateVoteSvc).toHaveBeenCalledWith(req, 'vote-1', expect.objectContaining({ name: 'Budget' }), undefined);
   });
 });
 

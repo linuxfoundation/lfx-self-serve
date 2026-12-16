@@ -13,6 +13,7 @@ import type {
   GroupBehavioralClass,
   GroupChannel,
   GroupEditLink,
+  GroupNameParts,
   JoinMode,
   ParentCommitteeOption,
 } from '../interfaces/committee.interface';
@@ -570,9 +571,18 @@ export function buildStagedMemberBatches(members: StagedCommitteeMemberRequest[]
 }
 
 /** Toast after a group is created: a warning naming what failed, otherwise how many members were added. */
-export function getGroupCreatedToast(name: string, total: number, linked: boolean, failed: number): UiToastConfig {
+export function getGroupCreatedToast(name: string, total: number, linked: boolean, failed: number, linkStale = false): UiToastConfig {
   const plural = (count: number): string => `${count} member${count === 1 ? '' : 's'}`;
-  const problems = [...(linked ? [] : ['the mailing list couldn’t be linked']), ...(failed ? [`${plural(failed)} couldn’t be added`] : [])];
+  const problems = [
+    ...(linked
+      ? []
+      : [
+          linkStale
+            ? 'the mailing list changed after it was picked, so it wasn’t linked — link it again from the group settings'
+            : 'the mailing list couldn’t be linked',
+        ]),
+    ...(failed ? [`${plural(failed)} couldn’t be added`] : []),
+  ];
   if (problems.length) {
     return { variant: 'warning', message: 'Group created with problems', description: `“${name}” · ${problems.join(' · ')}` };
   }
@@ -882,6 +892,13 @@ export function canGroupGrantSocialListening(category: string | null | undefined
 export function getGroupRoleLabel(role: CommitteeMemberRole | 'Member' | undefined): string {
   if (!role) return '';
   return role === CommitteeMemberRole.NONE ? 'Member' : role;
+}
+
+/** Splits a group name before its last word, trimmed; a one-word name is all `nameLast`. */
+export function splitGroupName(name: string): GroupNameParts {
+  const trimmed = name.trim();
+  const lastSpace = trimmed.lastIndexOf(' ');
+  return { nameLead: trimmed.slice(0, lastSpace + 1), nameLast: trimmed.slice(lastSpace + 1) };
 }
 
 /**

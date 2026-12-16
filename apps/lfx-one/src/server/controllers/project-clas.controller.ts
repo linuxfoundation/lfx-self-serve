@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { ProjectClaGroup, ProjectClaGroupList } from '@lfx-one/shared/interfaces';
+import type { ProjectClaGroupDetail, ProjectClaGroupList } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 
+import type { EasyClaGroupSummary } from '../types/cla.types';
 import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_SFID_LOCALS_KEY } from '../constants';
 import { logger } from '../services/logger.service';
 import { ProjectClaAccessService } from '../services/project-cla-access.service';
@@ -52,12 +53,22 @@ export class ProjectClasController {
     }
   }
 
-  public getClaGroup(req: Request, res: Response): void {
+  public async getClaGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_project_cla_group');
-    const group = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as ProjectClaGroup;
 
-    logger.success(req, 'get_project_cla_group', startTime, { project_uid: req.params['projectUid'], cla_group_id: group.claGroupId });
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(group);
+    try {
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const detail: ProjectClaGroupDetail = await this.projectClaService.getClaGroupDetail(req, summary);
+
+      logger.success(req, 'get_project_cla_group', startTime, {
+        project_uid: req.params['projectUid'],
+        cla_group_id: detail.claGroupId,
+        has_template_pdfs: detail.iclaPdfUrl !== null || detail.cclaPdfUrl !== null,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(detail);
+    } catch (error: unknown) {
+      next(error);
+    }
   }
 }

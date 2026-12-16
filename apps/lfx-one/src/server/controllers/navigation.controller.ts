@@ -6,10 +6,17 @@ import {
   FAVORITE_PROJECTS_PREFERENCE_APP_NAME,
   FAVORITE_PROJECTS_PREFERENCE_NAME,
   FAVORITE_PROJECTS_PREFERENCE_VALUE_MAX_LENGTH,
+  NAV_LENS_ITEMS_ROUTE_HEADER,
+  NAV_LENS_ITEMS_ROUTE_PATTERN,
+  NAV_LENS_ITEMS_TRIGGER_HEADER,
+  NAV_LENS_ITEMS_TRIGGERS,
+  NAV_LENS_ITEMS_UNKNOWN_SOURCE,
   NAV_LENSES,
 } from '@lfx-one/shared/constants';
 import { NavLens } from '@lfx-one/shared/interfaces';
 import { isFilterSafeIdentifier } from '@lfx-one/shared/utils';
+import { context, trace } from '@opentelemetry/api';
+import { getRPCMetadata } from '@opentelemetry/core';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
@@ -37,8 +44,16 @@ export class NavigationController {
     this.userPreferenceService = new UserPreferenceService();
   }
 
+  /**
+   * `GET /api/nav/lens-items` — one page of the sidebar foundation/project list. The optional route and trigger headers
+   * attribute the request to the page and action that asked for it (#6981): telemetry only, recorded on the HTTP server
+   * span (`GET /api/nav/lens-items`) and the DEBUG log lines; an unrecognised value is recorded as `unknown`, never trusted.
+   */
   public async getLensItems(req: Request, res: Response, next: NextFunction): Promise<void> {
-    const startTime = logger.startOperation(req, 'get_lens_items');
+    const trigger = NAV_LENS_ITEMS_TRIGGERS.find((known) => known === req.get(NAV_LENS_ITEMS_TRIGGER_HEADER)) ?? NAV_LENS_ITEMS_UNKNOWN_SOURCE;
+    const routeHeader = req.get(NAV_LENS_ITEMS_ROUTE_HEADER);
+    const sourceRoute = routeHeader && NAV_LENS_ITEMS_ROUTE_PATTERN.test(routeHeader) ? routeHeader : NAV_LENS_ITEMS_UNKNOWN_SOURCE;
+    const startTime = logger.startOperation(req, 'get_lens_items', { trigger, source_route: sourceRoute });
 
     try {
       const lens = getStringQueryParam(req, 'lens');
@@ -55,12 +70,31 @@ export class NavigationController {
       const name = getStringQueryParam(req, 'name');
       const selectedUid = this.sanitizeSelectedUid(req, getStringQueryParam(req, 'selected_uid'), 'get_lens_items');
       const favoritedUids = this.sanitizeFavoritedUids(req, getStringQueryParam(req, 'favorited_uids'), 'get_lens_items');
+      const hasSearch = !!name?.trim();
+      const hasPageToken = !!pageToken;
+
+      // Per-page breakdown of lens-items searches (#6981), queryable in APM by route and trigger. The handler runs inside
+      // the Express instrumentation's `request handler` child span, so the active span is not the one APM names
+      // `GET /api/nav/lens-items`; the HTTP instrumentation keeps that server span in the context's RPC metadata.
+      const requestSpan = getRPCMetadata(context.active())?.span ?? trace.getActiveSpan();
+      requestSpan?.setAttributes({
+        'lfx.nav.lens': lens,
+        'lfx.nav.trigger': trigger,
+        'lfx.nav.route': sourceRoute,
+        'lfx.nav.has_search': hasSearch,
+        'lfx.nav.has_page_token': hasPageToken,
+      });
 
       const result = await this.navigationService.getLensItems(req, { lens, pageToken, name, selectedUid, favoritedUids });
 
       logger.success(req, 'get_lens_items', startTime, {
         lens: result.lens,
         item_count: result.items.length,
+        trigger,
+        source_route: sourceRoute,
+        has_search: hasSearch,
+        has_page_token: hasPageToken,
+        upstream_failed: result.upstream_failed,
       });
 
       res.json(result);

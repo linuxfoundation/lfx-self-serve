@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { ProjectFunding } from '@lfx-one/shared/enums';
+import { NatsSubjects, type ProjectFunding } from '@lfx-one/shared/enums';
 import type { Project, QueryServiceResponse, ResolvedPeriodRange } from '@lfx-one/shared/interfaces';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -3325,14 +3325,59 @@ describe('ProjectService — directory lookup failure classification', () => {
   // Both manual-entry gates key on 404 NOT_FOUND, so a lost or unusable directory answer must
   // surface as 5xx — never as a miss.
 
-  it('keeps the explicit directory miss on 404 NOT_FOUND, with no transport marker', async () => {
-    natsRequest.mockResolvedValue({ data: JSON.stringify({ success: false, error: 'not found' }) });
+  it.each(['user not found', 'not found', 'user not found by criteria'])('keeps an explicit directory miss (%s) on 404 NOT_FOUND', async (error) => {
+    natsRequest.mockResolvedValue({ data: JSON.stringify({ success: false, error }) });
 
     await expect(service.resolveEmailToUsername(req, 'nobody@example.com')).rejects.toMatchObject({
       statusCode: 404,
       code: 'NOT_FOUND',
       transportFailure: undefined,
     });
+  });
+
+  it.each([
+    ['email resolution', [{ success: false, error: 'failed to search user: provider unavailable' }]],
+    ['metadata lookup', ['lf-fixture-alice', { success: false, error: 'auth_service_unavailable' }]],
+  ])('does not report a directory failure during %s as a miss', async (_step, replies) => {
+    for (const reply of replies) {
+      natsRequest.mockResolvedValueOnce({ data: typeof reply === 'string' ? reply : JSON.stringify(reply) });
+    }
+
+    await expect(service.getUserInfo(req, 'alice@example.com')).rejects.toMatchObject({
+      statusCode: 502,
+      code: 'BAD_GATEWAY',
+      transportFailure: undefined,
+    });
+    expect(natsRequest).toHaveBeenCalledTimes(replies.length);
+  });
+
+  it.each(['12345', 'true', 'false', 'null'])('uses the raw LFID %s for the metadata lookup', async (username) => {
+    natsRequest.mockResolvedValueOnce({ data: username }).mockResolvedValueOnce({ data: JSON.stringify({ success: true, data: { name: 'Ada Lovelace' } }) });
+
+    await expect(service.getUserInfo(req, 'ada@example.com')).resolves.toMatchObject({ name: 'Ada Lovelace', username });
+    expect(natsRequest).toHaveBeenNthCalledWith(2, NatsSubjects.USER_METADATA_READ, username, expect.anything());
+  });
+
+  it('keeps structured names available for prefill without adding them to project user info', async () => {
+    natsRequest.mockResolvedValue({
+      data: JSON.stringify({ success: true, data: { name: 'Lovelace Ada King', email: 'ada@example.com', given_name: ' Ada King ', family_name: 'Lovelace' } }),
+    });
+    const expected = { name: 'Lovelace Ada King', username: 'ada-lovelace', email: 'ada@example.com' };
+
+    await expect(service.getUserInfoWithNameParts(req, 'ada-lovelace')).resolves.toEqual({
+      ...expected,
+      given_name: 'Ada King',
+      family_name: 'Lovelace',
+    });
+    await expect(service.getUserInfo(req, 'ada-lovelace')).resolves.toEqual(expected);
+  });
+
+  it('recognizes an explicit metadata miss after email resolution succeeds', async () => {
+    natsRequest
+      .mockResolvedValueOnce({ data: 'lf-fixture-alice' })
+      .mockResolvedValueOnce({ data: JSON.stringify({ success: false, error: 'user not found' }) });
+
+    await expect(service.getUserInfo(req, 'alice@example.com')).rejects.toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
   });
 
   it('maps a lost answer (NATS timeout) to 503 SERVICE_UNAVAILABLE with the transport marker', async () => {

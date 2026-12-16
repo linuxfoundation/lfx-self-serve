@@ -9,6 +9,7 @@ import { parseIfMatch } from '../helpers/if-match.helper';
 import { validateFoundationUidParameter, validateItemKeyParameter, validateUidParameter } from '../helpers/validation.helper';
 import { formationCompaniesService } from '../services/formation-companies.service';
 import { formationService } from '../services/formation.service';
+import { formationSourcesService } from '../services/formation-sources.service';
 import { myFormationsService } from '../services/my-formations.service';
 import { logger } from '../services/logger.service';
 import { getUsernameFromAuth } from '../utils/auth-helper';
@@ -228,6 +229,48 @@ export const getFormationCompanies = async (req: Request, res: Response, next: N
   try {
     const result = await formationCompaniesService.getCompanies(req, projectUid);
     logger.success(req, 'get_formation_companies', startTime, { projectUid, company_count: result.rows.length });
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * `GET /formations/:projectUid/sources` (#7190) — the project's formation committee and mailing list markers plus the project's own
+ * committees and mailing lists to pick from. Formation team only (with `writer_guard`), checked in the service before any upstream read.
+ */
+export const getFormationSources = async (req: Request, res: Response, next: NextFunction) => {
+  const { projectUid } = req.params;
+  const startTime = logger.startOperation(req, 'get_formation_sources_request', { projectUid });
+
+  if (!validateUidParameter(projectUid, req, next, { operation: 'get_formation_sources' })) {
+    return;
+  }
+
+  try {
+    const result = await formationSourcesService.getSources(req, projectUid);
+    logger.success(req, 'get_formation_sources_request', startTime, { projectUid });
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * `PUT /formations/:projectUid/sources` (#7190) — sets or clears the formation committee and mailing list markers in the project's
+ * settings. Only the keys in the body change; the service guards and validates before any upstream read.
+ */
+export const updateFormationSources = async (req: Request, res: Response, next: NextFunction) => {
+  const { projectUid } = req.params;
+  const startTime = logger.startOperation(req, 'update_formation_sources_request', { projectUid });
+
+  if (!validateUidParameter(projectUid, req, next, { operation: 'update_formation_sources' })) {
+    return;
+  }
+
+  try {
+    const result = await formationSourcesService.updateSources(req, projectUid, req.body);
+    logger.success(req, 'update_formation_sources_request', startTime, { projectUid });
     return res.json(result);
   } catch (error) {
     return next(error);

@@ -9,6 +9,7 @@ import { CardComponent } from '@components/card/card.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
+import { TagComponent } from '@components/tag/tag.component';
 import { TableComponent } from '@components/table/table.component';
 import { FORMATION_COMPANIES_FILTER_ALL, FORMATION_COMPANY_SOURCE_LABELS, FORMATION_COMPANY_SOURCES } from '@lfx-one/shared/constants';
 import type { FormationCompaniesState, FormationCompanyRow, FormationCompanyView } from '@lfx-one/shared/interfaces';
@@ -25,7 +26,7 @@ import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, swi
  */
 @Component({
   selector: 'lfx-formation-companies-section',
-  imports: [ReactiveFormsModule, CardComponent, EmptyStateComponent, InputTextComponent, SelectComponent, TableComponent, SkeletonModule],
+  imports: [ReactiveFormsModule, CardComponent, EmptyStateComponent, InputTextComponent, SelectComponent, TableComponent, TagComponent, SkeletonModule],
   templateUrl: './formation-companies-section.component.html',
 })
 export class FormationCompaniesSectionComponent {

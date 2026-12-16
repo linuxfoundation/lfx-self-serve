@@ -9,6 +9,8 @@ import {
   campaignNameFoundation,
   campaignNameRegion,
   campaignNameTargeting,
+  googleDemandGenAdGroupNameField,
+  googleDemandGenSingleAdGroupBoundName,
   googleCampaignConventionName,
 } from './campaign-google-name.utils';
 
@@ -127,5 +129,31 @@ describe('campaignNameTargeting (#7193)', () => {
 
   it.each([undefined, null, '', 'Intent', 'Retargeting', 'toString', 7])('reads %s as Prospecting', (value) => {
     expect(campaignNameTargeting(value)).toBe('Prospecting');
+  });
+});
+
+describe('googleDemandGenAdGroupNameField (#7206)', () => {
+  it.each([
+    ['retargeting', undefined, 'Retargeting'],
+    ['intent', [], 'Intent'],
+    ['other', null, 'Other'],
+    [undefined, undefined, 'Prospecting'],
+    ['not-a-choice', 'not-a-list', 'Prospecting'],
+  ] as const)('names the single ad group by targeting %s (groups %s) as %s', (targeting, groups, label) => {
+    expect(googleDemandGenAdGroupNameField(targeting, groups)).toEqual({ demandGenAdGroupName: label });
+  });
+
+  it('sends nothing when the campaign is split into named ad groups, which keep their own names', () => {
+    expect(googleDemandGenAdGroupNameField('retargeting', [{ name: 'EU' }])).toEqual({});
+  });
+});
+
+describe('googleDemandGenSingleAdGroupBoundName (#7206)', () => {
+  it.each([
+    [true, 'retargeting', 'KubeCon - Demand Gen'],
+    [false, 'retargeting', 'KubeCon - Demand Gen | Retargeting'],
+    [false, undefined, 'KubeCon - Demand Gen | Prospecting'],
+  ] as const)('bounds a video ad by the group name (convention-named %s, targeting %s): %s', (conventionNamed, targeting, name) => {
+    expect(googleDemandGenSingleAdGroupBoundName('KubeCon', conventionNamed, targeting)).toBe(name);
   });
 });

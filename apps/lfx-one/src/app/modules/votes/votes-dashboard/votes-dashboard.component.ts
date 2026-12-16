@@ -68,6 +68,7 @@ import {
   expand,
   filter,
   finalize,
+  interval,
   last,
   map,
   Observable,
@@ -261,6 +262,8 @@ export class VotesDashboardComponent {
     this.filterMyVotesForTab(this.myVotesCountScope(), this.redesignTab(), this.myVotesNowMs())
   );
   protected readonly redesignTabs: Signal<UiTabItem[]> = this.initRedesignTabs();
+  /** Minute clock for the redesigned rows' groups and deadline labels (#7101); separate from `myVotesNowMs`, which drives tab counts and Me filtering. */
+  protected readonly listNowMs: Signal<number> = this.initListClock();
   protected readonly redesignLoading: Signal<boolean> = computed(() => (this.isMeLens() ? this.myVotesLoading() : this.loading()));
   /** Management tab counts still loading: an empty list cannot yet tell "no votes" from "an empty tab", so the skeleton stays. */
   private readonly redesignAwaitingCounts: Signal<boolean> = computed(() => !this.isMeLens() && this.managementStatusCountsLoading());
@@ -1159,6 +1162,12 @@ export class VotesDashboardComponent {
       const votes = this.myVotesSummaryScope().filter((vote) => matchesVotePollTypeFilter(vote, pollType));
       return term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes;
     });
+  }
+
+  /** Ticks every minute in the browser so groups and deadline labels move on without a reload; the server renders one instant. */
+  private initListClock(): Signal<number> {
+    if (!isPlatformBrowser(this.platformId)) return signal(Date.now());
+    return toSignal(interval(60_000).pipe(map(() => Date.now())), { initialValue: Date.now() });
   }
 
   /** The redesign's tabs with their counts; a count is left off while it is loading or unavailable, so a tab never shows a false zero. */

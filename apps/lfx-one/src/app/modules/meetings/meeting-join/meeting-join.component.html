@@ -149,6 +149,7 @@
                     severity="secondary"
                     [text]="true"
                     ariaLabel="Edit this occurrence"
+                    [loading]="isOpeningReschedule()"
                     (onClick)="rescheduleCurrentOccurrence()"
                     data-testid="meeting-reschedule-occurrence-button"
                     tooltip="Edit this occurrence">
@@ -643,6 +644,19 @@
                             <span>See Recording</span>
                           </button>
                         </span>
+                        @if (canDeleteArtifacts()) {
+                          <lfx-button
+                            label="Restore recording"
+                            icon="fa-light fa-rotate-left"
+                            severity="secondary"
+                            size="small"
+                            [text]="true"
+                            [loading]="recordingRestoring()"
+                            styleClass="w-full"
+                            data-testid="restore-recording-button"
+                            (onClick)="restoreArtifact('recording')">
+                          </lfx-button>
+                        }
                       } @else if (primaryRecordingUrl()) {
                         @if (canDeleteArtifacts()) {
                           <lfx-meeting-artifact-actions
@@ -670,6 +684,25 @@
                             <span>See Recording</span>
                           </a>
                         }
+                      } @else if (recordingPending()) {
+                        <!-- Restored, link not back from the index yet: a disabled button, so the restore visibly worked. -->
+                        <span
+                          class="block"
+                          tabindex="0"
+                          role="group"
+                          [attr.aria-label]="recordingPendingTooltip"
+                          [pTooltip]="recordingPendingTooltip"
+                          tooltipPosition="top"
+                          tooltipEvent="both"
+                          data-testid="recording-pending">
+                          <button
+                            type="button"
+                            disabled
+                            class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-300 w-full cursor-not-allowed">
+                            <i class="fa-light fa-play text-sm"></i>
+                            <span>See Recording</span>
+                          </button>
+                        </span>
                       } @else {
                         <div
                           class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-300"
@@ -763,6 +796,19 @@
                             <span>View Transcript</span>
                           </button>
                         </span>
+                        @if (canDeleteArtifacts()) {
+                          <lfx-button
+                            label="Restore transcript"
+                            icon="fa-light fa-rotate-left"
+                            severity="secondary"
+                            size="small"
+                            [text]="true"
+                            [loading]="transcriptRestoring()"
+                            styleClass="w-full"
+                            data-testid="restore-transcript-button"
+                            (onClick)="restoreArtifact('transcript')">
+                          </lfx-button>
+                        }
                       } @else if (transcriptUrl()) {
                         @if (canDeleteArtifacts()) {
                           <lfx-meeting-artifact-actions

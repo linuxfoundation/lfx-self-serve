@@ -10,6 +10,9 @@ import {
   MENTORSHIP_ADMIN_MENTEES_EXPORT_ERROR_MESSAGE,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_ERROR_SUMMARY,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_FALLBACK_NAME,
+  MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER,
+  MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_MESSAGE,
+  MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_SUMMARY,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_FORBIDDEN_MESSAGE,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_TOAST_LIFE,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_HEADER,
@@ -28,7 +31,8 @@ import { catchError, map, Observable, of } from 'rxjs';
  *
  * `download` never errors: it emits once the request settles, after saving the file or showing why there is none (no
  * mentee matches, or the read failed). A file the BFF cut short at its page cap is still saved, with a warning that it
- * holds only the first rows. Off the browser it emits at once and reads nothing.
+ * holds only the first rows, and one whose term task read was cut short gets a warning that some file links are missing.
+ * Off the browser it emits at once and reads nothing.
  */
 @Injectable({ providedIn: 'root' })
 export class MentorshipMenteesExportService {
@@ -56,6 +60,9 @@ export class MentorshipMenteesExportService {
           const rows = Number(truncatedAt);
           const count = Number.isFinite(rows) ? rows.toLocaleString('en-US') : truncatedAt;
           this.toast('warn', MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_SUMMARY, MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_TEMPLATE.replace('{count}', count));
+        }
+        if (response.headers.get(MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER) === 'true') {
+          this.toast('warn', MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_SUMMARY, MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_MESSAGE);
         }
       }),
       catchError((err: HttpErrorResponse) => {

@@ -4,6 +4,7 @@
 // Which existing invitations block a new one in the Add Member dialog. Synthetic data only.
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import {
@@ -13,6 +14,7 @@ import {
   CommitteeMember,
   DecoratedCommitteeSearchResult,
   MeetingRegistrant,
+  UserSearchResult,
 } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
@@ -246,5 +248,293 @@ describe('AddMemberDialogComponent member names', () => {
         organization: undefined,
       });
     }
+  });
+});
+
+// State-only mount for the typeahead's signals (unit-test-cost rule): the real fields, forms and
+// services, with no DOM.
+@Component({ selector: 'lfx-add-member-dialog-state-only', template: '' })
+class StateOnlyAddMemberDialog extends AddMemberDialogComponent {}
+
+describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => {
+  const COMMITTEE_UID = 'c0000000-0000-0000-0000-000000000001';
+  const OUTSIDER_EMAIL = 'ada@acme-motors.example';
+
+  function row(overrides: Partial<UserSearchResult>): UserSearchResult {
+    return {
+      uid: 'row',
+      email: 'someone@acme-motors.example',
+      first_name: 'Some',
+      last_name: 'One',
+      job_title: null,
+      organization: null,
+      committee: null,
+      type: 'committee_member',
+      username: null,
+      ...overrides,
+    };
+  }
+
+  const ACCOUNT_ROW = row({ uid: 'ada-lovelace', email: OUTSIDER_EMAIL, first_name: 'Ada', last_name: 'Lovelace', username: 'ada-lovelace' });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    TestBed.resetTestingModule();
+  });
+
+  async function setup(
+    options: {
+      committee?: Partial<Committee> | null;
+      mode?: AddMemberDialogMode;
+      groupRows?: UserSearchResult[];
+      accountRow?: UserSearchResult | null;
+      existingMembers?: Partial<CommitteeMember>[];
+      render?: boolean;
+    } = {}
+  ) {
+    const searchService = { searchUsers: vi.fn(() => of(options.groupRows ?? [])), getUserCurrentEmployer: vi.fn(() => of(null)) };
+    const committeeService = { lookupMemberAccount: vi.fn(() => of(options.accountRow === undefined ? ACCOUNT_ROW : options.accountRow)) };
+    await TestBed.configureTestingModule({
+      imports: [AddMemberDialogComponent],
+      providers: [
+        provideNoopAnimations(),
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: committeeService },
+        { provide: MeetingService, useValue: {} },
+        { provide: SearchService, useValue: searchService },
+        { provide: DynamicDialogRef, useValue: { close: vi.fn() } },
+        {
+          provide: DynamicDialogConfig,
+          useValue: {
+            data: {
+              mode: options.mode ?? 'direct-add',
+              committee: options.committee === undefined ? { uid: COMMITTEE_UID, name: 'Example Group', writer: true } : options.committee,
+              existingMembers: options.existingMembers ?? [],
+              existingInvites: [],
+            },
+          },
+        },
+      ],
+    }).compileComponents();
+
+    vi.useFakeTimers();
+    const fixture = TestBed.createComponent(options.render ? AddMemberDialogComponent : StateOnlyAddMemberDialog);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    function search(query: string): DecoratedCommitteeSearchResult[] {
+      component.searchForm.get('query')!.setValue(query);
+      vi.advanceTimersByTime(300);
+      fixture.detectChanges();
+      return component.searchResults();
+    }
+
+    return { fixture, component, searchService, committeeService, search };
+  }
+
+  it('looks a writer’s full email up and labels the account row LF Account', async () => {
+    const { committeeService, search } = await setup();
+
+    const results = search(` ${OUTSIDER_EMAIL} `);
+
+    expect(committeeService.lookupMemberAccount).toHaveBeenCalledWith(COMMITTEE_UID, OUTSIDER_EMAIL);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ email: OUTSIDER_EMAIL, first_name: 'Ada', last_name: 'Lovelace', lfAccount: true, alreadyMember: false });
+  });
+
+  it.each([
+    ['a name', 'Ada Lovelace'],
+    ['a partial address', 'ada@acme-motors'],
+    ['a local part only', 'ada@'],
+  ])('never looks %s up, even for a writer', async (_label, query) => {
+    const { committeeService, searchService, search } = await setup();
+
+    search(query);
+
+    expect(searchService.searchUsers).toHaveBeenCalledWith(query, 'committee_member');
+    expect(committeeService.lookupMemberAccount).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a non-writer', { uid: COMMITTEE_UID, name: 'Example Group', writer: false }, 'invite' as AddMemberDialogMode],
+    ['a group with no uid yet', { name: 'Unsaved Group', writer: true }, 'invite' as AddMemberDialogMode],
+    ['no group at all', null, 'direct-add' as AddMemberDialogMode],
+  ])('never looks a full email up for %s', async (_label, committee, mode) => {
+    const { component, committeeService, search } = await setup({ committee, mode });
+
+    const results = search(OUTSIDER_EMAIL);
+
+    expect(component.canLookupAccounts()).toBe(false);
+    expect(committeeService.lookupMemberAccount).not.toHaveBeenCalled();
+    expect(results).toEqual([]);
+  });
+
+  it('uses the verified account instead of copying details from a same-email group row without an LFID', async () => {
+    const groupRow = row({ uid: 'member-1', email: 'Ada@Acme-Motors.example', first_name: 'Previous', job_title: 'Engineer' });
+    const { search } = await setup({ groupRows: [groupRow] });
+
+    const results = search(OUTSIDER_EMAIL);
+
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ ...ACCOUNT_ROW, lfAccount: true });
+  });
+
+  it('keeps richer group details when the directory and group LFIDs match', async () => {
+    const groupRow = row({ uid: 'member-1', email: OUTSIDER_EMAIL, username: ACCOUNT_ROW.username, job_title: 'Engineer' });
+    const { search } = await setup({ groupRows: [groupRow] });
+
+    expect(search(OUTSIDER_EMAIL)).toEqual([expect.objectContaining({ uid: 'member-1', job_title: 'Engineer', lfAccount: true })]);
+  });
+
+  it('does not prefill a conflicting group account or mark the verified account as already a member', async () => {
+    const stale = row({ uid: 'member-1', email: OUTSIDER_EMAIL, username: 'other-lfid', first_name: 'Other', job_title: 'Engineer' });
+    const { search } = await setup({
+      groupRows: [stale],
+      existingMembers: [{ email: 'previous@acme-motors.example', username: stale.username ?? '' }],
+    });
+
+    expect(search(OUTSIDER_EMAIL)).toEqual([expect.objectContaining({ ...ACCOUNT_ROW, alreadyMember: false, lfAccount: true })]);
+  });
+
+  it('marks the verified row Already member when the same-email group row has no LFID and the member joined with another email', async () => {
+    const groupRow = row({ uid: 'member-1', email: OUTSIDER_EMAIL, username: null });
+    const { search } = await setup({ groupRows: [groupRow], existingMembers: [{ email: 'ada.primary@acme-motors.example', username: 'ada-lovelace' }] });
+
+    expect(search(OUTSIDER_EMAIL)).toEqual([expect.objectContaining({ ...ACCOUNT_ROW, alreadyMember: true, lfAccount: true })]);
+  });
+
+  it('puts the account row first, ahead of other group rows', async () => {
+    const other = row({ uid: 'member-2', email: 'ada@acme-motors.example.net' });
+    const { search } = await setup({ groupRows: [other] });
+
+    expect(search(OUTSIDER_EMAIL).map((r) => r.uid)).toEqual(['ada-lovelace', 'member-2']);
+  });
+
+  it('marks the account row Already member when its username belongs to a member who joined with another email', async () => {
+    const { search } = await setup({ existingMembers: [{ email: 'ada.primary@acme-motors.example', username: 'ada-lovelace' }] });
+
+    expect(search(OUTSIDER_EMAIL)[0]).toMatchObject({ email: OUTSIDER_EMAIL, alreadyMember: true });
+  });
+
+  it('marks another search result for a picked LF account as Added until the original email is removed', async () => {
+    const { component, committeeService, search } = await setup();
+    const alternateEmail = 'ada.secondary@acme-motors.example';
+    const [primary] = search(OUTSIDER_EMAIL);
+    component.addEmail(primary);
+
+    committeeService.lookupMemberAccount.mockReturnValueOnce(of({ ...ACCOUNT_ROW, email: alternateEmail }));
+    const [alternate] = search(alternateEmail);
+    expect(alternate).toMatchObject({ email: alternateEmail, added: true });
+    component.addEmail(alternate);
+    expect(component.form.controls.emails.value).toBe(OUTSIDER_EMAIL);
+
+    component.form.controls.emails.setValue('');
+    expect(component.searchResults()[0]).toMatchObject({ email: alternateEmail, added: false });
+
+    // Manually re-entering an email does not reattach the discarded search identity.
+    component.form.controls.emails.setValue(OUTSIDER_EMAIL);
+    expect(component.searchResults()[0]).toMatchObject({ email: alternateEmail, added: false });
+  });
+
+  it('does not disable a case-distinct LFID that has a different email from picked and existing members', async () => {
+    const { component, committeeService, search } = await setup({
+      existingMembers: [{ email: 'member@acme-motors.example', username: 'ada-lovelace' }],
+      accountRow: { ...ACCOUNT_ROW, username: 'Ada-Lovelace' },
+    });
+    const [picked] = search(OUTSIDER_EMAIL);
+    expect(picked.alreadyMember).toBe(false);
+    component.addEmail(picked);
+
+    const distinctEmail = 'distinct@acme-motors.example';
+    committeeService.lookupMemberAccount.mockReturnValueOnce(of({ ...ACCOUNT_ROW, email: distinctEmail, username: 'ADA-LOVELACE' }));
+    expect(search(distinctEmail)[0]).toMatchObject({ alreadyMember: false, added: false });
+  });
+
+  it('still shows the group rows when the lookup fails or finds nobody', async () => {
+    const groupRow = row({ uid: 'member-3', email: OUTSIDER_EMAIL, username: null });
+    const { search } = await setup({ groupRows: [groupRow], accountRow: null });
+
+    const results = search(OUTSIDER_EMAIL);
+
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ uid: 'member-3', lfAccount: false });
+  });
+
+  it('offers the full-email hint only to writers', async () => {
+    const writer = await setup();
+    expect(writer.component.searchPlaceholder()).toBe('Search by name, or enter a full email…');
+    TestBed.resetTestingModule();
+
+    const member = await setup({ committee: { uid: COMMITTEE_UID, name: 'Example Group', writer: false }, mode: 'invite' });
+    expect(member.component.searchPlaceholder()).toBe('Search people in your groups…');
+  });
+
+  it('renders the writer’s helper line and placeholder, wired to the search box', async () => {
+    const { fixture } = await setup({ render: true });
+    const element: HTMLElement = fixture.nativeElement;
+
+    expect(element.querySelector('[data-testid="add-member-search-help"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Searches people in groups you can see. Enter a full email to also find their LF account.'
+    );
+    const input = element.querySelector<HTMLInputElement>('input[aria-describedby="add-member-search-help"]');
+    expect(input?.placeholder).toBe('Search by name, or enter a full email…');
+  });
+
+  it('renders the group-only helper line and placeholder for a non-writer', async () => {
+    const { fixture } = await setup({ committee: { uid: COMMITTEE_UID, name: 'Example Group', writer: false }, mode: 'invite', render: true });
+    const element: HTMLElement = fixture.nativeElement;
+
+    expect(element.querySelector('[data-testid="add-member-search-help"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Searches people in groups you can see.'
+    );
+    expect(element.querySelector<HTMLInputElement>('input[aria-describedby="add-member-search-help"]')?.placeholder).toBe('Search people in your groups…');
+  });
+
+  it('masks directory matches from Session Replay and keeps member emails out of test ids and action names', async () => {
+    const { fixture, search } = await setup({ render: true });
+
+    search(OUTSIDER_EMAIL);
+
+    const element: HTMLElement = fixture.nativeElement;
+    const list = element.querySelector('[data-testid="add-member-results"]');
+    const rows = Array.from(element.querySelectorAll('[role="option"]'));
+    expect(list?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].getAttribute('data-testid')).toBe('add-member-result-0');
+    expect(rows[0].getAttribute('data-dd-action-name')).toBe('Select member search result');
+    expect(element.innerHTML.match(/data-testid="[^"]*@[^"]*"/)).toBeNull();
+  });
+
+  it('masks the prefilled name fields from Session Replay', async () => {
+    const { fixture, component, search } = await setup({ render: true });
+
+    search(OUTSIDER_EMAIL);
+    component.addEmail(component.searchResults()[0]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-name-row"]')?.getAttribute('data-dd-privacy')).toBe('mask');
+  });
+
+  it('masks the typed search text, the entered addresses and their preview from Session Replay', async () => {
+    const { fixture, search } = await setup({ accountRow: null, render: true });
+
+    search('nobody@example.test');
+
+    const element: HTMLElement = fixture.nativeElement;
+    const masked = (selector: string) => element.querySelector(selector)?.closest('[data-dd-privacy]')?.getAttribute('data-dd-privacy');
+    expect(masked('[data-test="add-member-search-input"]')).toBe('mask');
+    expect(masked('[data-testid="add-member-search-empty"]')).toBe('mask');
+    expect(masked('[data-test="add-member-emails"]')).toBe('mask');
+    expect(masked('[data-testid="add-member-preview"]')).toBe('mask');
+  });
+
+  it('says No matches covers only visible groups, not LF accounts', async () => {
+    const { fixture, search } = await setup({ accountRow: null, render: true });
+
+    search('Nobody Here');
+
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-search-empty"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'No one in groups you can see matches "Nobody Here". That doesn\'t mean they have no LF account. You can still add them by typing their email below.'
+    );
   });
 });

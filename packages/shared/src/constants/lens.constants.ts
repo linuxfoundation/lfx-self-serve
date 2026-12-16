@@ -69,6 +69,30 @@ export const NAV_LENSES: readonly NavLens[] = ['foundation', 'project'] as const
 export const NAV_SEARCH_DEBOUNCE_MS = 300;
 
 /**
+ * How long a lens's browse list (blank search term) is reused before the selector loads it again (#6981).
+ * In memory only, like `PROJECT_CLA_ACCESS_CACHE_MS`: a reload, a new tab or an impersonation switch starts fresh.
+ * Searches and load-more always fetch. Same 5-minute window as the writer-summary cache (#6419).
+ */
+export const NAV_LENS_ITEMS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * What started a `/api/nav/lens-items` request (#6981), sent as the trigger attribution header: the selector panel
+ * opening, the pointer or focus reaching its card, the first-visit default pick, a search, or load-more.
+ * Telemetry only; the BFF records an unlisted value as {@link NAV_LENS_ITEMS_UNKNOWN_SOURCE}.
+ */
+export const NAV_LENS_ITEMS_TRIGGERS = ['open', 'prefetch', 'default', 'search', 'more'] as const;
+
+/**
+ * Character and length limits for the route attribution header (#6981). The client sends route-config patterns
+ * such as `foundation/meetings` or `project/groups/:id`. This regex rejects query strings and whitespace, but does
+ * not distinguish route patterns from concrete paths or absolute URLs, or strictly bound attribute cardinality.
+ */
+export const NAV_LENS_ITEMS_ROUTE_PATTERN = /^[A-Za-z0-9_:*./-]{1,160}$/;
+
+/** Attribution value for a missing or rejected route or trigger header (#6981). */
+export const NAV_LENS_ITEMS_UNKNOWN_SOURCE = 'unknown';
+
+/**
  * Favorite foundations/projects (GH-2995): a single global per-user preference (not scoped per
  * foundation/project like Social Listening's), keyed by `AppName` on the shared v1 user-preference
  * API. A new app name rather than reusing Social Listening's `'PCC'` — this preference has no PCC

@@ -1,0 +1,141 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-6" data-testid="project-cla-group-detail-page">
+  <lfx-breadcrumb [model]="breadcrumbItems()" data-testid="project-cla-group-detail-breadcrumb" />
+
+  @switch (state().kind) {
+    @case ('loading') {
+      <div class="flex justify-center py-16" role="status" aria-live="polite" data-testid="project-cla-group-detail-loading">
+        <div class="h-9 w-9 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
+        <span class="sr-only">Loading CLA Group</span>
+      </div>
+    }
+    @case ('not-active') {
+      <lfx-empty-state icon="fa-light fa-lock" [title]="pageCopy.notActiveTitle" [subtitle]="detail()" data-testid="project-cla-group-detail-not-active" />
+    }
+    @case ('not-available') {
+      <lfx-empty-state
+        icon="fa-light fa-circle-info"
+        [title]="pageCopy.notAvailableTitle"
+        [subtitle]="pageCopy.notAvailableSubtitle"
+        data-testid="project-cla-group-detail-not-available" />
+    }
+    @case ('no-access') {
+      <lfx-empty-state
+        icon="fa-light fa-lock"
+        [title]="pageCopy.noAccessTitle"
+        [subtitle]="pageCopy.noAccessSubtitle"
+        data-testid="project-cla-group-detail-no-access" />
+    }
+    @case ('not-found') {
+      <lfx-empty-state
+        icon="fa-light fa-file-slash"
+        [title]="copy.notFoundTitle"
+        [subtitle]="copy.notFoundSubtitle"
+        [ctaLabel]="copy.backToList"
+        [ctaRoute]="listRoute"
+        data-testid="project-cla-group-detail-not-found" />
+    }
+    @case ('unavailable') {
+      <lfx-empty-state
+        icon="fa-light fa-triangle-exclamation"
+        [title]="pageCopy.unavailableTitle"
+        [subtitle]="unavailableSubtitle"
+        [ctaLabel]="pageCopy.retryLabel"
+        ctaIcon="fa-light fa-arrow-rotate-right"
+        (ctaClick)="retry()"
+        data-testid="project-cla-group-detail-unavailable" />
+    }
+    @case ('ready') {
+      @if (ready(); as view) {
+        <header class="flex flex-col gap-3" data-testid="project-cla-group-detail-header">
+          <h1 class="font-display text-2xl font-light text-gray-900" data-testid="project-cla-group-detail-title">{{ view.group.claGroupName }}</h1>
+          @if (view.group.claGroupDescription) {
+            <p class="text-sm text-gray-500" data-testid="project-cla-group-detail-description">{{ view.group.claGroupDescription }}</p>
+          }
+          <div class="flex flex-wrap gap-2" data-testid="project-cla-group-detail-types">
+            @if (view.group.cclaEnabled) {
+              <lfx-tag [value]="typeCopy.corporateCla" severity="info" icon="fa-light fa-check" [rounded]="true" data-testid="project-cla-group-detail-ccla" />
+            }
+            @if (view.group.iclaEnabled) {
+              <lfx-tag [value]="typeCopy.individualCla" severity="info" icon="fa-light fa-check" [rounded]="true" data-testid="project-cla-group-detail-icla" />
+            }
+          </div>
+        </header>
+
+        <div
+          role="tablist"
+          [attr.aria-label]="copy.tabsLabel"
+          class="flex flex-wrap items-center gap-1 border-b border-gray-200"
+          data-testid="project-cla-group-detail-tabs"
+          (keydown)="onTabKeydown($event)">
+          @for (tab of tabs; track tab.id) {
+            <button
+              type="button"
+              role="tab"
+              [id]="'project-cla-group-detail-tab-' + tab.id"
+              [attr.aria-selected]="activeTab() === tab.id"
+              [attr.aria-controls]="activeTab() === tab.id ? 'project-cla-group-detail-panel-' + tab.id : null"
+              [attr.tabindex]="activeTab() === tab.id ? 0 : -1"
+              class="flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+              [class.border-blue-600]="activeTab() === tab.id"
+              [class.text-blue-600]="activeTab() === tab.id"
+              [class.border-transparent]="activeTab() !== tab.id"
+              [class.text-gray-500]="activeTab() !== tab.id"
+              (click)="selectTab(tab.id)"
+              [attr.data-testid]="'project-cla-group-detail-tab-' + tab.id">
+              {{ tab.label + ' ' }}
+              @if (tab.id === 'projects') {
+                <span class="rounded-full bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600" data-testid="project-cla-group-detail-projects-badge">{{
+                  view.group.projects.length
+                }}</span>
+              }
+            </button>
+          }
+        </div>
+
+        @if (activeTab() === 'projects') {
+          <div
+            id="project-cla-group-detail-panel-projects"
+            role="tabpanel"
+            aria-labelledby="project-cla-group-detail-tab-projects"
+            class="flex flex-col gap-3"
+            data-testid="project-cla-group-detail-panel-projects">
+            <p class="text-sm text-gray-500">{{ copy.projectsHint }}</p>
+            @if (view.group.projects.length > 0) {
+              <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+                <table class="w-full text-left text-sm" data-testid="project-cla-group-detail-projects">
+                  <thead class="bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
+                    <tr>
+                      <th scope="col" class="px-4 py-2">{{ copy.projectName }}</th>
+                      <th scope="col" class="px-4 py-2">{{ copy.projectRepositories }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (project of view.group.projects; track project.projectSfid) {
+                      <tr class="border-t border-gray-100" data-testid="project-cla-group-detail-project">
+                        <td class="px-4 py-2 text-gray-900">{{ project.projectName }}</td>
+                        <td class="px-4 py-2 text-gray-700">{{ project.repositoriesCount }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <p class="text-sm text-gray-500" data-testid="project-cla-group-detail-no-projects">{{ copy.noProjects }}</p>
+            }
+          </div>
+        } @else {
+          <div
+            id="project-cla-group-detail-panel-template"
+            role="tabpanel"
+            aria-labelledby="project-cla-group-detail-tab-template"
+            data-testid="project-cla-group-detail-panel-template">
+            <lfx-project-cla-group-template [group]="view.group" [isLfStaff]="view.isLfStaff" />
+          </div>
+        }
+      }
+    }
+  }
+</div>

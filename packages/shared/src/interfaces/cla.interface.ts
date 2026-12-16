@@ -14,6 +14,7 @@ import type {
   ORG_CLA_INVALIDATION_REASONS,
   ORG_CLA_MANAGER_REFUSALS,
   ORG_CLA_PERMISSION_ACTIONS,
+  PROJECT_CLA_DETAIL_TABS,
 } from '../constants/cla.constants';
 import type { TagSeverity } from './components.interface';
 
@@ -1516,10 +1517,17 @@ export interface ProjectClaGroup {
   cclaEnabled: boolean;
   cclaRequiresIcla: boolean;
   templateId: string;
+  customTemplate: boolean;
   repositoriesCount: number;
   totalSignatures: number;
   setupCompletionPct: number;
   projects: ProjectClaGroupProject[];
+}
+
+export interface ProjectClaGroupDetail extends ProjectClaGroup {
+  templateName: string;
+  iclaPdfUrl: string | null;
+  cclaPdfUrl: string | null;
 }
 
 export interface ProjectClaGroupList {
@@ -1563,6 +1571,23 @@ export type ProjectEasyclaPageState =
   | { kind: 'unavailable' }
   | { kind: 'empty'; detail: string }
   | { kind: 'ready'; claGroups: ProjectClaGroup[] };
+
+export type ProjectClaDetailTab = (typeof PROJECT_CLA_DETAIL_TABS)[number]['id'];
+
+export type ProjectClaTemplateType = 'icla' | 'ccla';
+
+export type ProjectClaFailureState = { kind: 'not-available' } | { kind: 'no-access' } | { kind: 'unavailable' };
+
+export interface ProjectClaGroupDetailReadyState {
+  kind: 'ready';
+  group: ProjectClaGroupDetail;
+  isLfStaff: boolean;
+}
+
+export type ProjectClaGroupDetailPageState =
+  | Exclude<ProjectEasyclaPageState, { kind: 'empty' } | { kind: 'ready' }>
+  | { kind: 'not-found' }
+  | ProjectClaGroupDetailReadyState;
 
 export interface ProjectClaAccess {
   projectUid: string;

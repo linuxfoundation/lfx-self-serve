@@ -13,7 +13,7 @@ Mounted at `/api/projects/:projectUid/easycla`, where `:projectUid` is the v2 pr
 | ----------------------------- | ------------------------------------------------------ |
 | `GET /access`                 | What the caller may do in EasyCLA (`ProjectClaAccess`) |
 | `GET /cla-groups`             | The project's CLA Groups (`ProjectClaGroupList`)       |
-| `GET /cla-groups/:claGroupId` | One CLA Group of the project (`ProjectClaGroup`)       |
+| `GET /cla-groups/:claGroupId` | One CLA Group of the project (`ProjectClaGroupDetail`) |
 
 Every request passes these steps, in this order:
 
@@ -47,4 +47,12 @@ The menu shows EasyCLA only when the flag is on, the project's v2 `stage` is `Ac
 
 The upstream body is dropped from every mapped error, because the gateway's 403 names the user and the error handler logs any body an error still carries. A rejection relays only EasyCLA's parsed message, as the client message. Codes and copy live in `PROJECT_CLA_ERROR_CODES` and `PROJECT_CLA_ERROR_MESSAGES` (`packages/shared/src/constants/cla.constants.ts`).
 
-The CLA Group payload carries no template PDF addresses. Downloads are limited to LF staff in the lens, and the task that adds them owns that check.
+## CLA Group detail and template PDFs
+
+`GET /cla-groups/:claGroupId` answers `ProjectClaGroupDetail`: the CLA Group plus its template.
+
+- **Custom template.** `customTemplate` is `true` when EasyCLA has no template ID for the group, which is how PCC tells a custom template. It is set on the list too.
+- **Template name.** Read from EasyCLA `GET /v4/template` (any signed-in user may read it) and matched on the template ID. A custom template has no name. A failed lookup leaves the name empty and the request still succeeds.
+- **Template PDFs.** `iclaPdfUrl` and `cclaPdfUrl` are set only when the caller holds the ACS `lf-staff` role (the same read as `/access`), and only for an `https` address. Everyone else, and a failed staff read, gets `null`. Template PDF addresses are returned to LF staff only, because PDF downloads in the lens are LF staff only (epic #6700).
+
+The list route never carries PDF addresses.

@@ -3,7 +3,10 @@
 
 @if (!hidden()) {
   <section class="flex flex-col gap-4" aria-labelledby="formation-companies-heading" data-testid="formation-companies-section">
-    <h2 id="formation-companies-heading" class="font-display font-light text-xl m-0">Companies involved in this project</h2>
+    <div class="flex flex-wrap items-center gap-3">
+      <h2 id="formation-companies-heading" class="font-display font-light text-xl m-0">Companies involved in this project</h2>
+      <lfx-tag value="Formation team only" severity="secondary" [rounded]="true" data-testid="formation-companies-team-only-tag" />
+    </div>
 
     @if (loading()) {
       <div class="flex flex-col gap-3" data-testid="formation-companies-loading">

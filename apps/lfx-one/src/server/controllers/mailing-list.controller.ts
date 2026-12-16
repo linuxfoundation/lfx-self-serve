@@ -12,7 +12,7 @@ import {
   UpdateGroupsIOServiceRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
-import { MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH } from '@lfx-one/shared/constants';
+import { HTTP_HEADERS, MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { isMailingListId, isUuid } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
@@ -312,13 +312,29 @@ export class MailingListController {
         return;
       }
 
-      const mailingList = await this.mailingListService.getMailingListById(req, id);
+      // The ETag is an extra upstream read, so only an editing client asks for it (`include_etag=true`). It reads the source record by
+      // this id, so the id is checked first.
+      const wantsEtag = req.query['include_etag'] === 'true';
+      if (wantsEtag && !isMailingListId(id)) {
+        next(
+          ServiceValidationError.forField('id', 'Mailing List ID is invalid', {
+            operation: 'get_mailing_list_by_id',
+            service: 'mailing_list_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      let etag: string | undefined;
+      const mailingList = await this.mailingListService.getMailingListById(req, id, wantsEtag ? { onEtag: (value) => (etag = value) } : undefined);
 
       logger.success(req, 'get_mailing_list_by_id', startTime, {
         mailing_list_id: id,
         mailing_list_type: mailingList.type,
       });
 
+      this.setEtagHeaders(res, etag);
       res.json(mailingList);
     } catch (error) {
       next(error);
@@ -371,7 +387,7 @@ export class MailingListController {
       }
 
       const updateData: Partial<CreateMailingListRequest> = req.body;
-      const updatedMailingList = await this.mailingListService.updateMailingList(req, id, updateData);
+      const updatedMailingList = await this.mailingListService.updateMailingList(req, id, updateData, req.get(HTTP_HEADERS.IF_MATCH));
 
       logger.success(req, 'update_mailing_list', startTime, {
         mailing_list_id: id,
@@ -748,13 +764,15 @@ export class MailingListController {
         return;
       }
 
-      const member = await this.mailingListService.getMemberById(req, id, memberId);
+      let etag: string | undefined;
+      const member = await this.mailingListService.getMemberById(req, id, memberId, { onEtag: (value) => (etag = value) });
 
       logger.success(req, 'get_mailing_list_member_by_id', startTime, {
         mailing_list_id: id,
         member_id: memberId,
       });
 
+      this.setEtagHeaders(res, etag);
       res.json(member);
     } catch (error) {
       next(error);
@@ -832,7 +850,7 @@ export class MailingListController {
       }
 
       const updateData: UpdateMailingListMemberRequest = req.body;
-      const updatedMember = await this.mailingListService.updateMember(req, id, memberId, updateData);
+      const updatedMember = await this.mailingListService.updateMember(req, id, memberId, updateData, req.get(HTTP_HEADERS.IF_MATCH));
 
       logger.success(req, 'update_mailing_list_member', startTime, {
         mailing_list_id: id,
@@ -1089,5 +1107,12 @@ export class MailingListController {
     }
 
     return raw as MailingListSyncDirection;
+  }
+
+  /** Hands the record's ETag to an editing client; the response is per-user and revision-bound, so it is never cached. */
+  private setEtagHeaders(res: Response, etag: string | undefined): void {
+    if (etag === undefined) return;
+    res.set(HTTP_HEADERS.ETAG, etag);
+    res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
   }
 }

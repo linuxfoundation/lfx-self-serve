@@ -12,7 +12,7 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { PersonAvatarComponent } from '@components/person-avatar/person-avatar.component';
 import { agreedUsername } from '@lfx-one/shared/utils';
 import { SelectComponent } from '@components/select/select.component';
-import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgPeopleDirectoryStateService } from '@services/org-people-directory-state.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
@@ -72,7 +72,8 @@ import { buildBoardPersonGroups, decorateBoardPersonGroup } from './helpers/boar
   templateUrl: './board-members.component.html',
 })
 export class BoardMembersComponent {
-  private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/people`, lfx-self-serve#2092).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly dataService = inject(BoardMembersService);
   private readonly orgEditAccess = inject(OrgEditAccessService);
   private readonly messageService = inject(MessageService);
@@ -111,8 +112,8 @@ export class BoardMembersComponent {
   });
 
   // Scoped on the org account id (SFID); gated on `!!uid` so the skeleton holds until the org-selector populates it.
-  private readonly orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
-    map((account) => account.uid),
+  private readonly orgUid$ = toObservable(this.lensCompany.company).pipe(
+    map((company) => company.lensKey),
     distinctUntilChanged()
   );
 
@@ -129,7 +130,9 @@ export class BoardMembersComponent {
   protected readonly isFiltering = computed(() => this.initIsFiltering());
 
   // Edit gate (UX, #3136): roster editor or authorizer `writer`; BFF + Heimdall still re-enforce on write.
-  protected readonly canEdit = this.orgEditAccess.canEditSelected;
+  // A CDP company's seats are read from the warehouse and never editable here: no edit control or explanation shows.
+  protected readonly isCdp = this.lensCompany.isCdp;
+  protected readonly canEdit = computed(() => !this.isCdp() && this.orgEditAccess.canEditSelected());
 
   protected readonly ariaSortMap = computed(() => this.initAriaSortMap());
   protected readonly sortIconMap = computed(() => this.initSortIconMap());
@@ -182,6 +185,8 @@ export class BoardMembersComponent {
       defaultTab: 'governance',
       governanceSeats: toDrawerGovernanceSeats(group.assignments),
       username,
+      // A CDP company's seats carry the person key (and no email), so the drawer reads that person's activity by it.
+      ...(group.assignments[0]?.person.personKey ? { personKey: group.assignments[0].person.personKey } : {}),
     });
   }
 
@@ -193,7 +198,7 @@ export class BoardMembersComponent {
   protected onMainPencilClick(group: BoardMemberPersonGroupVm, event: Event): void {
     event.stopPropagation();
     if (!this.canEdit() || group.editableCount === 0) return;
-    const orgUid = this.accountContext.selectedAccount()?.uid;
+    const orgUid = this.lensCompany.company().lensKey;
     if (!orgUid) return;
 
     const roles: ReassignCommitteeRolesRoleOption[] = group.assignments
@@ -240,7 +245,7 @@ export class BoardMembersComponent {
   protected onSubRowPencilClick(assignment: CommitteeMemberAssignmentVm, event: Event): void {
     event.stopPropagation();
     if (!this.canEdit() || !assignment.isOrgEditable) return;
-    const orgUid = this.accountContext.selectedAccount()?.uid;
+    const orgUid = this.lensCompany.company().lensKey;
     if (!orgUid) return;
 
     const ref = this.dialogService.open(EditBoardRoleModalComponent, {

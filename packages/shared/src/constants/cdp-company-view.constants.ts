@@ -7,6 +7,7 @@
 import type { CdpSectionKey } from '../interfaces/cdp-company.interface';
 import type { CdpCompanyOffNavItem, CdpCompanySectionMeta } from '../interfaces/cdp-company-view.interface';
 
+import { ORG_PEOPLE_PAGE_DESCRIPTION } from './org-people.constants';
 import { ORG_PROJECTS_PAGE_DESCRIPTION } from './org-lens-projects.constants';
 
 /** The section `/company/{CDP id}` opens on, and the one a merge redirect falls back to. */
@@ -16,7 +17,7 @@ export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'overview';
  * CDP pages that are the Company Lens page an account gets, reading its endpoints with the CDP id: they render their own
  * page header, and the CDP shell decides their off state from the page payload (they have no section loader).
  */
-export const CDP_COMPANY_ACCOUNT_PAGE_KEYS: readonly CdpSectionKey[] = ['overview', 'projects'];
+export const CDP_COMPANY_ACCOUNT_PAGE_KEYS: readonly CdpSectionKey[] = ['overview', 'projects', 'people'];
 
 /** Navigation label, icon and page-header description of every CDP page. */
 export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMeta> = {
@@ -31,6 +32,12 @@ export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMe
     label: 'Projects',
     icon: 'fa-light fa-folders',
     description: ORG_PROJECTS_PAGE_DESCRIPTION,
+  },
+  people: {
+    key: 'people',
+    label: 'People',
+    icon: 'fa-light fa-people-group',
+    description: ORG_PEOPLE_PAGE_DESCRIPTION,
   },
   contributions: {
     key: 'contributions',
@@ -79,7 +86,6 @@ export const CDP_COMPANY_ENGAGEMENT_SECTION_KEYS: readonly CdpSectionKey[] = ['c
  */
 export const CDP_COMPANY_OFF_NAV_ITEMS = {
   memberships: { key: 'memberships', label: 'Memberships', icon: 'fa-light fa-folder-bookmark' },
-  people: { key: 'people', label: 'People', icon: 'fa-light fa-people-group' },
   initiatives: { key: 'initiatives', label: 'Crowdfunding Initiatives', icon: 'fa-light fa-box-dollar' },
   donations: { key: 'donations', label: 'Crowdfunding Donations', icon: 'fa-light fa-hand-holding-heart' },
   easycla: { key: 'easycla', label: 'EasyCLA', icon: 'fa-light fa-file-signature' },

@@ -15517,6 +15517,7 @@ __metadata:
     "@openfeature/launchdarkly-client-provider": "npm:0.3.3"
     "@openfeature/web-sdk": "npm:1.7.2"
     "@opentelemetry/api": "npm:^1.9.0"
+    "@opentelemetry/core": "npm:2.12.0"
     "@opentelemetry/exporter-trace-otlp-proto": "npm:^0.223.0"
     "@opentelemetry/instrumentation-express": "npm:^0.71.1"
     "@opentelemetry/instrumentation-http": "npm:^0.223.0"

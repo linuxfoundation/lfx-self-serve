@@ -61,6 +61,7 @@ export class PersonDetailDrawerComponent implements OnDestroy {
   protected readonly companyEmailsUnlinked: Signal<boolean> = computed(() => this.drawer.companyEmailsUnavailableReason() === 'unlinked_identity');
   protected readonly companyEmailsUnconfirmed: Signal<boolean> = computed(() => this.drawer.companyEmailsUnavailableReason() === 'unconfirmed');
   protected readonly companyEmailsNoIdentity: Signal<boolean> = computed(() => this.drawer.companyEmailsUnavailableReason() === 'no_identity');
+  protected readonly companyEmailsNoCompanyAccount: Signal<boolean> = computed(() => this.drawer.companyEmailsUnavailableReason() === 'no_company_account');
   protected readonly companyEmailsNoneOnFile: Signal<boolean> = computed(() => this.drawer.companyEmailsResolved() && this.companyEmails().length === 0);
 
   public ngOnDestroy(): void {

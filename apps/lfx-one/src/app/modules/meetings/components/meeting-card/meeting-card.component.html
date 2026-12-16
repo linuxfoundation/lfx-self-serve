@@ -399,18 +399,22 @@
         }
         @if (pastMeeting() && meeting().organizer) {
           <div class="flex flex-col md:flex-row gap-2 mt-3.5" data-testid="meeting-card-organizer-artifacts">
-            @if (hasRecording() || recordingDeleted()) {
+            @if (hasRecording() || recordingDeleted() || recordingLinkPending()) {
               <lfx-meeting-artifact-actions
                 kind="recording"
                 icon="fa-light fa-play"
                 label="See Recording"
                 [fluid]="true"
                 [canDelete]="true"
+                [canRestore]="true"
+                [pending]="recordingLinkPending()"
                 [deleted]="recordingDeleted()"
                 [deleting]="recordingDeleting()"
+                [restoring]="recordingRestoring()"
                 testId="see-recording-button"
                 (primaryClick)="openRecordingModal()"
-                (deleteRequested)="confirmDeleteArtifact($event)">
+                (deleteRequested)="confirmDeleteArtifact($event)"
+                (restoreRequested)="restoreArtifact($event)">
               </lfx-meeting-artifact-actions>
             }
             @if ((hasSummary() && summaryVisible()) || summaryDeleted()) {

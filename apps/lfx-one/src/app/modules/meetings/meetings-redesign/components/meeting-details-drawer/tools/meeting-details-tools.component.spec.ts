@@ -7,7 +7,15 @@ import { computed, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { PAST_MEETING_PARTICIPANT_PREVIEW_SIZE } from '@lfx-one/shared/constants';
-import { Meeting, MeetingDetailsState, MeetingHomeRow, MeetingRegistrant, MeetingRsvp, PastMeetingSummary } from '@lfx-one/shared/interfaces';
+import {
+  Meeting,
+  MeetingDetailsState,
+  MeetingHomeRow,
+  MeetingRegistrant,
+  MeetingRsvp,
+  PastMeetingArtifactKind,
+  PastMeetingSummary,
+} from '@lfx-one/shared/interfaces';
 import { canViewMeetingGuests, hasMeetingFullAccess } from '@lfx-one/shared/utils';
 import { MeetingType } from '@lfx-one/shared/enums';
 import { MeetingService } from '@services/meeting.service';
@@ -67,6 +75,7 @@ describe('MeetingDetailsToolsComponent', () => {
   let edit: ReturnType<typeof vi.fn>;
   let closed: Subject<void>;
   let closeDialog: ReturnType<typeof vi.fn>;
+  let restoredKinds: ReadonlySet<PastMeetingArtifactKind> | undefined;
   let openSummary: ReturnType<typeof vi.fn>;
   let openTranscript: ReturnType<typeof vi.fn>;
   let openRecording: ReturnType<typeof vi.fn>;
@@ -99,6 +108,7 @@ describe('MeetingDetailsToolsComponent', () => {
   };
 
   beforeEach(() => {
+    restoredKinds = undefined;
     pastGuestFacts.set({ participant_count: 0, attended_count: 0 });
     meeting = signal(MEETING);
     state = signal<MeetingDetailsState>('far');
@@ -183,7 +193,7 @@ describe('MeetingDetailsToolsComponent', () => {
         { provide: Clipboard, useValue: { copy } },
         { provide: UiToastService, useValue: { show: toastShow } },
         { provide: MeetingsHomeEditService, useValue: { edit } },
-        { provide: MeetingDetailsSource, useValue: { applySummaryChange, hostRef: { closed, close: closeDialog } } },
+        { provide: MeetingDetailsSource, useValue: { applySummaryChange, restoredArtifactsOf: () => restoredKinds, hostRef: { closed, close: closeDialog } } },
         { provide: MeetingsHomeDialogsService, useValue: { openSummary, openTranscript, openRecording, copyRecordingLink } },
         { provide: UiModalService, useValue: { open: modalOpen } },
         { provide: UiDrawerContext, useValue: {} },
@@ -631,6 +641,20 @@ describe('MeetingDetailsToolsComponent', () => {
 
       expect(applySummaryChange).toHaveBeenCalledWith('synthetic-meeting-1762362000000', { ...SUMMARY, approved: true });
       expect(find('meeting-details-summary')?.querySelector('lfx-ui-badge')).toBeNull();
+    });
+
+    it('keeps a disabled Recording button while a restored recording waits for its link', async () => {
+      restoredKinds = new Set<PastMeetingArtifactKind>(['recording']);
+      meetingService['getPastMeetingRecording'].mockImplementation((_id: string, options?: { waitForRestoredLink?: boolean }) =>
+        options?.waitForRestoredLink ? NEVER : of({ deleted_at: '2026-12-07T12:00:00Z', sessions: [] })
+      );
+      await render({}, 'ended');
+
+      const pending = find('meeting-details-recording-pending');
+      expect(pending?.getAttribute('aria-label')).toContain('Restored');
+      expect((pending?.querySelector('button') as HTMLButtonElement).disabled).toBe(true);
+      expect(find('meeting-details-recording')).toBeNull();
+      expect(find('meeting-details-recording-unavailable')).toBeNull();
     });
 
     it('disables what does not exist and says why in a tooltip', async () => {

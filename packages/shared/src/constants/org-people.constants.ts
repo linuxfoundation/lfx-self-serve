@@ -9,16 +9,17 @@ import type {
   OrgAllEmployeeCompanyEmailFilter,
   OrgAllEmployeeCompanyEmailOption,
   OrgAllEmployeeEmploymentFilter,
+  OrgAllEmployeeEmploymentOption,
   OrgAllEmployeeKeyContactFilter,
   OrgAllEmployeeKeyContactOption,
-  OrgAllEmployeeEmploymentOption,
-  OrgAllEmployeesResponse,
   OrgAllEmployeeStats,
-  OrgContributorsResponse,
+  OrgAllEmployeesResponse,
   OrgContributorStatsBaseline,
+  OrgContributorsResponse,
   OrgEmploymentFilter,
   OrgEmploymentOption,
   OrgEventAttendeesResponse,
+  OrgPeopleRelation,
   OrgScopeFilter,
   OrgScopeOption,
   OrgTeamMembersFilter,
@@ -44,6 +45,23 @@ export const PEOPLE_TABS: readonly PeopleTabConfig[] = [
 
 /** Default tab — URL drops `?tab=` when active to keep deep links clean. */
 export const DEFAULT_PEOPLE_TAB_ID: PeopleTabId = 'all';
+
+/** Page-header description of the People page, an account's and a CDP company's. */
+export const ORG_PEOPLE_PAGE_DESCRIPTION =
+  'All employee involvement with the Linux Foundation — board, committees, maintainership, code, training, and events.';
+
+/**
+ * People tabs built on a company's Salesforce account (its key contacts and who may open Company Lens for it): a CDP
+ * company has none, so these tabs show the unavailable state, never an empty list.
+ */
+export const PEOPLE_ACCOUNT_ONLY_TAB_IDS: ReadonlySet<PeopleTabId> = new Set<PeopleTabId>(['contacts', 'access']);
+
+/** Why an account-only People tab is unavailable on a CDP company's page (under the shared "Not available for CDP companies"). */
+export const PEOPLE_CDP_UNAVAILABLE_SUBTITLE = 'This company has no company account, so there are no key contacts or Company Lens Access to show.';
+
+/** The Trainees tab's stats request on a CDP company: the people-list view of its training, not its Overview tile. */
+export const ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM = 'view';
+export const ORG_TRAINING_PEOPLE_VIEW = 'people';
 
 /** Derived from PEOPLE_TABS; used to validate `?tab=` query-param input. */
 export const VALID_PEOPLE_TAB_IDS: ReadonlySet<PeopleTabId> = new Set(PEOPLE_TABS.map((t) => t.id));
@@ -387,3 +405,22 @@ export const EMPTY_ORG_ACCESS_LIST_RESPONSE: OrgAccessListResponse = {
  * name alone or qualified; the query qualifies it with `DEFAULT_LFX_ONE_PLATINUM_SCHEMA`.
  */
 export const ORG_PEOPLE_FORMER_EMPLOYEES_TABLE = 'ORG_PEOPLE_FORMER_EMPLOYEES';
+
+/**
+ * The People tables of a CDP company (lfx-self-serve#2092): the account tables' twins, keyed by the CDP id in `CDP_ID`
+ * instead of the account in `ACCOUNT_ID`, with the columns the People reads select.
+ */
+export const CDP_PEOPLE_RELATIONS: Readonly<Record<OrgPeopleRelation, string>> = {
+  ORG_PEOPLE_ALL_RANGES: 'CDP_PEOPLE_ALL_RANGES',
+  ORG_PEOPLE_CONTRIBUTORS_DAILY: 'CDP_PEOPLE_CONTRIBUTORS_DAILY',
+  ORG_PEOPLE_CODE_CONTRIBUTIONS: 'CDP_PEOPLE_CODE_CONTRIBUTIONS',
+  ORG_MAINTAINER_ROLES: 'CDP_MAINTAINER_ROLES',
+  ORG_PEOPLE_COMMITTEE_MEMBERSHIP: 'CDP_PEOPLE_COMMITTEE_MEMBERSHIP',
+  ORG_PEOPLE_EVENTS: 'CDP_PEOPLE_EVENTS',
+  ORG_EVENT_PARTICIPATION: 'CDP_EVENT_PARTICIPATION',
+  ORG_EVENT_PARTICIPATION_SUMMARY: 'CDP_EVENT_PARTICIPATION_SUMMARY',
+  ORG_PEOPLE_TRAINING: 'CDP_PEOPLE_TRAINING',
+  ORG_PEOPLE_TRAINING_PAIRS: 'CDP_PEOPLE_TRAINING_PAIRS',
+  ORG_PEOPLE_TRAINING_COURSE_STATUS: 'CDP_PEOPLE_TRAINING_COURSE_STATUS',
+  ORG_TRAINING_OUTSIDE_LEARNERS: 'CDP_TRAINING_OUTSIDE_LEARNERS',
+};

@@ -91,10 +91,15 @@ export class VoteMeekStvRoundsComponent {
       );
     }
     if (step.eliminated.length > 0) {
-      const details = step.eliminated.map((choice) => `${choice.choiceText} with ${formatMeekStvCount(choice.votes)}`);
-      lines.push(
-        `${joinNames(step.eliminated.map((choice) => choice.choiceText))} had the fewest votes and ${this.wasWere(step.eliminated.length)} eliminated (${details.join('; ')}).`
-      );
+      const names = joinNames(step.eliminated.map((choice) => choice.choiceText));
+      const wasWere = this.wasWere(step.eliminated.length);
+      const details = step.eliminated.map((choice) => `${choice.choiceText} with ${formatMeekStvCount(choice.votes)}`).join('; ');
+      if (step.eliminatedInTieBreak) {
+        const seats = step.elected.length === 1 ? 'seat' : 'seats';
+        lines.push(`${names} reached the quota but ${wasWere} eliminated in a tie-break for the remaining ${seats} (${details}).`);
+      } else {
+        lines.push(`${names} had the fewest votes and ${wasWere} eliminated (${details}).`);
+      }
     }
     if (lines.length === 0) lines.push('No option reached the quota or was eliminated in this round.');
     if (step.surplusMoves.length > 0) lines.push(this.movesText('Surplus', step.surplusFrom, step.surplusMoves));

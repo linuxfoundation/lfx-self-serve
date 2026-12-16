@@ -31,6 +31,7 @@ import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
 import { IcalSubscribeDialogComponent } from '@app/modules/committees/components/ical-subscribe-dialog/ical-subscribe-dialog.component';
 import { OverlayStateService } from '@services/overlay-state.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { PlausibleService } from '@services/plausible.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -56,10 +57,12 @@ describe('MeetingJoinComponent', () => {
   const MEETING_JOIN_STATE_KEY = makeStateKey<MeetingJoinPageState>('meetingJoinState');
 
   let getPublicMeeting: ReturnType<typeof vi.fn>;
+  let getMeetingDetail: ReturnType<typeof vi.fn>;
   let getPublicPastMeeting: ReturnType<typeof vi.fn>;
   let getMyMeetingRegistrants: ReturnType<typeof vi.fn>;
   let getPastMeetingSummary: ReturnType<typeof vi.fn>;
   let getPastMeetingRecording: ReturnType<typeof vi.fn>;
+  let isRestoredRecordingLinkPending: ReturnType<typeof vi.fn>;
   let getPastMeetingAttachments: ReturnType<typeof vi.fn>;
   let getPastMeetingParticipants: ReturnType<typeof vi.fn>;
   let getPastMeetingTranscript: ReturnType<typeof vi.fn>;
@@ -141,10 +144,13 @@ describe('MeetingJoinComponent', () => {
     queryParamMap$ = new BehaviorSubject<ParamMap>(convertToParamMap({}));
 
     getPublicMeeting = vi.fn().mockReturnValue(of({ meeting: buildMeeting(), project: buildProject() }));
+    // The edit-start read behind the Edit Occurrence dialog; per-test arrangements override its default.
+    getMeetingDetail = vi.fn();
     getPublicPastMeeting = vi.fn().mockReturnValue(throwError(() => ({ status: 404 })));
     getMyMeetingRegistrants = vi.fn().mockReturnValue(of([]));
     getPastMeetingSummary = vi.fn().mockReturnValue(of(null));
     getPastMeetingRecording = vi.fn().mockReturnValue(of(null));
+    isRestoredRecordingLinkPending = vi.fn().mockReturnValue(false);
     getPastMeetingAttachments = vi.fn().mockReturnValue(of([]));
     getPastMeetingParticipants = vi.fn().mockReturnValue(of([]));
     getPastMeetingTranscript = vi.fn().mockReturnValue(of(null));
@@ -183,6 +189,7 @@ describe('MeetingJoinComponent', () => {
           provide: MeetingService,
           useValue: {
             getPublicMeeting,
+            getMeetingDetail,
             getPublicPastMeeting,
             getPublicMeetingOccurrences,
             getPublicMeetingJoinUrl,
@@ -200,6 +207,7 @@ describe('MeetingJoinComponent', () => {
             getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
             getPastMeetingSummary,
             getPastMeetingRecording,
+            isRestoredRecordingLinkPending,
             getPastMeetingAttachments,
             getPastMeetingParticipants,
             getPastMeetingTranscript,
@@ -815,13 +823,12 @@ describe('MeetingJoinComponent', () => {
       return { component: fixture.componentInstance as unknown as OccurrenceActions, open, onClose };
     };
 
-    const useRecurring = (overrides: Partial<Meeting> = {}) =>
-      getPublicMeeting.mockReturnValue(
-        of({
-          meeting: buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B], ...overrides }),
-          project: buildProject(),
-        })
-      );
+    const useRecurring = (overrides: Partial<Meeting> = {}) => {
+      const meeting = buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B], ...overrides });
+      getPublicMeeting.mockReturnValue(of({ meeting, project: buildProject() }));
+      // The detail read the dialog opens from: same meeting, but it is the read that carries the ETag.
+      getMeetingDetail.mockReturnValue(of(meeting));
+    };
 
     it('offers the actions to a signed-in organizer of a recurring meeting', async () => {
       useRecurring();
@@ -873,6 +880,117 @@ describe('MeetingJoinComponent', () => {
       component.rescheduleCurrentOccurrence();
 
       expect(open.mock.calls[0][1]?.data).toEqual(expect.objectContaining({ maxDuration: MAX_MEETING_DURATION }));
+    });
+
+    it('seeds the Edit Occurrence dialog from a fresh detail read, not from the public page data', async () => {
+      useRecurring();
+      const detail = buildMeeting({
+        title: 'Title from the detail read',
+        recurrence: { type: 2, repeat_interval: 1 },
+        occurrences: [{ ...OCCURRENCE_A, duration: 45 } as MeetingOccurrence, OCCURRENCE_B],
+      });
+      getMeetingDetail.mockReturnValue(of(detail));
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+
+      // `skipCache` makes the read store the ETag the occurrence PUT will send as `If-Match`.
+      expect(getMeetingDetail).toHaveBeenCalledWith(MEETING_ID, { skipCache: true });
+      const data = open.mock.calls[0][1]?.data as { meeting: Meeting; occurrence: MeetingOccurrence };
+      expect(data.meeting).toBe(detail);
+      expect(data.occurrence).toEqual(expect.objectContaining({ occurrence_id: 'occurrence-a', duration: 45 }));
+    });
+
+    it('does not open the dialog, and says why, when the occurrence is gone from the detail read', async () => {
+      useRecurring();
+      getMeetingDetail.mockReturnValue(of(buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_B] })));
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Occurrence changed' }));
+    });
+
+    it('does not open the dialog when the detail read fails', async () => {
+      useRecurring();
+      getMeetingDetail.mockReturnValue(throwError(() => ({ status: 500 })));
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+    });
+
+    it('ignores a second click while the detail read is still in flight', async () => {
+      useRecurring();
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      component.rescheduleCurrentOccurrence();
+      expect(getMeetingDetail).toHaveBeenCalledTimes(1);
+
+      read.next(buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B] }));
+      read.complete();
+
+      expect(open).toHaveBeenCalledTimes(1);
+    });
+
+    // The meeting-fetch pipeline debounces route changes through a real RxJS timer, so a macrotask tick has to pass.
+    const flushNavigation = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+    };
+
+    it('drops a late detail read when the page has moved to another occurrence', async () => {
+      useRecurring();
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      queryParamMap$.next(convertToParamMap({ occurrence: String(new Date(OCCURRENCE_B.start_time).getTime()) }));
+      await flushNavigation();
+      read.next(buildMeeting({ recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B] }));
+      read.complete();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).not.toHaveBeenCalled();
+    });
+
+    it('drops a late detail read when the page has moved to another meeting', async () => {
+      const recurring = (id: string) => buildMeeting({ id, recurrence: { type: 2, repeat_interval: 1 }, occurrences: [OCCURRENCE_A, OCCURRENCE_B] });
+      getPublicMeeting.mockImplementation((id: string) => of({ meeting: recurring(id), project: buildProject() }));
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      paramMap$.next(convertToParamMap({ id: 'meeting-2' }));
+      await flushNavigation();
+      read.next(recurring(MEETING_ID));
+      read.complete();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).not.toHaveBeenCalled();
+    });
+
+    it('does not report a failed detail read once the page has moved to another occurrence', async () => {
+      useRecurring();
+      const read = new Subject<Meeting>();
+      getMeetingDetail.mockReturnValue(read);
+      const { component, open } = await mountWithDialog();
+
+      component.rescheduleCurrentOccurrence();
+      queryParamMap$.next(convertToParamMap({ occurrence: String(new Date(OCCURRENCE_B.start_time).getTime()) }));
+      await flushNavigation();
+      read.error({ status: 500 });
+
+      expect(open).not.toHaveBeenCalled();
+      expect(toastAdd).not.toHaveBeenCalled();
     });
 
     it('moves the page to the new start and re-reads the series after a reschedule', async () => {
@@ -1106,6 +1224,46 @@ describe('MeetingJoinComponent', () => {
       expect(getPastMeetingRecording).toHaveBeenCalledTimes(1);
       expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not keep the previous occurrence's recording while the next one's lookup is still waiting", async () => {
+      paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+      getPastMeetingRecording.mockReturnValue(of({ sessions: [{ total_size: 1, share_url: 'https://zoom.example/old' }] }));
+      const component = await createComponent();
+      const recordingUrl = (component as unknown as { primaryRecordingUrl: () => string | null }).primaryRecordingUrl;
+      expect(recordingUrl()).toBe('https://zoom.example/old');
+
+      getPastMeetingRecording.mockReturnValue(NEVER);
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting({ id: 'other-meeting' }), project: buildProject(), full_access: true }));
+      paramMap$.next(convertToParamMap({ id: '2-1700000000000' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(getPastMeetingRecording).toHaveBeenLastCalledWith('other-meeting', { waitForRestoredLink: true });
+      expect(recordingUrl()).toBeNull();
+    });
+
+    describe('after a restore', () => {
+      const setup = async (linkPending: boolean) => {
+        paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+        getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+        getPastMeetingRecording.mockReturnValue(of({ sessions: [] }));
+        isRestoredRecordingLinkPending.mockReturnValue(linkPending);
+        const component = await createComponent();
+        const internals = component as unknown as { recordingPending: () => boolean; artifactResourceId: () => string };
+        TestBed.inject(PastMeetingArtifactDeleteService).markRestored('recording', internals.artifactResourceId());
+        await TestBed.inject(ApplicationRef).whenStable();
+        return internals;
+      };
+
+      it('keeps a pending Recording state while the service still waits for the restored link', async () => {
+        expect((await setup(true)).recordingPending()).toBe(true);
+      });
+
+      it('shows no pending state when the link already came back, such as on a reopened page', async () => {
+        expect((await setup(false)).recordingPending()).toBe(false);
+      });
     });
 
     it('shows the server attendance counts without loading the participant list', async () => {

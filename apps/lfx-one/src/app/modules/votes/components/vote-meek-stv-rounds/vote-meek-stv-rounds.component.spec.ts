@@ -53,6 +53,7 @@ function step(roundNumber: number, overrides: Partial<MeekStvRoundStep> = {}): M
     quota: 4,
     elected: [],
     eliminated: [],
+    eliminatedInTieBreak: false,
     electedWithoutQuota: [],
     surplusFrom: [],
     surplusMoves: [],
@@ -225,6 +226,104 @@ describe('VoteMeekStvRoundsComponent', () => {
       'Round 2:',
       'Candidate B and Candidate C were elected to the remaining seats when the count ended, without reaching the quota.',
     ]);
+  });
+
+  it('says an option that reached the quota was eliminated in a tie-break for the remaining seat', () => {
+    const el = render({
+      ...VIEW,
+      steps: [
+        step(1, {
+          elected: [{ choiceText: 'Candidate A', votes: 4, surplus: 0 }],
+          eliminated: [{ choiceText: 'Candidate B', votes: 4 }],
+          eliminatedInTieBreak: true,
+        }),
+      ],
+    });
+
+    expect(stepParts(el, 1)).toEqual([
+      'Round 1:',
+      'Candidate A reached the quota of 4 and was elected (Candidate A with 4, surplus 0).',
+      'Candidate B reached the quota but was eliminated in a tie-break for the remaining seat (Candidate B with 4).',
+    ]);
+    expect(textOf(el.querySelector('[data-testid="vote-meek-stv-rounds-step-1"]'))).not.toContain('fewest votes');
+  });
+
+  it('counts the remaining seat by the options elected, not by the tie-break losers', () => {
+    const el = render({
+      ...VIEW,
+      steps: [
+        step(1, {
+          quota: 2.5,
+          elected: [{ choiceText: 'Candidate A', votes: 2.5, surplus: 0 }],
+          eliminated: [
+            { choiceText: 'Candidate C', votes: 2.5 },
+            { choiceText: 'Candidate D', votes: 2.5 },
+          ],
+          eliminatedInTieBreak: true,
+        }),
+      ],
+    });
+
+    expect(stepParts(el, 1)[2]).toBe(
+      'Candidate C and Candidate D reached the quota but were eliminated in a tie-break for the remaining seat (Candidate C with 2.5; Candidate D with 2.5).'
+    );
+  });
+
+  it('counts the remaining seats by the options elected when one option loses the tie-break', () => {
+    const el = render({
+      ...VIEW,
+      steps: [
+        step(1, {
+          quota: 2,
+          elected: [
+            { choiceText: 'Candidate A', votes: 2, surplus: 0 },
+            { choiceText: 'Candidate B', votes: 2, surplus: 0 },
+          ],
+          eliminated: [{ choiceText: 'Candidate C', votes: 2 }],
+          eliminatedInTieBreak: true,
+        }),
+      ],
+    });
+
+    expect(stepParts(el, 1)[2]).toBe('Candidate C reached the quota but was eliminated in a tie-break for the remaining seats (Candidate C with 2).');
+  });
+
+  it('keeps the fewest-votes sentence for an ordinary elimination, even at a count equal to the quota', () => {
+    const el = render({ ...VIEW, steps: [step(1, { eliminated: [{ choiceText: 'Candidate D', votes: 4 }] })] });
+
+    expect(stepParts(el, 1)).toEqual(['Round 1:', 'Candidate D had the fewest votes and was eliminated (Candidate D with 4).']);
+  });
+
+  it('qualifies the quota rule without claiming an elimination for a legacy round', () => {
+    const view = buildMeekStvRoundsView(
+      [
+        {
+          round_number: 1,
+          votes: counts({ a: 4, b: 4 }),
+          total_votes: 8,
+          exhausted_votes: 0,
+          threshold: 4,
+          message: '',
+          elected_choices: [
+            { choice_id: 'a', vote_count: 4, surplus_votes: 0 },
+            { choice_id: 'b', vote_count: 4, surplus_votes: 0 },
+          ],
+        },
+      ],
+      ['a', 'b'],
+      ['a'],
+      (id) => TEXT[id] ?? id
+    ) as MeekStvRoundsView;
+    const el = render(view);
+
+    const intro = textOf(el.querySelector('section > p'));
+    expect(intro).toContain('Options that reach the quota are elected if there are enough seats left.');
+    expect(intro).toContain(
+      'If a round shows a tie-break for the remaining seats, the options eliminated in that tie-break reached the quota but did not win a seat.'
+    );
+    expect(parts(cell(el, 'a', 1))).toEqual(['4', 'Elected']);
+    expect(parts(cell(el, 'b', 1))).toEqual(['4', 'Elected']);
+    expect(stepParts(el, 1).join(' ')).not.toContain('eliminated');
   });
 
   it('says when a round neither elected nor eliminated anyone', () => {

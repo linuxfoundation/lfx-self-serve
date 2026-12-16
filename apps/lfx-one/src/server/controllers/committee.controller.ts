@@ -12,6 +12,7 @@ import { MeetingVisibility } from '@lfx-one/shared/enums';
 import {
   AcceptCommitteeInviteRequest,
   CommitteeCreateData,
+  CommitteeMemberAccountLookupResponse,
   CommitteeOrganizationReference,
   CommitteeUpdateData,
   CreateCommitteeDocumentRequest,
@@ -23,13 +24,14 @@ import {
   RejectCommitteeJoinApplicationRequest,
   UploadCommitteeDocumentRequest,
 } from '@lfx-one/shared/interfaces';
-import { canViewCommitteeRoster, isFileTypeAllowed, isSafeUploadFileName, isUuid } from '@lfx-one/shared/utils';
+import { canViewCommitteeRoster, isEmailShape, isFileTypeAllowed, isSafeUploadFileName, isUuid } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 import { Readable } from 'node:stream';
 import { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
 
 import { AuthorizationError, ResourceNotFoundError, ServiceValidationError } from '../errors';
+import { assertCommitteeWrite } from '../helpers/committee-write-access.helper';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { parseDocumentUpdateRequest } from '../helpers/document-update.helper';
 import { buildVCalendar, fetchAllMeetingPages, meetingsToVEvents } from '../helpers/ics.helper';
@@ -566,6 +568,55 @@ export class CommitteeController {
       });
 
       res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /committees/:id/members/account-lookup
+   *
+   * Finds the LF account that owns an exact primary or verified email for the Add Member dialog
+   * (#7229). Only the group's writers may look accounts up, so the endpoint can't be used to check
+   * whether an address has an LF account: `assertCommitteeWrite` runs before any directory call.
+   * The email arrives in the body (never the URL) and is never logged.
+   */
+  public async lookupCommitteeMemberAccount(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    const startTime = logger.startOperation(req, 'lookup_committee_member_account', { committee_id: id });
+
+    try {
+      if (!id || !isUuid(id)) {
+        next(
+          ServiceValidationError.forField('id', 'Committee ID must be a valid UUID', {
+            operation: 'lookup_committee_member_account',
+            service: 'committee_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      const email: unknown = req.body?.email;
+      if (typeof email !== 'string' || !isEmailShape(email)) {
+        next(
+          ServiceValidationError.forField('email', 'A full email address is required', {
+            operation: 'lookup_committee_member_account',
+            service: 'committee_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      await assertCommitteeWrite(req, id, 'lookup_committee_member_account');
+
+      const result = await this.committeeService.lookupMemberAccountByEmail(req, email);
+
+      logger.success(req, 'lookup_committee_member_account', startTime, { committee_id: id, found: result !== null });
+
+      const response: CommitteeMemberAccountLookupResponse = { result };
+      res.json(response);
     } catch (error) {
       next(error);
     }

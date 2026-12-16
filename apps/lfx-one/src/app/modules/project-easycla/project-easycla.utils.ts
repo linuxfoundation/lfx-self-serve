@@ -1,0 +1,29 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_NOT_FOUND_CODES } from '@lfx-one/shared/constants';
+import type { Project, ProjectClaFailureState, ProjectClaGroupDetailPageState } from '@lfx-one/shared/interfaces';
+
+export function projectNotActiveDetail(project: Project): string {
+  return `${project.name} is ${project.stage || 'not Active'}.`;
+}
+
+export function projectClaFailureState(error: unknown): ProjectClaFailureState {
+  if (error instanceof HttpErrorResponse) {
+    const code = (error.error as { code?: unknown } | null)?.code;
+    // The browser guard has already let this user in, so a server refusal here must stay retryable.
+    if (code === PROJECT_CLA_ERROR_CODES.lensDisabled) return { kind: 'unavailable' };
+    if (code === PROJECT_CLA_ERROR_CODES.projectUnavailable) return { kind: 'not-available' };
+    if (error.status === 403) return { kind: 'no-access' };
+  }
+  return { kind: 'unavailable' };
+}
+
+export function projectClaGroupDetailFailureState(error: unknown): ProjectClaGroupDetailPageState {
+  if (error instanceof HttpErrorResponse) {
+    const code = (error.error as { code?: unknown } | null)?.code;
+    if ((typeof code === 'string' && PROJECT_CLA_NOT_FOUND_CODES.has(code)) || error.status === 400) return { kind: 'not-found' };
+  }
+  return projectClaFailureState(error);
+}

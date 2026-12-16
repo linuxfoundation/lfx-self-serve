@@ -23,6 +23,8 @@ import { CommitteeMemberVisibility, CommitteeMemberVotingStatus, MailingListSync
 import {
   MAILING_LIST_ACCESS_DENIED_MESSAGE,
   MAILING_LIST_COMMITTEE_SYNC_ENABLED_FLAG,
+  MAILING_LIST_STALE_WRITE_MESSAGE,
+  MAILING_LIST_STALE_WRITE_PARTIAL_MESSAGE,
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
 } from '@lfx-one/shared/constants';
@@ -669,9 +671,13 @@ export class CommitteeSettingsTabComponent {
 
     this.removingMlUid.set(ml.uid);
 
+    // `ml` is a list-row snapshot with no ETag, so read the record fresh and unlink from that read.
     this.mailingListService
-      .updateMailingList(ml.uid, this.buildMlUpdatePayload(ml, null))
-      .pipe(finalize(() => this.removingMlUid.set(null)))
+      .getMailingListForEdit(ml.uid)
+      .pipe(
+        switchMap(({ mailingList: fresh, etag }) => this.mailingListService.updateMailingList(ml.uid, this.buildMlUpdatePayload(fresh, null), etag)),
+        finalize(() => this.removingMlUid.set(null))
+      )
       .subscribe({
         next: () => {
           this.messageService.add({ severity: 'success', summary: 'Removed', detail: `${ml.group_name} removed from this group` });
@@ -1024,12 +1030,13 @@ export class CommitteeSettingsTabComponent {
       // drawer (#4899 review).
       const result$ = defer(() =>
         this.mailingListService
-          .getMailingList(uid, { skipCache: true })
+          .getMailingListForEdit(uid)
           .pipe(
-            switchMap((ml) =>
+            switchMap(({ mailingList: ml, etag }) =>
               this.mailingListService.updateMailingList(
                 uid,
-                this.buildMlUpdatePayload(ml, committeeUid, explicitSyncMode, explicitCommitteeFilters, explicitCommitteeRoleFilters)
+                this.buildMlUpdatePayload(ml, committeeUid, explicitSyncMode, explicitCommitteeFilters, explicitCommitteeRoleFilters),
+                etag
               )
             )
           )
@@ -1149,6 +1156,7 @@ export class CommitteeSettingsTabComponent {
         next: (results) => {
           const failed = results.filter((r) => !r.success).length;
           const succeeded = results.filter((r) => r.success).length;
+          const hasStaleWrite = results.some((r) => !r.success && r.status === 412);
           // The committee can switch mid-flight (route navigation reusing this component instance)
           // while this save's HTTP calls are still in flight — the constructor's committee-switch
           // effect already resets associatedMlOverrides/unlinkedMlUids/pendingAddMlUids for the new
@@ -1200,7 +1208,11 @@ export class CommitteeSettingsTabComponent {
           if (failed === 0) {
             this.messageService.add({ severity: 'success', summary: 'Success', detail: 'Mailing list associations updated' });
           } else if (succeeded > 0) {
-            this.messageService.add({ severity: 'warn', summary: 'Partial Success', detail: `${succeeded} updated, ${failed} failed` });
+            this.messageService.add({
+              severity: 'warn',
+              summary: 'Partial Success',
+              detail: `${succeeded} updated, ${failed} failed${hasStaleWrite ? `. ${MAILING_LIST_STALE_WRITE_PARTIAL_MESSAGE}` : ''}`,
+            });
           } else if (results.every((r) => r.success || r.status === 403)) {
             this.messageService.add({
               severity: 'error',
@@ -1208,7 +1220,11 @@ export class CommitteeSettingsTabComponent {
               detail: 'You need Manage access to these mailing lists to link or unlink them. No changes were saved.',
             });
           } else {
-            this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Failed to update mailing list associations' });
+            this.messageService.add({
+              severity: 'error',
+              summary: 'Error',
+              detail: hasStaleWrite ? MAILING_LIST_STALE_WRITE_MESSAGE : 'Failed to update mailing list associations',
+            });
           }
           // Locked before refreshMl$ fires — see removeMailingList's identical comment (#4899 review).
           this.refreshingMl.set(true);
@@ -1219,6 +1235,9 @@ export class CommitteeSettingsTabComponent {
   }
 
   private getMlErrorDetail(err: any, fallback: string): string {
+    if (err?.status === 412) {
+      return MAILING_LIST_STALE_WRITE_MESSAGE;
+    }
     if (err?.status === 403) {
       return 'You need Manage access to this mailing list to link or unlink it.';
     }

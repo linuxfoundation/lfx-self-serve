@@ -14,12 +14,13 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
-  SEED_KEYWORD,
   configureGoogleTab,
+  giveDemandGenAudience,
   restoreGoogleDraft,
+  SEED_KEYWORD,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -492,6 +493,7 @@ describe('ImplementationTabComponent google callouts', () => {
     const c = seedChannel(fixture, { includeSearch: true });
     c['addGoogleCallout']('Free shipping');
     c['campaignForm'].patchValue({ includeSearch: false, ...channel });
+    giveDemandGenAudience(c);
     fixture.detectChanges();
     expect(c['canSubmit']()).toBe(true);
 

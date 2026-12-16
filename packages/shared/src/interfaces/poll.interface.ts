@@ -6,6 +6,8 @@ import type {
   VOTE_DEADLINE_GROUP,
   VOTE_DEADLINE_TONE,
   VOTE_DETAIL_SUMMARY_CARD_ACTIONS,
+  VOTE_LIST_ROW_ACTION,
+  VOTE_LIST_ROW_MIDDLE_KIND,
   VOTE_STATUS_GROUP,
 } from '../constants/vote.constants';
 import type {
@@ -376,14 +378,14 @@ export type VoteListGroupKey = VoteDeadlineGroupKey | VoteStatusGroupKey;
 /** Colour tone of a votes-list deadline label (#6220), derived from `VOTE_DEADLINE_TONE`. */
 export type VoteDeadlineTone = (typeof VOTE_DEADLINE_TONE)[keyof typeof VOTE_DEADLINE_TONE];
 
-/** One section of the grouped redesigned votes list (#6220): its votes keep the incoming order. */
-export interface VoteListGroup {
+/** One section of the grouped redesigned votes list (#6220): its votes keep the incoming order and element type (#7101). */
+export interface VoteListGroup<T extends Vote = Vote> {
   key: VoteListGroupKey;
   /** Section header copy */
   label: string;
   /** True only for Closes today, which renders as an urgent (red) header */
   urgent: boolean;
-  votes: Vote[];
+  votes: T[];
 }
 
 /** What decides whether, and how, the redesigned votes list groups its rows (#6220). */
@@ -404,6 +406,74 @@ export interface VoteListGroupingContext {
 export interface VoteDeadlineLabel {
   text: string;
   tone: VoteDeadlineTone;
+}
+
+/** Kind of a redesigned votes-list row's middle column (#7101), derived from `VOTE_LIST_ROW_MIDDLE_KIND`. */
+export type VoteListRowMiddleKind = (typeof VOTE_LIST_ROW_MIDDLE_KIND)[keyof typeof VOTE_LIST_ROW_MIDDLE_KIND];
+
+/**
+ * Middle column of a redesigned votes-list row (#7101): the voter's own state in the Me lens, turnout for managers.
+ * @description `percent` and `ariaLabel` are set only for a manager's open vote with known counts, which renders a turnout bar.
+ */
+export interface VoteListRowMiddle {
+  kind: VoteListRowMiddleKind;
+  /** Main line, e.g. "Waiting for your vote" or "3 of 9 voted" */
+  primary: string | null;
+  /** Muted line below, e.g. "3 of 9 members have voted", or null */
+  secondary: string | null;
+  /** Turnout bar width (0-100), or null for no bar */
+  percent: number | null;
+  /** Screen-reader label of the turnout bar, or null */
+  ariaLabel: string | null;
+}
+
+/** Primary action of a redesigned votes-list row (#7201), derived from `VOTE_LIST_ROW_ACTION`. */
+export type VoteListRowActionKind = (typeof VOTE_LIST_ROW_ACTION)[keyof typeof VOTE_LIST_ROW_ACTION];
+
+/** Who is looking at a redesigned votes-list row, which decides its primary action (#7201). */
+export interface VoteListRowActionContext {
+  /** The viewer manages the list's votes (the table's `hasPMOAccess`) */
+  manager: boolean;
+  /** Me lens: the row shows the viewer's own ballot state */
+  meLens: boolean;
+  /** The viewer can't change a ballot here, e.g. Admin Mode impersonation */
+  ballotReadOnly: boolean;
+}
+
+/** Precomputed display of one redesigned votes-list row (#7101), rebuilt on each clock tick. */
+export interface VoteListRowView<T extends Vote = Vote> {
+  row: T;
+  /** Opened in the last day and still awaiting the viewer's ballot */
+  isNew: boolean;
+  middle: VoteListRowMiddle;
+  /** Relative deadline label, or null for drafts and unparseable times */
+  deadline: VoteDeadlineLabel | null;
+  /** Deadline (or closure) date and time in the viewer's time zone, or null */
+  deadlineDate: string | null;
+  /** The instant `deadlineDate` shows, as ISO 8601, so its time-zone tooltip names the zone in effect then; null with no instant */
+  deadlineAt: string | null;
+  /** The row's primary action button (#7201) */
+  action: VoteListRowActionKind;
+  /** Non-voters the reminder bell names, or null for no bell (#7201) */
+  remindCount: number | null;
+  /** The row awaits the viewer's ballot in the Me lens, so it carries the blue accent (#7201) */
+  needsBallot: boolean;
+}
+
+/** One rendered section of the redesigned votes list (#7101); a flat list is one section with a null key and label. */
+export interface VoteListSection<T extends Vote = Vote> {
+  key: VoteListGroupKey | null;
+  label: string | null;
+  urgent: boolean;
+  rows: VoteListRowView<T>[];
+}
+
+/** Footer of the redesigned votes list (#7101): "Showing {shown} of {total} {noun}" and "Times in your time zone ({zone})". */
+export interface VoteListFooter {
+  shown: number;
+  total: number;
+  noun: string;
+  zone: string;
 }
 
 /** One tab of the redesigned votes list (#6219). */
@@ -2129,13 +2199,16 @@ export interface MeekStvEliminatedStep {
  * @description `surplusMoves` and `transferMoves` are the votes each option received this round from the surplus of the
  * previous round's elected options (`surplusFrom`) and from the previous round's eliminated options (`transferFrom`).
  * The source lists are empty when the previous round elected or eliminated nobody. `electedWithoutQuota` names, on the
- * final step only, the winners the count seated when it ended without their reaching the quota.
+ * final step only, the winners the count seated when it ended without their reaching the quota. `eliminatedInTieBreak`
+ * is true when the round also elected an option, so its eliminated options reached the quota but lost the tie-break for
+ * the remaining seats rather than having the fewest votes (#7244).
  */
 export interface MeekStvRoundStep {
   roundNumber: number;
   quota: number;
   elected: MeekStvElectedStep[];
   eliminated: MeekStvEliminatedStep[];
+  eliminatedInTieBreak: boolean;
   electedWithoutQuota: string[];
   surplusFrom: string[];
   surplusMoves: MeekStvRedistribution[];

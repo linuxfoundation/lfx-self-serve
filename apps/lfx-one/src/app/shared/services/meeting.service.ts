@@ -5,6 +5,7 @@ import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular
 import { inject, Injectable, signal, Signal, WritableSignal } from '@angular/core';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import {
+  HTTP_HEADERS,
   LINKEDIN_PROFILE_PATTERN,
   MEETING_DETAIL_CACHE_TTL_MS,
   MEETING_PASSWORD_HEADER,
@@ -17,6 +18,8 @@ import {
   PAST_MEETING_SORT,
   QUERY_SERVICE_MAX_PAGE_SIZE,
   RECENTLY_CREATED_MEETING_WINDOW_MS,
+  RESTORED_RECORDING_LINK_RETRIES,
+  RESTORED_RECORDING_LINK_RETRY_MS,
   USER_MEETINGS_INCLUDE_ATTENDANCE,
   USER_PAST_MEETINGS_INCLUDE_ARTIFACTS,
 } from '@lfx-one/shared/constants';
@@ -55,6 +58,7 @@ import {
   PaginatedResponse,
   PastMeeting,
   PastMeetingArtifactDeleteRequest,
+  PastMeetingArtifactRestoreRequest,
   PastMeetingAttachment,
   PastMeetingParticipant,
   PastMeetingRecording,
@@ -82,11 +86,42 @@ import {
   UpdateMeetingRequest,
   UpdatePastMeetingSummaryRequest,
 } from '@lfx-one/shared/interfaces';
-import { isBatchRegistrantOperationResponse, mergeBatchRegistrantResponses, parseContentDispositionFilename } from '@lfx-one/shared/utils';
-import { catchError, concatMap, EMPTY, expand, from, identity, map, Observable, of, reduce, shareReplay, take, tap, throwError, toArray } from 'rxjs';
+import {
+  getLargestSessionShareUrl,
+  isBatchRegistrantOperationResponse,
+  mergeBatchRegistrantResponses,
+  parseContentDispositionFilename,
+} from '@lfx-one/shared/utils';
+import {
+  catchError,
+  concatMap,
+  defer,
+  EMPTY,
+  expand,
+  from,
+  identity,
+  map,
+  Observable,
+  of,
+  reduce,
+  retry,
+  shareReplay,
+  take,
+  tap,
+  throwError,
+  timer,
+  toArray,
+} from 'rxjs';
 
 import { extractErrorMessage, retryPropagationLag } from '@shared/utils/http-error.utils';
 import { UploadQueueService } from './upload-queue.service';
+
+/** A restored recording's lookup that still has no link, because the search index serves the old deleted record. */
+class RestoredRecordingLinkPending extends Error {
+  public constructor(public readonly recording: PastMeetingRecording) {
+    super('The restored recording has no link yet');
+  }
+}
 
 @Injectable({
   providedIn: 'root',
@@ -130,8 +165,20 @@ export class MeetingService {
 
   private readonly http = inject(HttpClient);
   private readonly uploadQueue = inject(UploadQueueService);
+  /** Recordings restored in this session whose link the search index may not return yet; their lookup waits for it. */
+  private readonly restoredRecordingUids = new Set<string>();
+  // Restored recordings whose link is still missing. Unlike `restoredRecordingUids` it outlives the retries, so a page reopened while the index still lags keeps explaining the wait.
+  private readonly recordingLinkMissingUids = new Set<string>();
   private readonly pastMeetingRecordingCache = new Map<string, { observable: Observable<PastMeetingRecording>; cachedAt: number }>();
   private readonly meetingDetailCache = new Map<string, { observable: Observable<Meeting>; cachedAt: number }>();
+  /**
+   * The ETag (the meeting's revision) of the last detail fetch per meeting id. The PUT answers with
+   * no new ETag, so it is dropped after a successful update, delete or cancel: the next edit has to read
+   * the meeting again first. A failed update keeps it, so a retry of the same stale draft is refused
+   * with another 412 instead of going out unconditional; only a fresh fetch replaces it. An id with no entry sends no `If-Match`, and the server then
+   * guards the write with a read of its own, so the write is never left worse off than before.
+   */
+  private readonly meetingEtags = new Map<string, string>();
   /**
    * Meeting ids this client created within `RECENTLY_CREATED_MEETING_WINDOW_MS`, keyed to the
    * create timestamp — see `getMeetingDetail` for why only these ids get `retryPropagationLag`.
@@ -437,9 +484,18 @@ export class MeetingService {
     }
     const createdAt = this.recentlyCreatedMeetingIds.get(id);
     const isRecentlyCreated = createdAt !== undefined && Date.now() - createdAt < RECENTLY_CREATED_MEETING_WINDOW_MS;
-    const request$ = this.http.get<Meeting>(`/api/meetings/${id}`).pipe(
+    const request$ = this.http.get<Meeting>(`/api/meetings/${encodeURIComponent(id)}`, { observe: 'response' }).pipe(
+      tap((response) => {
+        const etag = this.strongEtag(response.headers.get(HTTP_HEADERS.ETAG));
+        if (etag === null) {
+          this.meetingEtags.delete(id);
+        } else {
+          this.meetingEtags.set(id, etag);
+        }
+      }),
+      map((response) => response.body as Meeting),
       isRecentlyCreated ? retryPropagationLag() : identity,
-      tap({ error: () => this.meetingDetailCache.delete(id) }),
+      tap({ error: () => this.evictMeetingDetail(id) }),
       catchError((error) => {
         console.error(`Failed to load meeting ${id}:`, error);
         return throwError(() => error);
@@ -527,13 +583,13 @@ export class MeetingService {
   }
 
   public updateMeeting(id: string, meeting: UpdateMeetingRequest): Observable<void> {
-    return this.http.put<void>(`/api/meetings/${id}`, meeting).pipe(
+    return this.http.put<void>(`/api/meetings/${encodeURIComponent(id)}`, meeting, { headers: this.ifMatchHeaders(id) }).pipe(
       take(1),
       // Evict on error too, not just on success: a rejected write (e.g. the 409 LFXV2-3393's
       // conflict banner reacts to) means the cached payload may already be stale regardless of why
       // the write failed. Without this, reopening the composer within the cache's TTL right after a
       // failed save -- exactly what Reload does -- served the pre-conflict payload straight back.
-      tap({ next: () => this.meetingDetailCache.delete(id), error: () => this.meetingDetailCache.delete(id) }),
+      tap({ next: () => this.evictMeetingDetail(id), error: () => this.meetingDetailCache.delete(id) }),
       catchError((error) => {
         console.error(`Failed to update meeting ${id}:`, error);
         return throwError(() => error);
@@ -549,7 +605,7 @@ export class MeetingService {
     const body: CancelMeetingOccurrenceRequest | undefined = note ? { note } : undefined;
     return this.http.delete<void>(`/api/meetings/${encodeURIComponent(id)}`, { params, body }).pipe(
       take(1),
-      tap(() => this.meetingDetailCache.delete(id)),
+      tap(() => this.evictMeetingDetail(id)),
       catchError((error) => {
         console.error(`Failed to delete meeting ${id}:`, error);
         return throwError(() => error);
@@ -561,16 +617,21 @@ export class MeetingService {
     const body: CancelMeetingOccurrenceRequest | undefined = note ? { note } : undefined;
     return this.http.delete<void>(`/api/meetings/${meetingId}/occurrences/${occurrenceId}`, { body }).pipe(
       take(1),
-      tap(() => this.meetingDetailCache.delete(meetingId))
+      tap(() => this.evictMeetingDetail(meetingId))
     );
   }
 
   public updateOccurrence(meetingId: string, occurrenceId: string, payload: UpdateMeetingOccurrenceRequest): Observable<void> {
-    return this.http.put<void>(`/api/meetings/${encodeURIComponent(meetingId)}/occurrences/${encodeURIComponent(occurrenceId)}`, payload).pipe(
-      take(1),
-      // See updateMeeting's identical comment: evicts on error too, not just success.
-      tap({ next: () => this.meetingDetailCache.delete(meetingId), error: () => this.meetingDetailCache.delete(meetingId) })
-    );
+    // An occurrence has no revision of its own: the meeting's ETag guards it.
+    return this.http
+      .put<void>(`/api/meetings/${encodeURIComponent(meetingId)}/occurrences/${encodeURIComponent(occurrenceId)}`, payload, {
+        headers: this.ifMatchHeaders(meetingId),
+      })
+      .pipe(
+        take(1),
+        // See updateMeeting's identical comment: evicts on error too, not just success.
+        tap({ next: () => this.evictMeetingDetail(meetingId), error: () => this.meetingDetailCache.delete(meetingId) })
+      );
   }
 
   // ─── Meeting Attachment Methods ───────────────────────────────────────────
@@ -805,7 +866,16 @@ export class MeetingService {
     this.pastMeetingRecordingCache.clear();
   }
 
-  public getPastMeetingRecording(pastMeetingUid: string): Observable<PastMeetingRecording> {
+  /**
+   * A past meeting's recording.
+   * @description A recording restored this session may lack its link while the search index lags. `waitForRestoredLink` asks again until the link
+   * returns (about a minute); it is for callers that show the restore, so a caller that loads several artifacts at once leaves it off and is not held up.
+   */
+  public getPastMeetingRecording(pastMeetingUid: string, options?: { waitForRestoredLink?: boolean }): Observable<PastMeetingRecording> {
+    const path = `/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`;
+    const lagging = this.restoredRecordingUids.has(pastMeetingUid);
+    // Never cache a lookup that does not wait: a waiting caller must not be handed it, nor a plain caller a waiting one.
+    if (lagging && !options?.waitForRestoredLink) return this.http.get<PastMeetingRecording>(path);
     this.pruneExpiredPastMeetingRecordingCache();
     const cached = this.pastMeetingRecordingCache.get(pastMeetingUid);
     if (cached && Date.now() - cached.cachedAt < PAST_MEETING_RECORDING_CACHE_TTL_MS) {
@@ -814,9 +884,11 @@ export class MeetingService {
     if (cached) {
       this.pastMeetingRecordingCache.delete(pastMeetingUid);
     }
-    const recording$ = this.http
-      .get<PastMeetingRecording>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`)
-      .pipe(tap({ error: () => this.pastMeetingRecordingCache.delete(pastMeetingUid) }), shareReplay(1));
+    const request$ = this.http.get<PastMeetingRecording>(path);
+    const recording$ = (lagging ? this.waitForRestoredRecordingLink(pastMeetingUid, request$) : request$).pipe(
+      tap({ error: () => this.pastMeetingRecordingCache.delete(pastMeetingUid) }),
+      shareReplay(1)
+    );
     this.pastMeetingRecordingCache.set(pastMeetingUid, { observable: recording$, cachedAt: Date.now() });
     return recording$;
   }
@@ -895,8 +967,29 @@ export class MeetingService {
     );
   }
 
-  public updatePastMeetingSummary(pastMeetingUid: string, summaryUid: string, updateData: UpdatePastMeetingSummaryRequest): Observable<PastMeetingSummary> {
-    return this.http.put<PastMeetingSummary>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`, updateData);
+  /**
+   * Reads a summary and its ETag (its revision) together, for an edit that is about to start, so the
+   * text edited and the revision guarding it come from the same read. `etag` is `null` when the
+   * server sent none, which leaves the save unconditional. Called only when an edit starts, not when
+   * a summary is listed, because the list comes from the query service and carries no ETag.
+   */
+  public getPastMeetingSummaryForEdit(pastMeetingUid: string, summaryUid: string): Observable<{ summary: PastMeetingSummary; etag: string | null }> {
+    return this.http
+      .get<PastMeetingSummary>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`, { observe: 'response' })
+      .pipe(map((response) => ({ summary: response.body as PastMeetingSummary, etag: this.strongEtag(response.headers.get(HTTP_HEADERS.ETAG)) })));
+  }
+
+  /** `etag` is the one {@link getPastMeetingSummaryForEdit} returned with the text being edited; without it the server guards the save with a read of its own. */
+  public updatePastMeetingSummary(
+    pastMeetingUid: string,
+    summaryUid: string,
+    updateData: UpdatePastMeetingSummaryRequest,
+    etag?: string | null
+  ): Observable<PastMeetingSummary> {
+    const headers = etag ? new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: etag }) : undefined;
+    return this.http.put<PastMeetingSummary>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`, updateData, {
+      headers,
+    });
   }
 
   public approvePastMeetingSummary(pastMeetingUid: string, summaryUid: string): Observable<PastMeetingSummary> {
@@ -907,7 +1000,12 @@ export class MeetingService {
   public deletePastMeetingRecording(pastMeetingUid: string): Observable<void> {
     return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`).pipe(
       take(1),
-      tap(() => this.pastMeetingRecordingCache.delete(pastMeetingUid))
+      tap(() => {
+        this.pastMeetingRecordingCache.delete(pastMeetingUid);
+        // A deleted recording has no link to wait for.
+        this.restoredRecordingUids.delete(pastMeetingUid);
+        this.recordingLinkMissingUids.delete(pastMeetingUid);
+      })
     );
   }
 
@@ -919,6 +1017,33 @@ export class MeetingService {
   /** Deletes a past meeting's AI summary; organizer only. */
   public deletePastMeetingSummary(pastMeetingUid: string, summaryUid: string): Observable<void> {
     return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`).pipe(take(1));
+  }
+
+  /** Restores a past meeting's deleted recording from Zoom's trash; organizer only. Drops the cached recording so the next read is fresh. */
+  public restorePastMeetingRecording(pastMeetingUid: string): Observable<void> {
+    return this.http.post<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording/restore`, null).pipe(
+      take(1),
+      tap(() => {
+        this.pastMeetingRecordingCache.delete(pastMeetingUid);
+        this.restoredRecordingUids.add(pastMeetingUid);
+        this.recordingLinkMissingUids.add(pastMeetingUid);
+      })
+    );
+  }
+
+  /** True while a recording restored this session has no link yet: the search index has not dropped the old deleted record. It stays true after the automatic retries give up. */
+  public isRestoredRecordingLinkPending(pastMeetingUid: string): boolean {
+    return this.recordingLinkMissingUids.has(pastMeetingUid);
+  }
+
+  /** Restores a past meeting's deleted transcript from Zoom's trash; organizer only. */
+  public restorePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
+    return this.http.post<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript/restore`, null).pipe(take(1));
+  }
+
+  /** Restores a past meeting's deleted recording or transcript; organizer only. An AI summary has no restore. */
+  public restorePastMeetingArtifact(request: PastMeetingArtifactRestoreRequest): Observable<void> {
+    return request.kind === 'recording' ? this.restorePastMeetingRecording(request.pastMeetingUid) : this.restorePastMeetingTranscript(request.pastMeetingUid);
   }
 
   /**
@@ -1197,6 +1322,22 @@ export class MeetingService {
     );
   }
 
+  /** `If-Match` from the meeting's last fetch, or no headers at all when that fetch carried no ETag. */
+  private ifMatchHeaders(meetingId: string): HttpHeaders | undefined {
+    const etag = this.meetingEtags.get(meetingId);
+    return etag === undefined ? undefined : new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: etag });
+  }
+
+  /** Express adds a weak `W/"…"` body-hash ETag when upstream sent none; that is not a revision and must never go back as `If-Match`. */
+  private strongEtag(etag: string | null): string | null {
+    return etag === null || etag.trim() === '' || etag.startsWith('W/') ? null : etag;
+  }
+
+  private evictMeetingDetail(meetingId: string): void {
+    this.meetingDetailCache.delete(meetingId);
+    this.meetingEtags.delete(meetingId);
+  }
+
   // Opportunistic sweep on insert: entries otherwise linger for the whole session once their TTL lapses.
   private pruneExpiredMeetingDetailCache(): void {
     const now = Date.now();
@@ -1343,6 +1484,33 @@ export class MeetingService {
       ),
       toArray(),
       map((responses) => mergeBatchRegistrantResponses(responses))
+    );
+  }
+
+  /**
+   * Asks again until a restored recording has its link back, since the search index serves the old deleted record for a while.
+   * @description Gives the last answer after `RESTORED_RECORDING_LINK_RETRIES` tries, so a slow index never fails the lookup.
+   */
+  private waitForRestoredRecordingLink(pastMeetingUid: string, request$: Observable<PastMeetingRecording>): Observable<PastMeetingRecording> {
+    return defer(() => request$).pipe(
+      map((recording) => {
+        if (getLargestSessionShareUrl(recording)) {
+          this.restoredRecordingUids.delete(pastMeetingUid);
+          this.recordingLinkMissingUids.delete(pastMeetingUid);
+          return recording;
+        }
+        throw new RestoredRecordingLinkPending(recording);
+      }),
+      // Only a missing link is retried; a real failure (401, 403, 404, 5xx) reaches the caller at once.
+      retry({
+        count: RESTORED_RECORDING_LINK_RETRIES,
+        delay: (error: unknown) => (error instanceof RestoredRecordingLinkPending ? timer(RESTORED_RECORDING_LINK_RETRY_MS) : throwError(() => error)),
+      }),
+      catchError((error) => {
+        if (!(error instanceof RestoredRecordingLinkPending)) return throwError(() => error);
+        this.restoredRecordingUids.delete(pastMeetingUid);
+        return of(error.recording);
+      })
     );
   }
 }

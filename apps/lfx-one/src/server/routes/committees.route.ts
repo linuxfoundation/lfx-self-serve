@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { CommitteeActivityController } from '../controllers/committee-activity.controller';
 import { CommitteeController } from '../controllers/committee.controller';
 import { CommitteeEngagementController } from '../controllers/committee-engagement.controller';
+import { committeeMemberAccountLookupRateLimiter } from '../middleware/rate-limit.middleware';
 import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = Router();
@@ -32,6 +33,11 @@ router.get('/:id/members', (req, res, next) => committeeController.getCommitteeM
 router.get('/:id/members/:memberId', (req, res, next) => committeeController.getCommitteeMemberById(req, res, next));
 router.post('/:id/members', (req, res, next) => committeeController.createCommitteeMember(req, res, next));
 router.post('/:id/members/bulk', (req, res, next) => committeeController.bulkCreateCommitteeMembers(req, res, next));
+// Exact-email LF account lookup for the Add Member dialog (#7229): writer-gated in the controller,
+// throttled per user here; the email travels in the POST body so it stays out of URLs and access logs.
+router.post('/:id/members/account-lookup', committeeMemberAccountLookupRateLimiter, (req, res, next) =>
+  committeeController.lookupCommitteeMemberAccount(req, res, next)
+);
 router.put('/:id/members/:memberId', (req, res, next) => committeeController.updateCommitteeMember(req, res, next));
 router.delete('/:id/members/:memberId', (req, res, next) => committeeController.deleteCommitteeMember(req, res, next));
 

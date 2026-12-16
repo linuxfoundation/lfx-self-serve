@@ -106,6 +106,7 @@ import { MeetingSelfInviteService } from '@services/meeting-self-invite.service'
 import { MeetingSelfRemovalService } from '@services/meeting-self-removal.service';
 import { MeetingService } from '@services/meeting.service';
 import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
+import { PastMeetingArtifactRestoreService } from '@services/past-meeting-artifact-restore.service';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { AnimateOnScrollModule } from 'primeng/animateonscroll';
@@ -188,6 +189,7 @@ export class MeetingCardComponent implements OnInit {
   private readonly userService = inject(UserService);
   private readonly composer = inject(MeetingComposerService);
   private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly artifactRestore = inject(PastMeetingArtifactRestoreService);
 
   private readonly destroyRef = inject(DestroyRef);
   private readonly refreshAttachments$ = new BehaviorSubject<void>(undefined);
@@ -272,13 +274,20 @@ export class MeetingCardComponent implements OnInit {
   /** The organizer deleted the recording: this session, as a fetched tombstone, or per the past meetings feed. */
   public readonly recordingDeleted: Signal<boolean> = computed(
     () =>
-      this.deletedArtifactKeys().has(`recording:${this.pastMeetingResourceId()}`) ||
-      this.artifactDelete.isDeleted('recording', this.pastMeetingResourceId()) ||
-      isPastMeetingArtifactDeleted(this.recording()) ||
-      !!(this.meeting() as PastMeeting).recording_deleted
+      !this.artifactDelete.isRestored('recording', this.pastMeetingResourceId()) &&
+      (this.deletedArtifactKeys().has(`recording:${this.pastMeetingResourceId()}`) ||
+        this.artifactDelete.isDeleted('recording', this.pastMeetingResourceId()) ||
+        isPastMeetingArtifactDeleted(this.recording()) ||
+        !!(this.meeting() as PastMeeting).recording_deleted)
   );
   /** An organizer's delete of the recording is in flight. */
   public readonly recordingDeleting: Signal<boolean> = computed(() => this.artifactDelete.isDeleting('recording', this.pastMeetingResourceId()));
+  /** The recording was restored this session but the search index has not returned its link yet. */
+  public readonly recordingLinkPending: Signal<boolean> = computed(
+    () => this.artifactDelete.isRestored('recording', this.pastMeetingResourceId()) && this.recordingShareUrl() === null
+  );
+  /** An organizer's restore of the recording is in flight. */
+  public readonly recordingRestoring: Signal<boolean> = computed(() => this.artifactRestore.isRestoring('recording', this.pastMeetingResourceId()));
   /** An organizer's delete of the AI summary is in flight. */
   public readonly summaryDeleting: Signal<boolean> = computed(() => this.artifactDelete.isDeleting('summary', this.pastMeetingResourceId()));
   public readonly hasSummary: Signal<boolean> = this.initHasSummary();
@@ -912,6 +921,21 @@ export class MeetingCardComponent implements OnInit {
     );
   }
 
+  /** Restores the organizer's deleted recording from Zoom's trash, then reloads it so the card shows its link again. */
+  public restoreArtifact(kind: PastMeetingArtifactKind): void {
+    if (!this.meeting().organizer || kind !== 'recording') return;
+    const pastMeetingUid = this.pastMeetingResourceId();
+    this.artifactRestore.restore({ kind, pastMeetingUid }, () =>
+      this.meetingService
+        .getPastMeetingRecording(pastMeetingUid, { waitForRestoredLink: true })
+        .pipe(
+          take(1),
+          catchError(() => of(null))
+        )
+        .subscribe((recording) => recording && this.recording.set(recording))
+    );
+  }
+
   public deleteMeeting(): void {
     const meeting = this.meeting();
     if (!meeting) return;
@@ -1243,7 +1267,7 @@ export class MeetingCardComponent implements OnInit {
     runInInjectionContext(this.injector, () => {
       const pastMeetingId = getPastMeetingResourceId(this.meetingInput());
       toSignal(
-        this.meetingService.getPastMeetingRecording(pastMeetingId).pipe(
+        this.meetingService.getPastMeetingRecording(pastMeetingId, { waitForRestoredLink: true }).pipe(
           catchError(() => of(null)),
           tap((recording) => this.recording.set(recording))
         ),

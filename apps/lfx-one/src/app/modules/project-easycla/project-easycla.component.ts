@@ -5,12 +5,9 @@ import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import {
-  PROJECT_CLA_ERROR_CODES,
-  PROJECT_CLA_ERROR_MESSAGES,
-  PROJECT_CLA_PAGE_COPY,
-  PROJECT_EASYCLA_LOADING_STATE as LOADING,
-} from '@lfx-one/shared/constants';
+import { RouterLink } from '@angular/router';
+import type { Params } from '@angular/router';
+import { PROJECT_CLA_ERROR_MESSAGES, PROJECT_CLA_PAGE_COPY, PROJECT_EASYCLA_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type { Project, ProjectClaGroup, ProjectEasyclaPageState } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
@@ -21,21 +18,11 @@ import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 
 import { ProjectClaGroupCardComponent } from './components/project-cla-group-card/project-cla-group-card.component';
-
-function failureState(error: unknown, isBrowser: boolean): ProjectEasyclaPageState {
-  if (error instanceof HttpErrorResponse) {
-    const code = (error.error as { code?: unknown } | null)?.code;
-    // The browser guard has already let this user in, so a server refusal here must stay retryable.
-    if (code === PROJECT_CLA_ERROR_CODES.lensDisabled) return isBrowser ? { kind: 'unavailable' } : LOADING;
-    if (code === PROJECT_CLA_ERROR_CODES.projectUnavailable) return { kind: 'not-available' };
-    if (error.status === 403) return { kind: 'no-access' };
-  }
-  return { kind: 'unavailable' };
-}
+import { projectClaFailureState, projectNotActiveDetail } from './project-easycla.utils';
 
 @Component({
   selector: 'lfx-project-easycla',
-  imports: [PageHeaderComponent, EmptyStateComponent, ProjectClaGroupCardComponent],
+  imports: [PageHeaderComponent, EmptyStateComponent, ProjectClaGroupCardComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-easycla.component.html',
 })
@@ -71,6 +58,8 @@ export class ProjectEasyclaComponent {
 
   protected readonly claGroups = computed((): ProjectClaGroup[] => this.initClaGroups());
 
+  protected readonly projectQueryParams = computed((): Params => this.initProjectQueryParams());
+
   protected retry(): void {
     const projectUid = this.project()?.uid;
     if (projectUid) {
@@ -90,15 +79,21 @@ export class ProjectEasyclaComponent {
     );
   }
 
+  private initProjectQueryParams(): Params {
+    const slug = this.project()?.slug;
+    return slug ? { project: slug } : {};
+  }
+
   private initClaGroups(): ProjectClaGroup[] {
     const state = this.state();
     return state.kind === 'ready' ? state.claGroups : [];
   }
 
   private load(project: Project | null, lookupFailed: boolean): Observable<ProjectEasyclaPageState> {
+    if (!this.isBrowser) return of(LOADING);
     if (!project?.uid) return of(lookupFailed ? { kind: 'unavailable' } : LOADING);
     if (project.stage !== ProjectStage.Active) {
-      return of({ kind: 'not-active', detail: `${project.name} is ${project.stage || 'not Active'}.` });
+      return of({ kind: 'not-active', detail: projectNotActiveDetail(project) });
     }
     return this.projectEasycla.getAccess(project.uid).pipe(
       switchMap(
@@ -116,7 +111,11 @@ export class ProjectEasyclaComponent {
                   )
                 )
       ),
-      catchError((error: unknown) => of(failureState(error, this.isBrowser))),
+      catchError((error: unknown) => {
+        const httpError = error instanceof HttpErrorResponse ? error : null;
+        console.error('Failed to load the project CLA Groups:', httpError?.status ?? 'unknown', httpError?.message ?? String(error));
+        return of(projectClaFailureState(error));
+      }),
       startWith(LOADING)
     );
   }

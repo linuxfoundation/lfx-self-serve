@@ -12,7 +12,15 @@ import { MessageService } from 'primeng/api';
 import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
-import { SEED_KEYWORD, seedChannel, stubCreativeLibraryUpload, STATE_ONLY, tabComponentUnderTest, trackStateOnlyTests } from './implementation-tab.spec-helper';
+import {
+  giveDemandGenAudience,
+  SEED_KEYWORD,
+  seedChannel,
+  STATE_ONLY,
+  stubCreativeLibraryUpload,
+  tabComponentUnderTest,
+  trackStateOnlyTests,
+} from './implementation-tab.spec-helper';
 
 stubCreativeLibraryUpload();
 trackStateOnlyTests();
@@ -558,6 +566,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
    */
   it('lets search combined with demand gen through once the cutover owns the create, one campaign each', STATE_ONLY, () => {
     const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, { demandGen: true, googleChannels: true, googleCreative: true });
+    giveDemandGenAudience(c);
 
     expect(c['canSubmit']()).toBe(true);
   });
@@ -809,6 +818,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
 
     it('sends one create per type in order, each with its budget share, and shows a mixed outcome', STATE_ONLY, () => {
       const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      giveDemandGenAudience(c);
       const created = { platform: 'google-ads', campaignId: 'g-1' } as unknown as CampaignCreateResponse['campaigns'][number];
       const create = vi
         .spyOn(TestBed.inject(CampaignService), 'createCampaign')
@@ -828,6 +838,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
 
     it('stops at the first refused create, so no later type goes without the other platforms', STATE_ONLY, () => {
       const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      giveDemandGenAudience(c);
       const create = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: '', error: 'refused upstream' }));
       // jsdom has no scrollIntoView; the reveal itself is covered by the create-failures spec.
       vi.spyOn(c as unknown as { revealCreateMessage: () => void }, 'revealCreateMessage').mockImplementation(() => undefined);
@@ -845,6 +856,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
 
     it('writes nothing from a run a reset has moved past', STATE_ONLY, () => {
       const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      giveDemandGenAudience(c);
       const answer = new Subject<{ jobId: string; error?: string }>();
       vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(answer);
 

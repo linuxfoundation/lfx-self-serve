@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   aiRateLimiter,
   apiRateLimiter,
+  committeeMemberAccountLookupRateLimiter,
   emailSendCodeTargetRateLimiter,
   emailSendCodeUserRateLimiter,
   impersonationSearchRateLimiter,
@@ -22,6 +23,7 @@ import {
   shareKitMemberRateLimiter,
 } from './rate-limit.middleware';
 import { ORG_SEARCH_CDP_PARTIAL_PARAM, ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/cdp-company.constants';
+import { COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/committees.constants';
 import { IMPERSONATION_SEARCH_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/impersonation.constants';
 import { MEETING_EXPORT_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/meeting-export-document.constants';
 import {
@@ -431,6 +433,31 @@ describe('orgSearchCdpPartialRateLimiter', () => {
     expect((await request({ sub }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
     expect((await request({ sub, query: { [ORG_SEARCH_CDP_PARTIAL_PARAM]: ['true', 'true'] } }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
     expect((await request({ sub: `${sub}-other`, query }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
+  });
+});
+
+describe('committeeMemberAccountLookupRateLimiter (#7229)', () => {
+  it('allows the per-window budget of lookups per user, then rejects with the 429 envelope', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX; attempt++) {
+      expect((await request({ sub }, committeeMemberAccountLookupRateLimiter)).allowed, `lookup ${attempt}`).toBe(true);
+    }
+
+    const rejected = await request({ sub }, committeeMemberAccountLookupRateLimiter);
+
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.statusCode).toBe(429);
+    expect(rejected.body).toEqual({ error: 'Too many lookups. Please wait a moment and try again.', code: 'RATE_LIMITED' });
+  });
+
+  it("keys on the user's sub, so another manager behind the same IP keeps their own budget", async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX; attempt++) {
+      await request({ sub }, committeeMemberAccountLookupRateLimiter);
+    }
+
+    expect((await request({ sub }, committeeMemberAccountLookupRateLimiter)).allowed).toBe(false);
+    expect((await request({ sub: `${sub}-another-manager` }, committeeMemberAccountLookupRateLimiter)).allowed).toBe(true);
   });
 });
 

@@ -79,6 +79,55 @@ export const VOTE_DEADLINE_CLOSING_NOW_LABEL = 'Closing now';
 /** Deadline label of a vote that closed earlier on the viewer's current local day (#6220). */
 export const VOTE_DEADLINE_CLOSED_TODAY_LABEL = 'Closed today';
 
+/**
+ * What the middle column of a redesigned votes-list row shows (#7101): the voter's own state (waiting or voted), turnout,
+ * a draft that has not been sent, or the participation fallback when counts can't be shown.
+ */
+export const VOTE_LIST_ROW_MIDDLE_KIND = {
+  WAITING: 'waiting',
+  VOTED: 'voted',
+  TURNOUT: 'turnout',
+  DRAFT: 'draft',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
+/**
+ * The primary action button of a redesigned votes-list row (#7201), decided by `getVoteListRowAction`: Vote, Review,
+ * View or Results for voters, Edit, View or Results for managers, and none for a voter's draft or unknown status.
+ */
+export const VOTE_LIST_ROW_ACTION = {
+  VOTE: 'vote',
+  REVIEW: 'review',
+  VIEW: 'view',
+  EDIT: 'edit',
+  RESULTS: 'results',
+  NONE: 'none',
+} as const;
+
+/**
+ * Elements inside a redesigned votes-list row that act on their own (#7201): a click that starts on one does only its own action,
+ * never opens the row as well.
+ */
+export const VOTE_LIST_ROW_INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, [role="button"], [role="menuitem"]';
+
+/** Votes-list row middle column for an open vote that still awaits the viewer's ballot (#7101). */
+export const VOTE_LIST_WAITING_LABEL = 'Waiting for your vote';
+
+/** Votes-list row middle column for an open vote the viewer has already voted on (#7101). */
+export const VOTE_LIST_YOU_VOTED_LABEL = 'You voted';
+
+/** Where to check edit eligibility when the vote-wide setting allows changes; capitalised when it stands alone. */
+export const VOTE_LIST_CHECK_BALLOT_EDIT_LABEL = 'review your ballot to check if you can edit it';
+
+/** Votes-list row middle column for a draft (#7101). */
+export const VOTE_LIST_NOT_SENT_LABEL = 'Not sent yet';
+
+/** date-fns format of a votes-list row's deadline date line in the viewer's time zone (#7101), e.g. "Mon, Dec 7 · 5:12 PM". */
+export const VOTE_LIST_DEADLINE_DATE_FORMAT = "EEE, MMM d '·' h:mm a";
+
+/** date-fns format of the viewer's own ballot date on a voted votes-list row (#7101), e.g. "Dec 7". */
+export const VOTE_LIST_BALLOT_DATE_FORMAT = 'MMM d';
+
 /** Sentinel thrown by `submitMyResponse` when the user has no pre-allocated vote_response row. */
 export const INVITATION_NOT_FOUND = 'INVITATION_NOT_FOUND';
 
@@ -517,6 +566,13 @@ export const VOTE_VOTER_REMOVED_ERROR_CODE = 'VOTE_VOTER_REMOVED';
 
 /** Shown when a ballot update is rejected because the vote has ended (#5964). */
 export const VOTE_BALLOT_ENDED_STATE = "This vote has ended, so your ballot can't be changed.";
+
+/** Shown when an edit of a vote is refused because it was saved by someone else after the editor opened (upstream 412). Nothing was changed. */
+export const VOTE_STALE_WRITE_MESSAGE =
+  'This vote was changed by someone else after you opened it, so nothing was saved. Reload the page to see the latest and try again.';
+
+/** Shown when a ballot change is refused because the ballot changed after the editor opened (upstream 412). Nothing was changed. */
+export const VOTE_BALLOT_STALE_STATE = 'Your ballot changed after you opened it, so nothing was saved. Reopen the vote to see the latest and try again.';
 
 /** Shown when a ballot update is rejected because the caller was removed from the vote (#5964). */
 export const VOTE_BALLOT_REMOVED_STATE = "You're no longer a voter on this vote, so your ballot can't be changed.";
