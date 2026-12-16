@@ -440,6 +440,12 @@ describe('getVoteListRowAction (#7201)', () => {
       { ...voter, ballotReadOnly: true },
       VOTE_LIST_ROW_ACTION.REVIEW,
     ],
+    [
+      'an awaiting ballot seen read-only (impersonation)',
+      { response_status: VoteResponseStatus.AWAITING_RESPONSE },
+      { ...voter, ballotReadOnly: true },
+      VOTE_LIST_ROW_ACTION.VIEW,
+    ],
     ['an open vote with no response status', {}, voter, VOTE_LIST_ROW_ACTION.VIEW],
     ['an awaiting vote outside the Me lens', { response_status: VoteResponseStatus.AWAITING_RESPONSE }, { ...voter, meLens: false }, VOTE_LIST_ROW_ACTION.VIEW],
     ['a closed vote', { status: PollStatus.ENDED, ...responded }, voter, VOTE_LIST_ROW_ACTION.RESULTS],
@@ -466,7 +472,7 @@ describe('getVoteListRowRemindCount (#7201)', () => {
   const counted = { num_response_received: 3, total_voting_request_invitations: 9 };
   const remind = (overrides: Partial<Vote>, isManager = true): number | null => {
     const row = vote({ writer: true, ...overrides });
-    return getVoteListRowRemindCount(row, computeVoteRowParticipation(row), isManager);
+    return getVoteListRowRemindCount(row, computeVoteRowParticipation(row), isManager, NOW);
   };
 
   it('names the non-voters of a writer manager open vote', () => {
@@ -483,6 +489,9 @@ describe('getVoteListRowRemindCount (#7201)', () => {
     ['a non-manager', counted, false],
     ['a closed vote', { ...counted, status: PollStatus.ENDED }, true],
     ['a draft', { ...counted, status: PollStatus.DISABLED }, true],
+    ['an open vote whose deadline has passed', { ...counted, end_time: new Date(NOW - 1).toISOString() }, true],
+    ['an open vote at its deadline', { ...counted, end_time: new Date(NOW).toISOString() }, true],
+    ['an open vote with an unparseable deadline', { ...counted, end_time: 'soon' }, true],
   ])('has no bell for %s', (_case, overrides, isManager) => {
     expect(remind(overrides, isManager)).toBeNull();
   });

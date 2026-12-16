@@ -75,6 +75,7 @@ import {
   matchesMyVotesResponseTab,
   matchesVoteGroupFilter,
   matchesVotePollTypeFilter,
+  normalizePollStatus,
   toAbsoluteUrl,
   votePermalinkPath,
   votePresenterPath,
@@ -311,7 +312,9 @@ export class VotesTableComponent {
   // Phone layout (cards) below the sm breakpoint; false through the first render so it matches the SSR table, then swaps.
   protected readonly isMobile: Signal<boolean> = injectIsMobileViewport();
   // 44px is an exact [44px]: the 14px html root makes min-h-11 render ~38px (drawer-pattern.md § Phone sheet and touch targets).
-  protected readonly actionButtonClass: Signal<string> = computed(() => (this.isMobile() ? 'whitespace-nowrap min-h-[44px]' : 'whitespace-nowrap'));
+  protected readonly actionButtonClass: Signal<string> = computed(() =>
+    this.isMobile() ? 'whitespace-nowrap min-w-[44px] min-h-[44px]' : 'whitespace-nowrap'
+  );
   protected readonly moreButtonClass: Signal<string> = computed(() => (this.isMobile() ? 'min-w-[44px] min-h-[44px]' : ''));
   protected readonly isFiltered = computed(() => {
     if (this.lazy()) return this.serverFiltersActive();
@@ -452,9 +455,16 @@ export class VotesTableComponent {
     }
   }
 
-  /** `rows` chrome (#7201): a click on a row outside its controls opens it like a table row click, an ended vote on its results. */
+  /**
+   * `rows` chrome (#7201): a click on a row outside its controls opens it like a table row click, an ended vote on its results.
+   * Normalizes the status like the row's Results button (`getVoteListRowAction`), so a mixed-case `Ended` opens the same tab from both.
+   */
   protected openListRow(row: VoteTableRow): void {
-    this.onRowSelect({ data: row });
+    if (normalizePollStatus(row.status) === PollStatus.ENDED) {
+      this.viewResults.emit(row.uid);
+    } else {
+      this.viewVote.emit(row.uid);
+    }
   }
 
   /** Opens the row "More" menu without selecting the row, which would open a drawer. */
@@ -907,7 +917,7 @@ export class VotesTableComponent {
           deadlineAt: deadlineMs === null ? null : new Date(deadlineMs).toISOString(),
           // Persona actions, the reminder bell and the Needs-your-vote accent (#7201).
           action: getVoteListRowAction(row, { manager, meLens, ballotReadOnly }),
-          remindCount: getVoteListRowRemindCount(row, row.participation, manager),
+          remindCount: getVoteListRowRemindCount(row, row.participation, manager, nowMs),
           needsBallot: meLens && isVoteAwaitingMyBallot(row),
         };
       };

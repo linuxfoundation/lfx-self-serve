@@ -524,10 +524,14 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(results).toEqual(['closed']);
     });
 
-    it('offers Review, never Change vote, while impersonating in Admin Mode', async () => {
+    it('offers View or Review, never Vote or Change vote, while impersonating in Admin Mode', async () => {
       TestBed.inject(UserService).impersonating.set(true);
-      await voterRows([groupedVote('changeable', 2 * DAY, { response_status: VoteResponseStatus.RESPONDED, allow_vote_change: true })]);
+      await voterRows([
+        groupedVote('waiting', 3 * DAY),
+        groupedVote('changeable', 2 * DAY, { response_status: VoteResponseStatus.RESPONDED, allow_vote_change: true }),
+      ]);
 
+      expect(actions('waiting')).toEqual(['view', 'more']);
       expect(actions('changeable')).toEqual(['review', 'more']);
     });
 
@@ -581,14 +585,19 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(opened).toEqual([]);
     });
 
-    it('renders no bell when the shared reminder rule returns null for a non-writer', async () => {
-      await managerRows([managed('managed', { writer: false })]);
+    it('renders no bell when the shared reminder rule returns null for a non-writer or a passed deadline', async () => {
+      await managerRows([managed('managed', { writer: false }), managed('expired', { end_time: new Date(NOW - 1).toISOString() })]);
 
       expect(actions('managed')).toEqual(['view', 'more']);
+      expect(actions('expired')).toEqual(['view', 'more']);
     });
 
     it('opens an ended row on its results and any other row on the vote from a click outside its controls', async () => {
-      await managerRows([managed('open'), managed('closed', { status: PollStatus.ENDED, end_time: new Date(NOW - DAY).toISOString() })]);
+      await managerRows([
+        managed('open'),
+        managed('closed', { status: PollStatus.ENDED, end_time: new Date(NOW - DAY).toISOString() }),
+        managed('mixed', { status: 'Ended' as PollStatus, end_time: new Date(NOW - DAY).toISOString() }),
+      ]);
       const viewed: string[] = [];
       const results: string[] = [];
       fixture.componentInstance.viewVote.subscribe((uid) => viewed.push(uid));
@@ -597,9 +606,13 @@ describe('VotesTableComponent — rows chrome', () => {
       (fixture.nativeElement.querySelector('[data-testid="votes-participation-open"]') as HTMLElement).click();
       (fixture.nativeElement.querySelector('[data-testid="votes-participation-closed"]') as HTMLElement).click();
       (fixture.nativeElement.querySelector('[data-testid="votes-name-closed"]') as HTMLElement).click();
+      // A mixed-case `Ended` opens the same tab as its Results button, from both the row and the title.
+      expect(actions('mixed')).toEqual(['results', 'more']);
+      (fixture.nativeElement.querySelector('[data-testid="votes-participation-mixed"]') as HTMLElement).click();
+      (fixture.nativeElement.querySelector('[data-testid="votes-name-mixed"]') as HTMLElement).click();
 
       expect(viewed).toEqual(['open']);
-      expect(results).toEqual(['closed', 'closed']);
+      expect(results).toEqual(['closed', 'closed', 'mixed', 'mixed']);
     });
 
     it('lets the action buttons and ⋮ do only their own thing, without also opening the row', async () => {
@@ -627,8 +640,7 @@ describe('VotesTableComponent — rows chrome', () => {
       fixture.detectChanges();
       await fixture.whenStable();
 
-      expect(control('votes-view-managed').className).toContain('min-h-[44px]');
-      for (const testId of ['votes-remind-managed', 'votes-more-managed']) {
+      for (const testId of ['votes-view-managed', 'votes-remind-managed', 'votes-more-managed']) {
         expect(control(testId).className).toContain('min-w-[44px]');
         expect(control(testId).className).toContain('min-h-[44px]');
       }
