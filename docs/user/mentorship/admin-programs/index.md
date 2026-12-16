@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, programs, status, admin, logo, public-page]
 last_generated: 2026-10-26
-last_updated: 2026-12-16
+last_updated: 2026-12-05
 intercom_collection: Mentorship
 ---
 
@@ -38,14 +38,6 @@ You see **Logo added.** and the list reloads.
 ## Program page header
 
 Under the program's name and status, the header shows the date the program was **Created** and the **Program admin** who submitted it, with their email. Only Program Admins can open this page, so mentees and mentors can't see the Program admin's contact details in LFX Self Serve.
-
-### Accept mentor requests
-
-Below that, the **Accept mentor requests** switch chooses whether mentors can ask to join the program. It is off by default, for new programs and for every program enrolled before the setting existed. Flipping it saves at once, and you see **Mentor requests turned on.** or **Mentor requests turned off.**
-
-Mentors can ask to join only while the switch is on, the program is approved and visible, and it has a term that has not ended. Requests therefore stop by themselves after the last term ends, and start again when you add the next term. While the switch is on but requests are closed for one of those reasons, the header says **Mentors can't ask to join yet: the program must be approved and visible, with a term that has not ended.**
-
-The switch does not affect invitations: you can always invite mentors from the **Mentors** tab. Requests already waiting stay on the **Mentors** tab, and you can still approve or decline them after you turn the switch off. You can also set it in the program's form, on the **Program Setup** step.
 
 ## Program page actions
 

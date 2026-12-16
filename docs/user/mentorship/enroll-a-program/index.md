@@ -49,12 +49,12 @@ If your project has no CII Project ID yet, **Apply for CII** opens the CII Best 
 
 Define the skills mentees need and the term schedule.
 
-| Field                                             | Notes                                                                                                                                             |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Required and/or desirable skills and training** | Include non-technical areas your program could benefit from                                                                                       |
-| **Program Terms**                                 | Name (up to 50 characters), months and application dates                                                                                          |
-| **Open terms**                                    | At most **4** open terms at once                                                                                                                  |
-| **Accept mentor requests**                        | Off by default. When ticked, mentors can ask to join while the program has a term that has not ended. You can change it later on the program page |
+| Field                                             | Notes                                                                                                                                                                                           |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Required and/or desirable skills and training** | Include non-technical areas your program could benefit from                                                                                                                                     |
+| **Program Terms**                                 | Name (up to 50 characters), months and application dates                                                                                                                                        |
+| **Open terms**                                    | At most **4** open terms at once                                                                                                                                                                |
+| **Accept mentor requests**                        | A switch, off by default; its info icon explains it. When on, mentors can ask to join while the program has a term that has not ended. You can change it later on the program's **Mentors** tab |
 
 ## Step 3 — Prerequisites
 
