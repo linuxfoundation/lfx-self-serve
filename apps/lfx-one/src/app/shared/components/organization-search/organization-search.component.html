@@ -14,7 +14,8 @@
           [form]="organizationForm"
           control="organizationSearch"
           [placeholder]="placeholder()"
-          [suggestions]="suggestions()"
+          [suggestions]="pickerSuggestions()"
+          [optionDisabled]="includeCdpPartial() ? 'ambiguous' : undefined"
           [styleClass]="styleClass()"
           [inputStyleClass]="inputStyleClass()"
           [panelStyleClass]="panelStyleClass()"
@@ -37,6 +38,9 @@
               <span class="text-sm font-medium">{{ org.name }}</span>
               @if (org.domain) {
                 <span class="text-2xs text-slate-400">{{ org.domain }}</span>
+              }
+              @if (org.ambiguous) {
+                <span class="text-2xs text-slate-500">Same name, no website listed. Search by website to choose the right company.</span>
               }
             </div>
           </ng-template>

@@ -61,16 +61,49 @@ describe('OrganizationService.searchOrganizations', () => {
   });
 
   it('remembers both selected CDP IDs and keeps the most recent entry per ID', async () => {
-    const first = { id: 'cdp-1', name: 'Acme Motors', domain: '' };
-    const second = { id: 'cdp-2', name: 'Acme Motors', domain: '' };
+    const first = { id: 'cdp-1', name: 'Acme Motors', domain: '', cdpPartial: true };
+    const second = { id: 'cdp-2', name: 'Acme Motors', domain: '', cdpPartial: true };
     service.registerSessionOrg(first);
     service.registerSessionOrg(second);
     service.registerSessionOrg(first);
     const result = firstValueFrom(service.searchOrganizations('acme', { includeCdpPartial: true }));
 
-    http.expectOne((request) => request.url === SEARCH_URL).flush({ suggestions: [second] });
+    http.expectOne((request) => request.url === SEARCH_URL).flush({ suggestions: [] });
 
     expect(await result).toEqual([first, second]);
+  });
+
+  it.each([false, true])('excludes remembered partial hits without opt-in even when HTTP fails: %s', async (failure) => {
+    const partial = { id: 'cdp-1', name: 'Acme Motors', domain: 'acme-motors.example', cdpPartial: true };
+    const ordinary = { name: 'Acme Works', domain: 'acme-works.example' };
+    service.registerSessionOrg(partial);
+    service.registerSessionOrg(ordinary);
+
+    const result = firstValueFrom(service.searchOrganizations('acme'));
+    const request = http.expectOne((req) => req.url === SEARCH_URL);
+    if (failure) {
+      vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+      request.flush('down', { status: 502, statusText: 'Bad Gateway' });
+    } else {
+      request.flush({ suggestions: [] });
+    }
+    expect(await result).toEqual([ordinary]);
+  });
+
+  it('keeps an ID inferred from a remembered partial hit scoped when the enriched pick is remembered again', async () => {
+    const ordinary = { name: 'Acme Works', domain: 'acme-works.example' };
+    service.registerSessionOrg(ordinary);
+    service.registerSessionOrg({ ...ordinary, domain: '', id: 'cdp-1', cdpPartial: true });
+
+    const optedIn = firstValueFrom(service.searchOrganizations('acme', { includeCdpPartial: true }));
+    http.expectOne((req) => req.url === SEARCH_URL).flush({ suggestions: [] });
+    const [enriched] = await optedIn;
+    expect(enriched).toEqual({ ...ordinary, id: 'cdp-1', cdpPartial: true });
+    service.registerSessionOrg(enriched);
+
+    const ordinarySearch = firstValueFrom(service.searchOrganizations('acme'));
+    http.expectOne((req) => req.url === SEARCH_URL).flush({ suggestions: [] });
+    expect(await ordinarySearch).toEqual([ordinary]);
   });
 
   it('makes no request for a term under two characters, opted in or not', async () => {

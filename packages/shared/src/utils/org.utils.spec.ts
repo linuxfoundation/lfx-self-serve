@@ -212,6 +212,19 @@ describe('mergeOrgSuggestions', () => {
     const local = remembered ? [motors] : [];
     const remote = [...(remembered ? [] : [motors]), labs, motorsDirectory, labsDirectory];
 
-    expect(mergeOrgSuggestions(local, remote, true)).toEqual([motors, labs, motorsDirectory]);
+    expect(mergeOrgSuggestions(local, remote, true)).toEqual(remembered ? [labs, motors, motorsDirectory] : [motors, labs, motorsDirectory]);
+  });
+
+  it('keeps the exact CDP match first when a remembered partial hit already carries its domain', () => {
+    const exact = org({ name: 'Acme', domain: 'acme.example', id: 'cdp-exact' });
+    const partial = org({ name: 'Acme Holdings', domain: 'acme.example', id: 'cdp-partial', cdpPartial: true });
+    const directory = org({ name: 'Acme Holdings', domain: 'acme.example' });
+    expect(mergeOrgSuggestions([partial], [exact, directory], true)).toEqual([exact, partial]);
+  });
+
+  it('preserves partial provenance when enriching the suggestion with a directory website', () => {
+    const partial = org({ name: 'Acme Holdings', id: 'cdp-partial', cdpPartial: true });
+    const directory = org({ name: 'Acme Holdings', domain: 'acme.example', logo: 'https://acme.example/logo.svg' });
+    expect(mergeOrgSuggestions([], [partial, directory], true)).toEqual([{ ...directory, id: partial.id, cdpPartial: true }]);
   });
 });

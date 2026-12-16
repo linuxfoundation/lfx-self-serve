@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterEveryRender, Component, ElementRef, inject, input, output, signal, Signal } from '@angular/core';
+import { afterEveryRender, Component, computed, ElementRef, inject, input, output, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { normalizeToUrl, OrganizationResolveResult, OrganizationSuggestion } from '@lfx-one/shared';
@@ -124,6 +124,23 @@ export class OrganizationSearchComponent {
 
   // Initialize suggestions as a signal based on search query changes
   protected suggestions: Signal<OrganizationSuggestion[]>;
+
+  protected readonly pickerSuggestions = computed(() => {
+    const suggestions = this.suggestions();
+    if (!this.includeCdpPartial()) return suggestions;
+
+    const nameCounts = new Map<string, number>();
+    for (const org of suggestions) {
+      if (org.id && !org.domain.trim()) {
+        const name = org.name.trim().toLowerCase();
+        nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+      }
+    }
+    return suggestions.map((org) => {
+      const ambiguous = !!org.id && !org.domain.trim() && (nameCounts.get(org.name.trim().toLowerCase()) ?? 0) > 1;
+      return { ...org, ambiguous };
+    });
+  });
 
   public constructor() {
     afterEveryRender(() => {
@@ -298,6 +315,7 @@ export class OrganizationSearchComponent {
 
   public onOrganizationSelected(event: AutoCompleteSelectEvent): void {
     const selectedOrganization = event.value as OrganizationSuggestion;
+    if ('ambiguous' in selectedOrganization && selectedOrganization.ambiguous) return;
 
     // Invalidate any resolve still in flight from a previous selection and clear the id
     // control up front, before the new selection resolves — otherwise a stale id (from a
@@ -319,6 +337,7 @@ export class OrganizationSearchComponent {
       domain: selectedOrganization.domain,
       logo: selectedOrganization.logo,
       id: selectedOrganization.id,
+      cdpPartial: selectedOrganization.cdpPartial,
     });
 
     // Update form controls if they are specified

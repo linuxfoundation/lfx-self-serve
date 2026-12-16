@@ -24,6 +24,7 @@ export class OrganizationService {
    * the list persists across every modal and form for the whole session.
    */
   private readonly sessionOrgs: OrganizationSuggestion[] = [];
+  private readonly sessionCdpPartialOrgs: OrganizationSuggestion[] = [];
 
   /** Cap the session list so a long editing session can't grow it without bound. Most-recent-first, so older entries drop off. */
   private readonly maxSessionOrgs = 25;
@@ -41,7 +42,8 @@ export class OrganizationService {
       return of([]);
     }
 
-    const localMatches = this.sessionOrgs.filter((org) => matchesOrgQuery(org, trimmed));
+    const sessionOrgs = options.includeCdpPartial ? [...this.sessionOrgs, ...this.sessionCdpPartialOrgs] : this.sessionOrgs;
+    const localMatches = sessionOrgs.filter((org) => matchesOrgQuery(org, trimmed));
 
     return this.http
       .get<OrganizationSuggestionsResponse>(`${this.baseUrl}/search`, {
@@ -65,22 +67,24 @@ export class OrganizationService {
 
   /**
    * Remember an organization the user created or selected so it stays selectable
-   * for the rest of the session. Deduped by domain, CDP ID when domainless, or
-   * name for free-text orgs; most-recent-first. No-op for blank names.
+   * for the rest of the session. Partial CDP picks are kept separately by CDP ID
+   * so non-opted-in searches still surface only the ordinary remembered picks.
    */
   public registerSessionOrg(org: OrganizationSuggestion): void {
     if (!org.name?.trim()) {
       return;
     }
 
-    const key = normalizeOrgKey(org, true);
-    const existingIndex = this.sessionOrgs.findIndex((existing) => normalizeOrgKey(existing, true) === key);
+    const remembered = org.cdpPartial ? this.sessionCdpPartialOrgs : this.sessionOrgs;
+    const keyFor = (suggestion: OrganizationSuggestion) => (org.cdpPartial && suggestion.id ? suggestion.id : normalizeOrgKey(suggestion));
+    const key = keyFor(org);
+    const existingIndex = remembered.findIndex((existing) => keyFor(existing) === key);
     if (existingIndex !== -1) {
-      this.sessionOrgs.splice(existingIndex, 1);
+      remembered.splice(existingIndex, 1);
     }
-    this.sessionOrgs.unshift(org);
-    if (this.sessionOrgs.length > this.maxSessionOrgs) {
-      this.sessionOrgs.length = this.maxSessionOrgs;
+    remembered.unshift(org);
+    if (remembered.length > this.maxSessionOrgs) {
+      remembered.length = this.maxSessionOrgs;
     }
   }
 

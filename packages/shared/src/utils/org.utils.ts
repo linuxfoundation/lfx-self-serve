@@ -56,13 +56,13 @@ export function matchesOrgQuery(org: Pick<OrganizationSuggestion, 'name'>, query
 
 /**
  * Merge locally-remembered organization suggestions with upstream (Clearbit)
- * results, local-first and deduped by {@link normalizeOrgKey}.
+ * results, local-first by default. Work-history searches keep the server's
+ * resolved rows first and preserve distinct CDP IDs even on a shared domain.
  *
  * The upstream org typeahead is served live from a third-party company database
  * that never contains user-invented orgs, so an org a user just created inline
- * would otherwise vanish from search. Merging the session's remembered orgs in
- * front of the upstream results keeps them one click away. Local entries win on
- * a key collision so the user's chosen name casing and logo are preserved.
+ * would otherwise vanish from search. Remembered entries stay selectable and
+ * win key collisions unless a fresh resolved work-history result takes precedence.
  *
  * A free-text session org (no domain, e.g. "Google" typed inline) and the
  * canonical upstream org for the same name (domain + logo) key differently and
@@ -79,7 +79,7 @@ export function mergeOrgSuggestions(
   remote: OrganizationSuggestion[],
   preserveDistinctCdpIds = false
 ): OrganizationSuggestion[] {
-  const combined = [...local, ...remote];
+  const combined = preserveDistinctCdpIds ? [...remote.filter((org) => org.id), ...local, ...remote.filter((org) => !org.id)] : [...local, ...remote];
 
   // First pass: note each name's canonical domained record, every domain key seen under
   // it (to detect an ambiguous name shared by 2+ domains), and any id to carry forward.
@@ -88,9 +88,11 @@ export function mergeOrgSuggestions(
   const idByDomainKey = new Map<string, string>();
   const idByName = new Map<string, string>();
   const cdpIdsByName = new Map<string, Set<string>>();
+  const idSources = new Map<string, OrganizationSuggestion>();
   for (const org of combined) {
     const name = normalize(org.name);
     if (preserveDistinctCdpIds && org.id) {
+      if (!idSources.has(org.id)) idSources.set(org.id, org);
       const ids = cdpIdsByName.get(name) ?? new Set<string>();
       ids.add(org.id);
       cdpIdsByName.set(name, ids);
@@ -134,8 +136,8 @@ export function mergeOrgSuggestions(
     }
   }
 
-  const domainedIds = new Set(idByDomainKey.values());
-  const seen = new Set<string>();
+  const seenDomainsOrNames = new Set<string>();
+  const seenCdpIds = new Set<string>();
   const merged: OrganizationSuggestion[] = [];
 
   for (const org of combined) {
@@ -144,9 +146,8 @@ export function mergeOrgSuggestions(
     const nameIsUnambiguous = !hasConflictingIds && (domainKeysByName.get(name)?.size ?? 0) <= 1;
 
     if (!normalize(org.domain)) {
-      // With conflicting CDP IDs, an unresolved row adds no identity; keep each
-      // resolved row unless an explicit domain match already represents that ID.
-      if (hasConflictingIds && (!org.id || domainedIds.has(org.id))) {
+      // With conflicting CDP IDs, an unresolved row adds no identity.
+      if (hasConflictingIds && !org.id) {
         continue;
       }
       // A same-name directory row may share a domain with a differently named
@@ -156,20 +157,15 @@ export function mergeOrgSuggestions(
       const domainedId = idByDomainKey.get(directoryDomainKey);
       const domainConflicts = preserveDistinctCdpIds && org.id && ((domainedId && domainedId !== org.id) || ambiguousDirectoryDomains.has(directoryDomainKey));
       const preservedId = nameIsUnambiguous ? idByName.get(name) : org.id;
-      let finalOrg = preservedId && !org.id ? { ...org, id: preservedId } : org;
+      let finalOrg = withInferredId(org, preservedId);
       if (domained && !domainConflicts && (nameIsUnambiguous || !org.id)) {
         if (!preserveDistinctCdpIds || !org.id) {
           continue;
         }
         // Enrich the resolved hit now so it keeps its rank; the later directory row dedupes by domain.
-        finalOrg = { ...domained, id: org.id };
+        finalOrg = { ...org, domain: domained.domain, logo: org.logo || domained.logo };
       }
-      const key = normalizeOrgKey(finalOrg, preserveDistinctCdpIds);
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-      merged.push(finalOrg);
+      append(finalOrg);
       continue;
     }
 
@@ -178,16 +174,27 @@ export function mergeOrgSuggestions(
     const domainKey = normalizeOrgKey(org);
     const canInferId = nameIsUnambiguous && !ambiguousDirectoryDomains.has(domainKey);
     const preservedId = org.id || idByDomainKey.get(domainKey) || (canInferId ? idByName.get(name) : undefined);
-    const finalOrg = preservedId && !org.id ? { ...org, id: preservedId } : org;
-    const key = normalizeOrgKey(finalOrg);
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    merged.push(finalOrg);
+    append(withInferredId(org, preservedId));
   }
 
   return merged;
+
+  function withInferredId(org: OrganizationSuggestion, id: string | undefined): OrganizationSuggestion {
+    if (!id || org.id) return org;
+    return { ...org, id, ...(idSources.get(id)?.cdpPartial ? { cdpPartial: true } : {}) };
+  }
+
+  function append(org: OrganizationSuggestion): void {
+    const key = normalizeOrgKey(org);
+    if (preserveDistinctCdpIds && org.id) {
+      if (seenCdpIds.has(org.id)) return;
+      seenCdpIds.add(org.id);
+    } else if (seenDomainsOrNames.has(key)) {
+      return;
+    }
+    seenDomainsOrNames.add(key);
+    merged.push(org);
+  }
 }
 
 /** Extracts the host from a URL, returning the raw value unchanged if it is not parseable. */

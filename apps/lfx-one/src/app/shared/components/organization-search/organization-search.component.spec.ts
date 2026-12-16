@@ -149,6 +149,10 @@ class StateOnlyOrganizationSearch extends OrganizationSearchComponent {
   public searchFor(term: string): void {
     this.organizationForm.controls.organizationSearch.setValue(term);
   }
+
+  public currentSuggestions(): OrganizationSuggestion[] {
+    return this.pickerSuggestions();
+  }
 }
 
 describe('OrganizationSearchComponent CDP search state', () => {
@@ -190,6 +194,30 @@ describe('OrganizationSearchComponent CDP search state', () => {
     await vi.advanceTimersByTimeAsync(300);
 
     expect(searchOrganizations).toHaveBeenCalledWith('acme', { includeCdpPartial: optIn ?? false });
+  });
+
+  it('disables indistinguishable CDP choices and does not resolve or emit a pick', async () => {
+    fixture.componentRef.setInput('includeCdpPartial', true);
+    fixture.detectChanges();
+    searchOrganizations.mockReturnValueOnce(
+      of([
+        { id: 'cdp-1', name: 'Acme', domain: '' },
+        { id: 'cdp-2', name: 'Acme', domain: '' },
+        { name: 'Acme', domain: 'acme.example' },
+      ])
+    );
+    fixture.componentInstance.searchFor('acme');
+    await vi.advanceTimersByTimeAsync(300);
+
+    const [first, second, directory] = fixture.componentInstance.currentSuggestions();
+    expect(first).toMatchObject({ ambiguous: true });
+    expect(second).toMatchObject({ ambiguous: true });
+    expect(directory).toMatchObject({ ambiguous: false });
+    const resolved = vi.fn();
+    fixture.componentInstance.onOrganizationResolved.subscribe(resolved);
+    fixture.componentInstance.onOrganizationSelected({ value: first } as AutoCompleteSelectEvent);
+    expect(resolved).not.toHaveBeenCalled();
+    expect(resolveOrganization).not.toHaveBeenCalled();
   });
 
   it('emits a domainless CDP pick as resolved without a website prompt or resolve request', () => {

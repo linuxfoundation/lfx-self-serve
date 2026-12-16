@@ -190,7 +190,7 @@ describe('OrganizationService.searchOrganizationsWithCdp', () => {
       expect(searchTypeahead).toHaveBeenCalledWith(req, 'Acme Corp');
       expect(result).toEqual([
         { id: EXACT_ID, name: 'Acme Corp', domain: '', logo: '' },
-        { id: PARTIAL_ID, name: 'Acme Corp Holdings, Inc.', domain: '', logo: 'https://logos.example/acme.png' },
+        { id: PARTIAL_ID, name: 'Acme Corp Holdings, Inc.', domain: '', cdpPartial: true, logo: 'https://logos.example/acme.png' },
         CLEARBIT_ROW,
       ]);
     });
@@ -225,7 +225,7 @@ describe('OrganizationService.searchOrganizationsWithCdp', () => {
 
       const result = await service.searchOrganizationsWithCdp(req, 'Acme Corp', { includeCdpPartial: true });
 
-      expect(result).toEqual([{ id: PARTIAL_ID, name: 'Acme Corp Holdings, Inc.', domain: '' }]);
+      expect(result).toEqual([{ id: PARTIAL_ID, name: 'Acme Corp Holdings, Inc.', domain: '', cdpPartial: true }]);
     });
   });
 });

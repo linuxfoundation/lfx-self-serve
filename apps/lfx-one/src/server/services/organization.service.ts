@@ -177,7 +177,7 @@ export class OrganizationService {
           continue;
         }
         seenIds.add(item.cdpId);
-        cdpHits.push({ id: item.cdpId, name: item.name, domain: '', ...(item.logoUrl ? { logo: item.logoUrl } : {}) });
+        cdpHits.push({ id: item.cdpId, name: item.name, domain: '', cdpPartial: true, ...(item.logoUrl ? { logo: item.logoUrl } : {}) });
       }
     } else if (partialResult.status === 'rejected') {
       logger.warning(req, 'search_organizations_with_cdp', 'CDP partial-name lookup failed, continuing without it', {

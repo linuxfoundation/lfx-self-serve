@@ -16,6 +16,8 @@ export interface OrganizationSuggestion {
    *  `cdp_partial=true`) a partial-name match, which carries an empty `domain`.
    *  When set, the org is already resolved — selecting it can skip POST /organizations/resolve. */
   id?: string;
+  /** True only for a warehouse partial-name hit; the picker remembers it only for opted-in searches. */
+  cdpPartial?: boolean;
 }
 
 /**
