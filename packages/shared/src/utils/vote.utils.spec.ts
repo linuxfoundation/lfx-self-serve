@@ -2825,6 +2825,59 @@ describe('compareVotesBySort', () => {
     expect(order(created, sort)).toEqual(expected);
   });
 
+  describe('Lowest turnout (#6781)', () => {
+    const counted = (uid: string, responses: number, invited: number, overrides: Partial<Vote> = {}): Vote =>
+      sortVote(uid, { num_response_received: responses, total_voting_request_invitations: invited, ...overrides });
+
+    it('orders open votes with known counts by exact response rate, lowest first', () => {
+      const votes = [
+        counted('half', 5, 10),
+        counted('third', 1, 3),
+        // 33 of 100 is below 1 of 3 even though both display as 33%.
+        counted('thirty-three-percent', 33, 100),
+        counted('all', 4, 4),
+        counted('none', 0, 7),
+      ];
+
+      expect(order(votes, VoteSort.LOWEST_TURNOUT)).toEqual(['none', 'thirty-three-percent', 'third', 'half', 'all']);
+    });
+
+    it('breaks equal rates by closing soonest', () => {
+      const votes = [counted('later', 1, 2, { end_time: '2025-07-01T00:00:00Z' }), counted('sooner', 2, 4, { end_time: '2025-06-20T00:00:00Z' })];
+
+      expect(order(votes, VoteSort.LOWEST_TURNOUT)).toEqual(['sooner', 'later']);
+    });
+
+    it('puts unknown counts, empty electorates, closed votes and drafts after, in Closing soonest order', () => {
+      const votes = [
+        counted('draft', 0, 9, { status: PollStatus.DISABLED, creation_time: '2025-05-20T00:00:00Z' }),
+        counted('ended-low', 0, 9, { status: PollStatus.ENDED, end_time: '2025-05-01T00:00:00Z' }),
+        sortVote('unknown-late', { end_time: '2025-08-01T00:00:00Z' }),
+        counted('no-electorate', 0, 0, { end_time: '2025-06-10T00:00:00Z' }),
+        counted('known-high', 9, 10, { end_time: '2025-09-01T00:00:00Z' }),
+        sortVote('unknown-invited', { num_response_received: 1, end_time: '2025-06-05T00:00:00Z' }),
+        counted('known-low', 1, 10, { end_time: '2025-09-02T00:00:00Z' }),
+      ];
+
+      expect(order(votes, VoteSort.LOWEST_TURNOUT)).toEqual([
+        'known-low',
+        'known-high',
+        'unknown-invited',
+        'no-electorate',
+        'unknown-late',
+        'ended-low',
+        'draft',
+      ]);
+    });
+
+    it('matches the batch sort', () => {
+      const votes = [counted('c', 0, 3, { status: PollStatus.ENDED }), sortVote('a'), counted('b', 1, 2)];
+      const now = Date.parse('2025-06-15T00:00:00Z');
+
+      expect(sortVotesBySort(votes, VoteSort.LOWEST_TURNOUT, now).map((vote) => vote.uid)).toEqual(['b', 'a', 'c']);
+    });
+  });
+
   it.each(Object.values(VoteSort))('%s breaks remaining ties on uid by codepoint', (sort) => {
     const votes = [sortVote('bbb'), sortVote('aaa'), sortVote('Bzz')];
 

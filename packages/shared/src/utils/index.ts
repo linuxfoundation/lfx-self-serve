@@ -49,6 +49,7 @@ export * from './poll.utils';
 export * from './survey.utils';
 export * from './vote.utils';
 export * from './vote-list.utils';
+export * from './vote-quorum.utils';
 export * from './vote-majority.utils';
 export * from './condorcet-results.utils';
 export * from './irv-rounds.utils';

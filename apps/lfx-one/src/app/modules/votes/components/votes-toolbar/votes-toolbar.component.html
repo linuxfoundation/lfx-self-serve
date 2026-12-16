@@ -43,7 +43,7 @@
     [value]="sort()"
     (valueChange)="onSortChange($event)"
     data-testid="votes-toolbar-sort">
-    @for (option of sortOptions; track option.value) {
+    @for (option of sortOptions(); track option.value) {
       <lfx-ui-option [value]="option.value" [label]="option.label" />
     }
   </lfx-ui-select>

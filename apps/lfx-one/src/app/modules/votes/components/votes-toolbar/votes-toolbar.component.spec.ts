@@ -102,6 +102,15 @@ describe('VotesToolbarComponent', () => {
     expect(searchField().value).toBe('');
   });
 
+  it.each([
+    [false, ['Closing soonest', 'Closing latest', 'Recently closed', 'Newest created', 'Oldest created']],
+    [true, ['Closing soonest', 'Lowest turnout', 'Closing latest', 'Recently closed', 'Newest created', 'Oldest created']],
+  ])('offers Lowest turnout only to vote managers (manager %s, #6781)', async (manager, labels) => {
+    await set({ manager });
+
+    expect((fixture.componentInstance as unknown as { sortOptions: () => { label: string }[] }).sortOptions().map((option) => option.label)).toEqual(labels);
+  });
+
   it('reports a picked voting type, All Voting Types as null, and a picked sort', () => {
     const toolbar = fixture.componentInstance as unknown as { onPollTypeChange(value: string | null): void; onSortChange(value: string | null): void };
 

@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'v
 
 import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
 import { VotesTableComponent } from '../components/votes-table/votes-table.component';
+import { VotesToolbarComponent } from '../components/votes-toolbar/votes-toolbar.component';
 import { VotesDashboardComponent } from './votes-dashboard.component';
 import { StubVoteCastDrawerComponent, NOW, vote, feed } from './votes-dashboard.spec-helper';
 
@@ -100,7 +101,7 @@ describe('VotesDashboardComponent personal summary', () => {
         { provide: LensService, useValue: { activeLens } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(true), hasProjectRole: signal(true) } },
         { provide: ProjectContextService, useValue: { activeContext, canWrite } },
-        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
+        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }), impersonating: signal(false) } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: MailingListService, useValue: {} },
       ],
@@ -847,6 +848,100 @@ describe('VotesDashboardComponent personal summary', () => {
       await settle();
 
       expect(list.mock.calls.map((call) => [call[4], call[6]])).toEqual([[['status:ended'], VoteSort.RECENTLY_CLOSED]]);
+    });
+  });
+
+  describe('Lowest turnout (#6781)', () => {
+    const list = () => vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+    const toolbar = (): VotesToolbarComponent => fixture.debugElement.query(By.directive(VotesToolbarComponent)).componentInstance;
+    const offersLowestTurnout = (): boolean =>
+      (toolbar() as unknown as { sortOptions: () => { value: VoteSort }[] }).sortOptions().some((option) => option.value === VoteSort.LOWEST_TURNOUT);
+
+    async function redesignedManagement(lens: Lens = 'project'): Promise<void> {
+      fixture.componentRef.setInput('redesign', true);
+      canWrite.set(true);
+      await management(lens);
+    }
+
+    it('is offered to project and foundation vote managers only, never in the Me lens or without write access', async () => {
+      fixture.componentRef.setInput('redesign', true);
+      await settle();
+      expect(toolbar().manager()).toBe(false);
+      expect(offersLowestTurnout()).toBe(false);
+
+      for (const lens of ['project', 'foundation'] as const) {
+        await redesignedManagement(lens);
+        expect(toolbar().manager()).toBe(true);
+        expect(offersLowestTurnout()).toBe(true);
+      }
+
+      canWrite.set(false);
+      await settle();
+      expect(toolbar().manager()).toBe(false);
+      expect(offersLowestTurnout()).toBe(false);
+    });
+
+    it('requests sort=lowest_turnout when picked', async () => {
+      await redesignedManagement();
+      list().mockClear();
+
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+
+      expect(list()).toHaveBeenCalled();
+      expect(list().mock.lastCall?.[6]).toBe(VoteSort.LOWEST_TURNOUT);
+      expect(toolbar().sort()).toBe(VoteSort.LOWEST_TURNOUT);
+    });
+
+    it('falls back visibly to Closing soonest when an older server rejects the sort', async () => {
+      await redesignedManagement();
+      list().mockClear();
+      list().mockReturnValueOnce(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 400,
+              error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+            })
+        )
+      );
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      await settle();
+
+      expect(list().mock.calls[0][6]).toBe(VoteSort.LOWEST_TURNOUT);
+      expect(list().mock.lastCall?.[6]).toBe(VoteSort.CLOSING_SOONEST);
+      expect(dashboard['filters']().sort).toBe(VoteSort.CLOSING_SOONEST);
+      expect(toolbar().sort()).toBe(VoteSort.CLOSING_SOONEST);
+      expect(announce).toHaveBeenCalledExactlyOnceWith('Lowest turnout is unavailable. Votes sorted by Closing soonest.', 'polite');
+    });
+
+    it("resets to the new tab's default sort on a tab change", async () => {
+      await redesignedManagement();
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+
+      dashboard['onRedesignTabChange']('ended');
+      await settle();
+
+      expect(dashboard['filters']().sort).toBe(VOTE_SORT_DEFAULT_BY_TAB['ended']);
+      expect(list().mock.lastCall?.[6]).toBe(VOTE_SORT_DEFAULT_BY_TAB['ended']);
+    });
+
+    it('never carries into the Me lens, whose Needs your vote tab keeps the Active status', async () => {
+      await redesignedManagement();
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      expect(dashboard['filters']().sort).toBe(VoteSort.LOWEST_TURNOUT);
+
+      activeLens.set('me');
+      await settle();
+
+      expect(dashboard['filters']().status).toBe(PollStatus.ACTIVE);
+      expect(dashboard['filters']().sort).toBe(VoteSort.CLOSING_SOONEST);
+      expect(toolbar().sort()).toBe(VoteSort.CLOSING_SOONEST);
     });
   });
 

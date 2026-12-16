@@ -60,7 +60,10 @@ export class VoteController {
     }
   }
 
-  /** GET /votes/summary — only project parent and optional committee name affect totals. */
+  /**
+   * GET /votes/summary — only project parent and committee names affect totals. `group` is one name or up to
+   * `VOTE_GROUP_FILTER_MAX` repeated names (#6781), validated like status-counts; the below-quorum list is per-vote writer filtered.
+   */
   public async getVotesSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_votes_summary');
     try {
@@ -71,11 +74,13 @@ export class VoteController {
       if (typeof parent !== 'string' || !/^project:[^\s:]+$/.test(parent)) {
         throw ServiceValidationError.forField('parent', 'Expected one nonempty project:<uid> parent', context);
       }
-      if (group !== undefined && (typeof group !== 'string' || !group.trim())) {
-        throw ServiceValidationError.forField('group', 'Expected one nonempty group name', context);
-      }
-      const summary = await this.voteService.getVotesSummary(req, parent, group?.trim());
-      logger.success(req, 'get_votes_summary', startTime, { active_votes: summary.active_votes, closing_soon: summary.closing_soon });
+      const groups = this.parseVoteGroupQuery(group, context);
+      const summary = await this.voteService.getVotesSummary(req, parent, groups);
+      logger.success(req, 'get_votes_summary', startTime, {
+        active_votes: summary.active_votes,
+        closing_soon: summary.closing_soon,
+        below_quorum_closing_soon: summary.below_quorum_closing_soon.length,
+      });
       res.json(summary);
     } catch (error) {
       return next(error);
@@ -101,16 +106,7 @@ export class VoteController {
       if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
         throw ServiceValidationError.forField('name', 'Expected one nonempty search term', context);
       }
-      const groupValues = typeof group === 'string' ? [group] : group;
-      const groupMessage = `Expected 1 to ${VOTE_GROUP_FILTER_MAX} nonempty group names`;
-      if (
-        groupValues !== undefined &&
-        (!Array.isArray(groupValues) || groupValues.length === 0 || groupValues.some((value) => typeof value !== 'string' || !value.trim()))
-      ) {
-        throw ServiceValidationError.forField('group', groupMessage, context);
-      }
-      const groups = normalizeVoteGroupNames(groupValues as string[] | undefined);
-      if (groups.length > VOTE_GROUP_FILTER_MAX) throw ServiceValidationError.forField('group', groupMessage, context);
+      const groups = this.parseVoteGroupQuery(group, context);
       if (pollType !== undefined && (typeof pollType !== 'string' || !(Object.values(PollType) as string[]).includes(pollType))) {
         throw ServiceValidationError.forField('poll_type', 'Expected one known voting type', context);
       }
@@ -927,6 +923,24 @@ export class VoteController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * Reads the votes `group` query (#6971, #6781): one nonempty name or 1 to `VOTE_GROUP_FILTER_MAX` repeated nonempty names, trimmed and
+   * de-duplicated; absent means no Group filter. 21+ repeated keys reach here as an object and are rejected. Throws ServiceValidationError.
+   */
+  private parseVoteGroupQuery(group: unknown, context: { operation: string; service: string }): string[] {
+    const groupValues = typeof group === 'string' ? [group] : group;
+    const groupMessage = `Expected 1 to ${VOTE_GROUP_FILTER_MAX} nonempty group names`;
+    if (
+      groupValues !== undefined &&
+      (!Array.isArray(groupValues) || groupValues.length === 0 || groupValues.some((value) => typeof value !== 'string' || !value.trim()))
+    ) {
+      throw ServiceValidationError.forField('group', groupMessage, context);
+    }
+    const groups = normalizeVoteGroupNames(groupValues as string[] | undefined);
+    if (groups.length > VOTE_GROUP_FILTER_MAX) throw ServiceValidationError.forField('group', groupMessage, context);
+    return groups;
   }
 
   /** Validates poll_comment_prompts shape and caps, then rebuilds each entry from validated fields only.

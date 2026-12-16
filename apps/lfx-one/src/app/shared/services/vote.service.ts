@@ -156,10 +156,13 @@ export class VoteService {
     return this.http.get<VoteListResponse>('/api/votes', { params });
   }
 
-  /** Summary failures propagate: unavailable totals must never appear as confirmed zeros. */
-  public getVotesSummaryByProject(projectUid: string, group?: string): Observable<VoteSummary> {
+  /**
+   * Summary failures propagate: unavailable totals must never appear as confirmed zeros.
+   * @param group - One Group name or several (#6781), sent as one repeated `group` param each, trimmed and de-duplicated
+   */
+  public getVotesSummaryByProject(projectUid: string, group?: string | readonly string[]): Observable<VoteSummary> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
-    if (group) params = params.set('group', group);
+    for (const groupName of normalizeVoteGroupNames(group)) params = params.append('group', groupName);
     return this.http.get<VoteSummary>('/api/votes/summary', { params }).pipe(
       catchError((error: unknown) => {
         console.error('Failed to load vote summary', {

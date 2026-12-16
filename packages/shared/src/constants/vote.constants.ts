@@ -110,6 +110,16 @@ export const VOTE_LIST_ROW_ACTION = {
  */
 export const VOTE_LIST_ROW_INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, [role="button"], [role="menuitem"]';
 
+/** Tone of a votes-list row's quorum label and turnout bar (#6781): amber below quorum within `VOTE_DEADLINE_SOON_DAYS`, green once met. */
+export const VOTE_LIST_QUORUM_TONE = {
+  DEFAULT: 'default',
+  LOW: 'low',
+  MET: 'met',
+} as const;
+
+/** Quorum label of a votes-list row whose turnout has reached the quorum (#6781). */
+export const VOTE_LIST_QUORUM_MET_LABEL = 'Quorum met';
+
 /** Votes-list row middle column for an open vote that still awaits the viewer's ballot (#7101). */
 export const VOTE_LIST_WAITING_LABEL = 'Waiting for your vote';
 
@@ -383,6 +393,13 @@ export const VOTE_SORT_OPTIONS: VoteSortOption[] = [
   { value: VoteSort.RECENTLY_CLOSED, label: 'Recently closed' },
   { value: VoteSort.CREATED_NEWEST, label: 'Newest created' },
   { value: VoteSort.CREATED_OLDEST, label: 'Oldest created' },
+];
+
+/** The redesigned votes list's Sort menu for vote managers (#6781): the standard options with Lowest turnout second. */
+export const VOTE_MANAGER_SORT_OPTIONS: VoteSortOption[] = [
+  VOTE_SORT_OPTIONS[0],
+  { value: VoteSort.LOWEST_TURNOUT, label: 'Lowest turnout' },
+  ...VOTE_SORT_OPTIONS.slice(1),
 ];
 
 /**

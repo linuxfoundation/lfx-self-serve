@@ -19,6 +19,8 @@ import {
   VOTE_LIST_NOT_SENT_LABEL,
   VOTE_LIST_OPEN_VOTED_LABEL,
   VOTE_LIST_ROW_ACTION,
+  VOTE_LIST_QUORUM_MET_LABEL,
+  VOTE_LIST_QUORUM_TONE,
   VOTE_LIST_ROW_MIDDLE_KIND,
   VOTE_LIST_WAITING_LABEL,
   VOTE_LIST_YOU_VOTED_LABEL,
@@ -36,10 +38,12 @@ import type {
   VoteListRowActionContext,
   VoteListRowActionKind,
   VoteListRowMiddle,
+  VoteListRowQuorum,
   VoteRowParticipation,
 } from '../interfaces/poll.interface';
 import { getStartOfNextDayInTimezone } from './date-time.utils';
 import { normalizePollStatus } from './poll.utils';
+import { getVoteQuorumProgress } from './vote-quorum.utils';
 import { isVoteAwaitingMyBallot, isVoteBallotReviewable, isVoteChangeAllowed, voteActualClosureMs } from './vote.utils';
 
 /**
@@ -132,18 +136,23 @@ export function isVoteNew(vote: Vote, nowMs: number): boolean {
  * with "X of Y members have voted" when counts are known; one the viewer voted on reads "You voted" with the ballot date in
  * `timeZone` and, when the vote allows changes, where to check editing availability. Otherwise known counts read "X of Y voted",
  * with a turnout bar only for a manager's open vote, and unknown counts fall back to the participation label (e.g. "Unavailable").
+ * That bar carries quorum progress (#6781) only when `nowMs` is given and the viewer can manage this vote (`writer === true`) and
+ * it is a Majority vote with a quorum: "N more for quorum" or "Quorum met", amber below quorum within `VOTE_DEADLINE_SOON_DAYS`,
+ * green once met, and a marker at the quorum. Every other row has `quorum: null`, so the Me lens never shows quorum data.
  * @param participation - The row's `computeVoteRowParticipation` summary, which owns the count rules
  * @param ballotReadOnly - Suppress edit guidance for read-only viewers, including Admin Mode impersonation
+ * @param nowMs - Evaluation instant in epoch ms for the quorum's closing-soon rule; without it no quorum is shown
  */
 export function getVoteListRowMiddle(
   vote: Vote,
   participation: VoteRowParticipation,
   meLens: boolean,
   timeZone: string,
-  ballotReadOnly = false
+  ballotReadOnly = false,
+  nowMs?: number
 ): VoteListRowMiddle {
   const status = normalizePollStatus(vote.status);
-  const plain = { secondary: null, percent: null, ariaLabel: null };
+  const plain = { secondary: null, percent: null, ariaLabel: null, quorum: null };
   if (status === PollStatus.DISABLED) {
     return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.DRAFT, primary: VOTE_LIST_NOT_SENT_LABEL };
   }
@@ -166,7 +175,10 @@ export function getVoteListRowMiddle(
     const primary = `${counts.responses} of ${counts.invited} voted`;
     if (meLens || status !== PollStatus.ACTIVE) return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, primary };
     const percent = participation.percent;
-    return { kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, primary, secondary: null, percent, ariaLabel: `Turnout: ${primary}, ${percent}%` };
+    const quorum = nowMs !== undefined && vote.writer === true ? getVoteListRowQuorum(vote, nowMs) : null;
+    const turnoutLabel = `Turnout: ${primary}, ${percent}%`;
+    const ariaLabel = quorum ? `${turnoutLabel}. ${quorum.markerTitle}: ${quorum.label}` : turnoutLabel;
+    return { kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT, primary, secondary: null, percent, ariaLabel, quorum };
   }
 
   return { ...plain, kind: VOTE_LIST_ROW_MIDDLE_KIND.UNAVAILABLE, primary: participation.label, secondary: participation.secondaryLabel };
@@ -232,6 +244,21 @@ export function formatVoteListDeadlineDate(ms: number | null, timeZone: string):
 export function formatVoteListBallotDate(iso: string | undefined, timeZone: string): string | null {
   const ms = Date.parse(iso ?? '');
   return Number.isFinite(ms) ? formatInZone(ms, timeZone, VOTE_LIST_BALLOT_DATE_FORMAT) : null;
+}
+
+/** The turnout bar's quorum label, tone and marker (#6781), or null when the vote has no live quorum progress. */
+function getVoteListRowQuorum(vote: Vote, nowMs: number): VoteListRowQuorum | null {
+  const progress = getVoteQuorumProgress(vote, nowMs);
+  if (!progress) return null;
+  let tone: VoteListRowQuorum['tone'] = VOTE_LIST_QUORUM_TONE.DEFAULT;
+  if (progress.met) tone = VOTE_LIST_QUORUM_TONE.MET;
+  else if (progress.atRisk) tone = VOTE_LIST_QUORUM_TONE.LOW;
+  return {
+    label: progress.met ? VOTE_LIST_QUORUM_MET_LABEL : `${progress.votersNeeded} more for quorum`,
+    tone,
+    markerPercent: Math.min(100, Math.max(0, progress.required)),
+    markerTitle: `Quorum ${progress.required}%`,
+  };
 }
 
 function deadlineGroup(vote: Vote, nowMs: number, nextDayStartMs: number): VoteDeadlineGroupKey {

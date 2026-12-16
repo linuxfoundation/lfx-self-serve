@@ -90,6 +90,21 @@ describe('VoteService', () => {
     expect(next).toHaveBeenCalledWith(result);
   });
 
+  it.each([
+    [
+      ['Board A', ' Board B ', 'Board A'],
+      ['Board A', 'Board B'],
+    ],
+    [[' ', ''], []],
+    [' Synthetic Board ', ['Synthetic Board']],
+  ])('sends one repeated summary group param per normalized name (#6781): %j', (group, expected) => {
+    http.get.mockReturnValue(of({ active_votes: 0, closing_soon: 0, as_of: '2026-10-09T12:00:00Z', below_quorum_closing_soon: [] }));
+    service.getVotesSummaryByProject('synthetic-project', group).subscribe();
+    const [, options] = http.get.mock.calls[0];
+    expect(options.params.getAll('group') ?? []).toEqual(expected);
+    expect(options.params.get('parent')).toBe('project:synthetic-project');
+  });
+
   it.each([new HttpErrorResponse({ status: 503, error: { message: 'Synthetic private upstream detail' } }), new Error('Synthetic network failure')])(
     'logs only the summary failure status once and propagates the original error: %s',
     (failure) => {

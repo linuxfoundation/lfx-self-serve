@@ -33,11 +33,12 @@ import {
   VOTES_STATS_WINDOW_DAYS,
 } from '../constants/vote.constants';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteSort, VoteVoterStatus } from '../enums/poll.enum';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteRowParticipationState, VoteSort, VoteVoterStatus } from '../enums/poll.enum';
 import { maxCodePointsValidator } from '../validators/max-code-points.validator';
 import { combineDateTime, formatTo12HourInTimezone, getUserTimezone, parseTime12Hour, toZonedDateCarrier, wallTimeExistsInTimezone } from './date-time.utils';
 import { normalizePollStatus, sortCommentResponsesByRecency } from './poll.utils';
 import { splitIntoParagraphs, truncateToUtf16Units } from './string.utils';
+import { computeVoteRowParticipation } from './vote-participation.utils';
 import { resolveMajorityRuleValue } from './vote-majority.utils';
 import { parseMeekStvSeats } from './vote-meek-stv.utils';
 export { parseMeekStvSeats, eligibleVoterMinimum, meekStvSeatsOptionsShortfall, meekStvSeatsOptionsMessage } from './vote-meek-stv.utils';
@@ -941,7 +942,10 @@ export function isVoteSort(value: unknown): value is VoteSort {
  * `end_time` only once it is at or before `nowMs`; then ended votes without a trusted closure time, newest created
  * first, so no closure date is invented; then active votes with a deadline, soonest first (status decides, so a stale
  * `early_end_time` on an active row is ignored); then drafts, unrecognized statuses and undated active votes, newest
- * created first. Only `RECENTLY_CLOSED` reads `nowMs`, so callers capture one value per sort pass to keep the order
+ * created first. `LOWEST_TURNOUT` (#6781): active votes with known counts against a positive electorate first, by exact
+ * response rate ascending (compared as cross-multiplied integers, so the capped display percent never decides), ties in
+ * `CLOSING_SOONEST` order; then every other vote (unknown counts, no electorate, ended, drafts) in `CLOSING_SOONEST` order.
+ * Only `RECENTLY_CLOSED` reads `nowMs`, so callers capture one value per sort pass to keep the order
  * consistent; the other sorts have no `now` dependency. Remaining ties break on `uid` by codepoint, as in
  * {@link compareVotesByRecency}.
  * @param a - First vote
@@ -982,6 +986,7 @@ function compareVotesBySortKey(a: Vote, b: Vote, sort: VoteSort, nowMs: number):
   if (sort === VoteSort.CREATED_NEWEST) return compareVotesByCreationTime(a, b, true);
   if (sort === VoteSort.CREATED_OLDEST) return compareVotesByCreationTime(a, b, false);
   if (sort === VoteSort.RECENTLY_CLOSED) return compareVotesByActualClosure(a, b, nowMs);
+  if (sort === VoteSort.LOWEST_TURNOUT) return compareVotesByTurnout(a, b, nowMs);
 
   const bucketA = voteClosingSortBucket(a, sort);
   const bucketB = voteClosingSortBucket(b, sort);
@@ -1003,6 +1008,27 @@ function voteClosingSortBucket(vote: Vote, sort: VoteSort): number {
   if (status === PollStatus.ACTIVE) return 0;
   if (status === PollStatus.ENDED) return sort === VoteSort.CLOSING_SOONEST ? 1 : 0;
   return 2;
+}
+
+/** {@link compareVotesBySort}'s `LOWEST_TURNOUT` order (#6781), without its uid tiebreak. */
+function compareVotesByTurnout(a: Vote, b: Vote, nowMs: number): number {
+  const countsA = voteTurnoutSortCounts(a);
+  const countsB = voteTurnoutSortCounts(b);
+  if (countsA && countsB) {
+    // responsesA / invitedA − responsesB / invitedB, without floating-point division (both electorates are positive).
+    const rate = countsA.responses * countsB.invited - countsB.responses * countsA.invited;
+    if (rate !== 0) return rate;
+  } else if (countsA || countsB) {
+    return countsA ? -1 : 1;
+  }
+  return compareVotesBySortKey(a, b, VoteSort.CLOSING_SOONEST, nowMs);
+}
+
+/** An active vote's known responses and positive electorate, or null when Lowest turnout cannot rank it by rate. */
+function voteTurnoutSortCounts(vote: Vote): { responses: number; invited: number } | null {
+  if (normalizePollStatus(vote.status) !== PollStatus.ACTIVE) return null;
+  const { state, responses, invited } = computeVoteRowParticipation(vote);
+  return state === VoteRowParticipationState.PROGRESS && responses !== null && invited !== null ? { responses, invited } : null;
 }
 
 /** {@link compareVotesBySort}'s `RECENTLY_CLOSED` order (#6939), without its uid tiebreak. */

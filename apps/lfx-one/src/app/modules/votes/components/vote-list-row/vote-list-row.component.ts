@@ -5,7 +5,13 @@ import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { Component, computed, inject, input, output, PLATFORM_ID, Signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { PollStatus } from '@lfx-one/shared';
-import { VOTE_DEADLINE_TONE, VOTE_LIST_ROW_INTERACTIVE_SELECTOR, VOTE_LIST_ROW_MIDDLE_KIND, VOTE_METHOD_LABELS } from '@lfx-one/shared/constants';
+import {
+  VOTE_DEADLINE_TONE,
+  VOTE_LIST_QUORUM_TONE,
+  VOTE_LIST_ROW_INTERACTIVE_SELECTOR,
+  VOTE_LIST_ROW_MIDDLE_KIND,
+  VOTE_METHOD_LABELS,
+} from '@lfx-one/shared/constants';
 import { GroupLinkState, VoteListRowView, VoteTableRow } from '@lfx-one/shared/interfaces';
 import { normalizeVotePollType } from '@lfx-one/shared/utils';
 import { LongTimezonePipe } from '@pipes/long-timezone.pipe';
@@ -62,6 +68,8 @@ export class VoteListRowComponent {
     if (this.document.getSelection()?.toString()) return;
     this.viewVote.emit(this.view().row.uid);
   }
+  protected readonly quorumLabelClass: Signal<string> = this.initQuorumLabelClass();
+  protected readonly barFillClass: Signal<string> = this.initBarFillClass();
 
   // === Private Initializers ===
   /** The voting method's label, or null for a method this app doesn't know. */
@@ -108,6 +116,25 @@ export class VoteListRowComponent {
           return 'font-normal text-gray-600';
         default:
           return 'font-medium text-gray-800';
+      }
+    });
+  }
+
+  /** The quorum label (#6781): muted, amber and medium below quorum when the vote closes soon (design `.lbl .q`, `.q.low`). */
+  private initQuorumLabelClass(): Signal<string> {
+    return computed(() => (this.view().middle.quorum?.tone === VOTE_LIST_QUORUM_TONE.LOW ? 'font-medium text-amber-700' : 'text-gray-500'));
+  }
+
+  /** The turnout bar's fill (#6781): blue, amber below quorum when the vote closes soon, green once the quorum is met (design `.bar .fill`). */
+  private initBarFillClass(): Signal<string> {
+    return computed(() => {
+      switch (this.view().middle.quorum?.tone) {
+        case VOTE_LIST_QUORUM_TONE.LOW:
+          return 'bg-amber-500';
+        case VOTE_LIST_QUORUM_TONE.MET:
+          return 'bg-emerald-500';
+        default:
+          return 'bg-blue-500';
       }
     });
   }

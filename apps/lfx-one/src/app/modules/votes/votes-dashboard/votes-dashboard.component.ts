@@ -14,6 +14,7 @@ import { PollStatus, VOTE_LABEL, VOTES_PAGE_WALK_LIMIT } from '@lfx-one/shared';
 import {
   MY_VOTES_STATS_WINDOW_DAYS,
   VOTE_INVITATION_COUNT_REFRESH_MS,
+  VOTE_MANAGER_SORT_OPTIONS,
   VOTE_SORT_DEFAULT_BY_TAB,
   VOTE_STATUS_COUNT_TRACK_MAX,
   VOTES_MANAGEMENT_LIST_TABS,
@@ -195,11 +196,17 @@ export class VotesDashboardComponent {
 
   // === Filter State ===
   // Starts on Active, and on Active's default sort, so the first management list/count requests match the selected tab.
-  protected readonly filters = linkedSignal<{ redesign: boolean; tab: VotesListTab }, VoteFilterState>({
-    source: () => ({ redesign: this.redesign(), tab: this.redesignTab() }),
-    computation: ({ redesign, tab }, previous) => {
+  protected readonly filters = linkedSignal<{ redesign: boolean; tab: VotesListTab; manage: boolean }, VoteFilterState>({
+    source: () => ({ redesign: this.redesign(), tab: this.redesignTab(), manage: this.canManageVotes() }),
+    computation: ({ redesign, tab, manage }, previous) => {
       const state = previous?.value ?? { search: '', status: PollStatus.ACTIVE, group: null, pollType: null, sort: VoteSort.CLOSING_SOONEST };
-      return redesign ? this.withStatusTab(state, tab === 'needs-vote' ? PollStatus.ACTIVE : tab) : state;
+      if (!redesign) return state;
+      const statusTab = tab === 'needs-vote' ? PollStatus.ACTIVE : tab;
+      const next = this.withStatusTab(state, statusTab);
+      // Lowest turnout is a manager-only sort (#6781). Open → Needs your vote keeps the Active status, so withStatusTab keeps the
+      // sort; reset it here so it never carries into the Me lens or past a loss of write access.
+      if (!manage && next.sort === VoteSort.LOWEST_TURNOUT) return { ...next, sort: VOTE_SORT_DEFAULT_BY_TAB[statusTab] ?? VoteSort.CLOSING_SOONEST };
+      return next;
     },
     equal: (a, b) =>
       a.search === b.search &&
@@ -942,7 +949,11 @@ export class VotesDashboardComponent {
                     vote.status !== before.status ||
                     vote.end_time !== before.end_time ||
                     vote.early_end_time !== before.early_end_time ||
-                    vote.creation_time !== before.creation_time
+                    vote.creation_time !== before.creation_time ||
+                    // Lowest turnout (#6781) also orders by the counts a carrier row may update.
+                    (sort === VoteSort.LOWEST_TURNOUT &&
+                      (vote.num_response_received !== before.num_response_received ||
+                        vote.total_voting_request_invitations !== before.total_voting_request_invitations))
                   );
                 });
               if (!sort || !changed || (sort === VoteSort.RECENTLY_CLOSED && cutoff === null)) return votes;
@@ -955,18 +966,22 @@ export class VotesDashboardComponent {
               if (selectedTab !== (filterState.status ?? 'all') || this.filters().sort !== filterState.sort) return EMPTY;
               // Project and lens switches likewise land before toObservable cancels this request.
               if (this.project()?.uid !== project.uid || this.lensService.activeLens() !== lens) return EMPTY;
-              // Mixed-version rollouts can route a new browser to a server without this sort.
-              // Change the visible selection too; never label a deadline-sorted page Recently closed.
+              // Mixed-version rollouts can route a new browser to a server without this sort (Recently closed, #6939;
+              // Lowest turnout, #6781). Change the visible selection too; never label a page by a sort it was not given.
+              const fallbackSort = this.rolloutFallbackSort(filterState.sort);
               if (
-                filterState.sort === VoteSort.RECENTLY_CLOSED &&
+                fallbackSort &&
                 error instanceof HttpErrorResponse &&
                 error.status === 400 &&
                 error.error?.code === 'VALIDATION_ERROR' &&
                 Array.isArray(error.error.errors) &&
                 error.error.errors.some((validation: ValidationError) => validation.field === 'sort' && validation.code === 'FIELD_VALIDATION_ERROR')
               ) {
-                this.onFiltersChange({ ...this.filters(), sort: VoteSort.CLOSING_LATEST });
-                void this.liveAnnouncer.announce('Recently closed is unavailable. Votes sorted by Closing latest.', 'polite');
+                this.onFiltersChange({ ...this.filters(), sort: fallbackSort });
+                void this.liveAnnouncer.announce(
+                  `${this.sortLabel(filterState.sort)} is unavailable. Votes sorted by ${this.sortLabel(fallbackSort)}.`,
+                  'polite'
+                );
                 return EMPTY;
               }
               this.loading.set(false);
@@ -980,6 +995,18 @@ export class VotesDashboardComponent {
       ),
       { initialValue: [] }
     );
+  }
+
+  /** The sort an older server falls back to when it rejects a newer sort key: Closing latest for Recently closed, Closing soonest for Lowest turnout. */
+  private rolloutFallbackSort(sort: VoteSort | undefined): VoteSort | null {
+    if (sort === VoteSort.RECENTLY_CLOSED) return VoteSort.CLOSING_LATEST;
+    if (sort === VoteSort.LOWEST_TURNOUT) return VoteSort.CLOSING_SOONEST;
+    return null;
+  }
+
+  /** A sort's Sort menu label, e.g. "Lowest turnout". */
+  private sortLabel(sort: VoteSort | undefined): string {
+    return VOTE_MANAGER_SORT_OPTIONS.find((option) => option.value === sort)?.label ?? '';
   }
 
   /**

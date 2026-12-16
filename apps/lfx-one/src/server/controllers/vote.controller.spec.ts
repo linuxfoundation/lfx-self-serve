@@ -139,8 +139,12 @@ describe('VoteController management reads', () => {
     { parent: { uid: 'a' } },
     { parent: 'project:a', group: '' },
     { parent: 'project:a', group: ' ' },
-    { parent: 'project:a', group: ['A'] },
+    { parent: 'project:a', group: [] },
+    { parent: 'project:a', group: ['A', ' '] },
+    { parent: 'project:a', group: ['A', { name: 'B' }] },
     { parent: 'project:a', group: { name: 'A' } },
+    { parent: 'project:a', group: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `Synthetic Group ${i}`])) },
+    { parent: 'project:a', group: Array.from({ length: 21 }, (_, i) => `Synthetic Group ${i}`) },
     ...['name', 'filters', 'status', 'page_token', 'page_size', 'type', 'closing_soon'].map((key) => ({ parent: 'project:a', [key]: 'anything' })),
   ])('rejects malformed or unsupported summary queries %j', async (query) => {
     await controller.getVotesSummary(request(query), res, next);
@@ -149,14 +153,38 @@ describe('VoteController management reads', () => {
     expect(json).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, 'Synthetic Board', ' Synthetic Board '])('forwards only the validated scope and summary: %s', async (group) => {
-    const summary = { active_votes: 3, closing_soon: 1, as_of: '2026-10-09T12:00:00Z' };
+  it.each([
+    [undefined, []],
+    ['Synthetic Board', ['Synthetic Board']],
+    [' Synthetic Board ', ['Synthetic Board']],
+    [
+      ['Board A', ' Board B ', 'Board A'],
+      ['Board A', 'Board B'],
+    ],
+    [Array.from({ length: 20 }, (_, i) => `Synthetic Group ${i}`), Array.from({ length: 20 }, (_, i) => `Synthetic Group ${i}`)],
+  ])('forwards only the validated scope and summary: %j', async (group, groups) => {
+    const summary = { active_votes: 3, closing_soon: 1, as_of: '2026-10-09T12:00:00Z', below_quorum_closing_soon: [] };
     getVotesSummary.mockResolvedValue(summary);
     const req = request({ parent: 'project:synthetic', ...(group && { group }) });
     await controller.getVotesSummary(req, res, next);
-    expect(getVotesSummary).toHaveBeenCalledWith(req, 'project:synthetic', group?.trim());
+    expect(getVotesSummary).toHaveBeenCalledWith(req, 'project:synthetic', groups);
     expect(json).toHaveBeenCalledWith(summary);
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('logs the below-quorum count, never the names (#6781)', async () => {
+    const summary = {
+      active_votes: 3,
+      closing_soon: 1,
+      as_of: '2026-10-09T12:00:00Z',
+      below_quorum_closing_soon: [
+        { uid: 'v1', name: 'Synthetic vote', end_time: '2026-10-10T12:00:00Z', quorum_percentage: 50, votes_needed: 2, not_responded: 4 },
+      ],
+    };
+    getVotesSummary.mockResolvedValue(summary);
+    const req = request({ parent: 'project:synthetic' });
+    await controller.getVotesSummary(req, res, next);
+    expect(success).toHaveBeenCalledWith(req, 'get_votes_summary', undefined, { active_votes: 3, closing_soon: 1, below_quorum_closing_soon: 1 });
   });
 
   it('propagates summary failure via next(error)', async () => {

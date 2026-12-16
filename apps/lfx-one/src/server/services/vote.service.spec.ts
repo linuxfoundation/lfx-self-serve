@@ -27,7 +27,7 @@ import {
   VOTE_VOTER_REMOVED_ERROR_CODE,
   VOTE_VOTERS_DRAFT,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
 import type {
   CreateVoteResponseRequest,
   IndexedVote,
@@ -90,6 +90,10 @@ vi.mock('@lfx-one/shared/utils', async () => {
     await vi.importActual<typeof import('@lfx-one/shared/utils/vote.utils')>('@lfx-one/shared/utils/vote.utils');
   const { buildVoteGroupFilterClauses, countVotesByStatus, matchesVotePollTypeFilter, normalizePollStatus, normalizeVotePollType, sortCommentResponsesByText } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
+  // The real #6781 quorum rules, so the summary's below-quorum list is tested against the rule the list rows use.
+  const { getVoteQuorumProgress, isVoteBelowQuorumClosingSoon } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-quorum.utils')>(
+    '@lfx-one/shared/utils/vote-quorum.utils'
+  );
   const { maskIdentifierForLogs } = await vi.importActual<typeof import('@lfx-one/shared/utils/email.utils')>('@lfx-one/shared/utils/email.utils');
   const { escapeHtml } = await vi.importActual<typeof import('@lfx-one/shared/utils/html-utils')>('@lfx-one/shared/utils/html-utils');
   return {
@@ -99,6 +103,8 @@ vi.mock('@lfx-one/shared/utils', async () => {
     sortVotesBySort,
     computeResultPercentage,
     countVotesByStatus,
+    getVoteQuorumProgress,
+    isVoteBelowQuorumClosingSoon,
     isVoteClosingSoon,
     isVoteSort,
     matchesVotePollTypeFilter,
@@ -1396,10 +1402,11 @@ describe('VoteService', () => {
           ],
         });
       try {
-        expect(await service.getVotesSummary(req, `project:${PROJECT_UID}`, 'Synthetic Board')).toEqual({
+        expect(await service.getVotesSummary(req, `project:${PROJECT_UID}`, ['Synthetic Board'])).toEqual({
           active_votes: 4,
           closing_soon: 2,
           as_of: '2026-10-09T12:00:00.000Z',
+          below_quorum_closing_soon: [],
         });
         expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           parent: `project:${PROJECT_UID}`,
@@ -1421,6 +1428,96 @@ describe('VoteService', () => {
       expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({ active_votes: 0, closing_soon: 0 });
       proxyRequest.mockResolvedValueOnce({ resources: [{ data: indexRow }], page_token: 'next' }).mockRejectedValueOnce(new Error('later page failed'));
       await expect(service.getVotesSummary(req, 'project:synthetic')).rejects.toThrow('later page failed');
+    });
+
+    describe('below-quorum votes closing soon (#6781)', () => {
+      const NOW_MS = Date.parse('2026-10-09T12:00:00Z');
+      const at = (offsetMs: number): string => new Date(NOW_MS + offsetMs).toISOString();
+      const HOUR_MS = 60 * 60 * 1000;
+      const majority = (uid: string, offsetMs: number, responses: number, invited: number, extra: Partial<IndexedVote> = {}): IndexedVote =>
+        ({
+          ...indexRow,
+          vote_uid: uid,
+          poll_type: PollType.MAJORITY,
+          quorum_percentage: 50,
+          end_time: at(offsetMs),
+          num_response_received: responses,
+          total_voting_request_invitations: invited,
+          ...extra,
+        }) as IndexedVote;
+      const scan = (rows: IndexedVote[]) => {
+        drainPages();
+        proxyRequest.mockResolvedValueOnce({ resources: rows.map((data) => ({ data })) });
+      };
+
+      it('lists only the managed votes below quorum that close within three days, soonest first, with their counts', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        scan([
+          majority('later-risk', 48 * HOUR_MS, 6, 19),
+          majority('met', 24 * HOUR_MS, 6, 10),
+          majority('sooner-risk', HOUR_MS, 1, 10),
+          majority('viewer-risk', 24 * HOUR_MS, 2, 10),
+          majority('no-quorum', 24 * HOUR_MS, 1, 10, { quorum_percentage: undefined }),
+          majority('far', 72 * HOUR_MS, 1, 10),
+          majority('plurality', 24 * HOUR_MS, 1, 10, { poll_type: PollType.GENERIC }),
+          majority('ended', -HOUR_MS, 1, 10, { status: PollStatus.ENDED }),
+        ]);
+        addAccessToResources.mockImplementationOnce(async (_req, resources) =>
+          resources.map((row) => ({ ...(row as object), writer: (row as { uid: string }).uid !== 'viewer-risk' }))
+        );
+        try {
+          const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
+
+          // One writer check, on the below-quorum candidates only.
+          expect(addAccessToResources).toHaveBeenCalledTimes(1);
+          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual(['later-risk', 'sooner-risk', 'viewer-risk']);
+          expect((addAccessToResources.mock.calls[0] as unknown[])[2]).toBe('vote');
+          expect(summary.below_quorum_closing_soon).toEqual([
+            { uid: 'sooner-risk', name: 'Steering Election', end_time: at(HOUR_MS), quorum_percentage: 50, votes_needed: 4, not_responded: 9 },
+            { uid: 'later-risk', name: 'Steering Election', end_time: at(48 * HOUR_MS), quorum_percentage: 50, votes_needed: 4, not_responded: 13 },
+          ]);
+          expect(summary).toMatchObject({ active_votes: 7, as_of: '2026-10-09T12:00:00.000Z' });
+        } finally {
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('drops every candidate when the writer check fails closed, and skips the check with no candidates', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        try {
+          scan([majority('risk', HOUR_MS, 1, 10)]);
+          addAccessToResources.mockImplementationOnce(async (_req, resources) => resources.map((row) => ({ ...(row as object), writer: false })));
+          expect((await service.getVotesSummary(req, 'project:synthetic')).below_quorum_closing_soon).toEqual([]);
+          expect(addAccessToResources).toHaveBeenCalledTimes(1);
+
+          addAccessToResources.mockClear();
+          scan([majority('met', HOUR_MS, 9, 10), majority('far', 96 * HOUR_MS, 1, 10)]);
+          expect((await service.getVotesSummary(req, 'project:synthetic')).below_quorum_closing_soon).toEqual([]);
+          expect(addAccessToResources).not.toHaveBeenCalled();
+        } finally {
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('scopes several groups with filters_or, one group with filters', async () => {
+        scan([]);
+        await service.getVotesSummary(req, 'project:synthetic', ['Board A', ' Board B ', 'Board A']);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent: 'project:synthetic',
+          filters_or: ['committee_name:Board A', 'committee_name:Board B'],
+          type: 'vote',
+          page_size: 1000,
+        });
+
+        scan([]);
+        await service.getVotesSummary(req, 'project:synthetic', ['Board A']);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent: 'project:synthetic',
+          filters: ['committee_name:Board A'],
+          type: 'vote',
+          page_size: 1000,
+        });
+      });
     });
 
     it('buckets every scoped page into status-tab counts, forwarding name and group upstream', async () => {
@@ -1768,7 +1865,7 @@ describe('VoteService', () => {
       try {
         const query = { parent: `project:${PROJECT_UID}`, name: 'Steering', filters, filters_all: ['committee_name:Synthetic Board'] };
         const originalQuery = structuredClone(query);
-        expect(await service.getVotesSummary(req, query.parent, 'Synthetic Board')).toMatchObject({ active_votes: 3, closing_soon: 2 });
+        expect(await service.getVotesSummary(req, query.parent, ['Synthetic Board'])).toMatchObject({ active_votes: 3, closing_soon: 2 });
         expect(await service.getVotesCount(req, { ...query, page_token: '2', page_size: '1' })).toBe(3);
         const active = await service.getVotes(req, { ...query, page_size: '2' }, { includeProject: false });
         expect(active.data.map((vote) => vote.uid)).toEqual(['mixed', 'canonical']);
@@ -2051,8 +2148,24 @@ describe('VoteService', () => {
         ['recently_closed', ['c-ended', 'e-ended-early', 'd-active-soon', 'a-active-late', 'b-draft']],
         ['created_newest', ['b-draft', 'e-ended-early', 'd-active-soon', 'c-ended', 'a-active-late']],
         ['created_oldest', ['a-active-late', 'c-ended', 'd-active-soon', 'e-ended-early', 'b-draft']],
+        // #6781: no row has counts, so every vote falls back to Closing soonest order.
+        ['lowest_turnout', ['d-active-soon', 'a-active-late', 'e-ended-early', 'c-ended', 'b-draft']],
       ])('%s orders the full drained set before slicing pages', async (sort, expected) => {
         expect(await readAllPages(sort)).toEqual(expected);
+      });
+
+      it('lowest_turnout ranks open votes with known counts by response rate, lowest first (#6781)', async () => {
+        drainPages();
+        const counted = sortRows.map((row) => {
+          if (row.vote_uid === 'd-active-soon') return { ...row, num_response_received: 9, total_voting_request_invitations: 10 };
+          if (row.vote_uid === 'a-active-late') return { ...row, num_response_received: 1, total_voting_request_invitations: 10 };
+          return row;
+        });
+        proxyRequest.mockResolvedValue({ resources: counted.map((data) => ({ data })), page_token: undefined });
+
+        const result = await service.getVotes(req, { parent: `project:${PROJECT_UID}`, sort: 'lowest_turnout' }, { includeProject: false });
+
+        expect(result.data.map((vote) => vote.uid)).toEqual(['a-active-late', 'd-active-soon', 'e-ended-early', 'c-ended', 'b-draft']);
       });
 
       it('keeps the canonical recency order when sort is absent', async () => {

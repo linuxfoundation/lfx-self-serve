@@ -45,6 +45,7 @@ import {
   VoteListResponse,
   VoteReminderRecipient,
   VoteResponseDetail,
+  VoteBelowQuorumSummary,
   VoteStatusCountsResponse,
   VoteSummary,
   VoteParticipationVoter,
@@ -63,6 +64,8 @@ import {
   computeIsFoundation,
   computeResultPercentage,
   countVotesByStatus,
+  getVoteQuorumProgress,
+  isVoteBelowQuorumClosingSoon,
   isVoteClosingSoon,
   isVoteSort,
   matchesVotePollTypeFilter,
@@ -294,14 +297,49 @@ export class VoteService {
     return { data: votes, page_token: pageToken, sort_as_of: nowMs, ...(closingSoon === 'true' && { total_records: sorted.length }) };
   }
 
-  /** Complete management scope; no personal participation lookup or project enrichment. */
-  public async getVotesSummary(req: Request, parent: string, group?: string): Promise<VoteSummary> {
-    const votes = await this.fetchScopedIndexedVotes(req, { parent, ...(group && { filters: [`committee_name:${group}`] }) });
+  /**
+   * Complete management scope; no personal participation lookup or project enrichment. `groups` narrow it with the same
+   * `buildVoteGroupFilterClauses` clauses as status-counts (one group: `filters`; several: `filters_or`), so the summary can
+   * cover the redesigned list's multi-group scope.
+   * @description `below_quorum_closing_soon` (#6781) lists the open votes below quorum that close within `VOTE_DEADLINE_SOON_DAYS` of
+   * the snapshot (`isVoteBelowQuorumClosingSoon`, the rule the list's amber rows use). Only votes the caller can manage are kept:
+   * one batched writer check runs on those candidates alone, skipped when there are none; a failed check counts as no access.
+   */
+  public async getVotesSummary(req: Request, parent: string, groups: readonly string[] = []): Promise<VoteSummary> {
+    const { filters, filtersOr } = buildVoteGroupFilterClauses(groups);
+    const votes = await this.fetchScopedIndexedVotes(req, { parent, ...(filters && { filters }), ...(filtersOr && { filters_or: filtersOr }) });
     const nowMs = Date.now();
+    const candidates = votes.filter((vote) => isVoteBelowQuorumClosingSoon(vote, nowMs));
+    const managed = candidates.length
+      ? (await this.accessCheckService.addAccessToResources(req, candidates, 'vote')).filter((vote) => vote.writer === true)
+      : [];
+    const belowQuorum = managed
+      .flatMap((vote): VoteBelowQuorumSummary[] => {
+        const progress = getVoteQuorumProgress(vote, nowMs);
+        if (!progress) return [];
+        return [
+          {
+            uid: vote.uid,
+            name: vote.name,
+            end_time: vote.end_time,
+            quorum_percentage: progress.required,
+            votes_needed: progress.votersNeeded,
+            not_responded: progress.notResponded,
+          },
+        ];
+      })
+      .sort((a, b) => Date.parse(a.end_time) - Date.parse(b.end_time) || (a.uid < b.uid ? -1 : Number(a.uid > b.uid)));
+
+    logger.debug(req, 'get_votes_summary', 'Collected below-quorum votes closing soon', {
+      candidate_count: candidates.length,
+      managed_count: belowQuorum.length,
+    });
+
     return {
       active_votes: votes.filter((vote) => normalizePollStatus(vote.status) === PollStatus.ACTIVE).length,
       closing_soon: votes.filter((vote) => isVoteClosingSoon(vote, nowMs)).length,
       as_of: new Date(nowMs).toISOString(),
+      below_quorum_closing_soon: belowQuorum,
     };
   }
 
