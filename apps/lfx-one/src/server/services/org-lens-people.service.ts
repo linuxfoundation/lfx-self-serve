@@ -55,7 +55,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { fromColumnar, hasExactColumns, isColumnarAbsent, isColumnarTable, isFilterSafeIdentifier, splitDisplayName, toColumnar } from '@lfx-one/shared/utils';
 // Direct module import: the service specs mock the utils barrel with only the helpers they exercise.
-import { isPlaceholderName } from '@lfx-one/shared/utils/display-name.utils';
+import { stripPlaceholderNames } from '@lfx-one/shared/utils/display-name.utils';
 import { createHash } from 'crypto';
 
 import { Request } from 'express';
@@ -1669,11 +1669,15 @@ function contributorIdentity(row: ContributorPersonProjectRow): OrgPeopleIdentit
   return { PERSON_KEY: row.PERSON_KEY, LFID: row.LFID, LF_USERNAME: row.LF_USERNAME, CDP_MEMBER_ID: row.CDP_MEMBER_ID, NAME: row.DISPLAY_NAME, PHOTO: null };
 }
 
-/** Upstream occasionally carries bracketed placeholder names (e.g. "[[Unknown]] [[unknown]]") or a blank name; surface the email instead so the row stays identifiable, with a generic label only when no email exists. */
+/**
+ * Upstream occasionally carries bracketed placeholder names (e.g. "[[Unknown]] [[unknown]]") or a blank name. NAME joins
+ * first and last name, so a placeholder can sit beside a real part ("Ada [[unknown]]"): drop the placeholder tokens and keep
+ * the real part, and when nothing real is left surface the email instead so the row stays identifiable, with a generic
+ * label only when no email exists.
+ */
 function cleanDisplayName(rawName: string | null, email: string | null): string {
-  const name = (rawName ?? '').trim();
-  const isPlaceholder = name === '' || isPlaceholderName(name);
-  if (!isPlaceholder) {
+  const name = stripPlaceholderNames(rawName);
+  if (name) {
     return name;
   }
   return (email ?? '').trim() || ORG_PEOPLE_UNKNOWN_MEMBER_NAME;
