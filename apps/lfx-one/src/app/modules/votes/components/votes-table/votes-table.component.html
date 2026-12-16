@@ -579,8 +579,9 @@
      The full-chrome actionsCell above stays for the flag-off page and the group Votes tab. Every control is a button or link, so the row's
      own click handler leaves it alone. -->
 <ng-template #listRowActions let-view>
-  <div class="flex items-center justify-end gap-1">
-    @if (view.remindCount; as count) {
+  <div #actions class="flex items-center justify-end gap-1">
+    @let focused = focusedReminder();
+    @if (view.remindCount ?? (focused?.uid === view.row.uid ? focused?.count : null); as count) {
       @let remindLabel = 'Remind ' + count + (count === 1 ? ' voter' : ' voters');
       <lfx-button
         icon="fa-light fa-bell"
@@ -593,6 +594,8 @@
         [ariaLabel]="remindLabel"
         [tooltip]="remindLabel"
         (onClick)="onReminderBellClick(view.row)"
+        (focusin)="onReminderBellFocus($event, view.row.uid, count, actions)"
+        (focusout)="focusedReminder.set(null)"
         [attr.data-testid]="'votes-remind-' + view.row.uid">
       </lfx-button>
     }
@@ -622,6 +625,7 @@
       @case (rowAction.VIEW) {
         <lfx-button
           label="View"
+          data-reminder-focus-fallback
           severity="secondary"
           [outlined]="true"
           size="small"

@@ -611,6 +611,20 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(messages.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: 'The vote deadline has passed.' }));
     });
 
+    it.each(['remind', 'more'])('moves focus to View on expiry only when the bell has focus (%s)', async (focusedAction) => {
+      await managerRows([managed('expiring', { end_time: new Date(NOW + MINUTE).toISOString() })]);
+      const focused = control(`votes-${focusedAction}-expiring`);
+      focused.focus();
+      expect(document.activeElement).toBe(focused);
+
+      fixture.componentRef.setInput('listNowMs', NOW + MINUTE);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(has('votes-remind-expiring')).toBe(false);
+      expect(document.activeElement).toBe(focusedAction === 'remind' ? control('votes-view-expiring') : focused);
+    });
+
     it('renders no bell when the shared reminder rule returns null for a non-writer or a passed deadline', async () => {
       await managerRows([managed('managed', { writer: false }), managed('expired', { end_time: new Date(NOW - 1).toISOString() })]);
 

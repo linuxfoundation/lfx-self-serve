@@ -4,7 +4,22 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { DOCUMENT, formatDate, isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, input, linkedSignal, model, output, PLATFORM_ID, signal, Signal, untracked } from '@angular/core';
+import {
+  afterRenderEffect,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  model,
+  output,
+  PLATFORM_ID,
+  signal,
+  Signal,
+  untracked,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -259,6 +274,8 @@ export class VotesTableComponent {
   });
   protected readonly sortMenuOpen = signal(false);
   protected readonly isDeleting = signal(false);
+  // Retain a focused bell until focus can move to View, rather than removing it mid-tab sequence.
+  protected readonly focusedReminder = signal<{ uid: string; count: number; button: HTMLElement; group: HTMLElement } | null>(null);
   /** Items for the shared row "More" (⋮) menu, rebuilt for the clicked row before it opens. */
   protected readonly rowActionMenuItems = signal<MenuItem[]>([]);
   protected readonly rowActionMenuVoteUid = signal<string | null>(null);
@@ -340,6 +357,7 @@ export class VotesTableComponent {
   // === Constructor ===
   public constructor() {
     this.initFormSubscriptions();
+    afterRenderEffect({ write: () => this.moveFocusFromUnavailableReminder() });
     let previousSending: ReadonlySet<string> = new Set();
     toObservable(this.sendingSummaryUids)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -526,6 +544,11 @@ export class VotesTableComponent {
   /** Opens the presenter view in a new tab; browser-only (menu commands only run from a click). */
   protected openPresenter(voteUid: string): void {
     this.document.defaultView?.open(votePresenterPath(voteUid), '_blank', 'noopener,noreferrer');
+  }
+
+  protected onReminderBellFocus(event: FocusEvent, uid: string, count: number, group: HTMLElement): void {
+    if (!isPlatformBrowser(this.platformId) || !(event.target instanceof HTMLElement)) return;
+    this.focusedReminder.set({ uid, count, button: event.target, group });
   }
 
   /** The bell can still be visible between a vote's deadline and the next list clock tick. */
@@ -905,6 +928,18 @@ export class VotesTableComponent {
       const sort = this.effectiveSort();
       return sortVotesBySort(filtered, sort, nowMs).map((vote) => this.toVoteTableRow(vote));
     });
+  }
+
+  /** Browser-only render callback: the View button is in the DOM before we release the focused bell. */
+  private moveFocusFromUnavailableReminder(): void {
+    const focused = this.focusedReminder();
+    if (!focused || !isPlatformBrowser(this.platformId)) return;
+    const hasReminder = this.listSections().some(({ rows }) => rows.some(({ row, remindCount }) => row.uid === focused.uid && remindCount !== null));
+    if (hasReminder && focused.button.isConnected) return;
+    if (this.document.activeElement === focused.button) {
+      focused.group.querySelector<HTMLButtonElement>('[data-reminder-focus-fallback] button')?.focus();
+    }
+    this.focusedReminder.set(null);
   }
 
   private initListSections(): Signal<VoteListSection<VoteTableRow>[]> {

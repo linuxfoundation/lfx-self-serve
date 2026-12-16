@@ -30,7 +30,7 @@ To view and cast votes, select **Votes** from the left navigation sidebar in the
 
 Select **Vote** to open an unanswered ballot. For an open vote you've already voted on, select **Review** to see your recorded ballot. If **Update Vote** is available, make your changes and select it to resubmit. Otherwise the drawer is read-only. You can also use your personalized ballot link when it allows changes. Select **Results** for an ended vote.
 
-To manage votes for a specific context, switch to your **Project** or **Foundation** lens using the lens switcher, then select **Votes** from the left navigation sidebar (route: `/project/votes` or `/foundation/votes`). The dashboard opens on **Open** or **Active**, depending on the layout. Use **Drafts** or **Draft** for unsent votes, **Closed** or **Ended** for ended votes, and **All** for every status.
+To manage votes for a specific context, switch to your **Project** or **Foundation** lens using the lens switcher, then select **Votes** from the left navigation sidebar (route: `/project/votes` or `/foundation/votes`). The dashboard opens on **Open** or **Active**, depending on the layout. Use **Closed** or **Ended** for ended votes and **All** for every status. In the redesigned layout, **Drafts** is only available if you can manage votes. In the legacy layout, the tab is called **Draft**.
 
 In the Project and Foundation lenses, selecting the current status tab again keeps your current page, unless a closing-soon shortcut is selected. Selecting a different status returns to the first page and loads matching votes.
 
