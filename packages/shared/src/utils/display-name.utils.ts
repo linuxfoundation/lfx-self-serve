@@ -1,9 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PLACEHOLDER_NAME_PATTERN } from '../constants/org-people.constants';
+import { PLACEHOLDER_NAME_PATTERN } from '../constants/display-name.constants';
 
-/** True when a name, or one part of it, is an upstream placeholder such as "[[unknown]]" rather than a real name. */
+/**
+ * True when a name, or one part of it, is only an upstream placeholder such as "[[unknown]]" or "[unknown]"
+ * rather than a real name. A real name with a bracketed suffix ("Ada [[he/him]]") is not a placeholder.
+ */
 export function isPlaceholderName(value: string | null | undefined): boolean {
   return !!value && PLACEHOLDER_NAME_PATTERN.test(value);
 }
