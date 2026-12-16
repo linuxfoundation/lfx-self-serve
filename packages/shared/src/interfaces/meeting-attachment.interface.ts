@@ -291,6 +291,8 @@ export interface MeetingAttachmentScopeResult {
   uid: string;
   ok: boolean;
   scope: AttachmentScope;
+  /** The save was refused because the attachment changed after it was read for the edit (HTTP 412). */
+  stale?: boolean;
 }
 
 /**

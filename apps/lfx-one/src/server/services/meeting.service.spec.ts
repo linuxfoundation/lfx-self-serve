@@ -3462,6 +3462,45 @@ describe('MeetingService ITX-proxied updates send If-Match', () => {
     });
   });
 
+  describe('getMeetingAttachmentInfo', () => {
+    it('hands the attachment ETag to the caller that asked for it, from the single-record path', async () => {
+      proxyRequestWithResponse.mockResolvedValueOnce({ data: { uid: 'att-1' }, headers: { etag: '0' } });
+      const onEtag = vi.fn();
+
+      const result = await service.getMeetingAttachmentInfo(req, 'mtg 1', 'att-1', { onEtag });
+
+      expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg%201/attachments/att-1', 'GET');
+      expect(onEtag).toHaveBeenCalledExactlyOnceWith('0');
+      expect(result).toEqual({ uid: 'att-1' });
+    });
+
+    it('does not call back when upstream sends no ETag', async () => {
+      proxyRequestWithResponse.mockResolvedValueOnce({ data: { uid: 'att-1' }, headers: {} });
+      const onEtag = vi.fn();
+
+      await service.getMeetingAttachmentInfo(req, 'mtg-1', 'att-1', { onEtag });
+
+      expect(onEtag).not.toHaveBeenCalled();
+    });
+
+    it('keeps the data-only read for a caller that does not ask for the ETag', async () => {
+      proxyRequest.mockResolvedValueOnce({ uid: 'att-1' });
+
+      await service.getMeetingAttachmentInfo(req, 'mtg-1', 'att-1');
+
+      expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateMeetingAttachment', () => {
+    it('forwards the ETag the caller holds without reading the attachment again', async () => {
+      await service.updateMeetingAttachment(req, 'mtg-1', 'att-1', {} as never, ' 3 ');
+
+      expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+      expect(proxyRequest.mock.calls[0][6]).toEqual({ 'If-Match': '3' });
+    });
+  });
+
   describe('getPastMeetingSummaryWithEtag', () => {
     it('returns the summary with the ETag upstream sent, read from the single-record path', async () => {
       proxyRequestWithResponse.mockResolvedValueOnce({ data: { uid: 'sum-1' }, headers: { etag: '6' } });

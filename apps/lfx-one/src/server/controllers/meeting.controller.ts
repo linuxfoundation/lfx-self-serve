@@ -1836,7 +1836,7 @@ export class MeetingController {
         );
       }
 
-      await this.meetingService.updateMeetingAttachment(req, uid, attachmentId, updateData);
+      await this.meetingService.updateMeetingAttachment(req, uid, attachmentId, updateData, req.get(HTTP_HEADERS.IF_MATCH));
 
       logger.success(req, 'update_meeting_attachment', startTime, {
         meeting_id: uid,
@@ -1925,7 +1925,19 @@ export class MeetingController {
         );
       }
 
-      const attachment = await this.meetingService.getMeetingAttachmentInfo(req, uid, attachmentId);
+      // The ETag is the attachment's revision. An edit reads the attachment fresh, keeps it with that read and sends it back
+      // as `If-Match`, so the save is refused if someone else saved first.
+      let etag: string | undefined;
+      const attachment = await this.meetingService.getMeetingAttachmentInfo(req, uid, attachmentId, {
+        onEtag: (value) => {
+          etag = value;
+        },
+      });
+      if (etag !== undefined) {
+        res.set(HTTP_HEADERS.ETAG, etag);
+        // A revision tag must never let a browser revalidate and reuse an old body.
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
+      }
 
       logger.success(req, 'get_meeting_attachment', startTime, {
         meeting_id: uid,
