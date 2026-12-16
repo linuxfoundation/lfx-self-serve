@@ -1340,6 +1340,29 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
         expect(component['groupTypeOptions']().map((option: { value: string }) => option.value)).toEqual(['Board']);
       });
 
+      it('offers only the root project groups for a default view over the roll-up project limit', () => {
+        const many = Array.from({ length: 151 }, (_, i) => `p${i}`);
+        vi.mocked(meetings.getRollupFilterOptions).mockReturnValue(
+          of({
+            projects: [{ uid: 'scope', name: 'Synthetic scope', slug: 'scope' }, ...many.map((uid) => ({ uid, name: uid, slug: uid }))],
+            groups: [
+              { uid: 'board', name: 'Board', category: 'Board', project_uid: 'scope' },
+              { uid: 'wg', name: 'Working group', category: 'Working Group', project_uid: 'p1' },
+            ],
+            complete: true,
+          })
+        );
+        const component = mount();
+        openScope(component);
+
+        expect(component.rollupProjectsFilter()).toEqual([]);
+        expect(lastOptions()).toEqual({ includeSubProjects: true, pageSize: 1000 });
+        // The server falls back to the root's own meetings for an oversized tree, so the groups and
+        // group types offered must match the root alone, the same as the equivalent "all" case.
+        expect(component['groupOptions']().map((option: { value: string }) => option.value)).toEqual(['board']);
+        expect(component['groupTypeOptions']().map((option: { value: string }) => option.value)).toEqual(['Board']);
+      });
+
       it('lets a link with projects win over the saved choice', () => {
         route.snapshot.queryParamMap = convertToParamMap({ projects: 'child' });
         vi.mocked(meetings.getRollupProjectsPreference).mockReturnValue(of([]));

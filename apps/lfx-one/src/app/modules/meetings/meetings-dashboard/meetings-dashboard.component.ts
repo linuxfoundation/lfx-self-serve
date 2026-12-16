@@ -1328,12 +1328,11 @@ export class MeetingsDashboardComponent {
     return computed(() => {
       const { groups, projects } = this.rollupFilterOptions();
       const mode = this.rollupProjectsMode();
-      if (mode === 'default') return groups;
       // More projects than one query takes fall back to the root's own meetings (here and on the server),
-      // so only the root's own groups can match.
-      const selectedCount = mode === 'all' ? projects.length : this.rollupProjectsFilter().length;
+      // so only the root's own groups can match, for the whole-tree default and an explicit "all" alike.
+      const selectedCount = mode === 'subset' ? this.rollupProjectsFilter().length : projects.length;
       const rootOnly = selectedCount > MEETING_ROLLUP_QUERY_MAX_PROJECTS;
-      if (mode === 'all' && !rootOnly) return groups;
+      if (mode !== 'subset' && !rootOnly) return groups;
       const selected = new Set(rootOnly ? [this.project()?.uid] : this.rollupProjectsFilter());
       return groups.filter((group) => selected.has(group.project_uid));
     });
