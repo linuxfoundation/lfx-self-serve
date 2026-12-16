@@ -432,4 +432,20 @@ describe('VotesTableComponent — Close vote (#4740)', () => {
     expect(endVote).not.toHaveBeenCalled();
     expect(add).not.toHaveBeenCalled();
   });
+
+  it('closes a mixed-case Active vote, as the redesigned rows offer it (#7201), and keeps the row ended', async () => {
+    const shouty = vote('shouty', { writer: true, status: 'Active' as PollStatus });
+    fixture.componentRef.setInput('votes', [...ROWS, shouty]);
+    await settle();
+    table['onCloseVote'](shouty);
+    (confirm.mock.calls[0][0] as Confirmation).accept!();
+    await settle();
+
+    expect(endVote).toHaveBeenCalledWith('shouty');
+    expect(rowStatus('shouty')).toBe(PollStatus.ENDED);
+    // A refetch that still reports the mixed-case open status keeps the confirmed close.
+    fixture.componentRef.setInput('votes', [...ROWS, { ...shouty }]);
+    await settle();
+    expect(rowStatus('shouty')).toBe(PollStatus.ENDED);
+  });
 });

@@ -693,8 +693,9 @@ export class VotesTableComponent {
       ...VOTE_CLOSE_CONFIRMATION,
       accept: () => {
         // Still listed, still open, and not already being closed: a second accept would only earn an upstream rejection.
+        // Normalized, since the redesigned rows offer Close on a mixed-case `Active` status (#7201).
         const row = this.displayedVotes().find((r) => r.uid === uid);
-        if (row?.status !== PollStatus.ACTIVE || this.closingUids().has(uid)) return;
+        if (normalizePollStatus(row?.status) !== PollStatus.ACTIVE || this.closingUids().has(uid)) return;
         this.endVote(uid);
       },
     });
@@ -712,7 +713,7 @@ export class VotesTableComponent {
         if (this.cancellingUids().has(uid)) return;
         // Status filters can hide a newly ended row; inspect current input and the confirmed Close overlay first.
         const current = this.votes().find((r) => r.uid === uid);
-        const status = this.closedVotes().get(uid)?.status ?? current?.status;
+        const status = normalizePollStatus(this.closedVotes().get(uid)?.status ?? current?.status);
         if (status === PollStatus.ENDED) {
           this.voteService.markVoteEnded(uid);
           this.messageService.add({ severity: 'warn', summary: 'Vote already ended', detail: VOTE_DELETE_ENDED_MESSAGE, life: 8000 });
@@ -720,7 +721,7 @@ export class VotesTableComponent {
           return;
         }
         const row = this.displayedVotes().find((r) => r.uid === uid);
-        if (row?.status !== PollStatus.ACTIVE) return;
+        if (normalizePollStatus(row?.status) !== PollStatus.ACTIVE) return;
         this.cancelVote(uid);
       },
     });
@@ -1034,7 +1035,7 @@ export class VotesTableComponent {
     if (closed.size === 0) return;
     const next = new Map(closed);
     for (const vote of votes) {
-      if (next.has(vote.uid) && vote.status !== PollStatus.ACTIVE) next.delete(vote.uid);
+      if (next.has(vote.uid) && normalizePollStatus(vote.status) !== PollStatus.ACTIVE) next.delete(vote.uid);
     }
     if (next.size !== closed.size) this.closedVotes.set(next);
   }
