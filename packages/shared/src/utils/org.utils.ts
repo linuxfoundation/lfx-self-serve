@@ -73,6 +73,7 @@ export function matchesOrgQuery(org: Pick<OrganizationSuggestion, 'name'>, query
  * attributed to any one of them and survives as its own row.
  * Work-history search also keeps distinct CDP IDs when the same name is shared.
  * When a resolved row can be enriched by a directory match, it keeps its position.
+ * A later row with the same CDP ID only fills in a website the kept row lacks.
  */
 export function mergeOrgSuggestions(
   local: OrganizationSuggestion[],
@@ -137,7 +138,7 @@ export function mergeOrgSuggestions(
   }
 
   const seenDomainsOrNames = new Set<string>();
-  const seenCdpIds = new Set<string>();
+  const mergedIndexByCdpId = new Map<string, number>();
   const merged: OrganizationSuggestion[] = [];
 
   for (const org of combined) {
@@ -187,8 +188,16 @@ export function mergeOrgSuggestions(
   function append(org: OrganizationSuggestion): void {
     const key = normalizeOrgKey(org);
     if (preserveDistinctCdpIds && org.id) {
-      if (seenCdpIds.has(org.id)) return;
-      seenCdpIds.add(org.id);
+      const index = mergedIndexByCdpId.get(org.id);
+      if (index !== undefined) {
+        // A fresh row ranks first but may lack the website a remembered row for the same company carries.
+        const kept = merged[index];
+        if (!normalize(kept.domain) && normalize(org.domain)) {
+          merged[index] = { ...kept, domain: org.domain, logo: kept.logo || org.logo };
+        }
+        return;
+      }
+      mergedIndexByCdpId.set(org.id, merged.length);
     } else if (seenDomainsOrNames.has(key)) {
       return;
     }

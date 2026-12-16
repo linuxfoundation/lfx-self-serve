@@ -153,6 +153,10 @@ class StateOnlyOrganizationSearch extends OrganizationSearchComponent {
   public currentSuggestions(): OrganizationSuggestion[] {
     return this.pickerSuggestions();
   }
+
+  public searchValue(): string | null {
+    return this.organizationForm.controls.organizationSearch.value;
+  }
 }
 
 describe('OrganizationSearchComponent CDP search state', () => {
@@ -206,7 +210,7 @@ describe('OrganizationSearchComponent CDP search state', () => {
         { name: 'Acme', domain: 'acme.example' },
       ])
     );
-    fixture.componentInstance.searchFor('acme');
+    fixture.componentInstance.onSearchComplete({ query: 'acme' } as AutoCompleteCompleteEvent);
     await vi.advanceTimersByTimeAsync(300);
 
     const [first, second, directory] = fixture.componentInstance.currentSuggestions();
@@ -215,9 +219,12 @@ describe('OrganizationSearchComponent CDP search state', () => {
     expect(directory).toMatchObject({ ambiguous: false });
     const resolved = vi.fn();
     fixture.componentInstance.onOrganizationResolved.subscribe(resolved);
+    // PrimeNG writes the disabled option into the box before emitting onSelect.
+    fixture.componentInstance.searchFor(first.name);
     fixture.componentInstance.onOrganizationSelected({ value: first } as AutoCompleteSelectEvent);
     expect(resolved).not.toHaveBeenCalled();
     expect(resolveOrganization).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.searchValue()).toBe('acme');
   });
 
   it('emits a domainless CDP pick as resolved without a website prompt or resolve request', () => {

@@ -106,6 +106,8 @@ export class OrganizationSearchComponent {
   /** resolveOnSelect=false only: the name just picked. PrimeNG writes it back into the box, and the debounced
    *  search would then look up the name the user already chose; that one search is skipped. */
   private pickedTerm: string | null = null;
+  /** Last query the user typed, restored when an ambiguous pick is rejected (PrimeNG writes the pick first). */
+  private typedQuery = '';
 
   // True once the typed query has diverged from selectedName and been synced to the parent
   // form as free text. Kept separate from the string comparison in onSearchComplete so a
@@ -279,6 +281,7 @@ export class OrganizationSearchComponent {
       return;
     }
 
+    this.typedQuery = event.query;
     this.organizationForm.get('organizationSearch')?.setValue(event.query);
     this.mirrorTypedText(event.query);
   }
@@ -315,7 +318,13 @@ export class OrganizationSearchComponent {
 
   public onOrganizationSelected(event: AutoCompleteSelectEvent): void {
     const selectedOrganization = event.value as OrganizationSuggestion;
-    if ('ambiguous' in selectedOrganization && selectedOrganization.ambiguous) return;
+    if ('ambiguous' in selectedOrganization && selectedOrganization.ambiguous) {
+      // PrimeNG still commits a disabled option to the box (see UserSearchComponent), so put the typed query back;
+      // emitting lets the stale-selection listener re-sync the parent controls to it.
+      this.organizationForm.get('organizationSearch')?.setValue(this.typedQuery);
+      this.mirrorTypedText(this.typedQuery);
+      return;
+    }
 
     // Invalidate any resolve still in flight from a previous selection and clear the id
     // control up front, before the new selection resolves — otherwise a stale id (from a

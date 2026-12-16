@@ -222,6 +222,14 @@ describe('mergeOrgSuggestions', () => {
     expect(mergeOrgSuggestions([partial], [exact, directory], true)).toEqual([exact, partial]);
   });
 
+  it('keeps a remembered website when a fresh same-ID row has none and another CDP company shares the name', () => {
+    const fresh = org({ name: 'Acme', id: 'cdp-acme', cdpPartial: true });
+    const other = org({ name: 'Acme', id: 'cdp-other', cdpPartial: true });
+    const remembered = org({ name: 'Acme', domain: 'acme.example', logo: 'https://acme.example/logo.svg', id: 'cdp-acme', cdpPartial: true });
+
+    expect(mergeOrgSuggestions([remembered], [fresh, other], true)).toEqual([{ ...fresh, domain: remembered.domain, logo: remembered.logo }, other]);
+  });
+
   it('preserves partial provenance when enriching the suggestion with a directory website', () => {
     const partial = org({ name: 'Acme Holdings', id: 'cdp-partial', cdpPartial: true });
     const directory = org({ name: 'Acme Holdings', domain: 'acme.example', logo: 'https://acme.example/logo.svg' });
