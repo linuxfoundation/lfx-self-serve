@@ -13,6 +13,7 @@ import type {
   GroupBehavioralClass,
   GroupChannel,
   GroupEditLink,
+  GroupNameParts,
   JoinMode,
   ParentCommitteeOption,
 } from '../interfaces/committee.interface';
@@ -882,6 +883,13 @@ export function canGroupGrantSocialListening(category: string | null | undefined
 export function getGroupRoleLabel(role: CommitteeMemberRole | 'Member' | undefined): string {
   if (!role) return '';
   return role === CommitteeMemberRole.NONE ? 'Member' : role;
+}
+
+/** Splits a group name before its last word, trimmed; a one-word name is all `nameLast`. */
+export function splitGroupName(name: string): GroupNameParts {
+  const trimmed = name.trim();
+  const lastSpace = trimmed.lastIndexOf(' ');
+  return { nameLead: trimmed.slice(0, lastSpace + 1), nameLast: trimmed.slice(lastSpace + 1) };
 }
 
 /**

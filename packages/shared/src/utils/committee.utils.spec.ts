@@ -36,6 +36,7 @@ import {
   getGroupCreatedToast,
   getGroupEditLink,
   getGroupRoleLabel,
+  splitGroupName,
   getMissingCommitteeMemberRequirements,
   getSelectableMeetingCommittees,
   getMissingStagedMemberDetails,
@@ -908,6 +909,16 @@ describe('canGroupGrantSocialListening', () => {
     expect(canGroupGrantSocialListening('Board')).toBe(true);
     expect(canGroupGrantSocialListening('Working Group')).toBe(false);
     expect(canGroupGrantSocialListening(undefined)).toBe(false);
+  });
+});
+
+describe('splitGroupName', () => {
+  it.each([
+    ['Docs', { nameLead: '', nameLast: 'Docs' }],
+    ['Docs Working Group', { nameLead: 'Docs Working ', nameLast: 'Group' }],
+    ['  Docs WG  ', { nameLead: 'Docs ', nameLast: 'WG' }],
+  ])('splits %j before its last word', (name, parts) => {
+    expect(splitGroupName(name)).toEqual(parts);
   });
 });
 

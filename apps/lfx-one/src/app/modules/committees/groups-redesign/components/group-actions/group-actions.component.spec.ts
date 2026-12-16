@@ -189,6 +189,7 @@ describe('GroupActionsComponent', () => {
       'group-actions-delete',
     ]);
     expect(byTestId('group-actions-delete')?.className).toContain('text-ui-danger-700');
+    expect(byTestId('group-actions-edit')?.textContent?.trim()).toBe('Group settings');
   });
 
   it('hides Edit from a group writer who cannot write to the project, where the edit route would deny them', async () => {
