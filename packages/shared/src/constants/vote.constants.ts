@@ -91,14 +91,33 @@ export const VOTE_LIST_ROW_MIDDLE_KIND = {
   UNAVAILABLE: 'unavailable',
 } as const;
 
+/**
+ * The primary action button of a redesigned votes-list row (#7201), decided by `getVoteListRowAction`: Vote, Review,
+ * View or Results for voters, Edit, View or Results for managers, and none for a voter's draft or unknown status.
+ */
+export const VOTE_LIST_ROW_ACTION = {
+  VOTE: 'vote',
+  REVIEW: 'review',
+  VIEW: 'view',
+  EDIT: 'edit',
+  RESULTS: 'results',
+  NONE: 'none',
+} as const;
+
+/**
+ * Elements inside a redesigned votes-list row that act on their own (#7201): a click that starts on one does only its own action,
+ * never opens the row as well.
+ */
+export const VOTE_LIST_ROW_INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, [role="button"], [role="menuitem"]';
+
 /** Votes-list row middle column for an open vote that still awaits the viewer's ballot (#7101). */
 export const VOTE_LIST_WAITING_LABEL = 'Waiting for your vote';
 
 /** Votes-list row middle column for an open vote the viewer has already voted on (#7101). */
 export const VOTE_LIST_YOU_VOTED_LABEL = 'You voted';
 
-/** Follows the ballot date on a voted row when the vote allows changes (#7101); capitalised when it stands alone. */
-export const VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL = 'you can change it until it closes';
+/** Where to check edit eligibility when the vote-wide setting allows changes; capitalised when it stands alone. */
+export const VOTE_LIST_CHECK_BALLOT_EDIT_LABEL = 'review your ballot to check if you can edit it';
 
 /** Votes-list row middle column for a draft (#7101). */
 export const VOTE_LIST_NOT_SENT_LABEL = 'Not sent yet';

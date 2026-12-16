@@ -355,6 +355,17 @@ describe('VotesTableComponent — Cancel vote (#5968)', () => {
     expect(refreshed).toHaveBeenCalledTimes(1);
   });
 
+  it('cancels a mixed-case Active vote, as the redesigned rows offer it (#7201)', async () => {
+    const shouty = vote('shouty', { writer: true, status: 'Active' as PollStatus });
+    fixture.componentRef.setInput('votes', [...ROWS, shouty]);
+    await settle();
+    table['onCancelVote'](shouty);
+    (confirm.mock.calls[0][0] as Confirmation).accept!();
+    await settle();
+
+    expect(deleteVote).toHaveBeenCalledWith('shouty');
+  });
+
   it('ignores a second accept while the first cancel is in flight', async () => {
     const pending = new Subject<void>();
     deleteVote.mockReturnValue(pending);

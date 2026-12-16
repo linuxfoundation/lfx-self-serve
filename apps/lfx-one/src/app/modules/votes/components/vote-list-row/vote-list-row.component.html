@@ -5,16 +5,21 @@
 <!-- The votes table's list wrapper is the @container. Wide: four columns; 861-1100px: narrower columns; below 861px two rows,
      title and actions over participation and deadline. The 44px title target applies below 861px (drawer-pattern.md).
      Below 861px the title, group and project wrap, as the v1 phone card does; wider rows truncate them with a full-text tooltip (#groupCell). -->
+<!-- A click outside the row's own controls opens the vote (#7201). The title button is the keyboard target: the row is deliberately not
+     focusable, since a focusable link or button role wrapping links and buttons would be nested-interactive.
+     Project, group and date tooltip notes are information, not actions: clicking them intentionally opens the row too. -->
 @let row = view().row;
 @let middle = view().middle;
 <div
-  class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[16px] gap-y-[12px] py-[14px] pl-[20px] pr-[16px] transition-colors duration-150 hover:bg-gray-50 motion-reduce:transition-none @[861px]:grid-cols-[minmax(0,1fr)_180px_130px_130px] @[861px]:gap-[16px] @[1101px]:grid-cols-[minmax(0,1fr)_220px_150px_150px] @[1101px]:gap-[24px]"
+  class="group relative grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[16px] gap-y-[12px] py-[14px] pl-[20px] pr-[16px] transition-colors duration-150 hover:bg-gray-50 motion-reduce:transition-none @[861px]:grid-cols-[minmax(0,1fr)_180px_130px_130px] @[861px]:gap-[16px] @[1101px]:grid-cols-[minmax(0,1fr)_220px_150px_150px] @[1101px]:gap-[24px]"
+  [class]="rowClass()"
+  (click)="onRowClick($event)"
   [attr.data-testid]="'votes-row-' + row.uid">
   <div class="col-start-1 row-start-1 flex min-w-0 flex-col gap-[4px]">
     <div class="flex min-w-0 items-center gap-[8px]">
       <button
         type="button"
-        class="min-h-[44px] min-w-0 break-words rounded-[2px] border-0 bg-transparent p-0 text-left text-[13px] font-medium leading-[18px] text-gray-900 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 @[861px]:min-h-0 @[861px]:truncate"
+        class="min-h-[44px] min-w-0 break-words rounded-[2px] border-0 bg-transparent p-0 text-left text-[13px] font-medium leading-[18px] text-gray-900 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 group-hover:text-blue-700 @[861px]:min-h-0 @[861px]:truncate"
         [pTooltip]="row.name"
         tooltipPosition="top"
         tooltipEvent="both"
@@ -79,7 +84,8 @@
         @if (row.groupName || row.project_name) {
           <span class="text-gray-300" aria-hidden="true">·</span>
         }
-        <span class="whitespace-nowrap" [attr.data-testid]="'votes-method-' + row.uid">{{ method }}</span>
+        <!-- Wraps on narrow rows, where the actions leave the title column little room; one line from the four-column layout up. -->
+        <span class="max-w-full break-words @[861px]:whitespace-nowrap" [attr.data-testid]="'votes-method-' + row.uid">{{ method }}</span>
       }
     </div>
   </div>

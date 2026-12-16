@@ -6,16 +6,32 @@ import '@angular/compiler';
 
 import { describe, expect, it } from 'vitest';
 
-import { VOTE_DEADLINE_GROUP, VOTE_DEADLINE_TONE, VOTE_LIST_OPEN_VOTED_LABEL, VOTE_LIST_ROW_MIDDLE_KIND, VOTE_STATUS_GROUP } from '../constants/vote.constants';
+import {
+  VOTE_DEADLINE_GROUP,
+  VOTE_DEADLINE_TONE,
+  VOTE_LIST_OPEN_VOTED_LABEL,
+  VOTE_LIST_ROW_ACTION,
+  VOTE_LIST_ROW_MIDDLE_KIND,
+  VOTE_STATUS_GROUP,
+} from '../constants/vote.constants';
 import { PollStatus, VoteResponseStatus, VoteSort } from '../enums/poll.enum';
-import type { Vote, VoteListGroupingContext, VoteListRowMiddle, VotesListTab } from '../interfaces/poll.interface';
+import type {
+  Vote,
+  VoteListGroupingContext,
+  VoteListRowActionContext,
+  VoteListRowActionKind,
+  VoteListRowMiddle,
+  VotesListTab,
+} from '../interfaces/poll.interface';
 import {
   formatVoteListBallotDate,
   formatVoteListDeadlineDate,
   getVoteDeadlineGroup,
   getVoteDeadlineLabel,
   getVoteListDeadlineMs,
+  getVoteListRowAction,
   getVoteListRowMiddle,
+  getVoteListRowRemindCount,
   groupVotesForList,
   isVoteNew,
 } from './vote-list.utils';
@@ -318,9 +334,9 @@ describe('getVoteListRowMiddle (#7101)', () => {
   });
 
   it.each([
-    ['date and change allowed', { response_submitted_at: '2026-05-30T15:00:00Z' }, 'May 30 · you can change it until it closes'],
+    ['date and vote-wide change setting allowed', { response_submitted_at: '2026-05-30T15:00:00Z' }, 'May 30 · review your ballot to check if you can edit it'],
     ['date, changes not allowed', { response_submitted_at: '2026-05-30T15:00:00Z', allow_vote_change: false }, 'May 30'],
-    ['change allowed, no date', {}, 'You can change it until it closes'],
+    ['change setting allowed, no date', {}, 'Review your ballot to check if you can edit it'],
     ['neither', { allow_vote_change: false }, null],
     ['unparseable date, changes not allowed', { response_submitted_at: 'not-a-date', allow_vote_change: false }, null],
   ])('shows "You voted" with %s', (_case, overrides: Partial<Vote>, secondary) => {
@@ -335,7 +351,7 @@ describe('getVoteListRowMiddle (#7101)', () => {
   it.each([
     ['a saved date', '2026-05-30T15:00:00Z', 'May 30'],
     ['no date', undefined, null],
-  ])('omits the change promise for a read-only voter with %s', (_case, response_submitted_at, secondary) => {
+  ])('omits edit guidance for a read-only voter with %s', (_case, response_submitted_at, secondary) => {
     const row = vote({ response_status: VoteResponseStatus.RESPONDED, allow_vote_change: true, response_submitted_at });
     expect(getVoteListRowMiddle(row, computeVoteRowParticipation(row), true, 'UTC', true).secondary).toBe(secondary);
   });
@@ -405,6 +421,72 @@ describe('getVoteListDeadlineMs (#7101)', () => {
     ['an unparseable deadline', vote({ end_time: 'soon' }), null],
   ])('%s', (_case, row, expected) => {
     expect(getVoteListDeadlineMs(row, NOW)).toBe(expected);
+  });
+});
+
+describe('getVoteListRowAction (#7201)', () => {
+  const voter: VoteListRowActionContext = { manager: false, meLens: true, ballotReadOnly: false };
+  const manager: VoteListRowActionContext = { manager: true, meLens: false, ballotReadOnly: false };
+  const responded = { response_status: VoteResponseStatus.RESPONDED };
+
+  it.each<[string, Partial<Vote>, VoteListRowActionContext, VoteListRowActionKind]>([
+    ['an open vote awaiting the ballot', { response_status: VoteResponseStatus.AWAITING_RESPONSE }, voter, VOTE_LIST_ROW_ACTION.VOTE],
+    ['a submitted ballot with the vote-wide change setting on', { ...responded, allow_vote_change: true }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
+    ['a submitted ballot without the vote-wide setting', { ...responded }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
+    ['a voted ballot that is final', { ...responded, allow_vote_change: false }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
+    [
+      'a voted ballot seen read-only (impersonation)',
+      { ...responded, allow_vote_change: true },
+      { ...voter, ballotReadOnly: true },
+      VOTE_LIST_ROW_ACTION.REVIEW,
+    ],
+    [
+      'an awaiting ballot seen read-only (impersonation)',
+      { response_status: VoteResponseStatus.AWAITING_RESPONSE },
+      { ...voter, ballotReadOnly: true },
+      VOTE_LIST_ROW_ACTION.VIEW,
+    ],
+    ['an open vote with no response status', {}, voter, VOTE_LIST_ROW_ACTION.VIEW],
+    ['an awaiting vote outside the Me lens', { response_status: VoteResponseStatus.AWAITING_RESPONSE }, { ...voter, meLens: false }, VOTE_LIST_ROW_ACTION.VIEW],
+    ['a closed vote', { status: PollStatus.ENDED, ...responded }, voter, VOTE_LIST_ROW_ACTION.RESULTS],
+    ['a closed vote in mixed case', { status: 'Ended' as PollStatus }, voter, VOTE_LIST_ROW_ACTION.RESULTS],
+    ['a draft', { status: PollStatus.DISABLED }, voter, VOTE_LIST_ROW_ACTION.NONE],
+    ['an unknown status', { status: 'archived' as PollStatus }, voter, VOTE_LIST_ROW_ACTION.NONE],
+    ['a manager draft', { status: PollStatus.DISABLED }, manager, VOTE_LIST_ROW_ACTION.EDIT],
+    ['a manager open vote', {}, manager, VOTE_LIST_ROW_ACTION.VIEW],
+    ['a manager closed vote', { status: PollStatus.ENDED }, manager, VOTE_LIST_ROW_ACTION.RESULTS],
+    ['a manager unknown status', { status: 'archived' as PollStatus }, manager, VOTE_LIST_ROW_ACTION.RESULTS],
+  ])('%s', (_case, overrides, actionContext, expected) => {
+    expect(getVoteListRowAction(vote(overrides), actionContext)).toBe(expected);
+  });
+});
+
+describe('getVoteListRowRemindCount (#7201)', () => {
+  const counted = { num_response_received: 3, total_voting_request_invitations: 9 };
+  const remind = (overrides: Partial<Vote>, isManager = true): number | null => {
+    const row = vote({ writer: true, ...overrides });
+    return getVoteListRowRemindCount(row, computeVoteRowParticipation(row), isManager, NOW);
+  };
+
+  it('names the non-voters of a writer manager open vote', () => {
+    expect(remind(counted)).toBe(6);
+  });
+
+  it.each<[string, Partial<Vote>, boolean]>([
+    ['full turnout', { num_response_received: 9, total_voting_request_invitations: 9 }, true],
+    ['a count with no total (count only)', { num_response_received: 3 }, true],
+    ['unavailable counts', {}, true],
+    ['no one invited', { num_response_received: 0, total_voting_request_invitations: 0 }, true],
+    ['a non-writer', { ...counted, writer: false }, true],
+    ['a missing writer flag', { ...counted, writer: undefined }, true],
+    ['a non-manager', counted, false],
+    ['a closed vote', { ...counted, status: PollStatus.ENDED }, true],
+    ['a draft', { ...counted, status: PollStatus.DISABLED }, true],
+    ['an open vote whose deadline has passed', { ...counted, end_time: new Date(NOW - 1).toISOString() }, true],
+    ['an open vote at its deadline', { ...counted, end_time: new Date(NOW).toISOString() }, true],
+    ['an open vote with an unparseable deadline', { ...counted, end_time: 'soon' }, true],
+  ])('has no bell for %s', (_case, overrides, isManager) => {
+    expect(remind(overrides, isManager)).toBeNull();
   });
 });
 

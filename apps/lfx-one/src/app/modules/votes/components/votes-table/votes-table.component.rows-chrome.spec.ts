@@ -1,27 +1,32 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { PollStatus, VoteResponseStatus } from '@lfx-one/shared';
 import { VoteSort } from '@lfx-one/shared/enums';
-import { VoteFilterState } from '@lfx-one/shared/interfaces';
+import { Vote, VoteFilterState } from '@lfx-one/shared/interfaces';
 import { getTimezoneAbbreviation, getUserTimezone } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
 import { VoteService } from '@services/vote.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
+import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { VoteReminderDialogComponent } from '../vote-reminder-dialog/vote-reminder-dialog.component';
 import { VotesTableComponent } from './votes-table.component';
 import { ACTIVE_VOTES_CLOSING_SOONEST, DAY, DEADLINE_VOTES, groupedVote, GROUPS, HOUR, MINUTE, NOW, vote, VOTES } from './votes-table.spec-helper';
 
 /** The redesign's `rows` chrome (#6219): the host owns tabs, toolbar, loading and empty states; the table renders rows only. */
 describe('VotesTableComponent — rows chrome', () => {
   let fixture: ComponentFixture<VotesTableComponent>;
+  // jsdom has no matchMedia, so the phone breakpoint is mocked; a test sets this before rendering (#7201 touch targets).
+  let phoneViewport = false;
 
   const filters = (overrides: Partial<VoteFilterState> = {}): VoteFilterState => ({
     search: '',
@@ -34,16 +39,21 @@ describe('VotesTableComponent — rows chrome', () => {
   beforeEach(async () => {
     // RxJS debounceTime uses intervals; leave Angular's timeout/rAF scheduler real.
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(NOW);
     await TestBed.configureTestingModule({
       imports: [VotesTableComponent],
       providers: [
         provideRouter([]),
         provideNoopAnimations(),
         { provide: VoteService, useValue: { isAwaitingInvitationCount: () => false, cancellingVoteUids: signal(new Set<string>()) } },
-        { provide: MessageService, useValue: {} },
+        { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }), impersonating: signal(false) } },
         { provide: MailingListService, useValue: {} },
+        {
+          provide: BreakpointObserver,
+          useValue: { observe: () => of({ matches: phoneViewport, breakpoints: {} }), isMatched: () => phoneViewport },
+        },
       ],
     }).compileComponents();
   });
@@ -52,6 +62,8 @@ describe('VotesTableComponent — rows chrome', () => {
     fixture?.destroy();
     TestBed.resetTestingModule();
     vi.useRealTimers();
+    vi.restoreAllMocks();
+    phoneViewport = false;
   });
 
   async function render(inputs: Record<string, unknown>): Promise<void> {
@@ -169,13 +181,13 @@ describe('VotesTableComponent — rows chrome', () => {
         allow_vote_change: true,
       });
       await render(meLens({ votes: [responded], listTab: 'active' }));
-      expect(fixture.nativeElement.textContent).toContain('you can change it until it closes');
+      expect(fixture.nativeElement.textContent).toContain('review your ballot to check if you can edit it');
 
       TestBed.inject(UserService).impersonating.set(true);
       fixture.detectChanges();
       await fixture.whenStable();
       expect(fixture.nativeElement.textContent).toContain('You voted');
-      expect(fixture.nativeElement.textContent).not.toContain('you can change it until it closes');
+      expect(fixture.nativeElement.textContent).not.toContain('review your ballot to check if you can edit it');
     });
 
     it.each([PollStatus.ACTIVE, PollStatus.DISABLED, PollStatus.ENDED])('shows early-close information only for ended votes (%s)', async (status) => {
@@ -449,6 +461,229 @@ describe('VotesTableComponent — rows chrome', () => {
 
       expect(toggle).toHaveBeenCalledTimes(1);
       expect(table['rowActionMenuItems']().map((item) => item.label)).toContain('Send reminder');
+    });
+  });
+
+  describe('persona actions (#7201)', () => {
+    const counted = { num_response_received: 3, total_voting_request_invitations: 9 };
+    const ACTION_KINDS = ['remind', 'cast', 'change-vote', 'review', 'view', 'edit', 'delete', 'results', 'more'];
+    /** The row's own action controls, in order, by test-id kind. */
+    const actions = (uid: string): string[] => ACTION_KINDS.filter((kind) => has(`votes-${kind}-${uid}`));
+    const control = (testId: string): HTMLElement => fixture.nativeElement.querySelector(`[data-testid="${testId}"] button, [data-testid="${testId}"] a`);
+    const label = (testId: string): string => control(testId).textContent?.trim() ?? '';
+
+    const voterRows = (votes: Vote[]): Promise<void> =>
+      render({
+        chrome: 'rows',
+        isMeLens: true,
+        votes,
+        listTab: 'all',
+        statusTab: 'all',
+        listNowMs: NOW,
+        externalFilters: filters({ sort: VoteSort.CLOSING_SOONEST }),
+      });
+    const managerRows = (votes: Vote[]): Promise<void> =>
+      render({
+        chrome: 'rows',
+        lazy: true,
+        totalRecords: votes.length,
+        hasPMOAccess: true,
+        votes,
+        listTab: 'all',
+        listNowMs: NOW,
+        externalFilters: filters({ sort: VoteSort.CLOSING_SOONEST }),
+      });
+    const managed = (uid: string, overrides: Partial<Vote> = {}): Vote =>
+      groupedVote(uid, 2 * DAY, { writer: true, response_status: undefined, ...counted, ...overrides });
+
+    it('opens the ballot from Vote or Review and opens Results for ended votes', async () => {
+      await voterRows([
+        groupedVote('waiting', 3 * DAY),
+        groupedVote('changeable', 2 * DAY, { response_status: VoteResponseStatus.RESPONDED, allow_vote_change: true }),
+        groupedVote('locked', 2 * DAY, { response_status: VoteResponseStatus.RESPONDED, allow_vote_change: false }),
+        groupedVote('closed', -DAY, { status: PollStatus.ENDED, response_status: VoteResponseStatus.RESPONDED }),
+      ]);
+
+      expect(actions('waiting')).toEqual(['cast', 'more']);
+      expect(label('votes-cast-waiting')).toBe('Vote');
+      expect(actions('changeable')).toEqual(['review', 'more']);
+      expect(label('votes-review-changeable')).toBe('Review');
+      expect(actions('locked')).toEqual(['review', 'more']);
+      expect(label('votes-review-locked')).toBe('Review');
+      expect(actions('closed')).toEqual(['results', 'more']);
+
+      const viewed: string[] = [];
+      const results: string[] = [];
+      fixture.componentInstance.viewVote.subscribe((uid) => viewed.push(uid));
+      fixture.componentInstance.viewResults.subscribe((uid) => results.push(uid));
+      control('votes-cast-waiting').click();
+      control('votes-review-changeable').click();
+      control('votes-review-locked').click();
+      control('votes-results-closed').click();
+
+      expect(viewed).toEqual(['waiting', 'changeable', 'locked']);
+      expect(results).toEqual(['closed']);
+    });
+
+    it('offers View or Review, never Vote, while impersonating in Admin Mode', async () => {
+      TestBed.inject(UserService).impersonating.set(true);
+      await voterRows([
+        groupedVote('waiting', 3 * DAY),
+        groupedVote('changeable', 2 * DAY, { response_status: VoteResponseStatus.RESPONDED, allow_vote_change: true }),
+      ]);
+
+      expect(actions('waiting')).toEqual(['view', 'more']);
+      expect(actions('changeable')).toEqual(['review', 'more']);
+    });
+
+    it('marks only rows awaiting the ballot with the blue accent', async () => {
+      await voterRows([groupedVote('waiting', 3 * DAY), groupedVote('voted', 2 * DAY, { response_status: VoteResponseStatus.RESPONDED })]);
+
+      const accent = (uid: string): boolean => fixture.nativeElement.querySelector(`[data-testid="votes-row-${uid}"]`).classList.contains('before:bg-blue-500');
+      expect(accent('waiting')).toBe(true);
+      expect(accent('voted')).toBe(false);
+    });
+
+    it('gives managers Edit and Delete on a draft, View on an open vote and Results on a closed one', async () => {
+      await managerRows([
+        managed('open', { writer: false }),
+        managed('draft', { status: PollStatus.DISABLED }),
+        managed('closed', { status: PollStatus.ENDED, end_time: new Date(NOW - DAY).toISOString() }),
+      ]);
+
+      expect(actions('draft')).toEqual(['edit', 'delete']);
+      expect(control('votes-edit-draft').getAttribute('href')).toContain('/draft/edit');
+      expect(actions('open')).toEqual(['view', 'more']);
+      expect(actions('closed')).toEqual(['results', 'more']);
+
+      // Delete asks for confirmation through onDeleteVote and never opens the draft as well.
+      const remove = vi.spyOn(fixture.componentInstance as unknown as { onDeleteVote: () => void }, 'onDeleteVote').mockImplementation(() => undefined);
+      const viewed: string[] = [];
+      fixture.componentInstance.viewVote.subscribe((uid) => viewed.push(uid));
+      control('votes-delete-draft').click();
+
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledWith(expect.objectContaining({ uid: 'draft' }));
+      expect(viewed).toEqual([]);
+    });
+
+    it('gives mixed-case statuses the same controls and ⋮ menu as lowercase ones', async () => {
+      await managerRows([managed('draft', { status: 'Disabled' as PollStatus }), managed('open', { status: 'Active' as PollStatus })]);
+
+      expect(actions('draft')).toEqual(['edit', 'delete']);
+      expect(actions('open')).toEqual(['remind', 'view', 'more']);
+      control('votes-more-open').click();
+      const table = fixture.componentInstance as unknown as Record<string, () => { label?: string }[]>;
+      expect(table['rowActionMenuItems']().map((item) => item.label)).toContain('Send reminder');
+    });
+
+    it.each([
+      ['six non-voters', counted, 'Remind 6 voters'],
+      ['one non-voter', { num_response_received: 8, total_voting_request_invitations: 9 }, 'Remind 1 voter'],
+    ])('rings the bell for a writer open vote with %s and opens the reminder dialog', async (_case, counts, expected) => {
+      await managerRows([managed('managed', counts)]);
+      const open = vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue(null);
+      const opened: string[] = [];
+      fixture.componentInstance.viewVote.subscribe((uid) => opened.push(uid));
+
+      expect(actions('managed')).toEqual(['remind', 'view', 'more']);
+      const bell = control('votes-remind-managed');
+      expect(bell.getAttribute('aria-label')).toBe(expected);
+      expect(bell.textContent?.trim()).toBe(String(counts.total_voting_request_invitations - counts.num_response_received));
+      expect(bell.classList).toContain('focus-visible:![outline:2px_solid_currentColor]');
+      bell.click();
+
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(VoteReminderDialogComponent, expect.objectContaining({ data: { vote: expect.objectContaining({ uid: 'managed' }) } }));
+      expect(opened).toEqual([]);
+    });
+
+    it('does not open the reminder dialog when the deadline passes between list clock ticks', async () => {
+      await managerRows([managed('expiring', { end_time: new Date(NOW + MINUTE).toISOString() })]);
+      const open = vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue(null);
+      const messages = TestBed.inject(MessageService);
+      const bell = control('votes-remind-expiring');
+
+      vi.setSystemTime(NOW + MINUTE);
+      bell.click();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(messages.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: 'The vote deadline has passed.' }));
+    });
+
+    it.each(['remind', 'more'])('moves focus to View on expiry only when the bell has focus (%s)', async (focusedAction) => {
+      await managerRows([managed('expiring', { end_time: new Date(NOW + MINUTE).toISOString() })]);
+      const focused = control(`votes-${focusedAction}-expiring`);
+      focused.focus();
+      expect(document.activeElement).toBe(focused);
+
+      fixture.componentRef.setInput('listNowMs', NOW + MINUTE);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(has('votes-remind-expiring')).toBe(false);
+      expect(document.activeElement).toBe(focusedAction === 'remind' ? control('votes-view-expiring') : focused);
+    });
+
+    it('renders no bell when the shared reminder rule returns null for a non-writer or a passed deadline', async () => {
+      await managerRows([managed('managed', { writer: false }), managed('expired', { end_time: new Date(NOW - 1).toISOString() })]);
+
+      expect(actions('managed')).toEqual(['view', 'more']);
+      expect(actions('expired')).toEqual(['view', 'more']);
+    });
+
+    it('opens an ended row on its results and any other row on the vote from a click outside its controls', async () => {
+      await managerRows([
+        managed('open'),
+        managed('closed', { status: PollStatus.ENDED, end_time: new Date(NOW - DAY).toISOString() }),
+        managed('mixed', { status: 'Ended' as PollStatus, end_time: new Date(NOW - DAY).toISOString() }),
+      ]);
+      const viewed: string[] = [];
+      const results: string[] = [];
+      fixture.componentInstance.viewVote.subscribe((uid) => viewed.push(uid));
+      fixture.componentInstance.viewResults.subscribe((uid) => results.push(uid));
+
+      (fixture.nativeElement.querySelector('[data-testid="votes-participation-open"]') as HTMLElement).click();
+      (fixture.nativeElement.querySelector('[data-testid="votes-participation-closed"]') as HTMLElement).click();
+      (fixture.nativeElement.querySelector('[data-testid="votes-name-closed"]') as HTMLElement).click();
+      // A mixed-case `Ended` opens the same tab as its Results button, from both the row and the title.
+      expect(actions('mixed')).toEqual(['results', 'more']);
+      (fixture.nativeElement.querySelector('[data-testid="votes-participation-mixed"]') as HTMLElement).click();
+      (fixture.nativeElement.querySelector('[data-testid="votes-name-mixed"]') as HTMLElement).click();
+
+      expect(viewed).toEqual(['open']);
+      expect(results).toEqual(['closed', 'closed', 'mixed', 'mixed']);
+    });
+
+    it('lets the action buttons and ⋮ do only their own thing, without also opening the row', async () => {
+      await managerRows([managed('open'), managed('closed', { status: PollStatus.ENDED, end_time: new Date(NOW - DAY).toISOString() })]);
+      vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue(null);
+      const toggle = vi.spyOn(fixture.componentInstance as unknown as { toggleRowActionMenu: () => void }, 'toggleRowActionMenu');
+      const viewed: string[] = [];
+      const results: string[] = [];
+      fixture.componentInstance.viewVote.subscribe((uid) => viewed.push(uid));
+      fixture.componentInstance.viewResults.subscribe((uid) => results.push(uid));
+
+      control('votes-view-open').click();
+      control('votes-results-closed').click();
+      control('votes-remind-open').click();
+      control('votes-more-open').click();
+
+      expect(viewed).toEqual(['open']);
+      expect(results).toEqual(['closed']);
+      expect(toggle).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps 44px touch targets on the action, bell and ⋮ buttons at phone width', async () => {
+      phoneViewport = true;
+      await managerRows([managed('managed')]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      for (const testId of ['votes-view-managed', 'votes-remind-managed', 'votes-more-managed']) {
+        expect(control(testId).className).toContain('min-w-[44px]');
+        expect(control(testId).className).toContain('min-h-[44px]');
+      }
     });
   });
 });

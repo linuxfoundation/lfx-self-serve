@@ -4,7 +4,7 @@ description: Create votes, cast your ballot, and view results for project govern
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, governance, decisions, elections, filter, voting-type, sort]
-last_updated: 2026-12-09
+last_updated: 2026-12-16
 intercom_collection: Votes
 ---
 
@@ -23,11 +23,14 @@ The Votes section lets you create and manage votes for formal project governance
 
 ## Navigation
 
-To view and cast votes, select **Votes** from the left navigation sidebar in the **Me** lens (route: `/votes`) — this lists the votes you're eligible for across your projects and foundations. Votes opens on the **Active** tab; select **All** or **Ended** to see your other votes. Selecting an active vote you haven't voted on yet opens its ballot right on the list, so you can vote without leaving the page. Selecting **Review** on an active vote you've already voted on opens the same ballot drawer with your recorded choices. When changes are allowed, edit your choices, abstention or comments and select **Update Vote** to resubmit your own ballot. Otherwise, the drawer is read-only and explains that your vote is final. You can also use your personalized ballot link when changes are allowed. Selecting any other vote opens its page.
+To view and cast votes, select **Votes** from the left navigation sidebar in the **Me** lens (route: `/votes`). This lists the votes you're eligible for across your projects and foundations. The tabs depend on which layout you see:
 
-After **Ended**, the **Voted** and **Not Voted** tabs filter your votes by your own response rather than by status. **Voted** lists votes you have submitted a ballot on, including abstentions. **Not Voted** lists votes still waiting for your ballot, including ended votes you didn't vote on. Both tabs can include active and ended votes, and each row keeps its own status. An ended vote you didn't vote on offers only **Results**. If LFX can't confirm your response to a vote, that vote appears under **All**, **Active** or **Ended**, but in neither response tab. For an active vote with an unknown response, select **View details** to open its page; the action does not claim that you have or haven't voted. Like the status tabs, both show a count when it is 1 or more. These tabs appear only in **Me**, never on the Project, Foundation or group Votes lists.
+- If you see **Needs your vote**, Votes opens on that tab. Use **Open**, **Closed**, or **All** to see your other votes. If LFX can't confirm your response to an open vote, select **View** to open its page.
+- If you see **Active**, Votes opens on that tab. Use **All** or **Ended** to see your other votes. The **Voted** tab shows submitted ballots (including abstentions), and **Not Voted** shows votes you didn't respond to. Both tabs can include active and ended votes, and neither includes votes with an unknown response. If LFX can't confirm your response to an active vote, select **View details** to open its page.
 
-To manage votes for a specific context, switch to your **Project** or **Foundation** lens using the lens switcher, then select **Votes** from the left navigation sidebar. The votes dashboard (route: `/project/votes` or `/foundation/votes`) lists the votes for your active project or foundation context and opens on the **Active** tab. Use the tabs to filter: **All**, **Active**, **Draft**, **Ended**. Select **All** to see votes with every status.
+Select **Vote** to open an unanswered ballot. For an open vote you've already voted on, select **Review** to see your recorded ballot. If **Update Vote** is available, make your changes and select it to resubmit. Otherwise the drawer is read-only. You can also use your personalized ballot link when it allows changes. Select **Results** for an ended vote.
+
+To manage votes for a specific context, switch to your **Project** or **Foundation** lens using the lens switcher, then select **Votes** from the left navigation sidebar (route: `/project/votes` or `/foundation/votes`). The dashboard opens on **Open** or **Active**, depending on the layout. Use **Closed** or **Ended** for ended votes and **All** for every status. In the redesigned layout, **Drafts** is only available if you can manage votes. In the legacy layout, the tab is called **Draft**.
 
 In the Project and Foundation lenses, selecting the current status tab again keeps your current page, unless a closing-soon shortcut is selected. Selecting a different status returns to the first page and loads matching votes.
 
