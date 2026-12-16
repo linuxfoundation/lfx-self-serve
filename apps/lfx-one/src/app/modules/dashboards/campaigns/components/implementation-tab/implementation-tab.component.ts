@@ -16669,7 +16669,7 @@ export class ImplementationTabComponent implements OnInit {
       if (this.googleDemandGenAudienceEnabled() === false) {
         return {
           kind: 'restricted',
-          message: `Only the LF marketing team can target a Google Ads Audience on Demand Gen, because every foundation shares one Google Ads account. Remove ${held} on this brief to create the campaign, or ask the LF marketing team to add ${them}.`,
+          message: `Only the LF marketing team can target a Google Ads Audience on Demand Gen, because every foundation shares one Google Ads account. Remove ${held} on this brief, then set demographics on any ad group left without an audience (#7219), to create the campaign. Or ask the LF marketing team to create it.`,
         };
       }
       // `unknown` is treated like a failure, as the bidding block records: nothing else starts the read.

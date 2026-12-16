@@ -7825,7 +7825,7 @@ export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD =
  * #7219): anyone who can create the campaign can set demographics, so the advice names those first.
  */
 export const GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD_DEMOGRAPHICS_ONLY =
-  'Every Demand Gen ad group needs an audience: with none, only the locations limit who sees its ads. Set demographics on each ad group to create the campaign, or ask the LF marketing team to pick an Audience.';
+  'Every Demand Gen ad group needs an audience: with none, only the locations limit who sees its ads. Set demographics on each ad group to create the campaign, or ask the LF marketing team to create it with an Audience.';
 
 /** The note under the split when the single ad group's Audience is kept but not sent because the campaign is split (#5244). */
 export const GOOGLE_DEMAND_GEN_AUDIENCE_HELD_WHILE_SPLIT =
