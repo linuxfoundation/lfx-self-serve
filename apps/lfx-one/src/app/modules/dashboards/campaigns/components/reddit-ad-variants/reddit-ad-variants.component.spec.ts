@@ -23,8 +23,8 @@ describe('RedditAdVariantsComponent', () => {
     fixture.detectChanges();
   });
 
-  it('edits a headline, keeping the body as preview text, then adds and removes a variant', () => {
-    expect(query('reddit-ad-variants-body-0')?.textContent).toContain('Brief body');
+  it('edits a headline without showing an older brief body, then adds and removes a variant', () => {
+    expect(fixture.nativeElement.textContent).not.toContain('Brief body');
     fixture.debugElement.query(By.css('[data-testid="reddit-ad-variants-headline-0"]')).triggerEventHandler('valueChange', 'Edited');
     query('reddit-ad-variants-add')?.querySelector('button')?.click();
     fixture.detectChanges();

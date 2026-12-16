@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { SOCIAL_AD_MIN_VARIANTS, TWITTER_GENERATED_TWEET_MAX_CHARS } from '../constants/campaign.constants';
+import { REDDIT_GENERATED_HEADLINE_MAX_CHARS, SOCIAL_AD_MIN_VARIANTS, TWITTER_GENERATED_TWEET_MAX_CHARS } from '../constants/campaign.constants';
 import { GoogleEventDayRange, SocialAdCopyField, SocialAdVariantCheckOptions } from '../interfaces/campaign.interface';
 import { trimDanglingTail } from './campaign-ad-copy.utils';
 import {
@@ -251,4 +251,22 @@ export function refineKeywordsRequired(platforms: unknown): boolean {
   // An empty list reaches the generator as Google Ads (`streamRefinedBrief`), so it needs keywords like a missing one.
   if (!Array.isArray(platforms) || platforms.length === 0) return true;
   return platforms.some((platform) => platform === 'google-ads' || platform === 'microsoft-ads');
+}
+
+/** A generated Reddit variant's one field: the headline, the only text the ad shows and campaign-service sends. */
+const REDDIT_FIELDS: readonly SocialAdCopyField[] = [{ key: 'headline', maxWidth: REDDIT_GENERATED_HEADLINE_MAX_CHARS, required: true }];
+
+/**
+ * A brief's generated Reddit variants (#7302) held to the checks the LinkedIn and Meta variants get ({@link checkSocialAdVariants}),
+ * with the headline at {@link REDDIT_GENERATED_HEADLINE_MAX_CHARS} so all of it shows beside the image. Any `body` is
+ * dropped: an image post shows only the headline and campaign-service never sends a body, so the brief no longer
+ * offers one.
+ */
+export function checkRedditGeneratedVariants(variants: readonly unknown[], event?: SocialAdVariantCheckOptions['event']): Record<string, unknown>[] {
+  const withoutBody = variants.map((variant) => {
+    if (variant === null || typeof variant !== 'object' || Array.isArray(variant)) return variant;
+    const { body: _body, ...rest } = variant as Record<string, unknown>;
+    return rest;
+  });
+  return checkSocialAdVariants(withoutBody, { fields: REDDIT_FIELDS, minVariants: SOCIAL_AD_MIN_VARIANTS, event });
 }

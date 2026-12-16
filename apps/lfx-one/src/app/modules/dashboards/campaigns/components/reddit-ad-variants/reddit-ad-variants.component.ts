@@ -11,8 +11,8 @@ import { UiInputComponent } from '@shared/uikit/input/input.component';
 /**
  * Editable Reddit ad variants on the Implement tab (#6108 row 6), seeded from the brief. The parent shows this only while
  * the deployment makes one ad per variant (`redditAdPerVariantEnabled`): then an authored post with 2 to 5 variants
- * becomes one Reddit ad per variant. Only the headline is edited; the brief's body stays as preview text, since
- * campaign-service never reads it. The parent owns the list, keeps it in the draft once edited, and holds Create.
+ * becomes one Reddit ad per variant. Only the headline is edited and shown: an older brief's body is not, since the ad
+ * shows only the headline and campaign-service never reads it (#7302). The parent owns the list, keeps it in the draft once edited, and holds Create.
  */
 @Component({
   selector: 'lfx-reddit-ad-variants',

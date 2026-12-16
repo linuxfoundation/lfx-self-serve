@@ -3752,8 +3752,6 @@ export type RedditAdVariantsCheck = 'every' | 'first' | 'none';
 /** One variant as the Reddit variants editor shows it (#6108 row 6, `redditAdVariantViews`). */
 export interface RedditAdVariantView {
   headline: string;
-  /** The brief's body, shown as preview text only: campaign-service never reads it. */
-  body: string;
   /** The trimmed headline's length in code points, as Reddit counts it. */
   length: number;
   /** How to fix the headline, or `''`: only for a headline the create reads (`RedditAdVariantsCheck`). */

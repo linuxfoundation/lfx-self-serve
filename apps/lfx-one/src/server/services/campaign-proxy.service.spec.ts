@@ -3551,7 +3551,7 @@ describe('CampaignProxyService generated copy and keywords', () => {
       const rd = (copy['reddit_promoted'] as { variants: { headline: string }[] }).variants[0].headline;
       const ma = (copy['meta_ads'] as { variants: { primary_text: string }[] }).variants[0].primary_text;
       expect(li).toBe(words(33));
-      expect(rd).toBe(words(50));
+      expect(rd).toBe(words(16));
       expect(ma.length).toBeLessThanOrEqual(META_CHAR_LIMITS.primaryText);
       expect(ma.endsWith('cloud')).toBe(true);
     });

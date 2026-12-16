@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { SocialAdCopyField } from '../interfaces/campaign.interface';
 import {
+  checkRedditGeneratedVariants,
   checkSocialAdVariants,
   checkTwitterTweetVariants,
   refineKeywordsRequired,
@@ -208,6 +209,22 @@ describe('checkTwitterTweetVariants (#7017)', () => {
     ],
   ])('%s', (_case, variants, texts) => {
     expect(checkTwitterTweetVariants(variants, JAPAN).map((variant) => variant['text'])).toEqual(texts);
+  });
+});
+
+describe('checkRedditGeneratedVariants (#7302)', () => {
+  it('drops the body and keeps a headline that fits in 100 characters', () => {
+    expect(checkRedditGeneratedVariants([{ headline: 'KubeCon Japan runs August 25-26 in Yokohama. Register now.', body: 'unsent' }], JAPAN)).toEqual([
+      { headline: 'KubeCon Japan runs August 25-26 in Yokohama. Register now.' },
+    ]);
+  });
+
+  it('cuts a longer headline back to its last whole sentence within 100 characters', () => {
+    const [variant] = checkRedditGeneratedVariants(
+      [{ headline: `KubeCon Japan is in Yokohama. ${'Meet the maintainers of every project. '.repeat(3)}` }],
+      JAPAN
+    );
+    expect(variant['headline']).toBe('KubeCon Japan is in Yokohama. Meet the maintainers of every project.');
   });
 });
 
