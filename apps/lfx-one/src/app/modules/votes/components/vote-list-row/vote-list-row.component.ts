@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DOCUMENT } from '@angular/common';
-import { Component, computed, inject, input, output, Signal } from '@angular/core';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
+import { Component, computed, inject, input, output, PLATFORM_ID, Signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { PollStatus } from '@lfx-one/shared';
 import { VOTE_DEADLINE_TONE, VOTE_LIST_ROW_INTERACTIVE_SELECTOR, VOTE_LIST_ROW_MIDDLE_KIND, VOTE_METHOD_LABELS } from '@lfx-one/shared/constants';
@@ -28,6 +28,7 @@ import { TooltipModule } from 'primeng/tooltip';
 export class VoteListRowComponent {
   // === Injections ===
   private readonly document = inject(DOCUMENT);
+  private readonly platformId = inject(PLATFORM_ID);
 
   // === Inputs ===
   public readonly view = input.required<VoteListRowView<VoteTableRow>>();
@@ -51,9 +52,10 @@ export class VoteListRowComponent {
   // === Protected Methods ===
   /**
    * Opens the vote from a click on the row (#7201), unless the click started on one of the row's own controls (the title, group
-   * link, projected actions or info button do their own thing) or ended a text selection. Only browser clicks reach here (SSR-safe).
+   * link, projected actions or info button do their own thing) or ended a text selection.
    */
   protected onRowClick(event: MouseEvent): void {
+    if (!isPlatformBrowser(this.platformId)) return;
     const target = event.target instanceof Element ? event.target : null;
     const control = target?.closest(VOTE_LIST_ROW_INTERACTIVE_SELECTOR);
     if (control && (event.currentTarget as Element | null)?.contains(control)) return;

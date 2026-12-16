@@ -334,9 +334,9 @@ describe('getVoteListRowMiddle (#7101)', () => {
   });
 
   it.each([
-    ['date and change allowed', { response_submitted_at: '2026-05-30T15:00:00Z' }, 'May 30 · you can change it until it closes'],
+    ['date and vote-wide change setting allowed', { response_submitted_at: '2026-05-30T15:00:00Z' }, 'May 30 · review your ballot to check if you can edit it'],
     ['date, changes not allowed', { response_submitted_at: '2026-05-30T15:00:00Z', allow_vote_change: false }, 'May 30'],
-    ['change allowed, no date', {}, 'You can change it until it closes'],
+    ['change setting allowed, no date', {}, 'Review your ballot to check if you can edit it'],
     ['neither', { allow_vote_change: false }, null],
     ['unparseable date, changes not allowed', { response_submitted_at: 'not-a-date', allow_vote_change: false }, null],
   ])('shows "You voted" with %s', (_case, overrides: Partial<Vote>, secondary) => {
@@ -351,7 +351,7 @@ describe('getVoteListRowMiddle (#7101)', () => {
   it.each([
     ['a saved date', '2026-05-30T15:00:00Z', 'May 30'],
     ['no date', undefined, null],
-  ])('omits the change promise for a read-only voter with %s', (_case, response_submitted_at, secondary) => {
+  ])('omits edit guidance for a read-only voter with %s', (_case, response_submitted_at, secondary) => {
     const row = vote({ response_status: VoteResponseStatus.RESPONDED, allow_vote_change: true, response_submitted_at });
     expect(getVoteListRowMiddle(row, computeVoteRowParticipation(row), true, 'UTC', true).secondary).toBe(secondary);
   });
@@ -431,8 +431,8 @@ describe('getVoteListRowAction (#7201)', () => {
 
   it.each<[string, Partial<Vote>, VoteListRowActionContext, VoteListRowActionKind]>([
     ['an open vote awaiting the ballot', { response_status: VoteResponseStatus.AWAITING_RESPONSE }, voter, VOTE_LIST_ROW_ACTION.VOTE],
-    ['a voted ballot that allows changes', { ...responded, allow_vote_change: true }, voter, VOTE_LIST_ROW_ACTION.CHANGE_VOTE],
-    ['a voted ballot without the setting (legacy, allowed)', { ...responded }, voter, VOTE_LIST_ROW_ACTION.CHANGE_VOTE],
+    ['a submitted ballot with the vote-wide change setting on', { ...responded, allow_vote_change: true }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
+    ['a submitted ballot without the vote-wide setting', { ...responded }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
     ['a voted ballot that is final', { ...responded, allow_vote_change: false }, voter, VOTE_LIST_ROW_ACTION.REVIEW],
     [
       'a voted ballot seen read-only (impersonation)',
@@ -458,13 +458,6 @@ describe('getVoteListRowAction (#7201)', () => {
     ['a manager unknown status', { status: 'archived' as PollStatus }, manager, VOTE_LIST_ROW_ACTION.RESULTS],
   ])('%s', (_case, overrides, actionContext, expected) => {
     expect(getVoteListRowAction(vote(overrides), actionContext)).toBe(expected);
-  });
-
-  it('never offers Change vote on a final ballot, whoever is looking', () => {
-    const final = vote({ ...responded, allow_vote_change: false });
-    for (const ballotReadOnly of [true, false]) {
-      expect(getVoteListRowAction(final, { ...voter, ballotReadOnly })).not.toBe(VOTE_LIST_ROW_ACTION.CHANGE_VOTE);
-    }
   });
 });
 

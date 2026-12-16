@@ -12,7 +12,7 @@ import {
   VOTE_DEADLINE_TONE,
   VOTE_DEADLINE_URGENT_HOURS,
   VOTE_LIST_BALLOT_DATE_FORMAT,
-  VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL,
+  VOTE_LIST_CHECK_BALLOT_EDIT_LABEL,
   VOTE_LIST_DEADLINE_DATE_FORMAT,
   VOTE_LIST_GROUP_LABELS,
   VOTE_LIST_NEW_WINDOW_HOURS,
@@ -130,7 +130,7 @@ export function isVoteNew(vote: Vote, nowMs: number): boolean {
  * state, the project and foundation lenses show turnout.
  * @description A draft reads "Not sent yet". In the Me lens an open vote awaiting the viewer's ballot reads "Waiting for your vote",
  * with "X of Y members have voted" when counts are known; one the viewer voted on reads "You voted" with the ballot date in
- * `timeZone` and, when the vote allows changes, "you can change it until it closes". Otherwise known counts read "X of Y voted",
+ * `timeZone` and, when the vote allows changes, where to check editing availability. Otherwise known counts read "X of Y voted",
  * with a turnout bar only for a manager's open vote, and unknown counts fall back to the participation label (e.g. "Unavailable").
  * @param participation - The row's `computeVoteRowParticipation` summary, which owns the count rules
  * @param ballotReadOnly - Suppress edit guidance for read-only viewers, including Admin Mode impersonation
@@ -175,10 +175,9 @@ export function getVoteListRowMiddle(
 /**
  * Primary action button of a redesigned votes-list row (#7201).
  * @description Managers: a draft is Edit, an open vote View, anything else Results. Voters: a closed vote is Results; in the Me lens an
- * open vote awaiting the viewer's ballot is Vote (View for a read-only viewer, who can't cast it), and one they voted on is Change vote
- * when the ballot permits changes (`isVoteChangeAllowed`) and the viewer isn't read-only, else Review. Other open votes are View; a
- * draft or unknown status has none.
- * The Me lens gate matches `getVoteListRowMiddle`, so the button and the middle column tell the same story.
+ * open vote awaiting the viewer's ballot is Vote (View for a read-only viewer, who can't cast it); a submitted ballot is Review.
+ * The list does not know the voter's edit eligibility. The drawer checks the ballot response. Other open votes are View; a draft or
+ * unknown status has no action.
  */
 export function getVoteListRowAction(vote: Vote, context: VoteListRowActionContext): VoteListRowActionKind {
   const status = normalizePollStatus(vote.status);
@@ -191,9 +190,7 @@ export function getVoteListRowAction(vote: Vote, context: VoteListRowActionConte
   if (status === PollStatus.ENDED) return VOTE_LIST_ROW_ACTION.RESULTS;
   if (status !== PollStatus.ACTIVE) return VOTE_LIST_ROW_ACTION.NONE;
   if (context.meLens && isVoteAwaitingMyBallot(vote)) return context.ballotReadOnly ? VOTE_LIST_ROW_ACTION.VIEW : VOTE_LIST_ROW_ACTION.VOTE;
-  if (context.meLens && isVoteBallotReviewable(vote)) {
-    return !context.ballotReadOnly && isVoteChangeAllowed(vote) ? VOTE_LIST_ROW_ACTION.CHANGE_VOTE : VOTE_LIST_ROW_ACTION.REVIEW;
-  }
+  if (context.meLens && isVoteBallotReviewable(vote)) return VOTE_LIST_ROW_ACTION.REVIEW;
   return VOTE_LIST_ROW_ACTION.VIEW;
 }
 
@@ -278,13 +275,13 @@ function formatInZone(ms: number, timeZone: string, format: string): string | nu
   }
 }
 
-/** "Dec 7 · you can change it until it closes", "Dec 7", "You can change it until it closes", or null. */
+/** The recorded ballot date and, when applicable, where to check edit eligibility. */
 function votedSecondaryLine(vote: Vote, timeZone: string, ballotReadOnly: boolean): string | null {
   const date = formatVoteListBallotDate(vote.response_submitted_at, timeZone);
   const changeAllowed = !ballotReadOnly && isVoteChangeAllowed(vote);
-  if (date && changeAllowed) return `${date} · ${VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL}`;
+  if (date && changeAllowed) return `${date} · ${VOTE_LIST_CHECK_BALLOT_EDIT_LABEL}`;
   if (date) return date;
-  if (changeAllowed) return VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL.charAt(0).toUpperCase() + VOTE_LIST_CHANGE_UNTIL_CLOSE_LABEL.slice(1);
+  if (changeAllowed) return VOTE_LIST_CHECK_BALLOT_EDIT_LABEL.charAt(0).toUpperCase() + VOTE_LIST_CHECK_BALLOT_EDIT_LABEL.slice(1);
   return null;
 }
 

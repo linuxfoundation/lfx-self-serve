@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, signal } from '@angular/core';
+import { Component, PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
@@ -248,6 +248,17 @@ describe('VoteListRowComponent', () => {
   });
 
   describe('whole-row open (#7201)', () => {
+    it('does not access browser selection or open the row on the server platform', async () => {
+      TestBed.overrideProvider(PLATFORM_ID, { useValue: 'server' });
+      await render();
+      const getSelection = vi.spyOn(document, 'getSelection');
+
+      el('votes-row-v1')!.click();
+
+      expect(getSelection).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.viewed).toEqual([]);
+    });
+
     it('opens the vote once from a click on the row outside its controls', async () => {
       await render();
 

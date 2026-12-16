@@ -180,13 +180,13 @@ describe('VotesTableComponent — rows chrome', () => {
         allow_vote_change: true,
       });
       await render(meLens({ votes: [responded], listTab: 'active' }));
-      expect(fixture.nativeElement.textContent).toContain('you can change it until it closes');
+      expect(fixture.nativeElement.textContent).toContain('review your ballot to check if you can edit it');
 
       TestBed.inject(UserService).impersonating.set(true);
       fixture.detectChanges();
       await fixture.whenStable();
       expect(fixture.nativeElement.textContent).toContain('You voted');
-      expect(fixture.nativeElement.textContent).not.toContain('you can change it until it closes');
+      expect(fixture.nativeElement.textContent).not.toContain('review your ballot to check if you can edit it');
     });
 
     it.each([PollStatus.ACTIVE, PollStatus.DISABLED, PollStatus.ENDED])('shows early-close information only for ended votes (%s)', async (status) => {
@@ -495,7 +495,7 @@ describe('VotesTableComponent — rows chrome', () => {
     const managed = (uid: string, overrides: Partial<Vote> = {}): Vote =>
       groupedVote(uid, 2 * DAY, { writer: true, response_status: undefined, ...counted, ...overrides });
 
-    it('gives voters Vote, Change vote, Review or Results by ballot state, each opening only its own target', async () => {
+    it('opens the ballot from Vote or Review and opens Results for ended votes', async () => {
       await voterRows([
         groupedVote('waiting', 3 * DAY),
         groupedVote('changeable', 2 * DAY, { response_status: VoteResponseStatus.RESPONDED, allow_vote_change: true }),
@@ -505,8 +505,8 @@ describe('VotesTableComponent — rows chrome', () => {
 
       expect(actions('waiting')).toEqual(['cast', 'more']);
       expect(label('votes-cast-waiting')).toBe('Vote');
-      expect(actions('changeable')).toEqual(['change-vote', 'more']);
-      expect(label('votes-change-vote-changeable')).toBe('Change vote');
+      expect(actions('changeable')).toEqual(['review', 'more']);
+      expect(label('votes-review-changeable')).toBe('Review');
       expect(actions('locked')).toEqual(['review', 'more']);
       expect(label('votes-review-locked')).toBe('Review');
       expect(actions('closed')).toEqual(['results', 'more']);
@@ -516,7 +516,7 @@ describe('VotesTableComponent — rows chrome', () => {
       fixture.componentInstance.viewVote.subscribe((uid) => viewed.push(uid));
       fixture.componentInstance.viewResults.subscribe((uid) => results.push(uid));
       control('votes-cast-waiting').click();
-      control('votes-change-vote-changeable').click();
+      control('votes-review-changeable').click();
       control('votes-review-locked').click();
       control('votes-results-closed').click();
 
@@ -524,7 +524,7 @@ describe('VotesTableComponent — rows chrome', () => {
       expect(results).toEqual(['closed']);
     });
 
-    it('offers View or Review, never Vote or Change vote, while impersonating in Admin Mode', async () => {
+    it('offers View or Review, never Vote, while impersonating in Admin Mode', async () => {
       TestBed.inject(UserService).impersonating.set(true);
       await voterRows([
         groupedVote('waiting', 3 * DAY),

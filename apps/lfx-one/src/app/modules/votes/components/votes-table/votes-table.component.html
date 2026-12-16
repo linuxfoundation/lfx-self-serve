@@ -607,17 +607,6 @@
           [attr.data-testid]="'votes-cast-' + view.row.uid">
         </lfx-button>
       }
-      @case (rowAction.CHANGE_VOTE) {
-        <lfx-button
-          label="Change vote"
-          severity="secondary"
-          [outlined]="true"
-          size="small"
-          [styleClass]="actionButtonClass()"
-          (onClick)="onViewVote(view.row.uid)"
-          [attr.data-testid]="'votes-change-vote-' + view.row.uid">
-        </lfx-button>
-      }
       @case (rowAction.REVIEW) {
         <lfx-button
           label="Review"
