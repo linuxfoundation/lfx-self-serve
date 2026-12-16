@@ -89,7 +89,7 @@ describe('MailingListDashboardComponent service visibility', () => {
       expect(getMailingListsByProject).toHaveBeenCalledWith('p-1');
       expect(getServicesByProject).toHaveBeenCalledWith('p-1');
     }
-    return { fixture, component, getServicesByProject, getInheritedServices, getMyMailingLists, element };
+    return { fixture, component, getServicesByProject, getInheritedServices, getMailingListsByProject, getMyMailingLists, element };
   }
 
   it('shows readable lists when no service is visible to the caller', async () => {
@@ -183,7 +183,12 @@ describe('MailingListDashboardComponent service visibility', () => {
   });
 
   it('tells readers why Join is hidden outside Me and retries without the cache', async () => {
-    const { fixture, element, getMyMailingLists } = await createComponent({ services: [service], lists, initialMembershipFailure: true });
+    const { fixture, element, getMyMailingLists, getMailingListsByProject } = await createComponent({
+      services: [service],
+      lists,
+      initialMembershipFailure: true,
+    });
+    const region = element.querySelector<HTMLElement>('[role="region"]')!;
 
     expect(element.querySelector('[data-testid="mailing-list-membership-notice"] [role="alert"]')?.textContent).toContain(
       'Unable to check your subscriptions, so Join is hidden.'
@@ -198,7 +203,17 @@ describe('MailingListDashboardComponent service visibility', () => {
     expect(getMyMailingLists).toHaveBeenCalledTimes(2);
     expect(getMyMailingLists).toHaveBeenLastCalledWith({ skipCache: true });
     expect(element.querySelector('[data-testid="mailing-list-membership-notice"]')).toBeNull();
-    expect(document.activeElement).toBe(element.querySelector('[role="region"]'));
+    // Only memberships reload: refetching project lists would swap the page for a spinner and drop focus.
+    expect(getMailingListsByProject).toHaveBeenCalledTimes(1);
+    expect(region.isConnected).toBe(true);
+    expect(document.activeElement).toBe(region);
+  });
+
+  it('keeps the Join notice off an empty project, where no Join could appear', async () => {
+    const { element } = await createComponent({ services: [service], lists: [], initialMembershipFailure: true });
+
+    expect(element.querySelector('[data-testid="mailing-list-project-empty-state"]')).not.toBeNull();
+    expect(element.querySelector('[data-testid="mailing-list-membership-notice"]')).toBeNull();
   });
 
   it('restores focus to the notice Retry after a repeated failure outside Me', async () => {

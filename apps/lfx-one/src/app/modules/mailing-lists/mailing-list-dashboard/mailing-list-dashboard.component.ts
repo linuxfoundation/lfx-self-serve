@@ -28,7 +28,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { MessageService } from 'primeng/api';
 import { SkeletonModule } from 'primeng/skeleton';
-import { BehaviorSubject, catchError, combineLatest, debounceTime, distinctUntilChanged, finalize, of, startWith, switchMap, tap } from 'rxjs';
+import { BehaviorSubject, catchError, combineLatest, debounceTime, distinctUntilChanged, finalize, merge, of, startWith, Subject, switchMap, tap } from 'rxjs';
 
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { MailingListTableComponent } from '../components/mailing-list-table/mailing-list-table.component';
@@ -74,6 +74,8 @@ export class MailingListDashboardComponent {
   public mailingListsLoading = signal<boolean>(true);
   public servicesLoaded = signal<boolean>(false);
   public refresh = new BehaviorSubject<void>(undefined);
+  /** Re-reads memberships only, so a Retry does not swap the page for the project-list spinner and drop focus. */
+  private readonly membershipReload = new Subject<void>();
 
   // Signals derived from form control valueChanges
   private readonly searchTerm: Signal<string> = this.initSearchTerm();
@@ -97,9 +99,14 @@ export class MailingListDashboardComponent {
   // Complex computed/toSignal signals
   public readonly project: Signal<ProjectContext | null> = this.initProject();
   protected readonly canWrite = this.projectContextService.canWrite;
-  /** Readers lose Join when memberships fail to load; maintainers and board members never see Join, so they need no notice. */
+  /** Readers lose Join on listed mailing lists when memberships fail to load; maintainers, board members and empty projects never show Join, so they need no notice. */
   protected readonly showMembershipNotice: Signal<boolean> = computed(
-    () => !this.isMeLens() && this.myMailingListsError() && !this.canWrite() && this.personaService.currentPersona() !== 'board-member'
+    () =>
+      !this.isMeLens() &&
+      this.myMailingListsError() &&
+      this.mailingLists().length > 0 &&
+      !this.canWrite() &&
+      this.personaService.currentPersona() !== 'board-member'
   );
   public readonly mailingLists: Signal<GroupsIOMailingList[]> = this.initMailingLists();
   private readonly indexedMyMailingLists = this.initMyMailingLists();
@@ -178,7 +185,7 @@ export class MailingListDashboardComponent {
   protected retryMyMailingLists(): void {
     // Move focus before the error branch (and its Retry button) disappears.
     this.membershipContent()?.nativeElement.focus();
-    this.refreshMailingLists();
+    this.membershipReload.next();
   }
 
   // Private initializer functions
@@ -450,7 +457,7 @@ export class MailingListDashboardComponent {
    */
   private initMyMailingLists(): Signal<MyMailingList[]> {
     return toSignal(
-      this.refresh.pipe(
+      merge(this.refresh, this.membershipReload).pipe(
         switchMap((_, index) => {
           this.myMailingListsLoading.set(true);
           this.myMailingListsError.set(false);
