@@ -229,12 +229,15 @@ describe('publicMeetingToCalendarEvents', () => {
       vi.useRealTimers();
     });
 
+    const weeklyOnMonday = (): MeetingRecurrence =>
+      ({ type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2', end_times: null, end_date_time: null }) as unknown as MeetingRecurrence;
+
     // Series start is 10:00 America/New_York but the real (cancelled) occurrences are at 10:30, so the expanded
     // ids never equal the cancelled ids.
     const driftedWeekly = (): PublicCalendarMeeting =>
       publicMeeting({
         start_time: '2026-05-04T14:00:00Z',
-        recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2' } as MeetingRecurrence,
+        recurrence: weeklyOnMonday(),
         cancelled_occurrences: ['1797867000', '1798471800'],
       });
 
@@ -249,6 +252,15 @@ describe('publicMeetingToCalendarEvents', () => {
       expect(cancelled.every((e) => resolveMeetingCalendarClickRoute(e.extendedProps!) === null)).toBe(true);
       expect(events.filter((e) => !e.extendedProps?.cancelled && ['2026-12-21', '2026-12-28'].includes(String(e.start).slice(0, 10)))).toEqual([]);
       expect(events.some((e) => !e.extendedProps?.cancelled && e.start === '2027-01-04T15:00:00.000Z')).toBe(true);
+    });
+
+    it('drops a later drifted live date on a cancelled day once the cancelled time has started', () => {
+      // Real occurrence 10:30 ET (already started at 10:45), series time drifted later to 11:00 ET.
+      vi.useFakeTimers({ now: new Date('2026-12-21T15:45:00Z'), toFake: ['Date'] });
+
+      const events = publicMeetingToCalendarEvents({ ...driftedWeekly(), start_time: '2026-05-04T15:00:00Z' });
+
+      expect(events.filter((e) => !e.extendedProps?.cancelled && String(e.start).startsWith('2026-12-21'))).toEqual([]);
     });
 
     it('leaves cancelled dates out of the grid entries and the ics', () => {

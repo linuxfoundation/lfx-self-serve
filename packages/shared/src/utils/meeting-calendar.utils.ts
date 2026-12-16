@@ -524,27 +524,36 @@ function resolvePublicMeetingOccurrences(meeting: PublicCalendarMeeting, now = n
   if (!meeting.recurrence) return [];
 
   const expanded = expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, now, meeting.timezone);
-  const cancelled = buildUpcomingCancelledOccurrences(meeting, now);
-  if (!cancelled.length) return expanded;
+  const cancelledDates = parseCancelledOccurrenceDates(meeting.cancelled_occurrences);
+  if (!cancelledDates.length) return expanded;
 
-  const cancelledDays = new Set(cancelled.map((occ) => getLocalDayKey(new Date(occ.start_time), meeting.timezone)));
+  // Days of every cancelled id, past ones included: a drifted expanded date can still be upcoming on a day whose
+  // cancelled occurrence has already started.
+  const cancelledDays = new Set(cancelledDates.map((date) => getLocalDayKey(date, meeting.timezone)));
+  const cancelled = cancelledDates
+    .filter((date) => date >= now)
+    .map((date) => ({
+      occurrence_id: String(Math.floor(date.getTime() / 1000)),
+      start_time: date.toISOString(),
+      duration: meeting.duration,
+      status: 'cancel',
+    }));
   return [...expanded.filter((occ) => !cancelledDays.has(getLocalDayKey(new Date(occ.start_time), meeting.timezone))), ...cancelled].sort(
     (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time)
   );
 }
 
-/** Cancelled occurrence ids (Unix seconds, the Zoom convention) that are still upcoming, as cancelled occurrences. */
-function buildUpcomingCancelledOccurrences(meeting: PublicCalendarMeeting, now: Date): MeetingOccurrenceSummary[] {
-  return (meeting.cancelled_occurrences ?? []).flatMap((id) => {
+/** Cancelled occurrence ids (Unix seconds, the Zoom convention) as valid dates; unparseable ids are skipped. */
+function parseCancelledOccurrenceDates(cancelledOccurrences?: string[]): Date[] {
+  return (cancelledOccurrences ?? []).flatMap((id) => {
     const seconds = Number(id);
-    if (!Number.isFinite(seconds)) return [];
-    const start = new Date(seconds * 1000);
-    if (isNaN(start.getTime()) || start < now) return [];
-    return [{ occurrence_id: id, start_time: start.toISOString(), duration: meeting.duration, status: 'cancel' }];
+    if (!id || !Number.isFinite(seconds)) return [];
+    const date = new Date(seconds * 1000);
+    return isNaN(date.getTime()) ? [] : [date];
   });
 }
 
-/** `YYYY-M-D` of a date in the given timezone, falling back to UTC when the timezone is missing or invalid. */
+/** `year-month-day` (month 0-based) of a date in the given timezone, falling back to UTC when the timezone is missing or invalid. */
 function getLocalDayKey(date: Date, timezone?: string): string {
   let parts: LocalParts;
   try {
