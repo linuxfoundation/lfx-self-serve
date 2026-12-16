@@ -311,6 +311,14 @@ describe('ProgramDetailHeaderComponent — accept mentor requests', () => {
     expect(toggleInput()?.checked).toBe(true);
   });
 
+  it('puts the id on the switch input alone, so the label names and toggles it', () => {
+    render({ acceptMentorRequests: false });
+    const matches = el().querySelectorAll('#mentorship-program-detail-mentor-requests-toggle');
+
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toBe(toggleInput());
+  });
+
   it('reads a program without the setting as off', async () => {
     render({});
     await settleModel();

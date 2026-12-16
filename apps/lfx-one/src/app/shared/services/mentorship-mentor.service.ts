@@ -49,7 +49,8 @@ export class MentorshipMentorService {
 
   /**
    * Programs a request found gone (404) or no longer taking mentor requests (422) this session. The picker lists them disabled,
-   * since a page it already read still holds them.
+   * since a page it already read still holds them. A program a later open-programs read lists again is open again, so that
+   * read clears its mark.
    */
   public readonly unavailableProgramIds = this.unavailableProgramIdsSignal.asReadonly();
 
@@ -98,15 +99,17 @@ export class MentorshipMentorService {
   /**
    * One page of published programs taking mentor requests for the request picker, optionally narrowed by name. Rethrows; the
    * picker shows the failure. The search is typed text, so it goes through `strictHttpParams`: the
-   * default codec leaves `+` bare and Express would read `C++` as `C  `.
+   * default codec leaves `+` bare and Express would read `C++` as `C  `. Upstream lists only programs whose requests are
+   * open, so a program on the page loses any unavailable mark, as after its Program Admin turns requests back on.
    */
   public getOpenPrograms(query: MentorshipMentorOpenProgramsQuery = {}): Observable<MentorshipMentorOpenProgramsResponse> {
     let params = strictHttpParams();
     if (query.search) params = params.set('search', query.search);
     if (query.offset) params = params.set('offset', String(query.offset));
-    return this.http
-      .get<MentorshipMentorOpenProgramsResponse>('/api/mentorship/mentor/open-programs', { params })
-      .pipe(catchError(this.rethrowError('getOpenPrograms')));
+    return this.http.get<MentorshipMentorOpenProgramsResponse>('/api/mentorship/mentor/open-programs', { params }).pipe(
+      tap((response) => this.clearUnavailablePrograms(response.data.map((program) => program.id))),
+      catchError(this.rethrowError('getOpenPrograms'))
+    );
   }
 
   /** The signed-in mentor's program requests, cached for the session. Rethrows so the profile drawer can show a failed state with Retry. */
@@ -207,6 +210,12 @@ export class MentorshipMentorService {
   public reviewMenteeTask(taskId: string, status: MentorshipMentorTaskReviewDecision, reason?: string): Observable<void> {
     const body: MentorshipMentorTaskReviewUpdate = reason ? { status, reason } : { status };
     return this.http.patch<void>(`/api/mentorship/mentor/tasks/${encodeURIComponent(taskId)}/review`, body).pipe(take(1));
+  }
+
+  /** Drops the unavailable mark of each listed program; leaves the signal as it is when none of them was marked. */
+  private clearUnavailablePrograms(programIds: readonly string[]): void {
+    if (!programIds.some((programId) => this.unavailableProgramIdsSignal().includes(programId))) return;
+    this.unavailableProgramIdsSignal.update((marked) => marked.filter((programId) => !programIds.includes(programId)));
   }
 
   private rethrowError(label: string) {

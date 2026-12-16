@@ -19,7 +19,7 @@
       <lfx-mentorship-program-meta dateLabel="Created" [date]="program().createdOn" [submitter]="submitter()" />
       <div class="flex flex-col gap-1" data-testid="mentorship-program-detail-mentor-requests">
         <lfx-toggle
-          id="mentorship-program-detail-mentor-requests-toggle"
+          [id]="'mentorship-program-detail-mentor-requests-toggle'"
           [checked]="acceptMentorRequests()"
           (checkedChange)="mentorRequestsChange.emit($event)"
           [disabled]="mentorRequestsBusy()"
