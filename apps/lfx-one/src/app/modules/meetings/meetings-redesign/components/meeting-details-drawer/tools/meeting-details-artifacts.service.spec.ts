@@ -84,6 +84,21 @@ describe('MeetingDetailsArtifactsService', () => {
     expect(consoleError).toHaveBeenCalledWith('Failed to load the past meeting summary:', expect.any(HttpErrorResponse));
   });
 
+  it('shows the other artifacts at once and picks up a restored recording link once the index returns it', async () => {
+    hostRestored.set(new Map([['synthetic-meeting-1762362000000', new Set<PastMeetingArtifactKind>(['recording'])]]));
+    meetingService['getPastMeetingRecording'].mockImplementation((_id: string, options?: { waitForRestoredLink?: boolean }) =>
+      options?.waitForRestoredLink
+        ? of({ sessions: [{ total_size: 1, share_url: 'https://zoom.example/back' }] })
+        : of({ deleted_at: '2026-12-07T12:00:00Z', sessions: [] })
+    );
+    const service = await create();
+
+    expect(meetingService['getPastMeetingRecording']).toHaveBeenCalledWith('synthetic-meeting-1762362000000');
+    expect(meetingService['getPastMeetingRecording']).toHaveBeenCalledWith('synthetic-meeting-1762362000000', { waitForRestoredLink: true });
+    expect(service.artifacts()?.recordingUrl).toBe('https://zoom.example/back');
+    expect(service.recordingDeleted()).toBe(false);
+  });
+
   it('lets a restore outrank a tombstone the index has not dropped yet, and fetches the artifacts again on reload', async () => {
     meetingService['getPastMeetingRecording'].mockReturnValue(of({ deleted_at: '2026-12-07T12:00:00Z', sessions: [] }));
     const service = await create();

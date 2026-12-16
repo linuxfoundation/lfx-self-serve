@@ -1267,7 +1267,7 @@ export class MeetingCardComponent implements OnInit {
     runInInjectionContext(this.injector, () => {
       const pastMeetingId = getPastMeetingResourceId(this.meetingInput());
       toSignal(
-        this.meetingService.getPastMeetingRecording(pastMeetingId).pipe(
+        this.meetingService.getPastMeetingRecording(pastMeetingId, { waitForRestoredLink: true }).pipe(
           catchError(() => of(null)),
           tap((recording) => this.recording.set(recording))
         ),

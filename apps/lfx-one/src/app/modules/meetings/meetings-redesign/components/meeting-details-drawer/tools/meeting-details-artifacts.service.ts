@@ -13,7 +13,7 @@ import {
   isPastMeetingCalendarRow,
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
-import { catchError, forkJoin, map, Observable, of, OperatorFunction, startWith, switchMap } from 'rxjs';
+import { catchError, concat, forkJoin, map, Observable, of, OperatorFunction, startWith, switchMap } from 'rxjs';
 
 import { MeetingDetailsContext } from '../meeting-details.context';
 import { MeetingDetailsSource } from '../meeting-details.source';
@@ -120,6 +120,24 @@ export class MeetingDetailsArtifactsService {
               recordingDeleted: isPastMeetingArtifactDeleted(recording),
               transcriptDeleted: isPastMeetingArtifactDeleted(transcript),
             })
+          ),
+          // A restored recording whose link the index has not returned yet is looked up again on its own, so the transcript and summary are not held up.
+          switchMap((data) =>
+            !data.recordingUrl && this.restoredInHost('recording')
+              ? concat(
+                  of(data),
+                  this.meetingService.getPastMeetingRecording(pastMeetingId, { waitForRestoredLink: true }).pipe(
+                    this.orNull('recording'),
+                    map(
+                      (recording): MeetingDetailsArtifactData => ({
+                        ...data,
+                        recordingUrl: isPastMeetingArtifactDeleted(recording) ? null : getLargestSessionShareUrl(recording),
+                        recordingDeleted: isPastMeetingArtifactDeleted(recording),
+                      })
+                    )
+                  )
+                )
+              : of(data)
           ),
           startWith(undefined)
         );
