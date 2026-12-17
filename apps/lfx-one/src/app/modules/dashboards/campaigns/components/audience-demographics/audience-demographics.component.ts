@@ -46,8 +46,11 @@ export class AudienceDemographicsComponent {
   protected readonly genderBuckets = computed(() => this.data()?.gender ?? []);
   protected readonly deviceBuckets = computed(() => this.data()?.device ?? []);
   protected readonly pulledAt = computed(() => this.data()?.pulledAt ?? '');
-  // Google's audience read stops at 30 days: a longer pick says which window the panel covers (#7384).
-  protected readonly windowNote = computed(() => googleInsightsWindowNote('Audience figures', this.days(), this.data()?.days));
+  // Google's audience read stops at 30 days: a longer pick says which window the panel covers (#7384). Nothing while a read
+  // is in flight or after it failed, so an earlier window's data never speaks for the new pick.
+  protected readonly windowNote = computed(() =>
+    this.loading() || this.error() ? null : googleInsightsWindowNote('Audience figures', this.days(), this.data()?.days)
+  );
 
   private readonly refreshInputs = computed(() => ({ days: this.days(), projectSlug: this.projectSlug() }));
 
