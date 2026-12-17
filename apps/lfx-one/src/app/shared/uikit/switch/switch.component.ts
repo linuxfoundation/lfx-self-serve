@@ -95,20 +95,14 @@ export class UiSwitchComponent implements ControlValueAccessor {
   private onTouchedFn?: () => void;
   /** True while focus moves from the replaced control to its replacement. */
   private swapping = false;
+  /** Created only once collapse is on, so a switch without it costs nothing. */
+  private observer?: ResizeObserver;
 
   public constructor() {
-    // The host's width changes with its container; the track's width changes with labels and fonts.
-    afterNextRender(() => {
-      if (typeof ResizeObserver === 'undefined') return;
-      const observer = new ResizeObserver(() => this.measure());
-      observer.observe(this.hostElement.nativeElement);
-      observer.observe(this.trackElement().nativeElement);
-      this.destroyRef.onDestroy(() => observer.disconnect());
-      this.document.fonts?.ready.then(() => this.measure());
-    });
     afterRenderEffect(() => {
       this.options();
-      this.collapseToSelect();
+      if (!this.collapseToSelect()) return;
+      this.observe();
       this.measure();
     });
   }
@@ -144,7 +138,8 @@ export class UiSwitchComponent implements ControlValueAccessor {
     const next = event.relatedTarget as Node | null;
     // During a swap focus briefly goes nowhere; a move to another field is still a real blur.
     if (this.swapping && !next) return;
-    if (!next || !(event.currentTarget as Node).contains(next)) this.onTouchedFn?.();
+    // Moves between the radios and the select stay inside the switch.
+    if (!next || !this.hostElement.nativeElement.contains(next)) this.onTouchedFn?.();
   }
 
   private initGroupName(): Signal<string> {
@@ -170,6 +165,16 @@ export class UiSwitchComponent implements ControlValueAccessor {
       };
       return `${base} ${width} ${sizes[this.size()]}`;
     });
+  }
+
+  private observe(): void {
+    if (this.observer || typeof ResizeObserver === 'undefined') return;
+    // The host's width changes with its container; the track's width changes with labels and fonts.
+    this.observer = new ResizeObserver(() => this.measure());
+    this.observer.observe(this.hostElement.nativeElement);
+    this.observer.observe(this.trackElement().nativeElement);
+    this.destroyRef.onDestroy(() => this.observer?.disconnect());
+    this.document.fonts?.ready.then(() => this.measure());
   }
 
   private measure(): void {

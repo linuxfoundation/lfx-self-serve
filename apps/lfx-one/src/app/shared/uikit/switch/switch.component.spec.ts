@@ -275,6 +275,20 @@ describe('UiSwitchComponent and UiSwitchOptionComponent', () => {
     const el = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
     const trigger = (): HTMLElement => el('ui-select-trigger') as HTMLElement;
 
+    it('creates no ResizeObserver for a switch without collapseToSelect', async () => {
+      observers = [];
+      const plain = TestBed.createComponent(ModelHostComponent);
+      await plain.whenStable();
+      expect(observers).toHaveLength(0);
+      plain.destroy();
+    });
+
+    it('marks the form control touched when focus moves from the radios to another field, not to the select', () => {
+      const track = el('ui-switch-track') as HTMLElement;
+      track.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: trigger() }));
+      expect(fixture.componentInstance.control.touched).toBe(false);
+    });
+
     it('keeps the options when the input is off, however narrow the host', async () => {
       fixture.componentInstance.collapse.set(false);
       await fixture.whenStable();
