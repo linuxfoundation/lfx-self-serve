@@ -4,7 +4,7 @@ description: Create votes, cast your ballot, and view results for project govern
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, governance, decisions, elections, filter, voting-type, sort]
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 intercom_collection: Votes
 ---
 
@@ -31,6 +31,8 @@ To view and cast votes, select **Votes** from the left navigation sidebar in the
 Select **Vote** to open an unanswered ballot. For an open vote you've already voted on, select **Review** to see your recorded ballot. If **Update Vote** is available, make your changes and select it to resubmit. Otherwise the drawer is read-only. You can also use your personalized ballot link when it allows changes. Select **Results** for an ended vote.
 
 To manage votes for a specific context, switch to your **Project** or **Foundation** lens using the lens switcher, then select **Votes** from the left navigation sidebar (route: `/project/votes` or `/foundation/votes`). The dashboard opens on **Open** or **Active**, depending on the layout. Use **Closed** or **Ended** for ended votes and **All** for every status. In the redesigned layout, **Drafts** is only available if you can manage votes. In the legacy layout, the tab is called **Draft**.
+
+In the redesigned layout, a closed vote whose results you can see shows its outcome in place of the turnout line once it loads. The tag reads **Passed** or **Did not pass** for a Majority vote with one question, and **Decided** for other voting methods and for votes with several questions. A short tally follows, such as "11 Yes · 1 abstain", "Winner: Option B" or "2 questions". In the **Me** lens the line ends with "you voted" or "you didn't vote"; in the Project and Foundation lenses it ends with the turnout, such as "92% turnout". While a vote's results are still held, it shows **Results pending**. Select **Results** for the full breakdown.
 
 In the Project and Foundation lenses, selecting the current status tab again keeps your current page, unless a closing-soon shortcut is selected. Selecting a different status returns to the first page and loads matching votes.
 
