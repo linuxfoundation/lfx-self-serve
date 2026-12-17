@@ -19,6 +19,7 @@ import type {
   PlatformAudienceSection,
   PlatformAudienceView,
 } from '../interfaces/campaign-optimize.interface';
+import { linkedInAudienceValueLabel } from './campaign-linkedin-audience.utils';
 
 /** The counters every audience bucket carries, read defensively off the unvalidated wire. */
 interface AudienceCounters {
@@ -81,7 +82,12 @@ export function toPlatformAudienceView<P extends PlatformAudiencePanelPlatform>(
       // LinkedIn reports cost as costInUsd, and every counter as an estimate.
       view.currency = 'USD';
       view.approximate = linkedIn.approximate !== false;
-      pending = bucketsOf(linkedIn).map((bucket) => ({ section: String(bucket.dimension), label: labelOf(bucket.value), counters: bucket }));
+      // Values arrive as LinkedIn URNs or size tokens (#7383); each is shown by its LinkedIn name where one is known.
+      pending = bucketsOf(linkedIn).map((bucket) => {
+        const section = String(bucket.dimension);
+        const raw = labelOf(bucket.value);
+        return { section, label: raw === PLATFORM_AUDIENCE_UNKNOWN_LABEL ? raw : linkedInAudienceValueLabel(section, raw), counters: bucket };
+      });
       break;
     }
     case 'microsoft-ads': {

@@ -352,6 +352,8 @@ router.get('/reddit/campaign-ref', (req, res, next) => optimizeController.resolv
 router.get('/twitter/campaign-ref', (req, res, next) => optimizeController.resolvePlatformCampaign(req, res, next, 'twitter-ads'));
 router.get('/linkedin/campaign-ref', (req, res, next) => optimizeController.resolvePlatformCampaign(req, res, next, 'linkedin-ads'));
 router.get('/microsoft/campaign-ref', (req, res, next) => optimizeController.resolvePlatformCampaign(req, res, next, 'microsoft-ads'));
+// The adopt dialog's check of an unconfirmed Google adoption (#7380), `resolve-google-ads-campaign` upstream.
+router.get('/google/campaign-ref', (req, res, next) => optimizeController.resolvePlatformCampaign(req, res, next, 'google-ads'));
 // Reddit keyword performance, read-only (campaign-service #331). Takes `?window=` like the Microsoft keyword read.
 router.get('/reddit/keywords', (req, res, next) => optimizeController.getRedditKeywords(req, res, next));
 // Binds a campaign that already exists on its platform to a brief; creates nothing upstream.

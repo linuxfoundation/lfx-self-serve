@@ -116,10 +116,9 @@ export const CAMPAIGN_AUDIENCE_FAILED_MESSAGE = 'The audience read failed. Try a
  * campaign-service's `localCampaignRefMethod` calls (`design/connection.go`). The id is a query
  * parameter upstream, so this refuses early what upstream would refuse with a 400.
  *
- * Google Ads is absent: its resolve is internal to the keyword actions and has no BFF route.
- * LinkedIn's is the decoder Pattern of `resolve-linkedin-ads-campaign` and Microsoft's that of
- * `resolve-microsoft-ads-campaign` (each a positive int64 with no leading zero; upstream also refuses
- * one past int64 with 400).
+ * LinkedIn's is the decoder Pattern of `resolve-linkedin-ads-campaign`, Microsoft's that of
+ * `resolve-microsoft-ads-campaign` and Google's that of `resolve-google-ads-campaign` (#7380, the adopt
+ * dialog's check): each a positive int64 with no leading zero; upstream also refuses one past int64 with 400.
  */
 export const CAMPAIGN_REF_ID_PATTERNS: Readonly<Record<CampaignRefPlatform, RegExp>> = {
   'meta-ads': /^[1-9][0-9]{0,31}$/,
@@ -127,14 +126,15 @@ export const CAMPAIGN_REF_ID_PATTERNS: Readonly<Record<CampaignRefPlatform, RegE
   'twitter-ads': /^[A-Za-z0-9]{1,64}$/,
   'linkedin-ads': /^[1-9][0-9]{0,18}$/,
   'microsoft-ads': /^[1-9][0-9]{0,18}$/,
+  'google-ads': /^[1-9][0-9]{0,18}$/,
 };
 
 /** The campaign-ref platforms whose ids are int64 upstream, so must also be within its range. */
-export const CAMPAIGN_REF_INT64_PLATFORMS: ReadonlySet<CampaignRefPlatform> = new Set<CampaignRefPlatform>(['linkedin-ads', 'microsoft-ads']);
+export const CAMPAIGN_REF_INT64_PLATFORMS: ReadonlySet<CampaignRefPlatform> = new Set<CampaignRefPlatform>(['linkedin-ads', 'microsoft-ads', 'google-ads']);
 
 /**
  * Whether a platform campaign id passes the campaign-ref resolve's id rule. The pattern is the shape;
- * LinkedIn's and Microsoft's ids must also be within int64 (upstream refuses one past 9223372036854775807 with 400),
+ * LinkedIn's, Microsoft's and Google's ids must also be within int64 (upstream refuses one past 9223372036854775807 with 400),
  * which a regex states badly, so that range is checked arithmetically.
  */
 export function isValidCampaignRefId(platform: CampaignRefPlatform, value: unknown): boolean {
@@ -162,9 +162,9 @@ export const CAMPAIGN_REF_PLATFORMS_PENDING_UPSTREAM: ReadonlySet<CampaignRefPla
 export const REDDIT_KEYWORDS_WINDOWS = MICROSOFT_KEYWORDS_WINDOWS;
 
 /**
- * The platforms the BFF lets a caller ADOPT an existing campaign on. campaign-service's
- * `adopt-campaign` also accepts `google-ads`; that is left to the Google Ads owner and refused here
- * until they wire it. LinkedIn joined with campaign-service #318.
+ * The platforms the BFF lets a caller ADOPT an existing campaign on: every platform campaign-service's
+ * `adopt-campaign` accepts. LinkedIn joined with campaign-service #318, Google Ads with #7380. An
+ * adopted campaign can be paused from LFX One but not resumed, on every platform.
  */
 export const CAMPAIGN_ADOPT_PLATFORMS: ReadonlySet<CampaignAdoptPlatform> = new Set<CampaignAdoptPlatform>([
   'microsoft-ads',
@@ -172,6 +172,7 @@ export const CAMPAIGN_ADOPT_PLATFORMS: ReadonlySet<CampaignAdoptPlatform> = new 
   'reddit-ads',
   'twitter-ads',
   'linkedin-ads',
+  'google-ads',
 ]);
 
 /**

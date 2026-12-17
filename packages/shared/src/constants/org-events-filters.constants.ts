@@ -65,6 +65,9 @@ export const ORG_EVENTS_SCOPE_QUERY_PARAM = 'eventScope';
 /** Accessible label of the "Show" filter. */
 export const ORG_EVENTS_SCOPE_LABEL = 'Show';
 
+/** URL query parameter of the status filter (`registered`, `speaker-submitted`, `speaker-accepted`, `event-sponsor`; absent is All Statuses). */
+export const ORG_EVENTS_STATUS_QUERY_PARAM = 'status';
+
 /** URL query parameter of the foundation filter (a foundation id; absent is All Foundations). */
 export const ORG_EVENTS_FOUNDATION_QUERY_PARAM = 'foundation';
 

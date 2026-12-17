@@ -7363,6 +7363,9 @@ export class CampaignController {
       return;
     }
     const days = this.parseMonitorDays(req);
+    const ownAccountId = connection.state === 'connected' ? connection.accountId : null;
+    // The account an adoption would read its campaign under (#7380), so the tab offers Adopt only on rows of it.
+    const own = ownAccountId ? { ownConnectionAccountId: ownAccountId } : {};
     // The account picked in the Monitor or Optimize tab (#7076): read as named, and campaign-service decides whether
     // this project's connection, or the LF system row, may read it. No origin is set, so no note says where it came from.
     if (!this.isMonitorAccountOmitted(req)) {
@@ -7376,11 +7379,10 @@ export class CampaignController {
         days,
         accountId: pickedAccountId,
         read: (slug, scope) => this.campaignServiceClient.getGoogleAdsAccountMonitor(req, slug, pickedAccountId, days, scope),
-        toResponse: (payload) => ({ ...toGoogleMonitorResponse(payload, new Date().toISOString()), accountId: pickedAccountId }),
+        toResponse: (payload) => ({ ...toGoogleMonitorResponse(payload, new Date().toISOString()), accountId: pickedAccountId, ...own }),
       });
       return;
     }
-    const ownAccountId = connection.state === 'connected' ? connection.accountId : null;
     if (ownAccountId !== null) {
       await this.serveLegacyShapedMonitor(req, res, next, {
         operation,
@@ -7392,6 +7394,7 @@ export class CampaignController {
           ...toGoogleMonitorResponse(payload, new Date().toISOString()),
           accountId: ownAccountId,
           googleAccountOrigin: 'connection' as const,
+          ...own,
         }),
       });
       return;
