@@ -502,8 +502,8 @@ export class OrgOverviewInvolvementComponent {
       loading: this.trainingStatsLoading(),
       value: people.display,
       subtitle: people.caption,
-      tooltipText: this.withMonthlyNote(this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.peopleWithTrainingActivity : people.tooltip, monthly),
-      ...this.trainingChart(stats, monthly, monthly?.peopleMonthly, 'line', lfxColors.violet[500], 'People with training activity'),
+      tooltipText: this.withMonthlyNote(this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.peopleWithTrainingActivity : people.tooltip, stats, monthly),
+      ...this.trainingChart(stats, monthly, monthly?.peopleMonthly, 'line', lfxColors.violet[500], 'People with training activity', 'people'),
     };
   }
 
@@ -523,9 +523,10 @@ export class OrgOverviewInvolvementComponent {
       subtitle: stats === null ? people.caption : this.certifiedEmployeesSubtitle(certifications.display, stats),
       tooltipText: this.withMonthlyNote(
         this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.certifiedPeople : `${people.tooltip} ${certifications.tooltip}`,
+        stats,
         monthly
       ),
-      ...this.trainingChart(stats, monthly, monthly?.certifiedPeopleMonthly, 'bar', lfxColors.teal[500], 'Certified people'),
+      ...this.trainingChart(stats, monthly, monthly?.certifiedPeopleMonthly, 'bar', lfxColors.teal[500], 'Certified people', 'people'),
     };
   }
 
@@ -544,8 +545,8 @@ export class OrgOverviewInvolvementComponent {
       loading: this.trainingStatsLoading(),
       value: coursesTaken.display,
       subtitle: coursesTaken.caption,
-      tooltipText: this.withMonthlyNote(this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.coursesTaken : coursesTaken.tooltip, monthly),
-      ...this.trainingChart(stats, monthly, monthly?.coursesMonthly, 'line', lfxColors.orange[500], 'Courses taken'),
+      tooltipText: this.withMonthlyNote(this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.coursesTaken : coursesTaken.tooltip, stats, monthly),
+      ...this.trainingChart(stats, monthly, monthly?.coursesMonthly, 'line', lfxColors.orange[500], 'Courses taken', 'person-course pairs'),
     };
   }
 
@@ -559,16 +560,17 @@ export class OrgOverviewInvolvementComponent {
     series: number[] | undefined,
     type: 'line' | 'bar',
     color: string,
-    label: string
+    label: string,
+    unit: 'people' | 'person-course pairs'
   ): Pick<DashboardMetricCard, 'hideChart' | 'chartData' | 'chartOptions' | 'chartCaption' | 'loading'> {
     const pending = this.trainingStatsLoading() || this.trainingMonthlyLoading();
     if (!monthly || !series || stats === null) {
-      return { hideChart: !pending, loading: pending };
+      return { hideChart: !pending, loading: pending, chartData: undefined };
     }
     return {
       hideChart: false,
       loading: pending,
-      chartCaption: OrgOverviewInvolvementComponent.eventsWindowCaption(monthly.monthlyLabels),
+      chartCaption: OrgOverviewInvolvementComponent.eventsWindowCaption(monthly.monthlyLabels, unit),
       chartOptions: type === 'bar' ? this.createBarChartOptions(label) : this.createLineChartOptions(label),
       chartData: {
         labels: monthly.monthlyLabels,
@@ -581,9 +583,9 @@ export class OrgOverviewInvolvementComponent {
     };
   }
 
-  /** Once a chart shows, the tooltip says its points are distinct per month, so they do not add up to the headline. */
-  private withMonthlyNote(tooltip: string, monthly: OrgTrainingMonthly | null): string {
-    return monthly ? `${tooltip} ${ORG_OVERVIEW_TRAINING_MONTHLY_NOTE}` : tooltip;
+  /** Once a chart shows (both reads succeeded), the tooltip says its points are distinct per month, so they do not add up to the headline. */
+  private withMonthlyNote(tooltip: string, stats: OrgTrainingStats | null, monthly: OrgTrainingMonthly | null): string {
+    return stats !== null && monthly ? `${tooltip} ${ORG_OVERVIEW_TRAINING_MONTHLY_NOTE}` : tooltip;
   }
 
   /** A CDP company has no people list, so its training tiles say who they count instead. */
@@ -610,12 +612,12 @@ export class OrgOverviewInvolvementComponent {
     return `${countPhrase} ${ORG_EVENTS_EMPLOYEE_MATCH_CAPTION_PHRASE} ${ORG_OVERVIEW_EVENTS_DISTINCT_PEOPLE_NOTE}`;
   }
 
-  /** Events chart caption: the points are distinct people per month. */
-  private static eventsWindowCaption(labels: string[]): string | undefined {
+  /** Chart caption: the points are distinct people (or the stated unit) per month. */
+  private static eventsWindowCaption(labels: string[], unit = 'people'): string | undefined {
     if (labels.length === 0) {
       return undefined;
     }
-    return `Distinct people per month, ${labels[0]} – ${labels[labels.length - 1]} to date`;
+    return `Distinct ${unit} per month, ${labels[0]} – ${labels[labels.length - 1]} to date`;
   }
 
   /**

@@ -166,7 +166,8 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     expect(card.value).toBe(pageTile.display);
     expect(card.subtitle).toBe('People · Past 2 years · as of Mar 5, 2030');
     expect(card.subtitle).toBe(pageTile.caption);
-    expect(card.tooltipText).toBe(pageTile.tooltip);
+    expect(card.tooltipText).toContain(pageTile.tooltip);
+    expect(card.tooltipText).toContain('do not add up to the headline');
     expect(card.tooltipText).toContain('people list');
     // The learners outside the people list are not part of the headline.
     expect(card.value).not.toBe((TRAINING_STATS.peopleWithTrainingActivity + (TRAINING_STATS.learnersOutsidePeopleList ?? 0)).toLocaleString('en-US'));
@@ -185,7 +186,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     const courses = trainingCard(metrics);
     for (const card of [people, certified, courses]) {
       expect(card.hideChart).toBe(false);
-      expect(card.chartCaption).toBe('Distinct people per month, Jan 2030 – Mar 2030 to date');
+      expect(card.chartCaption).toBe(`Distinct ${card === courses ? 'person-course pairs' : 'people'} per month, Jan 2030 – Mar 2030 to date`);
       expect(card.chartData?.labels).toEqual(TRAINING_MONTHLY.monthlyLabels);
       expect(card.tooltipText).toContain('do not add up to the headline');
     }
@@ -226,6 +227,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     for (const card of [peopleCard(metrics), trainingCard(metrics), certifiedCard(metrics)]) {
       expect(card.value).toBe('—');
       expect(card.hideChart).toBe(true);
+      expect(card.tooltipText).not.toContain('do not add up');
     }
   });
 

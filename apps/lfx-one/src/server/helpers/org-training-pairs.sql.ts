@@ -108,7 +108,7 @@ export function buildOrgTrainingPairsCte(
 export const ORG_TRAINING_MONTHLY_WINDOW_MONTHS = 24;
 
 /**
- * Monthly grouping of the pairs CTE `f` for the Overview's Education charts: distinct people, certified people and
+ * Monthly grouping of the pairs CTE `f` for the Overview's Education charts: distinct people, certified people (certification products only, as the headline counts them) and
  * person-course pairs per calendar month of `ACTIVITY_TS`, for the last {@link ORG_TRAINING_MONTHLY_WINDOW_MONTHS} months to date.
  * Run it after `WITH <cte>` from {@link buildOrgTrainingPairsCte}, so it shares the headline's people-list scope, roll-up
  * handling and filters. Months with no activity have no row (the caller zero-fills).
@@ -117,7 +117,7 @@ export const ORG_TRAINING_MONTHLY_SQL = `
   SELECT
     TO_CHAR(DATE_TRUNC('month', ACTIVITY_TS), 'YYYY-MM')                 AS MONTH_KEY,
     COUNT(DISTINCT PERSON_KEY)                                           AS PEOPLE,
-    COUNT(DISTINCT IFF(IS_CERTIFIED, PERSON_KEY, NULL))                  AS CERTIFIED_PEOPLE,
+    COUNT(DISTINCT IFF(IS_CERTIFIED AND ${orgTrainingTabPredicate('certifications')}, PERSON_KEY, NULL)) AS CERTIFIED_PEOPLE,
     COUNT(DISTINCT PAIR_KEY)                                             AS COURSES
   FROM f
   WHERE ACTIVITY_TS IS NOT NULL

@@ -414,7 +414,9 @@ export class OrgLensTrainingService {
       return zeroFilledTrainingMonthly(months, []);
     }
     const rows = await source.cache(
-      `training-monthly:v1:${orgTrainingFiltersSignature(query)}`,
+      // The window start is part of the key: the zero-fill runs against the window at read time, so a result cached before a month
+      // rolled over must not be reused for the new window.
+      `training-monthly:v2:${months[0].key}:${orgTrainingFiltersSignature(query)}`,
       () => this.fetchTrainingMonthlyRows(source.accounts, query, source.people),
       isTrainingMonthlyRows
     );

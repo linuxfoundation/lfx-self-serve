@@ -18,6 +18,7 @@ vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => (
 vi.mock('./valkey.service', () => ({ withOrgCache }));
 vi.mock('./logger.service', () => ({ logger: { debug: vi.fn() } }));
 
+import { orgTrainingTabPredicate } from '../helpers/org-training-pairs.sql';
 import { orgTrainingFiltersSignature } from '../../../../../packages/shared/src/utils/org-training-view-state.utils';
 import { SYNTHETIC_ORG_ACCOUNT_ID } from '../../../e2e/fixtures/mock-data/synthetic-org.mock';
 import { OrgLensTrainingService } from './org-lens-training.service';
@@ -386,7 +387,7 @@ describe('OrgLensTrainingService — monthly trend for the Overview Education ch
     expect(sql).toContain('IS_ON_PEOPLE_LIST');
     expect(sql).toContain('TIME_RANGE = ?');
     expect(sql).toContain('COUNT(DISTINCT PERSON_KEY)');
-    expect(sql).toContain('COUNT(DISTINCT IFF(IS_CERTIFIED, PERSON_KEY, NULL))');
+    expect(sql).toContain(`COUNT(DISTINCT IFF(IS_CERTIFIED AND ${orgTrainingTabPredicate('certifications')}, PERSON_KEY, NULL))`);
     expect(sql).toContain('COUNT(DISTINCT PAIR_KEY)');
     expect(sql).toContain('GROUP BY 1');
     expect(binds).toEqual([ACCOUNT, '730d']);
@@ -441,7 +442,10 @@ describe('OrgLensTrainingService — monthly trend for the Overview Education ch
 
     await service.getTrainingMonthly(ACCOUNT, QUERY, 'org-grant');
 
-    expect(withOrgCache.mock.calls.map(([org, key]) => [org, key])).toContainEqual([ACCOUNT, `training-monthly:v1:${orgTrainingFiltersSignature(QUERY)}`]);
+    expect(withOrgCache.mock.calls.map(([org, key]) => [org, key])).toContainEqual([
+      ACCOUNT,
+      expect.stringMatching(new RegExp(`^training-monthly:v2:\\d{4}-\\d{2}:${orgTrainingFiltersSignature(QUERY)}$`)),
+    ]);
   });
 
   it('counts a family roll-up over every served account in one statement', async () => {
