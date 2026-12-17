@@ -7,7 +7,6 @@ import {
   Component,
   computed,
   DestroyRef,
-  effect,
   ElementRef,
   inject,
   Injector,
@@ -16,7 +15,6 @@ import {
   output,
   PLATFORM_ID,
   signal,
-  untracked,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -38,6 +36,7 @@ import {
   CAMPAIGN_NEWSLETTER_SOURCE_STORAGE_PREFIX,
   CAMPAIGN_NEWSLETTER_SUGGESTION_KIND_LABELS,
   CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS,
+  CAMPAIGN_PLANNING_DEFAULT_PLATFORMS,
   CAMPAIGN_PLATFORMS,
   CAMPAIGN_SURVEY_SOURCE_TEXT_MAX_CHARS,
   CAMPAIGN_SURVEY_SOURCE_TEXT_RAW_MAX_CHARS,
@@ -154,9 +153,6 @@ import type {
  * authorization refusal correctly wrote no record while still telling the operator the campaign
  * might exist and withdrawing Create.
  */
-/** The tiles a new plan starts on, and the ones untouched tiles go back to when no saved brief seeds them (#7313). */
-const PLANNING_DEFAULT_PLATFORMS: readonly CampaignPlatform[] = ['google-ads'];
-
 const isDefiniteRefusal = (status: number): boolean => status === 400 || status === 401 || status === 403 || status === 404;
 
 /**
@@ -578,7 +574,7 @@ export class PlanningTabComponent implements OnInit {
       isTemplate: templateId === email.emailId,
     }));
   });
-  protected readonly selectedPlatforms = signal<Set<CampaignPlatform>>(new Set(PLANNING_DEFAULT_PLATFORMS));
+  protected readonly selectedPlatforms = signal<Set<CampaignPlatform>>(new Set(CAMPAIGN_PLANNING_DEFAULT_PLATFORMS));
   /**
    * Whether the brief plans Google Search and Demand Gen (#6828, Google Ads reviewer A1). Either can be planned alone
    * (#6901), never neither: the step keeps the last ticked box ticked. Both on by default, so a new brief plans both,
@@ -708,7 +704,7 @@ export class PlanningTabComponent implements OnInit {
    * Whether the operator clicked a platform tile for this event (#7313, rule 8). Until then the saved brief on screen
    * starts the tiles on its platforms (`tileSeed`). Tiles ticked before the event url is typed are the operator's choice
    * too, so a lookup does not clear it, and the foundation and stage switches carry it across their `reset()`. Only the
-   * parent's `reset()` (New Brief, Cancel) clears it. A signal, so `tileSeed` runs again once it is cleared.
+   * parent's `reset()` (New Brief, Cancel) clears it. A signal, so `tileSeed$` emits again once it is cleared.
    */
   private readonly platformsChosenByOperator = signal(false);
   /** Whether the tiles on screen were seeded from a saved brief rather than left at the default or chosen. */
@@ -720,20 +716,18 @@ export class PlanningTabComponent implements OnInit {
    * selectable only when its capability read answers, and New Brief puts back untouched tiles for the brief still found.
    * Input step only: on the review step the tiles already made the brief. Paid only: the email planner has no tiles.
    */
-  private readonly tileSeed = effect(() => {
+  private readonly tileSeedInput = computed(() => {
     const saved = this.savedBrief();
     const selectable = new Set(
       this.platforms()
         .filter((platform) => !platform.disabled)
         .map((platform) => platform.id)
     );
-    if (this.isEmailLike() || this.platformsChosenByOperator() || this.step() !== 'input') return;
-    untracked(() => {
-      const next = savedBriefTileReseed(saved, selectable, this.tilesSeededFromBrief, PLANNING_DEFAULT_PLATFORMS);
-      this.tilesSeededFromBrief = next.seeded;
-      if (next.tiles !== null) this.selectedPlatforms.set(new Set(next.tiles));
-    });
+    const paused = this.isEmailLike() || this.platformsChosenByOperator() || this.step() !== 'input';
+    return paused ? null : { saved, selectable };
   });
+  // Converted here, in the injection context `toObservable` needs; subscribed in `ngOnInit`.
+  private readonly tileSeed$ = toObservable(this.tileSeedInput);
   protected readonly hsSearching = signal(false);
   protected readonly hsCreating = signal(false);
   /**
@@ -1082,10 +1076,11 @@ export class PlanningTabComponent implements OnInit {
 
   /**
    * Whether Proceed merges into the saved brief on screen (#7313): it is stored under the slug this brief is saved under,
-   * the only one `briefWithSavedPlatforms` combines with. A brief found under another slug is saved beside.
+   * the only one `briefWithSavedPlatforms` combines with. A brief found under another slug is saved beside. Without
+   * event details Proceed saves under the url's last segment, so that is the slug compared.
    */
   protected readonly notOfferedSavedBriefMerges = computed(() => {
-    const slug = this.eventDetails()?.slug ?? '';
+    const slug = this.eventDetails()?.slug ?? this.extractSlug(this.eventUrlValue().trim());
     return slug !== '' && this.savedBriefSlug() === slug;
   });
 
@@ -1387,6 +1382,12 @@ export class PlanningTabComponent implements OnInit {
 
   // === Lifecycle ===
   public ngOnInit(): void {
+    this.tileSeed$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((input) => {
+      if (input === null) return;
+      const next = savedBriefTileReseed(input.saved, input.selectable, this.tilesSeededFromBrief, CAMPAIGN_PLANNING_DEFAULT_PLATFORMS);
+      this.tilesSeededFromBrief = next.seeded;
+      if (next.tiles !== null) this.selectedPlatforms.set(new Set(next.tiles));
+    });
     // The source text is half of a survey brief's identity (its title names a Google Form), so
     // editing it re-runs the lookup. The lookup itself is debounced and de-duplicated downstream.
     this.briefForm.controls.sourceText.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {

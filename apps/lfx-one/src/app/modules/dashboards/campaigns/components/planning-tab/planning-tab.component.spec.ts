@@ -287,12 +287,19 @@ describe('PlanningTabComponent brief read-back', () => {
       campaignService.loadBrief.mockReturnValue(of({ status: 'loaded', brief: savedRedditBrief, briefId: 'brief-123', etag: 'W/"v1"', approved: true }));
     });
 
-    it('starts untouched tiles on the saved platforms and offers the brief', async () => {
+    it('starts untouched tiles on the saved platforms, offers the brief, and goes back when the brief goes', async () => {
       await typeEventUrl('https://events.example.com/kubecon-eu-2026');
       fixture.detectChanges();
 
       expect([...tiles().selectedPlatforms()]).toEqual(['reddit-ads']);
       expect(offer()).not.toBeNull();
+
+      // Another event with no saved brief: the seeded tiles go back to the default rather than carry over.
+      campaignService.loadBrief.mockReturnValue(of({ status: 'none', brief: null, briefId: null, etag: null, approved: false }));
+      await typeEventUrl('https://events.example.com/osff-london-2026');
+      fixture.detectChanges();
+
+      expect([...tiles().selectedPlatforms()]).toEqual(['google-ads']);
     });
 
     it('keeps tiles the operator chose, and offers no brief that lacks one of them', async () => {

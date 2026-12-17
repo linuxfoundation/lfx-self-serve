@@ -134,6 +134,9 @@ export const CAMPAIGN_PLATFORMS: readonly CampaignPlatformOption[] = [
   { id: 'twitter-ads', label: 'X / Twitter Ads', icon: 'fa-brands fa-x-twitter', disabled: true, monitorable: true },
 ] as const;
 
+/** The platform tiles a new Plan tab brief starts on, and the ones untouched tiles go back to when no saved brief seeds them (#7313). */
+export const CAMPAIGN_PLANNING_DEFAULT_PLATFORMS: readonly CampaignPlatform[] = ['google-ads'];
+
 /**
  * The campaign status campaign-service gives a soft-deleted row. A deleted campaign frees its slot
  * and no longer exists on the ad platform, so the Implement tab's "Already created for this event"
