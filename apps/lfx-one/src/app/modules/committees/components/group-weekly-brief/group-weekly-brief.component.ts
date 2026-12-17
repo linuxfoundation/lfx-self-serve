@@ -89,6 +89,11 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
     effect(() => {
       if (!this.editMode() && this.dialogKind === 'edit') this.closeDialog();
     });
+    // While a save runs, Escape and the backdrop can't drop the modal, so a late reply can't close a reopened one.
+    effect(() => {
+      const saving = this.saving();
+      if (this.dialogRef && this.dialogKind === 'edit') this.dialogRef.disableClose = saving;
+    });
     // The card is reused across groups, so a modal or drawer opened for one group closes when another loads.
     toObservable(computed(() => this.committee().uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.briefDestroyRef))

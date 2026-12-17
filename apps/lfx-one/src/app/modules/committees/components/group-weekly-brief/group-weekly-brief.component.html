@@ -250,7 +250,7 @@
 </ng-template>
 
 <ng-template #editDialog let-ref="dialogRef">
-  <lfx-ui-modal heading="Edit weekly brief" [subtitle]="weekLabel()" [width]="640" closable data-testid="group-weekly-brief-edit-dialog">
+  <lfx-ui-modal heading="Edit weekly brief" [subtitle]="weekLabel()" [width]="640" [closable]="!saving()" data-testid="group-weekly-brief-edit-dialog">
     <lfx-ui-textarea
       data-autofocus
       class="[&_textarea]:min-h-[240px]"
@@ -261,6 +261,8 @@
       [value]="draft()"
       (valueChange)="draft.set($event); draftError.set('')"
       data-testid="group-weekly-brief-edit-text" />
+    <!-- The field error is not announced, so a failed Save is announced here. -->
+    <p class="sr-only" role="alert">{{ draftError() }}</p>
     <ng-container modalActions>
       <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="ref.close()" data-testid="group-weekly-brief-edit-cancel">Cancel</lfx-ui-button>
       <lfx-ui-button [loading]="saving()" (click)="saveDraft()" data-testid="group-weekly-brief-edit-save">Save</lfx-ui-button>

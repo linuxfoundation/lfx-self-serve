@@ -9,7 +9,7 @@ import { FeatureFlagService } from '@services/feature-flag.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { WeeklyBriefCardComponent } from '../weekly-brief-card/weekly-brief-card.component';
@@ -208,6 +208,24 @@ describe('GroupWeeklyBriefComponent modals', () => {
     await fixture.whenStable();
     expect(service().saveWeeklyBrief).toHaveBeenCalledWith('c-1', { brief_text: 'Edited text', revision: 1 });
     expect(fixture.componentInstance.editMode()).toBe(false);
+    expect(byTestId('group-weekly-brief-edit-dialog')).toBeNull();
+  });
+
+  it('keeps the edit modal open while a save runs', async () => {
+    const fixture = await setup(GroupWeeklyBriefComponent, of({ brief: brief(), throttle: THROTTLE }));
+    const pending = new Subject<unknown>();
+    service().saveWeeklyBrief.mockReturnValue(pending);
+    fixture.componentInstance.onEdit();
+    await fixture.whenStable();
+    byTestId('group-weekly-brief-edit-save')?.querySelector('button')?.click();
+    await fixture.whenStable();
+    expect(byTestId('ui-modal-close')).toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    expect(byTestId('group-weekly-brief-edit-dialog')).not.toBeNull();
+    pending.next({});
+    pending.complete();
+    await fixture.whenStable();
     expect(byTestId('group-weekly-brief-edit-dialog')).toBeNull();
   });
 

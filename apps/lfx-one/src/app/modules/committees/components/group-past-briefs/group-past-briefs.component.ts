@@ -3,6 +3,7 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { Component, effect, ElementRef, inject, PLATFORM_ID, viewChild } from '@angular/core';
+import { UtcDateRangePipe } from '@pipes/utc-date-range.pipe';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
@@ -17,7 +18,7 @@ import { WeeklyBriefArchiveDrawerComponent } from '../weekly-brief-archive-drawe
  */
 @Component({
   selector: 'lfx-group-past-briefs',
-  imports: [UiBadgeComponent, UiButtonComponent, UiNoteComponent, UiSkeletonComponent, UiSpinnerComponent],
+  imports: [UiBadgeComponent, UiButtonComponent, UiNoteComponent, UiSkeletonComponent, UiSpinnerComponent, UtcDateRangePipe],
   templateUrl: './group-past-briefs.component.html',
   host: { class: 'block' },
 })

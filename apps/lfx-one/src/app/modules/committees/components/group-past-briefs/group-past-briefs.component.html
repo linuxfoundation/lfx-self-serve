@@ -23,7 +23,7 @@
         [class]="first ? '' : 'border-t border-ui-neutral-200'"
         data-testid="group-past-briefs-entry">
         <lfx-ui-badge variant="line" size="sm"
-          ><i slot="icon" class="fa-light fa-calendar" aria-hidden="true"></i>{{ formatDateRange(brief.window_start, brief.window_end) }}</lfx-ui-badge
+          ><i slot="icon" class="fa-light fa-calendar" aria-hidden="true"></i>{{ brief.window_start | utcDateRange: brief.window_end }}</lfx-ui-badge
         >
         <p class="whitespace-pre-wrap break-words text-[14px] leading-[1.6] text-ui-neutral-700" [textContent]="brief.brief_text"></p>
       </section>
