@@ -494,6 +494,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import {
   briefRefusalOffersReplace,
+  briefSaveOverOffer,
   campaignBiddingError,
   campaignBiddingPayload,
   campaignBudgetOverview,
@@ -557,6 +558,7 @@ import {
   googleImageAdHeadlineSource,
   googleDisplayLongHeadlineFallbacks,
   googlePerformanceMaxLongHeadlineSource,
+  implementationDraftForReplay,
   isGoogleAdsGeoTargetType,
   isGoogleLogoSlot,
   googleObservedDemographicsRefusal,
@@ -1832,6 +1834,12 @@ export class ImplementationTabComponent implements OnInit {
   public readonly replaceSavedBriefRequested = output<void>();
 
   /**
+   * Asks the parent to save this brief over just the saved sections a `platform-exists` refusal named (rule 4, #7313),
+   * after the user confirms in the banner. See `saveOverOffer`.
+   */
+  public readonly saveOverBriefPlatformsRequested = output<CampaignPlatform[]>();
+
+  /**
    * The campaigns already created from this brief, as the page's list read returned them (#4983).
    * `null` is NOT LOADED (no saved brief yet, or a read in flight), never "none": only an answered
    * read supports saying anything about what exists.
@@ -2034,6 +2042,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly canReplaceSavedBrief = computed(
     () => this.briefPersistence().status === 'error' && briefRefusalOffersReplace(this.briefPersistence().conflict) && !this.briefSaveInFlight()
   );
+
+  /** The saved sections the banner offers to save over after a confirm (rule 4, #7313), from `briefSaveOverOffer`. */
+  protected readonly saveOverOffer = computed(() => briefSaveOverOffer(this.briefPersistence(), this.briefSaveInFlight()));
+
+  /** Whether the banner is asking the user to confirm saving over those sections. A new refusal asks again. */
+  protected readonly confirmingSaveOver = linkedSignal({ source: this.saveOverOffer, computation: () => false });
 
   /**
    * Text for the always-present live region in the template.
@@ -6958,6 +6972,30 @@ export class ImplementationTabComponent implements OnInit {
 
   // === Protected Methods ===
 
+  /** Opens the banner's confirm (rule 4, #7313), moving focus to its confirm button: the button clicked is gone. */
+  protected openSaveOverConfirm(): void {
+    this.confirmingSaveOver.set(true);
+    this.focusBannerButton('implementation-brief-save-over-confirm-btn');
+  }
+
+  /** Closes the confirm without saving, returning focus to the Save over button it replaced. */
+  protected cancelSaveOver(): void {
+    this.confirmingSaveOver.set(false);
+    this.focusBannerButton('implementation-brief-save-over-btn');
+  }
+
+  /** The banner's confirm (rule 4, #7313): asks the parent to save over the offered sections. */
+  protected confirmSaveOver(): void {
+    const offer = this.saveOverOffer();
+    this.confirmingSaveOver.set(false);
+    if (offer !== null) this.saveOverBriefPlatformsRequested.emit(offer.platforms);
+    // The banner and its buttons go with the save; the save status stays, so focus lands there and the next Tab reaches
+    // whatever the save leaves, a new offer included.
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[data-testid="implementation-brief-persistence"]')?.focus(), {
+      injector: this.injector,
+    });
+  }
+
   /**
    * The Google channels this form is actually asking for, in the catalogue's order.
    *
@@ -11580,8 +11618,10 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   private applyDraft(): void {
-    const draft = this.draft();
+    const held = this.draft();
     const currentSlug = this.campaignForm.controls.eventSlug.value ?? '';
+    // Platforms the brief gained since the draft was taken, and the budget split, keep what the seed just wrote (#7313).
+    const draft = held && implementationDraftForReplay(held, this.currentDraft());
     if (!draft) {
       // No full draft — a fresh proceed — but possibly the X fields of a same-event refine.
       const carried = this.twitterDraft();
@@ -12434,8 +12474,13 @@ export class ImplementationTabComponent implements OnInit {
 
   /** Snapshot the user-editable fields for the parent to hold across this component's teardown. */
   private emitDraft(): void {
+    this.draftChange.emit(this.currentDraft());
+  }
+
+  /** The form and platform signals as a draft: what `emitDraft` sends, and the seed `applyDraft` reseeds from (#7313). */
+  private currentDraft(): CampaignImplementationDraft {
     const form = this.campaignForm.getRawValue();
-    this.draftChange.emit({
+    return {
       eventName: form.eventName,
       countryCode: form.countryCode,
       registrationUrl: form.registrationUrl,
@@ -12722,7 +12767,7 @@ export class ImplementationTabComponent implements OnInit {
       microsoftImageUploadPendingBriefId: this.microsoftImageUploadPendingBriefId(),
       microsoftImageUploadFailedMessage: this.microsoftImageUploadFailedBriefId() ? this.microsoftImageUploadError() : '',
       microsoftImageUploadFailedBriefId: this.microsoftImageUploadFailedBriefId(),
-    });
+    };
   }
 
   private populateFromBrief(brief: CampaignBriefOutput): void {
@@ -17892,5 +17937,10 @@ export class ImplementationTabComponent implements OnInit {
    */
   private trimCreativeLine(line: string): string {
     return line.trim();
+  }
+
+  /** Focuses a banner button once it renders; the save banner swaps its buttons, so keyboard focus must follow. */
+  private focusBannerButton(testId: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="${testId}"] button`)?.focus(), { injector: this.injector });
   }
 }

@@ -1580,8 +1580,8 @@ export interface CampaignBriefPersistResult {
   conflict?: 'unowned-brief-exists' | 'stale-brief' | 'superseded-after-write' | 'unverified-validator' | 'platform-exists' | 'merge-refused';
   /**
    * On `platform-exists` (a merge save, #7313): the platforms whose sections the saved brief already holds and the save
-   * would write over. Nothing was written. Not read by the client yet: the confirm that saves again with them in
-   * `replace` is #7313's next step, and until then the user opens the saved brief or replaces it whole.
+   * would write over. Nothing was written. The Implementation tab offers to save over exactly these after a confirm
+   * (rule 4): the save is sent again with them in `replace` (`briefSaveMergeRequest`'s `confirmed`).
    * Names only platforms, never the row's id, so an unowned caller learns no more than which sections exist.
    */
   conflictPlatforms?: CampaignPlatform[];
@@ -1724,12 +1724,18 @@ export interface CampaignBriefPersistenceState {
    * by a failed Replace read, which leaves the `unowned-brief-exists` refusal unresolved. Absent on
    * an ordinary save failure.
    *
-   * Read for one case: `unowned-brief-exists` is the refusal the Implementation tab offers
-   * "Replace saved brief" for (#4731). Retry cannot clear it — the same save is refused for as long
+   * Read for the refusals the Implementation tab offers a way out of: `unowned-brief-exists` and `platform-exists`
+   * offer "Replace saved brief" (#4731, #7313), and `platform-exists` with `conflictPlatforms` also offers to save over
+   * just those sections after a confirm (rule 4). Retry cannot clear it — the same save is refused for as long
    * as the page holds no id for the stored row — and Restore discards the brief on screen, so
    * without this the generated brief and its extensions have no way to be saved at all.
    */
   conflict?: CampaignBriefPersistResult['conflict'];
+  /**
+   * On `platform-exists` (#7313): the saved sections the save would write over, offered to save over after a confirm.
+   * Includes the sections already confirmed for this brief (`briefSaveOverPlatforms`), so confirms add up.
+   */
+  conflictPlatforms?: CampaignPlatform[];
 }
 
 /** The Implementation tab's Google budget and flight controls, read together (#4847). */
@@ -1890,6 +1896,21 @@ export interface CampaignImplementationDraft {
    * copy over it — the same class of bug the `(project, event)` ownership keys exist to prevent.
    */
   eventSlug: string;
+  /**
+   * Platforms the brief gained since this draft was taken (#7313): a save over one section of a saved brief that holds
+   * others, or a platform someone saved in between. Set by `implementationDraftForAdoption` and read once by
+   * `implementationDraftForReplay`: those platforms' fields and the budget split come from the brief's seed, and the
+   * rest of the draft is replayed as usual. Absent on every draft the Implementation tab emits.
+   */
+  reseedPlatforms?: CampaignPlatform[];
+  /**
+   * The event-level draft keys whose seed the adopted brief changes (#7313), set by `implementationDraftForAdoption`
+   * and read once by `implementationDraftForReplay`, which takes them from the brief's seed: the event identity when
+   * the event details differ, the budget split and flight when the total or dates differ, and the keyword fields
+   * seeded from the shared keywords or negatives when those lists differ (a scoped save keeps the saved ones). Absent
+   * on every draft the Implementation tab emits.
+   */
+  reseedKeys?: string[];
   /**
    * Meta settings as edited, and the reason this snapshot is not "the form fields only".
    *
