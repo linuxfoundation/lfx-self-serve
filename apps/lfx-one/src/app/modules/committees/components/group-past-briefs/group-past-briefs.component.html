@@ -16,8 +16,6 @@
       Couldn't load past briefs.
       <lfx-ui-button note-action variant="secondary" (click)="onRetry()" data-testid="group-past-briefs-retry">Retry</lfx-ui-button>
     </lfx-ui-note>
-  } @else if (briefs().length === 0) {
-    <p class="py-[18px] text-[14px] text-ui-neutral-500" data-testid="group-past-briefs-empty">No past briefs yet.</p>
   } @else {
     @for (brief of briefs(); track brief.uid; let first = $first) {
       <section
@@ -34,10 +32,18 @@
       <div class="flex items-center justify-center gap-[8px] py-[12px] text-[12px] text-ui-neutral-500" data-testid="group-past-briefs-loading-more">
         <lfx-ui-spinner [size]="16" />Loading more…
       </div>
-    } @else if (!hasMore()) {
+    } @else if (loadMoreError()) {
+      <lfx-ui-note variant="error" data-testid="group-past-briefs-more-error">
+        Couldn't load more briefs.
+        <lfx-ui-button note-action variant="secondary" (click)="retryLoadMore()" data-testid="group-past-briefs-more-retry">Retry</lfx-ui-button>
+      </lfx-ui-note>
+    } @else if (hasMore()) {
+      <!-- Loads the next page when it scrolls into view. -->
+      <div #end class="h-px" aria-hidden="true"></div>
+    } @else if (briefs().length === 0) {
+      <p class="py-[18px] text-[14px] text-ui-neutral-500" data-testid="group-past-briefs-empty">No past briefs yet.</p>
+    } @else {
       <p class="py-[12px] text-center text-[12px] text-ui-neutral-400" data-testid="group-past-briefs-done">All {{ briefs().length }} briefs loaded</p>
     }
-    <!-- Loads the next page when it scrolls into view. -->
-    <div #end class="h-px" aria-hidden="true"></div>
   }
 </div>

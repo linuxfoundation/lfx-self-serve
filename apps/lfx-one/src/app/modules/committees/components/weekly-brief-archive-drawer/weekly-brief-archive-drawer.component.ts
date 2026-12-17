@@ -37,6 +37,8 @@ export class WeeklyBriefArchiveDrawerComponent {
   public readonly error = signal(false);
   public readonly briefs = signal<WeeklyBrief[]>([]);
   public readonly hasMore = signal(false);
+  // True after a later page fails; the redesign's list shows a retry instead of "all loaded".
+  public readonly loadMoreError = signal(false);
 
   private nextCursor: string | undefined;
 
@@ -82,6 +84,7 @@ export class WeeklyBriefArchiveDrawerComponent {
           // A load-more failure hides the button so the user is not left in a retry loop.
           // The existing briefs remain visible.
           console.error('[weekly-brief-archive-drawer] failed to load more briefs');
+          this.loadMoreError.set(true);
           this.hasMore.set(false);
         },
       });
@@ -141,6 +144,7 @@ export class WeeklyBriefArchiveDrawerComponent {
     this.briefs.set([]);
     this.nextCursor = undefined;
     this.hasMore.set(false);
+    this.loadMoreError.set(false);
     this.error.set(false);
   }
 }

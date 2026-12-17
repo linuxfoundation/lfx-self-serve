@@ -4,7 +4,7 @@
 import { TestBed } from '@angular/core/testing';
 import { WeeklyBrief } from '@lfx-one/shared/interfaces';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupPastBriefsComponent } from './group-past-briefs.component';
@@ -67,5 +67,39 @@ describe('GroupPastBriefsComponent', () => {
     fixture.componentRef.setInput('visible', true);
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('[data-testid="group-past-briefs-empty"]')).not.toBeNull();
+  });
+
+  it('offers a retry instead of "all loaded" when a later page fails', async () => {
+    listWeeklyBriefs
+      .mockReturnValueOnce(of({ data: [brief(1)], page_token: 'next' }))
+      .mockReturnValueOnce(throwError(() => new Error('502')))
+      .mockReturnValueOnce(of({ data: [brief(2)], page_token: undefined }));
+    const fixture = TestBed.createComponent(GroupPastBriefsComponent);
+    fixture.componentRef.setInput('committeeId', 'c-1');
+    fixture.componentRef.setInput('visible', true);
+    await fixture.whenStable();
+    intersect();
+    await fixture.whenStable();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('[data-testid="group-past-briefs-done"]')).toBeNull();
+    (el.querySelector('[data-testid="group-past-briefs-more-retry"] button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(listWeeklyBriefs).toHaveBeenLastCalledWith('c-1', { limit: 10, page_token: 'next' });
+    expect(el.querySelector('[data-testid="group-past-briefs-done"]')?.textContent).toContain('All 2 briefs loaded');
+  });
+
+  it('keeps loading past a first page with nothing shareable', async () => {
+    listWeeklyBriefs
+      .mockReturnValueOnce(of({ data: [{ ...brief(1), state: 'error' }], page_token: 'next' }))
+      .mockReturnValueOnce(of({ data: [brief(2)], page_token: undefined }));
+    const fixture = TestBed.createComponent(GroupPastBriefsComponent);
+    fixture.componentRef.setInput('committeeId', 'c-1');
+    fixture.componentRef.setInput('visible', true);
+    await fixture.whenStable();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('[data-testid="group-past-briefs-empty"]')).toBeNull();
+    intersect();
+    await fixture.whenStable();
+    expect(el.querySelectorAll('[data-testid="group-past-briefs-entry"]')).toHaveLength(1);
   });
 });

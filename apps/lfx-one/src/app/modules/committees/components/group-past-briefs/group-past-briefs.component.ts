@@ -39,4 +39,10 @@ export class GroupPastBriefsComponent extends WeeklyBriefArchiveDrawerComponent 
       onCleanup(() => observer.disconnect());
     });
   }
+
+  protected retryLoadMore(): void {
+    this.loadMoreError.set(false);
+    this.hasMore.set(true);
+    this.onLoadMore();
+  }
 }

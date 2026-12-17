@@ -28,6 +28,7 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   Committee,
+  GroupWeeklyBriefShareRequest,
   PaginatedResponse,
   ShareWeeklyBriefResult,
   ValidationError,
@@ -743,7 +744,7 @@ export class WeeklyBriefCardComponent {
   }
 
   // Lets the redesigned group brief send after its own confirm modal instead of the PrimeNG one.
-  protected sendConfirmedShare(channel: 'email' | 'slack', committeeUid: string, revision: number): void {
+  protected sendConfirmedShare(channel: GroupWeeklyBriefShareRequest['channel'], committeeUid: string, revision: number): void {
     if (channel === 'email') {
       this.performShare(committeeUid, revision);
     } else {
