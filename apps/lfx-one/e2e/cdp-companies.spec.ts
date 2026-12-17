@@ -44,6 +44,7 @@ import type {
   CdpCompanySection,
   CdpCompanySectionPayloads,
   CdpDataSectionKey,
+  OrgContributionsResponse,
   OrgLensProject,
   OrgLensProjectsResponse,
 } from '@lfx-one/shared/interfaces';
@@ -153,20 +154,35 @@ const CDP_PROJECTS: OrgLensProjectsResponse = {
   projects: [cdpProject('kubernetes', TOP_PROJECT, 9, 12), cdpProject('envoy', 'Envoy', 3, 4)],
 };
 
+/** The Code Contributions page reads the account endpoint with the CDP id (lfx-self-serve#6612): counts, no person. */
+const CDP_CONTRIBUTIONS: OrgContributionsResponse = {
+  accountId: OK_ID,
+  dateRange: '365d',
+  kpis: { projectsWithActivity: 1, repositories: 1, commits: 2100 },
+  repositories: [
+    {
+      repositoryId: 'https://github.com/kubernetes/kubernetes',
+      repositoryPath: 'kubernetes/kubernetes',
+      projectId: 'kubernetes',
+      projectName: TOP_PROJECT,
+      projectSlug: 'kubernetes',
+      projectLogoUrl: null,
+      source: 'github',
+      upstreamUrl: 'https://github.com/kubernetes/kubernetes',
+      commits: 2100,
+      firstCommitTs: '2019-04-02T00:00:00.000Z',
+      lastCommitTs: '2026-10-30T00:00:00.000Z',
+    },
+  ],
+  commits: [],
+  foundationOptions: [],
+  projectOptions: [{ slug: 'kubernetes', projectId: 'kubernetes', name: TOP_PROJECT, commits: 2100, foundationId: null }],
+  employeeOptions: [],
+  totalRecords: 1,
+  commitsTotalRecords: 0,
+};
+
 const SECTION_PAYLOADS: CdpCompanySectionPayloads = {
-  contributions: {
-    rows: [
-      {
-        projectName: TOP_PROJECT,
-        repositoryPath: 'kubernetes/kubernetes',
-        source: 'github',
-        contributors: 320,
-        codeActivities: 2100,
-        commits: 1800,
-        lastActivityDate: '2026-10-30',
-      },
-    ],
-  },
   profile: { name: COMPANY_NAME, topProjectName: TOP_PROJECT, lastActiveMonth: '2026-10' },
   events: { rows: [{ eventName: 'KubeCon + CloudNativeCon North America 2025', eventDate: '2025-11-10', attendees: 42 }] },
   training: { enrollments: 87 },
@@ -183,6 +199,8 @@ interface CdpStub {
   sections?: Partial<Record<CdpDataSectionKey, StubAnswer>>;
   /** `GET /api/orgs/{CDP id}/lens/projects`; defaults to `CDP_PROJECTS`. */
   projects?: StubAnswer;
+  /** `GET /api/orgs/{CDP id}/lens/contributions`; defaults to `CDP_CONTRIBUTIONS`. */
+  contributions?: StubAnswer;
   search?: StubAnswer;
 }
 
@@ -195,6 +213,8 @@ interface CdpTraffic {
   resolved: string[];
   /** The query of every Projects request the browser made with a CDP id. */
   projectsQueries: URLSearchParams[];
+  /** The query of every Code Contributions request the browser made with a CDP id. */
+  contributionsQueries: URLSearchParams[];
 }
 
 const NOT_FOUND: StubAnswer = { status: 404, body: { code: 'NOT_FOUND' } };
@@ -216,7 +236,7 @@ function skipWhenAuthMissing(page: Page): void {
  * stubbed resolver answers with the company's canonical slug.
  */
 async function stubCdp(page: Page, stub: CdpStub): Promise<CdpTraffic> {
-  const traffic: CdpTraffic = { requests: [], bodies: [], resolved: [], projectsQueries: [] };
+  const traffic: CdpTraffic = { requests: [], bodies: [], resolved: [], projectsQueries: [], contributionsQueries: [] };
 
   // The Projects page reads the account endpoint with the CDP id (lfx-self-serve#6610).
   await page.route(
@@ -224,6 +244,15 @@ async function stubCdp(page: Page, stub: CdpStub): Promise<CdpTraffic> {
     (route) => {
       traffic.projectsQueries.push(new URL(route.request().url()).searchParams);
       const answer = stub.projects ?? { status: 200, body: CDP_PROJECTS };
+      return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) });
+    }
+  );
+  // So does the Code Contributions page (lfx-self-serve#6612).
+  await page.route(
+    (url) => /^\/api\/orgs\/[^/]+\/lens\/contributions$/.test(url.pathname),
+    (route) => {
+      traffic.contributionsQueries.push(new URL(route.request().url()).searchParams);
+      const answer = stub.contributions ?? { status: 200, body: CDP_CONTRIBUTIONS };
       return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) });
     }
   );
@@ -569,8 +598,8 @@ test.describe('CDP companies — outside the audience', () => {
     expect(unknown.status()).toBe(404);
     expect(await readJson(unknown)).toEqual({ code: 'NOT_FOUND' });
 
-    const unknownSection = await page.request.get(`/api/companies/${UNKNOWN_ID}/sections/contributions`, { failOnStatusCode: false });
-    const malformedSection = await page.request.get('/api/companies/not-a-cdp-id/sections/contributions', { failOnStatusCode: false });
+    const unknownSection = await page.request.get(`/api/companies/${UNKNOWN_ID}/sections/events`, { failOnStatusCode: false });
+    const malformedSection = await page.request.get('/api/companies/not-a-cdp-id/sections/events', { failOnStatusCode: false });
     expect(malformedSection.status()).toBe(unknownSection.status());
     expect(await malformedSection.text()).toBe(await unknownSection.text());
 
@@ -638,6 +667,32 @@ test.describe('CDP companies — reduced page', () => {
     for (const query of traffic.projectsQueries) expect([...query.keys()]).toEqual(['orgName']);
   });
 
+  test('Code Contributions is the Company Lens page, counts only: no Commits feed, employee filter or account filter', async ({ page }) => {
+    const traffic = await stubCdp(page, { availability: AVAILABLE, pages: { [OK_ID]: { status: 200, body: okPage() } } });
+    await page.goto(`/company/${OK_ID}/contributions`, { waitUntil: 'domcontentloaded' });
+    skipWhenAuthMissing(page);
+    const table = page.getByTestId('org-contributions-repositories-table');
+    await expect(table).toContainText('kubernetes/kubernetes', { timeout: UI_TIMEOUT });
+    await expect(table).toContainText(TOP_PROJECT);
+    await expect(page.getByTestId('org-contributions-kpis')).toContainText('2,100');
+    for (const id of [
+      'org-contributions-tabs',
+      'org-contributions-commits-table',
+      'org-contributions-team-members-filter',
+      'org-contributions-org-scope-filter',
+    ]) {
+      await expect(page.getByTestId(id)).toHaveCount(0);
+    }
+    await expect(page.getByTestId('org-contributions-filter-bar').getByText('All Employees')).toHaveCount(0);
+    // Nothing that names a person reaches the server's query: no Commits view and no employee pick.
+    expect(traffic.contributionsQueries.length).toBeGreaterThan(0);
+    for (const query of traffic.contributionsQueries) {
+      expect(query.get('view') ?? 'repositories').toBe('repositories');
+      expect(query.has('employees')).toBe(false);
+    }
+    expect(traffic.requests.some((path) => path.endsWith('/sections/contributions'))).toBe(false);
+  });
+
   test('Projects with no project: the CDP empty state, with nothing to add', async ({ page }) => {
     await stubCdp(page, {
       availability: AVAILABLE,
@@ -688,14 +743,14 @@ test.describe('CDP companies — reduced page', () => {
       availability: AVAILABLE,
       pages: { [OK_ID]: { status: 200, body: okPage('on') } },
       sections: {
-        contributions: { status: 200, body: { rows: [] } },
         events: { status: 503, body: { code: 'SECTION_COULD_NOT_VERIFY' } },
         training: { status: 503, body: { code: 'SECTION_COULD_NOT_LOAD' } },
+        meetings: { status: 200, body: { rows: [] } },
       },
     });
-    await page.goto(`/company/${OK_ID}/contributions`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`/company/${OK_ID}/meetings`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
-    await expect(page.getByTestId('cdp-company-contributions-state')).toHaveAttribute('data-state', 'section-empty', { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId('cdp-company-meetings-state')).toHaveAttribute('data-state', 'section-empty', { timeout: UI_TIMEOUT });
 
     await page.getByTestId('sidebar-cdp-events').click();
     await expect(page.getByTestId('cdp-company-events-state')).toHaveAttribute('data-state', 'section-could-not-verify', { timeout: UI_TIMEOUT });
@@ -731,6 +786,19 @@ test.describe('CDP companies — reduced page', () => {
     for (const foundation of Array.isArray(coverageBody.foundations) ? coverageBody.foundations : []) {
       expect(Object.keys(foundation as object).sort()).toEqual(['foundationId', 'foundationName', 'foundationSlug']);
     }
+    // Code Contributions: repository counts only, and every person-level part refused.
+    const contributionsUrl = `/api/orgs/${encodeURIComponent(cdpId)}/lens/contributions`;
+    const contributions = await page.request.get(contributionsUrl, { failOnStatusCode: false });
+    expect(contributions.status()).toBe(200);
+    const contributionsBody = (await readJson(contributions)) as OrgContributionsResponse;
+    expect(contributionsBody.commits).toEqual([]);
+    expect(contributionsBody.employeeOptions).toEqual([]);
+    expect(contributionsBody.commitsTotalRecords).toBe(0);
+    for (const row of contributionsBody.repositories) expect(row.organization).toBeUndefined();
+    for (const query of ['view=commits', 'employees=someone']) {
+      const refused = await page.request.get(`${contributionsUrl}?${query}`, { failOnStatusCode: false });
+      expect(refused.status(), query).toBe(400);
+    }
     // Every person the Projects page lists is an anonymous placeholder.
     const projects = await page.request.get(`/api/orgs/${encodeURIComponent(cdpId)}/lens/projects`, { failOnStatusCode: false });
     expect(projects.status()).toBe(200);
@@ -753,11 +821,14 @@ test.describe('CDP companies — reduced page', () => {
 
     const lowPage = await realPage(page, lowActivityId);
     expect(lowPage.state, 'E2E_CDP_LOW_ACTIVITY_ID must have no counted activity; LF staff see a one-contributor company in full').toBe('no-activity');
-    for (const key of ['contributions', 'profile', 'events', 'training'] as const) {
+    for (const key of ['profile', 'events', 'training'] as const) {
       const section = await page.request.get(`/api/companies/${lowActivityId}/sections/${key}`, { failOnStatusCode: false });
       expect(section.status(), `${key} of a low-activity company`).toBe(404);
       expect(await readJson(section)).toEqual({ code: 'NOT_FOUND' });
     }
+    const contributions = await page.request.get(`/api/orgs/${encodeURIComponent(lowActivityId)}/lens/contributions`, { failOnStatusCode: false });
+    expect(contributions.status(), 'Code Contributions of a low-activity company').toBe(404);
+    expect(await readJson(contributions)).toEqual({ code: 'NOT_FOUND' });
   });
 });
 

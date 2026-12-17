@@ -3,8 +3,8 @@ title: Code Contributions
 description: How to read the Code Contributions page for the selected company — its repositories and commits, what All code contributions, All commits and Only main branch commits count, how to filter it, how the time range carries to People, and what a company family roll-up shows.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, code-contributions, contributions, commits, repositories, time-range, team-members, company-scope, roll-up, company-family]
-last_updated: 2026-11-30
+tags: [company, org, org-lens, code-contributions, contributions, commits, repositories, time-range, team-members, company-scope, roll-up, company-family, cdp]
+last_updated: 2026-12-17
 intercom_collection: Company
 ---
 
@@ -127,6 +127,18 @@ A **Company** filter, next to the search, narrows the cards, both tabs and the s
 
 If some of the family's companies are left out, a notice under the page heading says so. It reads **Some companies in this family are not included because you do not have access to them.** when you cannot open some of them, and **This family's companies could not all be loaded, so these figures may be incomplete.** when they could not all be loaded.
 
+## What does the Code Contributions page show for a CDP company?
+
+LF staff can open the Code Contributions page of a [CDP company](../cdp-companies/), a company seen in open source activity that has no company account, at `/company/<CDP id>/contributions`. It is the same page, with counts only:
+
+- The cards and the **Repositories** tab work as described above, with the same time range, project type, code count, foundation, project and search filters.
+- There is no **Commits** tab and no **Employees** filter, because the page never names a person.
+- There is no **Team members** or **Company scope** under **More filters**. The page counts only the company's LFX Insights page, in the repositories LFX Insights counts, and always leaves out team members.
+- A Linux Foundation project appears only if you can view it. A project outside the Linux Foundation appears unless an LFX project uses the same address (slug). A repository of a project that is left out counts nowhere on the page, not in the cards either.
+- **First contribution** is the company's first contribution to that repository at any time, not only in the time range, as for a company account.
+
+When whether you can view the company's projects cannot be checked, or its figures cannot be read, the page says **Failed to load code contributions**. Select **Retry**.
+
 ## Why is Code Contributions empty, or why did it fail to load?
 
 When the filters match nothing, the table says so. When the page fails to load, it says **Failed to load code contributions** and **Please try again.**, and the cards are replaced by **These figures couldn't be loaded.** Select **Retry**. An empty table is not the same as a failed load.
@@ -145,3 +157,4 @@ When the filters match nothing, the table says so. When the page fails to load, 
 - [Choose and switch a company](../choose-a-company/) — pick the company this page shows
 - [Company Overview dashboard](../company-overview/) — the **Dashboard**, with the company's **Active Contributors**
 - [Company FAQ](../faq/) — short answers about the Company lens
+- [CDP companies](../cdp-companies/) — companies with no company account, and the pages LF staff can open for them

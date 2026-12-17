@@ -846,3 +846,45 @@ describe('OrgContributionsService — family roll-up reads', () => {
     await expect(service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query())).rejects.toThrow('Warehouse timeout');
   });
 });
+
+describe('OrgContributionsService — CDP company (lfx-self-serve#6612)', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+
+  it('reads the CDP tables by cdp_id, with no person-level read, and leaves out denied and unslugged projects', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpContributions(CDP_ID, query({ metric: 'code' }), ['envoy', 'envoy', 'cilium']);
+
+    expect(() => feedCall()).toThrow();
+    expect(() => employeeOptionCall()).toThrow();
+    for (const call of calls()) {
+      expect(call.sql).toContain('CDP_CODE_ACTIVITY_DAILY');
+      expect(call.sql).toContain('t.cdp_id AS account_id');
+      expect(call.sql).not.toContain(CODE_TABLE);
+      expect(call.sql).not.toMatch(/member_display_name|member_id|person/i);
+      expect(call.sql).toContain('AND project_slug IS NOT NULL');
+      expect(call.sql).toContain('AND project_slug NOT IN (?, ?)');
+      expect(call.binds).toEqual(expect.arrayContaining([CDP_ID, 'cilium', 'envoy']));
+    }
+    expect(resolveOrgScope).not.toHaveBeenCalled();
+  });
+
+  it('reads the CDP commits table under the commits metric', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpContributions(CDP_ID, query({ metric: 'commits' }), []);
+
+    expect(kpiCall().sql).toContain('CDP_CODE_CONTRIBUTIONS');
+    expect(repoCall().sql).toContain('CDP_CODE_CONTRIBUTIONS');
+    expect(kpiCall().sql).not.toContain(`PLATINUM_LFX_ONE.${COMMITS_TABLE}`);
+  });
+
+  it('keys the cache by the denied projects, whatever their order', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpContributions(CDP_ID, query(), ['b', 'a']);
+    await cdp.getCdpContributions(CDP_ID, query(), ['a', 'b']);
+    await cdp.getCdpContributions(CDP_ID, query(), ['a']);
+
+    const keys = withOrgCache.mock.calls.map(([, key]) => key as string);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+});
