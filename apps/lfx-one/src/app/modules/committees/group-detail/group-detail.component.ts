@@ -235,7 +235,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   /** Committee-only writers can't open the edit wizard, so they get the Settings tab instead. */
   protected addChannel(): void {
     this.closeInfo();
-    if (this.editLink()) this.openGroupSettings();
+    if (this.editLink()) this.settingsDrawer()?.open('channels');
     else this.activeTab.set('settings');
   }
 

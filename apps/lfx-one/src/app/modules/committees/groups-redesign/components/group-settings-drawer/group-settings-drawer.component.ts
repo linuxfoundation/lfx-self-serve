@@ -181,12 +181,12 @@ export class GroupSettingsDrawerComponent {
     });
   }
 
-  /** Opens the drawer on the General tab and loads the group's current settings. */
-  public open(): void {
+  /** Opens the drawer on `tab` (General by default) and loads the group’s current settings. */
+  public open(tab = 'general'): void {
     if (this.drawerRef) return;
-    this.activeTab.set('general');
     this.channelsShown.set(false);
     this.savedThisOpen = false;
+    this.onTabChange(tab);
     this.load();
     const ref = this.drawerService.open(this.content(), {
       width: 720,

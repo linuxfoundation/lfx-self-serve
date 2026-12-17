@@ -243,10 +243,10 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(host.drawer()['form'].enabled).toBe(true);
   });
 
-  it('shows the mailing lists and links on Channels and saves a changed link', async () => {
-    const { host, query, open, type, click, updateCommittee } = await render();
-    await open();
-    await click('ui-tab-channels');
+  it('opens straight on Channels, shows the mailing lists and links, and saves a changed link', async () => {
+    const { host, query, flush, type, click, updateCommittee } = await render();
+    host.drawer().open('channels');
+    await flush();
 
     expect(query('stub-mailing-lists')?.textContent).toBe('g1');
     expect(query('group-settings-chat')?.querySelector('input')?.value).toBe('https://chat.example.org/docs');
