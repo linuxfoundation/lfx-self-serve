@@ -141,22 +141,30 @@ describe('CommitteeViewComponent', () => {
     composer = TestBed.inject(MeetingComposerService);
   });
 
-  it('refetches the meeting list quietly on a meetings refresh, keeping it when the refetch fails', () => {
+  it('refetches the meeting list quietly on a meetings refresh once it has loaded', () => {
     const component = createComponent();
     flush();
     expect(component.upcomingMeetings()).toEqual([meeting]);
 
-    const pending = new Subject<never>();
-    getMeetingsByCommittee.mockReturnValue(pending);
+    getMeetingsByCommittee.mockReturnValue(new Subject<never>());
     meetingsRefresh$.next();
     flush();
+
     expect(getMeetingsByCommittee).toHaveBeenCalledTimes(2);
     expect(component.meetingsLoading()).toBe(false);
-
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    pending.error(new Error('down'));
-    flush();
     expect(component.upcomingMeetings()).toEqual([meeting]);
+  });
+
+  it('keeps the skeleton when a refresh arrives before the first load answers', () => {
+    getMeetingsByCommittee.mockReturnValue(new Subject<never>());
+    const component = createComponent();
+    flush();
+
+    meetingsRefresh$.next();
+    flush();
+
+    expect(getMeetingsByCommittee).toHaveBeenCalledTimes(2);
+    expect(component.meetingsLoading()).toBe(true);
   });
 
   it('refetches the meeting list when the composer reports a save', () => {

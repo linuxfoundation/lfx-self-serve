@@ -1912,26 +1912,29 @@ export class CommitteeViewComponent {
     // Meetings tab. `combineLatest` needs both sources before it emits, so the counter's replayed
     // value is folded into the first fetch rather than doubling it — including on a mount that comes
     // after earlier saves, where the replay is already non-zero.
-    // A meetings refresh (a delete or cancel from a meetings-home menu) reloads quietly and keeps the list on failure.
+    // A meetings refresh (a delete or cancel from a meetings-home menu) reloads quietly once the group's list has loaded.
     const refreshCount$ = this.userService.meetingsRefresh$.pipe(
       scan((count) => count + 1, 0),
       startWith(0)
     );
-    let shown: Meeting[] = [];
-    let last: { uid: string; refresh: number } | null = null;
+    let loadedUid: string | null = null;
+    let lastRefresh = 0;
     return toSignal(
       combineLatest([committeeUid$, toObservable(this.composer.saveCount), refreshCount$]).pipe(
         switchMap(([uid, , refresh]) => {
-          const quiet = last?.uid === uid && last.refresh !== refresh;
-          last = { uid, refresh };
-          if (!quiet) this.meetingsLoading.set(true);
+          const quiet = loadedUid === uid && refresh !== lastRefresh;
+          lastRefresh = refresh;
+          if (!quiet) {
+            loadedUid = null;
+            this.meetingsLoading.set(true);
+          }
           // Not skip_registrants: this list is now shared with the Meetings tab, which needs
           // full registrant data on each meeting (see committee-meetings.component.ts).
           return this.meetingService.getMeetingsByCommittee(uid).pipe(
-            tap((meetings) => (shown = meetings)),
+            tap(() => (loadedUid = uid)),
             catchError((err) => {
               console.error('Failed to load committee meetings:', err);
-              return of(quiet ? shown : []);
+              return of([]);
             }),
             finalize(() => {
               if (!quiet) this.meetingsLoading.set(false);
