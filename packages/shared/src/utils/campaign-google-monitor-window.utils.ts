@@ -11,5 +11,5 @@ export function googleInsightsWindowNote(subject: string, requestedDays: number,
   if (typeof reportedDays !== 'number' || !Number.isInteger(reportedDays) || reportedDays <= 0 || reportedDays >= requestedDays) {
     return null;
   }
-  return `${subject} cover the last ${reportedDays} days, the longest Google reports them for.`;
+  return `${subject} cover the last ${reportedDays} days, the longest period LFX reads them for.`;
 }

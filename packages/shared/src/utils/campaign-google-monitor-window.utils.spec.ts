@@ -7,8 +7,8 @@ import { googleInsightsWindowNote } from './campaign-google-monitor-window.utils
 
 describe('googleInsightsWindowNote', () => {
   it.each([
-    [90, 30, 'Keywords cover the last 30 days, the longest Google reports them for.'],
-    [60, 30, 'Keywords cover the last 30 days, the longest Google reports them for.'],
+    [90, 30, 'Keywords cover the last 30 days, the longest period LFX reads them for.'],
+    [60, 30, 'Keywords cover the last 30 days, the longest period LFX reads them for.'],
     [30, 30, null],
     [14, 14, null],
     [90, undefined, null],

@@ -2266,7 +2266,8 @@ export const ACCOUNT_MONITOR_CURRENCY_PATTERN = /^[A-Z]{3}$/;
  * The Monitor tab's date-range buttons, in trailing days (#7384). Every platform's monitor read takes 7 to 90 days, at the
  * BFF (`ACCOUNT_MONITOR_MIN_DAYS`/`ACCOUNT_MONITOR_MAX_DAYS`) and in campaign-service (`monitorDaysMin`/`monitorDaysMax`).
  * Google's keyword and audience reads stop at 30 days, so past that they say which window they cover
- * (`googleInsightsWindowNote`).
+ * (`googleInsightsWindowNote`). The legacy Google monitor read (`LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR` off, root-only)
+ * also snaps to 30 days; that flag is on in every environment.
  */
 export const MONITOR_DATE_RANGE_OPTIONS = [7, 14, 30, 60, 90] as const;
 
