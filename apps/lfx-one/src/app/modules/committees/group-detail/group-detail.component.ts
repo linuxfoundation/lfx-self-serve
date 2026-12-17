@@ -3,7 +3,7 @@
 
 import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
 import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUP_DETAIL_TABS, IMPERSONATION_BANNER_HEIGHT_PX } from '@lfx-one/shared/constants';
@@ -106,7 +106,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly deleteName = signal('');
   protected readonly deleteMatches: Signal<boolean> = computed(() => this.deleteName().trim() === this.committee()?.name);
   protected readonly canLeave: Signal<boolean> = computed(() => this.myRole() !== null && !this.myRoleLoading());
-  protected readonly hasMenu: Signal<boolean> = computed(() => !!this.editLink() || this.canLeave() || this.canEdit());
+  protected readonly hasMenu: Signal<boolean> = computed(() => this.canLeave() || this.canEdit());
   protected readonly typeBadge: Signal<GroupDetailTypeBadge | null> = this.initTypeBadge();
   /** The role tooltip's bullets, one per line. */
   protected readonly roleTooltipText: Signal<string> = computed(() => (this.membershipTooltip()?.bullets ?? []).map((b) => `• ${b}`).join('\n'));
@@ -115,6 +115,11 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   public constructor() {
     super();
     afterNextRender(() => this.measure());
+    // The dialogs live in a body overlay, so close them with the page.
+    inject(DestroyRef).onDestroy(() => {
+      this.deleting.set(false);
+      this.dialogRef?.close();
+    });
   }
 
   protected onTabChange(value: string): void {
