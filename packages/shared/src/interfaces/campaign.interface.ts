@@ -7083,6 +7083,11 @@ export interface RedditCreatePreviewInput {
   subCountryGeoTargets: readonly string[];
   /** How many ad variants the create sends; with none, one ad is still made. */
   variantCount: number;
+  /**
+   * Whether each variant becomes its own ad (campaign-service's `AdPerVariantApplies`, `redditAdVariantsCheck` is
+   * `'every'`); otherwise the create makes one ad, so one final URL.
+   */
+  adPerVariant: boolean;
   /** A "create another" campaign's funnel stage; absent for an unlabelled campaign. */
   funnelStage?: CampaignFunnelStage;
   /** A "create another" campaign's tactic. */
@@ -7096,7 +7101,7 @@ export interface RedditCreatePreview {
   campaignName: string;
   /** Whether the name is longer than campaign-service sends, so the create would be refused. */
   campaignNameTooLong: boolean;
-  /** One final URL per ad, in variant order. */
+  /** One final URL per ad, in variant order: one per variant when each becomes its own ad, else one. */
   finalUrls: string[];
 }
 

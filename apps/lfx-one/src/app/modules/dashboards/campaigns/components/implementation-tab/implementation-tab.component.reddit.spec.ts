@@ -566,6 +566,8 @@ describe('ImplementationTabComponent reddit create preview', () => {
     const preview = c.redditPreview();
     expect(preview.nameKnown).toBe(true);
     expect(preview.campaignName).toBe('Events | KubeCon - EU 2027 | APAC | Traffic | Intent | Social | cncf | ToFU');
+    // No image is set, so the variants do not each become an ad: one URL whatever the variant count.
+    expect(preview.finalUrls).toHaveLength(1);
     expect(preview.finalUrls[0]).toBe(
       'https://events.example.com/register?utm_campaign=123-Kube%20Con&utm_content=variant-1&utm_medium=paid-social&utm_source=reddit&utm_term=kubecon-%7C-eu-2027'
     );

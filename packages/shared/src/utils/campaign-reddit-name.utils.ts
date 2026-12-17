@@ -90,7 +90,7 @@ export function redditCampaignName(input: RedditCreatePreviewInput): string {
  */
 export function redditCreatePreview(input: RedditCreatePreviewInput): RedditCreatePreview {
   const campaignName = redditCampaignName(input);
-  const ads = Math.max(1, Math.floor(input.variantCount));
+  const ads = input.adPerVariant ? Math.max(1, Math.floor(input.variantCount)) : 1;
   const hsToken = goTrimSpace(input.hsToken);
   const finalUrls = Array.from({ length: ads }, (_, i) =>
     redditUtmUrl(input.registrationUrl, redditUtmParams({ eventName: input.eventName, eventSlug: input.eventSlug, hsToken }, i), hsToken)

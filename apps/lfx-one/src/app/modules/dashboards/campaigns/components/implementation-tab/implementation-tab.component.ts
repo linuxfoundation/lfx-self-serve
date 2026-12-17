@@ -2844,17 +2844,20 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditSentGeoTargets = computed<string[]>(() =>
     redditGeoTargetsBesideSubCountry(this.redditEffectiveGeoTargets(), this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled())
   );
+  protected readonly redditCampaignNameMaxLength = REDDIT_CAMPAIGN_NAME_MAX_LENGTH;
   /**
    * The Reddit campaign name and each ad's final URL campaign-service will create (#7303), from the values its Reddit
    * create reads: the stored brief's event name, slug and registration URL, the HubSpot token, the project slug, and the
    * objective, countries, locations and variants this create sends. A "create another" adds its stage, tactic and next
-   * slot; with no stage chosen yet the name cannot be known, so only the URLs show.
+   * slot; with no stage chosen yet the name cannot be known, so only the URLs show. One URL per variant only when each
+   * variant becomes its own ad (`redditAdVariantsCheck` is `'every'`), else the single ad's.
    */
-  protected readonly redditCampaignNameMaxLength = REDDIT_CAMPAIGN_NAME_MAX_LENGTH;
   protected readonly redditPreview = computed<RedditCreatePreview & { nameKnown: boolean }>(() => {
     const details = this.briefData()?.eventDetails;
     const another = this.createAnotherMode() && this.createAnotherPlatforms().includes('reddit-ads') ? this.buildCreateAnother() : undefined;
     const latest = another?.expectedSlotVersions['reddit-ads'];
+    const tactic = another?.tactic === undefined ? {} : { tactic: another.tactic };
+    const labels = another ? { funnelStage: another.funnelStage, ...tactic } : {};
     const preview = redditCreatePreview({
       eventName: details?.name ?? '',
       eventSlug: details?.slug ?? '',
@@ -2865,7 +2868,8 @@ export class ImplementationTabComponent implements OnInit {
       geoTargets: this.redditSentGeoTargets(),
       subCountryGeoTargets: redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()).subCountryGeoTargets ?? [],
       variantCount: this.redditVariantsSentNow().length,
-      ...(another ? { funnelStage: another.funnelStage, ...(another.tactic === undefined ? {} : { tactic: another.tactic }) } : {}),
+      adPerVariant: this.redditAdVariantsCheck() === 'every',
+      ...labels,
       ...(latest === undefined ? {} : { slotVersion: latest + 1 }),
     });
     return { ...preview, nameKnown: another !== null };

@@ -23,6 +23,7 @@ const BASE: RedditCreatePreviewInput = {
   geoTargets: ['DE'],
   subCountryGeoTargets: [],
   variantCount: 2,
+  adPerVariant: true,
 };
 
 describe('CAMPAIGN_PLATFORM_NAME_REGION_BY_COUNTRY', () => {
@@ -113,6 +114,12 @@ describe('redditCreatePreview', () => {
   it('gives one URL with no variants, and uses the trimmed HubSpot token', () => {
     expect(redditCreatePreview({ ...BASE, variantCount: 0, hsToken: ' 123-Kube%20Con ' }).finalUrls).toEqual([
       'https://events.example.com/register?utm_campaign=123-Kube%20Con&utm_content=variant-1&utm_medium=paid-social&utm_source=reddit&utm_term=kubecon-eu-2027',
+    ]);
+  });
+
+  it('gives the single ad one URL when the variants do not each become an ad', () => {
+    expect(redditCreatePreview({ ...BASE, variantCount: 3, adPerVariant: false }).finalUrls).toEqual([
+      'https://events.example.com/register?utm_campaign=kubecon-eu-2027&utm_content=variant-1&utm_medium=paid-social&utm_source=reddit&utm_term=kubecon-eu-2027',
     ]);
   });
 
