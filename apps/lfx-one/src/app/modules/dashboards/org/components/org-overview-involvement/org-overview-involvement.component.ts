@@ -134,6 +134,9 @@ export class OrgOverviewInvolvementComponent {
 
   public readonly primaryMetrics = this.initializePrimaryMetrics();
 
+  /** The address a card opens, or null when it has none (no link for the card, the page hidden in the all employee view, or a roll-up's People page). */
+  public readonly cardLinks: Signal<Record<string, ResolvedOrgOverviewCardLink | null>> = computed(() => this.initCardLinks());
+
   public constructor() {
     this.rollUp.reset();
     toObservable(this.rollUp.company)
@@ -145,9 +148,6 @@ export class OrgOverviewInvolvementComponent {
   public handleFilterChange(filter: string): void {
     this.selectedFilter.set(filter);
   }
-
-  /** The address a card opens, or null when it has none (no link for the card, the page hidden in the all employee view, or a roll-up's People page). */
-  public readonly cardLinks: Signal<Record<string, ResolvedOrgOverviewCardLink | null>> = computed(() => this.initCardLinks());
 
   /**
    * A card opens the page and tab behind its number (`ORG_OVERVIEW_CARD_LINKS`): the Company Lens address under the selection, with

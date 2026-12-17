@@ -235,7 +235,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
       providers: [
-        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
+        { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
         {
           provide: OrgInvolvementAnalyticsService,
           useValue: {
@@ -290,7 +290,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
       providers: [
-        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
+        { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
         {
           provide: OrgInvolvementAnalyticsService,
           useValue: {
@@ -511,7 +511,7 @@ describe('OrgOverviewInvolvementComponent organization scope', () => {
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
       providers: [
-        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
+        { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
         {
           provide: OrgInvolvementAnalyticsService,
           useValue: {

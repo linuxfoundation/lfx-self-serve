@@ -214,13 +214,18 @@ describe('OrgEventsDashboardComponent', () => {
     expect(params['status'] ?? null).toBeNull();
   });
 
-  it('writes a picked status to the URL, and drops it at the default', async () => {
+  it('writes a picked status to the URL', async () => {
     const { component } = await render(null, { query: { tab: 'past' } });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
     component.selectedStatus.set('registered');
     TestBed.tick();
     expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { status: 'registered' }, queryParamsHandling: 'merge' }));
+  });
+
+  it('drops ?status= from the URL when the status goes back to the default', async () => {
+    const { component } = await render(null, { query: { tab: 'past', status: 'registered' } });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
     component.selectedStatus.set(null);
     TestBed.tick();

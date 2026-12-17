@@ -495,7 +495,8 @@ describe('Overview Education tiles vs the Training page in its default state', (
       imports: [OrgOverviewInvolvementComponent],
       providers: [
         provideRouter([]),
-        { provide: AccountContextService, useValue: { selectedAccount: signal(ACME), isRollUp: signal(false) } },
+        { provide: AccountContextService, useValue: { selectedAccount: signal(ACME), selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
+        { provide: OrgLensViewModeService, useValue: { hiddenPages: signal<string[]>([]) } },
         { provide: OrgInvolvementAnalyticsService, useValue: analytics },
         { provide: OrgLensTrainingService, useValue: service },
       ],
