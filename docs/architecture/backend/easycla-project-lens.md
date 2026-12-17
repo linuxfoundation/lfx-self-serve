@@ -9,13 +9,17 @@ Internal note for the server routes behind EasyCLA in the Project Lens (#6709, #
 
 Mounted at `/api/projects/:projectUid/easycla`, where `:projectUid` is the v2 project id.
 
-| Route                         | Answers                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| `GET /access`                 | What the caller may do in EasyCLA (`ProjectClaAccess`)                  |
-| `GET /cla-groups`             | The project's CLA Groups (`ProjectClaGroupList`)                        |
-| `GET /cla-groups/:claGroupId` | One CLA Group of the project (`ProjectClaGroupDetail`)                  |
-| `GET /github/organizations`   | The project's GitHub organizations (`ProjectGithubOrganizationList`)    |
-| `POST /github/organizations`  | Adds a GitHub organization to the project (`ProjectGithubOrganization`) |
+| Route                                                                       | Answers                                                                 |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `GET /access`                                                               | What the caller may do in EasyCLA (`ProjectClaAccess`)                  |
+| `GET /cla-groups`                                                           | The project's CLA Groups (`ProjectClaGroupList`)                        |
+| `GET /cla-groups/:claGroupId`                                               | One CLA Group of the project (`ProjectClaGroupDetail`)                  |
+| `GET /github/organizations`                                                 | The project's GitHub organizations (`ProjectGithubOrganizationList`)    |
+| `POST /github/organizations`                                                | Adds a GitHub organization to the project (`ProjectGithubOrganization`) |
+| `DELETE /github/organizations/:organizationName`                            | Disassociates a GitHub organization from the project                    |
+| `DELETE /github/repositories/:repositoryId`                                 | Stops enforcing the CLA on a repository                                 |
+| `POST /cla-groups/:claGroupId/github/repositories`                          | Enforces the CLA on repositories for the CLA Group                      |
+| `PUT /cla-groups/:claGroupId/github/organizations/:organizationName/config` | Saves an organization's auto-enable and branch protection settings      |
 
 Every request passes these steps, in this order:
 
@@ -66,5 +70,12 @@ EasyCLA keeps GitHub organizations per project, not per CLA Group, so these rout
 - **List.** `GET /github/organizations` reads EasyCLA `GET /v4/project/{projectSFID}/github/organizations`. When the project is in a CLA Group under a foundation, EasyCLA answers every organization under that foundation. `installed` is `false` when EasyCLA reports `no_connection`, which means the EasyCLA GitHub App is not installed on the organization, and when the status is missing or one the BFF does not recognize. `connection_failure` stays `installed: true`, because the app is installed but EasyCLA could not read the organization's repositories from GitHub. The lens shows that row as "Can't read repositories", without a repository count, and offers Install so an owner can reinstall the app.
 - **Add.** `POST /github/organizations` takes `{ organizationName }`, checks it against GitHub's organization name rule (`400` otherwise, before EasyCLA is asked), and sends it to EasyCLA with auto-enable and branch protection off, as PCC does. A refusal (`400` or `409`, for a name GitHub does not know or one already in a project) is relayed as `EASYCLA_REJECTED` with EasyCLA's message, which the lens maps to PCC's copy.
 - **Install.** There is no callback. The lens opens the EasyCLA GitHub App for its environment (`environment.urls.easyclaGithubApp`) in a new tab and reloads the list whenever the install dialog closes.
+- **Repositories.** Each organization carries its `repositories`, from the same read. `ownership` compares the repository's project in EasyCLA with this project: `available` (none), `this-project` or `other-project`. Another project's id is never sent to the browser, and `claGroupId` is set only for `this-project`. `reachable` is `false` when EasyCLA reports `connection_failure` for the repository. The read skips the gateway cache, so the list shows a write the user just made.
+- **Configure address.** `configureUrl` is EasyCLA's `installationURL`, kept only when it is an `https://github.com/` address.
+- **Enforce.** `POST /cla-groups/:claGroupId/github/repositories` takes `{ organizationName, githubIds }` (1 to 500 GitHub repository ids, decimal strings) for a CLA Group of the project, and sends them to EasyCLA `POST /v4/project/{projectSFID}/github/repositories` with that CLA Group. `DELETE /github/repositories/:repositoryId` takes EasyCLA's repository id (a UUID); EasyCLA refuses a repository that belongs to another project.
+- **Settings.** `PUT /cla-groups/:claGroupId/github/organizations/:organizationName/config` takes `{ autoEnabled, branchProtectionEnabled }` and sends them with the path's CLA Group as the auto-enable CLA Group, as PCC does.
+- **Disassociate.** `DELETE /github/organizations/:organizationName` re-reads the list first. While any repository of the organization is enforced, by this project or another, it answers **409 `EASYCLA_ORG_HAS_ENFORCED_REPOSITORIES`** without calling EasyCLA, as PCC refuses the same case. Otherwise it calls EasyCLA `DELETE /v4/project/{projectSFID}/github/organizations/{organizationName}`.
 
-The lens offers the list with `githubOrganizationsView` and Add and Install with `githubOrganizationsCreate`, both from `GET /access`. EasyCLA authorizes each call itself.
+The lens offers the list with `githubOrganizationsView` and Add and Install with `githubOrganizationsCreate`, both from `GET /access`. Enforce switches need both `githubRepositoriesCreate` and `githubRepositoryRemove`, as in PCC; Disassociate needs `githubOrganizationRemove`; settings and Configure follow `githubOrganizationsCreate`. EasyCLA authorizes each call itself.
+
+A repository owned by another project, or enforced by another CLA Group of this project, is shown locked with the reason. Turning off the header switch unenforces this CLA Group's repositories one request at a time and stops at the first failure.
