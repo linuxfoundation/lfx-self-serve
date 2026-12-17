@@ -102,6 +102,10 @@ describe('briefCoversPlatform', () => {
   ])('%s', (label, input, expected) => {
     expect(briefCoversPlatform(input, label.split(' ')[0] as CampaignPlatform)).toBe(expected);
   });
+
+  it('counts typed copy the stored row holds even when the reader dropped it', () => {
+    expect(briefCoversPlatform(brief({}), 'linkedin-ads', new Set(['linkedInCopy']))).toBe(true);
+  });
 });
 
 describe('briefPlatformOverlap', () => {
@@ -113,6 +117,7 @@ describe('briefPlatformOverlap', () => {
     ['Demand Gen onto a Search brief', savedSearch(), demandGen, ['google-ads'], []],
     ['Search onto a Search brief', savedSearch(), search, ['google-ads'], ['google-ads']],
     ['only the taken platforms', savedSearch(), savedSearch(), ['microsoft-ads'], ['microsoft-ads']],
+    ['Demand Gen under its other key', brief({ structuredCopy: { demand_gen: {} } }), demandGen, ['google-ads'], ['google-ads']],
   ])('%s', (_label, base, incoming, take, expected) => {
     expect(briefPlatformOverlap(base, incoming, take)).toEqual(expected);
   });
@@ -124,6 +129,7 @@ describe('briefMergeRefusal', () => {
     ['an unset program as events', brief({ programType: undefined }), 'base', false, null],
     ['another program', brief({ programType: 'education' }), 'base', false, 'program-type'],
     ['unparsed copy', brief({ structuredCopy: { raw: 'text' } }), 'base', false, 'unparsed-copy'],
+    ['raw kept beside repaired blocks', brief({ structuredCopy: { raw: 'text', reddit_promoted: {} } }), 'base', false, null],
     ['generated event fields from a caller that never opened the brief', brief({}), 'incoming', false, 'unowned-event-fields'],
     ['generated event fields from the owner', brief({}), 'incoming', true, null],
   ])('%s', (_label, incoming, eventFields, owned, expected) => {
@@ -189,6 +195,32 @@ describe('mergeBriefPlatforms', () => {
     expect(merged.keywords.map((k) => k.term).join()).toBe(expected);
   });
 
+  it('replaces the Demand Gen section under either key and writes nothing for a block that is not an object', () => {
+    const base = brief({ structuredCopy: { google_search: { saved: true }, demand_gen: { saved: true } } });
+    const incoming = brief({ structuredCopy: { google_search: null, google_display: { generated: true } } });
+    const merged = mergeBriefPlatforms(base, incoming, { take: ['google-ads'], replace: ['google-ads'], eventFields: 'base' });
+
+    expect(merged.structuredCopy).toEqual({ google_search: { saved: true }, google_display: { generated: true } });
+  });
+
+  it('keeps saved negative keywords unless a search platform is confirmed, even with no saved keywords', () => {
+    const base = brief({ negativeKeywords: ['free'] });
+    const incoming = brief({ keywords: [keyword('kubecon')], negativeKeywords: ['jobs'] });
+
+    const added = mergeBriefPlatforms(base, incoming, { take: ['microsoft-ads'], replace: [], eventFields: 'base' });
+    expect([added.keywords.length, added.negativeKeywords]).toEqual([1, ['free']]);
+    const confirmed = mergeBriefPlatforms(base, incoming, { take: ['microsoft-ads'], replace: ['microsoft-ads'], eventFields: 'base' });
+    expect(confirmed.negativeKeywords).toEqual(['jobs']);
+  });
+
+  it('keeps a stored value the reader dropped when its platform is not confirmed', () => {
+    const incoming = brief({ selectedPlatforms: ['reddit-ads'], redditCopy: redditCopy('generated') });
+    const kept = mergeBriefPlatforms(brief({}), incoming, { take: ['reddit-ads'], replace: [], eventFields: 'base' }, new Set(['redditCopy']));
+    expect('redditCopy' in kept).toBe(false);
+    const read = mergeBriefPlatforms(brief({}), incoming, { take: ['reddit-ads'], replace: [], eventFields: 'base' });
+    expect(read.redditCopy?.recommendedSubreddits).toEqual(['generated']);
+  });
+
   it('keeps untaken typed copy from the saved brief, adds only taken platforms and never removes one', () => {
     const base = brief({ selectedPlatforms: ['reddit-ads', 'meta-ads'], redditCopy: redditCopy('saved') });
     const incoming = brief({
@@ -222,6 +254,13 @@ describe('parseBriefMergeQuery', () => {
     ['unknown event fields', { merge_take: 'reddit-ads', merge_event_fields: 'mine' }, undefined, 'invalid'],
     ['an email brief', { merge_take: 'reddit-ads' }, 'email', 'invalid'],
   ])('%s', (_label, query, deliveryType, expected) => {
-    expect(parseBriefMergeQuery(query, { deliveryType, selectedPlatforms: planned })).toEqual(expected);
+    expect(parseBriefMergeQuery(query, { deliveryType, selectedPlatforms: planned, keywords: [], structuredCopy: null })).toEqual(expected);
+  });
+
+  it.each([
+    ['no keyword list', { keywords: null, structuredCopy: null }],
+    ['copy that is not an object', { keywords: [], structuredCopy: 'text' }],
+  ])('refuses a brief with %s', (_label, fields) => {
+    expect(parseBriefMergeQuery({ merge_take: 'reddit-ads' }, { selectedPlatforms: ['reddit-ads'], ...fields })).toBe('invalid');
   });
 });

@@ -1872,7 +1872,7 @@ export class CampaignServiceClient {
     // A merge save (#7313) writes its platforms' sections INTO the stored brief, so it never replaces content the caller
     // was not shown and needs no ownership proof; see `mergeIntoBrief`. With no stored brief it is an ordinary create.
     if (merge !== null && existing !== null) {
-      return this.mergeIntoBrief(req, basePath, brief, existing, merge, knownBriefId === existing.brief.id, eventSlug);
+      return this.mergeIntoBrief(req, basePath, brief, existing, merge, { owned: knownBriefId === existing.brief.id, etag: knownEtag }, eventSlug);
     }
 
     // A row exists that the caller cannot prove it owns: REFUSE rather than replace. (A merge save returned above:
@@ -5060,10 +5060,15 @@ export class CampaignServiceClient {
    * other saved field), and the generated event-level fields are taken only from an owner (`unowned-event-fields`).
    * The row's id is withheld on every refusal to an unowned caller, as `saveBrief` withholds it.
    *
+   * Ownership here means CURRENT ownership: the caller names the row and its last-seen ETag is the one this request
+   * read. An owner holding an older version is reading content someone else has since replaced, so its merge is
+   * refused as `moved` (it would otherwise write its event fields or confirmed sections over theirs), and an owner
+   * with no validator is treated as a non-owner.
+   *
    * Approval: every save approves what it wrote, because the user has just reviewed it. A merge's caller reviewed only
-   * its own platforms, so it approves only when the caller owns the brief or the stored row was already approved: a
-   * `draft` row's kept sections were never approved, and a merge must not promote them to dispatchable. Otherwise the
-   * row stays `draft` and the result says `approved: false`, for the caller to open and approve it.
+   * its own platforms, so it approves only when the caller currently owns the brief or the stored row was already
+   * approved: a `draft` row's kept sections were never approved, and a merge must not promote them to dispatchable.
+   * Otherwise the row stays `draft` and the result says `approved: false`, for the caller to open and approve it.
    *
    * A merge that wrote returns `mergedBrief`, which the caller must adopt before it treats the returned id as its own;
    * see `CampaignBriefPersistResult.mergedBrief`.
@@ -5078,9 +5083,10 @@ export class CampaignServiceClient {
     incoming: CampaignBriefOutput,
     existing: { brief: CampaignServiceBrief; etag: string | null },
     merge: CampaignBriefMergeRequest,
-    owned: boolean,
+    caller: { owned: boolean; etag: string | null },
     eventSlug: string
   ): Promise<CampaignBriefPersistResult> {
+    const owned = caller.owned;
     const refused = (fields: Partial<CampaignBriefPersistResult>): CampaignBriefPersistResult => ({
       enabled: true,
       briefId: owned ? existing.brief.id : '',
@@ -5094,19 +5100,24 @@ export class CampaignServiceClient {
     if (read === null) {
       return refused({ conflict: 'merge-refused', mergeRefusal: 'unreadable-brief' });
     }
+    if (owned && caller.etag !== null && caller.etag !== existing.etag) {
+      return refused({ conflict: 'merge-refused', mergeRefusal: 'moved' });
+    }
+    const current = owned && caller.etag !== null;
     const rawCopy = asRecord(existing.brief.copy) ?? {};
     const base: CampaignBriefOutput = { ...read, structuredCopy: asRecord(rawCopy['structured']) };
+    const saved = storedBriefFields(read, rawCopy);
 
-    const refusal = briefMergeRefusal(base, incoming, merge, owned);
+    const refusal = briefMergeRefusal(base, incoming, merge, current);
     if (refusal !== null) {
       return refused({ conflict: 'merge-refused', mergeRefusal: refusal });
     }
-    const unconfirmed = briefPlatformOverlap(base, incoming, merge.take).filter((platform) => !merge.replace.includes(platform));
+    const unconfirmed = briefPlatformOverlap(base, incoming, merge.take, saved).filter((platform) => !merge.replace.includes(platform));
     if (unconfirmed.length > 0) {
       return refused({ conflict: 'platform-exists', conflictPlatforms: unconfirmed });
     }
 
-    const merged = mergeBriefPlatforms(base, incoming, merge);
+    const merged = mergeBriefPlatforms(base, incoming, merge, saved);
     const envelope: CampaignServiceBriefEnvelope = { brief: storedWhereKept(toBriefInput(merged, eventSlug), merged, base, existing.brief) };
     logger.info(req, 'merge_campaign_brief', 'Merging generated platforms into the saved brief', {
       take: merge.take,
@@ -5115,12 +5126,13 @@ export class CampaignServiceClient {
       owned,
     });
 
-    const approve = owned || existing.brief.status === 'approved';
+    const approve = current || existing.brief.status === 'approved';
     const result = await this.replaceBrief(req, basePath, envelope, existing, existing.etag, false, eventSlug, approve);
     if (result.conflict === 'stale-brief' || result.conflict === 'superseded-after-write') {
       return refused({ conflict: 'merge-refused', mergeRefusal: 'moved' });
     }
-    return { ...result, mergedBrief: merged };
+    // Cleaned as `loadBrief` cleans a read, so the caller adopts what a reload would show: the write kept the raw bytes.
+    return { ...result, mergedBrief: { ...merged, structuredCopy: asStructuredCopy(merged.structuredCopy) } };
   }
 
   /**
@@ -5883,6 +5895,30 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
 }
 
 /**
+ * The optional brief fields a stored row holds a value for (#7313): those `read` defines, plus each typed copy, Google
+ * extension and negative-keyword list the row's `copy` holds non-null that the defensive reading dropped. A merge must
+ * not treat a value this build cannot parse as absent and write over it unconfirmed.
+ */
+function storedBriefFields(read: CampaignBriefOutput, storedCopy: Record<string, unknown>): ReadonlySet<keyof CampaignBriefOutput> {
+  const fields = new Set((Object.keys(read) as (keyof CampaignBriefOutput)[]).filter((key) => read[key] !== undefined));
+  for (const [field, key] of STORED_COPY_FIELDS) {
+    if (storedCopy[key] !== undefined && storedCopy[key] !== null) fields.add(field);
+  }
+  return fields;
+}
+
+/** Each brief field `toBriefInput` stores under `copy`, with its key there. */
+const STORED_COPY_FIELDS = [
+  ['linkedInCopy', 'linkedIn'],
+  ['redditCopy', 'reddit'],
+  ['metaCopy', 'meta'],
+  ['googleCallouts', 'googleCallouts'],
+  ['googleSitelinks', 'googleSitelinks'],
+  ['googleStructuredSnippets', 'googleStructuredSnippets'],
+  ['negativeKeywords', 'negativeKeywords'],
+] as const;
+
+/**
  * `input` with every field the merge kept from `base` put back as `stored` holds it (#7313).
  *
  * `mergeBriefPlatforms` keeps a field by passing the base's own value through, so identity with `base` is what marks
@@ -5899,16 +5935,7 @@ function storedWhereKept(
   const storedCopy = asRecord(stored.copy) ?? {};
   const storedTargeting = asRecord(stored.targeting) ?? {};
   const copy: Record<string, unknown> = { ...storedCopy, ...asRecord(input.copy) };
-  const copyFields = [
-    ['linkedInCopy', 'linkedIn'],
-    ['redditCopy', 'reddit'],
-    ['metaCopy', 'meta'],
-    ['googleCallouts', 'googleCallouts'],
-    ['googleSitelinks', 'googleSitelinks'],
-    ['googleStructuredSnippets', 'googleStructuredSnippets'],
-    ['negativeKeywords', 'negativeKeywords'],
-  ] as const;
-  for (const [field, key] of copyFields) {
+  for (const [field, key] of STORED_COPY_FIELDS) {
     if (merged[field] === base[field] && key in storedCopy) copy[key] = storedCopy[key];
   }
   const targeting: Record<string, unknown> = { ...storedTargeting };
@@ -5916,8 +5943,12 @@ function storedWhereKept(
     if (merged[field] !== base[field]) targeting[field] = merged[field];
   }
   const keptEvent = merged.eventDetails === base.eventDetails;
+  // The stored list first, unknown ids included: `fromBriefResponse` drops ids this build does not recognise, and a
+  // merge must not remove a platform whose copy it keeps.
+  const platforms = [...new Set([...(stored.platforms ?? []), ...(input.platforms ?? [])])];
   return {
     ...input,
+    platforms,
     url: keptEvent ? stored.url : input.url,
     event_details: keptEvent ? (asRecord(stored.event_details) ?? undefined) : input.event_details,
     keywords: merged.keywords === base.keywords ? stored.keywords : input.keywords,

@@ -8307,6 +8307,37 @@ describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
     expect(proxyRequestWithResponse).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps stored platform ids this build does not recognise and returns the merged brief cleaned as a read', async () => {
+    const stored = { ...storedGoogle(), platforms: ['google-ads', 'future-ads'], copy: { structured: { google_search: { headlines: 42 } } } };
+    proxyRequestWithResponse
+      .mockResolvedValueOnce(apiResponse(stored, { etag: '"3"' }))
+      .mockResolvedValueOnce(apiResponse({ ...stored, version: 4 }, { etag: '"4"' }))
+      .mockResolvedValueOnce(apiResponse({ ...stored, version: 5 }, { etag: '"5"' }));
+
+    const result = await new CampaignServiceClient().saveBrief(req, generatedReddit(), 'e', 'tlf', null, null, false, {
+      take: ['reddit-ads'],
+      replace: [],
+      eventFields: 'base',
+    });
+
+    expect(proxyRequestWithResponse.mock.calls[1]?.[5].brief.platforms).toEqual(['google-ads', 'future-ads', 'reddit-ads']);
+    expect(proxyRequestWithResponse.mock.calls[1]?.[5].brief.copy.structured.google_search).toEqual({ headlines: 42 });
+    expect(result.mergedBrief?.structuredCopy?.['google_search']).toEqual({ headlines: [] });
+  });
+
+  it('refuses an owner whose last-seen version is not the stored one, before writing', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(storedGoogle(), { etag: '"3"' }));
+
+    const result = await new CampaignServiceClient().saveBrief(req, generatedReddit(), 'e', 'tlf', 'b-1', '"2"', false, {
+      take: ['reddit-ads'],
+      replace: [],
+      eventFields: 'incoming',
+    });
+
+    expect(result).toMatchObject({ conflict: 'merge-refused', mergeRefusal: 'moved', briefId: 'b-1' });
+    expect(proxyRequestWithResponse).toHaveBeenCalledTimes(1);
+  });
+
   it('reports a row moved mid-merge as a merge to retry, not a stale brief to save over, and hides the id', async () => {
     proxyRequestWithResponse
       .mockResolvedValueOnce(apiResponse(storedGoogle(), { etag: '"3"' }))
