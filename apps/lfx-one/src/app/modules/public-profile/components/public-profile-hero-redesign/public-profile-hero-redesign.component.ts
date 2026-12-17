@@ -10,7 +10,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 
 /**
  * The public profile hero (#6089): no card chrome, a cover the avatar overlaps, the name with
- * GitHub and LinkedIn icon links, "{Title} at {Company}" and the bio.
+ * GitHub and LinkedIn icon links, "{Title} at {Company}" and the owner's current Bio, or the legacy About when there is no Bio.
  */
 @Component({
   selector: 'lfx-public-profile-hero-redesign',
