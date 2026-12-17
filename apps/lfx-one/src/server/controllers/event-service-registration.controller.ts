@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  EVENT_REGISTER_CANCEL_REFUSAL_CODES,
   EVENT_REGISTER_DEFAULT_ERROR_MESSAGE,
   EVENT_REGISTER_ERROR_MESSAGES,
   EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
@@ -112,16 +113,16 @@ export class EventServiceRegistrationController {
   }
 
   /**
-   * A refused cancellation sends the person to the event site, but the service sends its `fallback_url` with `cancel_in_cvent` only: for
-   * `not_cancellable` the event's own page from the warehouse stands in. Any other 409 (`edit_in_progress`) is worth retrying here, so it gets no
-   * link. The page keeps https links only.
+   * A refused cancellation sends the person to the event site. The service sends its `fallback_url` with `cancel_in_cvent` only, and only when the
+   * event has one; without it, the event's own page from the warehouse stands in for both permanent refusals (`cancel_in_cvent`, `not_cancellable`).
+   * Any other 409 (`edit_in_progress`) is worth retrying here, so it gets no link. The page keeps https links only.
    */
   private async refusalLink(req: Request, slug: string, error: unknown): Promise<Record<string, unknown>> {
     if (
       !slug ||
       !(error instanceof MicroserviceError) ||
       error.statusCode !== 409 ||
-      error.errorBody?.code !== 'not_cancellable' ||
+      !EVENT_REGISTER_CANCEL_REFUSAL_CODES.includes(String(error.errorBody?.code ?? '')) ||
       typeof error.errorBody?.fallback_url === 'string'
     ) {
       return {};
