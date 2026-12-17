@@ -518,8 +518,11 @@ function draftKeyPlatform(key: string): CampaignPlatform | undefined {
 /** The draft keys seeded from the brief's shared positive keywords (`populateFromBrief`). */
 const DRAFT_KEYWORD_KEYS: readonly string[] = ['microsoftKeywords'];
 
-/** The draft keys seeded from the brief's shared negatives; Microsoft's also reads the event name (I16). */
-const DRAFT_NEGATIVE_KEYWORD_KEYS: readonly string[] = ['googleNegativeKeywordsText', 'microsoftNegativeKeywordsText'];
+/** Microsoft's negatives draft key: seeded from the shared negatives and, by the I16 rule, the event name. */
+const DRAFT_MICROSOFT_NEGATIVES_KEY = 'microsoftNegativeKeywordsText';
+
+/** The draft keys seeded from the brief's shared negatives. */
+const DRAFT_NEGATIVE_KEYWORD_KEYS: readonly string[] = ['googleNegativeKeywordsText', DRAFT_MICROSOFT_NEGATIVES_KEY];
 
 /** Whether two brief values differ, compared as stored. */
 function briefValueChanged(a: unknown, b: unknown): boolean {
@@ -542,9 +545,8 @@ function draftKeysToReseed(shown: CampaignBriefOutput, adopted: CampaignBriefOut
     keys.push(...DRAFT_BUDGET_SPLIT_KEYS);
   }
   if (briefValueChanged(adopted.keywords, shown.keywords)) keys.push(...DRAFT_KEYWORD_KEYS);
-  if (briefValueChanged(adopted.negativeKeywords, shown.negativeKeywords) || briefValueChanged(adoptedEvent?.name, shownEvent?.name)) {
-    keys.push(...DRAFT_NEGATIVE_KEYWORD_KEYS);
-  }
+  if (briefValueChanged(adopted.negativeKeywords, shown.negativeKeywords)) keys.push(...DRAFT_NEGATIVE_KEYWORD_KEYS);
+  else if (briefValueChanged(adoptedEvent?.name, shownEvent?.name)) keys.push(DRAFT_MICROSOFT_NEGATIVES_KEY);
   return keys;
 }
 

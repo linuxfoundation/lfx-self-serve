@@ -642,7 +642,7 @@ describe('implementationDraftForAdoption (#7313)', () => {
     [
       'the saved event details, kept by a scoped save',
       { ...shown, eventDetails: details('Saved name') },
-      { ...draft, reseedKeys: ['eventName', 'countryCode', 'registrationUrl', 'googleNegativeKeywordsText', 'microsoftNegativeKeywordsText'] },
+      { ...draft, reseedKeys: ['eventName', 'countryCode', 'registrationUrl', 'microsoftNegativeKeywordsText'] },
     ],
     [
       'the saved total, kept by a scoped save',
