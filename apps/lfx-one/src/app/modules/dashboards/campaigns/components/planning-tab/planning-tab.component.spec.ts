@@ -985,8 +985,8 @@ describe('PlanningTabComponent brief read-back', () => {
 
         expect(proceeded).toHaveLength(1);
         expect(proceeded[0].selectedPlatforms).toEqual(['linkedin-ads', 'google-ads']);
-        // What the save takes: only the generated platform, so the saved one is not refused as already there.
-        expect(proceeded[0].mergeTake).toEqual(['google-ads']);
+        // What the save sends: only the generated platform, so the saved one is not refused as already there.
+        expect(proceeded[0].mergeIncoming?.selectedPlatforms).toEqual(['google-ads']);
         expect(proceeded[0].structuredCopy).toHaveProperty('linkedin_sponsored');
       });
 

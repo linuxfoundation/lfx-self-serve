@@ -124,7 +124,9 @@ import type {
   NewsletterProgressStep,
 } from '@lfx-one/shared/interfaces';
 import {
+  briefAdoptionResetsDraft,
   briefAfterSave,
+  briefSaveBody,
   briefSaveMergeRequest,
   campaignEmailHeroImageFileError,
   canonicalHttpUrl,
@@ -8985,15 +8987,17 @@ export class CampaignsComponent {
       // reasons that earn `absence: 'overwrite'`. Without it, an absent validator means
       // "unknown", and the server refuses rather than substituting one it read itself.
       // Every Proceed merges into the event's one paid brief (#7313): its platforms are added, a saved one is never
-      // removed, and only Replace saved brief writes over the whole row (`briefSaveMergeRequest`).
+      // removed, and only Replace saved brief writes over the whole row (`briefSaveMergeRequest`). A brief the Plan tab
+      // combined with the saved one sends only what was generated, so the saved sections are never offered back as new.
       const merge = mode === 'merge' ? briefSaveMergeRequest(brief, known) : null;
+      const body = briefSaveBody(brief, merge);
       return firstValueFrom(
-        this.campaignService.persistBrief(brief, projectSlug, known?.id ?? null, known?.etag ?? null, known?.absence === 'overwrite', merge)
+        this.campaignService.persistBrief(body, projectSlug, known?.id ?? null, known?.etag ?? null, known?.absence === 'overwrite', merge)
       ).then(
         (result) => {
-          // A merge that wrote returns the row as it now is. Adopted before its id is recorded as ours, and only while
-          // this save's brief is still the one on Implement: a session that kept a stale view of the other platforms
-          // would write them back on its next save as their owner (`CampaignBriefPersistResult.mergedBrief`).
+          // A merge that wrote returns the row as it now is (`CampaignBriefPersistResult.mergedBrief`), adopted only while
+          // this save's brief is still the one on Implement. Ownership is recorded either way below: the row was written,
+          // and a superseded brief is never saved again, so no stale view of the other platforms is sent as the owner's.
           const adopted = briefAfterSave(brief, result);
           const adoptable = adopted === brief || (generation === this.briefPersistenceGeneration && this.briefOutput() === brief);
           // Latched BEFORE the generation check, unlike everything below it. The check exists to
@@ -9047,7 +9051,7 @@ export class CampaignsComponent {
           // `brief_id`, found the row, and was permanently refused as unowned — the same
           // stranding the create reconciliation exists to prevent, reached by a different door.
           const wroteTheRow = result.conflict === undefined || result.conflict === 'superseded-after-write';
-          if (ownershipAtSend === this.ownershipGeneration && result.enabled && wroteTheRow && adoptable && result.briefId !== '' && ownershipKey !== null) {
+          if (ownershipAtSend === this.ownershipGeneration && result.enabled && wroteTheRow && result.briefId !== '' && ownershipKey !== null) {
             // The ETag goes with the id: it is this caller's LAST-SEEN version, and sending it
             // on the next save is what makes the If-Match a real precondition rather than a
             // header the save re-derives from its own read.
@@ -9072,7 +9076,12 @@ export class CampaignsComponent {
 
           if (generation !== this.briefPersistenceGeneration) return;
           if (adopted !== brief && adoptable) {
-            // Implement reseeds from it and re-applies its draft over it, so the operator's edits stay (#7313).
+            // Implement reseeds from it and re-applies its draft over it, so the operator's edits stay (#7313). When
+            // someone saved a platform or copy block in between, that draft would put the old budget split and empty
+            // fields back over it, so it goes: the draft only holds edits made since this Proceed.
+            if (briefAdoptionResetsDraft(brief, adopted)) {
+              this.implementationDraft.set(null);
+            }
             this.briefOutput.set(adopted);
           }
           // The row now holds exactly the bytes on Implement (Replace saved brief included), so the

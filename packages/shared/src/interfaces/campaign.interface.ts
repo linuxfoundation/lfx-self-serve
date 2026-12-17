@@ -1424,11 +1424,11 @@ export interface CampaignBriefOutput {
   emailStage?: CampaignSendStage;
   selectedPlatforms?: CampaignPlatform[];
   /**
-   * Client-only, never stored (`toBriefInput` does not send it): the platforms this brief brings to the event's saved
-   * brief, set when the Plan tab combined a generated brief with it (`briefCombinedWithSaved`, #7313). The save takes
-   * only these; the rest of `selectedPlatforms` are the saved brief's own, which the merge keeps.
+   * Client-only, never stored: the generated brief this one was combined from (`briefCombinedWithSaved`, #7313). This
+   * brief is what Implement shows, the saved brief's sections included; a merge save sends `mergeIncoming` instead
+   * (`briefSaveBody`), so it takes only what was generated and never offers the saved sections back as new.
    */
-  mergeTake?: CampaignPlatform[];
+  mergeIncoming?: CampaignBriefOutput;
   linkedInCopy?: LinkedInBriefCopy;
   redditCopy?: RedditBriefCopy;
   metaCopy?: MetaBriefCopy;
