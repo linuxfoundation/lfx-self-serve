@@ -93,6 +93,24 @@
           </dd>
         </div>
       }
+      <!--
+        Conversion value and ROAS (#7381), shown only when campaign-service sent them beside reported
+        conversions (Google Ads today). Absent hides the counter, never a 0. No currency symbol: the read names none.
+      -->
+      @if (counters.conversionValue !== null) {
+        <div class="flex flex-col">
+          <dt class="text-xs text-gray-500">{{ conversionValueLabel }}</dt>
+          <dd class="text-sm font-medium text-gray-900" [attr.data-testid]="'optimization-campaign-live-conversion-value-' + campaignId()">
+            {{ counters.conversionValue }}
+          </dd>
+        </div>
+      }
+      @if (counters.roas !== null) {
+        <div class="flex flex-col">
+          <dt class="text-xs text-gray-500">ROAS</dt>
+          <dd class="text-sm font-medium text-gray-900" [attr.data-testid]="'optimization-campaign-live-roas-' + campaignId()">{{ counters.roas }}</dd>
+        </div>
+      }
     </dl>
     <p class="text-xs text-gray-500" [attr.data-testid]="'optimization-campaign-live-window-' + campaignId()">
       @if (counters.isEmail) {

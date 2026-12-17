@@ -15,6 +15,7 @@ import type {
   PacingLabel,
   RedditMonitorResponse,
 } from '@lfx-one/shared/interfaces';
+import { googleCampaignChannelFromAdFormat, googleLegacyActionAdvice } from '@lfx-one/shared/utils/campaign-google-monitor.utils';
 import { googleAdsCampaignUrl } from '@lfx-one/shared/utils/campaign.utils';
 import type { Request } from 'express';
 
@@ -251,7 +252,9 @@ function generateActionItems(campaigns: CampaignMetrics[]): CampaignActionItem[]
   const items: CampaignActionItem[] = [];
 
   for (const c of campaigns) {
-    const isSearch = c.adFormat.toLowerCase().includes('search');
+    // Keyword advice is for Search only (#7379): the limited, underspending and high-CPC rules advise others without it.
+    // The same whole-token rule the Optimize table reads channels by (#7379), so one rule decides "Search".
+    const isSearch = googleCampaignChannelFromAdFormat(c.adFormat) === 'search';
     const baseMetrics = {
       spend: c.spend,
       budget: c.budgetDay,
@@ -268,7 +271,7 @@ function generateActionItems(campaigns: CampaignMetrics[]): CampaignActionItem[]
         campaignUrls: { [c.shortName]: c.googleAdsUrl },
         priority: 'HIGH',
         issue: `Campaign limited by Google — only ${c.impressions.toLocaleString()} impressions on $${c.budgetDay.toFixed(2)}/day budget`,
-        action: 'Switch bid strategy to Maximize Clicks, or expand keyword match types to increase eligible auctions',
+        action: googleLegacyActionAdvice('limited', isSearch),
         metrics: baseMetrics,
       });
     }
@@ -301,7 +304,7 @@ function generateActionItems(campaigns: CampaignMetrics[]): CampaignActionItem[]
         campaignUrls: { [c.shortName]: c.googleAdsUrl },
         priority: 'MED',
         issue: `Only spending ${c.pacingPct}% of $${c.budgetDay.toFixed(2)}/day budget — $${c.spend.toFixed(2)} spent vs $${(c.budgetDay * 30).toFixed(2)} expected`,
-        action: 'Broaden targeting (locations, audiences), add broad match keywords, or increase bids to win more auctions',
+        action: googleLegacyActionAdvice('underspending', isSearch),
         metrics: baseMetrics,
       });
     }
@@ -356,7 +359,7 @@ function generateActionItems(campaigns: CampaignMetrics[]): CampaignActionItem[]
         campaignUrls: { [c.shortName]: c.googleAdsUrl },
         priority: 'MED',
         issue: `Avg CPC is $${c.avgCpc.toFixed(2)} — spending $${c.spend.toFixed(2)} for only ${c.clicks} clicks`,
-        action: 'Switch to a Target CPA or Maximize Clicks bid strategy, add long-tail keywords with lower competition',
+        action: googleLegacyActionAdvice('high_cpc', isSearch),
         metrics: baseMetrics,
       });
     }

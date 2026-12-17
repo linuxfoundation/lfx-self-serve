@@ -371,4 +371,25 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     expect(q('optimization-campaign-live-counters-c-1')).not.toBeNull();
     expect(q('optimization-campaign-live-conversions-c-1')).toBeNull();
   });
+
+  /** #7381: conversion value and ROAS beside reported Google conversions; absent shows no counter. */
+  it('shows Google conversion value and ROAS when sent, and no counter when absent', () => {
+    fixture.componentRef.setInput('platform', 'google-ads');
+    const row = (extra: Partial<CampaignServiceCampaignMetrics>): BriefMetricsRow =>
+      ({
+        campaign_id: 'c-1',
+        platform: 'google-ads',
+        status: 'ok',
+        metrics: { ...METRICS, conversions_status: 'reported', conversions: 7, ...extra },
+      }) as BriefMetricsRow;
+    fixture.componentRef.setInput('briefRow', row({ conversion_value: 4820.5, roas: 2.41 }));
+    fixture.detectChanges();
+    expect(text('optimization-campaign-live-conversion-value-c-1')).toBe('4,820.50');
+    expect(text('optimization-campaign-live-roas-c-1')).toBe('2.41x');
+
+    fixture.componentRef.setInput('briefRow', row({}));
+    fixture.detectChanges();
+    expect(q('optimization-campaign-live-conversion-value-c-1')).toBeNull();
+    expect(q('optimization-campaign-live-roas-c-1')).toBeNull();
+  });
 });

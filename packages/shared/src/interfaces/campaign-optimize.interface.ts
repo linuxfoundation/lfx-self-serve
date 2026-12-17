@@ -1000,6 +1000,14 @@ export interface CampaignLiveCounters {
   conversions: string | null;
   /** Whether `conversions` is a measured total (shown as a number) rather than a reason. */
   conversionsReported: boolean;
+  /**
+   * The conversion value (#7381), in whole units of the ad account's own currency, to two decimals and
+   * without a symbol. `null` hides the counter: conversions not `reported`, or the read carried no value
+   * (every platform but Google Ads today). Never a 0 standing in for an absent value.
+   */
+  conversionValue: string | null;
+  /** Return on ad spend as a ratio (`2.41x`); `null`, so hidden, whenever campaign-service sent none. */
+  roas: string | null;
 }
 
 /**

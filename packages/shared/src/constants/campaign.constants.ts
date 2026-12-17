@@ -113,6 +113,9 @@ import type {
   RedditVideoGoal,
   SelectableMetaObjective,
   GoogleHeadlineJob,
+  GoogleCampaignChannel,
+  GoogleLegacyAdvice,
+  GoogleLegacyAdviceRule,
 } from '../interfaces/campaign.interface';
 import { lfxColors } from './colors.constants';
 import { COUNTRIES } from './countries.constants';
@@ -7246,6 +7249,46 @@ export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
   video: 'Video',
   display: 'Display',
 } as const;
+
+/**
+ * The Google channels the Optimize tab's "Display / Demand Gen Campaign Performance" table lists (#7379), read
+ * from the campaign name's channel token (`GOOGLE_CAMPAIGN_NAME_TOKENS`). Performance Max, Video and Search
+ * are left out, and so is a name outside the convention, whose channel nobody can tell.
+ */
+export const GOOGLE_DISPLAY_TABLE_CHANNELS: ReadonlySet<GoogleCampaignChannel> = new Set<GoogleCampaignChannel>(['demand-gen', 'display']);
+
+/**
+ * The closing row of a Google keyword CSV export when the read returned only the top keywords
+ * (`KeywordMetricsResponse.truncated === true`, #7382), so the file never reads as the full report.
+ */
+export const GOOGLE_KEYWORD_CSV_PARTIAL_NOTE =
+  'Partial export: Google Ads returned only the top keywords by impressions for this window, so these rows and their totals do not cover every keyword.';
+
+/**
+ * The closing row of a Google keyword CSV export when completeness is UNKNOWN (`truncated` absent: the
+ * legacy account-wide read, which may be capped and may hold other foundations' keywords), #7382.
+ */
+export const GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE =
+  "Completeness not confirmed: this read could not say whether every keyword was returned, and it covers the whole ad account, which may include other foundations' campaigns.";
+
+/**
+ * The legacy Google monitor's advice for the rules whose Search advice is about keywords (#7379). A Display,
+ * Demand Gen, Performance Max or Video campaign has no keywords to change, so it gets advice without them.
+ */
+export const GOOGLE_LEGACY_ACTION_ADVICE: Readonly<Record<GoogleLegacyAdviceRule, GoogleLegacyAdvice>> = {
+  limited: {
+    search: 'Switch bid strategy to Maximize Clicks, or expand keyword match types to increase eligible auctions',
+    nonSearch: 'Raise the bid or the daily budget, or widen the audience and placements to increase eligible auctions',
+  },
+  underspending: {
+    search: 'Broaden targeting (locations, audiences), add broad match keywords, or increase bids to win more auctions',
+    nonSearch: 'Broaden targeting (locations, audiences, placements) or increase bids to win more auctions',
+  },
+  high_cpc: {
+    search: 'Switch to a Target CPA or Maximize Clicks bid strategy, add long-tail keywords with lower competition',
+    nonSearch: 'Switch to a Target CPA or Maximize Clicks bid strategy, or widen the audience so each click costs less',
+  },
+};
 
 /**
  * The Targeting segment of a Google convention campaign name (#7193): the marketing naming doc's list,

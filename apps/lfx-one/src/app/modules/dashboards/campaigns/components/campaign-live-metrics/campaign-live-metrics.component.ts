@@ -4,6 +4,7 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, computed, inject, input, linkedSignal, Signal, untracked } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { CAMPAIGN_LIVE_CONVERSION_VALUE_LABEL } from '@lfx-one/shared/constants';
 import type { BriefMetricsRow, CampaignLiveMetricsOwnRead, CampaignLiveMetricsState } from '@lfx-one/shared/interfaces';
 import { buildCampaignLiveCounters } from '@lfx-one/shared/utils';
 import { AdsPctPipe } from '@pipes/campaign-optimization.pipe';
@@ -49,6 +50,9 @@ export class CampaignLiveMetricsComponent {
   public readonly platform = input('');
   /** This campaign's row in the tab's brief-wide metrics read, or `null` when there is none (yet). */
   public readonly briefRow = input<BriefMetricsRow | null>(null);
+
+  /** The conversion value counter's label, naming the account's currency rather than a symbol (#7381). */
+  protected readonly conversionValueLabel = CAMPAIGN_LIVE_CONVERSION_VALUE_LABEL;
 
   /** Whether the row is addressable at all: the route refuses an empty project or brief. */
   protected readonly canRead: Signal<boolean> = computed(() => this.projectSlug() !== '' && this.briefId() !== '');
