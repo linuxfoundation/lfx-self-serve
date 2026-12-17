@@ -6,7 +6,8 @@
  * `/mentorship/files/:taskId`.
  *
  * Opening the page reads the task's file through `GET /api/mentorship/tasks/:taskId/file`. Like View, a PDF or text file
- * replaces the page at a `blob:` URL; any other file is downloaded and named, and Download again fetches it once more. An ended session, a refused, missing or failed read shows its own state instead. The file read is stubbed
+ * replaces the page at a `blob:` URL, and a browser that saves it instead leaves the page offering Download; any other
+ * file is downloaded and named, and Download again fetches it once more. An ended session, a refused, missing or failed read shows its own state instead. The file read is stubbed
  * with synthetic data; the page is opened directly, as a link from a spreadsheet would open it.
  *
  * Prerequisites:
@@ -19,7 +20,7 @@ import { expect, Page, test } from '@playwright/test';
 
 import { skipWhenAuthMissing } from './helpers/auth.helper';
 import { MENTOR_PAGE_LOAD_TIMEOUT } from './helpers/mentor-profile.helper';
-import { stubTaskFile, TaskFileAnswer, VIEW_TEXT_BODY } from './helpers/mentorship-task-file-view.helper';
+import { blobTypes, recordBlobTypes, stubTaskFile, TaskFileAnswer, VIEW_TEXT_BODY } from './helpers/mentorship-task-file-view.helper';
 
 test.beforeEach(() => skipWhenAuthMissing());
 
@@ -37,11 +38,23 @@ async function openFilePage(page: Page, answer?: TaskFileAnswer, taskId = TASK_I
 }
 
 test.describe('Task file page', () => {
-  test('replaces the page with a PDF at a blob: URL, without downloading it', async ({ page }) => {
+  // The e2e browsers have no PDF viewer (headless Chromium, and Firefox with pdf.js off under Playwright), so they save a
+  // PDF the page sends to the tab and the page stays: the case the Download fallback is for. A viewer-capable browser
+  // shows the PDF at the blob: URL instead, as the text file test shows for a type every browser can render.
+  test('hands a PDF to the tab as a PDF, and offers Download should the browser save it', async ({ page }) => {
+    await recordBlobTypes(page);
     const reads = await openFilePage(page, { fileName: 'resume.pdf' });
 
-    await expect(page).toHaveURL(/^blob:/, { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
-    expect(reads).toEqual([TASK_ID]);
+    await expect(page.getByTestId('mentorship-task-file-opened-message')).toHaveText("If resume.pdf doesn't open, download it instead.", {
+      timeout: MENTOR_PAGE_LOAD_TIMEOUT,
+    });
+    expect(await blobTypes(page)).toEqual(['application/pdf']);
+    const download = page.waitForEvent('download', (file) => file.suggestedFilename() === 'resume.pdf');
+
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+
+    await download;
+    expect(reads).toEqual([TASK_ID, TASK_ID]);
   });
 
   test('replaces the page with a text file, showing its body', async ({ page }) => {
@@ -103,7 +116,7 @@ test.describe('Task file page', () => {
     await expect(page.getByTestId('mentorship-task-file-error')).toContainText('Something went wrong', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
 
     await page.unroute('**/api/mentorship/tasks/*/file');
-    await stubTaskFile(page);
+    await stubTaskFile(page, { contentType: 'text/plain', fileName: 'notes.txt' });
     await page.getByRole('button', { name: 'Try again' }).click();
 
     await expect(page).toHaveURL(/^blob:/);

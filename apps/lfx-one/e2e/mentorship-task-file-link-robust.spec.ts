@@ -44,6 +44,18 @@ test.describe('Task file page — structure', () => {
     await expect(state.getByRole('button')).toBeVisible();
   });
 
+  test('announces the opened fallback as a polite status with a Download button', async ({ page }) => {
+    // The e2e browsers save a PDF rather than show it, so the page stays on its Download fallback.
+    await openFilePage(page);
+
+    const state = page.getByTestId('mentorship-task-file-opened');
+    await expect(state).toBeVisible({ timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    await expect(state).toHaveAttribute('role', 'status');
+    await expect(state).toHaveAttribute('aria-live', 'polite');
+    await expect(state.getByRole('button')).toBeVisible();
+    await expect(state.getByTestId('mentorship-task-file-opened-message')).toHaveAttribute('data-dd-privacy', 'mask');
+  });
+
   for (const [status, testId] of [
     [403, 'mentorship-task-file-forbidden'],
     [404, 'mentorship-task-file-not-found'],

@@ -359,14 +359,23 @@ describe('MentorshipTaskFileService', () => {
       expect(savedAs).toEqual([MENTORSHIP_TASK_FILE_DOWNLOAD_FALLBACK_NAME]);
     });
 
-    it('saves nothing when the response has no body', () => {
-      downloadTaskFile.mockReturnValueOnce(of(responseWith(null, 'attachment; filename="report.pdf"')));
+    it.each([
+      ['no body', null],
+      ['an empty body', new Blob([])],
+    ])('saves nothing and toasts the download error for an answer with %s', (_label, body) => {
+      downloadTaskFile.mockReturnValueOnce(of(responseWith(body, 'attachment; filename="report.pdf"')));
 
       service.download(TASK_ID);
 
       expect(createObjectURL).not.toHaveBeenCalled();
       expect(savedAs).toEqual([]);
-      expect(add).not.toHaveBeenCalled();
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'error',
+          summary: MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_SUMMARY,
+          detail: MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_FALLBACK,
+        })
+      );
     });
 
     it('openFile saves a file browsers cannot show and emits its name', () => {

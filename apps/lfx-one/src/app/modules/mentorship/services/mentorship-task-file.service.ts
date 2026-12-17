@@ -90,13 +90,25 @@ export class MentorshipTaskFileService {
     );
   }
 
-  /** Saves the task's file under the name the server sends. Browser only; a failure is toasted. */
+  /**
+   * Saves the task's file under the name the server sends. Browser only; a failure is toasted, and so is an answer with
+   * no file (no body, or an empty one), so Download never looks as if it did nothing.
+   */
   public download(taskId: string): void {
     if (!isPlatformBrowser(this.platformId)) return;
     this.mentorshipService.downloadTaskFile(taskId).subscribe({
       next: (response) => {
         const blob = response.body;
-        if (blob && blob.size > 0) this.save(blob, this.fileNameOf(response));
+        if (blob && blob.size > 0) {
+          this.save(blob, this.fileNameOf(response));
+          return;
+        }
+        this.messageService.add({
+          severity: 'error',
+          summary: MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_SUMMARY,
+          detail: MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_FALLBACK,
+          life: MENTORSHIP_TASK_FILE_DOWNLOAD_TOAST_LIFE,
+        });
       },
       error: (err: HttpErrorResponse) => this.toastFileError(MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_SUMMARY, MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_FALLBACK, err),
     });
