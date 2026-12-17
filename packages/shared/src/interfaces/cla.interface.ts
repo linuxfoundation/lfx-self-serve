@@ -1538,13 +1538,29 @@ export interface ProjectClaGroupList {
 
 export type ProjectGithubConnectionStatus = (typeof GITHUB_CONNECTION_STATUSES)[number];
 
+export type ProjectGithubRepositoryOwnership = 'available' | 'this-project' | 'other-project';
+
+export interface ProjectGithubRepository {
+  repositoryId: string;
+  githubId: string;
+  name: string;
+  enforced: boolean;
+  reachable: boolean;
+  ownership: ProjectGithubRepositoryOwnership;
+  claGroupId: string | null;
+}
+
 export interface ProjectGithubOrganization {
   organizationName: string;
   installed: boolean;
   connectionStatus: ProjectGithubConnectionStatus;
   autoEnabled: boolean;
+  autoEnabledClaGroupId: string;
+  autoEnabledClaGroupName: string;
   branchProtectionEnabled: boolean;
   repositoryCount: number;
+  configureUrl: string | null;
+  repositories: ProjectGithubRepository[];
 }
 
 export interface ProjectGithubOrganizationList {
@@ -1564,11 +1580,47 @@ export interface ProjectGithubOrganizationRow extends ProjectGithubOrganization 
   installLabel: string;
 }
 
-export type ProjectGithubOrganizationsState =
-  | { kind: 'loading' }
-  | { kind: 'no-access' }
-  | { kind: 'unavailable' }
-  | { kind: 'ready'; organizations: ProjectGithubOrganization[]; canCreate: boolean };
+export interface ProjectGithubOrganizationsReadyState {
+  kind: 'ready';
+  organizations: ProjectGithubOrganization[];
+  canCreate: boolean;
+  canEnforce: boolean;
+  canDisassociate: boolean;
+}
+
+export type ProjectGithubOrganizationsState = { kind: 'loading' } | { kind: 'no-access' } | { kind: 'unavailable' } | ProjectGithubOrganizationsReadyState;
+
+export interface ProjectGithubRepositoriesEnforce {
+  organizationName: string;
+  githubIds: string[];
+}
+
+export interface ProjectGithubOrganizationConfig {
+  autoEnabled: boolean;
+  branchProtectionEnabled: boolean;
+}
+
+export type ProjectGithubRepositoryRowState = 'enforceable' | 'enforced' | 'locked' | 'unreachable';
+
+export interface ProjectGithubRepositoryRow extends ProjectGithubRepository {
+  rowState: ProjectGithubRepositoryRowState;
+  lockReason: string;
+  url: string;
+  switchLabel: string;
+}
+
+export interface ProjectGithubEnforceAllPlan {
+  enforceGithubIds: string[];
+  unenforceRepositoryIds: string[];
+  allEnforced: boolean;
+  disabled: boolean;
+}
+
+export interface ProjectGithubOrgSettingsDialogData {
+  organizationName: string;
+  config: ProjectGithubOrganizationConfig;
+  save: (config: ProjectGithubOrganizationConfig) => Observable<void>;
+}
 
 export interface ProjectGithubInstallInstructionsInput {
   organizationName: string;

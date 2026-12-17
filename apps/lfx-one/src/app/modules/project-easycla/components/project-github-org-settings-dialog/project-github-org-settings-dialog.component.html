@@ -1,0 +1,50 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<form class="flex flex-col gap-4 text-sm text-gray-700" (submit)="onSubmit($event)" data-testid="project-github-org-settings">
+  <p class="font-semibold text-gray-900" data-testid="project-github-org-settings-organization">github.com/{{ organizationName }}</p>
+
+  <div class="flex flex-col gap-1">
+    <lfx-checkbox
+      [form]="form"
+      control="autoEnabled"
+      inputId="project-github-org-settings-auto-enable"
+      [label]="copy.autoEnableLabel"
+      ariaDescribedBy="project-github-org-settings-auto-enable-detail"
+      data-testid="project-github-org-settings-auto-enable" />
+    <p id="project-github-org-settings-auto-enable-detail" class="pl-7 text-xs text-gray-500">{{ copy.autoEnableDetail }}</p>
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <lfx-checkbox
+      [form]="form"
+      control="branchProtectionEnabled"
+      inputId="project-github-org-settings-branch-protection"
+      [label]="copy.branchProtectionLabel"
+      ariaDescribedBy="project-github-org-settings-branch-protection-detail"
+      data-testid="project-github-org-settings-branch-protection" />
+    <p id="project-github-org-settings-branch-protection-detail" class="pl-7 text-xs text-gray-500">{{ copy.branchProtectionDetail }}</p>
+  </div>
+
+  @if (error()) {
+    <p class="text-xs text-red-600" role="alert" data-testid="project-github-org-settings-error">{{ error() }}</p>
+  }
+
+  <div class="flex flex-wrap justify-end gap-2">
+    <lfx-button
+      [label]="copy.cancel"
+      severity="secondary"
+      [text]="true"
+      size="small"
+      [disabled]="saving()"
+      (onClick)="cancel()"
+      data-testid="project-github-org-settings-cancel" />
+    <lfx-button
+      type="submit"
+      [label]="copy.save"
+      size="small"
+      [loading]="saving()"
+      [disabled]="!changed() || saving()"
+      data-testid="project-github-org-settings-save" />
+  </div>
+</form>

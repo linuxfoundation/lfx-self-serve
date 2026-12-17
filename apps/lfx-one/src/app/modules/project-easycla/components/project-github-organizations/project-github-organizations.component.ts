@@ -7,7 +7,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { FormControl, FormGroup } from '@angular/forms';
 import { environment } from '@environments/environment';
 import { PROJECT_GITHUB_ORG_COPY, PROJECT_GITHUB_ORGS_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
-import type { ProjectGithubOrganizationRow, ProjectGithubOrganizationsState } from '@lfx-one/shared/interfaces';
+import type { ProjectGithubOrganizationRow, ProjectGithubOrganizationsReadyState, ProjectGithubOrganizationsState } from '@lfx-one/shared/interfaces';
 import { githubOrgRowState, isValidGithubOrgName } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
@@ -22,10 +22,11 @@ import {
   ProjectGithubInstallDialogComponent,
   projectGithubInstallDialogConfig,
 } from '../project-github-install-dialog/project-github-install-dialog.component';
+import { ProjectGithubRepositoriesComponent } from '../project-github-repositories/project-github-repositories.component';
 
 @Component({
   selector: 'lfx-project-github-organizations',
-  imports: [ButtonComponent, InputTextComponent, TagComponent],
+  imports: [ButtonComponent, InputTextComponent, ProjectGithubRepositoriesComponent, TagComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-github-organizations.component.html',
 })
@@ -37,6 +38,7 @@ export class ProjectGithubOrganizationsComponent {
 
   public readonly projectUid = input.required<string>();
   public readonly projectName = input.required<string>();
+  public readonly claGroupId = input.required<string>();
 
   protected readonly addForm = new FormGroup({ organizationName: new FormControl('', { nonNullable: true }) });
 
@@ -44,10 +46,14 @@ export class ProjectGithubOrganizationsComponent {
   protected readonly addError = signal('');
   protected readonly adding = signal(false);
   private readonly reload = signal(0);
+  private readonly selectedName = signal('');
 
   protected readonly state: Signal<ProjectGithubOrganizationsState> = this.initState();
   protected readonly rows = computed((): ProjectGithubOrganizationRow[] => this.initRows());
   protected readonly canAdd = computed((): boolean => this.initCanAdd());
+  protected readonly selected = computed((): ProjectGithubOrganizationRow | null => this.initSelected());
+  protected readonly canEnforce = computed((): boolean => this.readyAndNotImpersonating((state) => state.canEnforce));
+  protected readonly canDisassociate = computed((): boolean => this.readyAndNotImpersonating((state) => state.canDisassociate));
 
   protected onSubmit(event: Event): void {
     event.preventDefault();
@@ -86,6 +92,10 @@ export class ProjectGithubOrganizationsComponent {
     ref?.onDestroy.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.retry());
   }
 
+  protected select(organizationName: string): void {
+    this.selectedName.set(organizationName);
+  }
+
   protected retry(): void {
     this.reload.update((count) => count + 1);
   }
@@ -113,8 +123,18 @@ export class ProjectGithubOrganizationsComponent {
   }
 
   private initCanAdd(): boolean {
+    return this.readyAndNotImpersonating((state) => state.canCreate);
+  }
+
+  private readyAndNotImpersonating(allowed: (state: ProjectGithubOrganizationsReadyState) => boolean): boolean {
     const state = this.state();
-    return state.kind === 'ready' && state.canCreate && !this.userService.impersonating();
+    return state.kind === 'ready' && allowed(state) && !this.userService.impersonating();
+  }
+
+  private initSelected(): ProjectGithubOrganizationRow | null {
+    const rows = this.rows();
+    const lower = this.selectedName().toLowerCase();
+    return rows.find((row) => row.organizationName.toLowerCase() === lower) ?? rows[0] ?? null;
   }
 
   private load(projectUid: string, keepCurrentRows: boolean): Observable<ProjectGithubOrganizationsState> {
@@ -129,6 +149,8 @@ export class ProjectGithubOrganizationsComponent {
                     kind: 'ready',
                     organizations: list.organizations,
                     canCreate: access.permissions.githubOrganizationsCreate === true,
+                    canEnforce: access.permissions.githubRepositoriesCreate === true && access.permissions.githubRepositoryRemove === true,
+                    canDisassociate: access.permissions.githubOrganizationRemove === true,
                   })
                 )
               )
