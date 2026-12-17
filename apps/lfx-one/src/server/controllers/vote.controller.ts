@@ -19,10 +19,11 @@ import {
   VOTE_COMMENT_PROMPT_MAX_LENGTH,
   VOTE_CREATE_COMPLETED_AT_HEADER,
   VOTE_GROUP_FILTER_MAX,
+  VOTE_LIST_OUTCOMES_MAX,
   VOTE_STATUS_COUNT_TRACK_MAX,
 } from '@lfx-one/shared/constants';
 import { PollType } from '@lfx-one/shared/enums';
-import { codePointLength, normalizeVoteGroupNames } from '@lfx-one/shared/utils';
+import { codePointLength, countVoteListOutcomeStates, normalizeVoteGroupNames } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -125,6 +126,39 @@ export class VoteController {
       const counts = closedVoteUids ? await this.voteService.getVoteStatusCounts(...args, closedVoteUids) : await this.voteService.getVoteStatusCounts(...args);
       logger.success(req, 'get_vote_status_counts', startTime, { all: counts.all, active: counts.active, disabled: counts.disabled, ended: counts.ended });
       res.json(counts);
+    } catch (error) {
+      return next(error);
+    }
+  }
+
+  /**
+   * GET /votes/outcomes — compact outcomes of closed votes for the redesigned votes list (#6221).
+   * `uid` is one vote id or up to `VOTE_LIST_OUTCOMES_MAX` repeated ids; every vote goes through the results route's own gate.
+   */
+  public async getVoteOutcomes(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_vote_outcomes');
+    try {
+      const context = { operation: 'get_vote_outcomes', service: 'vote_controller' };
+      const unsupported = Object.keys(req.query).find((key) => key !== 'uid');
+      if (unsupported) throw ServiceValidationError.forField(unsupported, 'Unsupported outcomes parameter', context);
+      const { uid } = req.query;
+      const values = typeof uid === 'string' ? [uid] : uid;
+      if (
+        !Array.isArray(values) ||
+        values.length === 0 ||
+        values.length > VOTE_LIST_OUTCOMES_MAX ||
+        values.some((value) => typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value))
+      ) {
+        throw ServiceValidationError.forField('uid', `Expected 1 to ${VOTE_LIST_OUTCOMES_MAX} vote IDs`, context);
+      }
+
+      const voteUids = [...new Set(values as string[])];
+      const response = await this.voteService.getVoteOutcomes(req, voteUids);
+      logger.success(req, 'get_vote_outcomes', startTime, {
+        vote_count: voteUids.length,
+        state_counts: countVoteListOutcomeStates(response.outcomes),
+      });
+      res.json(response);
     } catch (error) {
       return next(error);
     }

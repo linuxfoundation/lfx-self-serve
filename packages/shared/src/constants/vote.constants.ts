@@ -138,6 +138,36 @@ export const VOTE_LIST_DEADLINE_DATE_FORMAT = "EEE, MMM d '·' h:mm a";
 /** date-fns format of the viewer's own ballot date on a voted votes-list row (#7101), e.g. "Dec 7". */
 export const VOTE_LIST_BALLOT_DATE_FORMAT = 'MMM d';
 
+/**
+ * State of one closed vote's outcome for the redesigned votes list (#6221): `final` (tag and tally set), `held` (a
+ * pseudo-anonymous vote's results are still held) or `unavailable` (not ended, no access, or the read failed).
+ */
+export const VOTE_LIST_OUTCOME_STATE = {
+  FINAL: 'final',
+  HELD: 'held',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
+/**
+ * Outcome tag of a closed votes-list row (#6221): Passed or Did not pass for a single-question Majority vote, Decided for
+ * every other method and for multi-question votes, and Results pending while results are held.
+ */
+export const VOTE_LIST_OUTCOME_TAG = {
+  PASSED: 'passed',
+  DID_NOT_PASS: 'did_not_pass',
+  DECIDED: 'decided',
+  PENDING: 'pending',
+} as const;
+
+/** Most vote ids one `GET /api/votes/outcomes` request accepts (#6221): the largest rows-per-page option of the votes list. */
+export const VOTE_LIST_OUTCOMES_MAX = 50;
+
+/** How many votes' results `GET /api/votes/outcomes` reads at a time (#6221). */
+export const VOTE_LIST_OUTCOMES_CONCURRENCY = 5;
+
+/** Most options a closed votes-list row's tally names before "+N more" (#6221). */
+export const VOTE_LIST_OUTCOME_TALLY_OPTIONS_MAX = 3;
+
 /** Sentinel thrown by `submitMyResponse` when the user has no pre-allocated vote_response row. */
 export const INVITATION_NOT_FOUND = 'INVITATION_NOT_FOUND';
 

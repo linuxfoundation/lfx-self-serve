@@ -15,6 +15,8 @@ import {
   VOTE_SUMMARY_PRECHECK_FAILED,
   VOTE_DELETE_ENDED,
   VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOMES_CONCURRENCY,
   VOTE_SUMMARY_SEND_FAILED,
   VOTE_VOTER_REMOVED_ERROR_CODE,
   VOTE_VOTERS_DRAFT,
@@ -42,6 +44,8 @@ import {
   VoteLinkBallot,
   VoteLinkBallotRequest,
   VoteLinkResponseRequest,
+  VoteListOutcomeEntry,
+  VoteListOutcomesResponse,
   VoteListResponse,
   VoteReminderRecipient,
   VoteResponseDetail,
@@ -59,6 +63,8 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   buildVoteGroupFilterClauses,
+  buildVoteListOutcome,
+  countVoteListOutcomeStates,
   compareVotesByRecency,
   sortVotesBySort,
   computeIsFoundation,
@@ -684,87 +690,59 @@ export class VoteService {
    * results are fetched — and always gets comments as text only, in text order.
    */
   public async getVoteResults(req: Request, voteUid: string, options: { canWrite: boolean }): Promise<VoteResultsResponse> {
-    logger.debug(req, 'get_vote_results', 'Fetching vote results', { vote_uid: voteUid, can_write: options.canWrite });
+    return (await this.readVoteResults(req, voteUid, options)).results;
+  }
 
-    const path = `/votes/${this.encodeVoteUid(voteUid)}/results`;
-    let vote: Vote;
-    let results: VoteResultsResponse;
-    if (options.canWrite) {
-      [vote, results] = await Promise.all([
-        this.getVoteById(req, voteUid),
-        this.microserviceProxy.proxyRequest<VoteResultsResponse>(req, 'LFX_V2_SERVICE', path, 'GET'),
-      ]);
-    } else {
-      vote = await this.getVoteById(req, voteUid);
-      await this.assertVoterCanReadResults(req, voteUid, vote);
-      results = await this.microserviceProxy.proxyRequest<VoteResultsResponse>(req, 'LFX_V2_SERVICE', path, 'GET');
-    }
-
-    // The API client maps an empty response body to null; a 200 with no payload is anomalous
-    // (the upstream results contract always returns a body), so fail loudly — passing null
-    // through would emit a 200 that the vote detail page renders as a genuine zero-response vote
-    // ("No responses yet") instead of its error state.
-    if (!results) {
-      throw new MicroserviceError('Vote results response body was empty', 502, 'VOTE_RESULTS_EMPTY', {
-        operation: 'get_vote_results',
-        service: 'vote_service',
-        path,
+  /**
+   * Compact outcomes of closed votes for the redesigned votes list (#6221), one entry per uid in request order.
+   * @description One strict `vote#writer` lookup covers every uid (a failed lookup is the same 503 `ACCESS_CHECK_UNAVAILABLE` as
+   * the results route); each vote then goes through the exact results path and gate of {@link getVoteResults},
+   * `VOTE_LIST_OUTCOMES_CONCURRENCY` at a time, and is reduced by the shared `buildVoteListOutcome`, so neither comments nor raw
+   * tallies leave the server. A vote that has not ended, that the gate refuses (403/404) or whose read fails is `unavailable`
+   * without failing the batch.
+   * @param voteUids - Unique, validated vote uids
+   */
+  public async getVoteOutcomes(req: Request, voteUids: readonly string[]): Promise<VoteListOutcomesResponse> {
+    let writerAccess: Map<string, boolean>;
+    try {
+      writerAccess = await this.accessCheckService.checkAccessStrict(
+        req,
+        voteUids.map((id) => ({ resource: 'vote', id, access: 'writer' }))
+      );
+    } catch (error) {
+      logger.warning(req, 'get_vote_outcomes', 'Access-check lookup failed; cannot verify vote write access', { vote_count: voteUids.length, err: error });
+      throw new MicroserviceError("Couldn't verify your access to these votes right now. Please try again.", 503, 'ACCESS_CHECK_UNAVAILABLE', {
+        operation: 'get_vote_outcomes',
+        service: 'LFX_V2_SERVICE',
+        path: '/access-check',
+        originalError: error instanceof Error ? error : undefined,
       });
     }
 
-    // Fail closed: upstream always serializes the flag, so a missing value is treated as pseudo-anonymous (#3911).
-    const pseudoAnonymous = vote.pseudo_anonymity !== false;
-    if (pseudoAnonymous) {
-      if (normalizePollStatus(vote.status) !== PollStatus.ENDED) {
-        return this.toHeldVoteResults(req, voteUid, results);
-      }
-
-      // Never infer "not held" from upstream: an ended vote with questions but no per-question
-      // results means upstream is still holding, and must not render as a zero-response vote.
-      if (results.results_held === true || (!results.poll_results?.length && (vote.poll_questions?.length ?? 0) > 0)) {
-        logger.warning(req, 'get_vote_results', 'Upstream is still holding results for an ended pseudo-anonymous vote', {
-          vote_uid: voteUid,
-          upstream_results_held: results.results_held === true,
-        });
-        return this.toHeldVoteResults(req, voteUid, results);
-      }
-    }
-
-    // Aggregate bound: the upstream results contract has no pagination, so cap each prompt's responses
-    // at N to keep the payload linear in prompt count rather than electorate size (defense against multi-MB
-    // payloads). Named votes keep the most recent N; pseudo-anonymous votes keep the first N in comment-text
-    // order. The pre-cap count is reported via total_responses so the UI can disclose truncation.
-    for (const commentResult of results?.comment_results ?? []) {
-      // Normalize to an array before touching length — this loop is the single aggregation point for
-      // comment results, so it is the cheapest place to stay robust if `responses` is ever missing (deploy-order skew).
-      const responses = commentResult.responses ?? [];
-      commentResult.total_responses = responses.length;
-      // A non-writer gets the same text-only payload on a named vote too (#4330): only vote managers
-      // may see who wrote each comment, so the identity is stripped here rather than in the browser.
-      if (pseudoAnonymous || !options.canWrite) {
-        // Text only: `vote_id` equals the vote_response uid other endpoints expose, and
-        // `vote_creation_time` / `abstained` (or recency order) could re-link a comment to its author.
-        commentResult.responses = sortCommentResponsesByText(responses.map((response) => ({ comment_text: response.comment_text }))).slice(
-          0,
-          VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT
-        );
-        continue;
-      }
-      commentResult.responses =
-        responses.length > VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT
-          ? sortCommentResponsesByRecency(responses).slice(0, VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT)
-          : responses;
-    }
-
-    logger.debug(req, 'get_vote_results', 'Completed vote results fetch', {
-      vote_uid: voteUid,
-      can_write: options.canWrite,
-      num_poll_results: results?.poll_results?.length ?? 0,
-      num_votes_cast: results?.num_votes_cast,
-      results_held: false,
+    const settled = await settleInBatches(voteUids, VOTE_LIST_OUTCOMES_CONCURRENCY, async (uid): Promise<VoteListOutcomeEntry> => {
+      const { vote, results } = await this.readVoteResults(req, uid, { canWrite: writerAccess.get(`${uid}#writer`) === true });
+      if (normalizePollStatus(vote.status) !== PollStatus.ENDED) return { uid, state: VOTE_LIST_OUTCOME_STATE.UNAVAILABLE, tag: null, tally: null };
+      return { uid, ...buildVoteListOutcome(vote, results) };
     });
 
-    return results;
+    const outcomes = settled.map((result, index): VoteListOutcomeEntry => {
+      if (result.status === 'fulfilled') return result.value;
+      const uid = voteUids[index];
+      const reason: unknown = result.reason;
+      if (reason instanceof BaseApiError && (reason.statusCode === 403 || reason.statusCode === 404)) {
+        logger.debug(req, 'get_vote_outcomes', 'Vote results not readable by this viewer', { vote_uid: uid, status_code: reason.statusCode });
+      } else {
+        logger.warning(req, 'get_vote_outcomes', 'Failed to read vote results for the list outcome', { vote_uid: uid, err: reason });
+      }
+      return { uid, state: VOTE_LIST_OUTCOME_STATE.UNAVAILABLE, tag: null, tally: null };
+    });
+
+    logger.debug(req, 'get_vote_outcomes', 'Built vote list outcomes', {
+      vote_count: outcomes.length,
+      state_counts: countVoteListOutcomeStates(outcomes),
+    });
+
+    return { outcomes };
   }
 
   /**
@@ -1583,6 +1561,91 @@ export class VoteService {
       num_abstained: results.num_abstained,
       questions,
     };
+  }
+
+  /** Reads a vote and its results through the results gate described on {@link getVoteResults}. */
+  private async readVoteResults(req: Request, voteUid: string, options: { canWrite: boolean }): Promise<{ vote: Vote; results: VoteResultsResponse }> {
+    logger.debug(req, 'get_vote_results', 'Fetching vote results', { vote_uid: voteUid, can_write: options.canWrite });
+
+    const path = `/votes/${this.encodeVoteUid(voteUid)}/results`;
+    let vote: Vote;
+    let results: VoteResultsResponse;
+    if (options.canWrite) {
+      [vote, results] = await Promise.all([
+        this.getVoteById(req, voteUid),
+        this.microserviceProxy.proxyRequest<VoteResultsResponse>(req, 'LFX_V2_SERVICE', path, 'GET'),
+      ]);
+    } else {
+      vote = await this.getVoteById(req, voteUid);
+      await this.assertVoterCanReadResults(req, voteUid, vote);
+      results = await this.microserviceProxy.proxyRequest<VoteResultsResponse>(req, 'LFX_V2_SERVICE', path, 'GET');
+    }
+
+    // The API client maps an empty response body to null; a 200 with no payload is anomalous
+    // (the upstream results contract always returns a body), so fail loudly — passing null
+    // through would emit a 200 that the vote detail page renders as a genuine zero-response vote
+    // ("No responses yet") instead of its error state.
+    if (!results) {
+      throw new MicroserviceError('Vote results response body was empty', 502, 'VOTE_RESULTS_EMPTY', {
+        operation: 'get_vote_results',
+        service: 'vote_service',
+        path,
+      });
+    }
+
+    // Fail closed: upstream always serializes the flag, so a missing value is treated as pseudo-anonymous (#3911).
+    const pseudoAnonymous = vote.pseudo_anonymity !== false;
+    if (pseudoAnonymous) {
+      if (normalizePollStatus(vote.status) !== PollStatus.ENDED) {
+        return { vote, results: this.toHeldVoteResults(req, voteUid, results) };
+      }
+
+      // Never infer "not held" from upstream: an ended vote with questions but no per-question
+      // results means upstream is still holding, and must not render as a zero-response vote.
+      if (results.results_held === true || (!results.poll_results?.length && (vote.poll_questions?.length ?? 0) > 0)) {
+        logger.warning(req, 'get_vote_results', 'Upstream is still holding results for an ended pseudo-anonymous vote', {
+          vote_uid: voteUid,
+          upstream_results_held: results.results_held === true,
+        });
+        return { vote, results: this.toHeldVoteResults(req, voteUid, results) };
+      }
+    }
+
+    // Aggregate bound: the upstream results contract has no pagination, so cap each prompt's responses
+    // at N to keep the payload linear in prompt count rather than electorate size (defense against multi-MB
+    // payloads). Named votes keep the most recent N; pseudo-anonymous votes keep the first N in comment-text
+    // order. The pre-cap count is reported via total_responses so the UI can disclose truncation.
+    for (const commentResult of results?.comment_results ?? []) {
+      // Normalize to an array before touching length — this loop is the single aggregation point for
+      // comment results, so it is the cheapest place to stay robust if `responses` is ever missing (deploy-order skew).
+      const responses = commentResult.responses ?? [];
+      commentResult.total_responses = responses.length;
+      // A non-writer gets the same text-only payload on a named vote too (#4330): only vote managers
+      // may see who wrote each comment, so the identity is stripped here rather than in the browser.
+      if (pseudoAnonymous || !options.canWrite) {
+        // Text only: `vote_id` equals the vote_response uid other endpoints expose, and
+        // `vote_creation_time` / `abstained` (or recency order) could re-link a comment to its author.
+        commentResult.responses = sortCommentResponsesByText(responses.map((response) => ({ comment_text: response.comment_text }))).slice(
+          0,
+          VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT
+        );
+        continue;
+      }
+      commentResult.responses =
+        responses.length > VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT
+          ? sortCommentResponsesByRecency(responses).slice(0, VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT)
+          : responses;
+    }
+
+    logger.debug(req, 'get_vote_results', 'Completed vote results fetch', {
+      vote_uid: voteUid,
+      can_write: options.canWrite,
+      num_poll_results: results?.poll_results?.length ?? 0,
+      num_votes_cast: results?.num_votes_cast,
+      results_held: false,
+    });
+
+    return { vote, results };
   }
 
   /**
