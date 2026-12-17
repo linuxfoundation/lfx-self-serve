@@ -141,14 +141,15 @@
           </section>
         }
 
-        <!-- Kept while hidden, so the mailing lists and their pending changes survive a tab switch. -->
+        <!-- Kept while hidden, so the mailing lists and their pending changes survive a tab switch; `flex` would override [hidden]. -->
         @if (channelsShown() && committee(); as group) {
           <div
-            class="flex flex-col gap-[24px]"
+            class="flex-col gap-[24px]"
             role="tabpanel"
             id="group-settings-panel-channels"
             aria-labelledby="group-settings-tab-channels"
-            [hidden]="activeTab() !== 'channels'"
+            [class.flex]="activeTab() === 'channels'"
+            [class.hidden]="activeTab() !== 'channels'"
             data-testid="group-settings-channels-panel">
             <section class="flex flex-col gap-[20px]" aria-labelledby="group-settings-lists-title">
               <div class="flex flex-col gap-[4px]">
@@ -204,13 +205,14 @@
                   <p class="m-0 text-[12px] leading-[16px] text-gray-500">Send the weekly brief to a Slack channel with one click.</p>
                 </div>
                 @if (webhookInputVisible()) {
-                  <!-- The URL is a credential: never read back, so the input always starts empty. -->
+                  <!-- The URL is a credential: never read back, and masked in Session Replay. -->
                   <lfx-ui-input
                     ariaLabel="Slack incoming webhook URL"
                     type="url"
                     placeholder="https://hooks.slack.com/services/..."
                     prefixIcon="fa-brands fa-slack"
                     autocomplete="off"
+                    data-dd-privacy="mask"
                     [error]="webhookError()"
                     formControlName="chat_webhook_url"
                     (focusout)="trimLink('chat_webhook_url')"

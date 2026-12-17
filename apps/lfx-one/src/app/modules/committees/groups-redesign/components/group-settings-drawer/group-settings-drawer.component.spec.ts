@@ -11,7 +11,7 @@ import { PersonaService } from '@services/persona.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { Observable, of, Subject, throwError } from 'rxjs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { GroupMailingListsComponent } from '../group-mailing-lists/group-mailing-lists.component';
 import { GroupSettingsDrawerComponent } from './group-settings-drawer.component';
@@ -52,6 +52,11 @@ const committee: Committee = {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('GroupSettingsDrawerComponent', () => {
+  // With no exit animation running, the drawer closes at once instead of after its slide-out.
+  const noMotion = document.createElement('style');
+  noMotion.textContent = '* { animation: none !important; }';
+  beforeAll(() => document.head.append(noMotion));
+  afterAll(() => noMotion.remove());
   afterEach(() => document.querySelectorAll('.cdk-overlay-container').forEach((container) => (container.innerHTML = '')));
 
   async function render(detail: () => Observable<Committee> = () => of(committee), { webhook = false, impersonating = false } = {}) {
@@ -148,11 +153,9 @@ describe('GroupSettingsDrawerComponent', () => {
     const { host, open, click, updateCommittee } = await render();
     await open();
     await click('group-settings-save');
-    await new Promise((resolve) => setTimeout(resolve, 300));
 
     expect(updateCommittee).not.toHaveBeenCalled();
     expect(host.saved).not.toHaveBeenCalled();
-    expect(host.committeeUpdated).not.toHaveBeenCalled();
   });
 
   it('keeps a blank name from saving', async () => {
@@ -193,14 +196,16 @@ describe('GroupSettingsDrawerComponent', () => {
     logged.mockRestore();
   });
 
-  it('hands Delete Group back to the opener once the drawer has closed', async () => {
+  it('hands Delete Group back to the opener once the drawer has closed, without a refresh', async () => {
     const { host, query, open, click } = await render();
     await open();
+    await click('ui-tab-channels');
+    await click('ui-tab-general');
     await click('group-settings-delete');
-    await new Promise((resolve) => setTimeout(resolve, 300));
 
     expect(query('group-settings-drawer')).toBeNull();
     expect(host.deleteRequested).toHaveBeenCalled();
+    expect(host.committeeUpdated).not.toHaveBeenCalled();
   });
 
   it('locks the form while a save is in flight', async () => {
@@ -229,11 +234,10 @@ describe('GroupSettingsDrawerComponent', () => {
     await type('group-settings-repository', 'HTTPS://code.example.org/docs');
     await type('group-settings-website', '');
     await click('ui-tab-general');
-    expect(query('group-settings-channels-panel')?.hidden).toBe(true);
+    expect(query('group-settings-channels-panel')?.classList).toContain('hidden');
     await click('group-settings-save');
 
     expect(updateCommittee).toHaveBeenCalledWith('g1', { repository: 'https://code.example.org/docs', website: null });
-    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(host.committeeUpdated).toHaveBeenCalledTimes(1);
   });
 
@@ -292,7 +296,7 @@ describe('GroupSettingsDrawerComponent', () => {
     await click('group-settings-save');
 
     expect(updateCommittee).not.toHaveBeenCalled();
-    expect(query('group-settings-channels-panel')?.hidden).toBe(false);
+    expect(query('group-settings-channels-panel')?.classList).not.toContain('hidden');
     expect(query('group-settings-chat')?.textContent).toContain('Please enter a valid URL');
   });
 });

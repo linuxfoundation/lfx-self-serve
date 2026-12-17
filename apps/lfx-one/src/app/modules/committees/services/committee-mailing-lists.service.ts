@@ -459,6 +459,8 @@ export class CommitteeMailingListsService {
       modal: true,
       closable: true,
       draggable: false,
+      // Above the CDK overlay, so the dialog shows over the group settings drawer.
+      baseZIndex: 10001,
       data: { mailingListUid: ml.uid, mailingListName: ml.group_name, committeeUid: this.committee().uid, syncMode: ml.sync_mode },
     });
 
@@ -582,6 +584,8 @@ export class CommitteeMailingListsService {
       modal: true,
       closable: true,
       draggable: false,
+      // Above the CDK overlay, so the dialog shows over the group settings drawer.
+      baseZIndex: 10001,
       data: {
         mailingLists: this.projectMailingLists(),
         associatedUids,

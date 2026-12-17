@@ -247,6 +247,8 @@ export class GroupSettingsDrawerComponent {
     const ref = this.drawerRef;
     if (!ref) return;
     // Hands off once the drawer has slid out and returned focus, so the confirmation returns focus to the menu trigger.
+    // A delete is not a settings change, so the opener isn't refreshed on this close.
+    this.channelsShown.set(false);
     ref.closed.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.deleteRequested.emit());
     ref.close();
   }
