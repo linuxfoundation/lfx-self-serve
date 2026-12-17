@@ -14252,7 +14252,12 @@ export class ImplementationTabComponent implements OnInit {
       const payload = this.googleCreativePayload();
       for (const section of this.googleCreativeSections()) {
         for (const field of section.fields) {
-          const message = this.creativeFieldError(section.groupName, field) ?? this.creativeListRuleError(section, field, payload);
+          // An image slot's assembled-entries rule (pasted URLs and held images together) goes first, as
+          // Create names it first (#7387): the textarea's own count error sees only the pasted lines.
+          const message =
+            field.image !== undefined
+              ? (this.creativeListRuleError(section, field, payload) ?? this.creativeFieldError(section.groupName, field))
+              : (this.creativeFieldError(section.groupName, field) ?? this.creativeListRuleError(section, field, payload));
           if (message !== null) errors[`${section.groupName}.${field.control}`] = message;
         }
       }

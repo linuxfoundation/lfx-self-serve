@@ -597,6 +597,13 @@ describe('ImplementationTabComponent google stored images', () => {
       expect(c['googleCreativeError']()).toContain('repeats an earlier image');
       expect(c['createBlockedReason']()).toContain('Display ad: Entry 2 in');
       expect(c['canSubmit']()).toBe(false);
+
+      // A touched textarea over its own count still says the reason Create gives for the slot.
+      const logos = c['campaignForm'].controls.displayCreative.controls.logoImages;
+      logos.setValue(Array.from({ length: 6 }, (_, i) => `https://cdn.example.org/logo-${i}.png`).join('\n'));
+      logos.markAsTouched();
+      expect(c['createBlockedReason']()).toContain('repeats an earlier image');
+      expect(c['creativeFieldErrors']()['displayCreative.logoImages']).toContain('repeats an earlier image');
     });
 
     /** Pasted URLs fill a slot whatever the library answers; held images count only where the request would send them. */
