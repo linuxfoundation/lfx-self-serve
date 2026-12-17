@@ -16,6 +16,7 @@ import { parseOrgEventsFilters } from '../helpers/org-events-filters.helper';
 import {
   assertPersonKey,
   parseContributorsEmployment,
+  parseContributorsMaintainers,
   parsePeopleTimeRange,
   readEventAttendeesTotal,
   withEventAttendeesTotal,
@@ -138,7 +139,7 @@ export class CdpPeopleController {
     }
   }
 
-  // GET /api/orgs/{CDP id}/lens/people/contributors?timeRange[&projectScope][&commitScope][&metric][&employment][&teamMembers][&orgScope]
+  // GET /api/orgs/{CDP id}/lens/people/contributors?timeRange[&projectScope][&commitScope][&metric][&employment][&teamMembers][&orgScope][&maintainers]
   public async getContributors(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'get_cdp_people_contributors';
     try {
@@ -148,8 +149,11 @@ export class CdpPeopleController {
       const employment = parseContributorsEmployment(getStringQueryParam(req, 'employment'), operation);
       const teamMembers = parseOrgTeamMembers(req, operation);
       const orgScope = parseOrgScope(req, operation);
+      const maintainers = parseContributorsMaintainers(getStringQueryParam(req, 'maintainers'), operation);
       const startTime = logger.startOperation(req, operation, { time_range: timeRange, project_scope: filters.projectScope });
-      const contributors = await loaded(req, operation, () => this.contributors.getContributors(cdpId, timeRange, filters, employment, teamMembers, orgScope));
+      const contributors = await loaded(req, operation, () =>
+        this.contributors.getContributors(cdpId, timeRange, filters, employment, teamMembers, orgScope, maintainers)
+      );
       const result = contributors.ok ? await this.projects.gateContributors(req, cdpId, contributors.value, filters) : contributors;
       send(req, res, operation, startTime, result, (response) => ({ contributor_count: response.contributors.length }));
     } catch (error) {
