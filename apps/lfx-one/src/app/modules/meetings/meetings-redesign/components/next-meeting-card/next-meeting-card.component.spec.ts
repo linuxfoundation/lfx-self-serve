@@ -67,7 +67,7 @@ describe('NextMeetingCardComponent', () => {
 
   const render = async (
     row: MeetingHomeRow | null,
-    inputs: { loading?: boolean; joinable?: boolean; joinUrl?: string | null; hostKey?: string | null; folded?: boolean } = {}
+    inputs: { loading?: boolean; joinable?: boolean; joinUrl?: string | null; hostKey?: string | null; folded?: boolean; hideAttendance?: boolean } = {}
   ): Promise<ComponentFixture<NextMeetingCardComponent>> => {
     const fixture = TestBed.createComponent(NextMeetingCardComponent);
     fixture.componentRef.setInput('row', row);
@@ -169,6 +169,9 @@ describe('NextMeetingCardComponent', () => {
     expect(text(organized, 'meetings-home-attendance-label')).toBe('4 of 10 attending · 40%');
     expect(query(organized, 'meetings-home-attendance-legend')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Yes 4 Maybe 3 No 1 No response 2');
     expect(query(other, 'meetings-home-next-card-attendance')).toBeNull();
+
+    const hidden = await render(buildRow(series, undefined, { occurrence, occurrenceId: 'o-1' }), { hideAttendance: true });
+    expect(query(hidden, 'meetings-home-next-card-attendance')).toBeNull();
   });
 
   it('badges only Private and Restricted meetings on the tile', async () => {

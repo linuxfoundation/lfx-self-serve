@@ -47,6 +47,7 @@ import { CommitteeOverviewComponent } from '../components/committee-overview/com
 import { CommitteeSettingsTabComponent } from '../components/committee-settings-tab/committee-settings-tab.component';
 import { CommitteeSurveysComponent } from '../components/committee-surveys/committee-surveys.component';
 import { CommitteeVotesComponent } from '../components/committee-votes/committee-votes.component';
+import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
 
 /**
  * The redesigned group page behind `GROUPS_REDESIGN_FLAG`: header, badges, tabs and "…" menu over the legacy page's data,
@@ -82,6 +83,7 @@ import { CommitteeVotesComponent } from '../components/committee-votes/committee
     CommitteeSettingsTabComponent,
     CommitteeSurveysComponent,
     CommitteeVotesComponent,
+    GroupMeetingSpotlightComponent,
   ],
   providers: [DialogService],
   templateUrl: './group-detail.component.html',

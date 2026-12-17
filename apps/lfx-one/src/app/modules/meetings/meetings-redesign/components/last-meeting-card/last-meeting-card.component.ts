@@ -4,6 +4,7 @@
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import {
   afterNextRender,
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -85,6 +86,7 @@ import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-pro
     UiTooltipDirective,
   ],
   templateUrl: './last-meeting-card.component.html',
+  styleUrl: './last-meeting-card.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Fills a stretched grid cell, so the folded cards keep equal heights.
   host: { class: 'flex flex-auto flex-col [&>*]:flex-auto' },
@@ -109,6 +111,8 @@ export class LastMeetingCardComponent {
   public readonly recordingUrl = input<string | null | undefined>(undefined);
   /** The fetched recording is the organizer's tombstone, so it counts as deleted even when the row's feed flag is missing. */
   public readonly recordingTombstoned = input<boolean>(false);
+  /** Leaves out the attendance block, as the group page does. */
+  public readonly hideAttendance = input(false, { transform: booleanAttribute });
   /** The summary after an organizer edited or approved it in the dialog. */
   public readonly summaryChange = output<MeetingHomeSummaryChange>();
 
@@ -141,7 +145,7 @@ export class LastMeetingCardComponent {
   });
   protected readonly attendance: Signal<MeetingHomeAttendance | null> = computed(() => {
     const row = this.row();
-    return row ? getMeetingHomeAttendance(row, true) : null;
+    return row && !this.hideAttendance() ? getMeetingHomeAttendance(row, true) : null;
   });
   /** Raw summary text the viewer may read; organizers also see one awaiting their approval. */
   protected readonly summaryContent: Signal<string | null> = this.initSummaryContent();

@@ -100,7 +100,7 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
     const clauses = filters.meetingType ? [`meeting_type:${filters.meetingType}`] : [];
     return this.meetingService
       .getProjectPastMeetingsForHome(projectUid, search, pageToken, undefined, this.pastScopeOptions(filters), clauses)
-      .pipe(map((page) => ({ ...page, meetings: this.ended(page.meetings) })));
+      .pipe(map((page) => ({ ...page, meetings: endedPastMeetings(page.meetings) })));
   }
 
   // shortcut: the project lens has no Last meeting card, so nothing loads. revisit: when its right column shows one.
@@ -145,23 +145,24 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
       })
     );
   }
+}
 
-  private ended(meetings: PastMeeting[]): PastMeeting[] {
-    const now = Date.now();
-    return meetings.filter((meeting) => {
-      const end = this.effectiveEndMs(meeting);
-      return end !== null && end < now;
-    });
-  }
+/** Past meetings that have ended: the past index also lists meetings still running. */
+export function endedPastMeetings(meetings: PastMeeting[]): PastMeeting[] {
+  const now = Date.now();
+  return meetings.filter((meeting) => {
+    const end = effectiveEndMs(meeting);
+    return end !== null && end < now;
+  });
+}
 
-  /** Scheduled end, else start plus duration; null when neither can be read. */
-  private effectiveEndMs(meeting: PastMeeting): number | null {
-    const scheduledEnd = meeting.scheduled_end_time ? Date.parse(meeting.scheduled_end_time) : NaN;
-    if (!Number.isNaN(scheduledEnd)) return scheduledEnd;
-    const start = Date.parse(meeting.scheduled_start_time || meeting.start_time);
-    const duration = parseToInt(meeting.duration);
-    return Number.isNaN(start) || duration === undefined ? null : start + duration * 60_000;
-  }
+/** Scheduled end, else start plus duration; null when neither can be read. */
+function effectiveEndMs(meeting: PastMeeting): number | null {
+  const scheduledEnd = meeting.scheduled_end_time ? Date.parse(meeting.scheduled_end_time) : NaN;
+  if (!Number.isNaN(scheduledEnd)) return scheduledEnd;
+  const start = Date.parse(meeting.scheduled_start_time || meeting.start_time);
+  const duration = parseToInt(meeting.duration);
+  return Number.isNaN(start) || duration === undefined ? null : start + duration * 60_000;
 }
 
 /**
