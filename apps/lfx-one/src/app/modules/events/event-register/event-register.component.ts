@@ -532,6 +532,7 @@ export class EventRegisterComponent {
       // The service says confirmed but never sent the number: show the confirmation without it rather than leaving the page on "Confirming".
       this.confirmationNumber.set(null);
       this.setView('confirmed');
+      void this.offerCancel(this.generation);
       return;
     }
     this.errorMessage.set('We could not confirm your registration yet. Reload this page or check again later.');

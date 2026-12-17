@@ -638,6 +638,30 @@ describe('EventRegisterComponent', () => {
       expect(page.confirmationNumber()).toBe('CONF-1');
     });
 
+    it('also offers cancelling when polling ends on a confirmation without its number', async () => {
+      const page = await open(baseForm());
+      vi.useFakeTimers();
+      const submit = page.submit();
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none' });
+      // The status keeps saying confirmed without a number until the five-minute schedule runs out.
+      for (let elapsed = 0; elapsed <= 300_000; ) {
+        const step = elapsed < 30_000 ? 2000 : 10_000;
+        await vi.advanceTimersByTimeAsync(step);
+        elapsed += step;
+        for (const poll of http.match('/api/events/summit/register/status/reg-1')) {
+          poll.flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none' });
+        }
+      }
+      await submit;
+      expect(page.view()).toBe('confirmed');
+
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-1', registrationUid: 'reg-1', canCancel: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(page.view()).toBe('registered');
+      expect(page.canCancel()).toBe(true);
+    });
+
     it('keeps the confirmation as it is when the service does not offer cancelling', async () => {
       const page = await open(baseForm());
       const submit = page.submit();

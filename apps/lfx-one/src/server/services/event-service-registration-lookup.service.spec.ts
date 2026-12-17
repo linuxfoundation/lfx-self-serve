@@ -245,6 +245,22 @@ describe('EventServiceRegistrationLookup.findAcceptedRegistration', () => {
     expect(proxyRequest).toHaveBeenCalledTimes(3);
   });
 
+  it('does not cache a read that was in flight when the subject was forgotten', async () => {
+    let release: (value: unknown) => void = () => undefined;
+    const { lookup, proxyRequest } = setup(() => new Promise((resolve) => (release = resolve)));
+    const mine = { username: 'me', req: asSubject('auth0|me') };
+    const inFlight = lookup.findAcceptedRegistration('s', 'me@b.example', mine);
+    await vi.waitFor(() => expect(proxyRequest).toHaveBeenCalledTimes(1));
+
+    lookup.forget(asSubject('auth0|me')); // the cancellation lands while the read is out
+    release(accepted());
+    await inFlight;
+
+    proxyRequest.mockImplementation(async () => accepted());
+    await lookup.findAcceptedRegistration('s', 'me@b.example', mine);
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+  });
+
   it('caches an Accepted result per person and event for five minutes, then reads again', async () => {
     const { lookup, proxyRequest, advance } = setup(() => accepted());
     await lookup.findAcceptedRegistration('s', 'a@b.example', context);

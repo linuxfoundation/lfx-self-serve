@@ -43,6 +43,8 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
 export class EventServiceRegistrationLookup implements RegistrationLookup {
   private readonly cache = new Map<string, { expires: number; value: WalletPassRegistration; subject: string }>();
   private readonly settingsCache = new Map<string, { expires: number; serves: boolean }>();
+  /** Bumped by every `forget`: a read that started before one may not cache what it got, which may be the registration just cancelled. */
+  private forgets = 0;
 
   public constructor(
     private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
@@ -109,6 +111,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
     if (cached && cached.expires > this.now()) {
       return { ...cached.value };
     }
+    const forgetsAtStart = this.forgets;
 
     let body: EventServiceRegistrationResponse;
     try {
@@ -143,7 +146,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
     }
 
     const registration: WalletPassRegistration = { ...parsed, eventUid: resolved.eventUid };
-    if (key) {
+    if (key && this.forgets === forgetsAtStart) {
       this.remember(key, registration, subjectHash(req) ?? '');
     }
     return { ...registration };
@@ -151,6 +154,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
 
   /** Drops every cached registration of the signed-in subject, e.g. after they cancel one, so the next pass read asks the service again. */
   public forget(req: Request): void {
+    this.forgets += 1;
     const subject = subjectHash(req);
     if (!subject) {
       return;
