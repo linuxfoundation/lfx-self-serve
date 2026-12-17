@@ -218,10 +218,9 @@ describe('redditNoAdWarning', () => {
 
 describe('redditImageSizeRefusal (#7304)', () => {
   const loaded = (width: number, height: number) => ({ state: 'loaded' as const, width, height });
-  const vertical = (size: string) =>
-    `This image is ${size}, a vertical image. Reddit offers vertical placements, but they do not perform: use a portrait (4:5), square or landscape image.`;
-  const other = (size: string) =>
-    `This image is ${size}, which is not a size Reddit image ads work in: use a portrait (4:5), square (1:1) or landscape (16:9) image.`;
+  const sizes = 'portrait 4:5, square 1:1, landscape 16:9 or landscape 1.91:1';
+  const vertical = (size: string) => `This image is ${size}, a vertical image. Reddit offers vertical placements, but they do not perform: use ${sizes}.`;
+  const other = (size: string) => `This image is ${size}, which is not a size Reddit image ads work in: use ${sizes}.`;
 
   it.each<[string, Parameters<typeof redditImageSizeRefusal>[0], string | null]>([
     ['portrait 1080×1350', loaded(1080, 1350), null],
@@ -234,7 +233,8 @@ describe('redditImageSizeRefusal (#7304)', () => {
     ['taller than 4:5', loaded(1000, 1300), vertical('1000×1300')],
     ['between square and 4:5', loaded(1000, 1150), other('1000×1150')],
     ['wider than 1.91:1', loaded(3000, 1000), other('3000×1000')],
-    ['not loaded yet', { state: 'checking' }, null],
+    ['a first check still loading, which holds Create', { state: 'checking' }, 'the image size is still being checked.'],
+    ['a recheck of a fitting image', { state: 'loaded', width: 1080, height: 1080, rechecking: true }, null],
     ['not loadable here', { state: 'failed' }, null],
     ['never checked', undefined, null],
   ])('%s', (_label, probe, expected) => {

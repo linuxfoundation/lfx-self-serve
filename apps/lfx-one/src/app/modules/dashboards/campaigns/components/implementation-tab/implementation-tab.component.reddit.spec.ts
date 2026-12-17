@@ -102,7 +102,7 @@ describe('ImplementationTabComponent reddit budget gate', () => {
 
   // The rule is table-tested in campaign-reddit-image.utils.spec.ts (`redditImageSizeRefusal`); this pins the wiring (#7304):
   // the probe of the pasted image in, the error line and Create's reason out.
-  it('holds Create and says why while the pasted image is vertical', () => {
+  it('holds Create while the pasted image is checked, and says why while it is vertical', () => {
     const url = 'https://cdn.example.com/promo.png';
     const c = fixture.componentInstance as unknown as {
       redditPostUrl: { set(v: string): void };
@@ -114,6 +114,12 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     setup(500);
     c.redditPostUrl.set('');
     c.redditImageUrl.set(url);
+    // A first check still loading holds Create too, with no error line yet.
+    c.googleTypedImageProbes.set({ [url]: { state: 'checking' } });
+    fixture.detectChanges();
+    expect(c.createBlockedReason()).toBe('Reddit Ads: the image size is still being checked.');
+    expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-size-error"]')).toBeNull();
+
     c.googleTypedImageProbes.set({ [url]: { state: 'loaded', width: 1080, height: 1920 } });
     fixture.detectChanges();
     expect(c.createBlockedReason()).toContain('a vertical image');

@@ -2973,7 +2973,7 @@ export class ImplementationTabComponent implements OnInit {
     const field = this.redditImageField();
     return 'imageUrl' in field && !this.redditPostUrl() ? this.googleTypedImageProbes()[field.imageUrl] : undefined;
   });
-  /** Why that image is not a size Reddit image ads work in (`redditImageSizeRefusal`), or `null`; holds Create. */
+  /** Why that image holds Create (`redditImageSizeRefusal`): a shape Reddit image ads do not work in, or a first check still loading. */
   protected readonly redditImageSizeError = computed<string | null>(() => redditImageSizeRefusal(this.redditImageProbe()));
   /**
    * An image UPLOADED for this brief — the creative-asset id campaign-service returned and the file
@@ -3760,9 +3760,9 @@ export class ImplementationTabComponent implements OnInit {
   /** Meta Pixel id. Only read — and only required — under the `conversions` objective. */
   protected readonly metaPixelId = signal('');
   /**
-   * What the browser last learned about each pasted Google image URL, keyed by the URL itself, so a
+   * What the browser last learned about each pasted Google or Reddit image URL, keyed by the URL itself, so a
    * result follows the URL into any slot it is pasted into. Probed again on every blur (see
-   * `onGoogleImageFieldBlur`), best effort where the browser answers from its cache.
+   * `onGoogleImageFieldBlur` and `probeRedditImageUrl`), best effort where the browser answers from its cache.
    */
   private readonly googleTypedImageProbes = signal<Readonly<Record<string, GoogleTypedImageProbe>>>({});
   /** What the last "Use suggested images" did, and for which brief, so the line never outlives a brief switch (#4825). */
@@ -7216,16 +7216,9 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /**
-   * Check the pasted Reddit image's size by loading it in the browser (#7304), as `onGoogleImageFieldBlur` does for Google,
-   * with the same guards: in the browser only, an http(s) URL, never one on this application's own host, and not while a
-   * probe of it is in flight.
-   */
+  /** Check the pasted Reddit image's size once the operator leaves the field (`probeRedditImageUrl`, #7304). */
   protected onRedditImageUrlBlur(): void {
-    const url = this.redditImageUrl();
-    if (!url || !isPlatformBrowser(this.platformId)) return;
-    const probe = this.googleTypedImageProbes()[url];
-    if (probe?.state !== 'checking' && !probe?.rechecking && isHttpUrl(url, true) && !this.isOwnHostUrl(url)) this.probeGoogleTypedImage(url);
+    this.probeRedditImageUrl();
   }
 
   /**
@@ -11939,7 +11932,10 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.budgetUsd !== undefined) this.redditBudgetUsd.set(redditRestore.budgetUsd);
     if (redditRestore.objective !== undefined) this.redditObjective.set(redditRestore.objective);
     if (redditRestore.postUrl !== undefined) this.redditPostUrl.set(redditRestore.postUrl);
-    if (redditRestore.imageUrl !== undefined) this.redditImageUrl.set(redditRestore.imageUrl);
+    if (redditRestore.imageUrl !== undefined) {
+      this.redditImageUrl.set(redditRestore.imageUrl);
+      this.probeRedditImageUrl();
+    }
     if (redditRestore.callToAction !== undefined) this.redditCallToAction.set(redditRestore.callToAction);
     // An emitting patch, as `metaInstagramDsaForm`'s restore is: `redditConversionPixelDraft` follows
     // the group's `valueChanges`, and the draft subscription honours `seeding`, so it cannot loop.
@@ -17776,8 +17772,21 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
+   * Check the pasted Reddit image's size by loading it in the browser (#7304), as `onGoogleImageFieldBlur` does for Google,
+   * with the same guards: in the browser only, an http(s) URL, never one on this application's own host, and not while a
+   * probe of it is in flight. On blur, and after a draft restores the URL, so a restored image is checked too.
+   */
+  private probeRedditImageUrl(): void {
+    const url = this.redditImageUrl();
+    if (!url || !isPlatformBrowser(this.platformId)) return;
+    const probe = this.googleTypedImageProbes()[url];
+    if (probe?.state !== 'checking' && !probe?.rechecking && isHttpUrl(url, true) && !this.isOwnHostUrl(url)) this.probeGoogleTypedImage(url);
+  }
+
+  /**
    * Load one pasted URL as an image and record its natural size, or that it could not be loaded within
-   * `GOOGLE_TYPED_IMAGE_PROBE_TIMEOUT_MS`. Only ever called in the browser (`onGoogleImageFieldBlur`).
+   * `GOOGLE_TYPED_IMAGE_PROBE_TIMEOUT_MS`. Only ever called in the browser (`onGoogleImageFieldBlur`,
+   * `probeRedditImageUrl`).
    * A load that fails here may still succeed from campaign-service — a host can refuse hotlinking or
    * need a referrer — so a failure is reported as "could not check", never as a wrong image.
    */
@@ -17824,7 +17833,7 @@ export class ImplementationTabComponent implements OnInit {
    * port makes such a URL safe. A trailing dot (`app.example.org.`) survives URL parsing but names the
    * same host, so it is dropped from both sides before comparing. No image an ad uses is served from
    * here, and campaign-service still checks every pasted URL at Create. Only called in the browser
-   * (`onGoogleImageFieldBlur`).
+   * (`onGoogleImageFieldBlur`, `probeRedditImageUrl`).
    */
   private isOwnHostUrl(url: string): boolean {
     const bareHost = (hostname: string): string => hostname.replace(/\.+$/, '');

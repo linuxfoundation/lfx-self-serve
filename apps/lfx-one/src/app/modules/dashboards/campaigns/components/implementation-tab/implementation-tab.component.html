@@ -6487,8 +6487,8 @@
                     {{ redditImageSizeHint }} Ignored when a post URL is set — that post already has its own image.
                   </p>
                   <!-- The size the browser read (#7304): a wrong shape holds Create; an image it could not load is only noted,
-                       since campaign-service may still fetch it. -->
-                  @if (redditImageSizeError(); as error) {
+                       since campaign-service may still fetch it. A first check still loading holds Create with its reason only. -->
+                  @if (redditImageProbe()?.state === 'loaded' && redditImageSizeError(); as error) {
                     <p role="alert" class="text-xs text-red-600" data-testid="implementation-reddit-image-size-error">{{ error }}</p>
                   } @else if (redditImageProbe()?.state === 'failed') {
                     <p class="text-xs text-gray-600" data-testid="implementation-reddit-image-size-unchecked">

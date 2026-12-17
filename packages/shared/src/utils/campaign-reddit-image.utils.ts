@@ -14,6 +14,7 @@ import type {
   CreativeAssetUploadStatus,
   GoogleTypedImageProbe,
   RedditImageBlockInput,
+  RedditImageSize,
   RedditImageField,
   RedditNoAdWarningInput,
 } from '../interfaces/campaign.interface';
@@ -167,27 +168,31 @@ export function redditNoAdWarning(input: RedditNoAdWarningInput): string | null 
 
 /** The sizes Reddit image ads work in, as the hint under the image field lists them (#7304). */
 export function redditImageSizeHint(): string {
-  const sizes = REDDIT_IMAGE_SIZES.map((size) => `${size.width}×${size.height} (${size.ratio})`);
-  return `Use ${sizes.slice(0, -1).join(', ')} or ${sizes.at(-1)}. Vertical images are not accepted.`;
+  return `Use ${redditImageSizeList((size) => `${size.width}×${size.height} (${size.ratio})`)}. Vertical images are not accepted.`;
+}
+
+/** `REDDIT_IMAGE_SIZES` as one list, each entry written by `label`. */
+function redditImageSizeList(label: (size: RedditImageSize) => string): string {
+  const sizes = REDDIT_IMAGE_SIZES.map(label);
+  return `${sizes.slice(0, -1).join(', ')} or ${sizes.at(-1)}`;
 }
 
 /**
- * Why a pasted Reddit image is not a size Reddit image ads work in (#7304), or `null`: `null` too until the browser has
- * loaded it, or when it could not, since a host that refuses the browser may still serve campaign-service. Judged by
- * shape within `REDDIT_IMAGE_RATIO_TOLERANCE` of `REDDIT_IMAGE_SIZES`. An image taller than 4:5 is called vertical:
- * Reddit offers vertical placements, but they do not perform.
+ * Why a pasted Reddit image holds Create (#7304), or `null`. A shape outside `REDDIT_IMAGE_SIZES` (within
+ * `REDDIT_IMAGE_RATIO_TOLERANCE`) is refused, and one taller than the tallest of them is called vertical: Reddit offers
+ * vertical placements, but they do not perform. A first check still loading holds Create too, so a click straight after
+ * pasting cannot send an unchecked image; the probe's timeout bounds that wait. `null` once the browser could not load
+ * it, since a host that refuses the browser may still serve campaign-service, and for an image never checked.
  */
 export function redditImageSizeRefusal(probe: GoogleTypedImageProbe | undefined): string | null {
+  if (probe?.state === 'checking') return 'the image size is still being checked.';
   if (probe?.state !== 'loaded' || !probe.width || !probe.height) return null;
   const { width, height } = probe;
-  const fits = REDDIT_IMAGE_SIZES.some((size) => {
-    const want = size.width / size.height;
-    return Math.abs(width / height - want) / want <= REDDIT_IMAGE_RATIO_TOLERANCE;
-  });
-  if (fits) return null;
-  const portrait = REDDIT_IMAGE_SIZES[0];
-  if (height / width > (portrait.height / portrait.width) * (1 + REDDIT_IMAGE_RATIO_TOLERANCE)) {
-    return `This image is ${width}×${height}, a vertical image. Reddit offers vertical placements, but they do not perform: use a portrait (4:5), square or landscape image.`;
+  const ratios = REDDIT_IMAGE_SIZES.map((size) => size.width / size.height);
+  if (ratios.some((want) => Math.abs(width / height - want) / want <= REDDIT_IMAGE_RATIO_TOLERANCE)) return null;
+  const sizes = redditImageSizeList((size) => `${size.label.toLowerCase()} ${size.ratio}`);
+  if (width / height < Math.min(...ratios) * (1 - REDDIT_IMAGE_RATIO_TOLERANCE)) {
+    return `This image is ${width}×${height}, a vertical image. Reddit offers vertical placements, but they do not perform: use ${sizes}.`;
   }
-  return `This image is ${width}×${height}, which is not a size Reddit image ads work in: use a portrait (4:5), square (1:1) or landscape (16:9) image.`;
+  return `This image is ${width}×${height}, which is not a size Reddit image ads work in: use ${sizes}.`;
 }
