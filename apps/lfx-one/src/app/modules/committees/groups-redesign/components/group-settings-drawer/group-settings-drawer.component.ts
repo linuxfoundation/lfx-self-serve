@@ -104,7 +104,7 @@ export class GroupSettingsDrawerComponent {
   public readonly saved = output<CommitteeUpdateData>();
   /** Delete Group was pressed; the drawer has closed and the opener confirms the delete. */
   public readonly deleteRequested = output<void>();
-  /** A sync from a mailing list changed the group's members. */
+  /** Channels was opened, so its lists or members may have changed; emitted once the drawer closes. */
   public readonly committeeUpdated = output<void>();
 
   // Form
@@ -186,6 +186,7 @@ export class GroupSettingsDrawerComponent {
     ref.closed.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.drawerRef = null;
       this.loadSubscription?.unsubscribe();
+      if (this.channelsShown()) this.committeeUpdated.emit();
     });
   }
 

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, output, Signal, TemplateRef, viewChild } from '@angular/core';
+import { Component, computed, inject, input, Signal, TemplateRef, viewChild } from '@angular/core';
 import { Committee } from '@lfx-one/shared/interfaces';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -39,14 +39,13 @@ export class GroupMailingListsComponent {
 
   /** The group as loaded by the settings drawer. */
   public readonly group = input.required<Committee>();
-  /** A sync from a list changed the group's members. */
-  public readonly committeeUpdated = output<void>();
 
   protected readonly mailingLists = inject(CommitteeMailingListsService);
   protected readonly canEdit: Signal<boolean> = computed(() => this.group().writer === true);
 
   public constructor() {
-    this.mailingLists.connect(this.group, this.canEdit, () => this.committeeUpdated.emit());
+    // The drawer refreshes its opener on close, so a sync needs no callback here.
+    this.mailingLists.connect(this.group, this.canEdit, () => undefined);
   }
 
   protected openAutoSyncDrawer(): void {

@@ -24,13 +24,15 @@ class MailingListsStubComponent {
 @Component({
   selector: 'lfx-test-group-settings-host',
   imports: [GroupSettingsDrawerComponent],
-  template: '<lfx-group-settings-drawer [group]="group" (saved)="saved($event)" (deleteRequested)="deleteRequested()" />',
+  template:
+    '<lfx-group-settings-drawer [group]="group" (saved)="saved($event)" (deleteRequested)="deleteRequested()" (committeeUpdated)="committeeUpdated()" />',
 })
 class HostComponent {
   public readonly group = { uid: 'g1', name: 'Docs WG' } as GroupsPageGroup;
   public readonly drawer = viewChild.required(GroupSettingsDrawerComponent);
   public readonly saved = vi.fn();
   public readonly deleteRequested = vi.fn();
+  public readonly committeeUpdated = vi.fn();
 }
 
 const committee: Committee = {
@@ -146,9 +148,11 @@ describe('GroupSettingsDrawerComponent', () => {
     const { host, open, click, updateCommittee } = await render();
     await open();
     await click('group-settings-save');
+    await new Promise((resolve) => setTimeout(resolve, 300));
 
     expect(updateCommittee).not.toHaveBeenCalled();
     expect(host.saved).not.toHaveBeenCalled();
+    expect(host.committeeUpdated).not.toHaveBeenCalled();
   });
 
   it('keeps a blank name from saving', async () => {
@@ -214,7 +218,7 @@ describe('GroupSettingsDrawerComponent', () => {
   });
 
   it('shows the mailing lists and links on Channels and saves a changed link', async () => {
-    const { query, open, type, click, updateCommittee } = await render();
+    const { host, query, open, type, click, updateCommittee } = await render();
     await open();
     await click('ui-tab-channels');
 
@@ -229,6 +233,8 @@ describe('GroupSettingsDrawerComponent', () => {
     await click('group-settings-save');
 
     expect(updateCommittee).toHaveBeenCalledWith('g1', { repository: 'https://code.example.org/docs', website: null });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(host.committeeUpdated).toHaveBeenCalledTimes(1);
   });
 
   it('removes a configured Slack webhook only through Remove', async () => {
