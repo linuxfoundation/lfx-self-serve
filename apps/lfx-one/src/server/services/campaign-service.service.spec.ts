@@ -8325,6 +8325,22 @@ describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
     expect(result.mergedBrief?.structuredCopy?.['google_search']).toEqual({ headlines: [] });
   });
 
+  it('does not restore a stored Reddit typed copy a confirmed replacement left out, even one the reader cannot parse', async () => {
+    const stored = { ...storedGoogle(), platforms: ['google-ads', 'reddit-ads'], copy: { ...storedGoogle().copy, reddit: { unparsed: true } } };
+    proxyRequestWithResponse
+      .mockResolvedValueOnce(apiResponse(stored, { etag: '"3"' }))
+      .mockResolvedValueOnce(apiResponse({ ...stored, version: 4 }, { etag: '"4"' }))
+      .mockResolvedValueOnce(apiResponse({ ...stored, version: 5 }, { etag: '"5"' }));
+
+    await new CampaignServiceClient().saveBrief(req, generatedReddit(), 'e', 'tlf', null, null, false, {
+      take: ['reddit-ads'],
+      replace: ['reddit-ads'],
+      eventFields: 'base',
+    });
+
+    expect(proxyRequestWithResponse.mock.calls[1]?.[5].brief.copy.reddit).toBeNull();
+  });
+
   it('keeps a stored goal and keyword list the reader cannot parse', async () => {
     const stored = { ...storedGoogle(), keywords: ['saved keyword'], targeting: { campaignGoal: 'future-goal' } };
     proxyRequestWithResponse

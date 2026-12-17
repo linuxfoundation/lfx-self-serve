@@ -79,10 +79,37 @@ export function flatBriefCopy(copy: Record<string, unknown> | null | undefined):
   return flat;
 }
 
-/** The structured-copy keys `copy` holds a block for that belong to `platform`. */
+/** The structured-copy keys flat `copy` holds an object block for that belong to `platform`: what a merge writes. */
 function platformCopyKeys(copy: Record<string, unknown> | null, platform: CampaignPlatform): string[] {
   if (!copy) return [];
   return Object.keys(copy).filter((key) => copyKeyPlatform(key) === platform && record(copy[key]) !== null);
+}
+
+/**
+ * The structured-copy keys stored `copy` holds a block for that belong to `platform`, at the top level or nested under
+ * `platforms`, counting any block some reader takes (arrays too, as `generatedCopy` does): a merge must not write over
+ * any of them unconfirmed.
+ */
+function savedCopyKeys(copy: Record<string, unknown> | null | undefined, platform: CampaignPlatform): string[] {
+  const keys = new Set<string>();
+  for (const source of [copy, record(copy?.['platforms'])]) {
+    for (const [key, value] of Object.entries(source ?? {})) {
+      if (copyKeyPlatform(key) === platform && readerBlock(value)) keys.add(key);
+    }
+  }
+  return [...keys];
+}
+
+/**
+ * `copy` without the keys `drop` names, removed at the top level and under `platforms` alike, every other key left
+ * where it was stored: readers differ in where they look first (`generatedCopy` takes a top-level array, the Google
+ * targeting reader passes over it to the nested block), so an untouched section keeps its stored layout.
+ */
+function withoutCopyKeys(copy: Record<string, unknown>, drop: (key: string) => boolean): Record<string, unknown> {
+  const kept = Object.fromEntries(Object.entries(copy).filter(([key]) => !drop(key)));
+  const nested = record(copy['platforms']);
+  if (nested) kept['platforms'] = Object.fromEntries(Object.entries(nested).filter(([key]) => !drop(key)));
+  return kept;
 }
 
 /**
@@ -107,18 +134,18 @@ export function briefCoversPlatform(
   platform: CampaignPlatform,
   saved: ReadonlySet<keyof CampaignBriefOutput> = definedFields(brief)
 ): boolean {
-  const copy = flatBriefCopy(brief.structuredCopy);
+  const copy = brief.structuredCopy;
   switch (platform) {
     case 'microsoft-ads':
       return (brief.selectedPlatforms ?? []).includes(platform) && saved.has('keywords');
     case 'linkedin-ads':
-      return platformCopyKeys(copy, platform).length > 0 || saved.has('linkedInCopy');
+      return savedCopyKeys(copy, platform).length > 0 || saved.has('linkedInCopy');
     case 'reddit-ads':
-      return platformCopyKeys(copy, platform).length > 0 || saved.has('redditCopy');
+      return savedCopyKeys(copy, platform).length > 0 || saved.has('redditCopy');
     case 'meta-ads':
-      return platformCopyKeys(copy, platform).length > 0 || saved.has('metaCopy');
+      return savedCopyKeys(copy, platform).length > 0 || saved.has('metaCopy');
     default:
-      return platformCopyKeys(copy, platform).length > 0;
+      return savedCopyKeys(copy, platform).length > 0;
   }
 }
 
@@ -133,12 +160,11 @@ export function briefPlatformOverlap(
   take: readonly CampaignPlatform[],
   saved: ReadonlySet<keyof CampaignBriefOutput> = definedFields(base)
 ): CampaignPlatform[] {
-  const baseCopy = flatBriefCopy(base.structuredCopy);
   const incomingCopy = flatBriefCopy(incoming.structuredCopy);
   return take.filter((platform) => {
     if (!briefCoversPlatform(base, platform, saved)) return false;
     if (platform !== 'google-ads') return true;
-    const sections = new Set(platformCopyKeys(baseCopy, platform).map(copySection));
+    const sections = new Set(savedCopyKeys(base.structuredCopy, platform).map(copySection));
     return platformCopyKeys(incomingCopy, platform).some((key) => sections.has(copySection(key)));
   });
 }
@@ -169,10 +195,13 @@ export function briefMergeRefusal(
  * `incoming`'s sections for `options.take` merged into `base` (#7313).
  *
  * - Structured copy: `incoming`'s blocks for the taken platforms over `base`'s; every other block, unknown keys included,
- *   from `base`. Written flat. A block that is not an object writes nothing, since it counted toward no overlap. Writing
- *   one Demand Gen alias removes the other (`COPY_KEY_SECTION`).
- * - LinkedIn, Reddit and Meta typed copy, and Google's callouts, sitelinks and snippets: from `incoming` when their
- *   platform is taken and either `base` has none or the platform is confirmed in `replace`; else `base`. So adding
+ *   from `base` in the layout it was stored in. A written block goes to the top level and its section is removed at
+ *   both levels. A block that is not an object writes nothing. Writing one Demand Gen alias removes the other
+ *   (`COPY_KEY_SECTION`).
+ * - LinkedIn, Reddit and Meta: a taken platform's section (typed copy and blocks together) comes whole from `incoming`
+ *   when `incoming` brings any of it and either `base` has no typed copy or the platform is confirmed; else `base`'s.
+ * - Google's callouts, sitelinks and snippets: from `incoming` when Google is taken and either `base` has none or the
+ *   platform is confirmed in `replace`; else `base`. So adding
  *   Demand Gen to a saved Search brief keeps the Search extensions, and nothing saved is written over unconfirmed.
  *   Absent and empty stay distinct.
  * - Search keywords: shared by Google and Microsoft, so from `incoming` only when a search platform is taken, `incoming`
@@ -193,17 +222,16 @@ export function mergeBriefPlatforms(
   saved: ReadonlySet<keyof CampaignBriefOutput> = definedFields(base)
 ): CampaignBriefOutput {
   const taken = new Set(options.take);
-  const baseCopy = flatBriefCopy(base.structuredCopy);
   const incomingCopy = flatBriefCopy(incoming.structuredCopy);
-  let structuredCopy: Record<string, unknown> | null = baseCopy ? { ...baseCopy } : null;
+  let structuredCopy: Record<string, unknown> | null = base.structuredCopy ? { ...base.structuredCopy } : null;
   for (const [key, block] of Object.entries(incomingCopy ?? {})) {
     const platform = copyKeyPlatform(key);
     if (platform === undefined || !taken.has(platform) || record(block) === null) continue;
     // Of two Demand Gen aliases in the generated copy, the one readers take: the other is not written at all.
     const preferred = DEMAND_GEN_KEYS_BY_PRECEDENCE.find((alias) => record(incomingCopy?.[alias]) !== null);
     if (DEMAND_GEN_KEYS_BY_PRECEDENCE.includes(key) && key !== preferred) continue;
-    const kept = Object.entries(structuredCopy ?? {}).filter(([savedKey]) => savedKey === key || copySection(savedKey) !== copySection(key));
-    structuredCopy = { ...Object.fromEntries(kept), [key]: block };
+    // The section goes wherever it was stored, and its block is written at the top level, which every reader takes first.
+    structuredCopy = { ...withoutCopyKeys(structuredCopy ?? {}, (savedKey) => copySection(savedKey) === copySection(key)), [key]: block };
   }
 
   const confirmed = new Set(options.replace);
@@ -239,19 +267,39 @@ export function mergeBriefPlatforms(
   };
   withField(merged, 'negativeKeywords', negativesFromIncoming ? incoming : base);
   for (const [platform, key] of TYPED_COPY) {
-    // A null typed copy is no copy: the saved value stays, as for an absent one.
-    const source = incoming[key] === undefined || incoming[key] === null ? base : from(platform, key);
-    withField(merged, key, source);
-    // Typed copy taken alone from the generated brief replaces its platform's section whole: readers prefer a structured
-    // block over typed copy, so a saved block left beside it would keep the old ads in force.
-    if (source === incoming && platformCopyKeys(incomingCopy, platform).length === 0 && merged.structuredCopy) {
-      merged.structuredCopy = Object.fromEntries(Object.entries(merged.structuredCopy).filter(([copyKey]) => copyKeyPlatform(copyKey) !== platform));
+    if (!briefTypedSectionReplaced(incoming, options, saved, key)) {
+      withField(merged, key, base);
+      continue;
+    }
+    withField(merged, key, incoming);
+    if (incoming[key] === null) delete merged[key];
+    if (platformCopyKeys(incomingCopy, platform).length === 0 && merged.structuredCopy) {
+      merged.structuredCopy = withoutCopyKeys(merged.structuredCopy, (copyKey) => copyKeyPlatform(copyKey) === platform);
     }
   }
   for (const key of ['googleCallouts', 'googleSitelinks', 'googleStructuredSnippets'] as const) {
     withField(merged, key, incoming[key] === undefined ? base : from('google-ads', key));
   }
   return merged;
+}
+
+/**
+ * Whether a merge replaces the section of the platform whose typed copy is `key` whole, typed copy and blocks together:
+ * the platform is taken, `incoming` brings any of its section (a null typed copy is none), and either the saved brief
+ * has no typed copy for it or the platform is confirmed in `replace`. Then no saved half is left beside the new one
+ * for a reader to prefer, and the BFF does not restore the stored typed copy (`storedWhereKept`).
+ */
+export function briefTypedSectionReplaced(
+  incoming: CampaignBriefOutput,
+  options: Readonly<CampaignBriefMergeRequest>,
+  saved: ReadonlySet<keyof CampaignBriefOutput>,
+  key: (typeof TYPED_COPY)[number][1]
+): boolean {
+  const platform = TYPED_COPY.find(([, field]) => field === key)?.[0];
+  if (platform === undefined || !options.take.includes(platform)) return false;
+  const blocks = platformCopyKeys(flatBriefCopy(incoming.structuredCopy), platform).length > 0;
+  const typed = incoming[key] !== undefined && incoming[key] !== null;
+  return (blocks || typed) && (!saved.has(key) || options.replace.includes(platform));
 }
 
 /** Each platform with typed copy, and the field holding it. */

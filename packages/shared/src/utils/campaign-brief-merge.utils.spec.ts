@@ -130,6 +130,8 @@ describe('briefPlatformOverlap', () => {
     ['Search onto a Search brief', savedSearch(), search, ['google-ads'], ['google-ads']],
     ['only the taken platforms', savedSearch(), savedSearch(), ['microsoft-ads'], ['microsoft-ads']],
     ['Demand Gen under its other key', brief({ structuredCopy: { demand_gen: {} } }), demandGen, ['google-ads'], ['google-ads']],
+    ['Search over a saved Search array', brief({ structuredCopy: { google_search: [1] } }), search, ['google-ads'], ['google-ads']],
+    ['Search over a nested Search block', brief({ structuredCopy: { platforms: { google_search: {} } } }), search, ['google-ads'], ['google-ads']],
   ])('%s', (_label, base, incoming, take, expected) => {
     expect(briefPlatformOverlap(base, incoming, take)).toEqual(expected);
   });
@@ -264,6 +266,29 @@ describe('mergeBriefPlatforms', () => {
     const merged = mergeBriefPlatforms(base, incoming, { take: ['meta-ads'], replace: ['meta-ads'], eventFields: 'base' });
 
     expect([merged.structuredCopy, merged.metaCopy]).toEqual([{ meta_ads: { old: true } }, metaCopy]);
+  });
+
+  it('keeps every untouched section in the layout it was stored in', () => {
+    const stored = { google_search: [], platforms: { google_search: { recommended_geos: ['FR'] }, meta_ads: { saved: 1 } } };
+    const merged = mergeBriefPlatforms(brief({ structuredCopy: stored }), generatedReddit(), { take: ['reddit-ads'], replace: [], eventFields: 'base' });
+
+    expect(merged.structuredCopy).toEqual({ ...stored, reddit_promoted: { variants: [{ headline: 'new' }] } });
+  });
+
+  it('replaces a section at both levels, so no nested block is left for a reader', () => {
+    const base = brief({ structuredCopy: { platforms: { google_display: { old: 1 }, meta_ads: { saved: 1 } } } });
+    const incoming = brief({ structuredCopy: { demand_gen: { fresh: 1 } } });
+    const merged = mergeBriefPlatforms(base, incoming, { take: ['google-ads'], replace: ['google-ads'], eventFields: 'base' });
+
+    expect(merged.structuredCopy).toEqual({ platforms: { meta_ads: { saved: 1 } }, demand_gen: { fresh: 1 } });
+  });
+
+  it('drops the saved Reddit typed copy when a confirmed replacement brings blocks alone', () => {
+    const base = brief({ selectedPlatforms: ['reddit-ads'], redditCopy: redditCopy('saved') });
+    const incoming = brief({ structuredCopy: { reddit_promoted: { variants: [] } } });
+    const merged = mergeBriefPlatforms(base, incoming, { take: ['reddit-ads'], replace: ['reddit-ads'], eventFields: 'base' });
+
+    expect([merged.structuredCopy, 'redditCopy' in merged]).toEqual([{ reddit_promoted: { variants: [] } }, false]);
   });
 
   it('keeps untaken typed copy from the saved brief, adds only taken platforms and never removes one', () => {

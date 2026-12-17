@@ -60,7 +60,13 @@ import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
-import { briefMergeRefusal, briefPlatformOverlap, definedFields, mergeBriefPlatforms } from '@lfx-one/shared/utils/campaign-brief-merge.utils';
+import {
+  briefMergeRefusal,
+  briefPlatformOverlap,
+  briefTypedSectionReplaced,
+  definedFields,
+  mergeBriefPlatforms,
+} from '@lfx-one/shared/utils/campaign-brief-merge.utils';
 import {
   emailLinkDestinations,
   escapeHtml,
@@ -5118,7 +5124,8 @@ export class CampaignServiceClient {
     }
 
     const merged = mergeBriefPlatforms(base, incoming, merge, saved);
-    const envelope: CampaignServiceBriefEnvelope = { brief: storedWhereKept(toBriefInput(merged, eventSlug), merged, base, existing.brief) };
+    const replaced = new Set(TYPED_COPY_FIELDS.filter((field) => briefTypedSectionReplaced(incoming, merge, saved, field)));
+    const envelope: CampaignServiceBriefEnvelope = { brief: storedWhereKept(toBriefInput(merged, eventSlug), merged, base, existing.brief, replaced) };
     logger.info(req, 'merge_campaign_brief', 'Merging generated platforms into the saved brief', {
       take: merge.take,
       replace: merge.replace,
@@ -5915,6 +5922,9 @@ function storedBriefFields(read: CampaignBriefOutput, stored: CampaignServiceBri
   return fields;
 }
 
+/** The typed copy fields a merge may replace whole (`briefTypedSectionReplaced`). */
+const TYPED_COPY_FIELDS = ['linkedInCopy', 'redditCopy', 'metaCopy'] as const;
+
 /** Each brief field `toBriefInput` stores under `copy`, with its key there. */
 const STORED_COPY_FIELDS = [
   ['linkedInCopy', 'linkedIn'],
@@ -5932,19 +5942,22 @@ const STORED_COPY_FIELDS = [
  * `mergeBriefPlatforms` keeps a field by passing the base's own value through, so identity with `base` is what marks
  * one as kept. `fromBriefResponse` reads the stored row defensively (malformed variants dropped, unknown keys and
  * planning fields it does not model left out), so writing its reading back would quietly lose those; the stored
- * value is written instead. Unknown `copy` and `targeting` keys always survive.
+ * value is written instead. Unknown `copy` and `targeting` keys always survive. `replaced` names the typed copy the merge
+ * replaced whole: both sides can be absent there (the stored one unparsed), and it is not restored.
  */
 function storedWhereKept(
   input: CampaignServiceBriefInput,
   merged: CampaignBriefOutput,
   base: CampaignBriefOutput,
-  stored: CampaignServiceBrief
+  stored: CampaignServiceBrief,
+  replaced: ReadonlySet<keyof CampaignBriefOutput>
 ): CampaignServiceBriefInput {
   const storedCopy = asRecord(stored.copy) ?? {};
   const storedTargeting = asRecord(stored.targeting) ?? {};
   const copy: Record<string, unknown> = { ...storedCopy, ...asRecord(input.copy) };
   for (const [field, key] of STORED_COPY_FIELDS) {
-    if (merged[field] === base[field] && key in storedCopy) copy[key] = storedCopy[key];
+    // A typed copy the merge replaced stays as written, even where the reader could not parse the stored one.
+    if (merged[field] === base[field] && key in storedCopy && !replaced.has(field)) copy[key] = storedCopy[key];
   }
   const targeting: Record<string, unknown> = { ...storedTargeting };
   for (const field of ['campaignGoal', 'totalBudget', 'hsUtm'] as const) {
