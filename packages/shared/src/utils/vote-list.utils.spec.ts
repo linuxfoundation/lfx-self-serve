@@ -587,7 +587,7 @@ describe('formatVoteListBallotDate (#7101)', () => {
   });
 });
 
-describe('getVoteListRowOutcome (#6221)', () => {
+describe('getVoteListRowOutcome (#6221, #7338)', () => {
   const ended = (overrides: Partial<Vote> = {}): Vote =>
     vote({ status: PollStatus.ENDED, num_response_received: 3, total_voting_request_invitations: 9, ...overrides });
   const final: VoteListOutcomeEntry = { uid: 'synthetic-vote', state: 'final', tag: 'passed', tally: '3 Yes' };
@@ -600,7 +600,11 @@ describe('getVoteListRowOutcome (#6221)', () => {
     ['a voter who did not vote', VoteResponseStatus.AWAITING_RESPONSE, "3 Yes · you didn't vote"],
     ['an unknown ballot', undefined, '3 Yes'],
   ])('appends the Me lens suffix for %s', (_case, responseStatus, line) => {
-    expect(outcome(ended({ response_status: responseStatus }), true, final)).toEqual({ tag: 'passed', label: 'Passed', line });
+    expect(outcome(ended({ response_status: responseStatus }), true, final)).toEqual({ pendingLabel: null, line });
+  });
+
+  it.each(['passed', 'did_not_pass', 'decided'] as const)('shows no verdict for a final %s entry, only its tally (#7338)', (tag) => {
+    expect(outcome(ended(), false, { ...final, tag })).toEqual({ pendingLabel: null, line: '3 Yes · 33% turnout' });
   });
 
   it('appends turnout in the project and foundation lenses when counts are known', () => {
@@ -612,12 +616,8 @@ describe('getVoteListRowOutcome (#6221)', () => {
   });
 
   it('shows held results as Results pending, keeping the suffix', () => {
-    expect(outcome(ended({ response_status: VoteResponseStatus.RESPONDED }), true, held)).toEqual({
-      tag: 'pending',
-      label: 'Results pending',
-      line: 'you voted',
-    });
-    expect(outcome(ended(), true, held)).toEqual({ tag: 'pending', label: 'Results pending', line: null });
+    expect(outcome(ended({ response_status: VoteResponseStatus.RESPONDED }), true, held)).toEqual({ pendingLabel: 'Results pending', line: 'you voted' });
+    expect(outcome(ended(), true, held)).toEqual({ pendingLabel: 'Results pending', line: null });
   });
 
   it.each([
@@ -625,6 +625,11 @@ describe('getVoteListRowOutcome (#6221)', () => {
     ['a missing entry', ended(), undefined],
     ['an open vote', vote(), final],
     ['a draft', vote({ status: PollStatus.DISABLED }), final],
+    [
+      'a final entry with neither a tally nor a suffix',
+      ended({ num_response_received: undefined, total_voting_request_invitations: undefined }),
+      { ...final, tally: null },
+    ],
   ])('keeps the middle column for %s', (_case, row, entry) => {
     expect(outcome(row, false, entry)).toBeNull();
   });

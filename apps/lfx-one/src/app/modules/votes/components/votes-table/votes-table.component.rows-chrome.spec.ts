@@ -799,12 +799,14 @@ describe('VotesTableComponent — rows chrome', () => {
       await settle();
 
       expect(requested()).toEqual([['closed-a', 'closed-b']]);
-      expect(text('votes-outcome-tag-closed-b')).toBe('Passed');
+      // The tally replaces turnout with no verdict pill (#7338).
+      expect(text('votes-outcome-pending-closed-b')).toBeNull();
       expect(text('votes-outcome-line-closed-b')).toBe('11 Yes · 1 abstain · 92% turnout');
+      expect(fixture.nativeElement.textContent).not.toContain('Passed');
       // Unavailable and open rows keep their turnout line.
-      expect(text('votes-outcome-tag-closed-a')).toBeNull();
+      expect(text('votes-outcome-line-closed-a')).toBeNull();
       expect(text('votes-participation-label-closed-a')).toBe('11 of 12 voted');
-      expect(text('votes-outcome-tag-open')).toBeNull();
+      expect(text('votes-outcome-line-open')).toBeNull();
     });
 
     it("shows the viewer's own ballot in the Me lens, and Results pending while results are held", async () => {
@@ -827,10 +829,11 @@ describe('VotesTableComponent — rows chrome', () => {
       );
       await settle();
 
-      expect(text('votes-outcome-tag-voted')).toBe('Did not pass');
+      expect(text('votes-outcome-pending-voted')).toBeNull();
       expect(text('votes-outcome-line-voted')).toBe('2 Yes · 8 No · you voted');
+      expect(fixture.nativeElement.textContent).not.toContain('Did not pass');
       expect(text('votes-outcome-line-missed')).toBe("Winner: Option B · you didn't vote");
-      expect(text('votes-outcome-tag-held')).toBe('Results pending');
+      expect(text('votes-outcome-pending-held')).toBe('Results pending');
       expect(text('votes-outcome-line-held')).toBe('you voted');
     });
 
@@ -839,7 +842,7 @@ describe('VotesTableComponent — rows chrome', () => {
       await page([closed('closed-a')]);
       await settle();
 
-      expect(text('votes-outcome-tag-closed-a')).toBeNull();
+      expect(text('votes-outcome-line-closed-a')).toBeNull();
       expect(text('votes-participation-label-closed-a')).toBe('11 of 12 voted');
       expect(addToast).not.toHaveBeenCalled();
     });
@@ -857,7 +860,7 @@ describe('VotesTableComponent — rows chrome', () => {
       await settle();
 
       expect(requested()).toEqual([['closed-a', 'held'], ['closed-c'], ['held']]);
-      expect(text('votes-outcome-tag-closed-a')).toBe('Passed');
+      expect(text('votes-outcome-line-closed-a')).toBe('11 Yes · 1 abstain · 92% turnout');
     });
 
     it('splits a long list into batches of at most 50', async () => {

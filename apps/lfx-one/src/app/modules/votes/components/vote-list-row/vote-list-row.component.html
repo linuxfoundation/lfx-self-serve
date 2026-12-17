@@ -94,13 +94,15 @@
     class="col-start-1 row-start-2 flex min-w-0 flex-col gap-[6px] @[861px]:col-start-2 @[861px]:row-start-1"
     [attr.data-testid]="'votes-participation-' + row.uid">
     @if (view().outcome; as outcome) {
-      <!-- Closed-vote outcome (#6221) in place of turnout. Exact [Npx] design values (votes-list-modern-v3 .pill, .sub): rem undershoots at the 14px root. -->
-      <span
-        class="inline-flex h-[20px] w-fit items-center rounded-full px-[8px] text-[11px] font-medium"
-        [class]="outcomeTagClass()"
-        [attr.data-testid]="'votes-outcome-tag-' + row.uid"
-        >{{ outcome.label }}</span
-      >
+      <!-- Closed-vote outcome (#6221) in place of turnout: the tally line, with no verdict pill (#7338); only held results keep the gray
+           Results pending pill. Exact [Npx] design values (votes-list-modern-v3 .pill, .sub): rem undershoots at the 14px root. -->
+      @if (outcome.pendingLabel) {
+        <span
+          class="inline-flex h-[20px] w-fit items-center rounded-full bg-gray-100 px-[8px] text-[11px] font-medium text-gray-600"
+          [attr.data-testid]="'votes-outcome-pending-' + row.uid"
+          >{{ outcome.pendingLabel }}</span
+        >
+      }
       @if (outcome.line) {
         <span class="text-[11px] tabular-nums text-gray-500" [attr.data-testid]="'votes-outcome-line-' + row.uid">{{ outcome.line }}</span>
       }

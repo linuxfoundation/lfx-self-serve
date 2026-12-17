@@ -162,13 +162,8 @@ export const VOTE_LIST_OUTCOME_TAG = {
   PENDING: 'pending',
 } as const;
 
-/** Visible label of each votes-list outcome tag (#6221). */
-export const VOTE_LIST_OUTCOME_TAG_LABELS = {
-  [VOTE_LIST_OUTCOME_TAG.PASSED]: 'Passed',
-  [VOTE_LIST_OUTCOME_TAG.DID_NOT_PASS]: 'Did not pass',
-  [VOTE_LIST_OUTCOME_TAG.DECIDED]: 'Decided',
-  [VOTE_LIST_OUTCOME_TAG.PENDING]: 'Results pending',
-} as const;
+/** Pill label of a closed votes-list row whose results are still held (#6221). Final results show no verdict pill (#7338). */
+export const VOTE_LIST_RESULTS_PENDING_LABEL = 'Results pending';
 
 /** After-tally suffix of a closed Me-lens votes-list row whose viewer voted (#6221). */
 export const VOTE_LIST_YOU_VOTED_SUFFIX = 'you voted';

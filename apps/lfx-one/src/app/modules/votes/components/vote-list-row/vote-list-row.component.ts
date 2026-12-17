@@ -7,7 +7,6 @@ import { RouterLink } from '@angular/router';
 import { PollStatus } from '@lfx-one/shared';
 import {
   VOTE_DEADLINE_TONE,
-  VOTE_LIST_OUTCOME_TAG,
   VOTE_LIST_QUORUM_TONE,
   VOTE_LIST_ROW_INTERACTIVE_SELECTOR,
   VOTE_LIST_ROW_MIDDLE_KIND,
@@ -57,7 +56,6 @@ export class VoteListRowComponent {
   protected readonly rowClass: Signal<string> = this.initRowClass();
   protected readonly quorumLabelClass: Signal<string> = this.initQuorumLabelClass();
   protected readonly barFillClass: Signal<string> = this.initBarFillClass();
-  protected readonly outcomeTagClass: Signal<string> = this.initOutcomeTagClass();
 
   // === Protected Methods ===
   /**
@@ -137,20 +135,6 @@ export class VoteListRowComponent {
           return 'bg-emerald-500';
         default:
           return 'bg-blue-500';
-      }
-    });
-  }
-
-  /** The closed-vote outcome pill (#6221): green Passed, red Did not pass, gray Decided and Results pending (design `.p-pass`, `.p-fail`, `.p-closed`). */
-  private initOutcomeTagClass(): Signal<string> {
-    return computed(() => {
-      switch (this.view().outcome?.tag) {
-        case VOTE_LIST_OUTCOME_TAG.PASSED:
-          return 'bg-emerald-50 text-emerald-700';
-        case VOTE_LIST_OUTCOME_TAG.DID_NOT_PASS:
-          return 'bg-red-50 text-red-700';
-        default:
-          return 'bg-gray-100 text-gray-600';
       }
     });
   }

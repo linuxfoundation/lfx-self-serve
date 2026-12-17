@@ -19,8 +19,7 @@ import {
   VOTE_LIST_NOT_SENT_LABEL,
   VOTE_LIST_OPEN_VOTED_LABEL,
   VOTE_LIST_OUTCOME_STATE,
-  VOTE_LIST_OUTCOME_TAG,
-  VOTE_LIST_OUTCOME_TAG_LABELS,
+  VOTE_LIST_RESULTS_PENDING_LABEL,
   VOTE_LIST_ROW_ACTION,
   VOTE_LIST_QUORUM_MET_LABEL,
   VOTE_LIST_QUORUM_TONE,
@@ -41,7 +40,6 @@ import type {
   VoteListGroupingContext,
   VoteListGroupKey,
   VoteListOutcomeEntry,
-  VoteListOutcomeTag,
   VoteListRowActionContext,
   VoteListRowActionKind,
   VoteListRowMiddle,
@@ -201,8 +199,9 @@ export function getVoteListRowMiddle(
 
 /**
  * Outcome of a closed redesigned votes-list row (#6221), shown in place of its middle column.
- * @description Set only for an ended vote whose entry is `final` (its tag and tally) or `held` (Results pending, no tally); a missing,
- * `unavailable` or not-yet-loaded entry keeps the middle column. Like the middle column it follows the lens: the Me lens appends
+ * @description Set only for an ended vote whose entry is `final` (its tally, with no verdict pill: the entry's tag is not shown, #7338)
+ * or `held` (the Results pending pill, no tally); a missing, `unavailable` or not-yet-loaded entry, or a `final` one with neither a
+ * tally nor a suffix, keeps the middle column. Like the middle column it follows the lens: the Me lens appends
  * "you voted" or "you didn't vote" from the viewer's `response_status` (nothing when unknown), the project and foundation lenses append
  * "N% turnout" when the row's counts are known.
  * @param participation - The row's `computeVoteRowParticipation` summary, which owns the turnout percentage
@@ -216,19 +215,12 @@ export function getVoteListRowOutcome(
 ): VoteListRowOutcome | null {
   if (normalizePollStatus(vote.status) !== PollStatus.ENDED || !entry) return null;
 
-  let tag: VoteListOutcomeTag;
-  let tally: string | null = null;
-  if (entry.state === VOTE_LIST_OUTCOME_STATE.FINAL && entry.tag) {
-    tag = entry.tag;
-    tally = entry.tally;
-  } else if (entry.state === VOTE_LIST_OUTCOME_STATE.HELD) {
-    tag = VOTE_LIST_OUTCOME_TAG.PENDING;
-  } else {
-    return null;
-  }
+  const suffix = outcomeSuffix(vote, participation, meLens);
+  if (entry.state === VOTE_LIST_OUTCOME_STATE.HELD) return { pendingLabel: VOTE_LIST_RESULTS_PENDING_LABEL, line: suffix };
+  if (entry.state !== VOTE_LIST_OUTCOME_STATE.FINAL) return null;
 
-  const line = [tally, outcomeSuffix(vote, participation, meLens)].filter((part): part is string => !!part).join(' · ');
-  return { tag, label: VOTE_LIST_OUTCOME_TAG_LABELS[tag], line: line || null };
+  const line = [entry.tally, suffix].filter((part): part is string => !!part).join(' · ');
+  return line ? { pendingLabel: null, line } : null;
 }
 
 /**

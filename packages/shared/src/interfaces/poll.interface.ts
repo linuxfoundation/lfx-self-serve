@@ -508,9 +508,8 @@ export interface VoteListOutcomesResponse {
 
 /** Outcome shown in place of turnout in a closed redesigned votes-list row's middle column (#6221). */
 export interface VoteListRowOutcome {
-  tag: VoteListOutcomeTag;
-  /** The tag's visible label, e.g. "Passed" */
-  label: string;
+  /** "Results pending" while a pseudo-anonymous vote's results are held; null for final results, which show no verdict pill (#7338) */
+  pendingLabel: string | null;
   /** Tally and the lens suffix joined by " · ", e.g. "11 Yes · 1 abstain · you voted"; null when there is neither */
   line: string | null;
 }
