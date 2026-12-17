@@ -157,7 +157,7 @@
           </ng-template>
           <ng-template lfxUiTableCell="invited" let-row>
             @let item = row | groupInviteRow;
-            <span class="text-gray-700">{{ item.createdAt | date: 'MMM d, y' }}</span>
+            <span class="text-gray-700">{{ item.createdAt | date: 'MMM d, y' : 'UTC' }}</span>
           </ng-template>
           <ng-template lfxUiTableCell="actions" let-row>
             @let item = row | groupInviteRow;
@@ -392,7 +392,7 @@
                   @if (application.applicant_name) {
                     {{ application.applicant_email }} ·
                   }
-                  Applied {{ application.created_at | date: 'MMM d, y' }}
+                  Applied {{ application.created_at | date: 'MMM d, y' : 'UTC' }}
                 </span>
                 @if (application.message) {
                   <p class="mt-[4px] line-clamp-3 whitespace-pre-line text-gray-700" data-testid="group-members-application-message">

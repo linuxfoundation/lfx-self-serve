@@ -195,7 +195,7 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
       const expiry = this.inviteExpiryByUid();
       return this.invites().map((invite) => {
         const state = expiry.get(invite.uid);
-        const inviter = invite.inviter?.name || invite.inviter?.username || '';
+        const inviter = invite.inviter?.name?.trim() || invite.inviter?.username?.trim() || '';
         return {
           uid: invite.uid,
           invite,
