@@ -14,6 +14,9 @@
     [loading]="leaving() || joining() || preparingAdd()"
     data-testid="group-actions-trigger" />
 }
+@if (canManage()) {
+  <lfx-group-settings-drawer [group]="group()" (saved)="refresh()" (deleteRequested)="confirmDelete()" />
+}
 
 <ng-template #actionsMenu>
   <lfx-ui-menu ariaLabel="Group actions" data-testid="group-actions-menu">
@@ -23,10 +26,8 @@
     @if (canJoin()) {
       <lfx-ui-menu-item icon="fa-light fa-user-plus" (triggered)="join()" data-testid="group-actions-join">Join group</lfx-ui-menu-item>
     }
-    @if (canEdit()) {
-      <lfx-ui-menu-item icon="fa-light fa-gear" (triggered)="edit()" data-testid="group-actions-edit">Group settings</lfx-ui-menu-item>
-    }
     @if (canManage()) {
+      <lfx-ui-menu-item icon="fa-light fa-gear" (triggered)="openSettings()" data-testid="group-actions-edit">Group settings</lfx-ui-menu-item>
       <lfx-ui-menu-item icon="fa-light fa-user-plus" (triggered)="addMember()" data-testid="group-actions-add-member">Add member</lfx-ui-menu-item>
     }
     @if (group().my_role) {

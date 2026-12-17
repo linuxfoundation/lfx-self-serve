@@ -1,0 +1,168 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
+<ng-template #content>
+  <lfx-ui-drawer heading="Group Settings" [subtitle]="group().name" data-testid="group-settings-drawer">
+    <!-- Full width, so the tab list never overflows its own focus-ring margin. -->
+    <lfx-ui-tabs
+      drawerToolbar
+      class="w-full"
+      ariaLabel="Settings sections"
+      idPrefix="group-settings"
+      [tabs]="tabs"
+      [(value)]="activeTab"
+      data-testid="group-settings-tabs" />
+
+    @if (loading()) {
+      <div class="flex flex-col gap-[16px]" role="status" aria-label="Loading group settings" data-testid="group-settings-loading">
+        <lfx-ui-skeleton height="40px" />
+        <lfx-ui-skeleton height="88px" />
+        <lfx-ui-skeleton height="160px" />
+      </div>
+    } @else if (loadFailed()) {
+      <lfx-ui-note variant="error" announce data-testid="group-settings-load-failed">
+        Couldn’t load this group’s settings.
+        <lfx-ui-button note-action variant="secondary" (click)="load()" data-testid="group-settings-retry">Retry</lfx-ui-button>
+      </lfx-ui-note>
+    } @else {
+      <div class="contents" [formGroup]="form">
+        @if (activeTab() === 'general') {
+          <div class="flex flex-col gap-[24px]" role="tabpanel" id="group-settings-panel-general" aria-labelledby="group-settings-tab-general">
+            <section class="flex flex-col gap-[20px]" aria-labelledby="group-settings-general-title" data-testid="group-settings-general">
+              <div class="flex flex-col gap-[4px]">
+                <h3 id="group-settings-general-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">General</h3>
+                <p class="m-0 text-[12px] leading-[16px] text-gray-500">Name, purpose and where this group sits in the project.</p>
+              </div>
+              <lfx-ui-input
+                label="Group name"
+                placeholder="Enter group name"
+                required
+                [maxlength]="nameMaxLength"
+                [error]="nameError()"
+                formControlName="name"
+                data-testid="group-settings-name" />
+              <lfx-ui-textarea
+                label="Description (optional)"
+                placeholder="Describe the group's purpose and scope"
+                [maxlength]="2000"
+                [hint]="descriptionCount() + '/2000'"
+                formControlName="description"
+                data-testid="group-settings-description" />
+              <div class="grid grid-cols-1 gap-[16px] min-[560px]:grid-cols-2">
+                <lfx-ui-select
+                  label="Group type"
+                  hint="Changing the type updates how this group is labeled and governed, including on its members' records."
+                  placeholder="Select type"
+                  formControlName="category"
+                  data-testid="group-settings-type">
+                  @for (option of categoryOptions(); track option.value) {
+                    <lfx-ui-option [value]="option.value" [label]="option.label" />
+                  }
+                </lfx-ui-select>
+                <lfx-ui-select
+                  label="Parent group (optional)"
+                  prefixIcon="fa-light fa-sitemap"
+                  [error]="parentLoadFailed() ? 'Couldn’t load this project’s groups.' : ''"
+                  formControlName="parent_uid"
+                  data-testid="group-settings-parent">
+                  @for (option of parentOptions(); track option.value) {
+                    <lfx-ui-option
+                      [value]="option.value ?? ''"
+                      [label]="option.label"
+                      [icon]="option.value ? 'fa-light fa-people-group' : 'fa-light fa-minus'" />
+                  }
+                </lfx-ui-select>
+              </div>
+            </section>
+
+            <section class="flex flex-col gap-[20px] border-t border-gray-200 pt-[24px]" aria-labelledby="group-settings-visibility-title">
+              <div class="flex flex-col gap-[4px]">
+                <h3 id="group-settings-visibility-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">Member visibility</h3>
+                <p class="m-0 text-[12px] leading-[16px] text-gray-500">Controls what members can see about each other. Managers always see the full roster.</p>
+              </div>
+              <lfx-ui-select label="Member profile visibility" formControlName="member_visibility" data-testid="group-settings-visibility">
+                @for (choice of visibilities; track choice.value) {
+                  <lfx-ui-option [value]="choice.value" [label]="choice.label" [icon]="choice.icon" />
+                }
+              </lfx-ui-select>
+            </section>
+
+            <section class="flex flex-col gap-[20px] border-t border-gray-200 pt-[24px]" aria-labelledby="group-settings-join-title">
+              <div class="flex flex-col gap-[4px]">
+                <h3 id="group-settings-join-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">How can people join the group?</h3>
+                <p class="m-0 text-[12px] leading-[16px] text-gray-500">Choose how new members get in. You can change this at any time.</p>
+              </div>
+              <lfx-ui-choicebox-group ariaLabel="Join mode" [columns]="2" formControlName="join_mode" data-testid="group-settings-join-mode">
+                @for (choice of joinModes; track choice.value) {
+                  <lfx-ui-choicebox
+                    [value]="choice.value"
+                    [label]="choice.label"
+                    [description]="choice.description"
+                    [icon]="choice.icon"
+                    [checkedIcon]="choice.checkedIcon"
+                    [iconTone]="choice.tone"
+                    [attr.data-testid]="'group-settings-join-mode-' + choice.value" />
+                }
+              </lfx-ui-choicebox-group>
+            </section>
+
+            <section class="flex flex-col gap-[20px] border-t border-gray-200 pt-[24px]" aria-labelledby="group-settings-delete-title">
+              <div class="flex flex-col gap-[4px]">
+                <h3 id="group-settings-delete-title" class="m-0 text-[16px] font-medium leading-[24px] text-red-700">Delete group</h3>
+                <p class="m-0 text-[12px] leading-[16px] text-gray-500">
+                  Permanently deletes this group and all associated data, including meetings, votes, surveys and member records. This can't be undone.
+                </p>
+              </div>
+              <lfx-ui-button
+                class="self-start"
+                variant="danger-tertiary"
+                icon="fa-light fa-trash"
+                [disabled]="saving()"
+                (click)="requestDelete()"
+                data-testid="group-settings-delete"
+                >Delete Group</lfx-ui-button
+              >
+            </section>
+          </div>
+        } @else {
+          <section
+            class="flex flex-col gap-[12px]"
+            role="tabpanel"
+            id="group-settings-panel-features"
+            aria-labelledby="group-settings-tab-features"
+            data-testid="group-settings-features-panel">
+            <div class="flex flex-col gap-[4px]">
+              <h3 class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">Group features</h3>
+              <p class="m-0 text-[12px] leading-[16px] text-gray-500">Turn capabilities on or off for this group.</p>
+            </div>
+            <lfx-group-feature-toggles [form]="form" [category]="category()" testIdPrefix="group-settings" />
+          </section>
+        }
+      </div>
+    }
+
+    <ng-container drawerFooter>
+      <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="close()" data-testid="group-settings-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button variant="primary" [disabled]="loading() || loadFailed()" [loading]="saving()" (click)="save()" data-testid="group-settings-save"
+        >Save Changes</lfx-ui-button
+      >
+    </ng-container>
+  </lfx-ui-drawer>
+</ng-template>
+
+<ng-template #typeDialog let-ref="dialogRef">
+  <lfx-ui-modal heading="Change Group Type" closable data-testid="group-settings-type-dialog">
+    <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700">
+      Change the type of <strong class="font-semibold text-gray-900">{{ committee()?.name }}</strong>
+      @if (committee()?.category) {
+        from {{ committee()?.category }}
+      }
+      to {{ category() }}? This updates how the group is labeled and governed, including on its members' records.
+    </p>
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="ref.close(false)" data-testid="group-settings-type-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button variant="primary" (click)="ref.close(true)" data-testid="group-settings-type-confirm">Change Type</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>

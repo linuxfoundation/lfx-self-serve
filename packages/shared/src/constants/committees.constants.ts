@@ -17,7 +17,7 @@ import type {
   JoinMode,
 } from '../interfaces/committee.interface';
 import type { MeetingAllowedVotingStatus } from '../interfaces/meeting.interface';
-import type { UiChoiceboxIconTone, UiTone } from '../interfaces/uikit.interface';
+import type { UiChoiceboxIconTone, UiTabItem, UiTone } from '../interfaces/uikit.interface';
 import { lfxColors } from './colors.constants';
 import { SOCIAL_LISTENING_GROUP_CATEGORIES } from './social-listening.constants';
 
@@ -305,6 +305,12 @@ export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
 
 /** Upstream limit on a group's name (and the display name derived from it). */
 export const GROUP_NAME_MAX_LENGTH = 100;
+
+/** Tabs of the Group settings drawer; Channels joins them once its tab is built. */
+export const GROUP_SETTINGS_TABS: UiTabItem[] = [
+  { value: 'general', label: 'General', icon: 'fa-light fa-sliders' },
+  { value: 'features', label: 'Features', icon: 'fa-light fa-toggle-on' },
+];
 
 /** Upstream limit on a group's chat channel URL. */
 export const GROUP_CHAT_CHANNEL_MAX_LENGTH = 500;

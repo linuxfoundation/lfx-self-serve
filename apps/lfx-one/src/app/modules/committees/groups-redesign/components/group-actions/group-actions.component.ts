@@ -10,9 +10,8 @@ import { Router } from '@angular/router';
 import { environment } from '@environments/environment';
 import { BEHAVIORAL_CLASS_CONFIG, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
 import { GroupLinkState, GroupsPageGroup, MeetingHomeRowProject } from '@lfx-one/shared/interfaces';
-import { committeeRequiresOrganization, getGroupCommands, getGroupEditLink, getMeetingHomeRowProject } from '@lfx-one/shared/utils';
+import { committeeRequiresOrganization, getGroupCommands, getMeetingHomeRowProject } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
-import { ProjectContextService } from '@services/project-context.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
@@ -29,6 +28,7 @@ import { AddMemberDialogComponent } from '../../../components/add-member-dialog/
 
 import { MeetingProjectLogoComponent } from '../../../../meetings/meetings-redesign/components/meeting-project-logo/meeting-project-logo.component';
 import { GroupsHomeStore } from '../../services/groups-home.store';
+import { GroupSettingsDrawerComponent } from '../group-settings-drawer/group-settings-drawer.component';
 
 /**
  * The "…" menu of a group on the Groups page: Copy group link for a public group, Join group for an open one, Group settings,
@@ -36,7 +36,16 @@ import { GroupsHomeStore } from '../../services/groups-home.store';
  */
 @Component({
   selector: 'lfx-group-actions',
-  imports: [UiButtonComponent, UiInputComponent, UiMenuComponent, UiMenuItemComponent, UiMenuSeparatorComponent, UiModalComponent, MeetingProjectLogoComponent],
+  imports: [
+    UiButtonComponent,
+    UiInputComponent,
+    UiMenuComponent,
+    UiMenuItemComponent,
+    UiMenuSeparatorComponent,
+    UiModalComponent,
+    MeetingProjectLogoComponent,
+    GroupSettingsDrawerComponent,
+  ],
   templateUrl: './group-actions.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents' },
@@ -49,9 +58,9 @@ export class GroupActionsComponent {
   private readonly clipboard = inject(Clipboard);
   private readonly router = inject(Router);
   private readonly dialogService = inject(DialogService);
-  private readonly projectContext = inject(ProjectContextService);
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
+  private readonly settingsDrawer = viewChild(GroupSettingsDrawerComponent);
   private readonly destroyRef = inject(DestroyRef);
   private dialogRef: DialogRef | null = null;
 
@@ -70,10 +79,8 @@ export class GroupActionsComponent {
   protected readonly deleting = signal(false);
   /** The name typed in the delete confirmation. */
   protected readonly deleteName = signal('');
-  /** Committee writers manage the group: Edit, Add member and Delete. */
+  /** Committee writers manage the group: Group settings, Add member and Delete. */
   protected readonly canManage: Signal<boolean> = computed(() => !!this.group().writer);
-  /** The edit route also needs project write access, so Edit shows only where it would open. */
-  protected readonly canEdit: Signal<boolean> = computed(() => this.canManage() && this.store.scope === 'project' && this.projectContext.canWrite());
   protected readonly canJoin: Signal<boolean> = computed(() => !this.group().my_role && this.group().join_mode === 'open' && !this.joined());
   protected readonly deleteMatches: Signal<boolean> = computed(() => this.deleteName().trim() === this.group().name);
   protected readonly project: Signal<MeetingHomeRowProject | null> = computed(() => getMeetingHomeRowProject(this.group()));
@@ -161,9 +168,12 @@ export class GroupActionsComponent {
       });
   }
 
-  protected edit(): void {
-    const { commands, queryParams } = getGroupEditLink(this.group());
-    void this.router.navigate(commands, { queryParams, state: this.linkState() });
+  protected openSettings(): void {
+    this.settingsDrawer()?.open();
+  }
+
+  protected refresh(): void {
+    this.store.refresh();
   }
 
   protected addMember(): void {
