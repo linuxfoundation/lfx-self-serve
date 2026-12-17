@@ -14,6 +14,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
 import { catchError, combineLatest, filter, map, of, switchMap, tap } from 'rxjs';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import type { EmailCtrResponse, EmailTypeBreakdown, MarketingKeyInsight, MarketingRecommendedAction } from '@lfx-one/shared/interfaces';
@@ -21,7 +22,7 @@ import type { EmailCtrResponse, EmailTypeBreakdown, MarketingKeyInsight, Marketi
 @Component({
   selector: 'lfx-email-ctr-drawer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, DecimalPipe, DrawerModule, SkeletonModule, TagComponent, TitleCasePipe],
+  imports: [ButtonComponent, CardComponent, DecimalPipe, DrawerModule, DrawerOverlayDirective, SkeletonModule, TagComponent, TitleCasePipe],
   templateUrl: './email-ctr-drawer.component.html',
 })
 export class EmailCtrDrawerComponent {

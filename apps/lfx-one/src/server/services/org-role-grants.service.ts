@@ -12,7 +12,6 @@ import {
   ORG_CASCADING_CHILDREN_FETCH_CONCURRENCY,
   ORG_CASCADING_CHILDREN_PER_PARENT_HARD_CAP,
   ORG_CONNECTED_COMPONENT_CANDIDATE_HARD_CAP,
-  ORG_LENS_ROLLUP_ENABLED_FLAG,
   ORG_ROLE_GRANTS_HARD_CAP,
   ORG_STAFF_FAMILY_CLIMB_HARD_CAP,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
@@ -41,7 +40,6 @@ import { Request } from 'express';
 import { randomUUID } from 'node:crypto';
 
 import { AccessCheckService } from './access-check.service';
-import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { cacheKeyNamespace, valkeyService } from './valkey.service';
@@ -167,9 +165,6 @@ export class OrgRoleGrantsService {
     }
     if (!roster.isStaff) {
       return roster.staffCheck === 'failed' ? { ...rollUpSet, degraded: true, lookupOutcome: 'partial' } : rollUpSet;
-    }
-    if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, ORG_LENS_ROLLUP_ENABLED_FLAG, false))) {
-      return rollUpSet;
     }
 
     let staffFamily: OrgStaffRollUpFamily | null;

@@ -1,11 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// Visibility gates for the My CLAs manager kebab items (Contact modal + Manage in CCLA Console).
+// Visibility gates for the My CLAs manager kebab items.
 // Framework-free so the branching is unit-testable without an Angular harness. The menu
 // factories map these to PrimeNG MenuItems; they do not re-derive the rules.
 
-import type { AccountClaRowActions, MyClaAgreement } from '../interfaces/cla.interface';
+import { ORG_EASYCLA_PAGE_SEGMENT, ORG_EASYCLA_PATH, ORG_EASYCLA_SIGNATURE_PARAM, ORG_LENS_URL_ROOT } from '../constants';
+import type { AccountClaRowActions, CompanyLensClaLink, MyClaAgreement } from '../interfaces/cla.interface';
+import { isOrgAccountIdSegment } from './org-lens-url.utils';
 
 /** Request approval — ECLA that is off the current Approved List (#1372). */
 export function canRequestClaApproval(agreement: MyClaAgreement): boolean {
@@ -27,46 +29,29 @@ export function canContactClaManager(agreement: MyClaAgreement): boolean {
 }
 
 /**
- * Manage in CCLA Console — non-Revoked ECLA the producer marked the caller a CLA manager
+ * Manage in Company Lens — non-Revoked ECLA the producer marked the caller a CLA manager
  * of, whose CLA group id is present (#1575). `claManager` is the producer's own manager
  * resolution, carried on the row; #1575 requires reusing it rather than re-deriving it.
- * Salesforce ids on the agreement pick the Corporate Console path; missing ids fall back
- * to the dashboard.
  */
-export function canManageInCclaConsole(agreement: MyClaAgreement): boolean {
+export function canManageCclaInCompanyLens(agreement: MyClaAgreement): boolean {
   return agreement.kind === 'ECLA' && agreement.status !== 'revoked' && agreement.claManager === true && Boolean(agreement.claGroupId?.trim());
 }
 
-/**
- * LFX Corporate CLA Console address for a CLA group (#1575).
- *
- * Both console routes are keyed on the foundation, so a `projectSfid` with no
- * `foundationSfid` cannot address one — that falls back to the company dashboard
- * rather than putting a project id in the foundation segment and minting a 404.
- */
-export function cclaConsoleUrl(corporateConsoleBase: string, foundationSfid?: string, projectSfid?: string): string {
-  // Scanned rather than stripped with `/\/+$/`: this is an exported util, so CodeQL treats the
-  // base as untrusted and that pattern backtracks quadratically on a long run of slashes.
-  let end = corporateConsoleBase.length;
-  while (end > 0 && corporateConsoleBase[end - 1] === '/') {
-    end--;
+export function companyLensClaLink(agreement: Pick<MyClaAgreement, 'companySfid' | 'claGroupId' | 'cclaSignatureId'>): CompanyLensClaLink {
+  const company = agreement.companySfid?.trim();
+  const claGroupId = agreement.claGroupId?.trim();
+  if (!company || !isOrgAccountIdSegment(company) || !claGroupId) {
+    return { commands: [ORG_EASYCLA_PATH] };
   }
-  const base = corporateConsoleBase.slice(0, end);
-  const foundation = foundationSfid?.trim();
-  const project = projectSfid?.trim();
-  if (!foundation) {
-    return `${base}/company/dashboard`;
-  }
-  if (project && project !== foundation) {
-    return `${base}/foundation/${encodeURIComponent(foundation)}/project/${encodeURIComponent(project)}/cla`;
-  }
-  return `${base}/foundation/${encodeURIComponent(foundation)}/cla`;
+  const commands = [`/${ORG_LENS_URL_ROOT}`, company, ORG_EASYCLA_PAGE_SEGMENT, claGroupId];
+  const signatureId = agreement.cclaSignatureId?.trim();
+  return signatureId ? { commands, queryParams: { [ORG_EASYCLA_SIGNATURE_PARAM]: signatureId } } : { commands };
 }
 
 /**
  * What a CLA row's ⋯ menu offers on Account & Settings › CLAs (#6077), by the hub's rules: nothing on a revoked row or an
  * invalidated ICLA, the PDF when there is one, and for a CCLA without one the manager requests its state allows. Managing a
- * CCLA in its console is reached from the request dialog, since every row that allows it also allows a removal request.
+ * CCLA in the Company Lens is reached from the request dialog, since every row that allows it also allows a removal request.
  */
 export function claRowActions(agreement: MyClaAgreement): AccountClaRowActions {
   const none: AccountClaRowActions = { download: false, requestApproval: false, requestRemoval: false, contact: false };

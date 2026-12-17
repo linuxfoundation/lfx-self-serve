@@ -39,7 +39,9 @@ describe('ImplementationTabComponent google stored images', () => {
   const UPLOADED = '44444444-0000-4000-8000-000000000004';
   const SLOT = 'displayCreative.logoImages';
 
-  const asset = (id: string, width?: number, height?: number) => ({
+  const UNROLED = '55555555-0000-4000-8000-000000000005';
+
+  const asset = (id: string, width?: number, height?: number, role?: 'logo' | 'image') => ({
     id,
     projectId: 'p',
     briefId: BRIEF_ID,
@@ -48,8 +50,9 @@ describe('ImplementationTabComponent google stored images', () => {
     checksum: 'c',
     width,
     height,
+    ...(role ? { role } : {}),
   });
-  const LIBRARY = [asset(SQUARE_LOGO, 400, 400), asset(WIDE_LOGO, 1200, 300), asset(SMALL_WIDE, 400, 100), asset('55555555-0000-4000-8000-000000000005')];
+  const LIBRARY = [asset(SQUARE_LOGO, 400, 400, 'logo'), asset(WIDE_LOGO, 1200, 300, 'logo'), asset(SMALL_WIDE, 400, 100), asset(UNROLED)];
 
   let uploadCreativeAsset: ReturnType<typeof vi.fn>;
   let cancelCreativeAssetUpload: ReturnType<typeof vi.fn>;
@@ -481,12 +484,31 @@ describe('ImplementationTabComponent google stored images', () => {
     // #6825 (C4): wiring only; the rule is `googleSuggestedLogoInAdSlot`, tested in the shared package.
     it('says when the image suggested as the logo also went into an ad image slot', STATE_ONLY, async () => {
       const { c } = await mount(true);
-      c['onApplySuggestedGoogleImages']([assignment('squareLogoImages', [SQUARE_LOGO]), assignment('squareMarketingImages', [SQUARE_LOGO])]);
+      c['onApplySuggestedGoogleImages']([assignment('squareLogoImages', [UNROLED]), assignment('squareMarketingImages', [UNROLED])]);
 
-      expect(c['googleCreativePayload']()['displayCreative']['squareMarketingImages']).toEqual([{ imageAssetId: SQUARE_LOGO }]);
+      expect(c['googleCreativePayload']()['displayCreative']['squareMarketingImages']).toEqual([{ imageAssetId: UNROLED }]);
       expect(c['googleSuggestedApplyResult']()).toBe(
-        'Filled 2 empty image slots with suggested images. An image suggested as your logo also went into an ad image slot. If it is your logo, remove it from the ad image slots.'
+        'Filled 1 empty image slot with suggested images. An image suggested as your logo also went into an ad image slot. If it is your logo, remove it from the ad image slots.'
       );
+    });
+
+    // #7040: wiring only; the rule is `googleSuggestedApplyBlockedMessage`, tested in the shared package.
+    it('applies nothing while the image library is still being read', STATE_ONLY, async () => {
+      listCreativeAssets.mockReturnValue(new Subject());
+      const { c } = await mount(true);
+      c['onApplySuggestedGoogleImages']([assignment('logoImages', [WIDE_LOGO])]);
+
+      expect(logos(c)).toBeUndefined();
+      expect(c['googleSuggestedApplyResult']()).toContain('still loading');
+    });
+
+    // #7040: wiring only; the rule is `googleSuggestedAssetsForSlot`, tested in the shared package.
+    it('leaves a logo slot empty when the plan suggests an image not stored as a logo', STATE_ONLY, async () => {
+      const { c } = await mount(true);
+      c['onApplySuggestedGoogleImages']([assignment('logoImages', [UNROLED])]);
+
+      expect(logos(c)).toBeUndefined();
+      expect(c['googleSuggestedApplyResult']()).toBe('No suggested images to apply: no Google image field on screen has a suggestion.');
     });
 
     /** The running upload's file is held when it lands, so filling the field now would put it over its max. */
@@ -520,11 +542,11 @@ describe('ImplementationTabComponent google stored images', () => {
 
     it('caps a field at its own catalogued max', STATE_ONLY, async () => {
       const { c } = await mount(true);
-      const max = GOOGLE_CREATIVE_FIELD_SPECS.display.find((f) => f.control === 'logoImages')?.max ?? 0;
+      const max = GOOGLE_CREATIVE_FIELD_SPECS.display.find((f) => f.control === 'marketingImages')?.max ?? 0;
       const many = Array.from({ length: max + 2 }, (_, i) => `aaaaaaaa-0000-4000-8000-${String(i).padStart(12, '0')}`);
-      c['onApplySuggestedGoogleImages']([assignment('logoImages', many)]);
+      c['onApplySuggestedGoogleImages']([assignment('marketingImages', many)]);
 
-      expect((logos(c) as unknown[]).length).toBe(max);
+      expect((c['googleCreativePayload']()['displayCreative']['marketingImages'] as unknown[]).length).toBe(max);
     });
 
     it('says when every suggested field was already filled, and pressing again changes nothing', STATE_ONLY, async () => {

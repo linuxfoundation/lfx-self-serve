@@ -98,7 +98,7 @@ describe('VotesDashboardComponent personal summary', () => {
         { provide: CommitteeService, useValue: { getCommitteesByProject: vi.fn(() => of([])) } },
         { provide: LensService, useValue: { activeLens } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(true), hasProjectRole: signal(true) } },
-        { provide: ProjectContextService, useValue: { activeContext, canWrite } },
+        { provide: ProjectContextService, useValue: { activeContext, activeProject: activeContext, canWrite } },
         { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: MailingListService, useValue: {} },
@@ -384,7 +384,7 @@ describe('VotesDashboardComponent personal summary', () => {
     const count = vi.mocked(service.getVotesCountByProject);
     // Each tab's default sort goes out with its first request, never the Active sort first (#6568).
     for (const [status, sort] of [
-      [PollStatus.ENDED, VoteSort.CLOSING_LATEST],
+      [PollStatus.ENDED, VoteSort.RECENTLY_CLOSED],
       [PollStatus.DISABLED, VoteSort.CREATED_NEWEST],
       ['all', VoteSort.CLOSING_SOONEST],
     ] as const) {
@@ -394,8 +394,8 @@ describe('VotesDashboardComponent personal summary', () => {
       table['onStatusTabChange'](status);
       await settle();
       const filters = status === 'all' ? undefined : [`status:${status}`];
-      expect(list, status).toHaveBeenCalledExactlyOnceWith('project-a', 10, undefined, undefined, filters, undefined, sort);
-      expect(count, status).toHaveBeenCalledExactlyOnceWith('project-a', undefined, filters);
+      expect(list, status).toHaveBeenCalledExactlyOnceWith('project-a', 10, undefined, undefined, filters, undefined, sort, undefined);
+      expect(count, status).toHaveBeenCalledExactlyOnceWith('project-a', undefined, filters, undefined);
       expect(dashboard['managementClosingOnly']()).toBe(false);
       expect(table.first()).toBe(0);
     }
@@ -424,8 +424,8 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance).toBe(originalTable);
     expect(destroyed).not.toHaveBeenCalled();
     expect(element('votes-empty-state-card')).toBeNull();
-    expect(list).toHaveBeenCalledExactlyOnceWith('project-a', 10, undefined, undefined, undefined, undefined, VoteSort.CLOSING_SOONEST);
-    expect(count).toHaveBeenCalledExactlyOnceWith('project-a', undefined, undefined);
+    expect(list).toHaveBeenCalledExactlyOnceWith('project-a', 10, undefined, undefined, undefined, undefined, VoteSort.CLOSING_SOONEST, undefined);
+    expect(count).toHaveBeenCalledExactlyOnceWith('project-a', undefined, undefined, undefined);
     pending.next({ data: [vote('restored', 1)] });
     pending.complete();
     await settle();
@@ -500,7 +500,8 @@ describe('VotesDashboardComponent personal summary', () => {
       'Ballot',
       ['status:active', 'committee_name:Synthetic Board'],
       true,
-      VoteSort.CLOSING_SOONEST
+      VoteSort.CLOSING_SOONEST,
+      undefined
     );
     expect(table.searchForm.controls.search.value).toBe('Ballot');
     count.mockClear();
@@ -558,7 +559,9 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(rows()).toEqual(['first-page']);
     vi.mocked(service.getVotesByProjectPaginated).mockClear();
     vi.mocked(service.getVotesCountByProject).mockClear();
-    vi.mocked(service.getVotesSummaryByProject).mockReturnValueOnce(of({ active_votes: 0, closing_soon: 0, as_of: new Date(NOW).toISOString() }));
+    vi.mocked(service.getVotesSummaryByProject).mockReturnValueOnce(
+      of({ active_votes: 0, closing_soon: 0, as_of: new Date(NOW).toISOString(), below_quorum_closing_soon: [] })
+    );
     element('votes-management-summary-retry')!.querySelector('button')!.click();
     await settle();
     expect(dashboard['managementVoteStatCards']().map((card) => card.value)).toEqual([0, 0]);
@@ -576,7 +579,7 @@ describe('VotesDashboardComponent personal summary', () => {
     activeContext.set({ uid: 'project-b', name: 'Synthetic B', slug: 'synthetic-b' });
     await settle();
     expect(old.observers).toHaveLength(0);
-    old.next({ active_votes: 99, closing_soon: 99, as_of: new Date(NOW).toISOString() });
+    old.next({ active_votes: 99, closing_soon: 99, as_of: new Date(NOW).toISOString(), below_quorum_closing_soon: [] });
     expect(dashboard['managementSummary']()?.active_votes).toBe(20);
     await selectSummary('closing-soon');
     dashboard['onPageChange']({ first: 10, rows: 10 });
@@ -591,7 +594,8 @@ describe('VotesDashboardComponent personal summary', () => {
       undefined,
       ['status:active'],
       undefined,
-      VoteSort.CLOSING_SOONEST
+      VoteSort.CLOSING_SOONEST,
+      undefined
     );
     activeLens.set('org');
     await settle();
@@ -778,8 +782,8 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(table.statusTab()).toBe(PollStatus.ACTIVE);
       expect(element(`filter-pill-${PollStatus.ACTIVE}`)?.getAttribute('aria-pressed')).toBe('true');
       expect(element(`filter-pill-${PollStatus.DISABLED}`)).not.toBeNull();
-      expect(list.mock.calls[0]).toEqual(['project-a', 10, undefined, undefined, ['status:active'], undefined, VoteSort.CLOSING_SOONEST]);
-      expect(count.mock.calls[0]).toEqual(['project-a', undefined, ['status:active']]);
+      expect(list.mock.calls[0]).toEqual(['project-a', 10, undefined, undefined, ['status:active'], undefined, VoteSort.CLOSING_SOONEST, undefined]);
+      expect(count.mock.calls[0]).toEqual(['project-a', undefined, ['status:active'], undefined]);
       // No request ever goes out for All while Active is shown.
       expect(list.mock.calls.every((call) => call[4]?.includes('status:active'))).toBe(true);
       expect(count.mock.calls.every((call) => call[2]?.includes('status:active'))).toBe(true);
@@ -800,8 +804,8 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(rows()).toEqual(['first-page']);
       table.searchForm.controls.search.setValue('  Ballot  ');
       await settle();
-      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, 'Ballot', ['status:active'], undefined, VoteSort.CLOSING_SOONEST);
-      expect(count).toHaveBeenLastCalledWith('project-a', 'Ballot', ['status:active']);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, 'Ballot', ['status:active'], undefined, VoteSort.CLOSING_SOONEST, undefined);
+      expect(count).toHaveBeenLastCalledWith('project-a', 'Ballot', ['status:active'], undefined);
       expect(table.searchForm.controls.search.value).toBe('  Ballot  ');
     });
 
@@ -822,9 +826,10 @@ describe('VotesDashboardComponent personal summary', () => {
         undefined,
         ['status:active'],
         undefined,
-        VoteSort.CLOSING_SOONEST
+        VoteSort.CLOSING_SOONEST,
+        undefined
       );
-      expect(service.getVotesCountByProject).toHaveBeenLastCalledWith('project-a', undefined, ['status:active']);
+      expect(service.getVotesCountByProject).toHaveBeenLastCalledWith('project-a', undefined, ['status:active'], undefined);
       expect(rows()).toEqual(['first-page']);
     });
 

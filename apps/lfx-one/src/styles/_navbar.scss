@@ -16,6 +16,10 @@
 
 /* stylelint-disable declaration-no-important */
 
+// One glyph size for every icon in the sidebar and its account menu: head actions, lens tabs, the
+// Profile / Account strip, menu items and footer actions. Exact px like the rest of the sheet.
+$lfxn-icon-size: 13px;
+
 .lfxn-host {
   // ---------- Floating frame: 8px inset from the viewport (left/top/bottom) ----------
   .lfxn-float {
@@ -43,6 +47,10 @@
     --color-slate-slate-900: theme('colors.gray.300');
     --color-azure-azure-500: theme('colors.blue.500');
     --color-azure-azure-600: theme('colors.blue.600');
+    // The panel's surface, for anything that must cover the rows scrolling beneath it (the pinned notice), and a step
+    // darker for the lookup notices, so they stand off the panel.
+    --lfxn-surface: var(--color-slate-slate-50);
+    --lfxn-notice-surface: color-mix(in srgb, theme('colors.blue.950') 40%, theme('colors.blue.900'));
 
     box-sizing: border-box;
     width: 280px;
@@ -54,7 +62,7 @@
     justify-content: space-between;
     align-items: flex-start;
     overflow: hidden;
-    border-radius: 14px;
+    border-radius: 16px;
     background: var(--color-slate-slate-50);
     font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -147,7 +155,7 @@
     height: 15px;
     flex-shrink: 0;
     color: theme('colors.gray.300');
-    font-size: 12px;
+    font-size: $lfxn-icon-size;
     line-height: 1;
   }
 
@@ -210,7 +218,7 @@
     width: 15px;
     height: 15px;
     flex-shrink: 0;
-    font-size: 12px;
+    font-size: $lfxn-icon-size;
     line-height: 1;
   }
 
@@ -290,7 +298,7 @@
     transition: color 150ms ease-in-out;
 
     i {
-      font-size: 12px;
+      font-size: $lfxn-icon-size;
       line-height: 1;
       color: theme('colors.gray.300');
       flex-shrink: 0;
@@ -662,7 +670,7 @@
     cursor: pointer;
 
     i {
-      font-size: 12px;
+      font-size: $lfxn-icon-size;
     }
 
     &:hover {
@@ -758,6 +766,18 @@
     &.is-fade-bottom {
       --lfxn-fade-bottom: 28px;
     }
+
+    // Lookup notices pinned at the bottom (`.lfxn__notices`): they cover the rows scrolling under them, so no bottom fade
+    // (which would dim them), and a 12px bottom inset, the menu's side inset, rather than 20px.
+    // Keyboard focus scrolls a row clear of them rather than under them (WCAG 2.4.11): the scroll padding reserves the
+    // inset, each 62px notice (1px border, 8px padding, a 16px text row, 6px gap and a 22px Retry) with the 8px between
+    // two, and the 16px fade above them.
+    &.has-pinned-notice {
+      --lfxn-fade-bottom: 0px;
+
+      padding-bottom: 12px;
+      scroll-padding-bottom: calc(var(--lfxn-notice-count, 1) * 70px + 20px);
+    }
   }
 
   .lfxn__group {
@@ -776,9 +796,10 @@
     gap: 2px;
   }
 
+  // A child's icon lines up under its parent's label: the parent's 10px inset + 16px icon + 10px gap, less the child's own inset.
   .lfxn__items--nested {
     margin-top: 2px;
-    padding-left: 23px;
+    padding-left: 26px;
   }
 
   .lfxn__nav-group {
@@ -794,7 +815,8 @@
     flex-direction: row;
     gap: 8px;
     align-items: center;
-    padding: 0 8px;
+    // The menu items' inset, so a section label starts in line with the icons below it.
+    padding: 0 10px;
   }
 
   .lfxn__section-label {
@@ -824,20 +846,20 @@
     flex-shrink: 0;
   }
 
-  // Menu items
+  // Menu items: the account menu's row proportions (28px row, 10px inset and icon gap, 16px icon cell, 12px label).
   .lfxn__item {
     align-self: stretch;
     flex-shrink: 0;
     box-sizing: border-box;
     width: 100%;
-    height: 27px;
+    height: 28px;
     display: flex;
     flex-direction: row;
-    gap: 8px;
+    gap: 10px;
     align-items: center;
-    padding: 6px 8px;
+    padding: 0 10px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 8px;
     background: none;
     cursor: pointer;
     overflow: hidden;
@@ -901,17 +923,17 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 15px;
+    width: 16px;
     flex-shrink: 0;
     align-self: stretch;
     color: theme('colors.gray.300');
-    font-size: 12px;
+    font-size: $lfxn-icon-size;
     line-height: 1;
 
-    // Font Awesome injects SVGs at 1em with a baseline offset; pin them to the 12px glyph box.
+    // Font Awesome injects SVGs at 1em with a baseline offset; pin them to the glyph box.
     .svg-inline--fa {
       display: block;
-      height: 12px;
+      height: $lfxn-icon-size;
       width: auto;
       vertical-align: 0;
     }
@@ -1032,41 +1054,79 @@
     }
   }
 
-  // A lookup failed but the menu still has items: one dashed row under them with an inline Retry.
+  // A lookup failed but the menu still has items: a dashed card with the message (wrapping, never truncated) and Retry
+  // under it. The 9px inset plus the 1px border lines the icon and message up with the menu items' icons and labels.
   .lfxn__lookup-notice {
     align-self: stretch;
     flex-shrink: 0;
-    display: flex;
-    flex-direction: row;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 6px;
     align-items: center;
-    padding: 6px 8px;
+    padding: 8px 9px;
     border: 1px dashed theme('colors.white / 14%');
-    border-radius: 6px;
+    border-radius: 8px;
+    background: var(--lfxn-notice-surface);
     font-size: 12px;
     line-height: 16px;
     color: theme('colors.gray.400');
   }
 
   .lfxn__lookup-notice-icon {
-    width: 15px;
-    flex-shrink: 0;
-    text-align: center;
+    justify-self: center;
     color: theme('colors.amber.400');
   }
 
   .lfxn__lookup-notice-text {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .lfxn__lookup-notice-action {
-    flex-shrink: 0;
+    grid-column: 2;
+    justify-self: start;
     margin-top: 0;
-    margin-left: auto;
     padding: 2px 8px;
+  }
+
+  // The lookup notices, pinned to the bottom of the menu on the panel's surface so the rows scroll under them. A sticky
+  // offset counts from inside the menu's padding, so `bottom: 0` rests them on the 12px bottom inset (`.has-pinned-notice`),
+  // where they land once scrolled to the end too. The group paints the surface over that inset (::after) and a short fade
+  // above itself (::before), so no row shows around it while it's stuck.
+  .lfxn__notices {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    align-self: stretch;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    // A short menu leaves free space: take it above the notices, so they still sit on the bottom rather than after the
+    // last row. Once the menu overflows there's no free space, so this is 0 and the sticky offset does the pinning.
+    margin-top: auto;
+    background: var(--lfxn-surface);
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      pointer-events: none;
+    }
+
+    &::before {
+      bottom: 100%;
+      height: 16px;
+      background: linear-gradient(to bottom, transparent, var(--lfxn-surface));
+    }
+
+    &::after {
+      top: 100%;
+      height: 12px;
+      background: var(--lfxn-surface);
+    }
   }
 
   // Tucked ~2 rows up under the card, so the first rows read as continuing behind it.
@@ -1086,7 +1146,8 @@
   }
 
   .lfxn__skeleton--item {
-    height: 27px;
+    height: 28px;
+    border-radius: 8px;
   }
 
   .lfxn__skeleton--tile {
@@ -1156,31 +1217,17 @@
     flex-shrink: 0;
   }
   // Footer actions sit on the dark navy — a lighter slate than the default ghost icon for contrast —
-  // and turn white and grow slightly on hover/focus. None of them carries a selected state:
-  // Documentation looks the same on `/docs` as anywhere else. The Create button keeps its size;
-  // only its fill darkens (`.lfxn__icon-btn--accent`).
+  // and turn white on hover/focus. Their glyphs take the shared icon size from `.lfxn__icon-btn-glyph`.
+  // None of them carries a selected state: Documentation looks the same on `/docs` as anywhere else.
   .lfxn__foot-actions .lfxn__icon-btn {
     color: theme('colors.gray.300');
     transition:
       background-color 150ms ease-in-out,
-      color 150ms ease-in-out,
-      transform 150ms ease-out;
+      color 150ms ease-in-out;
 
     &:hover,
     &:focus-visible {
       color: theme('colors.white');
-      transform: scale(1.15);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      transition:
-        background-color 150ms ease-in-out,
-        color 150ms ease-in-out;
-
-      &:hover,
-      &:focus-visible {
-        transform: none;
-      }
     }
   }
 
@@ -1425,6 +1472,8 @@
     // The dark sheet's slate re-map, pointed at the light neutrals (section labels, rules, trailing meta).
     --color-slate-slate-400: var(--ui-neutral-400);
     --color-slate-slate-600: var(--ui-neutral-500);
+    --lfxn-surface: var(--ui-neutral-100);
+    --lfxn-notice-surface: color-mix(in srgb, var(--ui-neutral-200) 50%, var(--ui-neutral-100));
 
     background: var(--ui-neutral-100);
     box-shadow: inset 0 0 0 1px var(--ui-neutral-alpha-200);
@@ -1439,8 +1488,9 @@
     }
   }
 
+  // Same ink as the neutral icon buttons below (sidebar toggle, footer actions).
   .lfxn__brand-menu {
-    color: var(--ui-neutral-500);
+    color: var(--ui-neutral-600);
   }
 
   .lfxn__brand,
@@ -1455,22 +1505,22 @@
   .lfxn__icon-btn,
   .lfxn__icon-btn--toggle,
   .lfxn__foot-actions .lfxn__icon-btn {
-    color: var(--ui-neutral-500);
+    color: var(--ui-neutral-600);
 
     &:hover,
     &:focus-visible {
       background: var(--ui-neutral-alpha-100);
-      color: var(--ui-neutral-500);
+      color: var(--ui-neutral-700);
     }
   }
 
   .lfxn__icon-btn--accent {
-    background: var(--ui-accent-800);
+    background: var(--ui-accent-500);
     color: var(--ui-white);
 
     &:hover,
     &:focus-visible {
-      background: var(--ui-accent-900);
+      background: var(--ui-accent-600);
       color: var(--ui-white);
     }
   }
@@ -1564,10 +1614,11 @@
     background: var(--ui-neutral-200);
   }
 
-  // Role marks (Home card circles, Projects card pill): the role's light ink on its tinted fill, ringed in white.
+  // Role marks. Home card circles: the role's light ink on the card's own surface (no tint), so an overlapped circle
+  // still hides the one beneath it. Projects card pill: the role's light ink on its tinted fill.
   .lfxn__me-role {
     border-color: var(--lfxn-role-ink-light);
-    background: var(--lfxn-role-fill-light);
+    background: var(--ui-background-100);
     color: var(--lfxn-role-ink-light);
     box-shadow: 0 0 0 2px var(--ui-background-100);
   }
@@ -1672,10 +1723,16 @@
     color: var(--ui-neutral-500);
   }
 
-  // The notice sits on the neutral-100 panel itself, not a white card: neutral-600 keeps its text at WCAG AA.
+  // The notice sits on its own `--lfxn-notice-surface`, a neutral-200/100 mix, not a white card: neutral-600 keeps its
+  // text at WCAG AA (~6.5:1).
   .lfxn__lookup-notice {
     border-color: var(--ui-neutral-alpha-200);
     color: var(--ui-neutral-600);
+  }
+
+  // The dark sheet's amber-400 is ~1.5:1 on that surface; warning-700 is ~4.3:1.
+  .lfxn__lookup-notice-icon {
+    color: var(--ui-warning-700);
   }
 
   .lfxn__empty-action,
@@ -1772,8 +1829,22 @@
     background: theme('colors.gray.50');
     text-decoration: none;
   }
+
+  &:hover .lfxn-brand-menu__icon,
+  &:focus-visible .lfxn-brand-menu__icon {
+    color: theme('colors.blue.500');
+  }
+
+  // One of the two glyphs shows: light at rest, duotone on hover and focus. Hiding (rather than showing) leaves each its
+  // own display, whether the kit draws an `<i>` or swaps in an `<svg>`.
+  &:not(:hover, :focus-visible) .lfxn-brand-menu__glyph--active,
+  &:is(:hover, :focus-visible) .lfxn-brand-menu__glyph--rest {
+    display: none;
+  }
 }
 
+// App glyphs: the light style in a neutral ink at rest; on hover and focus the duotone version in blue-500 (the accent)
+// with the secondary layer at Font Awesome's default 40%.
 .lfxn-brand-menu__icon {
   display: flex;
   flex: 0 0 auto;
@@ -1981,7 +2052,7 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 32px;
+  height: 28px;
   padding: 0 10px;
   border: 0;
   border-radius: 8px;
@@ -1990,7 +2061,7 @@
   text-align: left;
   text-decoration: none;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 400;
   color: theme('colors.gray.700');
   transition: background-color 150ms ease-in-out;
@@ -1999,8 +2070,8 @@
     width: 16px;
     flex: 0 0 auto;
     text-align: center;
-    font-size: 13px;
-    color: theme('colors.gray.500');
+    font-size: $lfxn-icon-size;
+    color: theme('colors.gray.600');
   }
 
   &:hover {

@@ -11,7 +11,9 @@ import type {
   CreativeSlotAssignment,
   CreativeSlotCoverageState,
   CreativeSlotGap,
+  StoredCreativeAsset,
 } from '@lfx-one/shared/interfaces';
+import { googlePlanSlotCoverage } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { catchError, map, of, startWith, switchMap, timer } from 'rxjs';
@@ -89,6 +91,11 @@ export class CreativeSlotGridComponent {
    * "Covered" claims an image that is not going anywhere. Their rows and gaps are left out.
    */
   public readonly excludedGroups = input<readonly string[]>([]);
+  /**
+   * The brief's stored images with their roles, once the host has read them, or `null` (#7224). A Google logo slot
+   * counts only the plan's picks stored as logos, the ones "Use suggested images" applies; see `googlePlanSlotCoverage`.
+   */
+  public readonly library = input<readonly Pick<StoredCreativeAsset, 'id' | 'role'>[] | null>(null);
 
   // === Outputs ===
   /**
@@ -231,16 +238,19 @@ export class CreativeSlotGridComponent {
         }
         const gap = slotGaps.get(assignment.slotKey);
         emitted.add(assignment.slotKey);
-        const filled = assignment.assetIds.length;
+        // A Google logo slot counts only stored logos (#7224): the plan's square card is not one.
+        const coverage = googlePlanSlotCoverage(assignment, this.library());
+        const filled = coverage.filled;
+        const short = gap !== undefined || coverage.need > 0;
         this.pushRow(groups, assignment.platform, assignment.channel, assignment.minCount, [assignment.slotKey], {
           key: assignment.slotKey,
           label: assignment.label,
           requirement: assignment.requirement,
           filled,
-          need: gap?.need ?? 0,
-          reason: gap?.reason ?? '',
-          status: this.statusOf(filled, gap !== undefined),
-          statusLabel: this.statusLabelOf(filled, gap !== undefined),
+          need: Math.max(gap?.need ?? 0, coverage.need),
+          reason: gap?.reason || coverage.reason,
+          status: this.statusOf(filled, short),
+          statusLabel: this.statusLabelOf(filled, short),
           countText: assignment.minCount > 0 ? `${filled} of ${assignment.minCount} needed` : `${filled} stored`,
         });
       }

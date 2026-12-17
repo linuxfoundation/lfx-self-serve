@@ -1,0 +1,35 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { Router } from 'express';
+
+import { ProjectClasController } from '../controllers/project-clas.controller';
+import {
+  blockProjectClaWritesDuringImpersonation,
+  requireProjectClaFlag,
+  requireProjectClaGroup,
+  requireProjectClaScope,
+} from '../middleware/require-project-cla-scope.middleware';
+
+const router = Router({ mergeParams: true });
+const projectClasController = new ProjectClasController();
+
+router.use(requireProjectClaFlag);
+router.use(blockProjectClaWritesDuringImpersonation);
+router.use(requireProjectClaScope);
+
+router.get('/access', (req, res, next) => projectClasController.getAccess(req, res, next));
+router.get('/cla-groups', (req, res, next) => projectClasController.listClaGroups(req, res, next));
+router.get('/cla-groups/:claGroupId', requireProjectClaGroup, (req, res, next) => projectClasController.getClaGroup(req, res, next));
+router.get('/github/organizations', (req, res, next) => projectClasController.listGithubOrganizations(req, res, next));
+router.post('/github/organizations', (req, res, next) => projectClasController.addGithubOrganization(req, res, next));
+router.delete('/github/organizations/:organizationName', (req, res, next) => projectClasController.disassociateGithubOrganization(req, res, next));
+router.delete('/github/repositories/:repositoryId', (req, res, next) => projectClasController.unenforceGithubRepository(req, res, next));
+router.post('/cla-groups/:claGroupId/github/repositories', requireProjectClaGroup, (req, res, next) =>
+  projectClasController.enforceGithubRepositories(req, res, next)
+);
+router.put('/cla-groups/:claGroupId/github/organizations/:organizationName/config', requireProjectClaGroup, (req, res, next) =>
+  projectClasController.updateGithubOrganizationConfig(req, res, next)
+);
+
+export default router;

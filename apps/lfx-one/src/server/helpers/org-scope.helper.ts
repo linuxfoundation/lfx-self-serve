@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { VALKEY_CACHE } from '@lfx-one/shared/constants';
-import type { ContributionsScopeGroup, OrgLensOrgScope, OrgLensOrgScopeRow, OrgScopeFilter } from '@lfx-one/shared/interfaces';
+import type { ContributionsScopeGroup, OrgLensOrgScope, OrgLensOrgScopeRow, OrgPeopleSource, OrgScopeFilter } from '@lfx-one/shared/interfaces';
 import { effectiveOrgScope } from '@lfx-one/shared/utils';
 import { createHash } from 'crypto';
 
@@ -83,10 +83,16 @@ export function orgLensAccountSetSignature(accounts: readonly string[]): string 
 
 /**
  * The scope a read serves for the `orgScope` pick: `all` as asked, and `insights` only for an account with an Insights
- * organization — otherwise `all`, the only option such an account offers. Callers key their cache on the result.
+ * organization — otherwise `all`, the only option such an account offers. A CDP company is one crowd.dev organization,
+ * so its code is already that organization's: always `all`. Callers key their cache on the result.
  */
-export async function resolveOrgScope(snowflakeService: SnowflakeService, accountId: string, scope: OrgScopeFilter): Promise<OrgScopeFilter> {
-  if (scope === 'all') return 'all';
+export async function resolveOrgScope(
+  snowflakeService: SnowflakeService,
+  accountId: string,
+  scope: OrgScopeFilter,
+  source: OrgPeopleSource = 'account'
+): Promise<OrgScopeFilter> {
+  if (scope === 'all' || source === 'cdp') return 'all';
   return effectiveOrgScope(scope, await readOrgLensOrgScope(snowflakeService, accountId));
 }
 

@@ -30,7 +30,7 @@ tags:
     images,
     implement,
   ]
-last_updated: 2026-12-09
+last_updated: 2026-12-15
 intercom_collection: Dashboards
 ---
 
@@ -56,13 +56,13 @@ Under the box, a line shows what the budget means over the campaign's start and 
 
 LinkedIn spreads a lifetime budget evenly over the campaign's dates and needs at least $10 of it a day, so a lifetime budget with no daily cap must be at least $10 for every day of the campaign, and never under $100. For example, a 45-day campaign needs at least $450. Below that, a message appears under the box and **Create** stays disabled with "LinkedIn Ads: LinkedIn needs at least $450 for a 45-day flight. Raise the budget or shorten the flight." Days are counted in UTC, and a start date that has already begun counts from today.
 
-When the brief's LinkedIn strategy recommends a lifetime budget, the box starts with it and **Lifetime budget** on. Otherwise it starts at a $500 daily budget. The brief does not plan a separate LinkedIn share of its total budget, so the box is not filled from that total.
+When the brief has a total budget, the box starts with LinkedIn's share of it and **Lifetime budget** on. The total is split evenly across the brief's selected Google Ads, LinkedIn, Meta and Reddit platforms, so a $20,000 brief for all four starts LinkedIn at $5,000. A note under the box says "Seeded from the brief total ($20,000), split evenly across Google Ads, LinkedIn, Meta and Reddit." until you change the amount. A share below LinkedIn's minimum for the flight is not raised. Instead, when the event is so far away that the share can't cover $10 a day up to its first day, the **End Date** starts earlier, on the last day the share covers at $10 a day, so **Create** is not held: a $300 share starts a 30-day campaign. Every platform on the brief uses the same **End Date**, so theirs moves too. A share under $100 covers no campaign, so the **End Date** is kept, the minimum message shows and **Create** stays disabled until you raise the budget. Without a total, the box starts with the lifetime budget the brief's LinkedIn strategy recommends, if it has one, and otherwise at a $500 daily budget. A budget you entered, or one saved in a draft, is always kept.
 
 With **Lifetime budget** on, you can also set an optional **Daily cap (USD)**: the most LinkedIn spends on any one day. For example, a $1,000 lifetime budget with a $20 daily cap. The cap must be at least $10 and no more than the lifetime budget. Leave it empty for no cap.
 
 If the cap is under $10 or over the lifetime budget, a message appears under it and **Create** stays disabled with "LinkedIn Ads: fix the daily cap." Turning **Lifetime budget** off removes the cap.
 
-A campaign with a daily cap runs without its own end date in LinkedIn Campaign Manager. The event's campaign group stops it on the campaign's end date instead. If the event already has a campaign group that ends later than this campaign, or never ends, the create is refused.
+A campaign with a daily cap runs without its own end date in LinkedIn Campaign Manager. The brief's campaign group stops it on the campaign's end date instead. If the brief already has a campaign group that ends later than this campaign, or never ends, the create is refused.
 
 After the campaign is created, you can change its lifetime budget on the **Optimize** tab and the daily cap stays as it is. Keep **Budget pacing** on **Lifetime** there: switching a capped campaign to **Daily** is refused. A new lifetime budget below the daily cap is also refused; lower the cap first. To change the daily cap itself, use LinkedIn Campaign Manager.
 
@@ -81,6 +81,8 @@ For a brief about an event, the **Campaign objective** starts on **Website conve
 This needs your deployment to support LinkedIn conversion tracking and the ad account to have at least one enabled conversion rule. Without them, the campaign is created as before, optimizing for website visits, and a note under the **Campaign objective** says so and why: for example, "This event campaign will optimize for clicks (website visits), not registrations: the ad account has no enabled conversion rule. Add one in LinkedIn Campaign Manager." The note goes away when you choose an objective yourself, a manual bid or a document ad.
 
 Briefs for courses keep the **Set by bidding (default)** objective.
+
+A brief whose **Campaign Goal** is **Lead Generation** starts on **Lead generation (LinkedIn form)** instead, where your deployment offers LinkedIn lead gen, for events and courses alike; pick the form under **Lead gen form**. You can change it, and a choice you made, or one saved with your draft, is never replaced.
 
 ## Website visits with a manual bid
 
@@ -106,7 +108,9 @@ The LinkedIn section starts with the locations the brief recommends. For an even
 
 A campaign needs at least one location. While the list is empty, **Create** stays disabled with "LinkedIn Ads: add at least one location."
 
-The campaign name includes a region taken from the first location. Only the United States, India, Japan, Singapore, South Korea, Australia, Taiwan, Hong Kong, Germany and the United Kingdom have their own region in the name. Any other first location is named "Global".
+The campaign name includes a region taken from the first location: NA, EMEA, APAC, India or LATAM. A city or state counts as the country it is in, so a Madrid event whose first location is Spain or Madrid is named EMEA. The first location is named "Global" when it names no country, such as a metropolitan area or a whole region like "Europe", or when it is in a country the campaign service has no region for.
+
+When the event name has no year, the campaign name adds the event's year from the brief, so "KubeCon Europe" becomes "KubeCon Europe 2027". If the brief gives no year, none is added. Each brief also gets its own campaign group in LinkedIn Campaign Manager, whose name ends with a short code from the brief, so next year's campaign never reuses this year's.
 
 ## Edit a variant
 

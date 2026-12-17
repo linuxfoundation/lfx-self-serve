@@ -4,6 +4,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS, AUDIENCE_ATTACH_MAX_LIST_IDS } from '@lfx-one/shared/constants';
 import type { AudienceLastSentEmail, AudienceListBrief, AudienceMasterListBrief } from '@lfx-one/shared/interfaces';
 
 import { AudienceLastSentComponent } from './audience-last-sent.component';
@@ -61,6 +62,7 @@ describe('AudienceLastSentComponent', () => {
       attachedExclusionIds?: readonly string[];
       attachedIncludeIds?: readonly string[];
       pendingExclusionIds?: readonly string[];
+      registrantsListId?: string;
       attachUnavailableMessage?: string;
     } = {}
   ): void {
@@ -73,6 +75,7 @@ describe('AudienceLastSentComponent', () => {
     fixture.componentRef.setInput('attachedMasterId', inputs.attachedMasterId === undefined ? (inputs.attachedListId ?? null) : inputs.attachedMasterId);
     fixture.componentRef.setInput('attachedExclusionIds', inputs.attachedExclusionIds ?? []);
     fixture.componentRef.setInput('pendingExclusionIds', inputs.pendingExclusionIds ?? []);
+    fixture.componentRef.setInput('registrantsListId', inputs.registrantsListId ?? '');
     // Defaults to `canAttach`: most tests here predate the separate master-reuse gate and mean
     // "attaching is possible", not "the suppression lookup has not settled".
     fixture.componentRef.setInput('canUseExistingMaster', inputs.canUseExistingMaster ?? inputs.canAttach ?? false);
@@ -240,8 +243,8 @@ describe('AudienceLastSentComponent', () => {
     });
 
     it('blocks reusing a send with more include lists than one attach can carry', () => {
-      // campaign-service can record up to 200 include lists; the BFF refuses more than 50 per array.
-      const lists = Array.from({ length: 51 }, (_, i) => brief({ listId: String(600 + i), name: `List ${i}` }));
+      // One attach carries at most AUDIENCE_ATTACH_MAX_LIST_IDS ids per array (campaign-service's own bound).
+      const lists = Array.from({ length: AUDIENCE_ATTACH_MAX_LIST_IDS + 1 }, (_, i) => brief({ listId: String(600 + i), name: `List ${i}` }));
       render({ emails: [email({ includedLists: lists })], canAttach: true });
 
       const button = host().querySelector<HTMLButtonElement>('[data-testid="audience-last-sent-use-' + email({}).emailId + '"]');
@@ -250,14 +253,51 @@ describe('AudienceLastSentComponent', () => {
     });
 
     it("counts the current ticks toward the reuse cap, as the attach posts them with the send's own", () => {
-      // Counting only the send's own suppressions offered a reuse the BFF then refused.
-      const own = Array.from({ length: 30 }, (_, i) => brief({ listId: String(700 + i), name: `Own ${i}` }));
-      const pending = Array.from({ length: 30 }, (_, i) => String(800 + i));
+      // Counting only the send's own suppressions offered a reuse the BFF then refused. Each half is
+      // under the per-array cap; together they pass it.
+      const half = Math.ceil((AUDIENCE_ATTACH_MAX_LIST_IDS + 1) / 2);
+      const own = Array.from({ length: half }, (_, i) => brief({ listId: String(7000 + i), name: `Own ${i}` }));
+      const pending = Array.from({ length: half }, (_, i) => String(9000 + i));
       render({ emails: [email({ suppressionLists: own })], canAttach: true, pendingExclusionIds: pending });
 
       const button = host().querySelector<HTMLButtonElement>('[data-testid="audience-last-sent-use-' + email({}).emailId + '"]');
-      expect(button?.disabled, '60 exclusions in all, over the cap of 50, were offered').toBe(true);
+      expect(button?.disabled, 'exclusions over the per-array cap in all were offered').toBe(true);
       expect(host().textContent ?? '').toContain('more than one attach can carry');
+    });
+
+    it('blocks reusing a multi-list send whose lists and exclusions together pass the combined cap', () => {
+      // campaign-service caps include lists and suppressions together; each side alone is within its cap here.
+      const lists = Array.from({ length: 150 }, (_, i) => brief({ listId: String(10000 + i), name: `List ${i}` }));
+      const pending = Array.from({ length: AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 149 }, (_, i) => String(20000 + i));
+      render({ emails: [email({ includedLists: lists })], canAttach: true, pendingExclusionIds: pending });
+
+      const button = host().querySelector<HTMLButtonElement>('[data-testid="audience-last-sent-use-' + email({}).emailId + '"]');
+      expect(button?.disabled, 'a reuse over the combined cap was offered').toBe(true);
+      expect(host().textContent ?? '').toContain('together, more than one attach can carry');
+    });
+
+    it('does not count the registrants list toward the reuse limits, as the attach sends it as the edition', () => {
+      // Exactly at the combined cap once the registrants list (and a placeholder) are left out.
+      const lists = Array.from({ length: 150 }, (_, i) => brief({ listId: String(30000 + i), name: `List ${i}` }));
+      const pending = [
+        ...Array.from({ length: AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS - 150 }, (_, i) => String(40000 + i)),
+        '777',
+        'registrants:Synthetic Summit 2027',
+      ];
+      render({ emails: [email({ includedLists: lists })], canAttach: true, pendingExclusionIds: pending, registrantsListId: '777' });
+
+      const button = host().querySelector<HTMLButtonElement>('[data-testid="audience-last-sent-use-' + email({}).emailId + '"]');
+      expect(button?.disabled, 'a reuse within the cap was blocked by the registrants list').toBe(false);
+    });
+
+    it('still blocks a send that went to the ticked registrants list, which the attach refuses', () => {
+      // The registrants list is left out of the caps, never out of the overlap check.
+      const lists = [brief({ listId: '777', name: 'Synthetic Summit 2027 - Current Registrants' })];
+      render({ emails: [email({ includedLists: lists })], canAttach: true, pendingExclusionIds: ['777'], registrantsListId: '777' });
+
+      const button = host().querySelector<HTMLButtonElement>('[data-testid="audience-last-sent-use-' + email({}).emailId + '"]');
+      expect(button?.disabled, 'a reuse the attach refuses was offered').toBe(true);
+      expect(host().textContent ?? '').toContain('also excluded here');
     });
 
     it('blocks reusing a send whose include list is also excluded, which the attach would refuse', () => {

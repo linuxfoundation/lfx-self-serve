@@ -17,7 +17,6 @@ export const PENDING_ACTION_SEVERITY: Record<PendingActionType, TagSeverity> = {
   Invitation: 'success', // green — matches the design's green invite pill
   JoinApplication: 'warn', // amber — awaiting a manager decision
   BriefAction: 'secondary', // gray — AI-suggested follow-up, not a deadline-bound obligation
-  FormationItem: 'accent', // violet — the Me-lens design's "Formation item" badge, distinct from the amber action-needed rows (#2732)
 };
 
 /** Per-type CTA button icon — conveys the action rather than the category. */
@@ -30,7 +29,6 @@ export const PENDING_ACTION_BUTTON_ICON: Record<PendingActionType, string> = {
   Invitation: 'fa-light fa-user-plus',
   JoinApplication: 'fa-light fa-user-check',
   BriefAction: 'fa-light fa-list-check',
-  FormationItem: 'fa-light fa-diagram-project',
 };
 
 /** Human-friendly display labels for the pending-action category tag. */
@@ -43,7 +41,6 @@ export const PENDING_ACTION_LABEL: Record<PendingActionType, string> = {
   Invitation: 'Invitation',
   JoinApplication: 'Join request',
   BriefAction: 'From Weekly Brief',
-  FormationItem: 'Formation item',
 };
 
 /**
@@ -59,7 +56,6 @@ export const PENDING_ACTION_SECTION: Record<PendingActionType, PendingActionSect
   Submitted: 'surveys', // completed-survey acknowledgement; closest kin if it ever reaches the drawer
   Invitation: 'invitations',
   JoinApplication: 'applications',
-  FormationItem: 'formation',
   BriefAction: 'other',
 };
 
@@ -70,7 +66,6 @@ export const PENDING_ACTION_SECTION_LABEL: Record<PendingActionSection, string> 
   surveys: 'Surveys',
   invitations: 'Invitations',
   applications: 'Applications',
-  formation: 'Formation',
   other: 'Other',
 };
 
@@ -85,7 +80,6 @@ const PENDING_ACTION_SECTION_RANK = {
   surveys: 2,
   invitations: 3,
   applications: 4,
-  formation: 5,
   other: 6,
 } as const satisfies Record<PendingActionSection, number>;
 
@@ -96,7 +90,7 @@ export const PENDING_ACTION_SECTION_ORDER: PendingActionSection[] = (Object.keys
 
 /**
  * Sections whose rows carry a per-item Dismiss, so the drawer offers a section-level "Dismiss all". Invitations are
- * resolved with Accept or Decline, applications owe a review decision, and formation items are resolved on the checklist.
+ * resolved with Accept or Decline, and applications owe a review decision.
  */
 export const PENDING_ACTION_BULK_DISMISS_SECTIONS: readonly PendingActionSection[] = ['meetings', 'votes', 'surveys', 'other'];
 

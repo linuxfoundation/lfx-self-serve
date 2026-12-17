@@ -8,11 +8,11 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RecurrenceType } from '@lfx-one/shared/enums';
-import { Meeting, MeetingHomeRow, MeetingOccurrence } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingHomeRow, MeetingOccurrence, PastMeeting, PublicMeetingResponse, PublicPastMeetingResponse } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { of } from 'rxjs';
+import { EMPTY, Observable, of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeDeleteService } from '../../../services/meetings-home-delete.service';
@@ -56,7 +56,13 @@ const ROW: MeetingHomeRow = {
   durationMinutes: 30,
 };
 
-const configure = (row: MeetingHomeRow, extra: Partial<MeetingDetailsSource> = {}, cancelOccurrence = vi.fn()): void => {
+const configure = (
+  row: MeetingHomeRow,
+  extra: Partial<MeetingDetailsSource> = {},
+  cancelOccurrence = vi.fn(),
+  publicDetail$: Observable<PublicMeetingResponse> = EMPTY,
+  pastDetail$: Observable<PublicPastMeetingResponse> = EMPTY
+): void => {
   const source: MeetingDetailsSource = {
     row,
     tab: 'agenda',
@@ -72,7 +78,15 @@ const configure = (row: MeetingHomeRow, extra: Partial<MeetingDetailsSource> = {
       MeetingDetailsContext,
       { provide: MeetingDetailsSource, useValue: source },
       { provide: MeetingDetailsArtifactsService, useValue: { flags: signal(null) } },
-      { provide: MeetingService, useValue: { getMeetingDetail: () => of(row.meeting), removedRegistrationMeetingIds: signal(new Set<string>()) } },
+      {
+        provide: MeetingService,
+        useValue: {
+          getMeetingDetail: () => of(row.meeting),
+          getPublicMeeting: () => publicDetail$,
+          getPublicPastMeeting: () => pastDetail$,
+          removedRegistrationMeetingIds: signal(new Set<string>()),
+        },
+      },
       { provide: UserService, useValue: { authenticated: signal(true), viewerUsername: signal('synthetic-viewer'), confirmedMeetingRsvps: () => [] } },
       { provide: UiToastService, useValue: { show: vi.fn() } },
       { provide: MeetingsHomeEditService, useValue: { edit: vi.fn() } },
@@ -123,6 +137,130 @@ describe('MeetingDetailsBodyComponent', () => {
     const link = fixture.nativeElement.querySelector('[data-testid="meeting-details-header"] [data-testid="meeting-details-project"]') as HTMLElement;
     link.click();
     expect(navigate).toHaveBeenCalled();
+  });
+
+  it('shows the invited total and Meeting Hosts of a list row before Guests is visited, from the public detail (#6978)', async () => {
+    const host = { host: true, first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host' };
+    const detail = { ...MEETING, registrant_count: 7, roster_hosts: [host], can_view_guests: true } as Meeting;
+    configure(ROW, {}, vi.fn(), of({ meeting: detail, project: {} as PublicMeetingResponse['project'], full_access: true, can_join: false }));
+    const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.querySelector('lfx-meeting-details-guests')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="ui-tab-count-guests"]')?.textContent.trim()).toBe('7');
+    expect(fixture.nativeElement.textContent).toContain('Synthetic Host');
+  });
+
+  it('mounts guests only on first visit, keeps them across tabs, and resets for another date', async () => {
+    configure({
+      ...ROW,
+      meeting: { ...MEETING, registrant_count: 7, roster_hosts: [{ host: true, first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host' }] },
+    });
+    const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+    await fixture.whenStable();
+    const context = TestBed.inject(MeetingDetailsContext);
+    const guests = (): Element | null => fixture.nativeElement.querySelector('lfx-meeting-details-guests');
+    expect(guests()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="ui-tab-count-guests"]')?.textContent.trim()).toBe('7');
+    expect(fixture.nativeElement.textContent).toContain('Synthetic Host');
+    context.tab.set('guests');
+    await fixture.whenStable();
+    const mounted = guests();
+    expect(mounted).not.toBeNull();
+    context.tab.set('agenda');
+    await fixture.whenStable();
+    expect(guests()).toBe(mounted);
+    context.occurrence.set({ occurrence_id: 'next-date', start_time: '2050-01-08T09:00:00.000Z', duration: 30 } as MeetingOccurrence);
+    await fixture.whenStable();
+    expect(guests()).toBeNull();
+    context.tab.set('guests');
+    await fixture.whenStable();
+    expect(guests()).not.toBeNull();
+  });
+
+  describe('an ended date before Participants is visited (#6978)', () => {
+    const ENDED = { now: signal(new Date('2050-01-02T09:00:00.000Z')) };
+    const host = { host: true, first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host' };
+
+    it('shows the Meeting Hosts and count of its participants from the past detail', async () => {
+      const past = { roster_hosts: [host], participant_count: 9 } as PastMeeting;
+      configure(ROW, ENDED, vi.fn(), EMPTY, of({ meeting: past, project: {} as PublicPastMeetingResponse['project'], full_access: true }));
+      const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+      await fixture.whenStable();
+
+      expect(fixture.nativeElement.querySelector('lfx-meeting-details-guests')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="ui-tab-count-guests"]')?.textContent.trim()).toBe('9');
+      expect(fixture.nativeElement.textContent).toContain('Synthetic Host');
+    });
+
+    it('shows the Meeting Hosts the row carries for its own date while its past detail is unavailable', async () => {
+      configure({ ...ROW, meeting: { ...MEETING, meeting_id: MEETING.id, scheduled_start_time: ROW.startTime, roster_hosts: [host] } as Meeting }, ENDED);
+      const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).toContain('Synthetic Host');
+
+      TestBed.inject(MeetingDetailsContext).occurrence.set({
+        occurrence_id: 'earlier',
+        start_time: '2049-12-25T09:00:00.000Z',
+        duration: 30,
+      } as MeetingOccurrence);
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).not.toContain('Synthetic Host');
+    });
+
+    it.each(['pending', 'failed', 'withheld'] as const)('does not reuse live hosts when the past detail is %s', async (result) => {
+      const response$ = new Subject<PublicPastMeetingResponse>();
+      configure(
+        { ...ROW, meeting: { ...MEETING, roster_hosts: [host], participant_count: 7, attended_count: 3 } as Meeting },
+        ENDED,
+        vi.fn(),
+        EMPTY,
+        response$
+      );
+      const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).not.toContain('Synthetic Host');
+      if (result === 'failed') response$.error(new Error('unavailable'));
+      if (result === 'withheld') {
+        response$.next({
+          meeting: { participant_count: 7, attended_count: 3 } as PastMeeting,
+          project: {} as PublicPastMeetingResponse['project'],
+          full_access: true,
+        });
+      }
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).not.toContain('Synthetic Host');
+    });
+
+    it('counts a past row from its feed summary for its own date only', async () => {
+      const pastRow = {
+        ...MEETING,
+        meeting_id: MEETING.id,
+        scheduled_start_time: ROW.startTime,
+        attendance_summary: { invited: 5, attended: 3 },
+      } as unknown as Meeting;
+      configure({ ...ROW, meeting: pastRow }, ENDED);
+      const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+      await fixture.whenStable();
+      const count = (): string | undefined => fixture.nativeElement.querySelector('[data-testid="ui-tab-count-guests"]')?.textContent.trim();
+      expect(count()).toBe('5');
+
+      TestBed.inject(MeetingDetailsContext).occurrence.set({
+        occurrence_id: 'earlier',
+        start_time: '2049-12-25T09:00:00.000Z',
+        duration: 30,
+      } as MeetingOccurrence);
+      await fixture.whenStable();
+      expect(count()).toBeUndefined();
+    });
+  });
+
+  it('does not invent a count or hosts when enrichment is unavailable', async () => {
+    configure(ROW);
+    const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[data-testid="ui-tab-count-guests"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('lfx-meeting-details-guests')).toBeNull();
   });
 
   it('marks a private, restricted meeting with a light shield for Restricted and a light lock for Private', async () => {

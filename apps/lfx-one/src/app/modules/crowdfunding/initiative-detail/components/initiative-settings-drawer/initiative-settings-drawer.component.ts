@@ -6,6 +6,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { filter, firstValueFrom } from 'rxjs';
 import { MessageService } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { ButtonComponent } from '@components/button/button.component';
 import { InitiativeDetail, TabOption, UpdateInitiativeInput } from '@lfx-one/shared/interfaces';
 import { CrowdfundingService } from '@services/crowdfunding.service';
@@ -20,6 +21,7 @@ import { SettingsSponsorshipTiersTabComponent } from './components/settings-spon
   selector: 'lfx-initiative-settings-drawer',
   imports: [
     DrawerModule,
+    DrawerOverlayDirective,
     ButtonComponent,
     SettingsAnnouncementsTabComponent,
     SettingsDetailsTabComponent,

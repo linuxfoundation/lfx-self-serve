@@ -39,8 +39,10 @@ import {
   CAMPAIGN_SURVEY_SOURCE_TEXT_MAX_CHARS,
   CAMPAIGN_SURVEY_SOURCE_TEXT_RAW_MAX_CHARS,
   isGoogleAdsServableUrl,
+  CAMPAIGN_NEWSLETTER_PROGRESS_LABELS,
 } from '@lfx-one/shared/constants';
 import {
+  briefCombinedWithSaved,
   briefSlugYearCandidates,
   campaignBriefIsEarlierEdition,
   campaignBriefIsOtherEdition,
@@ -61,8 +63,11 @@ import {
   campaignBriefCopyText,
   googleBriefCampaignTypesFromCopy,
   googleBriefTargeting,
+  googleBriefTargetingBlock,
+  googlePlannedCampaignTypes,
   hubSpotUtmTokenFromInput,
   normaliseForMatch,
+  hubspotEditionMatch,
 } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -86,6 +91,7 @@ import {
 } from 'rxjs';
 
 import { CampaignBriefTargetingComponent } from '../campaign-brief-targeting/campaign-brief-targeting.component';
+import { NewsletterProgressComponent } from '../newsletter-progress/newsletter-progress.component';
 
 import type {
   AudienceLastSentEmail,
@@ -120,6 +126,7 @@ import type {
   LinkedInTargetingProfile,
   LinkedInTargetingStrategy,
   SSEEvent,
+  NewsletterProgressStep,
 } from '@lfx-one/shared/interfaces';
 
 /**
@@ -174,6 +181,7 @@ type PlanningStep = 'input' | 'generating' | 'review';
     NgClass,
     CampaignEventPickerComponent,
     CampaignBriefTargetingComponent,
+    NewsletterProgressComponent,
   ],
   templateUrl: './planning-tab.component.html',
   styleUrl: './planning-tab.component.scss',
@@ -270,6 +278,13 @@ export class PlanningTabComponent implements OnInit {
   public readonly twitterCreateEnabled = input<boolean | null>(null);
 
   /**
+   * Whether this deployment can create Google Demand Gen campaigns, as the parent reads it for the open brief (the
+   * Implement tab's `demandGenEnabled`). `false` keeps Search planned on the Plan step (#6901), so a brief is not
+   * written for Demand Gen alone where Demand Gen cannot be created; `null` (not read yet) does not.
+   */
+  public readonly demandGenEnabled = input<boolean | null>(null);
+
+  /**
    * A brief the page asks this planner to open in its editor (#4983): the saved brief after Open to
    * edit, or the Implement tab's brief after Edit brief.
    *
@@ -300,11 +315,10 @@ export class PlanningTabComponent implements OnInit {
   protected readonly manualUtmFieldId = computed(() => `planning-hubspot-manual-utm-${this.deliveryType()}`);
 
   /**
-   * Whether Refine can change anything. An X-only brief has nothing generated: the generator writes
-   * no X copy and no keywords for it, so a refine would skip every stage and still report the brief
-   * refined. Any other selected platform gets copy or keywords regenerated.
+   * Whether Refine can change anything: any selected platform. X gets generated tweets since #7017, so
+   * an X-only brief has copy to refine like the others; Microsoft gets its keywords regenerated.
    */
-  protected readonly refineApplies = computed(() => [...this.selectedPlatforms()].some((p) => p !== 'twitter-ads'));
+  protected readonly refineApplies = computed(() => this.selectedPlatforms().size > 0);
 
   /**
    * Whether this planner is planning a SEND rather than paid ads.
@@ -458,6 +472,8 @@ export class PlanningTabComponent implements OnInit {
   /** The brand's previous sent newsletters, newest first: the template and the content references. */
   protected readonly newsletterReferences = signal<AudienceLastSentEmail[]>([]);
   protected readonly newsletterReferencesState = signal<'idle' | 'loading' | 'loaded' | 'failed'>('idle');
+  /** When the references read began (epoch ms), for the progress panel's elapsed time. */
+  protected readonly newsletterReferencesStartedAt = signal<number | null>(null);
   /** The newsletter brand and issue as typed, and the brief slug they name. */
   protected readonly newsletterBrandValue = toSignal(this.briefForm.controls.newsletterBrand.valueChanges, {
     initialValue: this.briefForm.controls.newsletterBrand.value,
@@ -472,6 +488,32 @@ export class PlanningTabComponent implements OnInit {
    */
   protected readonly newsletterBrands = signal<AudienceNewsletterBrand[]>([]);
   protected readonly newsletterBrandsState = signal<'idle' | 'loading' | 'loaded' | 'failed'>('idle');
+  /** When the brands read began (epoch ms), for the progress panel's elapsed time. */
+  protected readonly newsletterBrandsStartedAt = signal<number | null>(null);
+  /**
+   * The progress panel's steps while the portal is being read: the brands walk, then the brand's
+   * issues. null when neither read is running. Both reads are optimistic steps rather than a
+   * progress channel (campaign-service reports nothing while it walks), so the panel names the
+   * read and counts the seconds; see `NewsletterProgressComponent`.
+   */
+  protected readonly newsletterPlanProgress = computed<NewsletterProgressStep[] | null>(() => {
+    const brands = this.newsletterBrandsState();
+    const references = this.newsletterReferencesState();
+    if (brands !== 'loading' && references !== 'loading') return null;
+    let brandsState: NewsletterProgressStep['state'] = 'done';
+    if (brands === 'loading') brandsState = 'active';
+    else if (brands === 'failed') brandsState = 'failed';
+    const brandsStep: NewsletterProgressStep = { key: 'brands', label: CAMPAIGN_NEWSLETTER_PROGRESS_LABELS.brands, state: brandsState };
+    let issuesState: NewsletterProgressStep['state'] = 'pending';
+    if (references === 'loading') issuesState = brands === 'loading' ? 'pending' : 'active';
+    else if (references === 'loaded') issuesState = 'done';
+    else if (references === 'failed') issuesState = 'failed';
+    return [brandsStep, { key: 'issues', label: CAMPAIGN_NEWSLETTER_PROGRESS_LABELS.issues, state: issuesState }];
+  });
+  /** When the running read began: the brands walk while it runs, else the references read. */
+  protected readonly newsletterPlanProgressStartedAt = computed<number | null>(() =>
+    this.newsletterBrandsState() === 'loading' ? this.newsletterBrandsStartedAt() : this.newsletterReferencesStartedAt()
+  );
   protected readonly newsletterBrandOptions = computed(() =>
     this.newsletterBrands().map((row) => ({
       label: row.latestSentAt ? `${row.brand} (last sent ${row.latestSentAt.slice(0, 10)})` : row.brand,
@@ -527,9 +569,11 @@ export class PlanningTabComponent implements OnInit {
   });
   protected readonly selectedPlatforms = signal<Set<CampaignPlatform>>(new Set(['google-ads']));
   /**
-   * Whether the brief plans Demand Gen beside Google Search (#6828, Google Ads reviewer A1). Search is always planned:
-   * the brief's keywords and targeting live in its block. On by default, so a new brief plans both, as before.
+   * Whether the brief plans Google Search and Demand Gen (#6828, Google Ads reviewer A1). Either can be planned alone
+   * (#6901), never neither: the step keeps the last ticked box ticked. Both on by default, so a new brief plans both,
+   * as before.
    */
+  protected readonly planSearch = signal(true);
   protected readonly planDemandGen = signal(true);
   /**
    * The ad copy the Plan step shows in its raw-copy pane and puts on the clipboard: the brief's checked copy, not the raw
@@ -538,7 +582,9 @@ export class PlanningTabComponent implements OnInit {
    */
   protected readonly briefCopyText = computed(() => campaignBriefCopyText(this.structuredCopy(), this.copyBuffer()));
   /** The Google campaign types sent to the generator; it writes copy only for these. */
-  protected readonly googleCampaignTypes = computed<GoogleBriefCampaignType[]>(() => (this.planDemandGen() ? ['search', 'demand-gen'] : ['search']));
+  protected readonly googleCampaignTypes = computed<GoogleBriefCampaignType[]>(() =>
+    googlePlannedCampaignTypes(this.planSearch(), this.planDemandGen(), this.demandGenEnabled())
+  );
   protected readonly statusMessages = signal<string[]>([]);
   protected readonly eventDetails = signal<CampaignEventDetails | null>(null);
   /**
@@ -611,8 +657,9 @@ export class PlanningTabComponent implements OnInit {
    * The paid brief editor's Registration URL (#5490), as a FormGroup for the `lfx-input-text`
    * wrapper, the same reason `emailEditForm` is one.
    *
-   * The scrape leaves `registrationUrl` empty when the event page has no registration link yet, and
-   * every ad platform refuses a create whose saved brief has no destination. This field is the one
+   * Since #7041 a newly generated brief whose page has no registration link gets the event page
+   * itself; a brief generated before that, or one whose page URL is not absolute http(s), can still
+   * have none, and every ad platform refuses a create whose saved brief has no destination. This field is the one
    * place an operator can set or correct it: Save & Proceed saves it with the brief, and the create
    * reads it from there.
    */
@@ -638,6 +685,8 @@ export class PlanningTabComponent implements OnInit {
    * the token generation's own HubSpot answer does not replace it; a new lookup or a reset clears it.
    */
   private hsUtmChosenByOperator = false;
+  /** Whether `hsUtm` is the edition match `preselectEditionMatch` chose (#6935), so a corrected year can choose again. */
+  private hsUtmAutoMatched = false;
   protected readonly hsSearching = signal(false);
   protected readonly hsCreating = signal(false);
   /**
@@ -991,7 +1040,11 @@ export class PlanningTabComponent implements OnInit {
     if (this.step() !== 'review' || this.editingExistingBrief()) return '';
     if (this.savedBrief() === null) return this.savedBriefWarningBlocksSave() ? (this.savedBriefWarning() ?? '') : '';
     const announcement = this.savedBriefAnnouncement();
-    return this.savedBriefBlocksSave() ? `${announcement} The generated brief can't be saved over it as it is.` : announcement;
+    if (!this.savedBriefBlocksSave()) return announcement;
+    // A paid brief is merged into it (#7313); an email brief still can't be saved over it.
+    return this.isEmailLike()
+      ? `${announcement} The generated brief can't be saved over it as it is.`
+      : `${announcement} Proceeding adds this brief's platforms to it.`;
   });
 
   /** The id of the brief `savedBrief` holds. Kept in step with it; see `applySavedBrief`. */
@@ -1162,11 +1215,12 @@ export class PlanningTabComponent implements OnInit {
     return (copy['linkedin_sponsored'] as Record<string, unknown>) ?? (nested?.['linkedin_sponsored'] as Record<string, unknown>) ?? null;
   });
   /**
-   * The review step's Google targeting block (#6560): locations, audience and assets note read from the Google Search
-   * copy by `googleBriefTargeting`, which owns the rules. Read from `structuredCopy`, so a restored brief shows what it
+   * The review step's Google targeting block (#6560): locations, audience and assets note read by `googleBriefTargeting`,
+   * which owns the rules, from the block that carries them: the Search copy, or the Demand Gen copy of a Demand Gen-only
+   * brief (#6901). Read from `structuredCopy`, so a restored brief shows what it
    * saved; `null` (no Google copy, or one that says nothing about targeting) hides the block.
    */
-  protected readonly googleTargeting = computed<GoogleBriefTargeting | null>(() => googleBriefTargeting(this.getSearchCopy()));
+  protected readonly googleTargeting = computed<GoogleBriefTargeting | null>(() => googleBriefTargeting(googleBriefTargetingBlock(this.structuredCopy())));
 
   // === Private State ===
   private briefSubscription: Subscription | null = null;
@@ -1266,6 +1320,7 @@ export class PlanningTabComponent implements OnInit {
         distinctUntilChanged(),
         switchMap((project) => {
           this.newsletterBrandsState.set('loading');
+          this.newsletterBrandsStartedAt.set(Date.now());
           return this.campaignService.getAudienceNewsletterBrands(project).pipe(
             map((brands) => {
               this.newsletterBrandsState.set('loaded');
@@ -1333,6 +1388,7 @@ export class PlanningTabComponent implements OnInit {
             return of<AudienceLastSentEmail[]>([]);
           }
           this.newsletterReferencesState.set('loading');
+          this.newsletterReferencesStartedAt.set(Date.now());
           return this.campaignService.getAudienceBrandNewsletters(project, brand, CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT).pipe(
             map((emails) => {
               this.newsletterReferencesState.set('loaded');
@@ -1556,9 +1612,11 @@ export class PlanningTabComponent implements OnInit {
         // token (#6552) travels with it, or the next generation's `hubspot_utm` would replace it.
         const hsUtm = this.hsUtm();
         const hsUtmChosenByOperator = this.hsUtmChosenByOperator;
+        const hsUtmAutoMatched = this.hsUtmAutoMatched;
         this.reset();
         this.hsUtm.set(hsUtm);
         this.hsUtmChosenByOperator = hsUtmChosenByOperator;
+        this.hsUtmAutoMatched = hsUtmAutoMatched;
 
         // The offer, however, IS stage-specific: it names one stored row, and under the widened
         // key that row belongs to the stage that was selected when it was looked up. So it is
@@ -1602,6 +1660,7 @@ export class PlanningTabComponent implements OnInit {
     this.hsUtm.set(null);
     this.hsManualForm.controls.token.setValue('');
     this.hsUtmChosenByOperator = false;
+    this.hsUtmAutoMatched = false;
     this.hsManualError.set(null);
     this.keywords.set([]);
     this.googleCallouts.set([]);
@@ -1756,6 +1815,7 @@ export class PlanningTabComponent implements OnInit {
 
   /** An event was picked from the list: its page becomes the URL, exactly as if it had been pasted. */
   protected onEventPicked(event: CampaignUpcomingEvent): void {
+    const yearBefore = this.editionYear();
     const facts = campaignPickedEditionFacts(event);
     this.pickedEdition = facts === null ? null : { url: event.url.trim(), facts };
     // The offer on screen may have been judged without this edition: clear it now (the lookup below replaces it), the same
@@ -1767,6 +1827,8 @@ export class PlanningTabComponent implements OnInit {
     url.markAsDirty();
     url.markAsTouched();
     this.onUrlInput();
+    // The same page picked again does not look HubSpot up again, so the picked edition's year is matched here (#6935).
+    this.rematchEditionMatch(yearBefore);
   }
 
   protected onEventListUnavailable(): void {
@@ -1864,6 +1926,7 @@ export class PlanningTabComponent implements OnInit {
 
   protected selectHsMatch(hsUtm: string, name: string): void {
     this.hsUtmChosenByOperator = true;
+    this.hsUtmAutoMatched = false;
     this.hsUtm.set(hsUtm);
     this.hsStatus.set(`Selected: ${name}`);
   }
@@ -1881,6 +1944,7 @@ export class PlanningTabComponent implements OnInit {
     this.hsManualError.set(null);
     this.hsManualForm.controls.token.setValue('');
     this.hsUtmChosenByOperator = true;
+    this.hsUtmAutoMatched = false;
     this.hsUtm.set(token);
     this.hsStatus.set(`Using the token you entered: ${token}`);
   }
@@ -2185,6 +2249,10 @@ export class PlanningTabComponent implements OnInit {
 
     const budgetRaw = this.briefForm.controls.totalBudget.value;
     const budgetStr = typeof budgetRaw === 'string' ? budgetRaw.trim() : String(budgetRaw ?? '');
+    // Sent only when it belongs to the URL being generated: a token is cleared when the lookup for a
+    // new URL starts, 500 ms after typing stops, so a Generate inside that window would otherwise
+    // carry the previous event's token. Without one, the server looks the event up itself.
+    const hsUtm = this.lastLookedUpEvent === this.extractEventName(this.briefForm.controls.url.value.trim()) ? this.hsUtm() : null;
     const request = {
       url: this.briefForm.controls.url.value.trim(),
       // Sent explicitly. Omitting `platforms` is NOT enough on its own to mean "no ad channels":
@@ -2219,6 +2287,8 @@ export class PlanningTabComponent implements OnInit {
       // value would put a paid-ad number into an email brief rather than merely go unread.
       totalBudget: !this.isEmailLike() && budgetStr && Number.isFinite(Number(budgetStr)) ? Number(budgetStr) : undefined,
       programType: this.programTypeConfig().id,
+      // The token picked, typed or matched above, so generation does not look the event up again (#7041).
+      ...(hsUtm ? { hsUtm } : {}),
     };
 
     // A prior generate() may still be running server-side (e.g. a slow AI extraction call) with
@@ -2324,7 +2394,7 @@ export class PlanningTabComponent implements OnInit {
       // paid — and an email brief saved that way is unopenable from the surface that wrote it.
       deliveryType: this.deliveryType(),
     };
-    this.proceedToImplementation.emit(this.editBase === null ? built : this.briefOverEditBase(this.editBase, built));
+    this.proceedToImplementation.emit(this.editBase === null ? this.briefWithSavedPlatforms(built) : this.briefOverEditBase(this.editBase, built));
   }
 
   protected copyToClipboard(): void {
@@ -2819,7 +2889,9 @@ export class PlanningTabComponent implements OnInit {
     this.copyBuffer.set('');
     this.structuredCopy.set(brief.structuredCopy);
     // The Google types the saved copy plans, so a regenerate writes the same blocks (#6828).
-    this.planDemandGen.set(googleBriefCampaignTypesFromCopy(brief.structuredCopy).includes('demand-gen'));
+    const googleTypes = googleBriefCampaignTypesFromCopy(brief.structuredCopy);
+    this.planSearch.set(googleTypes.includes('search'));
+    this.planDemandGen.set(googleTypes.includes('demand-gen'));
     this.keywords.set(brief.keywords ?? []);
     this.googleCallouts.set(brief.googleCallouts ?? []);
     this.googleSitelinks.set(brief.googleSitelinks ?? []);
@@ -2926,6 +2998,26 @@ export class PlanningTabComponent implements OnInit {
    * answer was looked up under, recorded for a found or unreadable brief (#5492).
    */
   private applySavedBrief(result: CampaignBriefLoadResult | null, readAt: number, matchedSlug: string): void {
+    // The offered brief can name the edition (#6970), so the HubSpot match is judged again once it is recorded.
+    const yearBefore = this.editionYear();
+    this.recordSavedBrief(result, readAt, matchedSlug);
+    this.rematchEditionMatch(yearBefore);
+  }
+
+  /**
+   * A generated brief combined with the event's saved brief (#7313, `briefCombinedWithSaved`): the save merges its
+   * platforms into that brief, so Implement opens on every platform the brief holds and splits the event's total across
+   * all of them. Only for the brief stored under this brief's own slug, the one the parent's save merges into.
+   */
+  private briefWithSavedPlatforms(built: CampaignBriefOutput): CampaignBriefOutput {
+    const saved = this.savedBrief();
+    const slug = built.eventDetails.slug ?? '';
+    if (saved === null || slug === '' || this.savedBriefSlug() !== slug) return built;
+    return briefCombinedWithSaved(saved, built);
+  }
+
+  /** `applySavedBrief` without the edition match. */
+  private recordSavedBrief(result: CampaignBriefLoadResult | null, readAt: number, matchedSlug: string): void {
     // Every answer is from the URL lookup unless `lookUpGeneratedSlug` marks it again after this call.
     this.generatedSlugOffer.set(null);
     const stored = result !== null && (result.status === 'loaded' || result.status === 'unreadable');
@@ -3229,6 +3321,54 @@ export class PlanningTabComponent implements OnInit {
   }
 
   /**
+   * The year of the edition in the draft, else of the event picked for the URL on the form (#6935), else of the saved
+   * brief offered for that URL (#6970), or `null`. A source that gives no year does not hide the next one's. The offer
+   * is what a page opened from a link or a reload knows: the saved-brief lookup keeps only this edition's brief (#6888).
+   * Surveys and newsletters have no editions, as in the other edition rules here, so their offer names no year.
+   */
+  private editionYear(): number | null {
+    const offered = this.isSurvey() || this.isNewsletter() ? null : (this.savedBrief()?.eventDetails ?? null);
+    for (const facts of [this.draftEdition(), this.pickedEditionOnForm(), offered]) {
+      const year = facts === null ? null : campaignEventEditionYear(facts);
+      if (year !== null) return year;
+    }
+    return null;
+  }
+
+  /**
+   * Match the edition again once its year may have changed (#6935): a corrected date, another edition picked, or a saved
+   * brief that names the edition offered (#6970).
+   * A campaign matched for `yearBefore` is another edition's now, so it is cleared; then the year now known is matched,
+   * whether or not the old one had a match. `preselectEditionMatch`'s guards keep the operator's own choice.
+   */
+  private rematchEditionMatch(yearBefore: number | null): void {
+    if (this.hsUtmAutoMatched && this.editionYear() !== yearBefore) {
+      this.hsUtm.set(null);
+      this.hsUtmAutoMatched = false;
+      // The earlier-create warning stays: it is the operator's to read (see `preselectEditionMatch`).
+      if (!this.hsUnconfirmed()) this.hsStatus.set('The edition changed. Pick its HubSpot campaign below.');
+    }
+    this.preselectEditionMatch();
+  }
+
+  /**
+   * Pick the offered HubSpot campaign named for this edition's year (#6935). The lookup searches the event
+   * name without a year, so every edition's campaign comes back and none is chosen. When exactly one names
+   * the year of the edition in the draft, on the form, or of the saved brief offered (`editionYear`, `hubspotEditionMatch`),
+   * it is selected, and the others stay offered to change it. Never over a token the operator chose, or one already in place, and
+   * never while the panel warns that a create for this event was made or attempted earlier (`hsUnconfirmed`):
+   * that warning is the operator's to read.
+   */
+  private preselectEditionMatch(): void {
+    if (this.hsUtmChosenByOperator || this.hsUtm() !== null || !this.hsNotFound() || this.hsUnconfirmed()) return;
+    const match = hubspotEditionMatch(this.hsMatches(), this.editionYear());
+    if (match === null) return;
+    this.hsUtm.set(match.hs_utm);
+    this.hsUtmAutoMatched = true;
+    this.hsStatus.set(`Matched this edition: ${match.name}`);
+  }
+
+  /**
    * The generated event details with the slug the brief will be saved under: the edition slug, or
    * the key of the offered brief when that is a pre-edition brief for this same edition (#6654,
    * see `campaignGeneratedBriefSlug`). A survey and a newsletter keep their own slug, which already
@@ -3239,8 +3379,11 @@ export class PlanningTabComponent implements OnInit {
       this.generatedEdition = null;
       return details;
     }
+    const yearBefore = this.editionYear();
     const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
     this.generatedEdition = { details, slug, urlSlug: this.currentSlug };
+    // The generated event may name another year than the event picked from the list: match that year (#6935).
+    this.rematchEditionMatch(yearBefore);
     return { ...details, slug };
   }
 
@@ -3293,6 +3436,7 @@ export class PlanningTabComponent implements OnInit {
       this.eventDetails.set({ ...current, slug });
       this.lookUpGeneratedSlug();
     }
+    this.rematchEditionMatch(campaignEventEditionYear(edition.details));
   }
 
   /**
@@ -3688,6 +3832,7 @@ export class PlanningTabComponent implements OnInit {
     this.hsUtm.set(null);
     this.hsManualForm.controls.token.setValue('');
     this.hsUtmChosenByOperator = false;
+    this.hsUtmAutoMatched = false;
     this.hsManualError.set(null);
 
     const capturedEvent = eventName;
@@ -3875,6 +4020,7 @@ export class PlanningTabComponent implements OnInit {
             const conclusivenessProven = result?.inconclusive === false;
             this.hsCompletenessUnproven.set(!completenessProven);
             this.hsStatus.set(this.noMatchStatus(!completenessProven, !conclusivenessProven));
+            this.preselectEditionMatch();
           }
         },
         error: () => {
@@ -3930,7 +4076,14 @@ export class PlanningTabComponent implements OnInit {
         // generation's own HubSpot answer, which is the same lookup that missed or offered choices.
         if (this.hsUtmChosenByOperator) break;
         const utmData = event.data as { hsUtm?: string } | string;
-        this.hsUtm.set(typeof utmData === 'string' ? utmData : (utmData?.hsUtm ?? null));
+        const generated = typeof utmData === 'string' ? utmData : (utmData?.hsUtm ?? null);
+        // An empty answer leaves the edition's match in place; the same token keeps it an edition match, so a year
+        // correction can still match again (#6935).
+        if (generated === null && this.hsUtmAutoMatched) break;
+        if (generated !== this.hsUtm()) this.hsUtmAutoMatched = false;
+        this.hsUtm.set(generated);
+        // The generation's lookup has no edition year either, so an empty answer does not undo the edition's match.
+        this.preselectEditionMatch();
         break;
       }
       case 'copy_done':

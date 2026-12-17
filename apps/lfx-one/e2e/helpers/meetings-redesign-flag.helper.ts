@@ -19,7 +19,7 @@ import { Page } from '@playwright/test';
  * `addInitScript`, not a post-load write: `FeatureFlagService.getBooleanFlag` consults the
  * override ahead of its own readiness check, so a value present at document start is what the
  * very first read returns — no window in which the other branch renders. Mirrors
- * `stubFormationFlag` in `formation-checklist.helper.ts`. Merging keeps pins for different flags
+ * `stubFormationFlag` in `formation-page.helper.ts`. Merging keeps pins for different flags
  * from overwriting each other.
  */
 export async function pinFlag(page: Page, flag: string, enabled: boolean): Promise<void> {

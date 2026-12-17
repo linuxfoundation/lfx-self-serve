@@ -4,7 +4,7 @@
 <div class="flex flex-col gap-4" data-testid="composer-details-access">
   <!-- Meeting title -->
   <div class="flex flex-col gap-1.5">
-    <label for="composer-meeting-title" class="text-sm font-medium text-gray-900"> Meeting title <span class="text-red-500">*</span> </label>
+    <label for="composer-meeting-title" class="text-sm font-medium text-gray-900"> Title <span class="text-red-500">*</span> </label>
     <lfx-input-text
       [form]="form()"
       size="small"
@@ -128,7 +128,7 @@
   @if (showAccess()) {
     <div [class]="accessGroupsLayoutClass">
       <fieldset class="flex flex-col">
-        <legend class="mb-1.5 text-sm font-medium text-gray-900">Visibility</legend>
+        <legend class="mb-1.5 text-sm font-medium text-gray-900">Visibility <span class="text-red-500">*</span></legend>
         <div [class]="accessOptionsLayoutClass">
           @for (option of visibilityOptions; track option.value; let first = $first) {
             <label
@@ -162,7 +162,7 @@
       </fieldset>
 
       <fieldset class="flex flex-col">
-        <legend class="mb-1.5 text-sm font-medium text-gray-900">Join Restriction</legend>
+        <legend class="mb-1.5 text-sm font-medium text-gray-900">Join restriction <span class="text-red-500">*</span></legend>
         <div [class]="accessOptionsLayoutClass">
           @for (option of joinRestrictionOptions; track option.value; let first = $first) {
             <label

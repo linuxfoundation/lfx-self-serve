@@ -267,6 +267,39 @@ describe('nested URL depth', () => {
   });
 });
 
+describe('people-search URL redaction', () => {
+  const CAP = CREDENTIAL_REDACTION_MAX_URL_DEPTH;
+  const search = '/api/search/users?name=ada%40example.com&tags=email%3Aada%40example.com&type=committee_member';
+
+  it('redacts the name and tags terms of a flat people-search URL, keeping other params', () => {
+    const redacted = redactLoggedUrl(search, 'http://localhost');
+
+    expect(redacted).not.toContain('ada');
+    expect(redacted).toContain('name=redacted');
+    expect(redacted).toContain('tags=redacted');
+    expect(redacted).toContain('type=committee_member');
+  });
+
+  it('redacts a people search nested in another URL value, as deep as the cap', () => {
+    const redacted = redactLoggedUrl(nested(search, CAP), 'http://localhost');
+
+    expect(redacted).not.toContain('ada');
+    expect(unwrap(redacted, CAP)).toBe('/api/search/users?name=redacted&tags=redacted&type=committee_member');
+  });
+
+  it('drops the query of a people search nested deeper than the cap', () => {
+    const redacted = redactLoggedUrl(nested(search, CAP + 1), 'http://localhost');
+
+    expect(redacted).not.toContain('ada');
+    expect(redacted).not.toContain('name=');
+    expect(unwrap(redacted, CAP + 1)).toBe('/api/search/users');
+  });
+
+  it('leaves name and tags on other paths untouched', () => {
+    expect(redactLoggedUrl('/api/other?name=keep&tags=keep', 'http://localhost')).toBe('/api/other?name=keep&tags=keep');
+  });
+});
+
 describe('redactWalletPassToken', () => {
   it('redacts the token on the Apple and Google pass routes only', () => {
     expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
@@ -280,6 +313,14 @@ describe('redactWalletPassToken', () => {
       '/api/events/test-summit/my-pass/other?token=keep'
     );
     expect(redactWalletPassToken('/api/events/test-summit/my-pass?token=keep', 'http://localhost')).toBe('/api/events/test-summit/my-pass?token=keep');
+    // The by-event family (a row with no usable slug) carries the same token.
+    expect(redactWalletPassToken('/api/events/by-event/lfpl7ZCH2OcerPMbRR/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/by-event/lfpl7ZCH2OcerPMbRR/my-pass/apple?token=redacted'
+    );
+    expect(redactWalletPassToken('/api/events/by-event/lfpl7ZCH2OcerPMbRR/my-pass/google/?x=1&token=SECRET', 'http://localhost')).not.toContain('SECRET');
+    expect(redactWalletPassToken('/api/events/by-event/lfpl7ZCH2OcerPMbRR/my-pass?token=keep', 'http://localhost')).toBe(
+      '/api/events/by-event/lfpl7ZCH2OcerPMbRR/my-pass?token=keep'
+    );
     expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple', 'http://localhost')).toBe('/api/events/test-summit/my-pass/apple');
   });
 

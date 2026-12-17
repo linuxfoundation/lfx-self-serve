@@ -4,7 +4,7 @@
 <div class="container mx-auto flex flex-col gap-6 px-4 sm:px-6 lg:px-8" data-testid="org-people-page">
   <lfx-page-header
     [title]="heading()"
-    description="All employee involvement with the Linux Foundation — board, committees, maintainership, code, training, and events."
+    [description]="description"
     titleTestId="org-people-title"
     descriptionTestId="org-people-subtitle"
     data-testid="org-people-header" />
@@ -16,7 +16,7 @@
       [values]="{ correlationId: correlationId(), employerName: emptyState.employerName() }"
       [retrying]="emptyState.retrying()"
       (retry)="emptyState.retry()" />
-  } @else if (!emptyState.settled()) {
+  } @else if (!settled()) {
     <div class="flex flex-col gap-6" data-testid="org-people-skeleton">
       @if (!isRollUp()) {
         <div class="flex items-center gap-4 border-b border-gray-200 pb-2" data-testid="org-people-tab-bar-skeleton">
@@ -78,6 +78,12 @@
       [attr.data-testid]="'org-people-panel-' + activeTab()">
       @if (!hasCompany()) {
         <lfx-empty-state icon="fa-light fa-building" [title]="noCompanyEmptyTitle()" data-testid="org-people-no-company-empty-state" />
+      } @else if (accountOnlyTabUnavailable()) {
+        <lfx-empty-state
+          [icon]="activeTabConfig().icon"
+          [title]="cdpUnavailableTitle"
+          [subtitle]="cdpUnavailableSubtitle"
+          data-testid="org-people-cdp-unavailable-state" />
       } @else if (activeTab() === 'all') {
         <lfx-org-people-all-employees />
       } @else if (activeTab() === 'contacts') {

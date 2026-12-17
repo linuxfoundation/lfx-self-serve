@@ -4,7 +4,7 @@ description: Create votes, cast your ballot, and view results for project govern
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, governance, decisions, elections, filter, voting-type, sort]
-last_updated: 2026-12-05
+last_updated: 2026-12-16
 intercom_collection: Votes
 ---
 
@@ -23,9 +23,14 @@ The Votes section lets you create and manage votes for formal project governance
 
 ## Navigation
 
-To view and cast votes, select **Votes** from the left navigation sidebar in the **Me** lens (route: `/votes`) — this lists the votes you're eligible for across your projects and foundations. Votes opens on the **Active** tab; select **All** or **Ended** to see your other votes. Selecting an active vote you haven't voted on yet opens its ballot right on the list, so you can vote without leaving the page. Selecting **Review** on an active vote you've already voted on opens the same ballot drawer with your recorded choices. When changes are allowed, edit your choices, abstention or comments and select **Update Vote** to resubmit your own ballot. Otherwise, the drawer is read-only and explains that your vote is final. You can also use your personalized ballot link when changes are allowed. Selecting any other vote opens its page.
+To view and cast votes, select **Votes** from the left navigation sidebar in the **Me** lens (route: `/votes`). This lists the votes you're eligible for across your projects and foundations. The tabs depend on which layout you see:
 
-To manage votes for a specific context, switch to your **Project** or **Foundation** lens using the lens switcher, then select **Votes** from the left navigation sidebar. The votes dashboard (route: `/project/votes` or `/foundation/votes`) lists the votes for your active project or foundation context and opens on the **Active** tab. Use the tabs to filter: **All**, **Active**, **Draft**, **Ended**. Select **All** to see votes with every status.
+- If you see **Needs your vote**, Votes opens on that tab. Use **Open**, **Closed**, or **All** to see your other votes. If LFX can't confirm your response to an open vote, select **View** to open its page.
+- If you see **Active**, Votes opens on that tab. Use **All** or **Ended** to see your other votes. The **Voted** tab shows submitted ballots (including abstentions), and **Not Voted** shows votes you didn't respond to. Both tabs can include active and ended votes, and neither includes votes with an unknown response. If LFX can't confirm your response to an active vote, select **View details** to open its page.
+
+Select **Vote** to open an unanswered ballot. For an open vote you've already voted on, select **Review** to see your recorded ballot. If **Update Vote** is available, make your changes and select it to resubmit. Otherwise the drawer is read-only. You can also use your personalized ballot link when it allows changes. Select **Results** for an ended vote.
+
+To manage votes for a specific context, switch to your **Project** or **Foundation** lens using the lens switcher, then select **Votes** from the left navigation sidebar (route: `/project/votes` or `/foundation/votes`). The dashboard opens on **Open** or **Active**, depending on the layout. Use **Closed** or **Ended** for ended votes and **All** for every status. In the redesigned layout, **Drafts** is only available if you can manage votes. In the legacy layout, the tab is called **Draft**.
 
 In the Project and Foundation lenses, selecting the current status tab again keeps your current page, unless a closing-soon shortcut is selected. Selecting a different status returns to the first page and loads matching votes.
 
@@ -43,13 +48,18 @@ Every Votes list has a **Sort** control after **All Voting Types** that shows th
 
 - **Closing soonest**: active votes with the nearest deadline first, then ended votes, latest scheduled deadline first.
 - **Closing latest**: votes with the latest deadline first.
+- **Recently closed**: ended votes with the most recent actual closing time first. A vote that was closed early is placed by the time it was closed; any other ended vote is placed by its scheduled deadline. Ended votes without a known closing time come next, newest created first. Active votes follow, nearest deadline first, and drafts and votes without a deadline appear last.
 - **Newest created** and **Oldest created**: by the date the vote was created.
 
-Under **Closing soonest** and **Closing latest**, drafts and votes without a valid deadline appear last, newest created first; they are never given a deadline they don't have. Under the creation-date orders, a vote without a creation date appears last. The **Due** column header isn't a sort control.
+Under **Closing soonest** and **Closing latest**, drafts and votes without a valid deadline appear last, newest created first; they are never given a deadline they don't have. **Recently closed** never gives a vote a closing time it doesn't have, and an active vote is never listed as closed. Under the creation-date orders, a vote without a creation date appears last. The **Due** column header isn't a sort control.
 
-Each status tab opens with its own order: **Active** and **All** use **Closing soonest**, **Ended** uses **Closing latest**, and **Draft** uses **Newest created**. Selecting a different tab resets the order to that tab's default, and **Reset filters** restores **Closing soonest**. The order stays selected while you search, filter or change pages, and choosing a new one returns the list to its first page.
+For **Recently closed**, a closing time must include a full date, time and time zone. A date alone or a timestamp without a time zone is treated as unknown, rather than assuming midnight or your device's time zone.
+
+Each status tab opens with its own order: **Active**, **All**, **Voted** and **Not Voted** use **Closing soonest**, **Ended** uses **Recently closed**, and **Draft** uses **Newest created**. Selecting a different tab resets the order to that tab's default, and **Reset filters** restores **Closing soonest**. The order stays selected while you search, filter or change pages, and choosing a new one returns the list to its first page.
 
 On the Project and Foundation dashboards, the order applies to every matching vote, not just the visible page. In **Me**, it orders your returned personal feed. A group's **Votes** tab orders only its loaded feed of up to 100 votes, so choosing an order doesn't bring in votes outside that feed. Sorting doesn't change which votes you can see or what you can do with them.
+
+During an update, if a Project or Foundation dashboard reaches an older server that does not support **Recently closed** yet, the list switches to **Closing latest** and returns to the first page. The Sort control shows that fallback order, and screen-reader users hear an announcement of the change. If you have already chosen another order or switched status tabs, a delayed rejection does not replace your newer choice or announce a fallback for the tab you left. You can choose **Recently closed** again after the update.
 
 ### Project and Foundation summaries
 
@@ -75,12 +85,15 @@ Changing context or Group, refreshing the list, or returning after creating/edit
 When a list has no votes, the message names the situation:
 
 - With only a status tab selected, the message names that status — for example **No active votes**, **No draft votes**, or **No ended votes yet**. On **Active**, select **All** to see votes with other statuses.
+- In **Me**, with only **Voted** or **Not Voted** selected, **No votes you've voted on** or **No votes without your vote** appears.
 - When a search, Group, voting type, foundation or project filter, or a summary shortcut is also applied, **No votes match your filters** appears instead. It does not mean that no votes exist with the selected status.
 - On **All** with no other filters, **No votes yet** appears. In the Project and Foundation lenses, only users who can create votes are offered **Create Vote**; other users are told that votes for the project or foundation will appear there.
 
 Search ignores leading and trailing spaces, so a search of only spaces does not filter the list. **Reset filters** clears every filter and selects **All**.
 
 If **Votes** returns an incomplete list and no returned votes match your view, **Some votes could not be loaded** appears instead of an empty-status or no-match message. Select **Retry** to reload without changing your status tab or filters. Any returned votes that match your view remain usable.
+
+In **Me**, if only part of your response history loads, confirmed submitted ballots stay under **Voted**. Other returned votes have an unknown response until a successful reload confirms it: they stay out of **Not Voted**, and active votes offer **View details** rather than **Vote**.
 
 ### Sharing a link to a vote
 
@@ -101,7 +114,7 @@ Two summary cells above the table help you find approaching deadlines and outsta
 
 Counts describe the returned personal feed within your selected foundation, project, and group, not just the visible page. Search, voting type, status tabs, and summary selection do not change these totals. Dates use your local timezone; the time snapshot refreshes when votes load successfully or you select a summary cell, not continuously while the page is idle.
 
-Select a cell to filter the table and switch to **Active**. Select the same cell again to clear only the summary filter, leaving **Active** selected; select the other cell to switch filters. Search, group, voting type, foundation, project, and rows per page are preserved, and the table returns to its first page. Selecting any status tab, including **Active** again, clears the summary filter.
+Select a cell to filter the table and switch to **Active**. Select the same cell again to clear only the summary filter, leaving **Active** selected; select the other cell to switch filters. Search, group, voting type, foundation, project, and rows per page are preserved, and the table returns to its first page. Selecting any tab, including **Active** again, **Voted** or **Not Voted**, clears the summary filter.
 
 If your filters have no matches, the empty list keeps the controls available. **Reset filters** clears the summary and table filters and selects **All**. If a scope change removes the selected group, only that group selection is cleared.
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { AuditUserProfile, DocumentKind, ProjectDocumentSource, ProjectDocumentType } from './project.interface';
+import type { PastMeetingArtifactTombstone } from './meeting.interface';
 
 /** Source type for My Documents page */
 export type MyDocumentSource = 'link' | 'meeting' | 'file' | 'recording' | 'transcript' | 'summary' | 'mailing_list' | 'committee' | 'project';
@@ -44,12 +45,18 @@ export interface GroupsIOArtifactQueryResult {
   project_uid?: string;
   committee_uid?: string;
   type?: string;
+  /** Display name set in LFX; takes precedence over `filename`/`link_url`, which mirror Groups.io and are never edited. */
+  name?: string;
   filename?: string;
   link_url?: string;
   download_url?: string;
   media_type?: string;
   last_posted_at?: string;
   created_at: string;
+  /** Last change in LFX (a rename, for instance); used to tell whether a rename made on this page is newer than the fetched row. */
+  updated_at?: string;
+  /** Set when the artifact was soft deleted in LFX. Soft-deleted artifacts stay indexed, so lists must skip them. */
+  deleted_at?: string;
 }
 
 /** Raw shape returned by query service for `v1_meeting_registrant` resource type */
@@ -63,7 +70,7 @@ export interface PastMeetingParticipantQueryResult {
 }
 
 /** Raw shape returned by query service for `v1_past_meeting_transcript` resource type */
-export interface PastMeetingTranscriptQueryResult {
+export interface PastMeetingTranscriptQueryResult extends PastMeetingArtifactTombstone {
   id: string;
   meeting_and_occurrence_id: string;
   meeting_id: string;
@@ -75,7 +82,7 @@ export interface PastMeetingTranscriptQueryResult {
 }
 
 /** Raw shape returned by query service for `v1_past_meeting_summary` resource type */
-export interface PastMeetingSummaryQueryResult {
+export interface PastMeetingSummaryQueryResult extends PastMeetingArtifactTombstone {
   id: string;
   meeting_and_occurrence_id: string;
   meeting_id: string;
@@ -90,7 +97,7 @@ export interface PastMeetingSummaryQueryResult {
 }
 
 /** Raw shape returned by query service for `v1_past_meeting_recording` resource type */
-export interface PastMeetingRecordingQueryResult {
+export interface PastMeetingRecordingQueryResult extends PastMeetingArtifactTombstone {
   id: string;
   meeting_and_occurrence_id: string;
   meeting_id: string;
@@ -134,6 +141,8 @@ export interface MyDocumentItem {
   mailingListId?: string;
   /** Mailing list UID for mailing list attachments — the id the mailing list details page opens by, unlike the numeric groups.io `mailingListId`; absent when the list could not be resolved */
   mailingListUid?: string;
+  /** Whether the viewer has writer access on the mailing list a mailing list artifact belongs to. Gates the row's Rename and Delete actions. */
+  mailingListWritable?: boolean;
   /** File extension or MIME type for icon display (e.g., 'pdf', 'pptx') */
   fileType?: string;
   /** Raw markdown content for summary-type documents — used by the preview dialog */

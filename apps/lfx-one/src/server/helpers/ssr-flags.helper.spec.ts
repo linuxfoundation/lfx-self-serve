@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GROUPS_REDESIGN_FLAG, MEETINGS_REDESIGN_FLAG, PROFILE_REDESIGN_FLAG } from '@lfx-one/shared/constants';
+import { GROUPS_REDESIGN_FLAG, MEETINGS_REDESIGN_FLAG, PROFILE_REDESIGN_FLAG, VOTES_REDESIGN_FLAG } from '@lfx-one/shared/constants';
 import { User } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,12 +41,16 @@ describe('resolveSsrFlags', () => {
     '/meetings',
     '/meetings/create',
     '/meetings/123/details',
-    '/groups/123',
     '/groups',
     '/project/groups/create',
     '/project/meetings/create',
     '/org/meetings',
     '/projects/synthetic-project/groups',
+    '/votes',
+    '/votes/create',
+    '/project/votes/create',
+    '/foundation/votes/abc123',
+    '/org/votes',
     '/u/ada-lovelace',
   ])('skips %s', async (path) => {
     expect(await resolveSsrFlags(request(path), user)).toEqual({});
@@ -70,8 +74,37 @@ describe('resolveSsrFlags', () => {
     expect(isFlagEnabled).toHaveBeenCalledExactlyOnceWith(req, GROUPS_REDESIGN_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
   });
 
-  it('leaves the groups redesign off for a signed-out render without asking', async () => {
-    expect(await resolveSsrFlags(request('/project/groups'), null)).toEqual({ groupsRedesign: false });
+  it.each(['/groups/group-1', '/project/groups/group-1?project=synthetic', '/foundation/groups/group-1'])(
+    'evaluates the groups redesign flag for the group page %s',
+    async (path) => {
+      expect(await resolveSsrFlags(request(path), user)).toEqual({ groupsRedesign: true });
+    }
+  );
+
+  it.each(['/groups/create', '/project/groups/create', '/groups/group-1/edit'])('asks for no flag on %s', async (path) => {
+    expect(await resolveSsrFlags(request(path), user)).toEqual({});
+  });
+
+  it.each(['/project/votes?project=synthetic', '/foundation/votes'])('evaluates the votes redesign flag for %s with the browser context', async (path) => {
+    const req = request(path);
+
+    expect(await resolveSsrFlags(req, user)).toEqual({ votesRedesign: true });
+    expect(isFlagEnabled).toHaveBeenCalledExactlyOnceWith(req, VOTES_REDESIGN_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
+  });
+
+  it('keeps the votes redesign off when the flag is off', async () => {
+    isFlagEnabled.mockResolvedValue(false);
+
+    expect(await resolveSsrFlags(request('/foundation/votes'), user)).toEqual({ votesRedesign: false });
+  });
+
+  it('leaves the votes redesign off for a signed-out render without asking', async () => {
+    expect(await resolveSsrFlags(request('/project/votes'), null)).toEqual({ votesRedesign: false });
+    expect(isFlagEnabled).not.toHaveBeenCalled();
+  });
+
+  it.each(['/project/groups', '/groups/group-1'])('leaves the groups redesign off for a signed-out render of %s without asking', async (path) => {
+    expect(await resolveSsrFlags(request(path), null)).toEqual({ groupsRedesign: false });
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
 
@@ -94,7 +127,7 @@ describe('resolveSsrFlags', () => {
   });
 
   it('skips other pages for signed-out visitors', async () => {
-    expect(await resolveSsrFlags(request('/groups/123'), null)).toEqual({});
+    expect(await resolveSsrFlags(request('/votes/123'), null)).toEqual({});
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
 

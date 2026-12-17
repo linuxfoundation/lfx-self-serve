@@ -775,4 +775,70 @@ describe('CommitteeMembersComponent add-people actions', () => {
       expect(component.resendingInviteUid()).toBe('invite-expired');
     });
   });
+
+  describe('column sorting', () => {
+    const SORT_MEMBERS = [
+      { uid: 'member-b', email: 'b@example.com', first_name: 'Bea', last_name: 'Sample', organization: { name: 'Example Org A' }, role: { name: 'Lead' } },
+      { uid: 'member-a', email: 'a@example.com', first_name: 'Ada', last_name: 'Example', organization: { name: 'Example Org B' }, role: { name: 'Chair' } },
+    ] as CommitteeMember[];
+    const rowUids = (): string[] => component.tableRows().map((row) => row.data.uid);
+
+    async function setupSorting(committee: Committee, inputs: Record<string, unknown> = {}): Promise<void> {
+      await setup(committee, { members: SORT_MEMBERS, ...inputs });
+    }
+
+    it('keeps the default order until a header is clicked, then sorts ascending and toggles', async () => {
+      await setupSorting({ ...WRITER_GROUP, enable_voting: true });
+      expect(rowUids()).toEqual(['member-b', 'member-a', 'invite-1']);
+      expect(query('members-sort-name')?.closest('th')?.getAttribute('aria-sort')).toBe('none');
+
+      query('members-sort-name')!.click();
+      await fixture.whenStable();
+      expect(rowUids()).toEqual(['member-a', 'member-b', 'invite-1']);
+      expect(query('members-sort-name')?.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
+
+      query('members-sort-name')!.click();
+      await fixture.whenStable();
+      expect(rowUids()).toEqual(['member-b', 'member-a', 'invite-1']);
+      expect(query('members-sort-name')?.closest('th')?.getAttribute('aria-sort')).toBe('descending');
+
+      query('members-sort-role')!.click();
+      await fixture.whenStable();
+      expect(rowUids()).toEqual(['member-a', 'member-b', 'invite-1']);
+      expect(query('members-sort-role')?.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
+      expect(query('members-sort-name')?.closest('th')?.getAttribute('aria-sort')).toBe('none');
+    });
+
+    it('sorts the filtered list and returns to the first page', async () => {
+      const cy = {
+        uid: 'member-c',
+        email: 'c@example.com',
+        first_name: 'Cy',
+        last_name: 'Zed',
+        organization: { name: 'Example Org C' },
+        role: { name: 'Lead' },
+      };
+      await setupSorting({ ...WRITER_GROUP, enable_voting: true }, { members: [...SORT_MEMBERS, cy] });
+      component.onTablePage({ first: 10 });
+      component.filterForm.patchValue({ role: 'Lead' });
+      component.toggleSort('organization');
+      component.toggleSort('organization');
+
+      expect(component.tableFirst()).toBe(0);
+      expect(component.effectiveSort()).toEqual({ field: 'organization', direction: 'desc' });
+      expect(rowUids()).toEqual(['member-c', 'member-b']);
+    });
+
+    it('offers no sort for hidden columns and ignores a sort on a column that is hidden', async () => {
+      await setupSorting({ ...WRITER_GROUP, enable_voting: false }, { isVisitor: true });
+      expect(query('members-sort-email')).toBeNull();
+      expect(query('members-sort-role')).toBeNull();
+      expect(query('members-sort-votingStatus')).toBeNull();
+
+      component.toggleSort('role');
+      expect(component.effectiveSort()).toBeNull();
+      component.toggleSort('email');
+      expect(component.effectiveSort()).toBeNull();
+    });
+  });
 });

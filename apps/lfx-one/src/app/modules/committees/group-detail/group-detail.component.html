@@ -1,0 +1,643 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- shortcut: PrimeNG toast for the inherited decline Undo. revisit: when the invitation flow moves to the uikit toast. -->
+<p-toast [key]="inviteToastKey" position="top-right" styleClass="committee-view-invite-toast">
+  <ng-template let-message pTemplate="message">
+    <lfx-toast-message [message]="message">
+      @if (message.data?.uid) {
+        <button
+          type="button"
+          class="toast-action self-start"
+          (click)="onUndoDecline(message.data.uid)"
+          aria-label="Undo declining the invitation"
+          data-testid="group-detail-invitation-undo">
+          <i class="fa-light fa-rotate-left text-[10px]" aria-hidden="true"></i>
+          <span>Undo</span>
+        </button>
+      }
+    </lfx-toast-message>
+  </ng-template>
+</p-toast>
+
+<!-- Exact [Npx] design values: rem undershoots at the 14px root; host rem margins cancel main-layout padding. -->
+<div class="gd-row flex items-stretch" data-testid="group-detail">
+  <div class="flex min-w-0 flex-[1_1_420px] flex-col">
+    <div class="mx-auto flex w-full max-w-[1440px] flex-col gap-[16px] px-[20px] pb-[48px] pt-[24px] min-[641px]:px-[40px]">
+      @if (accessFinalizing()) {
+        <lfx-ui-empty-state
+          class="mt-[48px]"
+          heading="Finalizing your access"
+          description="This should only take a moment."
+          data-testid="group-detail-access-finalizing">
+          <lfx-ui-spinner empty-state-media />
+        </lfx-ui-empty-state>
+      } @else if (loading()) {
+        <lfx-route-loading />
+      } @else if (error()) {
+        <ng-container [ngTemplateOutlet]="errorState" />
+      } @else if (committee(); as group) {
+        <!-- Pending invitation: accept or decline right from the group page. -->
+        @if (pendingInvitation(); as invite) {
+          <div
+            class="flex flex-wrap items-center gap-[12px] rounded-ui-md bg-ui-accent-50 px-[20px] py-[16px] shadow-[inset_0_0_0_1px_var(--ui-accent-200)]"
+            role="region"
+            aria-label="Group invitation"
+            data-testid="group-detail-invitation-banner">
+            <i class="fa-light fa-user-plus text-[18px] text-ui-accent-600" aria-hidden="true"></i>
+            <div class="flex min-w-0 flex-[1_1_240px] flex-col gap-[2px]">
+              <span class="flex flex-wrap items-center gap-[8px] text-[14px] font-semibold text-gray-900">
+                You've been invited to {{ group.name }}
+                <lfx-ui-badge tone="accent" size="sm">Invited</lfx-ui-badge>
+              </span>
+              @if (invite.inviter_name || invite.expires_at) {
+                <span class="text-[12px] text-gray-600">{{ invite | invitationSubtext }}</span>
+              }
+            </div>
+            <div class="flex items-center gap-[8px]">
+              <lfx-ui-button
+                variant="tertiary-accent"
+                [ariaLabel]="'Decline invite to ' + group.name"
+                (click)="onDeclineInvite(invite)"
+                data-testid="group-detail-invitation-decline"
+                >Decline</lfx-ui-button
+              >
+              <lfx-ui-button
+                variant="secondary-accent"
+                icon="fa-light fa-check"
+                [ariaLabel]="'Accept invite to ' + group.name"
+                (click)="onAcceptInvite(invite)"
+                data-testid="group-detail-invitation-accept"
+                >Accept</lfx-ui-button
+              >
+            </div>
+          </div>
+        }
+        <!-- Arrived from a Me lens list: explains the switch to the group's own context. -->
+        @if (fromMeLens && group.project_name) {
+          <div
+            class="flex items-center gap-[8px] rounded-ui-sm bg-gray-50 px-[16px] py-[10px] text-[14px] text-gray-600 shadow-[inset_0_0_0_1px_var(--ui-neutral-alpha-200)]"
+            role="note"
+            data-testid="group-detail-context-notice">
+            <i class="fa-light fa-circle-info text-gray-400" aria-hidden="true"></i>
+            <span class="min-w-0 flex-1">
+              You're viewing this group in its {{ group.is_foundation ? 'foundation' : 'project' }} context:
+              <span class="font-medium text-gray-800">{{ group.project_name }}</span
+              >. Some options may differ from your personal view.
+            </span>
+            <lfx-ui-button
+              size="small"
+              variant="tertiary-accent"
+              icon="fa-light fa-angle-left"
+              (click)="goBack()"
+              data-testid="group-detail-context-notice-back"
+              >Back to {{ backLabel() }}</lfx-ui-button
+            >
+          </div>
+        }
+
+        <!-- Sticky header; its negative margins cancel the padding above so it spans the column. -->
+        <div
+          class="sticky z-[6] -mx-[20px] flex flex-col gap-[16px] bg-white px-[20px] pt-[24px] min-[641px]:-mx-[40px] min-[641px]:px-[40px]"
+          [style.top.px]="stickyTop()"
+          [style.margin-top.px]="headerFirst() ? -24 : -16"
+          data-testid="group-detail-header">
+          <span
+            class="pointer-events-none absolute inset-x-0 top-full h-[32px] bg-gradient-to-b from-white via-white/85 to-white/0 transition-opacity duration-200 motion-reduce:transition-none"
+            [class.opacity-0]="!scrolled()"
+            aria-hidden="true"></span>
+          <div class="flex flex-wrap items-center justify-between gap-[12px]">
+            <lfx-ui-button class="-ml-[8px]" size="small" variant="tertiary" icon="fa-light fa-angle-left" (click)="goBack()" data-testid="group-detail-back">{{
+              backLabel()
+            }}</lfx-ui-button>
+            <div class="flex flex-none items-center gap-[8px]" data-testid="group-detail-actions">
+              <!-- An invited visitor accepts from the banner; invite-only visitors wait for an invitation. -->
+              @if (isVisitor() && !pendingInvitation()) {
+                @if (group.join_mode === 'open') {
+                  <lfx-ui-button
+                    icon="fa-light fa-user-plus"
+                    [loading]="joiningOrLeaving() || resolvingOrg()"
+                    (click)="handleJoinRequest()"
+                    data-testid="group-detail-join"
+                    >Join Group</lfx-ui-button
+                  >
+                } @else if (group.join_mode === 'application' && !hasPendingApplication()) {
+                  <lfx-ui-button
+                    icon="fa-light fa-file-signature"
+                    [loading]="joiningOrLeaving() || resolvingOrg()"
+                    (click)="handleJoinRequest()"
+                    data-testid="group-detail-apply"
+                    >Apply to Join</lfx-ui-button
+                  >
+                } @else if (group.join_mode === 'closed') {
+                  <lfx-ui-button variant="secondary" icon="fa-light fa-envelope" (click)="handleJoinRequest()" data-testid="group-detail-contact-admin"
+                    >Contact Admin</lfx-ui-button
+                  >
+                }
+              }
+              @if (canEdit()) {
+                <lfx-ui-button
+                  class="gd-ac"
+                  variant="tertiary-accent"
+                  icon="fa-light fa-plus"
+                  [menu]="addMenu"
+                  menuAlign="end"
+                  [loading]="preparingAdd()"
+                  data-testid="group-detail-add"
+                  >Add/Create</lfx-ui-button
+                >
+                <lfx-ui-button
+                  class="gd-ac-icon"
+                  variant="secondary-accent"
+                  icon="fa-light fa-plus"
+                  iconOnly
+                  ariaLabel="Add/Create"
+                  [menu]="addMenu"
+                  menuAlign="end"
+                  [loading]="preparingAdd()"
+                  data-testid="group-detail-add-icon" />
+              }
+              @if (activeTab() !== 'about') {
+                <lfx-ui-button
+                  #infoButton
+                  class="gd-info-btn"
+                  variant="secondary"
+                  icon="fa-light fa-info"
+                  iconOnly
+                  ariaLabel="Group info"
+                  ariaHaspopup="dialog"
+                  [ariaExpanded]="infoOpen()"
+                  (click)="openInfo()"
+                  data-testid="group-detail-info-button" />
+              }
+              @if (hasMenu()) {
+                <lfx-ui-button
+                  variant="secondary"
+                  icon="fa-light fa-ellipsis"
+                  iconOnly
+                  ariaLabel="More actions"
+                  [menu]="actionsMenu"
+                  menuAlign="end"
+                  [loading]="joiningOrLeaving()"
+                  data-testid="group-detail-menu-trigger" />
+              }
+            </div>
+          </div>
+
+          <div class="flex min-w-0 flex-col gap-[12px]">
+            <div class="flex min-w-0 flex-col gap-[6px]">
+              <h1 class="font-display text-[24px] font-light leading-[1.2] text-gray-900" data-testid="group-detail-name">{{ group.name }}</h1>
+              @if (group.description) {
+                <p class="flex items-center gap-[4px] text-[12px] leading-[1.55] text-gray-500" data-testid="group-detail-description">
+                  <!-- Two lines keep the sticky header short; About shows the full text. -->
+                  <span class="line-clamp-2">{{ group.description }}</span>
+                  @if (canEdit()) {
+                    <lfx-ui-button
+                      size="tiny"
+                      variant="tertiary"
+                      icon="fa-light fa-pen-to-square"
+                      iconOnly
+                      ariaLabel="Edit description"
+                      lfxUiTooltip="Edit description"
+                      (click)="openEditDescription()" />
+                  }
+                </p>
+              } @else if (canEdit()) {
+                <span class="text-[12px] italic text-gray-400" data-testid="group-detail-description-empty">
+                  No description yet.
+                  <button type="button" class="italic text-gray-500 underline underline-offset-2" (click)="openEditDescription()">Add description</button>
+                </span>
+              }
+            </div>
+            <div class="flex flex-wrap items-center gap-[8px]" data-testid="group-detail-badges">
+              @if (group.public) {
+                <lfx-ui-badge tone="success" size="sm" data-testid="group-detail-visibility"
+                  ><i slot="icon" class="fa-light fa-globe" aria-hidden="true"></i>Public</lfx-ui-badge
+                >
+              } @else {
+                <lfx-ui-badge size="sm" data-testid="group-detail-visibility"
+                  ><i slot="icon" class="fa-solid fa-lock" aria-hidden="true"></i>Private</lfx-ui-badge
+                >
+              }
+              @if (typeBadge(); as type) {
+                <lfx-ui-badge [tone]="type.tone" size="sm" data-testid="group-detail-type"
+                  ><i slot="icon" [class]="type.icon" aria-hidden="true"></i>{{ type.label }}</lfx-ui-badge
+                >
+              }
+              @if (group.enable_voting) {
+                <lfx-ui-badge variant="outline" size="sm" data-testid="group-detail-voting"
+                  ><i slot="icon" class="fa-solid fa-check-to-slot text-emerald-600" aria-hidden="true"></i>Voting</lfx-ui-badge
+                >
+              } @else {
+                <lfx-ui-badge variant="outline" size="sm" data-testid="group-detail-voting"
+                  ><i slot="icon" class="fa-light fa-xmark-to-slot text-gray-500" aria-hidden="true"></i>No voting</lfx-ui-badge
+                >
+              }
+              @if (group.join_mode) {
+                <lfx-ui-badge variant="outline" size="sm" data-testid="group-detail-join-mode"
+                  ><i slot="icon" class="fa-light fa-door-open" aria-hidden="true"></i>{{ group.join_mode | joinModeLabel }}</lfx-ui-badge
+                >
+              }
+              @if (membershipStatus(); as status) {
+                <lfx-ui-badge
+                  variant="line"
+                  size="sm"
+                  tabindex="0"
+                  role="img"
+                  [attr.aria-label]="'Role: ' + status.label"
+                  class="cursor-default"
+                  [lfxUiTooltip]="roleTooltipText()"
+                  [lfxUiTooltipTitle]="membershipTooltip()?.title ?? ''"
+                  data-testid="group-detail-role"
+                  >Role: {{ status.label }}</lfx-ui-badge
+                >
+              }
+            </div>
+          </div>
+
+          <lfx-ui-tabs
+            collapseToSelect
+            ariaLabel="Group sections"
+            [idPrefix]="idPrefix"
+            [tabs]="tabItems()"
+            [value]="activeTab()"
+            (valueChange)="onTabChange($event)"
+            data-testid="group-detail-tabs" />
+        </div>
+
+        <div
+          class="mt-[8px]"
+          role="tabpanel"
+          [attr.id]="idPrefix + '-panel-' + activeTab()"
+          [attr.aria-labelledby]="idPrefix + '-tab-' + activeTab()"
+          data-testid="group-detail-panel">
+          @switch (activeTab()) {
+            @case ('overview') {
+              @if (showMeetingSpotlight()) {
+                <lfx-group-meeting-spotlight class="mb-[18px] mt-[12px]" [committee]="group" data-testid="group-detail-meeting-spotlight" />
+              }
+              <lfx-committee-overview
+                [committee]="group"
+                [members]="members()"
+                [membersLoading]="membersLoading()"
+                [canEdit]="canEdit()"
+                [redesignBrief]="true"
+                [hideActivityFeed]="true"
+                [canShareWeeklyBriefByEmail]="canShareWeeklyBriefByEmail()"
+                [shareAccessLoading]="shareAccessLoading()"
+                [shareAccessError]="shareAccessError()"
+                (shareAccessRetryRequested)="retryShareAccessCheck()"
+                [myRole]="myRole()"
+                [myMemberUid]="myMemberUid()"
+                [myRoleLoading]="myRoleLoading()"
+                [hasPendingInvite]="!!pendingInvitation()"
+                [hasPendingApplication]="hasPendingApplication()"
+                [meetings]="upcomingMeetings()"
+                [upcomingMeetingsLoading]="meetingsLoading()"
+                [engagementAccessible]="canAccessEngagement()"
+                (joinRequested)="handleJoinRequest()"
+                (tabNavigated)="handleTabNavigation($event)"
+                (committeeUpdated)="refreshMembers()" />
+              <lfx-group-recent-activity
+                class="mt-[24px] block"
+                [committee]="group"
+                [visitor]="isVisitor() && !canEdit()"
+                [roleLoading]="myRoleLoading()"
+                [canEdit]="canEdit()"
+                (tabNavigated)="handleTabNavigation($event)" />
+            }
+            @case ('about') {
+              <lfx-committee-about
+                [committee]="group"
+                [canEdit]="canEdit()"
+                [isVisitor]="isVisitorForPrivacy()"
+                [hasPendingInvite]="!!pendingInvitation()"
+                [hasPendingApplication]="hasPendingApplication()"
+                [associatedMailingLists]="associatedMailingLists()"
+                [subGroups]="subGroups()"
+                [subGroupsLoading]="subGroupsLoading()"
+                [parentGroup]="parentGroup()"
+                [hasChannels]="hasChannels()"
+                [upcomingMeetings]="upcomingMeetings()"
+                [meetingsLoading]="meetingsLoading()"
+                (joinRequested)="handleJoinRequest()"
+                (editDescriptionRequested)="openEditDescription()"
+                (editCharterRequested)="openEditCharter()"
+                (parentProjectNavigationRequested)="navigateToParentProject()"
+                (parentGroupNavigationRequested)="navigateToParentGroup()"
+                (subGroupNavigationRequested)="navigateToSubGroup($event)" />
+            }
+            @case ('members') {
+              @if (isMembersTabVisible()) {
+                <lfx-group-members
+                  [committee]="group"
+                  [members]="members()"
+                  [membersLoading]="membersLoading()"
+                  [membersError]="membersError()"
+                  [membersReady]="membersReady()"
+                  [invites]="invites()"
+                  [invitesLoading]="invitesLoading()"
+                  [applications]="applications()"
+                  [applicationsLoading]="applicationsLoading()"
+                  [canSendMemberInvites]="canSendMemberInvites()"
+                  [isVisitor]="isVisitorForPrivacy()"
+                  [engagementEnabled]="engagementMetricsEnabled()"
+                  [engagementAccessible]="canAccessEngagement()"
+                  [engagement]="engagement()"
+                  [engagementLoading]="engagementLoading()"
+                  [engagementWindow]="engagementWindow()"
+                  (engagementWindowChange)="onEngagementWindowChange($event)"
+                  (retryMembers)="retryMembers()"
+                  (refresh)="onMembersRefreshed()" />
+              }
+            }
+            @case ('votes') {
+              @if (isVotesTabVisible()) {
+                <lfx-committee-votes
+                  [committee]="group"
+                  [canEdit]="canEdit()"
+                  [votes]="votes()"
+                  [votesLoading]="votesLoading()"
+                  (refresh)="onVotesRefreshed()"
+                  (voteExtended)="onVoteExtended($event)"
+                  (voteClosed)="onVoteClosed($event)" />
+              }
+            }
+            @case ('meetings') {
+              <lfx-committee-meetings
+                [committee]="group"
+                [canEdit]="canEdit()"
+                [isVisitor]="isVisitorForPrivacy()"
+                [initialTimeFilter]="meetingsTimeFilter()"
+                [meetings]="upcomingMeetingsFiltered()"
+                [meetingsLoading]="meetingsLoading()" />
+            }
+            @case ('surveys') {
+              <lfx-committee-surveys
+                [committee]="group"
+                [canEdit]="canEdit()"
+                [surveys]="surveys()"
+                [surveysLoading]="surveysLoading()"
+                (refresh)="onSurveysRefreshed()" />
+            }
+            @case ('documents') {
+              <lfx-committee-documents [committee]="group" [canEdit]="canEdit()" (documentsChanged)="onDocumentsChanged()" />
+            }
+            @case ('settings') {
+              <lfx-committee-settings-tab [committee]="group" [canEdit]="canEdit()" (committeeUpdated)="onSettingsSaved()" />
+            }
+          }
+        </div>
+      }
+    </div>
+  </div>
+
+  <!-- Right column; at 1080px and below it moves into the info drawer. About shows the same channels and details itself. -->
+  @if (!accessFinalizing() && !error() && !loading() && activeTab() !== 'about') {
+    @if (committee(); as group) {
+      <aside
+        class="gd-aside w-[360px] flex-[0_0_360px] p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
+        aria-label="Group info"
+        data-testid="group-detail-aside">
+        <ng-container [ngTemplateOutlet]="info" [ngTemplateOutletContext]="{ $implicit: group }" />
+      </aside>
+    }
+  }
+</div>
+
+<ng-template #addMenu>
+  <lfx-ui-menu ariaLabel="Add or create" data-testid="group-detail-add-menu">
+    @if (canAddMember()) {
+      <lfx-ui-menu-item
+        icon="fa-light fa-user-plus"
+        [disabled]="!membersReady()"
+        [disabledReason]="addMemberBlockedReason()"
+        (triggered)="addMember()"
+        data-testid="group-detail-add-member"
+        >Add Member</lfx-ui-menu-item
+      >
+      <lfx-ui-menu-separator />
+    }
+    <lfx-ui-menu-item icon="fa-light fa-calendar-plus" (triggered)="createMeeting()" data-testid="group-detail-add-meeting">Create Meeting</lfx-ui-menu-item>
+    @if (committee()?.enable_voting) {
+      <lfx-ui-menu-item icon="fa-light fa-check-to-slot" (triggered)="createVote()" data-testid="group-detail-add-vote">Create Vote</lfx-ui-menu-item>
+    }
+    <lfx-ui-menu-item icon="fa-light fa-clipboard-list" (triggered)="createSurvey()" data-testid="group-detail-add-survey">Create Survey</lfx-ui-menu-item>
+    <lfx-ui-menu-separator />
+    <lfx-ui-menu-group label="Documents">
+      <lfx-ui-menu-item icon="fa-light fa-arrow-up-from-line" (triggered)="addDocument('file')" data-testid="group-detail-add-upload"
+        >Upload Files</lfx-ui-menu-item
+      >
+      <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="addDocument('link')" data-testid="group-detail-add-link">Add Link</lfx-ui-menu-item>
+    </lfx-ui-menu-group>
+  </lfx-ui-menu>
+</ng-template>
+
+<!-- Keyed by group, so a group switch destroys the drawer and its form instead of saving them to the new group. -->
+@for (group of settingsGroup(); track group.uid) {
+  <lfx-group-settings-drawer [group]="group" (saved)="onSettingsSaved()" (deleteRequested)="confirmDelete()" (committeeUpdated)="onSettingsSaved()" />
+}
+
+<ng-template #actionsMenu>
+  <lfx-ui-menu ariaLabel="Group actions" data-testid="group-detail-menu">
+    @if (editLink()) {
+      <lfx-ui-menu-item icon="fa-light fa-gear" (triggered)="openGroupSettings()" data-testid="group-detail-menu-settings">Group settings</lfx-ui-menu-item>
+    }
+    @if (canLeave()) {
+      <lfx-ui-menu-item icon="fa-light fa-arrow-right-from-bracket" (triggered)="confirmLeave()" data-testid="group-detail-menu-leave"
+        >Leave group</lfx-ui-menu-item
+      >
+    }
+    @if (canEdit()) {
+      @if (editLink() || canLeave()) {
+        <lfx-ui-menu-separator />
+      }
+      <lfx-ui-menu-item variant="danger" icon="fa-light fa-trash" (triggered)="confirmDelete()" data-testid="group-detail-menu-delete"
+        >Delete group</lfx-ui-menu-item
+      >
+    }
+  </lfx-ui-menu>
+</ng-template>
+
+<ng-template #info let-group>
+  <lfx-group-detail-info
+    [group]="group"
+    [members]="members()"
+    [membersLoading]="membersLoading()"
+    [membersError]="membersError()"
+    [mailingLists]="associatedMailingLists()"
+    [isVisitor]="isVisitorForPrivacy()"
+    [canEdit]="canEdit()"
+    [parentGroup]="parentGroup()"
+    [subGroups]="subGroups()"
+    [subGroupsLoading]="subGroupsLoading()"
+    [meetings]="upcomingMeetings()"
+    [meetingsLoading]="meetingsLoading()"
+    [showEngagement]="engagementMetricsEnabled() && canAccessEngagement()"
+    [engagement]="engagement()"
+    [engagementLoading]="engagementLoading()"
+    [engagementWindow]="engagementWindow()"
+    (engagementWindowChange)="onEngagementWindowChange($event)"
+    (editChairsRequested)="editChairs()"
+    (addChannelRequested)="addChannel()"
+    (projectNavigationRequested)="navigateToParentProject()"
+    (parentGroupNavigationRequested)="navigateToParentGroup()"
+    (subGroupNavigationRequested)="navigateToSubGroup($event)" />
+</ng-template>
+
+<ng-template #infoDrawer>
+  <lfx-ui-drawer bare heading="Group info" data-testid="group-detail-info-drawer">
+    <!-- Only a close button; the fade under it shows once the body scrolls. -->
+    <div class="gd-drawer-hd sticky top-0 z-[2] flex justify-end bg-white px-[16px] pb-[4px] pt-[12px]">
+      <lfx-ui-button variant="tertiary" icon="fa-light fa-xmark" iconOnly ariaLabel="Close" (click)="closeInfo()" data-testid="group-detail-info-close" />
+    </div>
+    @if (committee(); as group) {
+      <div class="px-[24px] pb-[24px] pt-[2px]">
+        <ng-container [ngTemplateOutlet]="info" [ngTemplateOutletContext]="{ $implicit: group }" />
+      </div>
+    }
+  </lfx-ui-drawer>
+</ng-template>
+
+<ng-template #errorState>
+  @switch (errorType()) {
+    @case ('access-denied') {
+      @if (pendingInvitationFromRoute(); as invite) {
+        <lfx-ui-empty-state
+          class="mt-[48px]"
+          icon="fa-light fa-user-plus"
+          [heading]="'You\'ve been invited to ' + invite.committee_name"
+          description="Accept the invitation to join and view this group."
+          data-testid="group-detail-invited-denied">
+          <lfx-ui-button empty-state-action variant="tertiary-accent" size="large" (click)="onDeclineInvite(invite)" data-testid="group-detail-invited-decline"
+            >Decline</lfx-ui-button
+          >
+          <lfx-ui-button
+            empty-state-action
+            variant="secondary-accent"
+            size="large"
+            icon="fa-light fa-check"
+            (click)="onAcceptInvite(invite)"
+            data-testid="group-detail-invited-accept"
+            >Accept Invitation</lfx-ui-button
+          >
+        </lfx-ui-empty-state>
+      } @else {
+        <!-- Says nothing about whether the group exists: the same copy serves a pending join and no access at all. -->
+        <lfx-ui-empty-state
+          class="mt-[48px]"
+          icon="fa-light fa-lock"
+          heading="We couldn't load this group"
+          description="If you just joined, your access may still be finalizing. Try again in a moment."
+          data-testid="group-detail-access-denied">
+          <lfx-ui-button
+            empty-state-action
+            variant="tertiary-accent"
+            size="large"
+            icon="fa-light fa-angle-left"
+            (click)="goBack()"
+            data-testid="group-detail-error-back"
+            >Back to {{ backLabel() }}</lfx-ui-button
+          >
+          <lfx-ui-button
+            empty-state-action
+            variant="secondary-accent"
+            size="large"
+            icon="fa-light fa-arrow-rotate-left"
+            (click)="refreshCommittee()"
+            data-testid="group-detail-error-retry"
+            >Try Again</lfx-ui-button
+          >
+        </lfx-ui-empty-state>
+      }
+    }
+    @case ('not-found') {
+      <lfx-ui-empty-state
+        class="mt-[48px]"
+        icon="fa-light fa-eyes"
+        heading="Group Not Found"
+        description="The group you're looking for doesn't exist, has been removed, or you may not have permission to view it."
+        data-testid="group-detail-not-found">
+        <lfx-ui-button
+          empty-state-action
+          variant="tertiary-accent"
+          size="large"
+          icon="fa-light fa-angle-left"
+          (click)="goBack()"
+          data-testid="group-detail-error-back"
+          >Back to {{ backLabel() }}</lfx-ui-button
+        >
+      </lfx-ui-empty-state>
+    }
+    @default {
+      <lfx-ui-empty-state
+        class="mt-[48px]"
+        icon="fa-light fa-triangle-exclamation"
+        heading="Something Went Wrong"
+        description="We couldn't load this group right now. Please try again."
+        data-testid="group-detail-error">
+        <lfx-ui-button
+          empty-state-action
+          variant="tertiary-accent"
+          size="large"
+          icon="fa-light fa-angle-left"
+          (click)="goBack()"
+          data-testid="group-detail-error-back"
+          >Back to {{ backLabel() }}</lfx-ui-button
+        >
+        <lfx-ui-button
+          empty-state-action
+          variant="secondary-accent"
+          size="large"
+          icon="fa-light fa-arrow-rotate-left"
+          (click)="refreshCommittee()"
+          data-testid="group-detail-error-retry"
+          >Try Again</lfx-ui-button
+        >
+      </lfx-ui-empty-state>
+    }
+  }
+</ng-template>
+
+<ng-template #leaveDialog let-ref="dialogRef">
+  <lfx-ui-modal heading="Leave Group" closable data-testid="group-detail-leave-dialog">
+    <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700">
+      You'll stop receiving this group's meetings, votes, surveys and mailing list messages. To rejoin later, you may need a new invitation or an approved
+      application.
+    </p>
+    <ng-container modalActions>
+      <lfx-ui-button data-autofocus variant="secondary" (click)="ref.close()" data-testid="group-detail-leave-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button variant="danger" icon="fa-light fa-arrow-right-from-bracket" (click)="leave()" data-testid="group-detail-leave-confirm"
+        >Leave Group</lfx-ui-button
+      >
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>
+
+<ng-template #deleteDialog let-ref="dialogRef">
+  <lfx-ui-modal heading="Delete Group" closable data-testid="group-detail-delete-dialog">
+    <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700">
+      Are you sure you want to permanently delete <strong class="font-semibold text-gray-900">{{ committee()?.name }}</strong
+      >? This will remove all associated meetings, votes, surveys, and member records. This action cannot be undone.
+    </p>
+    <lfx-ui-input
+      data-autofocus
+      [label]="'Type ' + committee()?.name + ' to confirm'"
+      autocomplete="off"
+      [disabled]="deleting()"
+      [(value)]="deleteName"
+      data-testid="group-detail-delete-name" />
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" [disabled]="deleting()" (click)="ref.close()" data-testid="group-detail-delete-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button
+        variant="danger"
+        icon="fa-light fa-trash"
+        [disabled]="!deleteMatches()"
+        [loading]="deleting()"
+        (click)="delete()"
+        data-testid="group-detail-delete-confirm"
+        >Delete Group</lfx-ui-button
+      >
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>

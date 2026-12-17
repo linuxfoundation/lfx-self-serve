@@ -60,24 +60,36 @@ export class MeetingDetailsRsvpComponent {
       const responsesOn = this.responsesOn();
       const organizer = this.context.organizer();
       // A series row without a date counts only answers for all dates, as the meeting page does.
-      return { id: meeting.id, occurrenceId, responsesOn, organizer, allDatesOnly: responsesOn && !!meeting.recurrence && !occurrenceId };
+      return {
+        requested: this.context.guestsRequested(),
+        allowed: this.context.canViewGuests(),
+        id: meeting.id,
+        occurrenceId,
+        responsesOn,
+        organizer,
+        allDatesOnly: responsesOn && !!meeting.recurrence && !occurrenceId,
+      };
     });
     const roster$ = toObservable(key).pipe(
       distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
-      switchMap((params) =>
-        // Guests read the roster the Guests tab reads; the BFF shares it only when the meeting does.
-        (params.organizer
-          ? this.meetingService.getMeetingRegistrants(params.id, params.responsesOn, params.occurrenceId, true, undefined, false, params.allDatesOnly)
-          : this.meetingService.getMyMeetingRegistrants(params.id, params.responsesOn, params.occurrenceId, false, params.allDatesOnly)
-        ).pipe(
-          map((registrants): MeetingRegistrant[] | null => registrants),
-          catchError((error: unknown) => {
-            console.error('Failed to load the meeting registrants:', error);
-            return of(null);
-          }),
-          startWith(undefined)
-        )
-      )
+      switchMap((params) => {
+        if (!params.requested || !params.allowed) return of(null);
+        return (
+          // Guests read the roster the Guests tab reads; the BFF shares it only when the meeting does.
+          (
+            params.organizer
+              ? this.meetingService.getMeetingRegistrants(params.id, params.responsesOn, params.occurrenceId, true, undefined, false, params.allDatesOnly)
+              : this.meetingService.getMyMeetingRegistrants(params.id, params.responsesOn, params.occurrenceId, false, params.allDatesOnly)
+          ).pipe(
+            map((registrants): MeetingRegistrant[] | null => registrants),
+            catchError((error: unknown) => {
+              console.error('Failed to load the meeting registrants:', error);
+              return of(null);
+            }),
+            startWith(undefined)
+          )
+        );
+      })
     );
     return toSignal(roster$, { initialValue: undefined });
   }

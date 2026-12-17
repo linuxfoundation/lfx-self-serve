@@ -1,0 +1,95 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- data-dd-privacy="mask": the message is private correspondence; keep it out of Session Replay. data-dd-action-name on
+     the buttons: RUM names click actions from element text regardless of the mask. -->
+<div class="flex flex-col gap-4" data-dd-privacy="mask" data-testid="mentee-contact-dialog">
+  <p class="text-sm text-gray-600">
+    Send a message about <span class="font-semibold text-gray-900">{{ data.programName }}</span
+    >. {{ intro }}
+  </p>
+
+  @if (loading()) {
+    <div class="flex items-center gap-2 text-sm text-gray-500" role="status" data-testid="mentee-contact-loading">
+      <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+      Loading…
+    </div>
+  } @else if (loadFailed()) {
+    <div class="flex flex-col items-start gap-2" role="alert" data-testid="mentee-contact-load-error">
+      <p class="text-sm text-red-600">{{ loadErrorMessage }}</p>
+      <lfx-button
+        [label]="retryLabel"
+        severity="secondary"
+        size="small"
+        [outlined]="true"
+        (onClick)="onRetry()"
+        data-dd-action-name="Mentee contact retry"
+        data-testid="mentee-contact-retry" />
+    </div>
+  } @else if (nobodyToContact()) {
+    <p class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700" data-testid="mentee-contact-nobody">{{ nobodyMessage }}</p>
+  } @else {
+    <div class="flex flex-col gap-1">
+      <label for="mentee-contact-recipients" class="text-sm font-medium text-gray-700"> <span class="text-red-500">*</span> {{ recipientsLabel }} </label>
+      <!-- The dropdown list is appended to <body>, outside the dialog's mask: dd-privacy-mask on the panel keeps the mentor
+           names out of Session Replay, and the action names keep them out of RUM click actions. -->
+      <lfx-multi-select
+        data-dd-action-name="Mentee contact recipients"
+        panelStyleClass="dd-privacy-mask"
+        optionActionName="Mentee contact recipient option"
+        [form]="form"
+        control="recipients"
+        [options]="options()"
+        [placeholder]="recipientsPlaceholder"
+        [filter]="false"
+        [showToggleAll]="false"
+        display="chip"
+        inputId="mentee-contact-recipients"
+        data-testid="mentee-contact-recipients" />
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label for="mentee-contact-message" class="text-sm font-medium text-gray-700"> <span class="text-red-500">*</span> {{ messageLabel }} </label>
+      <lfx-textarea
+        [form]="form"
+        control="message"
+        inputId="mentee-contact-message"
+        [placeholder]="messagePlaceholder"
+        [rows]="6"
+        [required]="true"
+        [invalid]="messageTooLong()"
+        describedBy="mentee-contact-message-count"
+        styleClass="w-full min-h-36"
+        dataTest="mentee-contact-message-input" />
+      <!-- Counts characters (code points), as upstream does; over the limit it turns red and Send stays disabled -->
+      <span
+        id="mentee-contact-message-count"
+        class="ml-auto text-xs"
+        [class.text-gray-400]="!messageTooLong()"
+        [class.text-red-600]="messageTooLong()"
+        data-testid="mentee-contact-message-count"
+        >{{ messageLength() }}/{{ messageMax }}</span
+      >
+    </div>
+  }
+
+  <div class="flex items-center justify-end gap-2">
+    <lfx-button
+      [label]="cancelLabel"
+      severity="secondary"
+      size="small"
+      [text]="true"
+      (onClick)="onCancel()"
+      data-dd-action-name="Mentee contact cancel"
+      data-testid="mentee-contact-cancel" />
+    <lfx-button
+      [label]="sendLabel"
+      severity="primary"
+      size="small"
+      [disabled]="!canSend()"
+      [loading]="sending()"
+      (onClick)="onSend()"
+      data-dd-action-name="Mentee contact send"
+      data-testid="mentee-contact-send" />
+  </div>
+</div>

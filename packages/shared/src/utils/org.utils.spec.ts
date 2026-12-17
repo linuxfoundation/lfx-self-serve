@@ -182,4 +182,57 @@ describe('mergeOrgSuggestions', () => {
     expect(merged.find((o) => o.domain === 'acme-us.example')?.id).toBeUndefined();
     expect(merged.find((o) => o.domain === 'acme-uk.example')?.id).toBeUndefined();
   });
+
+  it('keeps a partial CDP hit when a same-name directory row shares a different CDP company’s domain', () => {
+    const exact = org({ name: 'Acme', domain: 'acme.example', id: 'cdp-exact' });
+    const partial = org({ name: 'Acme Holdings', domain: '', id: 'cdp-partial' });
+    const directory = org({ name: 'Acme Holdings', domain: 'acme.example' });
+    const suggestions = [exact, partial, directory];
+
+    expect(mergeOrgSuggestions([], suggestions, true)).toEqual([exact, partial]);
+    expect(mergeOrgSuggestions([], suggestions)).toEqual([exact]);
+  });
+
+  it('keeps an exact CDP match ahead of partial matches when enriching it with a directory row', () => {
+    const exact = org({ name: 'Acme', id: 'cdp-exact' });
+    const partial = org({ name: 'Acme Holdings', id: 'cdp-partial' });
+    const directory = org({ name: 'Acme', domain: 'acme.example', logo: 'https://acme.example/logo.svg' });
+    const enriched = { ...directory, id: exact.id };
+    const suggestions = [exact, partial, directory];
+
+    expect(mergeOrgSuggestions([], suggestions, true)).toEqual([enriched, partial]);
+    expect(mergeOrgSuggestions([], suggestions)).toEqual([partial, enriched]);
+  });
+
+  it.each([false, true])('keeps both CDP IDs when their directory rows share a domain (remembered hit: %s)', (remembered) => {
+    const motors = org({ name: 'Acme Motors', id: 'cdp-motors' });
+    const labs = org({ name: 'Acme Labs', id: 'cdp-labs' });
+    const motorsDirectory = org({ name: motors.name, domain: 'https://www.acme.example/' });
+    const labsDirectory = org({ name: labs.name, domain: 'acme.example' });
+    const local = remembered ? [motors] : [];
+    const remote = [...(remembered ? [] : [motors]), labs, motorsDirectory, labsDirectory];
+
+    expect(mergeOrgSuggestions(local, remote, true)).toEqual(remembered ? [labs, motors, motorsDirectory] : [motors, labs, motorsDirectory]);
+  });
+
+  it('keeps the exact CDP match first when a remembered partial hit already carries its domain', () => {
+    const exact = org({ name: 'Acme', domain: 'acme.example', id: 'cdp-exact' });
+    const partial = org({ name: 'Acme Holdings', domain: 'acme.example', id: 'cdp-partial', cdpPartial: true });
+    const directory = org({ name: 'Acme Holdings', domain: 'acme.example' });
+    expect(mergeOrgSuggestions([partial], [exact, directory], true)).toEqual([exact, partial]);
+  });
+
+  it('keeps a remembered website when a fresh same-ID row has none and another CDP company shares the name', () => {
+    const fresh = org({ name: 'Acme', id: 'cdp-acme', cdpPartial: true });
+    const other = org({ name: 'Acme', id: 'cdp-other', cdpPartial: true });
+    const remembered = org({ name: 'Acme', domain: 'acme.example', logo: 'https://acme.example/logo.svg', id: 'cdp-acme', cdpPartial: true });
+
+    expect(mergeOrgSuggestions([remembered], [fresh, other], true)).toEqual([{ ...fresh, domain: remembered.domain, logo: remembered.logo }, other]);
+  });
+
+  it('preserves partial provenance when enriching the suggestion with a directory website', () => {
+    const partial = org({ name: 'Acme Holdings', id: 'cdp-partial', cdpPartial: true });
+    const directory = org({ name: 'Acme Holdings', domain: 'acme.example', logo: 'https://acme.example/logo.svg' });
+    expect(mergeOrgSuggestions([], [partial, directory], true)).toEqual([{ ...directory, id: partial.id, cdpPartial: true }]);
+  });
 });

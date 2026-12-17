@@ -7,7 +7,7 @@ import '@angular/compiler';
 
 import express from 'express';
 import type { Server } from 'node:http';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Router-level coverage for the Org Lens read gate.
@@ -473,14 +473,6 @@ describe('orgs router — the Overview key resolver runs first on every Overview
       (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
     );
 
-  beforeEach(() => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it.each(OVERVIEW_PATHS)('%s answers first through the resolver', (path) => {
     const first = getRoutes.find((route) => route?.path === path);
 
@@ -529,14 +521,6 @@ describe('orgs router — the Projects list takes a CDP id; the rest of Projects
       (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
     );
 
-  beforeEach(() => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_PROJECTS', 'true');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it('answers the Projects list first through the resolver', () => {
     const first = getRoutes.find((route) => route?.path === '/:orgUid/lens/projects');
 
@@ -574,4 +558,85 @@ describe('orgs router — the Projects list takes a CDP id; the rest of Projects
       expect(askedForLfStaff()).toBe(false);
     }
   );
+});
+
+describe('orgs router — the People reads take a CDP id; key contacts, access and addresses stay account-only', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const PEOPLE_PATHS = [
+    '/:orgUid/lens/people/all',
+    '/:orgUid/lens/people/former',
+    '/:orgUid/lens/people/board-members',
+    '/:orgUid/lens/people/committee-members',
+    '/:orgUid/lens/people/contributors',
+    '/:orgUid/lens/people/event-attendees',
+    '/:orgUid/lens/people/trainees',
+    '/:orgUid/lens/people/:personKey/detail',
+    '/:orgUid/lens/training/filter-options',
+  ];
+  interface RouteLayer {
+    route?: { path: string; methods: Record<string, boolean>; stack: { handle: { name: string } }[] };
+  }
+  const getRoutes = (orgsRouter.stack as RouteLayer[]).map((layer) => layer.route).filter((route) => !!route?.methods['get']);
+  const askedForLfStaff = () =>
+    checkAccessStrict.mock.calls.some(([, resources]) =>
+      (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
+    );
+  const pathFor = (path: string, orgUid: string) => path.replace(':orgUid', orgUid).replace(':personKey', 'abc123');
+
+  it.each(PEOPLE_PATHS)('%s answers first through the resolver', (path) => {
+    const first = getRoutes.find((route) => route?.path === path);
+
+    expect(first?.stack[0]?.handle.name).toBe('cdpCompanyKeyResolver');
+  });
+
+  it.each([...PEOPLE_PATHS, '/:orgUid/lens/training/stats?view=people'])(
+    '%s refuses a CDP id to a caller who is not LF staff, before the org gate',
+    async (path) => {
+      const res = await fetch(`${baseUrl}/api/orgs${pathFor(path, CDP_ID)}`);
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ code: 'NOT_FOUND' });
+      expect(askedForLfStaff()).toBe(true);
+      expect(getAccessAwareOrgs).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(PEOPLE_PATHS)('%s refuses a CDP id to an LF staff member in a "view as" session, without asking', async (path) => {
+    impersonatingStub = true;
+    checkAccessStrict.mockImplementation(
+      async (_req: unknown, resources: { id: string; access: string }[]) => new Map(resources.map((r) => [`${r.id}#${r.access}`, true]))
+    );
+
+    const res = await fetch(`${baseUrl}/api/orgs${pathFor(path, CDP_ID)}`);
+
+    expect(res.status).toBe(404);
+    expect(askedForLfStaff()).toBe(false);
+    expect(getAccessAwareOrgs).not.toHaveBeenCalled();
+  });
+
+  it.each(PEOPLE_PATHS)('%s keeps the org gate for an account id, without the LF-staff check', async (path) => {
+    const res = await fetch(`${baseUrl}/api/orgs${pathFor(path, UNGRANTED)}`);
+
+    expect(res.status).toBe(403);
+    expect(getAccessAwareOrgs).toHaveBeenCalled();
+    expect(askedForLfStaff()).toBe(false);
+  });
+
+  it.each([
+    '/lens/people/key-contacts',
+    '/lens/access/users',
+    '/lens/people/abc123/company-emails',
+    '/lens/people/abc123/key-contacts',
+    '/lens/people/by-username/jdoe/detail',
+  ])('refuses a CDP id on %s through the org gate, even to LF staff, without reaching the CDP resolver', async (path) => {
+    checkAccessStrict.mockImplementation(
+      async (_req: unknown, resources: { id: string; access: string }[]) => new Map(resources.map((r) => [`${r.id}#${r.access}`, true]))
+    );
+
+    const res = await fetch(`${baseUrl}/api/orgs/${CDP_ID}${path}`);
+
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBeLessThan(500);
+    expect(askedForLfStaff()).toBe(false);
+  });
 });

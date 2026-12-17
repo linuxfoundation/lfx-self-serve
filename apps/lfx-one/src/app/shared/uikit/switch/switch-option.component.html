@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<label class="relative inline-flex" [lfxUiTooltip]="tooltip()" data-testid="ui-switch-option-label">
+<label class="relative inline-flex" [lfxUiTooltip]="tooltip()" [lfxUiTooltipDisabled]="group.collapsed()" data-testid="ui-switch-option-label">
   <!-- Visually hidden native radio: Tab, the arrow keys and form behaviour are the browser's. -->
   <input
     type="radio"
@@ -17,5 +17,9 @@
       <i class="ui-icon" [class]="icon()" aria-hidden="true"></i>
     }
     <span [class.sr-only]="iconOnly() && icon()" data-testid="ui-switch-option-text">{{ label() }}</span>
+    @if (count() !== null) {
+      <!-- Exact px: 12px count text has no label step; 400 weight even on the checked option. -->
+      <span class="text-[12px] font-normal text-ui-neutral-600" data-testid="ui-switch-option-count">{{ count() }}</span>
+    }
   </span>
 </label>

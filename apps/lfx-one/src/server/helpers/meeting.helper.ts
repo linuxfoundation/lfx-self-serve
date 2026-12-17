@@ -2,8 +2,22 @@
 // SPDX-License-Identifier: MIT
 
 import { MeetingVisibility } from '@lfx-one/shared/enums';
-import { Meeting, MeetingRegistrant, PastMeeting } from '@lfx-one/shared/interfaces';
-import { isWithinHostKeyWindow, resolveMeetingOrganizer, resolveMeetingOwner } from '@lfx-one/shared/utils';
+import { PUBLIC_MEETING_INCLUDE_GUEST_FACTS, PUBLIC_MEETING_INCLUDE_JOIN_PAGE } from '@lfx-one/shared/constants';
+import {
+  Meeting,
+  MeetingOccurrenceSummary,
+  MeetingRegistrant,
+  PastMeeting,
+  PublicMeetingInclude,
+  PublicMeetingOccurrencesResponse,
+} from '@lfx-one/shared/interfaces';
+import {
+  isMeetingAttendeeListShared,
+  isMeetingInviteResponsesEnabled,
+  isWithinHostKeyWindow,
+  resolveMeetingOrganizer,
+  resolveMeetingOwner,
+} from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { AccessCheckService } from '../services/access-check.service';
@@ -54,13 +68,31 @@ async function getUserMeetingRegistrants(req: Request, meetingUid: string, email
  * @returns The meeting with the invited property added
  */
 export async function addInvitedStatusToMeeting(req: Request, meeting: Meeting, email: string, m2mToken?: string): Promise<Meeting> {
+  return (await resolveInvitedStatusForMeeting(req, meeting, email, m2mToken)).meeting;
+}
+
+/**
+ * Same single invitation lookup as {@link addInvitedStatusToMeeting}, but also returns the viewer's own
+ * registrant rows so a caller can answer follow-up questions (e.g. the viewer's RSVPs) without looking
+ * the invitation up again (#6978).
+ * @returns The meeting with the invited flags added, and the viewer's registrant rows ([] when not invited)
+ */
+export async function resolveInvitedStatusForMeeting(
+  req: Request,
+  meeting: Meeting,
+  email: string,
+  m2mToken?: string
+): Promise<{ meeting: Meeting; registrants: MeetingRegistrant[] }> {
   // Check invitation status for all users, including organizers (who may also be invited)
   const registrants = await getUserMeetingRegistrants(req, meeting.id, email, m2mToken);
 
   return {
-    ...meeting,
-    invited: registrants.length > 0,
-    invited_via_committee: registrants.some((registrant) => registrant.type === 'committee'),
+    meeting: {
+      ...meeting,
+      invited: registrants.length > 0,
+      invited_via_committee: registrants.some((registrant) => registrant.type === 'committee'),
+    },
+    registrants,
   };
 }
 
@@ -311,4 +343,101 @@ export async function checkPastMeetingAccess(req: Request, meeting: PastMeeting,
   const hasAccess = isRegistrant || isParticipant || isCommitteeMember;
 
   return hasAccess;
+}
+
+/**
+ * The opt-in of a comma-separated public meeting `include` query; unknown values are ignored.
+ * `join_page` carries the guest facts too, so it wins when both are sent (#6978).
+ */
+export function getPublicMeetingInclude(value: string | undefined): PublicMeetingInclude | null {
+  const values = (value ?? '').split(',');
+  if (values.includes(PUBLIC_MEETING_INCLUDE_JOIN_PAGE)) return PUBLIC_MEETING_INCLUDE_JOIN_PAGE;
+  return values.includes(PUBLIC_MEETING_INCLUDE_GUEST_FACTS) ? PUBLIC_MEETING_INCLUDE_GUEST_FACTS : null;
+}
+
+/**
+ * Best-effort facts for full-access public meeting detail. Without opt-in, preserve the
+ * invitee-only count. With opt-in, each failed enrichment is omitted independently for client fallback.
+ * `guest_facts` adds only the count, hosts and guest-list eligibility; `join_page` also adds own RSVPs and timeline.
+ * `rosterInvited` must reflect email/username or primary-email invitation, not verified-alias-only
+ * admission: only those invitees of a shared-list meeting (or organizers) pass the guest-list gate.
+ * The request retains its M2M identity for timeline reads; viewer RSVP reads use only originalToken.
+ */
+export async function resolveFullAccessExtras(
+  req: Request,
+  service: MeetingService,
+  meeting: Meeting,
+  meetingUid: string,
+  m2mToken: string,
+  originalToken: string | undefined,
+  viewerRegistrants: MeetingRegistrant[],
+  include: PublicMeetingInclude | null,
+  rosterInvited: boolean
+): Promise<Partial<Meeting>> {
+  const extras: Partial<Meeting> = {};
+  const tasks: Promise<void>[] = [];
+  const attempt = (unavailableMessage: string, task: () => Promise<void>): void => {
+    tasks.push(
+      task().catch((error) => {
+        logger.warning(req, 'get_public_meeting_by_id', unavailableMessage, { meeting_id: meetingUid, err: error });
+      })
+    );
+  };
+
+  if ((meeting.invited && !meeting.organizer) || (include !== null && meeting.organizer)) {
+    attempt('Registrant count unavailable', async () => {
+      extras.registrant_count = await service.getMeetingRegistrantCount(req, meetingUid, m2mToken);
+    });
+  }
+
+  if (include !== null) {
+    // The same gate as /my-meeting-registrants, so the page offers the guest list only to viewers it will be shown to.
+    extras.can_view_guests = !!meeting.organizer || (rosterInvited && isMeetingAttendeeListShared(meeting));
+    if (extras.can_view_guests) {
+      attempt('Meeting hosts unavailable', async () => {
+        extras.roster_hosts = await service.getMeetingHostCandidates(req, meetingUid, m2mToken);
+      });
+    }
+  }
+
+  // The meetings-list drawer reads neither, so only the join page waits for them.
+  if (include === PUBLIC_MEETING_INCLUDE_JOIN_PAGE) {
+    if (meeting.invited && originalToken !== undefined && isMeetingInviteResponsesEnabled(meeting)) {
+      attempt('Viewer RSVPs unavailable', async () => {
+        const registrantUids = viewerRegistrants.map((registrant) => registrant.uid);
+        extras.my_rsvps = await service.getMeetingRsvpsForRegistrants(req, meetingUid, registrantUids, { bearerToken: originalToken }, true);
+      });
+    }
+
+    if (meeting.recurrence) {
+      attempt('Series timeline unavailable', async () => {
+        extras.series_timeline = await buildSeriesTimeline(req, service, meeting, meetingUid, true);
+      });
+    }
+  }
+
+  await Promise.all(tasks);
+  return extras;
+}
+
+/**
+ * Builds the timestamps-only `/occurrences` response from a live series and its past occurrences.
+ * Caller must establish access and the request's M2M identity before calling. `throwOnFailure` lets
+ * payload enrichment omit an unavailable timeline rather than seeding a misleading empty history.
+ */
+export async function buildSeriesTimeline(
+  req: Request,
+  service: MeetingService,
+  liveMeeting: Meeting,
+  meetingUid: string,
+  throwOnFailure = false
+): Promise<PublicMeetingOccurrencesResponse> {
+  const past = await service.getPastOccurrencesForMeeting(req, meetingUid, { throwOnFailure });
+  const future: MeetingOccurrenceSummary[] = (liveMeeting.occurrences ?? []).map((o) => ({
+    occurrence_id: o.occurrence_id,
+    start_time: o.start_time,
+    duration: o.duration,
+    status: o.status,
+  }));
+  return { past, future, cancelled_occurrences: liveMeeting.cancelled_occurrences ?? undefined };
 }

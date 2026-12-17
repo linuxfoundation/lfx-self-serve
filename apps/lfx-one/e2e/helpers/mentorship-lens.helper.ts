@@ -50,7 +50,7 @@ export const MENTORSHIP_LENS_PAGE_TIMEOUT = 30_000;
 
 /**
  * The host the seeded cookies are scoped to: the same precedence `playwright.config.ts` uses for `baseURL`, so an `E2E_BASE_URL`
- * override moves the cookies with the page under test (as `formation-checklist.helper.ts` does).
+ * override moves the cookies with the page under test (as `formation-page.helper.ts` does).
  */
 function e2eCookieHost(): string {
   return new URL(process.env['E2E_BASE_URL'] ?? `http://${process.env['E2E_HOST'] ?? 'localhost'}:${process.env['E2E_PORT'] ?? '4200'}`).hostname;

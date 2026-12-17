@@ -23,8 +23,29 @@
         <p class="text-sm">Check your connection, then reload. Reloading may discard unsaved changes.</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <lfx-ui-button [loading]="recovery.reloading()" (click)="recovery.reload()" data-testid="chunk-load-recovery-reload">Reload page</lfx-ui-button>
-        <lfx-ui-button variant="secondary" lfxOpenIntercom data-testid="chunk-load-recovery-support">Contact support</lfx-ui-button>
+        <!-- Keep recovery eager without pulling the generic menu/popover/tooltip button pipeline into every page. -->
+        <span class="inline-block" data-testid="chunk-load-recovery-reload">
+          <button
+            type="button"
+            class="relative inline-flex select-none items-center justify-center whitespace-nowrap border border-transparent bg-ui-accent-500 text-ui-white h-ui-small gap-[6px] button-14 rounded-ui-sm px-[10px] cursor-pointer transition-[background-color,border-color,box-shadow,color] duration-ui-base ease-ui-standard motion-reduce:transition-none hover:bg-[color-mix(in_srgb,var(--ui-accent-500)_86%,var(--ui-slate-900))] active:bg-[color-mix(in_srgb,var(--ui-accent-500)_76%,var(--ui-slate-900))] focus:outline-none focus-visible:shadow-[0_0_0_4px] focus-visible:shadow-ui-accent-100 forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[color:Highlight]"
+            [class.pointer-events-none]="recovery.reloading()"
+            [attr.aria-busy]="recovery.reloading() || null"
+            [attr.aria-disabled]="recovery.reloading() || null"
+            (click)="!recovery.reloading() && recovery.reload()">
+            @if (recovery.reloading()) {
+              <lfx-ui-spinner tone="current" [size]="14" aria-hidden="true" data-testid="chunk-load-recovery-spinner" />
+            }
+            Reload page
+          </button>
+        </span>
+        <span class="inline-block" data-testid="chunk-load-recovery-support">
+          <button
+            type="button"
+            lfxOpenIntercom
+            class="relative inline-flex select-none items-center justify-center whitespace-nowrap border border-ui-neutral-alpha-300 bg-ui-background-100 text-ui-neutral-900 h-ui-small gap-[6px] button-14 rounded-ui-sm px-[10px] cursor-pointer transition-[background-color,border-color,box-shadow,color] duration-ui-base ease-ui-standard motion-reduce:transition-none hover:bg-ui-neutral-alpha-50 active:bg-ui-neutral-alpha-100 focus:outline-none focus-visible:shadow-[0_0_0_4px] focus-visible:shadow-ui-accent-100 forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[color:Highlight]">
+            Contact support
+          </button>
+        </span>
       </div>
     </section>
   }

@@ -13,6 +13,7 @@ import { formatIsoDateLabel, formatNumber, hexToRgba } from '@lfx-one/shared/uti
 import { MetricCountPipe, MetricMoneyPipe, MetricNumberPipe, MetricPercentPipe } from '@app/shared/pipes/format-metric.pipe';
 import { AnalyticsService } from '@services/analytics.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { Skeleton } from 'primeng/skeleton';
 import { catchError, combineLatest, distinctUntilChanged, finalize, of, switchMap } from 'rxjs';
 
@@ -25,6 +26,7 @@ import type { EventDetailResponse, EventDrawerFocus, EventPaidCampaign } from '@
   imports: [
     NgClass,
     DrawerModule,
+    DrawerOverlayDirective,
     Skeleton,
     ButtonComponent,
     CardComponent,

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { HUBSPOT_UTM_TOKEN_MAX_LENGTH } from '../constants/campaign.constants';
-import { hubSpotUtmTokenFromInput } from './campaign-hubspot-utm.utils';
+import { campaignBriefHubSpotToken, hubSpotUtmTokenFromInput } from './campaign-hubspot-utm.utils';
 
 describe('hubSpotUtmTokenFromInput', () => {
   it.each([
@@ -36,4 +36,18 @@ describe('hubSpotUtmTokenFromInput', () => {
   ])('refuses %j', (raw, error) => {
     expect(hubSpotUtmTokenFromInput(raw)).toEqual({ token: null, error });
   });
+});
+
+describe('campaignBriefHubSpotToken', () => {
+  it('takes the token as the Plan tab holds it, trimmed', () => {
+    expect(campaignBriefHubSpotToken(' KubeCon-EU-2027 ')).toBe('KubeCon-EU-2027');
+    expect(campaignBriefHubSpotToken('KubeCon EU 2027')).toBe('KubeCon EU 2027');
+  });
+
+  it.each([undefined, null, 42, '', '   ', 'kubecon\u200beu', 'kubecon\u0000eu', 'x'.repeat(HUBSPOT_UTM_TOKEN_MAX_LENGTH + 1)])(
+    'reads %j as no token',
+    (value) => {
+      expect(campaignBriefHubSpotToken(value)).toBeNull();
+    }
+  );
 });

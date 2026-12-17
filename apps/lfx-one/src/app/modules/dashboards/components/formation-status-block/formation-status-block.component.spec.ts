@@ -1,0 +1,191 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, input, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import type { FormationPipelineSummary } from '@lfx-one/shared/interfaces';
+import { FormationService } from '@services/formation.service';
+import { ProjectContextService } from '@services/project-context.service';
+import { defer, NEVER, Observable, of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { FormationCardComponent } from '../formation-card/formation-card.component';
+import { FormationCompaniesSectionComponent } from '../../../formations/components/formation-companies-section/formation-companies-section.component';
+import { FormationStatusBlockComponent } from './formation-status-block.component';
+
+@Component({ selector: 'lfx-formation-companies-section', standalone: true, template: '' })
+class StubCompaniesComponent {
+  public readonly projectUid = input<string>('');
+}
+
+@Component({ selector: 'lfx-formation-card', standalone: true, template: '' })
+class StubFormationCardComponent {
+  public readonly actionsOnly = input<boolean>(false);
+  public readonly canEditRecord = input<boolean>(false);
+}
+
+describe('FormationStatusBlockComponent (#7083)', () => {
+  let fixture: ComponentFixture<FormationStatusBlockComponent>;
+  const getSummary = vi.fn<(uid: string) => Observable<FormationPipelineSummary>>();
+  const summary: FormationPipelineSummary = {
+    uid: 'p1',
+    slug: 'p',
+    stage: 'engaged',
+    announcement_date: '2099-01-15T00:00:00Z',
+    formation_lead_name: 'Sam Lead',
+  };
+
+  const render = async (opts: {
+    team?: boolean;
+    canEdit?: boolean;
+    summaryReadable?: boolean;
+    date?: string | null;
+    dateReadable?: boolean;
+    dateError?: boolean;
+  }): Promise<void> => {
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [FormationStatusBlockComponent],
+      providers: [
+        { provide: FormationService, useValue: { getFormationPipelineSummary: getSummary } },
+        {
+          provide: ProjectContextService,
+          useValue: {
+            activeProject: signal({ uid: 'p1', slug: 'p', name: 'Project', stage: 'Formation - Engaged' }),
+            activeProjectAnnouncementDate: signal(opts.date ?? null),
+            activeProjectAnnouncementDateLoading: signal(false),
+            activeProjectAnnouncementDateReadable: signal(opts.dateReadable ?? false),
+            activeProjectAnnouncementDateHasError: signal(opts.dateError ?? false),
+          },
+        },
+      ],
+    })
+      .overrideComponent(FormationStatusBlockComponent, {
+        remove: { imports: [FormationCompaniesSectionComponent, FormationCardComponent] },
+        add: { imports: [StubCompaniesComponent, StubFormationCardComponent] },
+      })
+      .compileComponents();
+    fixture = TestBed.createComponent(FormationStatusBlockComponent);
+    fixture.componentRef.setInput('isFormationTeam', opts.team ?? false);
+    fixture.componentRef.setInput('canReadSummary', opts.summaryReadable ?? false);
+    fixture.componentRef.setInput('canEdit', opts.canEdit ?? false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+
+  const q = (id: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+
+  beforeEach(() => getSummary.mockReset());
+
+  it('shows the stage, the strip, and the launch from the context for someone who cannot read the summary, without a lead or a request', async () => {
+    await render({ date: '2099-01-15T00:00:00Z', dateReadable: true });
+
+    expect(q('formation-status-block-stage')?.textContent).toContain('Engaged');
+    expect(q('formation-stage-strip')).not.toBeNull();
+    expect(q('formation-status-block-launch')?.textContent).toContain('Expected launch');
+    expect(q('formation-status-block-lead')).toBeNull();
+    expect(getSummary).not.toHaveBeenCalled();
+  });
+
+  it('shows the Formation Lead and the launch from the summary for the formation team or LF staff', async () => {
+    getSummary.mockReturnValue(of(summary));
+    await render({ summaryReadable: true });
+
+    expect(getSummary).toHaveBeenCalledWith('p1');
+    expect(q('formation-status-block-lead')?.textContent).toContain('Sam Lead');
+    expect(q('formation-status-block-launch')).not.toBeNull();
+  });
+
+  it('leaves the lead and the launch out, never "Not set", when the summary read fails and the context has no date', async () => {
+    getSummary.mockReturnValue(throwError(() => new Error('refused')));
+    await render({ summaryReadable: true });
+
+    expect(q('formation-status-block-lead')).toBeNull();
+    expect(q('formation-status-block-launch')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Not set');
+  });
+
+  it('shows no launch, never "Not set", when the settings read failed', async () => {
+    await render({ dateReadable: true, dateError: true });
+
+    expect(q('formation-status-block-launch')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Not set');
+  });
+
+  it('retries a transient summary failure once, then offers Retry that re-reads it', async () => {
+    let subscriptions = 0;
+    getSummary.mockReturnValue(
+      defer(() => {
+        subscriptions += 1;
+        return throwError(() => new HttpErrorResponse({ status: 503 }));
+      })
+    );
+    await render({ summaryReadable: true });
+
+    expect(subscriptions).toBe(2);
+    expect(q('formation-status-block-summary-error')).not.toBeNull();
+
+    getSummary.mockReturnValue(of(summary));
+    q('formation-status-block-summary-retry')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(q('formation-status-block-summary-error')).toBeNull();
+    expect(q('formation-status-block-lead')?.textContent).toContain('Sam Lead');
+  });
+
+  it('shows no error for a refused summary read (4xx)', async () => {
+    getSummary.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+    await render({ summaryReadable: true });
+
+    expect(getSummary).toHaveBeenCalledTimes(1);
+    expect(q('formation-status-block-summary-error')).toBeNull();
+  });
+
+  it('mounts the companies section for the formation team only', async () => {
+    getSummary.mockReturnValue(of(summary));
+    await render({ team: true, summaryReadable: true });
+    expect(fixture.nativeElement.querySelector('lfx-formation-companies-section')).not.toBeNull();
+
+    await render({ team: false, summaryReadable: true });
+    expect(fixture.nativeElement.querySelector('lfx-formation-companies-section')).toBeNull();
+  });
+
+  it('embeds the card as actions only for everyone, and offers the edit right to the formation team alone', async () => {
+    const card = (): StubFormationCardComponent => fixture.debugElement.query(By.directive(StubFormationCardComponent)).componentInstance;
+
+    await render({ team: true, canEdit: true });
+    expect(card().actionsOnly()).toBe(true);
+    expect(card().canEditRecord()).toBe(true);
+
+    // An auditor or writer outside the team keeps the card (its admin-tool link) but never the edit.
+    await render({ team: false, canEdit: true });
+    expect(card().actionsOnly()).toBe(true);
+    expect(card().canEditRecord()).toBe(false);
+
+    await render({ team: true, canEdit: false });
+    expect(card().canEditRecord()).toBe(false);
+  });
+
+  it('reserves the Formation Lead slot with a skeleton while the summary loads, for viewers who can read it', async () => {
+    getSummary.mockReturnValue(NEVER);
+    await render({ summaryReadable: true });
+    expect(q('formation-status-block-lead-loading')).not.toBeNull();
+
+    getSummary.mockReturnValue(of(summary));
+    await render({ summaryReadable: true });
+    expect(q('formation-status-block-lead-loading')).toBeNull();
+    expect(q('formation-status-block-lead')?.textContent).toContain('Sam Lead');
+  });
+
+  it('never shows the slot or a skeleton to a viewer who cannot read the summary', async () => {
+    await render({ summaryReadable: false });
+
+    expect(q('formation-status-block-lead-loading')).toBeNull();
+    expect(q('formation-status-block-lead')).toBeNull();
+  });
+});

@@ -101,6 +101,11 @@
   {{ redditCreateCapabilityMessage() }}
 </div>
 
+<!-- Microsoft create-capability notice, announced (#7003). Top-level for the same reason as the Reddit region above. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-microsoft-create-capability-live">
+  {{ microsoftCreateCapabilityMessage() }}
+</div>
+
 <!--
   Google ad extensions withheld, announced. Top-level for the same reason as the regions above:
   the visible notice is created by the change that gives it its text. Polite, because the campaign
@@ -164,7 +169,7 @@
   {{ googleSearchAdsWithheldMessage() }}
 </div>
 <!--
-  The conversion-action picker's loading line, reason or empty note, announced. Top-level so it exists
+  The conversion-action picker's loading line, reason, empty note or conversion goal note (#7140), announced. Top-level so it exists
   before its text changes: a region mounted with the section would carry the text it is created with,
   which is not reliably announced. Empty while the section is hidden; the visible notes carry no role.
 -->
@@ -216,6 +221,10 @@
 </div>
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-demand-gen-audience-held-live">
   {{ demandGenAudienceHeldMessage() }}
+</div>
+<!-- Why Create is held for a Demand Gen ad group with no audience (#7219), announced as the visible message appears. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-demand-gen-no-audience-hold-live">
+  {{ demandGenNoAudienceHold() ?? '' }}
 </div>
 <!-- Why Create is held for Demand Gen demographics, the single ad group's held while split, and retained ones the request cannot carry. -->
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-demand-gen-demographics-error-live">
@@ -283,64 +292,103 @@
   {{ googleGeoTargetTypeHeldWarning() }}
 </div>
 
-<!-- Nothing renders in the 'off' state — see briefPersistence. -->
-@switch (briefPersistence().status) {
-  @case ('saving') {
-    <div class="mb-4 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600" data-testid="implementation-brief-saving">
-      <i class="fa-light fa-spinner-third fa-spin mr-1.5" aria-hidden="true"></i>Saving this brief…
-    </div>
-  }
-  @case ('saved') {
-    <div class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800" data-testid="implementation-brief-saved">
-      <!--
+<!-- Nothing renders in the 'off' state — see briefPersistence. The wrapper stays, so confirming a save-over can move focus to it. -->
+<div tabindex="-1" class="outline-none" data-testid="implementation-brief-persistence">
+  @switch (briefPersistence().status) {
+    @case ('saving') {
+      <div class="mb-4 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600" data-testid="implementation-brief-saving">
+        <i class="fa-light fa-spinner-third fa-spin mr-1.5" aria-hidden="true"></i>Saving this brief…
+      </div>
+    }
+    @case ('saved') {
+      <div class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800" data-testid="implementation-brief-saved">
+        <!--
         Names the ACTION a recovery needs, rather than promising a reload just works. The read is
         keyed on the event slug: a reload keeps the event URL in `?event=` (#4756), so Planning
         prefills it and OFFERS the saved brief, but restoring it is still the user's click.
         "It will still be here if you reload" would skip that step — the same false assurance the
         'error' arm below exists to prevent, pointed the other way.
       -->
-      <!--
+        <!--
         Rendered from `briefPersistenceAnnouncement`, not repeated here. The two used to be
         separate strings and drifted: the banner gained the reload instruction while the live
         region still announced only "Brief saved.", so screen-reader users got the reassurance
         without the part they cannot recover on their own. One source cannot drift.
       -->
-      <i class="fa-light fa-circle-check mr-1.5" aria-hidden="true"></i>{{ briefPersistenceAnnouncement() }}
-    </div>
-  }
-  @case ('error') {
-    <div
-      role="alert"
-      class="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
-      data-testid="implementation-brief-save-error">
-      <i class="fa-light fa-triangle-exclamation mr-1.5" aria-hidden="true"></i>{{ briefPersistence().message }}
-      @if (canReplaceSavedBrief()) {
-        <div class="mt-2 flex flex-col gap-2" data-testid="implementation-brief-replace">
-          <p>
-            Open to edit loads the saved brief in the Plan tab so you can change it; this one is discarded when you proceed from there. To keep this one
-            instead, replace the saved brief with it — the saved brief is overwritten.
-          </p>
-          <div class="flex flex-wrap items-center gap-2">
-            <lfx-button
-              label="Open to edit"
-              size="small"
-              icon="fa-light fa-pen-to-square"
-              (onClick)="openSavedBriefRequested.emit()"
-              ariaLabel="Open the saved brief in the Plan tab to edit it"
-              data-testid="implementation-brief-open-saved-btn" />
-            <lfx-button
-              label="Replace saved brief"
-              size="small"
-              severity="secondary"
-              [outlined]="true"
-              (onClick)="replaceSavedBriefRequested.emit()"
-              data-testid="implementation-brief-replace-btn" />
+        <i class="fa-light fa-circle-check mr-1.5" aria-hidden="true"></i>{{ briefPersistenceAnnouncement() }}
+      </div>
+    }
+    @case ('error') {
+      <div
+        role="alert"
+        class="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+        data-testid="implementation-brief-save-error">
+        <i class="fa-light fa-triangle-exclamation mr-1.5" aria-hidden="true"></i>{{ briefPersistence().message }}
+        @if (canReplaceSavedBrief()) {
+          <div class="mt-2 flex flex-col gap-2" data-testid="implementation-brief-replace">
+            <p>
+              Open to edit loads the saved brief in the Plan tab so you can change it; this one is discarded when you proceed from there. To keep this one
+              instead, replace the saved brief with it — the saved brief is overwritten.
+            </p>
+            @if (saveOverOffer(); as offer) {
+              @if (confirmingSaveOver()) {
+                <div class="flex flex-col gap-2" aria-live="off" data-testid="implementation-brief-save-over-confirm">
+                  <p id="implementation-brief-save-over-explanation">
+                    The saved brief's {{ offer.names }} copy is replaced with this brief's. Its other platforms and the event details stay as saved, and so do
+                    search keywords another saved platform also uses.
+                  </p>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <lfx-button
+                      [label]="'Save over ' + offer.names"
+                      size="small"
+                      ariaDescribedBy="implementation-brief-save-over-explanation"
+                      (onClick)="confirmSaveOver()"
+                      data-testid="implementation-brief-save-over-confirm-btn" />
+                    <lfx-button
+                      label="Cancel"
+                      size="small"
+                      severity="secondary"
+                      [text]="true"
+                      (onClick)="cancelSaveOver()"
+                      data-testid="implementation-brief-save-over-cancel-btn" />
+                  </div>
+                </div>
+              } @else {
+                <p>Or save this brief over just the platforms the saved brief already has: {{ offer.names }}.</p>
+              }
+            }
+            <div class="flex flex-wrap items-center gap-2">
+              @if (saveOverOffer(); as offer) {
+                @if (!confirmingSaveOver()) {
+                  <lfx-button
+                    [label]="'Save over ' + offer.names"
+                    size="small"
+                    icon="fa-light fa-floppy-disk"
+                    (onClick)="openSaveOverConfirm()"
+                    data-testid="implementation-brief-save-over-btn" />
+                }
+              }
+              <lfx-button
+                label="Open to edit"
+                size="small"
+                icon="fa-light fa-pen-to-square"
+                (onClick)="openSavedBriefRequested.emit()"
+                ariaLabel="Open the saved brief in the Plan tab to edit it"
+                data-testid="implementation-brief-open-saved-btn" />
+              <lfx-button
+                label="Replace saved brief"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                (onClick)="replaceSavedBriefRequested.emit()"
+                data-testid="implementation-brief-replace-btn" />
+            </div>
           </div>
-        </div>
-      }
-    </div>
+        }
+      </div>
+    }
   }
-}
+</div>
 
 <!--
   Edit brief (#4983): reopen this brief in the Plan tab's editor. Proceeding from there saves it over
@@ -440,6 +488,33 @@
                 <td class="py-1 pr-3" [attr.data-testid]="'implementation-existing-tactic-' + campaign.id">{{ campaign.labels.tactic }}</td>
                 <td class="whitespace-nowrap py-1" [attr.data-testid]="'implementation-existing-created-' + campaign.id">{{ campaign.labels.created }}</td>
               </tr>
+              <!-- A create left unresolved blocks its slot; Abandon clears the LFX record only (#7148). Withheld until the foundation is known. -->
+              @if (campaign.abandonEtag && campaign.briefId && activeFoundationSlug()) {
+                <tr [attr.data-testid]="'implementation-existing-abandon-row-' + campaign.id">
+                  <td colspan="8" class="pb-2">
+                    <lfx-campaign-abandon-control
+                      [projectSlug]="activeFoundationSlug()"
+                      [briefId]="campaign.briefId"
+                      [campaignId]="campaign.id"
+                      [etag]="campaign.abandonEtag"
+                      [campaignName]="campaign.name"
+                      [platformLabel]="campaign.platformLabel"
+                      (abandoned)="onCampaignAbandoned($event)" />
+                  </td>
+                </tr>
+              }
+              <!-- Google's Ad Strength for a live Google campaign (#7137), read on demand; campaigns are created PAUSED. -->
+              @if (campaign.adStrengthReadable && campaign.briefId) {
+                <tr [attr.data-testid]="'implementation-existing-ad-strength-row-' + campaign.id">
+                  <td colspan="8" class="pb-2">
+                    <lfx-campaign-ad-strength-panel
+                      [projectSlug]="activeFoundationSlug()"
+                      [briefId]="campaign.briefId"
+                      [campaignId]="campaign.id"
+                      [campaignName]="campaign.name" />
+                  </td>
+                </tr>
+              }
             }
           </tbody>
         </table>
@@ -465,10 +540,24 @@
         <h3 class="mb-4 text-sm font-semibold text-gray-900">Campaign Details</h3>
         @if (campaignNames().length > 0) {
           <div class="mb-4 flex flex-col gap-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2" data-testid="implementation-campaign-names">
-            <span class="text-xs font-medium text-gray-500">{{ campaignNames().length > 1 ? 'Campaign names' : 'Campaign name' }}</span>
+            <span class="text-xs font-medium text-gray-500">{{ campaignNames().length > 1 ? 'Google campaign names' : 'Google campaign name' }}</span>
             @for (name of campaignNames(); track name) {
               <span class="font-mono text-xs text-gray-700">{{ name }}</span>
             }
+          </div>
+        }
+        @if (showGoogleSection()) {
+          <!-- The Targeting segment of the Google names (#7193): one of GOOGLE_CAMPAIGN_TARGETINGS (Prospecting, Retargeting, Intent or Other, #7198). -->
+          <div class="mb-4 flex max-w-xs flex-col gap-1">
+            <label for="implementation-google-targeting" class="text-xs font-medium text-gray-700">Targeting (Google campaign name)</label>
+            <lfx-select
+              [form]="campaignForm"
+              control="googleTargeting"
+              [options]="googleTargetingOptions"
+              optionValue="id"
+              inputId="implementation-google-targeting"
+              size="small"
+              data-testid="implementation-google-targeting" />
           </div>
         }
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -529,13 +618,17 @@
                   About {{ flight.total | number: '1.0-2' }} over {{ flight.days }} {{ flight.days === 1 ? 'day' : 'days' }}, start and end days included.
                 }
                 @if (googleBriefTotalBudget(); as planned) {
-                  The brief plans {{ planned | number: '1.0-2' }} in total.
+                  The brief plans {{ planned | number: '1.0-2' }} for Google.
                 }
               </span>
+              <!-- Where the seeded figure came from (#6993), while the budget still holds it. -->
+              @if (googleBudgetSeedNote(); as seedNote) {
+                <span class="text-xs text-gray-500" data-testid="implementation-budget-seed-note">{{ seedNote }}</span>
+              }
               @if (googleBudgetOverPlan()) {
                 <span class="text-xs text-amber-700" data-testid="implementation-budget-over-plan"
-                  >This flight spends more than the brief plans. Lower the daily budget, which can't go below 1, or shorten the flight to stay within the
-                  plan.</span
+                  >This flight spends more than the brief plans for Google. Lower the daily budget, which can't go below 1, or shorten the flight to stay within
+                  the plan.</span
                 >
               }
               @if (googleBudgetInvalid()) {
@@ -1618,6 +1711,58 @@
               Audience segment {{ position }} cannot be sent: its list id is not written as Google Ads shows it. Remove it, then pick or type the list again.
             </p>
           }
+
+          <!--
+            Excluded user lists (#7134): sent as `searchExcludedAudienceSegments`, the Search campaign's
+            excluded user lists (lfx-v2-campaign-service#765). People on them, such as the event's
+            registrant list, never see the ads. Picked from the same read as the lists above; a list is
+            offered to one of the two only. Nothing is pre-selected.
+          -->
+          <div class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="implementation-google-search-excluded-lists">
+            <span class="text-xs font-medium text-gray-700">Excluded user lists</span>
+            <p class="text-xs text-gray-500">People on these lists never see the ads, for example the event's current registrant list.</p>
+            @if (googleSearchExclusionsFull()) {
+              <span class="text-xs text-gray-500" data-testid="implementation-google-search-excluded-full">
+                Maximum of {{ googleMaxAudienceSegments }} excluded user lists reached — remove one to exclude another.
+              </span>
+            } @else if (googleUserListPicker().status === 'loaded' && googleUserListPickerOptions().length > 0) {
+              <lfx-ui-combobox
+                #googleExcludedUserListCombobox
+                label="Exclude a user list"
+                placeholder="Search this account's user lists"
+                emptyText="No user list matches"
+                size="small"
+                (valueChange)="onGoogleExcludedUserListPicked($event)"
+                data-testid="implementation-google-search-excluded-picker">
+                @for (list of googleUserListPickerOptions(); track list.resourceName) {
+                  <lfx-ui-option [value]="list.resourceName" [label]="list.label" />
+                }
+              </lfx-ui-combobox>
+            }
+            @if (googleSearchExcludedUserLists().length > 0) {
+              <div class="flex flex-wrap items-center gap-2">
+                @for (excluded of googleSearchExcludedUserLists(); track excluded; let i = $index) {
+                  @let excludedName = googleAudienceSegmentNames().get(excluded) ?? excluded;
+                  <span
+                    class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700"
+                    [attr.data-testid]="'implementation-google-search-excluded-' + i">
+                    {{ excludedName }}
+                    <button
+                      #googleExcludedUserListRemove
+                      type="button"
+                      (click)="removeGoogleSearchExcludedUserList(i)"
+                      class="ml-0.5 text-gray-500 hover:text-gray-800"
+                      [attr.aria-label]="'Remove ' + excludedName + ' from the excluded user lists'"
+                      [attr.data-testid]="'implementation-google-search-excluded-remove-' + i">
+                      <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                    </button>
+                  </span>
+                }
+              </div>
+            } @else {
+              <span class="text-xs text-gray-500" data-testid="implementation-google-search-excluded-none">No user lists excluded.</span>
+            }
+          </div>
         </div>
       }
 
@@ -2892,6 +3037,15 @@
                   @if (googleConversionActionPicker().actions.length === 0) {
                     <p class="text-xs text-gray-500" data-testid="implementation-google-conversion-action-picker-empty">{{ conversionActionPickerEmpty }}</p>
                   }
+                  @if (googleConversionGoalNote(); as note) {
+                    <p
+                      class="text-xs"
+                      [class.text-gray-600]="note.kind === 'account-goal'"
+                      [class.text-amber-700]="note.kind === 'custom-goal'"
+                      data-testid="implementation-google-conversion-goal-note">
+                      {{ note.message }}
+                    </p>
+                  }
                 }
                 @case ('loading') {
                   <p class="text-xs text-gray-500" data-testid="implementation-google-conversion-action-picker-loading">
@@ -3025,6 +3179,9 @@
               {{ message }}
             </p>
           }
+          @if (googleSearchCopyWarnings().length > 0) {
+            <ng-container *ngTemplateOutlet="googleCopyWarningsTemplate; context: { $implicit: googleSearchCopyWarnings(), id: 'search' }" />
+          }
         </div>
       }
 
@@ -3102,6 +3259,12 @@
               {{ googleCreativePrefillNotices[section.channel] }}
             </p>
           }
+          <!-- The Demand Gen video ad's own notice (#7092), filled from the brief when the operator switched to it. -->
+          @if (demandGenVideoPrefillShown() && section.channel === 'demand-gen' && section.format === 'video' && section.fields.length > 0) {
+            <p class="mt-1 text-xs text-gray-500" data-testid="implementation-creative-prefill-notice-demand-gen-video">
+              {{ demandGenVideoPrefillNotice }}
+            </p>
+          }
           <!--
             Demand Gen split into named ad groups (#5226), each with its own image or video ad. On, the
             groups replace the single ad below, which is kept but not sent; off, the groups are kept
@@ -3133,8 +3296,8 @@
           @if (section.channel === 'demand-gen' && demandGenAdGroupsActive()) {
             <div class="mt-4 flex flex-col gap-4" formArrayName="demandGenAdGroups" data-testid="implementation-demand-gen-ad-groups">
               <p class="text-xs text-gray-500">
-                Up to {{ demandGenMaxAdGroups }} ad groups, such as Retargeting and Prospecting, each with its own ad. Google Ads names each one after the
-                event, then " - Display | " and its name.
+                Up to {{ demandGenMaxAdGroups }} ad groups, such as Retargeting and Prospecting, each with its own ad. Google Ads names each one by its name,
+                such as Retargeting.
               </p>
               @for (group of campaignForm.controls.demandGenAdGroups.controls; track group; let i = $index) {
                 <fieldset
@@ -3293,8 +3456,8 @@
           @if (section.channel === 'display' && displayAdGroupsActive()) {
             <div class="mt-4 flex flex-col gap-4" formArrayName="displayAdGroups" data-testid="implementation-display-ad-groups">
               <p class="text-xs text-gray-500">
-                Up to {{ displayMaxAdGroups }} ad groups, such as Retargeting and Prospecting, each with its own ad. Google Ads names each one after the event,
-                then " - Display Network | " and its name.
+                Up to {{ displayMaxAdGroups }} ad groups, such as Retargeting and Prospecting, each with its own ad. Google Ads names each one by its name, such
+                as Retargeting.
               </p>
               @for (group of campaignForm.controls.displayAdGroups.controls; track group; let i = $index) {
                 <fieldset
@@ -3496,6 +3659,9 @@
               }
             </div>
           }
+          @if (googleCreativeCopyWarnings()[section.channel]; as warnings) {
+            <ng-container *ngTemplateOutlet="googleCopyWarningsTemplate; context: { $implicit: warnings, id: section.channel }" />
+          }
           @if (section.channel === 'demand-gen' && demandGenAdsShown()) {
             <ng-container
               *ngTemplateOutlet="demandGenAdListTemplate; context: { $implicit: null, ads: campaignForm.controls.demandGenAds, prefix: 'demand-gen-ad' }" />
@@ -3515,6 +3681,9 @@
             }
             @if (demandGenDemographicsError(); as error) {
               <p class="mt-2 text-xs text-red-600" data-testid="implementation-demand-gen-demographics-error">{{ error }}</p>
+            }
+            @if (demandGenNoAudienceHold(); as hold) {
+              <p class="mt-2 text-xs text-red-600" data-testid="implementation-demand-gen-no-audience-hold">{{ hold }}</p>
             }
           }
           <!--
@@ -3578,6 +3747,23 @@
           }
         </div>
       }
+
+      <!--
+        The paid-media reviewer's copy warnings on one Google ad (#7013): copy worth a look before Create, never a
+        reason to hold it, so amber rather than red and nothing in canSubmit reads them.
+      -->
+      <ng-template #googleCopyWarningsTemplate let-warnings let-id="id">
+        <div
+          class="mt-3 flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+          [attr.data-testid]="'implementation-copy-warnings-' + id">
+          <p class="font-medium">Worth a look before Create</p>
+          <ul class="list-disc pl-4">
+            @for (warning of warnings; track $index) {
+              <li [attr.data-testid]="'implementation-copy-warning-' + id + '-' + warning.rule">{{ warning.message }}</li>
+            }
+          </ul>
+        </div>
+      </ng-template>
 
       <!-- One Display audience target's four lists (#5262): the single ad group's for 'single', else named group i's. -->
       <ng-template #displayAudiencesTemplate lfxDisplayAudiencesContext let-target let-audiences="audiences">
@@ -4360,6 +4546,10 @@
                 min="1"
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-linkedin-budget" />
+              <!-- Where the seeded figure came from (#6993), while the budget still holds it. -->
+              @if (linkedInBudgetSeedNote(); as seedNote) {
+                <p class="text-xs text-gray-500" data-testid="implementation-linkedin-budget-seed-note">{{ seedNote }}</p>
+              }
               <!-- The budget per day over the flight, and LinkedIn's minimum for it (#6880), which holds Create. -->
               @if (linkedInBudgetPlan().perDayLine; as perDayLine) {
                 <p class="text-xs text-gray-500" data-testid="implementation-linkedin-budget-per-day">{{ perDayLine }}</p>
@@ -4835,6 +5025,10 @@
                   {{ metaLifetimeBudget() ? 'The total for the whole flight.' : 'A daily amount.' }}
                 }
               </span>
+              <!-- Where the seeded figure came from (#6993), while the budget still holds it. -->
+              @if (metaBudgetSeedNote(); as seedNote) {
+                <span class="text-xs text-gray-500" data-testid="implementation-meta-budget-seed-note">{{ seedNote }}</span>
+              }
             </div>
             <div class="flex items-end gap-2 pb-1">
               <label class="flex items-center gap-2 text-sm text-gray-700">
@@ -4879,11 +5073,13 @@
             </div>
 
             <!--
-              Shown only under `conversions`, which is the only objective whose promoted object is
-              a pixel. Under the others campaign-service promotes a page id or nothing, so the
-              field would be collected and then ignored.
+              Shown under `conversions`, which is the only objective whose promoted object is a
+              pixel. Under the others campaign-service promotes a page id or nothing, so the field
+              would be collected and then ignored; the one exception is an events brief while its
+              objective seed decides and the conversion event is sent (#6976), where a pixel entered
+              here switches it to conversions.
             -->
-            @if (metaRequiresPixel()) {
+            @if (metaPixelShown()) {
               <div class="flex flex-col gap-1">
                 <label class="text-xs font-medium text-gray-700" for="meta-pixel-id">Meta Pixel ID</label>
                 <input
@@ -4911,6 +5107,11 @@
               </div>
             }
           </div>
+
+          <!-- An event campaign about to go out optimizing for clicks, and why (#6976): no pixel, or the conversion event off. -->
+          @if (metaEventClicksNote(); as note) {
+            <lfx-ui-note class="mb-4" variant="warning" size="small" data-testid="implementation-meta-event-clicks-note">{{ note }}</lfx-ui-note>
+          }
 
           <!-- Placements -->
           <fieldset
@@ -5084,6 +5285,32 @@
                   <p id="meta-dsa-payor-error" class="text-xs text-red-600" data-testid="implementation-meta-dsa-payor-error">{{ error }}</p>
                 }
               </div>
+            </div>
+          }
+
+          @if (metaInstagramDsaBlock(); as block) {
+            <div
+              role="alert"
+              class="mb-4 flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+              [attr.data-testid]="'implementation-meta-instagram-dsa-block-' + block.kind">
+              <p>{{ block.message }}</p>
+              @if (block.kind === 'failed') {
+                <lfx-button
+                  label="Retry"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="retryCreateCapabilities.emit()"
+                  data-testid="implementation-meta-instagram-dsa-block-retry" />
+              } @else if (block.kind === 'unsupported') {
+                <lfx-button
+                  label="Clear"
+                  size="small"
+                  severity="secondary"
+                  [text]="true"
+                  (onClick)="clearMetaInstagramDsa()"
+                  data-testid="implementation-meta-instagram-dsa-clear" />
+              }
             </div>
           }
 
@@ -5600,7 +5827,34 @@
             operator who assumed the flight applied would find it still spending after the end date.
             Naming that is the difference between a known limitation and an unpleasant surprise.
           -->
-          @if (microsoftScheduleAvailable()) {
+          <!-- Create waits for the create-capability read (#7003), as Reddit's does (#6877): until it answers,
+               the request leaves out the flight dates, so the "ignores the flight dates" note below is held
+               back too — it is not yet known to be true. Announced by the top-level live region. -->
+          @if (microsoftCreateCapabilityBlock(); as block) {
+            <div
+              class="mb-4 flex flex-col items-start gap-2 rounded-md px-3 py-2 text-xs"
+              [class.bg-gray-50]="block.kind === 'pending'"
+              [class.text-gray-700]="block.kind === 'pending'"
+              [class.bg-amber-50]="block.kind !== 'pending'"
+              [class.text-amber-800]="block.kind !== 'pending'"
+              [attr.data-testid]="'implementation-microsoft-create-capability-' + block.kind">
+              <p class="flex items-center gap-2">
+                @if (block.kind === 'pending') {
+                  <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                }
+                {{ block.message }}
+              </p>
+              @if (block.kind === 'failed') {
+                <lfx-button
+                  label="Retry"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="retryCreateCapabilities.emit()"
+                  data-testid="implementation-microsoft-create-capability-retry" />
+              }
+            </div>
+          } @else if (microsoftScheduleAvailable()) {
             <p class="mb-4 text-xs text-gray-500" data-testid="implementation-microsoft-flight">
               <i class="fa-light fa-calendar mr-1" aria-hidden="true"></i>
               The flight dates above are applied to the Microsoft ad group.
@@ -5632,6 +5886,9 @@
                 USD here would be a claim this app cannot keep.
               -->
               <span class="text-xs text-gray-400">Whole units of the ad account's currency, charged daily.</span>
+              @if (microsoftBudgetFlightLine(); as flightLine) {
+                <p class="text-xs text-gray-500" data-testid="implementation-microsoft-budget-flight">{{ flightLine }}</p>
+              }
             </div>
             <!-- The legacy max CPC field; the Bidding control below replaces it when offered (#3299). -->
             @if (!biddingAvailable()) {
@@ -5760,6 +6017,44 @@
               </p>
             }
           </div>
+
+          <!--
+            Negative keywords at create (#7011): only on an explicit yes from the capability read, which answers with the
+            flight dates one, so Create already waits for it. Seeded from the brief's suggestions; the error is the shared
+            refusal the BFF answers the create with, and Create waits on it.
+          -->
+          @if (microsoftNegativeKeywordsAvailable()) {
+            <fieldset class="mb-4 flex flex-col gap-2" aria-describedby="microsoft-negatives-hint" data-testid="implementation-microsoft-negatives">
+              <legend class="mb-1 text-xs font-medium text-gray-700">
+                Negative keywords ({{ microsoftNegativeKeywords().length }}/{{ microsoftNegativeRules.maxKeywords }})
+              </legend>
+              <p id="microsoft-negatives-hint" class="text-xs text-gray-500">
+                Searches the campaign never pays for, added when it is created. One per line, up to {{ microsoftNegativeRules.maxTextLength }} characters, using
+                letters, digits, spaces and & ' - . Filled in from the brief's suggestions; for an event, years, "conference" and words of the event's name are
+                left out. Leave it empty to add none.
+              </p>
+              <div class="flex flex-wrap items-start gap-2">
+                <lfx-ui-textarea
+                  class="min-w-0 flex-1"
+                  label="Keywords"
+                  [value]="microsoftNegativeKeywordsText()"
+                  [error]="microsoftNegativeKeywordsError() ?? ''"
+                  (valueChange)="onMicrosoftNegativeKeywordsTextChange($event)"
+                  data-testid="implementation-microsoft-negatives-text" />
+                <lfx-ui-select
+                  class="w-32"
+                  label="Match type"
+                  size="small"
+                  [value]="microsoftNegativeKeywordMatchType()"
+                  (valueChange)="onMicrosoftNegativeKeywordMatchTypeChange($event)"
+                  data-testid="implementation-microsoft-negatives-match-type">
+                  @for (option of microsoftNegativeRules.matchTypes; track option.value) {
+                    <lfx-ui-option [value]="option.value" [label]="option.label" />
+                  }
+                </lfx-ui-select>
+              </div>
+            </fieldset>
+          }
 
           <!-- Geo Targets -->
           <div>
@@ -5924,7 +6219,7 @@
           </div>
 
           <!-- Create waits for the create-capability read (#6877), as Google's does (#6655): until it answers,
-               the variants and the subreddit and interest lists below show the brief's values, and the request
+               the variants and the subreddits below show the brief's values, and the request
                leaves out the controls the read unlocks. Announced by the top-level live region. -->
           @if (redditCreateCapabilityBlock(); as block) {
             <div
@@ -5977,6 +6272,13 @@
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-reddit-budget" />
               <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-hint">{{ redditBudgetCopy().hint }}</p>
+              <!-- The budget over the flight (#6993), and where a seeded figure came from while the budget still holds it. -->
+              @if (redditBudgetPerDayLine(); as perDayLine) {
+                <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-per-day">{{ perDayLine }}</p>
+              }
+              @if (redditBudgetSeedNote(); as seedNote) {
+                <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-seed-note">{{ seedNote }}</p>
+              }
               <!-- Reddit's $5 daily minimum for the flight (cs#703): it holds Create (#6877), since campaign-service refuses it after the job is queued. -->
               @if (redditBudgetFloorWarning(); as floorWarning) {
                 <p class="text-xs text-red-600" role="status" data-testid="implementation-reddit-budget-floor-warning">{{ floorWarning }}</p>
@@ -6214,10 +6516,30 @@
                     type="url"
                     [value]="redditImageUrl()"
                     (input)="onRedditImageUrlInput($event)"
+                    (blur)="onRedditImageUrlBlur()"
                     placeholder="https://example.org/promo.png"
+                    [attr.aria-invalid]="redditImageProbe()?.state === 'loaded' && redditImageSizeError() ? 'true' : null"
+                    [attr.aria-describedby]="
+                      redditImageProbe()?.state === 'loaded' && redditImageSizeError()
+                        ? 'reddit-image-url-hint reddit-image-size-error'
+                        : 'reddit-image-url-hint'
+                    "
                     class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     data-testid="implementation-reddit-image-url" />
-                  <p class="text-xs text-gray-500">Ignored when a post URL is set — that post already has its own image.</p>
+                  <p id="reddit-image-url-hint" class="text-xs text-gray-500" data-testid="implementation-reddit-image-size-hint">
+                    {{ redditImageSizeHint }} Ignored when a post URL is set — that post already has its own image.
+                  </p>
+                  <!-- The size the browser read (#7304): a wrong shape holds Create; an image it could not load is only noted,
+                       since campaign-service may still fetch it. A first check still loading holds Create with its reason only. -->
+                  @if (redditImageProbe()?.state === 'loaded' && redditImageSizeError(); as error) {
+                    <p id="reddit-image-size-error" role="alert" class="text-xs text-red-600" data-testid="implementation-reddit-image-size-error">
+                      {{ error }}
+                    </p>
+                  } @else if (redditImageProbe()?.state === 'failed') {
+                    <p class="text-xs text-gray-600" data-testid="implementation-reddit-image-size-unchecked">
+                      This image could not be loaded here, so its size is not checked. Make sure it is one of the sizes above.
+                    </p>
+                  }
                 </div>
 
                 <div class="flex flex-col gap-1">
@@ -6443,7 +6765,8 @@
             </div>
           }
 
-          <!-- Subreddits and interests (#6108 row 4): editable while campaign-service resolves them, else the brief's, read-only. -->
+          <!-- Subreddits and interests (#6108 row 4): editable while campaign-service resolves them, else the brief's subreddits,
+               read-only. A brief seeds no interests (#6977, `redditBriefInterestSeed`): the operator adds them here. -->
           @if (redditTargetingListsAvailable()) {
             <div class="mb-4">
               <lfx-reddit-targeting-lists [lists]="redditTargetingLists()" (listsChange)="onRedditTargetingListsChange($event)" />
@@ -6458,17 +6781,6 @@
                 <div class="flex flex-wrap gap-2">
                   @for (sub of redditEffectiveSubreddits(); track sub) {
                     <span class="inline-flex items-center rounded-full bg-orange-50 px-3 py-1 text-xs font-medium text-orange-700">r/{{ sub }}</span>
-                  }
-                </div>
-              </div>
-            }
-
-            @if (redditTargetingLists().interests.length > 0) {
-              <div class="mb-4">
-                <label class="mb-2 block text-xs font-medium text-gray-700">Interests ({{ redditTargetingLists().interests.length }})</label>
-                <div class="flex flex-wrap gap-2">
-                  @for (interest of redditTargetingLists().interests; track interest) {
-                    <span class="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">{{ interest }}</span>
                   }
                 </div>
               </div>
@@ -6504,12 +6816,48 @@
                   <div class="rounded-md border border-gray-200 bg-gray-50 p-3" [attr.data-testid]="'implementation-reddit-variant-' + i">
                     <p class="mb-1 text-xs font-medium text-gray-500">Variant {{ i + 1 }}</p>
                     <p class="text-sm text-gray-800">{{ variant.headline }}</p>
-                    @if (variant.body) {
-                      <p class="mt-1 text-xs text-gray-500">{{ variant.body }}</p>
-                    }
                   </div>
                 }
               </div>
+            </div>
+          }
+
+          <!-- What campaign-service will create (#7303): the campaign name and each ad's final URL, composed by the same
+               shared helpers that mirror its rules (redditCreatePreview), from the saved brief and the values above.
+               Hidden while the legacy creator serves the create, whose rules differ. -->
+          @if (redditPreview(); as preview) {
+            <div class="mt-4 flex flex-col gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2" data-testid="implementation-reddit-preview">
+              <div class="flex flex-col gap-1">
+                <span class="text-xs font-medium text-gray-500">Reddit campaign name</span>
+                @if (preview.nameKnown) {
+                  <span class="font-mono text-xs break-all text-gray-700" data-testid="implementation-reddit-preview-name">{{ preview.campaignName }}</span>
+                  <p class="text-xs text-gray-500" data-testid="implementation-reddit-preview-name-number">
+                    If a Reddit campaign for this event was deleted, the new one is numbered past it, so the number after the tactic can be higher.
+                  </p>
+                  @if (preview.campaignNameTooLong) {
+                    <p class="text-xs text-red-600" role="status" data-testid="implementation-reddit-preview-name-too-long">
+                      This name is longer than {{ redditCampaignNameMaxLength }} characters, so the create will be refused. Shorten the event name in the brief.
+                    </p>
+                  }
+                } @else {
+                  <span class="text-xs text-gray-600" data-testid="implementation-reddit-preview-name-pending">Choose a funnel stage to see the name.</span>
+                }
+              </div>
+              <div class="flex flex-col gap-1">
+                <span class="text-xs font-medium text-gray-500">{{ preview.finalUrls.length > 1 ? 'Final URL for each ad' : 'Final URL' }}</span>
+                @if (preview.finalUrls.length === 0) {
+                  <span class="text-xs text-gray-600" data-testid="implementation-reddit-preview-url-missing">The saved brief has no registration URL.</span>
+                }
+                @for (url of preview.finalUrls; track $index; let i = $index) {
+                  <span class="font-mono text-xs break-all text-gray-700" [attr.data-testid]="'implementation-reddit-preview-url-' + i">
+                    @if (preview.finalUrls.length > 1) {
+                      <span class="font-sans text-gray-500">Variant {{ i + 1 }}:</span>
+                    }
+                    {{ url }}
+                  </span>
+                }
+              </div>
+              <p class="text-xs text-gray-500">From the saved brief's event name and registration URL.</p>
             </div>
           }
         </div>
@@ -6568,15 +6916,107 @@
 
           @if (twitterCreateAvailable()) {
             <!--
-              Stated, not hidden: `twitterConfig` has no location field, so campaign-service creates
-              the line item with no location targeting at all. The campaign is created PAUSED, but
-              once enabled it can serve wherever X serves.
+              Locations (#7015), only while `twitterGeoTargetsAvailable`: campaign-service's
+              TWITTER_CREATE_TARGETING_ENABLED is on. Seeded from the brief's countries; free text
+              like Microsoft's, since X resolves each ISO code itself and refuses the create before
+              anything is made when it offers no location for one.
             -->
-            <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-twitter-no-geo">
-              <i class="fa-light fa-circle-info mr-1" aria-hidden="true"></i>
-              X campaigns are created paused and with no location targeting: once enabled, the campaign can serve in every market X serves. Narrow it in X Ads
-              Manager before enabling it if it should not.
-            </p>
+            @if (twitterGeoTargetsAvailable()) {
+              <div class="mb-4" data-testid="implementation-twitter-geo">
+                <label class="mb-2 block text-xs font-medium text-gray-700" for="twitter-geo-add">
+                  Locations ({{ twitterGeoTargets().length }}/{{ twitterMaxGeoTargets }})
+                </label>
+                <div class="flex flex-wrap items-center gap-2">
+                  @for (geo of twitterGeoTargets(); track geo) {
+                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
+                      {{ geo }}
+                      <button
+                        type="button"
+                        (click)="removeTwitterGeoTarget(geo)"
+                        class="ml-0.5 text-blue-600 hover:text-blue-800"
+                        [attr.aria-label]="'Remove ' + geo"
+                        [attr.data-testid]="'implementation-twitter-geo-remove-' + geo">
+                        <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                      </button>
+                    </span>
+                  }
+                  @if (twitterGeoTargets().length < twitterMaxGeoTargets) {
+                    <!-- `lfx-input-text` over `twitterGeoAddForm` (frontend-checklist 14.1); `change` and `keydown.enter` bubble to the host. -->
+                    <lfx-input-text
+                      [form]="twitterGeoAddForm"
+                      control="code"
+                      inputId="twitter-geo-add"
+                      type="text"
+                      size="small"
+                      placeholder="+ ISO code"
+                      styleClass="!text-xs uppercase"
+                      [invalid]="twitterGeoAddError() !== null"
+                      [describedBy]="twitterGeoAddError() !== null ? 'twitter-geo-add-error' : null"
+                      dataTest="implementation-twitter-geo-add-input"
+                      (change)="onTwitterGeoTargetAdd()"
+                      (keydown.enter)="onTwitterGeoTargetAdd(); $event.preventDefault()"
+                      class="block w-24"
+                      data-testid="implementation-twitter-geo-add" />
+                  } @else {
+                    <span class="text-xs text-gray-400" data-testid="implementation-twitter-geo-full"
+                      >Maximum of {{ twitterMaxGeoTargets }} locations reached.</span
+                    >
+                  }
+                </div>
+                @if (twitterGeoAddError(); as error) {
+                  <p id="twitter-geo-add-error" role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-twitter-geo-add-error">
+                    {{ error }}
+                  </p>
+                }
+              </div>
+            }
+            <!--
+              Stated, not hidden: with no locations sent (the capability off, or every chip removed)
+              campaign-service creates the line item with no location targeting at all. The campaign
+              is created PAUSED, but once enabled it can serve wherever X serves.
+            -->
+            @if (!twitterGeoTargetsAvailable() || twitterGeoTargets().length === 0) {
+              <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-twitter-no-geo">
+                <i class="fa-light fa-circle-info mr-1" aria-hidden="true"></i>
+                X campaigns are created paused and with no location targeting: once enabled, the campaign can serve in every market X serves.
+                {{ twitterGeoTargetsAvailable() ? 'Add a country above, or narrow it' : 'Narrow it' }} in X Ads Manager before enabling it if it should not.
+              </p>
+            }
+
+            <!--
+              The goal (#7021), offered only while this caller can send website conversions: X create open, the
+              capability on, a web event tag configured and global_marketing_ops. The tag is the deployment's, filled
+              in by the BFF, so only the choice is shown. An events brief seeds conversions until the operator picks.
+            -->
+            @if (twitterWebsiteConversions() === 'on') {
+              <div class="mb-4 flex flex-col gap-2" data-testid="implementation-twitter-goal">
+                <span class="text-xs font-medium text-gray-700" id="twitter-goal-label">Optimize for</span>
+                <div class="flex flex-wrap gap-4" role="radiogroup" aria-labelledby="twitter-goal-label">
+                  <lfx-radio-button
+                    [form]="twitterGoalForm"
+                    control="goal"
+                    name="twitter-goal"
+                    value="conversions"
+                    label="Website conversions (registrations)"
+                    inputId="twitter-goal-conversions"
+                    (onChange)="onTwitterGoalChange()"
+                    data-testid="implementation-twitter-goal-conversions" />
+                  <lfx-radio-button
+                    [form]="twitterGoalForm"
+                    control="goal"
+                    name="twitter-goal"
+                    value="clicks"
+                    label="Website clicks"
+                    inputId="twitter-goal-clicks"
+                    (onChange)="onTwitterGoalChange()"
+                    data-testid="implementation-twitter-goal-clicks" />
+                </div>
+              </div>
+            }
+            <!-- An event campaign about to go out optimizing for clicks, and why (#7021): conversions off, no tag, or the role. -->
+            @if (twitterEventClicksNote(); as note) {
+              <lfx-ui-note class="mb-4" variant="warning" size="small" data-testid="implementation-twitter-event-clicks-note">{{ note }}</lfx-ui-note>
+            }
 
             <!--
               Which X ad account the create uses (LFXV2-3319). Shown, not chosen: `twitterConfig`
@@ -6679,6 +7119,9 @@
                   data-testid="implementation-twitter-budget" />
                 <!-- "account currency", not "USD": X's budget is sent in the ad account's own currency, with no FX conversion. -->
                 <span id="twitter-budget-hint" class="text-xs text-gray-400">Whole units of the ad account's currency, charged daily.</span>
+                @if (twitterBudgetFlightLine(); as flightLine) {
+                  <p class="text-xs text-gray-500" data-testid="implementation-twitter-budget-flight">{{ flightLine }}</p>
+                }
                 @if (twitterBudgetError(); as error) {
                   <p id="twitter-budget-error" role="alert" class="text-xs text-red-600" data-testid="implementation-twitter-budget-error">{{ error }}</p>
                 }
@@ -6851,6 +7294,7 @@
             [applySeq]="googleSuggestedApplySeq()"
             [formFilled]="googleFormFilledSlots()"
             [excludedGroups]="googleSlotGroupsNotShown()"
+            [library]="googleCoverageLibrary()"
             (applySuggested)="onApplySuggestedGoogleImages($event)" />
         </div>
       }

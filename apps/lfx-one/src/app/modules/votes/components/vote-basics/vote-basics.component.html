@@ -167,7 +167,7 @@
             }
           </div>
 
-          <!-- Meek STV Seats to fill (#6630): a whole number from 2 to 10, checked by meekStvSeatsValidator. -->
+          <!-- Meek STV Seats to fill (#6630): a whole number from 2 to 50, checked by meekStvSeatsValidator. -->
           @if (isMeekStv()) {
             @let showSeatsError = !!form().errors?.['meekStvSeats']?.range && !!form().get('num_winners')?.touched;
             <div class="flex flex-col gap-1" data-testid="vote-basics-seats-block">

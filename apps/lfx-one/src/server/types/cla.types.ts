@@ -39,6 +39,8 @@ export interface EasyClaMyCla {
   claManager?: boolean;
   /** Employer company name — ECLA only. */
   companyName?: string;
+  companySFID?: string;
+  cclaSignatureID?: string;
   /** Employer signing-entity name — ECLA only. */
   signingEntityName?: string;
   userID?: string;
@@ -735,4 +737,70 @@ export interface EasyClaEventList {
   NextKey?: string;
   ResultCount?: number;
   Events?: EasyClaEvent[];
+}
+
+export interface EasyClaGroupProject {
+  project_sfid?: string;
+  project_name?: string;
+  repositories_count?: number;
+}
+
+export interface EasyClaGroupSummary {
+  foundationLevelCLA?: boolean;
+  cla_group_id?: string;
+  cla_group_name?: string;
+  cla_group_description?: string;
+  ccla_enabled?: boolean;
+  ccla_requires_icla?: boolean;
+  icla_enabled?: boolean;
+  template_id?: string;
+  foundation_sfid?: string;
+  foundation_name?: string;
+  repositories_count?: number;
+  total_signatures?: number;
+  setup_completion_pct?: number;
+  project_list?: EasyClaGroupProject[];
+  icla_pdf_url?: string;
+  ccla_pdf_url?: string;
+}
+
+export interface EasyClaGroupSummaryList {
+  list?: EasyClaGroupSummary[];
+}
+
+export interface EasyClaTemplate {
+  ID?: string;
+  Name?: string;
+}
+
+export interface EasyClaProjectGithubRepository {
+  repository_id?: string;
+  repository_github_id?: number;
+  repository_name?: string;
+  cla_group_id?: string;
+  project_id?: string;
+  enabled?: boolean;
+  connection_status?: string;
+}
+
+export interface EasyClaProjectGithubOrganization {
+  github_organization_name?: string;
+  connection_status?: string;
+  auto_enabled?: boolean;
+  autoEnableCLAGroupID?: string;
+  autoEnabledCLAGroupName?: string;
+  branchProtectionEnabled?: boolean;
+  installationURL?: string | null;
+  repositories?: EasyClaProjectGithubRepository[] | null;
+}
+
+export interface EasyClaProjectGithubOrganizationList {
+  list?: EasyClaProjectGithubOrganization[];
+}
+
+export interface EasyClaGithubOrganization {
+  organizationName?: string;
+  organizationInstallationID?: number;
+  autoEnabled?: boolean;
+  branchProtectionEnabled?: boolean;
 }

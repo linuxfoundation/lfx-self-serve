@@ -28,6 +28,9 @@ import { CampaignActDialogComponent } from '../campaign-act-dialog/campaign-act-
 import { CampaignAdoptDialogComponent } from '../campaign-adopt-dialog/campaign-adopt-dialog.component';
 import { MonitoringTabComponent } from './monitoring-tab.component';
 
+/** Account totals with no delivery in the window: an empty list with these keeps the panel's empty state (#7189). */
+const NO_DELIVERY = { budgetDay: 0, spend: 0, impressions: 0, clicks: 0, conversions: 0, campaignCount: 0 };
+
 /**
  * The keyword totals strip, and specifically whether it says what it is.
  *
@@ -110,6 +113,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
             getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getLinkedInMonitor: vi.fn().mockReturnValue(of(null)),
             getRedditMonitor: vi.fn().mockReturnValue(of(null)),
             getMetaMonitor: vi.fn().mockReturnValue(of(null)),
@@ -416,6 +420,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
         {
           googleAccountOrigin: 'recorded_campaigns',
           message: 'This project has no Google Ads account bound of its own and no campaigns recorded yet, so there is no account to read.',
+          accountTotals: NO_DELIVERY,
         },
         []
       );
@@ -424,8 +429,18 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       );
     });
 
-    it('keeps the default empty-state text when the read gave no explanation', () => {
+    it('keeps the KPI strip and notes it when the totals show delivery but no campaign is listed (#7189)', () => {
       setMonitor({}, []);
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-kpis"]')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-empty-list-note"]')?.textContent?.trim()).toBe(
+        'No campaigns are enabled right now. Totals include campaigns that ran in this window.'
+      );
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-empty"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-table"]')).toBeNull();
+    });
+
+    it('keeps the default empty-state text when the read gave no explanation', () => {
+      setMonitor({ accountTotals: NO_DELIVERY }, []);
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-empty-message"]')?.textContent?.trim()).toBe(
         'No active campaigns found for the selected date range.'
       );
@@ -542,6 +557,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
             getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
           },
         },
@@ -797,6 +813,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       getRedditAccounts: vi.fn().mockReturnValue(of([{ key: 't2_legacy', label: 'LF Reddit (legacy)' }])),
       getMetaAccounts: vi.fn().mockReturnValue(of([{ key: 'act_1', label: 'LF Meta (legacy)' }])),
       getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+      getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
       getLinkedInMonitorData: vi.fn().mockReturnValue(of(null)),
       getRedditMonitorData: vi.fn().mockReturnValue(of(null)),
       getMetaMonitorData: vi.fn().mockReturnValue(of(null)),
@@ -863,18 +880,28 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
   });
 
   describe('flag on', () => {
-    it("fills each picker with the project's connection account, never the legacy lists", async () => {
+    // #7076: the connection's account first, then every account LFX lists; a pick is read account-wide.
+    it("fills each picker with the project's connection account, then the listed accounts, and reads a pick", async () => {
       await setup(allConnected);
       select('linkedin');
 
-      expect(service['getLinkedInAccounts']).not.toHaveBeenCalled();
-      expect(service['getRedditAccounts']).not.toHaveBeenCalled();
-      expect(service['getMetaAccounts']).not.toHaveBeenCalled();
-      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn']);
+      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn', '512345678|LF LinkedIn (legacy)']);
       expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('cncf', '700000001', 30, 'connection', true);
 
+      const picker = el('linkedin-account-select') as HTMLSelectElement;
+      picker.value = '512345678';
+      picker.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '512345678', 30, 'connection', true);
+
+      // A Retry re-reads the connections on the same foundation: the listed pick is restored, not dropped.
+      fixture.componentInstance['loadMonitorConnections']();
+      fixture.detectChanges();
+      expect((el('linkedin-account-select') as HTMLSelectElement).value).toBe('512345678');
+      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '512345678', 30, 'connection', true);
+
       select('meta');
-      expect(options('meta-account-select')).toEqual(['act_700000001|CNCF Meta']);
+      expect(options('meta-account-select')).toEqual(['act_700000001|CNCF Meta', 'act_1|LF Meta (legacy)']);
       expect(service['getMetaMonitorData']).toHaveBeenCalledWith('cncf', 'act_700000001', 30, 'connection', true);
     });
 
@@ -885,6 +912,25 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(el('platform-hubspot')).not.toBeNull();
       expect(el('platform-twitter')).not.toBeNull();
       expect(el('platform-twitter')?.textContent?.trim()).toBe('X Ads');
+    });
+
+    // #7076: X's discovery list joins its picker, a pick is read; a Google pick the list stops offering falls back.
+    it('reads a picked X account, and drops a Google pick the list no longer offers', async () => {
+      await setup(allConnected);
+      service['getTwitterAdsAccounts'].mockReturnValue(of({ accounts: [{ key: 'abc123', label: 'LF X' }], connection: allConnected.platforms.twitter }));
+      fixture.componentInstance['loadPickerAccountLists'](allConnected.platforms);
+      select('twitter');
+      expect(options('twitter-account-select')).toEqual(['18ce54d4x5t|18ce54d4x5t', 'abc123|LF X']);
+      const picker = el('twitter-account-select') as HTMLSelectElement;
+      picker.value = 'abc123';
+      picker.dispatchEvent(new Event('change'));
+      expect(service['getTwitterMonitorData']).toHaveBeenLastCalledWith('cncf', 'abc123', 30, true);
+
+      fixture.componentInstance['selectedGoogleAccountKey'].set('1000000001');
+      service['getGoogleAdsAccounts'].mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500, error: { error: 'boom' } })));
+      fixture.componentInstance['loadGoogleAccounts']();
+      expect(fixture.componentInstance['selectedGoogleAccountKey']()).toBe('');
+      expect(service['getMonitorData']).toHaveBeenLastCalledWith('cncf', 30, true, null);
     });
 
     it("reads the X connection's account from the X button", async () => {
@@ -1090,7 +1136,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(service['getMonitorConnections']).toHaveBeenCalledTimes(2);
       expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '700000001', 30, 'connection', true);
       expect(el('linkedin-error')).toBeNull();
-      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn']);
+      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn', '512345678|LF LinkedIn (legacy)']);
       expect(el('platform-microsoft')).not.toBeNull();
       expect(el('platform-hubspot')).not.toBeNull();
     });
@@ -1134,6 +1180,12 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('monitoring-google-account-1000000001')).toBe('CNCF Search (1000000001)');
       // An account with no label of its own is shown by id once, not as "id (id)".
       expect(text('monitoring-google-account-1000000002')).toBe('1000000002');
+
+      // A pick is read as the Google Ads panel's account, account-wide (#7076).
+      const picker = el('monitoring-google-account-select') as HTMLSelectElement;
+      picker.value = '1000000002';
+      picker.dispatchEvent(new Event('change'));
+      expect(service['getMonitorData']).toHaveBeenLastCalledWith('cncf', 30, true, '1000000002');
     });
 
     it('says so when the connection reaches no account', async () => {
@@ -1249,7 +1301,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       service['getGoogleAdsAccounts'].mockReturnValue(of([{ key: '1000000001', label: 'CNCF Search' }]));
       fixture.componentInstance['loadGoogleAccounts']();
       fixture.detectChanges();
-      expect(el('monitoring-google-accounts-list')).not.toBeNull();
+      expect(el('monitoring-google-account-select')).not.toBeNull();
 
       service['getMonitorConnections'].mockReturnValue(of({ viaCampaignService: false, platforms: {} }));
       fixture.componentInstance['loadMonitorConnections']();
@@ -1441,7 +1493,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       await setup(allConnected);
       select('microsoft');
 
-      expect(service['getMicrosoftMonitorData']).toHaveBeenCalledWith('cncf', '187654321', 30);
+      expect(service['getMicrosoftMonitorData']).toHaveBeenCalledWith('cncf', '187654321', 30, true);
       expect(options('microsoft-account-select')).toEqual(['187654321|CNCF Microsoft']);
       expect(text('microsoft-freshness')).toContain('Metrics as of');
       expect(text('microsoft-freshness')).toContain('covering 2026-09-13 → 2026-10-12');
@@ -1631,7 +1683,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
       expect(el('linkedin-campaign-row-0')).toBeNull();
       expect(el('linkedin-loading')).not.toBeNull();
-      expect(options('linkedin-account-select')).toEqual(['700000002|CNCF LinkedIn B']);
+      expect(options('linkedin-account-select')).toEqual(['700000002|CNCF LinkedIn B', '512345678|LF LinkedIn (legacy)']);
       expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '700000002', 30, 'connection', true);
 
       accountB.next(adPanel('Account B campaign'));
@@ -1704,7 +1756,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(options('linkedin-account-select')).toEqual([]);
     });
 
-    it('ignores a legacy account list that lands after the connection path took over', async () => {
+    it('keeps the connection account first when a legacy-path list lands after the connection path took over', async () => {
       const lateLinkedIn = new Subject<unknown>();
       const lateReddit = new Subject<unknown>();
       const lateMeta = new Subject<unknown>();
@@ -1724,11 +1776,11 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       fixture.detectChanges();
 
       select('linkedin');
-      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn']);
+      expect(options('linkedin-account-select')).toEqual(['700000001|CNCF LinkedIn', '512345678|LF LinkedIn (legacy)']);
       select('reddit');
-      expect(options('reddit-account-select')).toEqual(['t2_cncf|t2_cncf']);
+      expect(options('reddit-account-select')).toEqual(['t2_cncf|t2_cncf', 't2_legacy|LF Reddit (legacy)']);
       select('meta');
-      expect(options('meta-account-select')).toEqual(['act_700000001|CNCF Meta']);
+      expect(options('meta-account-select')).toEqual(['act_700000001|CNCF Meta', 'act_1|LF Meta (legacy)']);
     });
   });
 
@@ -1801,7 +1853,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
       expect(el(table)).toBeNull();
       expect(el(loading)).not.toBeNull();
-      expect(service[method]).toHaveBeenLastCalledWith(...(platform === 'hubspot' ? ['cncf', 7] : ['cncf', '187654321', 7]));
+      expect(service[method]).toHaveBeenLastCalledWith(...(platform === 'hubspot' ? ['cncf', 7] : ['cncf', '187654321', 7, true]));
     });
   });
 
@@ -1871,7 +1923,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
     it('says when the account has no campaigns', async () => {
       await setup(allConnected);
-      service['getMicrosoftMonitorData'].mockReturnValue(of(reportBacked({ campaigns: [] })));
+      service['getMicrosoftMonitorData'].mockReturnValue(of(reportBacked({ campaigns: [], accountTotals: NO_DELIVERY })));
       select('microsoft');
 
       expect(live()).toBe('No Microsoft Ads campaigns found for this account.');
@@ -1882,7 +1934,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       pulledAt: '2026-10-13T00:00:00.000Z',
       dateRange: { mode: 'last_30_days' },
       campaigns,
-      accountTotals: { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length },
+      accountTotals: campaigns.length > 0 ? { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length } : NO_DELIVERY,
       actionItems: [],
     });
     const legacyRow = (name: string): Record<string, unknown> => ({
@@ -1922,6 +1974,27 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(live()).toBe(`No active ${label} campaigns found for this account.`);
     });
 
+    // An account-wide read lists only enabled campaigns while its totals cover every campaign that ran (#7189).
+    it.each(['linkedin', 'reddit', 'meta', 'microsoft'])(
+      'keeps the %s KPI strip and notes it when the totals show delivery but no campaign is listed',
+      async (platform) => {
+        await setup(allConnected);
+        const delivered = { ...legacyPanel([]), accountTotals: { spend: 969.81, impressions: 39806, clicks: 142, conversions: 0, campaignCount: 0 } };
+        const method = { linkedin: 'getLinkedInMonitorData', reddit: 'getRedditMonitorData', meta: 'getMetaMonitorData', microsoft: 'getMicrosoftMonitorData' }[
+          platform
+        ]!;
+        service[method].mockReturnValue(of(platform === 'microsoft' ? reportBacked({ campaigns: [], accountTotals: delivered.accountTotals }) : delivered));
+        select(platform);
+
+        const note = 'No campaigns are enabled right now. Totals include campaigns that ran in this window.';
+        expect(el(`${platform}-kpi-strip`)).not.toBeNull();
+        expect(text(`${platform}-empty-list-note`)).toBe(note);
+        expect(el(`${platform}-empty`)).toBeNull();
+        expect(el(`${platform}-campaign-table`)).toBeNull();
+        expect(live()).toBe(note);
+      }
+    );
+
     it('says nothing while the panel shows a connection notice instead of a read', async () => {
       await setup({ ...allConnected, platforms: { ...allConnected.platforms, reddit: none('no_connection') } });
       select('reddit');
@@ -1951,7 +2024,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       pulledAt: '2026-10-13T00:00:00.000Z',
       dateRange: { mode: 'last_30_days' },
       campaigns,
-      accountTotals: { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length },
+      accountTotals: campaigns.length > 0 ? { spend: 10, impressions: 100, clicks: 5, conversions: 1, campaignCount: campaigns.length } : NO_DELIVERY,
       actionItems: [],
       systemAccountRead: {
         accountId,
@@ -1990,10 +2063,32 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
       expect(service[method]).toHaveBeenCalledWith('cncf', null, 30, 'connection', true);
       expect(el(`${platform}-connection-notice`)).toBeNull();
-      expect(el(`${platform}-account-select`)).toBeNull();
+      // "Default account" (the read names none) is selected first, ahead of the listed accounts (#7076).
+      expect(options(`${platform}-account-select`)[0]).toBe('|Default account');
       expect(text(`${platform}-system-account-note`)).toBe(
         `Read from ${label} account ${accountId} through the LF system account. This project has no ${label} account bound of its own, so only the campaigns created for it are shown.`
       );
+    });
+
+    it.each([
+      ['linkedin', 'getLinkedInMonitorData', 'LinkedIn Ads', '512345678'],
+      ['reddit', 'getRedditMonitorData', 'Reddit Ads', 't2_lfsystem'],
+      ['meta', 'getMetaMonitorData', 'Meta Ads', 'act_100000000000001'],
+    ])('drops the %s system-account note while the empty-list note shows (#7189)', async (platform, method, label, accountId) => {
+      await setup({ ...allConnected, platforms: { ...allConnected.platforms, [platform]: systemAccount } });
+      const panel = systemPanel([], accountId, label);
+      service[method].mockReturnValue(
+        of({
+          ...panel,
+          accountTotals: { spend: 969.81, impressions: 39806, clicks: 142, conversions: 0, campaignCount: 0 },
+          systemAccountRead: { ...(panel['systemAccountRead'] as Record<string, unknown>), accountWide: true },
+        })
+      );
+      select(platform);
+
+      expect(el(`${platform}-kpi-strip`)).not.toBeNull();
+      expect(text(`${platform}-empty-list-note`)).toBe('No campaigns are enabled right now. Totals include campaigns that ran in this window.');
+      expect(el(`${platform}-system-account-note`)).toBeNull();
     });
 
     it('shows that no campaigns are recorded yet, with no account to name, instead of asking an administrator', async () => {
@@ -2502,6 +2597,7 @@ describe.each([
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
             getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
           },
         },
@@ -2650,6 +2746,7 @@ describe('MonitoringTabComponent — campaign-service audience by platform', () 
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
             getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
           },
         },
@@ -2698,6 +2795,7 @@ describe('MonitoringTabComponent — shared-account restriction', () => {
       getRedditAccounts: vi.fn().mockReturnValue(of([{ key: 't2_legacy', label: 'LF Reddit (legacy)' }])),
       getMetaAccounts: vi.fn().mockReturnValue(of([{ key: 'act_1', label: 'LF Meta (legacy)' }])),
       getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+      getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
       getLinkedInMonitorData: vi.fn().mockReturnValue(of(null)),
       getRedditMonitorData: vi.fn().mockReturnValue(of(null)),
       getMetaMonitorData: vi.fn().mockReturnValue(of(null)),

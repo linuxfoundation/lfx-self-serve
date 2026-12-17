@@ -19,6 +19,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { formatNumber, hexToRgba, splitByPriority, type MarketingSplitByPriority } from '@lfx-one/shared/utils';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 
 import type { ChartData, ChartOptions } from 'chart.js';
 import type { BrandReachResponse, EngagedCommunitySizeResponse, MarketingKeyInsight, MarketingRecommendedAction } from '@lfx-one/shared/interfaces';
@@ -26,7 +27,7 @@ import type { BrandReachResponse, EngagedCommunitySizeResponse, MarketingKeyInsi
 @Component({
   selector: 'lfx-engaged-community-drawer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, DecimalPipe, DrawerModule, ChartComponent, TagComponent],
+  imports: [ButtonComponent, CardComponent, DecimalPipe, DrawerModule, DrawerOverlayDirective, ChartComponent, TagComponent],
   templateUrl: './engaged-community-drawer.component.html',
   styleUrl: './engaged-community-drawer.component.scss',
 })

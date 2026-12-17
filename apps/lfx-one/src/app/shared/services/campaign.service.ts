@@ -60,6 +60,7 @@ import {
   BulkKeywordActionResponse,
   CampaignBriefApproveResult,
   CampaignBriefLoadResult,
+  CampaignBriefMergeRequest,
   CampaignBriefOutput,
   CampaignBriefPersistResult,
   CampaignBriefRefineRequest,
@@ -73,6 +74,7 @@ import {
   CampaignCreateRequest,
   CampaignCreateResponse,
   CampaignDeliveryType,
+  CampaignEmailHeroImage,
   CampaignEmailSegment,
   CampaignSendWorkflowRequest,
   CampaignSendWorkflowResult,
@@ -147,6 +149,7 @@ import type {
   CampaignRecordResult,
   CampaignRefPlatform,
   CampaignServiceCampaign,
+  CampaignServiceAdStrength,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceKeywordTargeting,
@@ -163,7 +166,7 @@ import type {
   RedditKeywordMetricsResponse,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
-import { redditPixelsQueryParams } from '@lfx-one/shared/utils';
+import { libraryUploadRole, redditPixelsQueryParams } from '@lfx-one/shared/utils';
 import { extractErrorMessage, isTransientHttpError, retryTransientHttpError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import { strictHttpParams } from '@shared/utils/http-params.utils';
 import {
@@ -285,7 +288,8 @@ export class CampaignService {
     projectSlug: string,
     knownBriefId: string | null = null,
     knownEtag: string | null = null,
-    allowEtagFallback = false
+    allowEtagFallback = false,
+    merge: CampaignBriefMergeRequest | null = null
   ): Observable<CampaignBriefPersistResult> {
     // `brief_id` is sent only when this session has established ownership of that row, which on
     // this branch has TWO sources: the page loaded the brief from campaign-service, or it created
@@ -308,6 +312,11 @@ export class CampaignService {
         // precondition silently.
         params = params.set('etag_fallback', '1');
       }
+    }
+    // A merge save (#7313): the brief's platforms are added to the event's saved brief, see `mergeBriefPlatforms`.
+    if (merge !== null) {
+      params = params.set('merge_take', merge.take.join(',')).set('merge_event_fields', merge.eventFields);
+      if (merge.replace.length > 0) params = params.set('merge_replace', merge.replace.join(','));
     }
     return this.http.post<CampaignBriefPersistResult>('/api/campaigns/brief/persist', brief, { params });
   }
@@ -420,6 +429,21 @@ export class CampaignService {
     const body = { ...(stage ? { stage } : {}), ...(variant ? { variant } : {}), ...(segment ? { segment } : {}) };
     return this.http.post<GenerateEmailCopyResult>('/api/campaigns/email-copy', body, {
       params: new HttpParams().set('project', projectSlug).set('brief_id', briefId),
+    });
+  }
+
+  /**
+   * Upload the picked file as a survey or report email's hero image and get back the HubSpot-hosted copy.
+   *
+   * The body is the file's raw bytes typed with its own MIME type — the BFF route refuses anything but PNG, JPEG or GIF up
+   * to `CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES` and does the base64 encoding campaign-service's JSON wire needs. Project-scoped
+   * rather than brief-scoped, so `project` is the only query param: nothing is stored on a brief, and a hero can be chosen
+   * before any copy or brief exists. The caller keeps `url` and sends it as `hubspotConfig.heroImageUrl` when staging.
+   */
+  public uploadEmailHeroImage(file: Blob, projectSlug: string): Observable<CampaignEmailHeroImage> {
+    return this.http.post<CampaignEmailHeroImage>('/api/campaigns/email/hero-image', file, {
+      params: new HttpParams().set('project', projectSlug),
+      headers: { 'Content-Type': file.type },
     });
   }
 
@@ -720,12 +744,21 @@ export class CampaignService {
   }
 
   /**
-   * `accountWide` asks for every campaign on the account (#6209). Only the Monitor tab sends it; the server honours it
-   * only behind its flag and for a caller holding `global_marketing_ops` on the project, and the Optimize tab, whose
-   * levers act on the project's own campaigns, never does. The same holds for the LinkedIn, Reddit, Meta and X reads.
+   * `accountWide` asks for every campaign on the account (#6209), for any campaign manager while the server's flag is
+   * on (#7076); the Monitor and Optimize tabs both send it, as they do on the LinkedIn, Reddit, Meta, Microsoft and X
+   * reads. `accountKey` is the Google Ads account picked in either tab; null lets the server choose it, as before.
    */
-  public getMonitorData(projectSlug: string, days: number = 30, accountWide = false): Observable<CampaignMonitorResponse> {
-    return this.http.get<CampaignMonitorResponse>('/api/campaigns/monitor', { params: { project: projectSlug, days, ...this.accountWideParam(accountWide) } });
+  public getMonitorData(projectSlug: string, days: number = 30, accountWide = false, accountKey: string | null = null): Observable<CampaignMonitorResponse> {
+    return this.http.get<CampaignMonitorResponse>('/api/campaigns/monitor', {
+      // A picked account exists only with the cutover on, so it is marked as such: a flag-off pod refuses it (409)
+      // rather than answer with its own shared account under the picked one's name.
+      params: {
+        project: projectSlug,
+        days,
+        ...(accountKey ? { accountKey, ...this.monitorAccountSource('connection') } : {}),
+        ...this.accountWideParam(accountWide),
+      },
+    });
   }
 
   public getLinkedInAccounts(projectSlug: string): Observable<LinkedInAccount[]> {
@@ -1033,9 +1066,9 @@ export class CampaignService {
    * cutover flag is off. Report-backed: `metricsAsOf`, `metricsPending` and `metricsWindow*` say how
    * fresh the figures are, and on the first read every campaign is `fetchFailed` while the report builds.
    */
-  public getMicrosoftMonitorData(projectSlug: string, accountId: string, days: number = 30): Observable<ReportBackedMonitorResponse> {
+  public getMicrosoftMonitorData(projectSlug: string, accountId: string, days: number = 30, accountWide = false): Observable<ReportBackedMonitorResponse> {
     return this.http.get<ReportBackedMonitorResponse>('/api/campaigns/microsoft/monitor', {
-      params: { project: projectSlug, days, accountKey: accountId, ...this.monitorAccountSource('connection') },
+      params: { project: projectSlug, days, accountKey: accountId, ...this.monitorAccountSource('connection'), ...this.accountWideParam(accountWide) },
     });
   }
 
@@ -1209,6 +1242,17 @@ export class CampaignService {
   }
 
   /**
+   * The create capabilities with a brief's campaigns, or, for a `null` brief id, the capabilities alone (#7301): the list
+   * route with `capabilities_only=true`, which lists no campaigns.
+   */
+  public readBriefCapabilities(projectSlug: string, briefId: string | null): Observable<CampaignListResult> {
+    if (briefId !== null) return this.listBriefCampaigns(projectSlug, briefId);
+    return this.http.get<CampaignListResult>('/api/campaigns/list', {
+      params: new HttpParams().set('project', projectSlug).set('capabilities_only', 'true'),
+    });
+  }
+
+  /**
    * Reads campaign-service's own metrics for every campaign on one brief.
    *
    * `window` is deliberately optional and is NOT defaulted here. campaign-service resolves a
@@ -1252,6 +1296,38 @@ export class CampaignService {
     return this.http.get<CampaignServiceCampaignMetrics>(`/api/campaigns/${encodeURIComponent(campaignId)}/metrics`, { params }).pipe(
       catchError((error) => {
         console.error('Failed to read campaign live metrics', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Abandons ONE campaign whose create was left unresolved (#7148), so its slot can be created
+   * again. campaign-service touches nothing on the ad platform. `etag` is the row's `If-Match`. The
+   * error is logged and rethrown; the caller decides what the row shows.
+   */
+  public abandonCampaign(projectSlug: string, briefId: string, campaignId: string, etag: string): Observable<void> {
+    // `project` goes on the query, as on every sibling campaign write: requireCampaignManager scopes
+    // the caller to the project it reads from there.
+    const params = new HttpParams().set('project', projectSlug);
+    return this.http.post<void>(`/api/campaigns/${encodeURIComponent(campaignId)}/abandon`, { briefId, etag }, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to abandon campaign', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Reads Google's Ad Strength for ONE Google Ads campaign on a brief (#7137). Every read reaches
+   * Google, so the Implement tab calls it per row, only when the operator asks. The error is logged
+   * and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignAdStrength(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceAdStrength> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceAdStrength>(`/api/campaigns/${encodeURIComponent(campaignId)}/ad-strength`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign ad strength', error);
         return throwError(() => error);
       })
     );
@@ -1675,7 +1751,7 @@ export class CampaignService {
     );
   }
 
-  /** `accountWide=true` on a monitor read (#6209), or nothing. Only the Monitor tab ever asks for it. */
+  /** `accountWide=true` on a monitor read (#6209), or nothing. The Monitor and Optimize tabs ask for it (#7076). */
   private accountWideParam(accountWide: boolean): Record<string, string> {
     return accountWide ? { [MONITOR_ACCOUNT_WIDE_PARAM]: 'true' } : {};
   }
@@ -1735,7 +1811,8 @@ export class CampaignService {
         return EMPTY;
       }
       this.patchQueuedCreativeAsset(itemId, { status: 'uploading' });
-      return this.postCreativeAsset(file, queued.projectSlug, queued.briefId).pipe(
+      // A library image is stored as a logo or an ad image by its file name (#7040), so the asset plan keeps each out of the other's slots.
+      return this.postCreativeAsset(file, queued.projectSlug, queued.briefId, libraryUploadRole(queued.name, file.type)).pipe(
         // Backed off rather than retried at a fixed beat: a per-platform picker's upload can hold
         // the admission for several seconds, and two quick re-sends would both land inside it.
         this.retryCreativeAssetTransient(CREATIVE_ASSET_QUEUE_RETRIES),

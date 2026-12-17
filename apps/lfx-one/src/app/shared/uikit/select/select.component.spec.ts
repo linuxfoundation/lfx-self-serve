@@ -56,6 +56,7 @@ class SelectHostComponent {
   public readonly disabled = input<boolean>(false);
   public readonly required = input<boolean>(false);
   public readonly pill = input<boolean>(false);
+  public readonly panelMaxHeight = input<number>(320);
   public readonly prefixIcon = input<string>('');
   public readonly query = model<string>('');
   public readonly projects = input<string[]>(['Kubernetes', 'Envoy', 'Sigstore']);
@@ -122,6 +123,15 @@ describe('UiSelectComponent', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('caps the open list at 320px by default, or at the height given', async () => {
+    const panel = (): HTMLElement => document.querySelector('[data-testid="ui-select-panel"]') as HTMLElement;
+    await open();
+    expect(panel().style.maxHeight).toBe('320px');
+
+    await set('panelMaxHeight', 340);
+    expect(panel().style.maxHeight).toBe('340px');
   });
 
   it('is a select-only combobox named by its label', () => {

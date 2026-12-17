@@ -101,7 +101,12 @@ describe('GroupComposerComponent', () => {
         { provide: LensService, useValue: { clearContextLens } },
         {
           provide: MailingListService,
-          useValue: { getMailingListsByProject: getMailingLists, getMailingList: vi.fn(() => of(lists[0])), updateMailingList },
+          useValue: {
+            getMailingListsByProject: getMailingLists,
+            getMailingList: vi.fn(() => of(lists[0])),
+            getMailingListForEdit: vi.fn(() => of({ mailingList: lists[0], etag: null })),
+            updateMailingList,
+          },
         },
         { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
         { provide: UserService, useValue: { user: signal({ email: 'ada@acme.example', given_name: 'Ada', family_name: 'Lovelace' }) } },
@@ -385,7 +390,7 @@ describe('GroupComposerComponent', () => {
       repository: 'https://github.com/acme/repo',
     });
     expect(payload).not.toHaveProperty('mailing_list_uid');
-    expect(updateMailingList).toHaveBeenCalledWith('ml-1', expect.objectContaining({ committee_uid: 'new-group' }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-1', expect.objectContaining({ committee_uid: 'new-group' }), null);
     expect(bulkCreate).toHaveBeenCalledWith('new-group', [{ email: 'ada@acme.example', first_name: 'Ada', last_name: 'Lovelace', role: { name: 'Chair' } }], {
       skipNotification: true,
     });
@@ -404,7 +409,23 @@ describe('GroupComposerComponent', () => {
 
     expect(updateMailingList).toHaveBeenCalledWith(
       'ml-1',
-      expect.objectContaining({ committee_uid: 'new-group', sync_mode: 'auto_c_to_ml', committee_filters: [], committee_role_filters: [] })
+      expect.objectContaining({ committee_uid: 'new-group', sync_mode: 'auto_c_to_ml', committee_filters: [], committee_role_filters: [] }),
+      null
+    );
+  });
+
+  it('tells the user to link the list again when the link is refused with 412', async () => {
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    updateMailingList.mockReturnValue(throwError(() => ({ status: 412 })));
+    await openMembers();
+    fixture.componentInstance['form'].controls.mailing_list_uid.setValue('ml-1');
+
+    button('group-composer-create')?.click();
+    await flush();
+
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Group created with problems', description: expect.stringContaining('link it again from the group settings') })
     );
   });
 

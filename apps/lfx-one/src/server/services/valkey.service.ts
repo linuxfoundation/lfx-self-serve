@@ -777,6 +777,16 @@ export function buildCdpCompanySearchCacheKey(normalizedTerm: string): string {
   return `${keyPrefix()}:${CDP_COMPANY_CACHE_NAMESPACE}:search:${digest}`;
 }
 
+/**
+ * CDP typeahead cache key for one normalized term, `cdp-company:v1:typeahead:<digest>`: the all-users work-history
+ * company search, kept apart from the LF-staff `search` entries (a different row set: no small groups, B2B-linked
+ * companies included). Hashed like the search key, so a typed value can't corrupt the key.
+ */
+export function buildCdpCompanyTypeaheadCacheKey(normalizedTerm: string): string {
+  const digest = createHash('sha256').update(normalizedTerm).digest('hex').slice(0, 32);
+  return `${keyPrefix()}:${CDP_COMPANY_CACHE_NAMESPACE}:typeahead:${digest}`;
+}
+
 /** A project slug's v2 uid, for the CDP Projects `project#viewer` check; null for an unsafe slug (direct lookup). */
 export function buildCdpProjectUidCacheKey(projectSlug: string): string | null {
   if (!isFilterSafeIdentifier(projectSlug)) return null;

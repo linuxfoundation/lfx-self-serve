@@ -5,12 +5,20 @@ import { describe, expect, it } from 'vitest';
 
 import type { RedditTargetingListKey } from '../interfaces/campaign.interface';
 import {
+  redditBriefInterestSeed,
   redditTargetingListAddRefusal,
   redditTargetingListEntry,
   redditTargetingListHeld,
   redditTargetingListsCapability,
   redditTargetingListsInEffect,
 } from './campaign-reddit-targeting-lists.utils';
+
+describe('redditBriefInterestSeed', () => {
+  it('seeds an empty list, a fresh one each time', () => {
+    expect(redditBriefInterestSeed()).toEqual([]);
+    expect(redditBriefInterestSeed()).not.toBe(redditBriefInterestSeed());
+  });
+});
 
 describe('redditTargetingListsCapability', () => {
   it.each<[boolean | null, boolean]>([

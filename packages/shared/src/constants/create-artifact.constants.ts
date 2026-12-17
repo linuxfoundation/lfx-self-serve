@@ -4,64 +4,54 @@
 import { CreatableArtifactConfig, CreatableArtifactType } from '../interfaces/create-artifact.interface';
 
 /**
- * Type-selection entries for the rail "Create" quick-link menu + dialog. Array
- * order is the render order, and the menu draws a separator wherever `group`
- * changes between adjacent entries — so this list is the single source of truth
- * for both sequence and grouping.
- *
- * Sequence is a semantic grouping, not usage frequency:
- *  - Engage:   Meeting, Newsletter
- *  - Decide:   Vote, Survey
- *  - Organize: Group, Mailing List
+ * The Create dialog's types, in render order: the featured types (with a `featuredIcon`) as cards, then the others as a list below
+ * an "OR" divider. The step-2 type field lists all of them in this order.
  */
 export const CREATABLE_ARTIFACTS: CreatableArtifactConfig[] = [
   {
     type: 'meeting',
     label: 'Meeting',
-    description: 'Schedule a recurring or one-time meeting for a project.',
+    description: 'Schedule a one-time or recurring call.',
     icon: 'fa-light fa-calendar',
+    featuredIcon: 'fa-duotone fa-calendar-days',
     createRoute: '/meetings/create',
-    group: 'engage',
-  },
-  {
-    type: 'newsletter',
-    label: 'Newsletter',
-    description: 'Publish a newsletter to keep a project community informed.',
-    icon: 'fa-light fa-paper-plane',
-    createRoute: '/newsletters/create',
-    group: 'engage',
   },
   {
     type: 'vote',
     label: 'Vote',
-    description: 'Open a vote to reach a decision with a project community.',
+    description: 'Reach a community decision.',
     icon: 'fa-light fa-check-to-slot',
+    featuredIcon: 'fa-duotone fa-check-to-slot',
     createRoute: '/votes/create',
-    group: 'decide',
   },
   {
     type: 'survey',
     label: 'Survey',
-    description: 'Gather structured feedback from a project community.',
+    description: 'Gather structured feedback.',
     icon: 'fa-light fa-clipboard-list',
+    featuredIcon: 'fa-duotone fa-clipboard-list-check',
     createRoute: '/surveys/create',
-    group: 'decide',
   },
   {
     type: 'group',
     label: 'Group',
-    description: 'Create a group/committee to organize members around a project.',
+    description: 'Organize members around a project.',
     icon: 'fa-light fa-people-group',
     createRoute: '/groups/create',
-    group: 'organize',
+  },
+  {
+    type: 'newsletter',
+    label: 'Newsletter',
+    description: 'Keep your community informed.',
+    icon: 'fa-light fa-paper-plane',
+    createRoute: '/newsletters/create',
   },
   {
     type: 'mailing-list',
     label: 'Mailing List',
-    description: 'Set up a mailing list for project communications.',
+    description: 'Set up project communications.',
     icon: 'fa-light fa-envelope',
     createRoute: '/mailing-lists/create',
-    group: 'organize',
   },
 ];
 

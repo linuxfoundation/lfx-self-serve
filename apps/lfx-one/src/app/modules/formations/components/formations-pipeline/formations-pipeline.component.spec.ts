@@ -541,14 +541,14 @@ describe('FormationsPipelineComponent (#5475)', () => {
     expect(text).toContain('Lee Lead');
   });
 
-  it('links a row to the formation page whether or not it has a checklist', async () => {
+  it('links every row to the project Dashboard whether or not it has a checklist', async () => {
     await render();
 
-    expect(q('formations-pipeline-open-a')?.getAttribute('href')).toContain('/foundation/formations/alpha');
-    expect(q('formations-pipeline-open-b')?.getAttribute('href')).toContain('/foundation/formations/bravo');
+    expect(q('formations-pipeline-open-a')?.getAttribute('href')).toContain('/project/overview?project=alpha');
+    expect(q('formations-pipeline-open-b')?.getAttribute('href')).toContain('/project/overview?project=bravo');
   });
 
-  it('links a Disengaged row to the formation page, and an Archived row to its dashboard, on click and on the link', async () => {
+  it('links Disengaged and Archived rows to the project Dashboard, on click and on the link', async () => {
     await render(
       of(
         response([
@@ -559,7 +559,7 @@ describe('FormationsPipelineComponent (#5475)', () => {
     );
     await click(q('formations-pipeline-pills')!.querySelector('[data-testid="filter-pill-all"]'));
 
-    expect(q('formations-pipeline-open-dis')?.getAttribute('href')).toContain('/foundation/formations/dis-slug');
+    expect(q('formations-pipeline-open-dis')?.getAttribute('href')).toContain('/project/overview?project=dis-slug');
     expect(q('formations-pipeline-open-arc')?.getAttribute('href')).toContain('/project/overview');
     expect(q('formations-pipeline-open-arc')?.getAttribute('href')).toContain('project=arc-slug');
 
@@ -567,7 +567,7 @@ describe('FormationsPipelineComponent (#5475)', () => {
     const rows = fixture.componentInstance['displayRows']();
     fixture.componentInstance['onRowSelect']({ data: rows.find((r) => r.uid === 'dis')! });
     fixture.componentInstance['onRowSelect']({ data: rows.find((r) => r.uid === 'arc')! });
-    expect(navigate).toHaveBeenNthCalledWith(1, ['/foundation/formations', 'dis-slug'], { queryParamsHandling: 'preserve' });
+    expect(navigate).toHaveBeenNthCalledWith(1, ['/project/overview'], { queryParams: { project: 'dis-slug' } });
     expect(navigate).toHaveBeenNthCalledWith(2, ['/project/overview'], { queryParams: { project: 'arc-slug' } });
   });
 

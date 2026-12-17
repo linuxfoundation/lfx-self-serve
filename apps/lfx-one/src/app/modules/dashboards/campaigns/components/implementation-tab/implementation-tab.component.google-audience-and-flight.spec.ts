@@ -5,7 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS } from '@lfx-one/shared/constants';
+import { DEFAULT_GOOGLE_DAILY_BUDGET_USD, GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -14,13 +14,14 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
-  DISPLAY_COMPLETE,
-  SEED_KEYWORD,
   configureGoogleTab,
+  DISPLAY_COMPLETE,
+  giveDemandGenAudience,
   restoreGoogleDraft,
+  SEED_KEYWORD,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -138,6 +139,16 @@ describe('ImplementationTabComponent google audience segments', () => {
     c['addGoogleAudienceSegment'](LIST_B);
 
     expect(c['googleAudienceSegmentsPayload']()).toEqual({ campaignAudienceSegments: [LIST_A, LIST_B] });
+  });
+
+  it('sends a picked excluded list as searchExcludedAudienceSegments beside the observed ones, never one list on both sides (#7134)', STATE_ONLY, () => {
+    const c = seedAudience({ includeSearch: true });
+    c['addGoogleAudienceSegment'](LIST_A);
+    c['onGoogleExcludedUserListPicked'](LIST_B);
+    expect(c['addGoogleAudienceSegment'](LIST_B)).toBe(false);
+    c['onGoogleExcludedUserListPicked'](LIST_A);
+
+    expect(c['googleAudienceSegmentsPayload']()).toEqual({ campaignAudienceSegments: [LIST_A], searchExcludedAudienceSegments: [LIST_B] });
   });
 
   it('says the lists apply to the whole campaign', () => {
@@ -413,6 +424,8 @@ describe('ImplementationTabComponent google request with no targeting touched', 
   ])('sends the same %s request it sent before', STATE_ONLY, async (channel, patch) => {
     const createCampaign = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: 'job-1' }) as never);
     const c = seedChannel(fixture, patch);
+    // A Demand Gen create is held without an audience (#7219), so that row sets demographics, its one extra key.
+    if (channel === 'demand-gen') giveDemandGenAudience(c);
     fixture.detectChanges();
 
     c['submit']();
@@ -432,6 +445,7 @@ describe('ImplementationTabComponent google request with no targeting touched', 
         headlines: ['Join us at KubeCon'],
         descriptions: ['Register today for KubeCon EU 2026.'],
         geoTargets: ['US'],
+        ...(channel === 'demand-gen' ? { demandGenDemographics: { genders: ['FEMALE'] } } : {}),
         // English by default (#6451), the one difference from the request sent before languages existed.
         languages: ['EN'],
         platforms: ['google-ads'],
@@ -627,7 +641,7 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
   // PR #5389 review: the end date is one control every platform's create reads, so the Google floor may
   // move it only when Google is the brief's only platform.
   it.each([
-    ['a Meta-only brief', ['meta-ads']],
+    // A brief without Google gives Google no share of the total (#6993), so only a brief with Google and another platform seeds its floor.
     ['a Google and Meta brief', ['google-ads', 'meta-ads']],
   ])('keeps the event end date for %s, seeding the Google floor instead of shortening', STATE_ONLY, (_label, platforms) => {
     seed('March 15-17, 2099', 1000, platforms);
@@ -636,6 +650,13 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
     expect(form.endDate).toBe('2099-03-15');
     expect(form.budgetUsd).toBe(1);
     expect(component()['googleBudgetOverPlan']()).toBe(true);
+  });
+
+  it('gives Google no share of the total on a brief without Google (#6993)', STATE_ONLY, () => {
+    seed('March 15-17, 2099', 1000, ['meta-ads']);
+
+    expect(component()['campaignForm'].getRawValue().budgetUsd).toBe(DEFAULT_GOOGLE_DAILY_BUDGET_USD);
+    expect(component()['googleBudgetOverPlan']()).toBe(false);
   });
 
   it('says the flight spends more than the brief plans beside the Google budget', () => {

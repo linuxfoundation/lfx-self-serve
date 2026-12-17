@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { buildCertificateFileName, buildVisaLetterFileName, isBackfillEventSource } from './event.utils';
+import { buildCertificateFileName, buildVisaLetterFileName, isBackfillEventSource, isValidCompanyWebsite, normalizeCompanyWebsite } from './event.utils';
 
 describe('isBackfillEventSource', () => {
   it('matches the canonical value', () => {
@@ -175,5 +175,49 @@ describe('buildVisaLetterFileName', () => {
     const fileName = buildVisaLetterFileName('x'.repeat(400), 'Jane Doe', 'evt-1');
     expect(fileName.length).toBeLessThanOrEqual(150);
     expect(fileName.endsWith('-jane-doe.pdf')).toBe(true);
+  });
+});
+
+describe('normalizeCompanyWebsite', () => {
+  it.each([
+    ['https://www.acme-motors.example/', 'acme-motors.example'],
+    ['http://acme-motors.example', 'acme-motors.example'],
+    ['www.acme-motors.example', 'acme-motors.example'],
+    ['acme-motors.example', 'acme-motors.example'],
+    ['  https://acme-motors.example/about?x=1#top  ', 'acme-motors.example'],
+    ['HTTPS://WWW.Acme-Motors.example:8443/', 'acme-motors.example'],
+    ['corp.k8s.example/', 'corp.k8s.example'],
+  ])('reduces %s to %s', (website, expected) => {
+    expect(normalizeCompanyWebsite(website)).toBe(expected);
+  });
+});
+
+describe('isValidCompanyWebsite', () => {
+  it.each([
+    ['acme-motors.example'],
+    ['https://www.acme-motors.example/about'],
+    ['blog.vendor-corp.example'],
+    ['corp.k8s.example'],
+    ['httpie.example'],
+    ['awwwards.example'],
+    ['HTTPS://Acme-Motors.example'],
+  ])('accepts %s', (website) => {
+    expect(isValidCompanyWebsite(website)).toBe(true);
+  });
+
+  it.each([
+    [''],
+    ['not a website'],
+    ['https://'],
+    ['acme-motors'],
+    ['ftp://acme-motors.example'],
+    ['mailto:ops@acme-motors.example'],
+    ['ops@acme-motors.example'],
+    ['https://ops@acme-motors.example'],
+    ['acme-motors.example:8080'],
+    ['-acme.example'],
+    [`https://${'a'.repeat(250)}.example`],
+  ])('refuses %j', (website) => {
+    expect(isValidCompanyWebsite(website)).toBe(false);
   });
 });

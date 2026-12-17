@@ -3,11 +3,12 @@
 
 import { Clipboard } from '@angular/cdk/clipboard';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Meeting, MeetingHomeRow, MeetingSummaryDialogData, PastMeetingSummary } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeExportService } from '../../services/meetings-home-export.service';
@@ -41,6 +42,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
   let showToast: ReturnType<typeof vi.fn>;
   let update: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<unknown>>>;
   let approve: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<unknown>>>;
+  let readEtag: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<{ summary: unknown; etag: string | null }>>>;
   let copy: ReturnType<typeof vi.fn>;
   let download: ReturnType<typeof vi.fn>;
 
@@ -53,7 +55,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
       providers: [
         { provide: DIALOG_DATA, useValue: { row, summary, onChange, ...options } },
         { provide: DialogRef, useValue: { id: 'synthetic-dialog', close } },
-        { provide: MeetingService, useValue: { updatePastMeetingSummary: update, approvePastMeetingSummary: approve } },
+        { provide: MeetingService, useValue: { updatePastMeetingSummary: update, approvePastMeetingSummary: approve, getPastMeetingSummaryForEdit: readEtag } },
         { provide: UiToastService, useValue: { show: showToast } },
         { provide: Clipboard, useValue: { copy } },
         { provide: MeetingsHomeExportService, useValue: { download } },
@@ -85,6 +87,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
     showToast = vi.fn();
     update = vi.fn().mockReturnValue(of({}));
     approve = vi.fn().mockReturnValue(of({}));
+    readEtag = vi.fn().mockReturnValue(of({ summary: buildSummary(), etag: '4' }));
     copy = vi.fn().mockReturnValue(true);
     download = vi.fn();
   });
@@ -236,11 +239,68 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
       editor.dispatchEvent(new Event('input'));
       await click(fixture, 'meetings-home-dialog-summary-save');
 
-      expect(update).toHaveBeenCalledWith('synthetic-meeting-occ', 's-1', { edited_content: 'New notes' });
+      // The ETag read when the second edit started is what the save carries.
+      expect(readEtag).toHaveBeenLastCalledWith('synthetic-meeting-occ', 's-1');
+      expect(update).toHaveBeenCalledWith('synthetic-meeting-occ', 's-1', { edited_content: 'New notes' }, '4');
       expect(onChange).toHaveBeenCalledWith({ ...summary, summary_data: { ...summary.summary_data, edited_content: 'New notes' } });
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Summary updated successfully' }));
       expect(query(fixture, 'meetings-home-dialog-summary-editor')).toBeNull();
       expect(query(fixture, 'meetings-home-dialog-summary-content')?.textContent?.trim()).toBe('New notes');
+    });
+
+    it('seeds the editor from the same read that supplies the ETag when the list was stale', async () => {
+      readEtag.mockReturnValue(of({ summary: buildSummary({ summary_data: { ...buildSummary().summary_data, edited_content: 'Newer text' } }), etag: '9' }));
+      const fixture = await render(buildRow(true), buildSummary());
+
+      await click(fixture, 'meetings-home-dialog-summary-edit');
+      const editor = query(fixture, 'meetings-home-dialog-summary-editor')?.querySelector('textarea') as HTMLTextAreaElement;
+      expect(editor.value).toBe('Newer text');
+      await click(fixture, 'meetings-home-dialog-summary-save');
+
+      expect(update).toHaveBeenCalledWith('synthetic-meeting-occ', 's-1', { edited_content: 'Newer text' }, '9');
+    });
+
+    it('keeps the editor locked until the edit-start read lands', async () => {
+      const read$ = new Subject<{ summary: unknown; etag: string | null }>();
+      readEtag.mockReturnValue(read$);
+      const fixture = await render(buildRow(true), buildSummary());
+
+      await click(fixture, 'meetings-home-dialog-summary-edit');
+      const save = query(fixture, 'meetings-home-dialog-summary-save')?.querySelector('button') as HTMLButtonElement;
+      expect(save.disabled).toBe(true);
+      save.click();
+      expect(update).not.toHaveBeenCalled();
+
+      read$.next({ summary: buildSummary(), etag: '4' });
+      await fixture.whenStable();
+      expect(save.disabled).toBe(false);
+    });
+
+    it('closes the editor with an error toast when the edit-start read fails', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      readEtag.mockReturnValue(throwError(() => new Error('boom')));
+      const fixture = await render(buildRow(true), buildSummary());
+
+      await click(fixture, 'meetings-home-dialog-summary-edit');
+
+      expect(query(fixture, 'meetings-home-dialog-summary-editor')).toBeNull();
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }));
+      consoleError.mockRestore();
+    });
+
+    it('keeps the ETag after a 412 so a retry of the stale draft is refused again', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      update.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
+      const fixture = await render(buildRow(true), buildSummary());
+
+      await click(fixture, 'meetings-home-dialog-summary-edit');
+      await click(fixture, 'meetings-home-dialog-summary-save');
+      await click(fixture, 'meetings-home-dialog-summary-save');
+
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(update.mock.calls[0][3]).toBe('4');
+      expect(update.mock.calls[1][3]).toBe('4');
+      consoleError.mockRestore();
     });
 
     it('does not save a blank summary', async () => {

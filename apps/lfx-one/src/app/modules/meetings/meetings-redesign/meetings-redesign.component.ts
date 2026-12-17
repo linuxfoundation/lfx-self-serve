@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Overlay } from '@angular/cdk/overlay';
+import { CdkScrollable } from '@angular/cdk/scrolling';
 import { isPlatformBrowser, Location, NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
@@ -82,6 +83,7 @@ import { MeetingsHomeStore } from './services/meetings-home.store';
 @Component({
   selector: 'lfx-meetings-redesign',
   imports: [
+    CdkScrollable,
     NgTemplateOutlet,
     UiTabsComponent,
     UiSearchInputComponent,

@@ -3,11 +3,18 @@
 
 import type { MEETING_ALLOWED_VOTING_STATUSES } from '../constants/committees.constants';
 import type { PUBLIC_SELF_REGISTRATION_RESPONSE_KEYS } from '../constants/meeting-registrant.constants';
-import type { MEETING_COMPOSER_SECTIONS, MEETING_REMOVAL_SOURCES, PAST_MEETING_SORT, MEETING_FEATURE_BY_KEY } from '../constants/meeting.constants';
+import type {
+  MEETING_COMPOSER_SECTIONS,
+  MEETING_REMOVAL_SOURCES,
+  PAST_MEETING_SORT,
+  MEETING_FEATURE_BY_KEY,
+  PUBLIC_MEETING_INCLUDE_GUEST_FACTS,
+  PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
+} from '../constants/meeting.constants';
 import type { PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS } from '../constants/public-live-meeting.constants';
 import type { PUBLIC_ANONYMOUS_PAST_MEETING_KEYS } from '../constants/public-past-meeting.constants';
 import type { ArtifactVisibility, MeetingType, MeetingVisibility, RecurrenceType, CancelOnCommitteeRemoval } from '../enums';
-import type { TagSeverity } from './components.interface';
+import type { BadgeSeverity, TagSeverity } from './components.interface';
 import type { MeetingAttachment, PresignAttachmentResponse } from './meeting-attachment.interface';
 import type { UiChoiceboxIconTone } from './uikit.interface';
 
@@ -387,10 +394,29 @@ export interface Meeting {
    */
   invited_via_committee?: boolean;
   /**
-   * Total registrant count. `GET /public/api/meetings/:id` sets it for an invitee who is not an
-   * organizer, so they see how many are invited even when the guest list is hidden from them.
+   * Total registrant count. Public meeting detail sets it for non-organizer invitees by default, and for
+   * organizers and invitees with `include=join_page`, from the count-only query so the join page can show
+   * how many are invited without loading the guest list. Unset when the count query fails.
    */
   registrant_count?: number;
+  /**
+   * The meeting's host-flagged registrants (response only), with `include=join_page` on public meeting detail.
+   * Only organizers or email/username invitees (including primary-email fallback) of a meeting that shares
+   * its guest list receive it; verified-alias-only invitees do not. Public past-meeting detail also sets it, from the
+   * host participants, for organizers and the people on the participant list. Unset when the query fails.
+   */
+  roster_hosts?: MeetingHostCandidate[];
+  /**
+   * Whether the viewer may open the guest list (response only), with `include=join_page` on public meeting detail's
+   * full-access tiers: organizers, or email/username invitees (including primary-email fallback) of a meeting that shares
+   * its guest list. False for a verified-alias-only invitee, whom `/my-meeting-registrants` gives an empty list. Unset elsewhere.
+   */
+  can_view_guests?: boolean;
+  /**
+   * Series timeline for a recurring meeting (response only). Public meeting detail with `include=join_page`
+   * sets it on full-access tiers with the same body as `/occurrences`. Unset when the query fails.
+   */
+  series_timeline?: PublicMeetingOccurrencesResponse;
   /** Count fields (response only) — omitted when list endpoints skip per-meeting enrichment; callers must handle undefined. */
   individual_registrants_count?: number;
   /** Count fields (response only) — omitted when list endpoints skip per-meeting enrichment; callers must handle undefined. */
@@ -434,7 +460,8 @@ export interface Meeting {
   /** Effective viewer's active registration UIDs, enriched by /api/user/meetings only.
    * An empty array confirms no active registration; undefined means enrichment was unavailable. */
   my_registrant_ids?: string[];
-  /** Viewer's RSVPs from active registrations (/api/user/meetings only); [] confirms none, undefined means unavailable. */
+  /** Viewer's RSVPs from active registrations, enriched by /api/user/meetings and public meeting detail with
+   * `include=join_page` for invitees when invite responses are enabled; [] confirms none, undefined means unavailable. */
   my_rsvps?: MeetingRsvp[];
   /** Project name — populated on query-service list payloads; on the authenticated detail
    * response (`GET /api/meetings/:uid`) it is populated via BFF enrichment and is
@@ -469,6 +496,8 @@ export interface MeetingOccurrence {
   duration: number;
   /** Occurrence status ("available" or "cancel") */
   status?: string;
+  /** Cancellation flag on the query-service `v1_meeting` index, where `status` is unset */
+  is_cancelled?: boolean;
   /** Total registrant count for this occurrence */
   registrant_count?: number;
   /** "Yes" responses for this occurrence; set by the v1_meeting index only */
@@ -928,6 +957,10 @@ export interface MeetingRegistrantWithState extends MeetingRegistrant {
   rsvpStatus?: RsvpResponse;
   /** Added through "Add myself"; the only guest whose LFID and avatar go on the create body */
   selfAdded?: boolean;
+  /** Set by the composer when the organizer explicitly toggles Meeting Host, so a duplicate-mode guest-load retry can tell a real edit from an untouched default even when the edited value equals the default */
+  hostEdited?: boolean;
+  /** Set by the composer when the organizer explicitly changes attendance, so a duplicate-mode guest-load retry can tell a real edit from an untouched default even when the edited value equals the default */
+  attendanceEdited?: boolean;
 }
 
 /**
@@ -1280,6 +1313,10 @@ export interface PastMeeting extends Meeting {
   ai_summary_awaiting_approval?: boolean;
   /** Uid of the summary those flags describe — /api/user/past-meetings?include=artifacts only, set with `has_ai_summary` */
   ai_summary_uid?: string;
+  /** Whether the organizer deleted the recording — /api/user/past-meetings?include=artifacts only */
+  recording_deleted?: boolean;
+  /** Whether the organizer deleted the AI summary — /api/user/past-meetings?include=artifacts only */
+  ai_summary_deleted?: boolean;
 }
 
 /** Angular router target for navigating to a specific meeting occurrence. */
@@ -1802,11 +1839,77 @@ export interface RecordingFile {
   platform_meeting_id: string;
 }
 
+/** A past meeting artifact an organizer can delete. */
+export type PastMeetingArtifactKind = 'recording' | 'transcript' | 'summary';
+
+/** How a past meeting artifact is named in buttons, tooltips and confirmations. */
+export interface PastMeetingArtifactCopy {
+  /** Sentence-start name, e.g. "AI summary". */
+  title: string;
+  /** Mid-sentence name, e.g. "AI summary" or "recording". */
+  noun: string;
+}
+
+/** Confirmation copy for deleting one past meeting artifact. */
+export interface PastMeetingArtifactDeleteConfirmation {
+  header: string;
+  message: string;
+  acceptLabel: string;
+}
+
+/**
+ * Deletion marker on a past meeting artifact. lfx-v2-meeting-service keeps the indexed record after an
+ * organizer deletes the artifact, with its links and content stripped, so the UI can say it was deleted.
+ */
+export interface PastMeetingArtifactTombstone {
+  /** When the organizer deleted the artifact; absent while it exists. */
+  deleted_at?: string;
+  /** The organizer who deleted it; the index keeps only these fields, never the email or profile picture. */
+  deleted_by?: PastMeetingArtifactDeletedBy;
+}
+
+/** User reference of the organizer who deleted a past meeting artifact, as lfx-v2-meeting-service indexes it. */
+export interface PastMeetingArtifactDeletedBy {
+  user_id?: string;
+  username?: string;
+  name?: string;
+}
+
+/** One past meeting artifact an organizer asked to delete. */
+export interface PastMeetingArtifactDeleteRequest {
+  kind: PastMeetingArtifactKind;
+  /** Past meeting resource id (`meeting_and_occurrence_id` when set). */
+  pastMeetingUid: string;
+  /** Uid of the summary; required when `kind` is `summary`. */
+  summaryUid?: string;
+}
+
+/** The artifacts an organizer can restore: Zoom has no restore for an AI summary, so only the recording and the transcript. */
+export type PastMeetingArtifactRestoreKind = Exclude<PastMeetingArtifactKind, 'summary'>;
+
+/** One deleted past meeting artifact an organizer asked to restore. */
+export interface PastMeetingArtifactRestoreRequest {
+  kind: PastMeetingArtifactRestoreKind;
+  /** Past meeting resource id (`meeting_and_occurrence_id` when set). */
+  pastMeetingUid: string;
+}
+
+/** Review status badge on a past meeting's AI summary button, e.g. "Approved" or "Pending". */
+export interface PastMeetingSummaryStatusBadge {
+  label: string;
+  severity: BadgeSeverity;
+}
+
+/** What an artifact dialog closes with once the organizer deleted its artifact. */
+export interface PastMeetingArtifactDeletedResult {
+  deleted: PastMeetingArtifactKind;
+}
+
 /**
  * Past meeting recording information
  * @description Recording data for a completed past meeting
  */
-export interface PastMeetingRecording {
+export interface PastMeetingRecording extends PastMeetingArtifactTombstone {
   /** Unique identifier for the recording */
   uid: string;
   /** Past meeting UID this recording belongs to */
@@ -1835,7 +1938,7 @@ export interface PastMeetingRecording {
  * separate query-service resource (v1_past_meeting_transcript) from recordings —
  * they are NOT part of PastMeetingRecording.recording_files.
  */
-export interface PastMeetingTranscript {
+export interface PastMeetingTranscript extends PastMeetingArtifactTombstone {
   /** Resource id (equals meeting_and_occurrence_id for transcripts) */
   id?: string;
   /** Original meeting UID */
@@ -1917,7 +2020,7 @@ export interface ZoomSummaryConfig {
  * Past meeting summary information
  * @description AI-generated summary data for a completed past meeting
  */
-export interface PastMeetingSummary {
+export interface PastMeetingSummary extends PastMeetingArtifactTombstone {
   /** Unique identifier for the summary */
   uid: string;
   /** Original meeting UID */
@@ -2213,6 +2316,9 @@ export interface PublicPastMeetingResponse {
  */
 export type PublicAnonymousLiveMeeting = Partial<Pick<Meeting, (typeof PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS)[number]>>;
 
+/** An `include` value of public meeting detail; `join_page` carries the guest facts too (#6978). */
+export type PublicMeetingInclude = typeof PUBLIC_MEETING_INCLUDE_JOIN_PAGE | typeof PUBLIC_MEETING_INCLUDE_GUEST_FACTS;
+
 /**
  * Response from the public live/upcoming meeting endpoint.
  * @description Returns meeting details with tiered access — `full_access` indicates whether the
@@ -2393,6 +2499,8 @@ export interface PublicCalendarMeeting {
   recurrence: MeetingRecurrence | null;
   /** Agenda; only on live-series rows of non-restricted meetings, matching `GET /public/api/meetings/:id` */
   description?: string;
+  /** RFC3339 start of the next upcoming occurrence with schedule edits applied; live-series rows only. Anchors date expansion when `occurrences` is empty. */
+  next_occurrence_start_time?: string;
   /** Occurrence timestamps and status only — no titles, descriptions, or registrant counts; see `isMeetingOccurrenceCancelled` for cancelled ones */
   occurrences?: MeetingOccurrenceSummary[];
   /** Cancelled occurrence IDs from the live series (10-digit Unix-second keys) */
@@ -2449,8 +2557,8 @@ export interface MeetingAttachmentOperationResults {
   links: { successes: MeetingAttachment[]; failures: { linkName: string; error: unknown }[] };
 }
 
-/** Whether the meeting composer is creating a new meeting or editing an existing one. */
-export type MeetingComposerMode = 'create' | 'edit';
+/** Whether the meeting composer is creating a new meeting, editing an existing one, or duplicating a past/existing one into a new draft. */
+export type MeetingComposerMode = 'create' | 'edit' | 'duplicate';
 
 /**
  * Identifier of a meeting composer section.
@@ -2553,8 +2661,18 @@ export interface MeetingComposerInitOptions {
  */
 export interface MeetingComposerContext {
   mode: MeetingComposerMode;
-  /** Required in edit mode — the meeting being edited. */
+  /**
+   * Required in edit mode — the meeting being edited.
+   * @description Also used by duplicate mode when the source is an upcoming (live) meeting;
+   * use `sourcePastMeetingUid` instead when the source is a past meeting.
+   */
   meetingUid?: string;
+  /**
+   * Duplicate mode only: the past meeting record to seed the form from, when the source is a
+   * past meeting rather than a live one. Guests are still fetched from the source's live
+   * `meeting_id`, not from past-meeting attendance.
+   */
+  sourcePastMeetingUid?: string;
   /** Group/committee the meeting is scoped to; in create mode it pre-fills and locks the committees field. */
   committeeUid?: string;
   /**
@@ -2595,6 +2713,15 @@ export interface MeetingComposerScopeNote {
   title: string;
   /** Saved start of the meeting or occurrence; absent for a series. */
   label?: string;
+}
+
+/** An occurrence moved off its pattern date, as the composer's whole-series save warning lists it. */
+export interface MeetingComposerMovedOccurrence {
+  occurrenceId: string;
+  /** Short date it was scheduled on, in the meeting's time zone. */
+  originalDate: string;
+  /** Short date it was moved to. */
+  currentDate: string;
 }
 
 /** What the redesigned composer's delete dialog shows about the meeting it deletes. */

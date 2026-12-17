@@ -4,19 +4,20 @@
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
-import { RICH_EDITOR_TOOLBAR_BUTTONS } from '@lfx-one/shared/constants';
+import { MEETING_MESSAGE_EDITOR_TOOLBAR_BUTTONS, RICH_EDITOR_TOOLBAR_BUTTONS } from '@lfx-one/shared/constants';
 import { describe, expect, it, vi } from 'vitest';
 import { RichEditorComponent } from './rich-editor.component';
 
 // These pin the settings that keep tiptap 3 behaving like tiptap 2 for saved content. Without them,
 // clicking into an untouched form, or patching its value from code, marks the form dirty.
 
-async function render(value: string) {
+async function render(value: string, toolbarButtons?: typeof RICH_EDITOR_TOOLBAR_BUTTONS) {
   const form = new FormGroup({ body: new FormControl(value) });
   TestBed.configureTestingModule({ providers: [{ provide: PLATFORM_ID, useValue: 'browser' }] });
   const fixture = TestBed.createComponent(RichEditorComponent);
   fixture.componentRef.setInput('form', form);
   fixture.componentRef.setInput('control', 'body');
+  if (toolbarButtons) fixture.componentRef.setInput('toolbarButtons', toolbarButtons);
   fixture.detectChanges();
   // afterNextRender starts lazy TipTap imports; await them rather than racing a polling timeout.
   await vi.dynamicImportSettled();
@@ -27,7 +28,7 @@ async function render(value: string) {
   if (!editor) {
     throw new Error('editor did not initialize');
   }
-  return { form, control: form.controls.body, component, editor };
+  return { form, control: form.controls.body, component, editor, fixture };
 }
 
 describe('RichEditorComponent', () => {
@@ -74,5 +75,13 @@ describe('RichEditorComponent', () => {
     editor.commands.selectAll();
     component['runCommand'](clear);
     expect(control.value).toBe('<p>item</p>');
+  });
+
+  it('shows only the toolbar buttons it is given', async () => {
+    const { fixture } = await render('<p>hi</p>', MEETING_MESSAGE_EDITOR_TOOLBAR_BUTTONS);
+    const ids = Array.from(fixture.nativeElement.querySelectorAll('[role="toolbar"] button')).map((button) =>
+      (button as HTMLElement).getAttribute('data-testid')
+    );
+    expect(ids).toEqual(['rich-editor-bold', 'rich-editor-italic', 'rich-editor-link', 'rich-editor-bulletList']);
   });
 });

@@ -1,0 +1,41 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-card data-testid="mailing-list-documents-card">
+  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4">
+    <h3 class="text-sm font-medium" data-testid="mailing-list-documents-title">
+      Documents
+      @if (!loading() && !loadFailed()) {
+        ({{ documents().length }})
+      }
+    </h3>
+    <div class="w-full md:w-72">
+      <lfx-input-text
+        [form]="filterForm"
+        control="search"
+        placeholder="Search documents..."
+        icon="fa-light fa-search"
+        styleClass="w-full"
+        size="small"
+        data-testid="mailing-list-documents-search">
+      </lfx-input-text>
+    </div>
+  </div>
+
+  @if (loadFailed()) {
+    <p class="text-sm text-gray-500 py-6 text-center" role="alert" data-testid="mailing-list-documents-error">
+      Documents could not be loaded. Please refresh the page to try again.
+    </p>
+  } @else {
+    <lfx-documents-table
+      [documents]="filteredDocuments()"
+      [loading]="loading()"
+      [showFoundation]="false"
+      [showOrigin]="false"
+      (documentRename)="onDocumentRename($event)"
+      (documentDelete)="onDocumentDelete($event)"
+      testIdPrefix="mailing-list-documents"
+      [emptyMessage]="searchQuery() ? 'No documents match your search' : 'No documents have been shared on this list yet'">
+    </lfx-documents-table>
+  }
+</lfx-card>

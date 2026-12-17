@@ -48,8 +48,20 @@ const unhideProgramHandler = vi.fn((_req: express.Request, res: express.Response
   res.status(204).end();
 });
 
+const mentorRequestsHandler = vi.fn((_req: express.Request, res: express.Response) => {
+  res.status(204).end();
+});
+
 const enrollTemplateHandler = vi.fn((_req: express.Request, res: express.Response) => {
   res.json({ name: 'Example Program' });
+});
+
+const activityHandler = vi.fn((_req: express.Request, res: express.Response) => {
+  res.json({ data: [] });
+});
+
+const activityAccessHandler = vi.fn((_req: express.Request, res: express.Response) => {
+  res.json({ canView: true });
 });
 
 // Records what the raw parser left on `req.body`, which is what the real controller's 415 and empty-body checks read.
@@ -63,7 +75,10 @@ vi.mock('../controllers/mentorship-admin.controller', () => ({
     public updateProgram = updateProgramHandler;
     public hideProgram = hideProgramHandler;
     public unhideProgram = unhideProgramHandler;
+    public setMentorRequests = mentorRequestsHandler;
     public getEnrollTemplate = enrollTemplateHandler;
+    public getProgramActivity = activityHandler;
+    public getProgramActivityAccess = activityAccessHandler;
     public uploadProgramLogo = logoHandler;
     public updateApplicationNote = noteHandler;
     public updateProgramMentor = mentorHandler;
@@ -191,6 +206,31 @@ describe('mentorship admin router — program hide and unhide impersonation gate
   });
 });
 
+describe('mentorship admin router — accept mentor requests impersonation gate', () => {
+  const putSetting = (): Promise<Response> =>
+    fetch(`${baseUrl}/api/mentorship/admin/programs/${PROGRAM_ID}/mentor-requests`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accept: true }),
+    });
+
+  it('refuses the setting with 403 while impersonating and never reaches the controller', async () => {
+    const res = await putSetting();
+
+    expect(res.status).toBe(403);
+    expect(mentorRequestsHandler).not.toHaveBeenCalled();
+  });
+
+  it('admits the setting when not impersonating', async () => {
+    impersonatingStub = false;
+
+    const res = await putSetting();
+
+    expect(res.status).toBe(204);
+    expect(mentorRequestsHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('mentorship admin router — mentor invite impersonation gate', () => {
   const postInvite = (): Promise<Response> =>
     fetch(`${baseUrl}/api/mentorship/admin/programs/${PROGRAM_ID}/mentors`, {
@@ -285,6 +325,18 @@ describe('mentorship admin router — GET /programs/:programId/enroll-template',
 
     expect(res.status).toBe(200);
     expect(enrollTemplateHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('mentorship admin router — GET /programs/:programId/activity', () => {
+  it('reaches each activity read while impersonating, the access route on its own handler', async () => {
+    const access = await fetch(`${baseUrl}/api/mentorship/admin/programs/${PROGRAM_ID}/activity/access`);
+    const activity = await fetch(`${baseUrl}/api/mentorship/admin/programs/${PROGRAM_ID}/activity?action=term-closed`);
+
+    expect(access.status).toBe(200);
+    expect(activity.status).toBe(200);
+    expect(activityAccessHandler).toHaveBeenCalledTimes(1);
+    expect(activityHandler).toHaveBeenCalledTimes(1);
   });
 });
 

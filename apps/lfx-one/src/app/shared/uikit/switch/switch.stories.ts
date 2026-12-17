@@ -13,7 +13,7 @@ const meta: Meta<UiSwitchComponent> = {
   subcomponents: { UiSwitchOptionComponent },
   argTypes: { size: { control: 'inline-radio', options: ['tiny', 'small', 'medium'] } },
   decorators: [moduleMetadata({ imports: [UiSwitchOptionComponent, ReactiveFormsModule] })],
-  args: { ariaLabel: 'View', size: 'medium', name: '', disabled: false, value: 'source' },
+  args: { ariaLabel: 'View', size: 'medium', name: '', disabled: false, collapseToSelect: false, value: 'source' },
   render: (args) => ({
     props: args,
     template: `
@@ -71,6 +71,22 @@ export const WithIconAndLabel: Story = {
         <lfx-ui-switch-option value="source" label="Source" icon="fa-light fa-code" />
         <lfx-ui-switch-option value="output" label="Output" icon="fa-light fa-eye" />
       </lfx-ui-switch>`,
+  }),
+};
+/** Options too wide for the host turn into a select of the same size; drag the frame's edge to see it switch back. Counts read `Active (3)` in the select. */
+export const CollapseToSelect: Story = {
+  args: { ariaLabel: 'Status', size: 'small', value: 'active', collapseToSelect: true },
+  render: (args) => ({
+    props: args,
+    template: `
+      <div class="w-[200px] resize-x overflow-hidden">
+        <lfx-ui-switch ${argsToTemplate(args)}>
+          <lfx-ui-switch-option value="all" label="All" [count]="9" />
+          <lfx-ui-switch-option value="active" label="Active" [count]="3" />
+          <lfx-ui-switch-option value="ended" label="Ended" [count]="6" />
+          <lfx-ui-switch-option value="archived" label="Archived" [count]="0" />
+        </lfx-ui-switch>
+      </div>`,
   }),
 };
 export const NothingChosen: Story = { args: { value: null } };

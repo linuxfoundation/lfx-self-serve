@@ -11,8 +11,6 @@ import {
   MAX_ORG_TRAINING_GROUPS_PAGE_SIZE,
   ORG_LENS_EMPLOYEE_VIEW,
   ORG_TRAINING_COMPANY_QUERY_PARAM,
-  ORG_TRAINING_FILTER_KEYS,
-  ORG_TRAINING_VIEW_QUERY_PARAMS,
   VALID_ORG_TRAINING_GROUPS_SORT_FIELDS,
   VALID_ORG_TRAINING_TAB_IDS,
 } from '@lfx-one/shared/constants';
@@ -23,9 +21,8 @@ import type {
   OrgTrainingGroupStatus,
   OrgTrainingStats,
   OrgTrainingTabId,
-  OrgTrainingViewState,
 } from '@lfx-one/shared/interfaces';
-import { orgTrainingStatsQuery, parseOrgTrainingViewState } from '@lfx-one/shared/utils';
+import { orgTrainingStatsQuery } from '@lfx-one/shared/utils';
 import { isOrgRollUpSegment } from '@lfx-one/shared/utils/org-lens-url.utils';
 import { NextFunction, Request, Response } from 'express';
 
@@ -33,6 +30,7 @@ import { ServiceValidationError } from '../errors';
 import { assertOrgLensRead, getOrgLensViewMode, type OrgLensReadQualification } from '../helpers/org-lens-read-access.helper';
 import { resolveOrgLensRollUp } from '../helpers/org-lens-roll-up.helper';
 import { assertWellFormedOrgTrainingFilterValue } from '../helpers/org-training-filter.helper';
+import { parseOrgTrainingViewStateQuery } from '../helpers/org-training-view-query.helper';
 import { assertOrgUid } from '../helpers/org-uid.helper';
 import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
 import { getStringQueryParam, parseOffsetPagination } from '../helpers/validation.helper';
@@ -40,20 +38,6 @@ import { logger } from '../services/logger.service';
 import { OrgLensTrainingService } from '../services/org-lens-training.service';
 
 type OrgTrainingReadTarget = { family: OrgTrainingFamilyScope } | { orgUid: string; qualification: OrgLensReadQualification };
-
-/**
- * Range, filters and groupBy of the shared Training / Trainees view; the same allow-list rules as the URL. A filter value that
- * can only be malformed (not one string, over the length cap, or holding a control character other than a tab) is a 400 here, before the URL
- * rules would silently cut it; any other value is the service's to compare with the organization's own values.
- */
-function parseViewState(req: Request, operation: string): OrgTrainingViewState {
-  for (const filter of ORG_TRAINING_FILTER_KEYS) {
-    const param = ORG_TRAINING_VIEW_QUERY_PARAMS[filter];
-    const raw = req.query[param];
-    if (raw !== undefined) assertWellFormedOrgTrainingFilterValue(raw, param, operation, 'filter');
-  }
-  return parseOrgTrainingViewState((param) => getStringQueryParam(req, param));
-}
 
 function parseTab(req: Request, operation: string): OrgTrainingTabId {
   const raw = getStringQueryParam(req, 'tab');
@@ -80,7 +64,7 @@ export class OrgLensTrainingController {
 
     try {
       const target = await this.readTarget(req, orgUid, operation);
-      const query = orgTrainingStatsQuery(parseViewState(req, operation));
+      const query = orgTrainingStatsQuery(parseOrgTrainingViewStateQuery(req, operation));
       const fullResponse =
         'family' in target
           ? await this.service.getFamilyTrainingStats(req, target.family, query)
@@ -105,6 +89,29 @@ export class OrgLensTrainingController {
     }
   }
 
+  /** GET /api/orgs/:orgUid/lens/training/monthly?range&…: the Overview Education charts' 24-month trend over the same pairs as `stats`, plus company in a roll-up */
+  public async getTrainingMonthly(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const orgUid = req.params['orgUid'];
+    const operation = 'get_org_lens_training_monthly';
+    const startTime = logger.startOperation(req, operation, { org_uid: orgUid });
+
+    try {
+      const target = await this.readTarget(req, orgUid, operation);
+      const query = orgTrainingStatsQuery(parseOrgTrainingViewStateQuery(req, operation));
+      const response =
+        'family' in target
+          ? await this.service.getFamilyTrainingMonthly(target.family, query)
+          : await this.service.getTrainingMonthly(target.orgUid, query, target.qualification);
+
+      logger.success(req, operation, startTime, { org_uid: orgUid, time_range: query.range, month_count: response.monthlyLabels.length });
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /** GET /api/orgs/:orgUid/lens/training/filter-options?range */
   public async getFilterOptions(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];
@@ -113,7 +120,7 @@ export class OrgLensTrainingController {
 
     try {
       const target = await this.readTarget(req, orgUid, operation);
-      const { range } = parseViewState(req, operation);
+      const { range } = parseOrgTrainingViewStateQuery(req, operation);
       const response =
         'family' in target
           ? await this.service.getFamilyFilterOptions(req, target.family, range)
@@ -137,7 +144,7 @@ export class OrgLensTrainingController {
     try {
       const target = await this.readTarget(req, orgUid, operation);
 
-      const state = parseViewState(req, operation);
+      const state = parseOrgTrainingViewStateQuery(req, operation);
       const tab = parseTab(req, operation);
       const { pageSize, offset } = parseOffsetPagination(req, {
         defaultPageSize: DEFAULT_ORG_TRAINING_GROUPS_PAGE_SIZE,
@@ -186,7 +193,7 @@ export class OrgLensTrainingController {
           ? await this.rollUpDrawerAccount(req, orgUid, operation)
           : await this.orgTarget(req, orgUid, operation).then((target) => ({ accountId: target.orgUid, qualification: target.qualification }));
 
-      const state = parseViewState(req, operation);
+      const state = parseOrgTrainingViewStateQuery(req, operation);
       const tab = parseTab(req, operation);
 
       // '' is a real value (the group of pairs without the attribute), so only an absent param is rejected.

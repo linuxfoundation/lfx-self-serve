@@ -7,11 +7,11 @@ Admins and mentors manage a mentee's tasks the same way, so both program details
 
 ## Routes
 
-| Method | Path                                 | Controller method  | Page                                                                                         |
-| ------ | ------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------- |
-| POST   | `/api/mentorship/tasks`              | `createTasks`      | Create task on admin Current Mentees; Create and Create Group Task on the mentor Mentees tab |
-| PATCH  | `/api/mentorship/tasks/:taskId`      | `updateTask`       | Edit and the status select on an expanded task row, on every page that shows the task panel  |
-| GET    | `/api/mentorship/tasks/:taskId/file` | `downloadTaskFile` | Download on the mentee task row, the expanded task panel and the mentor Tasks tab            |
+| Method | Path                                 | Controller method  | Page                                                                                                                                                          |
+| ------ | ------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/mentorship/tasks`              | `createTasks`      | Create task on admin Current Mentees; Create and Create Group Task on the mentor Mentees tab                                                                  |
+| PATCH  | `/api/mentorship/tasks/:taskId`      | `updateTask`       | Edit and the status select on an expanded task row, on every page that shows the task panel                                                                   |
+| GET    | `/api/mentorship/tasks/:taskId/file` | `downloadTaskFile` | Download on the mentee task row, the expanded task panel and the mentor Tasks tab; the `/mentorship/files/:taskId` page behind the mentee export's file links |
 
 The two writes are behind `blockDuringImpersonation`; the download is a read, so it stays open. All use the caller's bearer token. `taskId` must be a UUID; anything else is a 400. The mentee's own file upload and removal live on the mentee router (see [Submission files](#submission-files)).
 

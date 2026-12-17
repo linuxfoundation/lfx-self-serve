@@ -6,7 +6,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
 import { GroupLinkState, GroupsPageGroup, GroupsTableRow, MemberImportTableStatus, UiTableColumn } from '@lfx-one/shared/interfaces';
-import { getGroupCommands, getGroupRoleLabel } from '@lfx-one/shared/utils';
+import { getGroupCommands, getGroupRoleLabel, splitGroupName } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -118,14 +118,10 @@ export class GroupsTableComponent {
       this.groups().map((group) => {
         const behavioralClass = group.behavioralClass ?? 'other';
         const display = group.classDisplay ?? BEHAVIORAL_CLASS_CONFIG[behavioralClass];
-        // The last word goes with the role badge, so the badge never wraps away from the name.
-        const name = group.name.trim();
-        const lastSpace = name.lastIndexOf(' ');
         return {
           uid: group.uid,
           group,
-          nameLead: name.slice(0, lastSpace + 1),
-          nameLast: name.slice(lastSpace + 1),
+          ...splitGroupName(group.name),
           description: group.description?.trim() ?? '',
           typeLabel: group.category?.trim() || display.label,
           typeIcon: display.icon,

@@ -20,7 +20,7 @@ import {
 } from '@lfx-one/shared/constants';
 import type { OrgDropdownOption, OrgLensTimeRange, OrgTrainingFilterOptions, OrgTrainingFilters, OrgTrainingViewState } from '@lfx-one/shared/interfaces';
 import { hasOrgTrainingFilter, parseOrgTrainingViewState, serializeOrgTrainingViewState } from '@lfx-one/shared/utils';
-import { AccountContextService } from '@shared/services/account-context.service';
+import { OrgOverviewCompanyService } from '@shared/services/org-overview-company.service';
 import { OrgLensTrainingService } from '@shared/services/org-lens-training.service';
 import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, filter, map, Observable, of, pairwise, startWith, switchMap } from 'rxjs';
 
@@ -53,7 +53,7 @@ const OPTIONS_PENDING: OrgTrainingFilterOptionsLoad = { options: null, failed: f
   templateUrl: './org-training-filter-bar.component.html',
 })
 export class OrgTrainingFilterBarComponent {
-  private readonly accountContext = inject(AccountContextService);
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly trainingService = inject(OrgLensTrainingService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -80,7 +80,8 @@ export class OrgTrainingFilterBarComponent {
   private readonly queryParamMap = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   private readonly state: Signal<OrgTrainingViewState> = computed(() => parseOrgTrainingViewState((key) => this.queryParamMap().get(key)));
   private readonly range: Signal<OrgLensTimeRange> = computed(() => this.state().range);
-  private readonly orgUid: Signal<string> = computed(() => this.accountContext.selectedAccount().uid ?? '');
+  // The company on screen: the selected account, or a CDP company on its People → Trainees tab (lfx-self-serve#2092).
+  private readonly orgUid: Signal<string> = computed(() => this.lensCompany.company().lensKey);
   /** Re-reads the options of the current org and range (the inline Retry). */
   private readonly optionsRetry$ = new BehaviorSubject<void>(undefined);
   private readonly optionsLoad: Signal<OrgTrainingFilterOptionsLoad> = this.initOptions();

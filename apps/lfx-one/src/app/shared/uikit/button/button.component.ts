@@ -71,6 +71,8 @@ export class UiButtonComponent {
   public readonly ariaLabel = input<string>('');
   /** Writes `aria-expanded` on the inner element for a button that shows or hides content, such as `lfx-ui-show-more`. Leave `null` for no attribute. Not used with `menu` or `popover`, whose triggers set it. */
   public readonly ariaExpanded = input<boolean | null>(null);
+  /** Writes `aria-haspopup` on a plain button that opens a menu or listbox it does not own, such as a PrimeNG popup menu; leave `null` for no attribute. Not used with `link`, `menu` or `popover`. */
+  public readonly ariaHaspopup = input<'menu' | 'listbox' | 'dialog' | null>(null);
   /** Writes `aria-controls` on the inner element: the id of the content this button shows or hides. Not used with `menu` or `popover`. */
   public readonly ariaControls = input<string>('');
   /** Writes `aria-pressed` on a plain button that toggles; leave `null` for no attribute. Not used with `link`, `menu` or `popover`. */
@@ -205,9 +207,8 @@ export class UiButtonComponent {
       const variants = {
         primary:
           'border-transparent bg-ui-accent-500 text-ui-white hover:bg-[color-mix(in_srgb,var(--ui-accent-500)_86%,var(--ui-slate-900))] active:bg-[color-mix(in_srgb,var(--ui-accent-500)_76%,var(--ui-slate-900))]',
-        secondary: 'border-ui-neutral-alpha-300 bg-ui-background-100 text-ui-neutral-900 hover:bg-ui-neutral-alpha-50 active:bg-ui-neutral-alpha-100',
-        'secondary-accent':
-          'border-ui-accent-300 bg-ui-background-100 text-ui-accent-500 hover:border-ui-accent-500 hover:bg-ui-accent-100 active:border-ui-accent-500 active:bg-ui-accent-200',
+        secondary: 'border-ui-neutral-alpha-300 bg-transparent text-ui-neutral-900 hover:bg-ui-neutral-alpha-50 active:bg-ui-neutral-alpha-100',
+        'secondary-accent': 'border-ui-accent-500 bg-transparent text-ui-accent-500 hover:bg-ui-accent-100 active:bg-ui-accent-200',
         tertiary: 'border-transparent bg-transparent text-ui-neutral-900 hover:bg-ui-neutral-alpha-50 active:bg-ui-neutral-alpha-100',
         'tertiary-accent': 'border-transparent bg-transparent text-ui-accent-500 hover:bg-ui-accent-100 active:bg-ui-accent-200',
         danger:

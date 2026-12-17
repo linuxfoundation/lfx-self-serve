@@ -3,6 +3,7 @@
 
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MAILING_LIST_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MailingListAudienceAccess, MailingListSyncMode } from '@lfx-one/shared/enums';
 import type { GroupsIOMailingList } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
@@ -38,6 +39,7 @@ describe('MailingListSyncSettingsComponent', () => {
   let fixture: ComponentFixture<MailingListSyncSettingsComponent>;
   let updateMailingList: ReturnType<typeof vi.fn>;
   let getMailingListsByCommittee: ReturnType<typeof vi.fn>;
+  let getMailingListForEdit: ReturnType<typeof vi.fn>;
   let messageAdd: ReturnType<typeof vi.fn>;
 
   const render = async (
@@ -68,13 +70,14 @@ describe('MailingListSyncSettingsComponent', () => {
             : of(options.updateResult ?? mailingList)
         );
     getMailingListsByCommittee = vi.fn(() => of(options.siblingLists ?? []));
+    getMailingListForEdit = vi.fn(() => of({ mailingList, etag: null }));
     messageAdd = vi.fn();
 
     await TestBed.configureTestingModule({
       imports: [MailingListSyncSettingsComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(options.flagEnabled ?? true)) } },
-        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee } },
+        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee, getMailingListForEdit } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -122,7 +125,8 @@ describe('MailingListSyncSettingsComponent', () => {
         service_id: baseList.service_uid,
         committee_uid: 'committee-1',
         sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST,
-      })
+      }),
+      null
     );
   });
 
@@ -140,7 +144,7 @@ describe('MailingListSyncSettingsComponent', () => {
 
     // Reverting to `committees?.[0]` would write committee-1 here and still pass every other test
     // in this file, since they all use a single-committee fixture (dealako #4899 review).
-    expect(updateMailingList).toHaveBeenCalledWith('list-1', expect.objectContaining({ committee_uid: 'committee-2' }));
+    expect(updateMailingList).toHaveBeenCalledWith('list-1', expect.objectContaining({ committee_uid: 'committee-2' }), null);
   });
 
   it('disables the toggle when another mailing list already syncs with this committee', async () => {
@@ -159,6 +163,32 @@ describe('MailingListSyncSettingsComponent', () => {
 
     expect(consoleErrorSpy).toHaveBeenCalled();
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+    consoleErrorSpy.mockRestore();
+  });
+
+  it('does not write, and shows the stale-record message, when the committee was unlinked after the snapshot', async () => {
+    await render(baseList);
+    getMailingListForEdit.mockReturnValueOnce(of({ mailingList: { ...baseList, committees: [] }, etag: '3' }));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    fixture.componentInstance['onToggleChange'](false);
+    await fixture.whenStable();
+
+    expect(updateMailingList).not.toHaveBeenCalled();
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
+    consoleErrorSpy.mockRestore();
+  });
+
+  it('treats a fresh record that omits committees as unlinked and does not write', async () => {
+    await render(baseList);
+    getMailingListForEdit.mockReturnValueOnce(of({ mailingList: { ...baseList, committees: undefined } as GroupsIOMailingList, etag: '3' }));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    fixture.componentInstance['onToggleChange'](false);
+    await fixture.whenStable();
+
+    expect(updateMailingList).not.toHaveBeenCalled();
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
     consoleErrorSpy.mockRestore();
   });
 
@@ -310,13 +340,14 @@ describe('MailingListSyncSettingsComponent', () => {
     const flagEnabled = signal(false);
     updateMailingList = vi.fn(() => of(baseList));
     getMailingListsByCommittee = vi.fn(() => of([]));
+    getMailingListForEdit = vi.fn(() => of({ mailingList: baseList, etag: null }));
     messageAdd = vi.fn();
 
     await TestBed.configureTestingModule({
       imports: [MailingListSyncSettingsComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => flagEnabled) } },
-        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee } },
+        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee, getMailingListForEdit } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -339,6 +370,7 @@ describe('MailingListSyncSettingsComponent', () => {
     TestBed.resetTestingModule();
     updateMailingList = vi.fn(() => of(baseList));
     getMailingListsByCommittee = vi.fn(() => throwError(() => new Error('upstream down')));
+    getMailingListForEdit = vi.fn(() => of({ mailingList: baseList, etag: null }));
     messageAdd = vi.fn();
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -346,7 +378,7 @@ describe('MailingListSyncSettingsComponent', () => {
       imports: [MailingListSyncSettingsComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
-        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee } },
+        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee, getMailingListForEdit } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -395,7 +427,7 @@ describe('MailingListSyncSettingsComponent', () => {
       imports: [MailingListSyncSettingsComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
-        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee } },
+        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee, getMailingListForEdit } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -450,7 +482,7 @@ describe('MailingListSyncSettingsComponent', () => {
       imports: [MailingListSyncSettingsComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
-        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee } },
+        { provide: MailingListService, useValue: { updateMailingList, getMailingListsByCommittee, getMailingListForEdit } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     }).compileComponents();
@@ -532,6 +564,18 @@ describe('MailingListSyncSettingsComponent', () => {
     );
   });
 
+  it('hands the Sync Now dialog ref to its host, so a host drawer can hold off closing', async () => {
+    await render(baseList);
+    const ref = { onClose: new Subject() };
+    vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue(ref as never);
+    const opened: unknown[] = [];
+    fixture.componentInstance.dialogOpened.subscribe((dialog) => opened.push(dialog));
+
+    fixture.componentInstance['onSyncNow']();
+
+    expect(opened).toEqual([ref]);
+  });
+
   it('prefers the just-saved top-level sync_mode over a stale committees[] entry (cursor/greptile/copilot/lfx-one #5790 round 2 review)', async () => {
     // save() patches only the top-level `sync_mode` and never touches `committees[]`, so right after
     // a save the nested entry below is stale (still MANUAL) while the top-level field already carries
@@ -569,7 +613,7 @@ describe('MailingListSyncSettingsComponent', () => {
 
     fixture.componentInstance['onToggleChange'](false);
 
-    expect(updateMailingList).toHaveBeenCalledWith('list-1', expect.objectContaining({ committee_uid: 'committee-2' }));
+    expect(updateMailingList).toHaveBeenCalledWith('list-1', expect.objectContaining({ committee_uid: 'committee-2' }), null);
   });
 
   it('does not open the Sync Now dialog when no committee is resolved', async () => {

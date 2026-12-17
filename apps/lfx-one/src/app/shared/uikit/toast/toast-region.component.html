@@ -4,6 +4,7 @@
 <!-- `||` on purpose: a 0 from the service falls back to the default, so only errors stay. -->
 @for (toast of items(); track toast.id) {
   <lfx-ui-toast
+    [attr.data-dd-privacy]="toast.mask ? 'mask' : null"
     [variant]="toast.variant ?? 'default'"
     [description]="toast.description ?? ''"
     [actions]="toast.actions ?? []"

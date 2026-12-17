@@ -4,7 +4,7 @@ description: Request a visa support letter to help international attendees obtai
 audience: [all]
 product_area: Events
 tags: [events, visa-letters, visa, travel, attendance]
-last_updated: 2026-12-05
+last_updated: 2026-12-14
 intercom_collection: Events
 ---
 
@@ -35,7 +35,7 @@ Enter your details exactly as they appear on your passport so the letter is issu
 - Attendee type
 - Who is paying for your accommodation
 - The city of the embassy or consulate where you will apply
-- Your company
+- Your company, which you search for by name and choose from the list. If it isn't listed, choose **+ Add** at the bottom of the list, enter its **Company URL** and **Company Name**, and choose **Add**. The new company is selected for you. If another company already uses that website's domain, you're told which one, so you can go back and choose it.
 - The mailing address to use on the invitation letter
 
 ## After you submit

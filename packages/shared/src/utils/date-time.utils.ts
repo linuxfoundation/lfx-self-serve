@@ -365,6 +365,46 @@ export function startOfTodayInTimezone(timezone: string): Date {
 }
 
 /**
+ * First instant (epoch ms) of the calendar day after `nowMs`'s local date in `timeZone` (#6220) — where the viewer's "today" ends.
+ * @description `fromZonedTime` is the fast path. A zone that skips local midnight (America/Santiago's DST start) has no 00:00, and
+ * `fromZonedTime` then lands in the previous day, so a candidate is accepted only when it falls on the next local date and the
+ * millisecond before it does not; otherwise the boundary is binary-searched within six hours of the candidate. An invalid zone
+ * falls back to UTC.
+ */
+export function getStartOfNextDayInTimezone(nowMs: number, timeZone: string): number {
+  try {
+    const start = startOfNextLocalDay(nowMs, timeZone);
+    if (Number.isFinite(start)) return start;
+  } catch {
+    // Invalid zone: fall through to UTC.
+  }
+  return startOfNextLocalDay(nowMs, 'UTC');
+}
+
+function startOfNextLocalDay(nowMs: number, zone: string): number {
+  const localDate = (ms: number): string => formatInTimeZone(ms, zone, 'yyyy-MM-dd');
+  const [year, month, day] = localDate(nowMs).split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  const candidate = fromZonedTime(`${next}T00:00:00`, zone).getTime();
+  if (!Number.isFinite(candidate)) return Number.NaN;
+  // ISO dates compare correctly as strings.
+  if (localDate(candidate) >= next && localDate(candidate - 1) < next) return candidate;
+
+  const searchWindowMs = 6 * 60 * 60 * 1000;
+  let before = candidate - searchWindowMs;
+  let after = candidate + searchWindowMs;
+  while (after - before > 1) {
+    const mid = Math.floor((before + after) / 2);
+    if (localDate(mid) >= next) {
+      after = mid;
+    } else {
+      before = mid;
+    }
+  }
+  return after;
+}
+
+/**
  * Parses a 12-hour time string and returns hours and minutes.
  * Returns null for out-of-range input (e.g. '25:99 PM') — a 12-hour clock has hours 1–12, minutes 0–59.
  * Trimmed and anchored to mirror validTimeFormat(): callers like draft save bypass form validators,
@@ -891,6 +931,17 @@ export function formatRelativeTime(date: Date): string {
   return `${diffDay} day${diffDay === 1 ? '' : 's'} ago`;
 }
 
+/** Compact age for timelines: "Today", "3d ago", "2w ago", "5mo ago", "1y ago". */
+export function formatCompactRelativeTime(date: Date, now: Date = new Date()): string {
+  const days = Math.floor((now.getTime() - date.getTime()) / MS_IN_DAY);
+  if (!Number.isFinite(days)) return '';
+  if (days < 1) return 'Today';
+  if (days < 7) return `${days}d ago`;
+  if (days < 30) return `${Math.floor(days / 7)}w ago`;
+  if (days < 365) return `${Math.floor(days / 30)}mo ago`;
+  return `${Math.floor(days / 365)}y ago`;
+}
+
 /** Short date label for range previews, e.g. "Apr 18, 2026". */
 export function formatShortDate(date: Date): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -1036,7 +1087,10 @@ export function formatIsoDateShortLabel(iso: string | null | undefined): string 
 
 /** `formatIsoDateLabel`, with a `'Not set'` fallback for an absent date — shared by the project dashboard's Formation subtitle and the Formation sidebar card (GH-1955). */
 export function formatAnnouncementDateLabel(date: string | null | undefined): string {
-  return date ? formatIsoDateLabel(date) : 'Not set';
+  if (!date) return 'Not set';
+  // The summary read sends a UTC-midnight timestamp ("2026-06-01T00:00:00Z"); keep its calendar date as-is, so no timezone shifts it.
+  const calendarDate = /^(\d{4}-\d{2}-\d{2})T/.exec(date)?.[1];
+  return formatIsoDateLabel(calendarDate ?? date);
 }
 
 /**

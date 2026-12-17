@@ -12,6 +12,7 @@ import { buildCampaignSettingsDrift } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { campaignSettingsReadErrorMessage } from '@shared/utils/campaign-optimize-error.utils';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
 /**
@@ -27,7 +28,7 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
  */
 @Component({
   selector: 'lfx-campaign-settings-drawer',
-  imports: [ButtonComponent, DatePipe, DrawerModule, TagComponent],
+  imports: [ButtonComponent, DatePipe, DrawerModule, DrawerOverlayDirective, TagComponent],
   templateUrl: './campaign-settings-drawer.component.html',
   styleUrl: './campaign-settings-drawer.component.scss',
 })

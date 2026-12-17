@@ -36,9 +36,14 @@ export interface CdpCompanyItem {
   logoUrl?: string;
 }
 
-/** `GET /api/companies/search?name=`. */
+/**
+ * A CDP company search answer, from two entry points of `CdpCompanySearchService`:
+ * - `search`: the body of `GET /api/companies/search?name=` (LF staff).
+ * - `searchTypeahead`: internal only; `GET /api/organizations/search` merges its rows into the work-history
+ *   suggestions when `cdp_partial=true`.
+ */
 export interface CdpCompanySearchResponse {
-  /** At most `CDP_COMPANY_SEARCH_MAX_ROWS`. */
+  /** At most `CDP_COMPANY_SEARCH_MAX_ROWS` from `search`, `CDP_COMPANY_TYPEAHEAD_MAX_ROWS` from `searchTypeahead`. */
   items: CdpCompanyItem[];
   /** True when the read missed its deadline, failed, or the list was built more than 48 hours ago. */
   unavailable?: boolean;

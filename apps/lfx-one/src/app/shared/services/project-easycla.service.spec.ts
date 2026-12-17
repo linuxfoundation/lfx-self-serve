@@ -1,0 +1,272 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { PLATFORM_ID, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
+import { ProjectStage } from '@lfx-one/shared/enums';
+import type { ProjectClaAccess, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { FeatureFlagService } from './feature-flag.service';
+import { ProjectContextService } from './project-context.service';
+import { ProjectEasyclaService } from './project-easycla.service';
+
+const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
+const ACCESS_URL = `/api/projects/${PROJECT_UID}/easycla/access`;
+
+function access(claGroupView: boolean): ProjectClaAccess {
+  const permissions = Object.fromEntries(Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, false])) as ProjectClaPermissions;
+  return { projectUid: PROJECT_UID, permissions: { ...permissions, claGroupView }, isLfStaff: false };
+}
+
+describe('ProjectEasyclaService', () => {
+  const enabled = signal(true);
+  const menuProject = signal<{ uid: string; stage: string } | null>(null);
+  const menuContext = signal<{ uid: string } | null>(null);
+  let getBooleanFlag: ReturnType<typeof vi.fn>;
+  let http: HttpTestingController;
+
+  const setUp = (platform: 'browser' | 'server' = 'browser'): ProjectEasyclaService => {
+    TestBed.configureTestingModule({
+      providers: [
+        ProjectEasyclaService,
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: FeatureFlagService, useValue: { getBooleanFlag } },
+        { provide: ProjectContextService, useValue: { menuProject, menuContext } },
+        { provide: PLATFORM_ID, useValue: platform },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    return TestBed.inject(ProjectEasyclaService);
+  };
+
+  beforeEach(() => {
+    enabled.set(true);
+    menuProject.set({ uid: PROJECT_UID, stage: ProjectStage.Active });
+    menuContext.set({ uid: PROJECT_UID });
+    getBooleanFlag = vi.fn(() => enabled);
+  });
+
+  afterEach(() => {
+    http.verify();
+    vi.useRealTimers();
+  });
+
+  it('reads the M4 flag, off by default', () => {
+    setUp();
+    expect(getBooleanFlag).toHaveBeenCalledWith(PROJECT_LENS_CLA_M4_ENABLED_FLAG, false);
+  });
+
+  describe('getAccess', () => {
+    it('fetches a project’s access once and shares it', () => {
+      const service = setUp();
+      const seen: ProjectClaAccess[] = [];
+
+      service.getAccess(PROJECT_UID).subscribe((value) => seen.push(value));
+      service.getAccess(PROJECT_UID).subscribe((value) => seen.push(value));
+      http.expectOne(ACCESS_URL).flush(access(true));
+      service.getAccess(PROJECT_UID).subscribe((value) => seen.push(value));
+
+      expect(seen).toHaveLength(3);
+    });
+
+    it('does not keep a failure, so the next call asks again', () => {
+      const service = setUp();
+      const errors: unknown[] = [];
+
+      service.getAccess(PROJECT_UID).subscribe({ error: (error) => errors.push(error) });
+      http.expectOne(ACCESS_URL).flush({ code: 'EASYCLA_UNAVAILABLE' }, { status: 502, statusText: 'Bad Gateway' });
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectOne(ACCESS_URL).flush(access(true));
+
+      expect(errors).toHaveLength(1);
+    });
+
+    it('asks again once the cached answer is five minutes old', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const service = setUp();
+
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectOne(ACCESS_URL).flush(access(true));
+      vi.advanceTimersByTime(5 * 60 * 1000 - 1);
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectNone(ACCESS_URL);
+
+      vi.advanceTimersByTime(1);
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectOne(ACCESS_URL).flush(access(true));
+    });
+
+    it('asks again after refreshAccess', () => {
+      const service = setUp();
+
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectOne(ACCESS_URL).flush(access(true));
+      service.refreshAccess(PROJECT_UID);
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectOne(ACCESS_URL).flush(access(true));
+    });
+  });
+
+  it('lists the project’s CLA Groups', () => {
+    const service = setUp();
+
+    service.listClaGroups(PROJECT_UID).subscribe();
+
+    http.expectOne(`/api/projects/${PROJECT_UID}/easycla/cla-groups`).flush({ projectUid: PROJECT_UID, claGroups: [] });
+  });
+
+  it('reads one CLA Group of the project (#7227)', () => {
+    const service = setUp();
+    service.getClaGroup(PROJECT_UID, 'group/1 a').subscribe();
+
+    expect(http.expectOne(`/api/projects/${PROJECT_UID}/easycla/cla-groups/group%2F1%20a`).request.method).toBe('GET');
+  });
+
+  it('lists the project’s GitHub organizations (#6711)', () => {
+    const service = setUp();
+    service.listGithubOrganizations('project/1 a').subscribe();
+
+    expect(http.expectOne('/api/projects/project%2F1%20a/easycla/github/organizations').request.method).toBe('GET');
+  });
+
+  it('adds a GitHub organization to the project (#6711)', () => {
+    const service = setUp();
+    service.addGithubOrganization('project/1 a', 'synthetic-org').subscribe();
+
+    const request = http.expectOne('/api/projects/project%2F1%20a/easycla/github/organizations').request;
+    expect(request.method).toBe('POST');
+    expect(request.body).toEqual({ organizationName: 'synthetic-org' });
+  });
+
+  it.each([
+    [
+      'enforces repositories for a CLA Group',
+      (service: ProjectEasyclaService) =>
+        service.enforceGithubRepositories('project/1 a', 'group/1', { organizationName: 'synthetic-org', githubIds: ['101'] }),
+      '/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/github/repositories',
+      'POST',
+      { organizationName: 'synthetic-org', githubIds: ['101'] },
+    ],
+    [
+      'unenforces a repository',
+      (service: ProjectEasyclaService) => service.unenforceGithubRepository('project/1 a', 'repo/1'),
+      '/api/projects/project%2F1%20a/easycla/github/repositories/repo%2F1',
+      'DELETE',
+      null,
+    ],
+    [
+      'saves organization settings',
+      (service: ProjectEasyclaService) =>
+        service.updateGithubOrganizationConfig('project/1 a', 'group/1', 'synthetic-org', { autoEnabled: true, branchProtectionEnabled: false }),
+      '/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/github/organizations/synthetic-org/config',
+      'PUT',
+      { autoEnabled: true, branchProtectionEnabled: false },
+    ],
+    [
+      'disassociates an organization',
+      (service: ProjectEasyclaService) => service.disassociateGithubOrganization('project/1 a', 'synthetic-org'),
+      '/api/projects/project%2F1%20a/easycla/github/organizations/synthetic-org',
+      'DELETE',
+      null,
+    ],
+  ] as const)('%s (#6711)', (_label, act, url, method, body) => {
+    const service = setUp();
+    act(service).subscribe();
+
+    const request = http.expectOne(url).request;
+    expect(request.method).toBe(method);
+    expect(request.body).toEqual(body);
+  });
+
+  describe('menuEntryVisible', () => {
+    it('is true for an Active project when ACS allows cla_group:view', () => {
+      const service = setUp();
+      TestBed.tick();
+
+      expect(service.menuEntryVisible()).toBe(false);
+      http.expectOne(ACCESS_URL).flush(access(true));
+      expect(service.menuEntryVisible()).toBe(true);
+    });
+
+    it('is false when ACS does not allow cla_group:view', () => {
+      const service = setUp();
+      TestBed.tick();
+
+      http.expectOne(ACCESS_URL).flush(access(false));
+      expect(service.menuEntryVisible()).toBe(false);
+    });
+
+    it('is false when the access check fails', () => {
+      const service = setUp();
+      TestBed.tick();
+
+      http.expectOne(ACCESS_URL).flush({}, { status: 502, statusText: 'Bad Gateway' });
+      expect(service.menuEntryVisible()).toBe(false);
+    });
+
+    it('is false and asks nothing while the flag is off', () => {
+      enabled.set(false);
+      const service = setUp();
+      TestBed.tick();
+
+      http.expectNone(ACCESS_URL);
+      expect(service.menuEntryVisible()).toBe(false);
+    });
+
+    it.each([ProjectStage.Archived, ProjectStage.FormationEngaged, ProjectStage.Prospect])('is false and asks nothing for a %s project', (stage) => {
+      menuProject.set({ uid: PROJECT_UID, stage });
+      const service = setUp();
+      TestBed.tick();
+
+      http.expectNone(ACCESS_URL);
+      expect(service.menuEntryVisible()).toBe(false);
+    });
+
+    it('hides the entry again when the flag turns off', () => {
+      const service = setUp();
+      TestBed.tick();
+      http.expectOne(ACCESS_URL).flush(access(true));
+      expect(service.menuEntryVisible()).toBe(true);
+
+      enabled.set(false);
+      TestBed.tick();
+
+      expect(service.menuEntryVisible()).toBe(false);
+    });
+
+    it('is false and asks nothing while the fetched project is still the previous one', () => {
+      menuContext.set({ uid: '00000000-0000-4000-8000-000000000002' });
+      const service = setUp();
+      TestBed.tick();
+
+      http.expectNone(ACCESS_URL);
+      expect(service.menuEntryVisible()).toBe(false);
+    });
+
+    it('shows the entry once a refresh succeeds after a failed check', () => {
+      const service = setUp();
+      TestBed.tick();
+      http.expectOne(ACCESS_URL).flush({}, { status: 502, statusText: 'Bad Gateway' });
+      expect(service.menuEntryVisible()).toBe(false);
+
+      service.refreshAccess(PROJECT_UID);
+      TestBed.tick();
+
+      http.expectOne(ACCESS_URL).flush(access(true));
+      expect(service.menuEntryVisible()).toBe(true);
+    });
+
+    it('is false and asks nothing on the server', () => {
+      const service = setUp('server');
+      TestBed.tick();
+
+      http.expectNone(ACCESS_URL);
+      expect(service.menuEntryVisible()).toBe(false);
+    });
+  });
+});

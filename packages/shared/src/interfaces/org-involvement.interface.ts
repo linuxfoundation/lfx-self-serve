@@ -23,6 +23,12 @@ export interface OrgOverviewRollUpAnswer {
   coverage: OrgLensRollUpCoverage | null;
 }
 
+/** What one company's foundations and projects section showed, for ordering the sections on a roll-up Overview. A failed read counts as no data. */
+export interface OrgOverviewSectionCounts {
+  foundations: number;
+  projects: number;
+}
+
 /** Foundation entry in the org foundation coverage response. */
 export interface OrgFoundationCoverageFoundation {
   foundationId: string;

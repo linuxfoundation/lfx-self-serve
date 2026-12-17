@@ -51,8 +51,9 @@ import {
   UpdateDocumentRequest,
   UploadCommitteeDocumentRequest,
   UpstreamDocumentRecord,
+  UserSearchResult,
 } from '@lfx-one/shared/interfaces';
-import { canGroupGrantSocialListening, invitationRequiresOrganization } from '@lfx-one/shared/utils';
+import { canGroupGrantSocialListening, invitationRequiresOrganization, maskEmailForLogs, splitDisplayName } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 import FormData from 'form-data';
 
@@ -142,8 +143,8 @@ export class CommitteeService {
 
   /**
    * Fetches all committees based on query parameters. `skipMailingListEnrichment` bypasses the
-   * batched `groupsio_mailing_list` lookup below for callers (e.g. the create picker's lazy
-   * children fan-out) that only need identity/project/writer fields and never render
+   * batched `groupsio_mailing_list` lookup below for callers that only need identity/project/writer
+   * fields and never render
    * `has_mailing_list` — every such call otherwise paid for a query-service round trip whose
    * result was immediately discarded. `requireComplete` enables failOnPartial: a later-page failure
    * throws instead of returning a truncated list when absence/uniqueness must be authoritative.
@@ -255,18 +256,38 @@ export class CommitteeService {
    * query-service result set to the caller's own direct tuples before any access-check runs.
    * Filtered to `writer === true` — this method exists for the create picker only, so the
    * broader "public || writer || member" semantics `getCommittees` applies for its other
-   * (unscoped-listing) callers don't apply here.
+   * (unscoped-listing) callers don't apply here. Strict, as {@link getCreatableCommittees} explains.
    */
   public async getDirectGrantCommittees(req: Request): Promise<Committee[]> {
-    const resources = await fetchAllQueryResources<Committee>(req, (pageToken) =>
-      this.microserviceProxy.proxyRequest<QueryServiceResponse<Committee>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-        type: 'committee',
-        filter_grants: 'direct',
-        ...(pageToken && { page_token: pageToken }),
-      })
+    return this.getCreatableCommittees(req, { filter_grants: 'direct' });
+  }
+
+  /**
+   * The committees matching `filters` that the caller can write to, for the create picker: its
+   * default tree (`filter_grants=direct`) and a row's sub-items (`tags=project_uid:<uid>` or
+   * `parent=committee:<uid>`). Unlike `getCommittees`, it reads every page and checks writer access
+   * strictly: a listing page or an access check that fails rejects instead of reading as "not a
+   * writer". The picker shows an empty answer as nothing to create under, so an unverified answer
+   * must not look like one.
+   */
+  public async getCreatableCommittees(req: Request, filters: Record<string, string>): Promise<Committee[]> {
+    const resources = await fetchAllQueryResources<Committee>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<Committee>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          ...filters,
+          type: 'committee',
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
     );
-    const committees = await this.accessCheckService.addAccessToResources(req, resources, 'committee');
-    return committees.filter((c) => c.writer === true).map((c) => this.stripChatWebhookUrl(c));
+    const access = await this.accessCheckService.checkAccessStrict(
+      req,
+      resources.map((committee) => ({ resource: 'committee', id: committee.uid, access: 'writer' }))
+    );
+    return resources
+      .filter((committee) => access.get(`${committee.uid}#writer`) === true)
+      .map((committee) => this.stripChatWebhookUrl({ ...committee, writer: true }));
   }
 
   /**
@@ -987,6 +1008,55 @@ export class CommitteeService {
     }
 
     return member;
+  }
+
+  /**
+   * Looks up the LF account that owns an exact email for the Add Member dialog (#7229), shaped as a
+   * typeahead row. The caller must already have passed the committee write gate.
+   *
+   * Auth-service `email_to_username` matches verified primary or linked email addresses,
+   * never an unverified or partial address. The row carries
+   * the typed (normalized) email, never the account's other addresses, so a manager learns nothing
+   * beyond "this exact address belongs to the LF account with this name and LFID username" (the
+   * username drives the dialog's LF Account label and its Already member check).
+   *
+   * @returns the row, or `null` on an explicit directory miss
+   * @throws MicroserviceError 503 when the directory answer is lost, 502 on an unusable reply
+   */
+  public async lookupMemberAccountByEmail(req: Request, email: string): Promise<UserSearchResult | null> {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    logger.debug(req, 'lookup_member_account_by_email', 'Looking up LF account by exact email', { email: maskEmailForLogs(normalizedEmail) });
+
+    let userInfo: Awaited<ReturnType<ProjectService['getUserInfoWithNameParts']>>;
+    try {
+      userInfo = await this.projectService.getUserInfoWithNameParts(req, normalizedEmail);
+    } catch (error) {
+      if (error instanceof ResourceNotFoundError) {
+        logger.debug(req, 'lookup_member_account_by_email', 'No LF account matches the email', { email: maskEmailForLogs(normalizedEmail) });
+        return null;
+      }
+      throw error;
+    }
+
+    // Never use the username as a name. If only one structured part exists, leave the other editable
+    // rather than splitting a display name that might repeat the known part.
+    const displayName = userInfo.name === userInfo.username ? null : userInfo.name;
+    const [firstName, lastName] = userInfo.given_name || userInfo.family_name ? [userInfo.given_name, userInfo.family_name] : splitDisplayName(displayName);
+
+    logger.debug(req, 'lookup_member_account_by_email', 'Found LF account for the email', { email: maskEmailForLogs(normalizedEmail) });
+
+    return {
+      uid: userInfo.username,
+      email: normalizedEmail,
+      first_name: firstName ?? '',
+      last_name: lastName ?? '',
+      job_title: null,
+      organization: null,
+      committee: null,
+      type: 'committee_member',
+      username: userInfo.username,
+    };
   }
 
   /**

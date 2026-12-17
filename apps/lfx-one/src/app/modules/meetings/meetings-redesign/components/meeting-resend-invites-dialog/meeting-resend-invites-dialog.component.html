@@ -1,0 +1,23 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+
+<lfx-ui-modal heading="Resend Invites" sticky subtitle="Guests get the original invitation again." data-testid="meeting-resend-invites-dialog">
+  <lfx-meeting-dialog-context [row]="state.data.row" [origin]="state.data.origin" data-testid="meeting-resend-invites-context" />
+  <lfx-meeting-message-audience label="Send to" />
+
+  <ng-container modalActions>
+    <lfx-ui-button data-autofocus variant="secondary" [disabled]="sending()" (click)="cancel()" data-testid="meeting-resend-invites-cancel"
+      >Cancel</lfx-ui-button
+    >
+    <lfx-ui-button
+      icon="fa-light fa-paper-plane"
+      [disabled]="!canResend()"
+      [loading]="sending()"
+      [ariaDescribedBy]="state.ready() && state.count() === 0 ? 'meeting-message-audience-empty' : ''"
+      (click)="resend()"
+      data-testid="meeting-resend-invites-send"
+      >{{ resendLabel() }}</lfx-ui-button
+    >
+  </ng-container>
+</lfx-ui-modal>

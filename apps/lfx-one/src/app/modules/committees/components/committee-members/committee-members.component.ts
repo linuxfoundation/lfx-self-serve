@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DatePipe, TitleCasePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet, TitleCasePipe } from '@angular/common';
 import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, linkedSignal, OnInit, output, signal, Signal } from '@angular/core';
 import { FullNamePipe } from '@pipes/full-name.pipe';
@@ -35,11 +35,15 @@ import {
   CommitteeInvite,
   CommitteeJoinApplication,
   CommitteeMember,
+  CommitteeMemberAriaSort,
   CommitteeMemberEngagement,
   CommitteeMemberEngagementRowView,
   CommitteeMemberFilterChip,
   CommitteeMemberFilterChipConfig,
   CommitteeMemberPermissionInfo,
+  CommitteeMemberSort,
+  CommitteeMemberSortDirection,
+  CommitteeMemberSortField,
   CommitteeMemberTab,
   CommitteePermissionLevel,
   CommitteeTableRow,
@@ -57,11 +61,13 @@ import {
   formatCommitteeEngagementFreshness,
   formatCommitteeEngagementMeetings,
   formatInviteExpiry,
+  getCommitteeMemberPermissionLabel,
   isCommitteeEngagementRowAtRisk,
   isInviteExpired,
   isLfStaffNonVotingSeat,
   isVotingRep,
   resolveCommitteeMemberPermission,
+  sortCommitteeTableRows,
   toCommitteeEngagementWindow,
 } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
@@ -100,11 +106,13 @@ import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { AddMemberDialogComponent } from '../add-member-dialog/add-member-dialog.component';
 import { MemberFormComponent } from '../member-form/member-form.component';
 import { RejectApplicationDialogComponent } from '../reject-application-dialog/reject-application-dialog.component';
+import { waitForMemberCount } from '../../utils/committee-member-poll.util';
 
 @Component({
   selector: 'lfx-committee-members',
   imports: [
     DatePipe,
+    NgTemplateOutlet,
     TitleCasePipe,
     ReactiveFormsModule,
     CardComponent,
@@ -181,6 +189,10 @@ export class CommitteeMembersComponent implements OnInit {
   public resendingInviteUid = signal<string | null>(null);
   public processingApplicationUid = signal<string | null>(null);
   public readonly importSnapshotsLoading = signal(false);
+  /** Column sort the user picked from a header; `null` keeps the roster's default order. */
+  public readonly memberSort = signal<CommitteeMemberSort | null>(null);
+  /** First row index of the current table page, so a new sort can return to the first page. */
+  public readonly tableFirst = signal(0);
   // linkedSignal: resets to 'all' when the Pending tab becomes invisible (all invites revoked /
   // none loaded) so the user is never left looking at an empty Pending table.
   public activeTab = linkedSignal<boolean, CommitteeMemberTab>({
@@ -302,6 +314,10 @@ export class CommitteeMembersComponent implements OnInit {
   // Complex computed signals — use private init functions
   public readonly chipConfig: Signal<CommitteeMemberFilterChipConfig[]> = this.initChipConfig();
   private readonly chipFilteredMembers: Signal<CommitteeMember[]> = this.initChipFilteredMembers();
+  /** The picked sort, dropped while its column isn't shown (Email for visitors, Role/Voting Status with voting off). */
+  public readonly effectiveSort: Signal<CommitteeMemberSort | null> = this.initEffectiveSort();
+  public readonly sortIconMap: Signal<Record<CommitteeMemberSortField, string>> = this.initSortIconMap();
+  public readonly ariaSortMap: Signal<Record<CommitteeMemberSortField, CommitteeMemberAriaSort>> = this.initAriaSortMap();
   public readonly tableRows: Signal<CommitteeTableRow[]> = this.initTableRows();
   // Both empty-state rows must span every rendered column: 5 base, +2 when the voting columns
   // render, +2 when the flag-gated engagement columns render.
@@ -396,11 +412,18 @@ export class CommitteeMembersComponent implements OnInit {
   }
 
   public getMemberPermissionLabel(permission: CommitteePermissionLevel, inherited = false): string {
-    // Inherited grants only apply to manage/review; 'member' never carries the suffix.
-    const suffix = inherited ? ' (inherited)' : '';
-    if (permission === 'manage') return `Manager${suffix}`;
-    if (permission === 'review') return `Reviewer${suffix}`;
-    return 'Member';
+    return getCommitteeMemberPermissionLabel(permission, inherited);
+  }
+
+  public toggleSort(field: CommitteeMemberSortField): void {
+    const current = this.effectiveSort();
+    const direction: CommitteeMemberSortDirection = current?.field === field && current.direction === 'asc' ? 'desc' : 'asc';
+    this.memberSort.set({ field, direction });
+    this.tableFirst.set(0);
+  }
+
+  public onTablePage(event: { first?: number }): void {
+    this.tableFirst.set(event.first ?? 0);
   }
 
   public selectChip(chip: CommitteeMemberFilterChip): void {
@@ -523,7 +546,7 @@ export class CommitteeMembersComponent implements OnInit {
       rejectLabel: 'Keep report',
       acceptButtonStyleClass: 'p-button-danger p-button-sm',
       rejectButtonStyleClass: 'p-button-outlined p-button-sm',
-      accept: () => this.importService.dismiss(committeeUid),
+      accept: () => this.performDismissImport(committeeUid),
     });
   }
 
@@ -565,40 +588,7 @@ export class CommitteeMembersComponent implements OnInit {
       rejectLabel: 'Cancel',
       acceptButtonStyleClass: 'p-button-success p-button-sm',
       rejectButtonStyleClass: 'p-button-outlined p-button-sm',
-      accept: () => {
-        if (this.committee()?.uid !== committeeUid) {
-          return;
-        }
-        if (this.processingApplicationUid()) return;
-
-        this.processingApplicationUid.set(application.uid);
-        this.committeeService.approveApplication(committeeUid, application.uid).subscribe({
-          next: () => {
-            if (this.committee()?.uid !== committeeUid) {
-              return;
-            }
-            this.messageService.add({
-              severity: 'success',
-              summary: 'Application Approved',
-              detail: `${application.applicant_email} has been added to the group.`,
-            });
-            this.refreshAfterApplicationReview(committeeUid, application.uid);
-          },
-          error: (err: HttpErrorResponse) => {
-            if (this.committee()?.uid !== committeeUid) {
-              return;
-            }
-            if (this.processingApplicationUid() === application.uid) {
-              this.processingApplicationUid.set(null);
-            }
-            this.messageService.add({
-              severity: 'error',
-              summary: 'Unable to Approve',
-              detail: getHttpErrorDetail(err, 'Failed to approve the application. Please try again.'),
-            });
-          },
-        });
-      },
+      accept: () => this.performApprove(application, committeeUid),
     });
   }
 
@@ -617,39 +607,7 @@ export class CommitteeMembersComponent implements OnInit {
     });
 
     dialogRef?.onClose.pipe(take(1)).subscribe((reviewerNotes: string | null | undefined) => {
-      if (reviewerNotes === undefined) return;
-      if (this.committee()?.uid !== committeeUid) {
-        return;
-      }
-      if (this.processingApplicationUid()) return;
-
-      this.processingApplicationUid.set(application.uid);
-      this.committeeService.rejectApplication(committeeUid, application.uid, reviewerNotes || undefined).subscribe({
-        next: () => {
-          if (this.committee()?.uid !== committeeUid) {
-            return;
-          }
-          this.messageService.add({
-            severity: 'success',
-            summary: 'Application Rejected',
-            detail: `The request from ${application.applicant_email} has been rejected.`,
-          });
-          this.refreshAfterApplicationReview(committeeUid, application.uid);
-        },
-        error: (err: HttpErrorResponse) => {
-          if (this.committee()?.uid !== committeeUid) {
-            return;
-          }
-          if (this.processingApplicationUid() === application.uid) {
-            this.processingApplicationUid.set(null);
-          }
-          this.messageService.add({
-            severity: 'error',
-            summary: 'Unable to Reject',
-            detail: getHttpErrorDetail(err, 'Failed to reject the application. Please try again.'),
-          });
-        },
-      });
+      if (reviewerNotes !== undefined) this.performReject(application, committeeUid, reviewerNotes);
     });
   }
 
@@ -689,6 +647,7 @@ export class CommitteeMembersComponent implements OnInit {
   public revokeInvite(invite: CommitteeInvite): void {
     const committee = this.committee();
     if (!committee?.uid || this.revokingInviteUid() || this.resendingInviteUid()) return;
+    const committeeUid = committee.uid;
 
     this.confirmationService.confirm({
       message: `Revoke the pending invitation for ${invite.invitee_email}?`,
@@ -697,32 +656,112 @@ export class CommitteeMembersComponent implements OnInit {
       rejectLabel: 'Cancel',
       acceptButtonStyleClass: 'p-button-danger p-button-sm',
       rejectButtonStyleClass: 'p-button-outlined p-button-sm',
-      accept: () => {
-        this.revokingInviteUid.set(invite.uid);
-        this.committeeService.revokeCommitteeInvite(committee.uid, invite.uid).subscribe({
-          next: () => {
-            this.revokingInviteUid.set(null);
-            this.messageService.add({
-              severity: 'success',
-              summary: 'Invitation Revoked',
-              detail: `The invitation for ${invite.invitee_email} has been revoked.`,
-            });
-            this.refreshMembers();
-          },
-          error: (err: HttpErrorResponse) => {
-            this.revokingInviteUid.set(null);
-            this.messageService.add({
-              severity: 'error',
-              summary: 'Unable to Revoke',
-              detail: getHttpErrorDetail(err, 'Failed to revoke the invitation. Please try again.'),
-            });
-          },
+      accept: () => this.performRevoke(invite, committeeUid),
+    });
+  }
+
+  /** Approves once confirmed; does nothing if the shown group changed or another review is running. */
+  protected performApprove(application: CommitteeJoinApplication, committeeUid: string): void {
+    if (this.committee()?.uid !== committeeUid) {
+      return;
+    }
+    if (this.processingApplicationUid()) return;
+
+    this.processingApplicationUid.set(application.uid);
+    this.committeeService.approveApplication(committeeUid, application.uid).subscribe({
+      next: () => {
+        if (this.committee()?.uid !== committeeUid) {
+          return;
+        }
+        this.messageService.add({
+          severity: 'success',
+          summary: 'Application Approved',
+          detail: `${application.applicant_email} has been added to the group.`,
+        });
+        this.refreshAfterApplicationReview(committeeUid, application.uid);
+      },
+      error: (err: HttpErrorResponse) => {
+        if (this.committee()?.uid !== committeeUid) {
+          return;
+        }
+        if (this.processingApplicationUid() === application.uid) {
+          this.processingApplicationUid.set(null);
+        }
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Unable to Approve',
+          detail: getHttpErrorDetail(err, 'Failed to approve the application. Please try again.'),
         });
       },
     });
   }
 
-  private editMember(): void {
+  /** Rejects with the reviewer's optional notes; does nothing if the shown group changed or another review is running. */
+  protected performReject(application: CommitteeJoinApplication, committeeUid: string, reviewerNotes: string | null): void {
+    if (this.committee()?.uid !== committeeUid) {
+      return;
+    }
+    if (this.processingApplicationUid()) return;
+
+    this.processingApplicationUid.set(application.uid);
+    this.committeeService.rejectApplication(committeeUid, application.uid, reviewerNotes || undefined).subscribe({
+      next: () => {
+        if (this.committee()?.uid !== committeeUid) {
+          return;
+        }
+        this.messageService.add({
+          severity: 'success',
+          summary: 'Application Rejected',
+          detail: `The request from ${application.applicant_email} has been rejected.`,
+        });
+        this.refreshAfterApplicationReview(committeeUid, application.uid);
+      },
+      error: (err: HttpErrorResponse) => {
+        if (this.committee()?.uid !== committeeUid) {
+          return;
+        }
+        if (this.processingApplicationUid() === application.uid) {
+          this.processingApplicationUid.set(null);
+        }
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Unable to Reject',
+          detail: getHttpErrorDetail(err, 'Failed to reject the application. Please try again.'),
+        });
+      },
+    });
+  }
+
+  /** Revokes the invitation once confirmed. */
+  protected performRevoke(invite: CommitteeInvite, committeeUid: string): void {
+    this.revokingInviteUid.set(invite.uid);
+    this.committeeService.revokeCommitteeInvite(committeeUid, invite.uid).subscribe({
+      next: () => {
+        this.revokingInviteUid.set(null);
+        this.messageService.add({
+          severity: 'success',
+          summary: 'Invitation Revoked',
+          detail: `The invitation for ${invite.invitee_email} has been revoked.`,
+        });
+        this.refreshMembers();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.revokingInviteUid.set(null);
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Unable to Revoke',
+          detail: getHttpErrorDetail(err, 'Failed to revoke the invitation. Please try again.'),
+        });
+      },
+    });
+  }
+
+  /** Drops the retained import report; members already added stay. */
+  protected performDismissImport(committeeUid: string): void {
+    this.importService.dismiss(committeeUid);
+  }
+
+  protected editMember(): void {
     const member = this.selectedMember();
     if (member) {
       const dialogRef = this.dialogService.open(MemberFormComponent, {
@@ -749,7 +788,7 @@ export class CommitteeMembersComponent implements OnInit {
     }
   }
 
-  private deleteMember(): void {
+  protected deleteMember(): void {
     const member = this.selectedMember();
     if (!member) return;
 
@@ -764,7 +803,7 @@ export class CommitteeMembersComponent implements OnInit {
     });
   }
 
-  private performDelete(member: CommitteeMember): void {
+  protected performDelete(member: CommitteeMember): void {
     const committee = this.committee();
     if (!committee || !committee.uid) {
       this.messageService.add({
@@ -901,27 +940,9 @@ export class CommitteeMembersComponent implements OnInit {
     const committeeUid = this.committee()?.uid;
     if (!committeeUid) return;
 
-    let pollSucceeded = false;
-
-    timer(400, 400)
-      .pipe(
-        exhaustMap(() => this.committeeService.getCommitteeMembers(committeeUid).pipe(catchError(() => of(null as CommitteeMember[] | null)))),
-        take(6),
-        filter((members): members is CommitteeMember[] => Array.isArray(members) && members.length >= countBefore + expected),
-        take(1),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe({
-        next: () => {
-          pollSucceeded = true;
-          this.refreshMembers();
-        },
-        complete: () => {
-          if (!pollSucceeded) {
-            this.refreshMembers();
-          }
-        },
-      });
+    waitForMemberCount(this.committeeService, committeeUid, countBefore + expected)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refreshMembers());
   }
 
   /**
@@ -1349,43 +1370,87 @@ export class CommitteeMembersComponent implements OnInit {
   }
 
   private initTableRows(): Signal<CommitteeTableRow[]> {
+    return computed(() => sortCommitteeTableRows(this.buildTableRows(), this.effectiveSort(), this.committee()));
+  }
+
+  private initEffectiveSort(): Signal<CommitteeMemberSort | null> {
     return computed(() => {
-      const toInviteRow = (invite: CommitteeInvite): CommitteeTableRow => ({ rowType: 'invite' as const, data: invite });
-      const memberRows: CommitteeTableRow[] = this.filteredMembers().map((m) => ({ rowType: 'member' as const, data: m }));
-      if (!this.canManageMembers()) {
-        return memberRows;
-      }
-      if (this.activeTab() === 'pending' && this.showPendingInvites()) {
-        return this.invites().map(toInviteRow);
-      }
-      const chip = this.memberFilterChip();
-      const roleFilter = this.roleFilter();
-      const searchTerm = this.searchTerm().toLowerCase();
-      const filteredInviteRows: CommitteeTableRow[] = this.invites()
-        .filter((invite) => {
-          if (chip === 'chairs') {
-            if (invite.role !== CommitteeMemberRole.CHAIR && invite.role !== CommitteeMemberRole.VICE_CHAIR) {
-              return false;
-            }
-          } else if (chip !== 'all') {
-            // voting, observers, atRisk — invites carry no voting status or engagement data
-            return false;
-          }
-          if (roleFilter && invite.role !== roleFilter) {
-            return false;
-          }
-          // voting-status and org filters have no invite equivalent — hide invites when either is active
-          if (this.votingStatusFilter() || this.organizationFilter()) {
-            return false;
-          }
-          if (searchTerm && !invite.invitee_email?.toLowerCase().includes(searchTerm)) {
-            return false;
-          }
-          return true;
-        })
-        .map(toInviteRow);
-      return [...memberRows, ...filteredInviteRows];
+      const sort = this.memberSort();
+      if (!sort) return null;
+      if (sort.field === 'email' && this.isVisitor()) return null;
+      if ((sort.field === 'role' || sort.field === 'votingStatus') && !this.committee()?.enable_voting) return null;
+      return sort;
     });
+  }
+
+  private initSortIconMap(): Signal<Record<CommitteeMemberSortField, string>> {
+    return computed(() => {
+      const sort = this.effectiveSort();
+      const active = sort?.direction === 'desc' ? 'fa-solid fa-sort-down text-blue-500' : 'fa-solid fa-sort-up text-blue-500';
+      const icon = (field: CommitteeMemberSortField): string => (sort?.field === field ? active : 'fa-light fa-sort text-gray-300');
+      return {
+        name: icon('name'),
+        email: icon('email'),
+        organization: icon('organization'),
+        role: icon('role'),
+        votingStatus: icon('votingStatus'),
+        permission: icon('permission'),
+      };
+    });
+  }
+
+  private initAriaSortMap(): Signal<Record<CommitteeMemberSortField, CommitteeMemberAriaSort>> {
+    return computed(() => {
+      const sort = this.effectiveSort();
+      const active: CommitteeMemberAriaSort = sort?.direction === 'desc' ? 'descending' : 'ascending';
+      const aria = (field: CommitteeMemberSortField): CommitteeMemberAriaSort => (sort?.field === field ? active : 'none');
+      return {
+        name: aria('name'),
+        email: aria('email'),
+        organization: aria('organization'),
+        role: aria('role'),
+        votingStatus: aria('votingStatus'),
+        permission: aria('permission'),
+      };
+    });
+  }
+
+  private buildTableRows(): CommitteeTableRow[] {
+    const toInviteRow = (invite: CommitteeInvite): CommitteeTableRow => ({ rowType: 'invite' as const, data: invite });
+    const memberRows: CommitteeTableRow[] = this.filteredMembers().map((m) => ({ rowType: 'member' as const, data: m }));
+    if (!this.canManageMembers()) {
+      return memberRows;
+    }
+    if (this.activeTab() === 'pending' && this.showPendingInvites()) {
+      return this.invites().map(toInviteRow);
+    }
+    const chip = this.memberFilterChip();
+    const roleFilter = this.roleFilter();
+    const searchTerm = this.searchTerm().toLowerCase();
+    const filteredInviteRows: CommitteeTableRow[] = this.invites()
+      .filter((invite) => {
+        if (chip === 'chairs') {
+          if (invite.role !== CommitteeMemberRole.CHAIR && invite.role !== CommitteeMemberRole.VICE_CHAIR) {
+            return false;
+          }
+        } else if (chip !== 'all') {
+          // voting, observers, atRisk — invites carry no voting status or engagement data
+          return false;
+        }
+        if (roleFilter && invite.role !== roleFilter) {
+          return false;
+        }
+        // voting-status and org filters have no invite equivalent — hide invites when either is active
+        if (this.votingStatusFilter() || this.organizationFilter()) {
+          return false;
+        }
+        if (searchTerm && !invite.invitee_email?.toLowerCase().includes(searchTerm)) {
+          return false;
+        }
+        return true;
+      })
+      .map(toInviteRow);
+    return [...memberRows, ...filteredInviteRows];
   }
 
   private initializeInviteActionMenuItems(invite?: CommitteeInvite): MenuItem[] {

@@ -9,6 +9,7 @@ import { DocumentsTableComponent } from '@components/documents-table/documents-t
 import { Committee, CommitteeDocument, MyDocumentItem } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { DocumentService } from '@services/document.service';
+import { MailingListService } from '@services/mailing-list.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, throwError } from 'rxjs';
@@ -32,6 +33,7 @@ describe('CommitteeDocumentsComponent', () => {
   let relatedDocuments: MyDocumentItem[];
   let getCommitteeDocuments: Mock;
   let deleteCommitteeDocument: Mock;
+  let deleteArtifact: Mock;
   let messageService: { add: Mock };
   let dialogOpen: Mock;
   let dialogResult: CommitteeDocument | undefined;
@@ -43,6 +45,7 @@ describe('CommitteeDocumentsComponent', () => {
         provideRouter([]),
         { provide: CommitteeService, useValue: { getCommitteeDocuments, deleteCommitteeDocument } },
         { provide: DocumentService, useValue: { getMyDocuments: vi.fn(() => of(relatedDocuments)) } },
+        { provide: MailingListService, useValue: { deleteArtifact, updateArtifact: vi.fn() } },
         { provide: MessageService, useValue: messageService },
       ],
     })
@@ -79,6 +82,7 @@ describe('CommitteeDocumentsComponent', () => {
     ];
     getCommitteeDocuments = vi.fn(() => of(committeeDocuments));
     deleteCommitteeDocument = vi.fn(() => of(undefined));
+    deleteArtifact = vi.fn(() => of(undefined));
     messageService = { add: vi.fn() };
     dialogResult = undefined;
     dialogOpen = vi.fn(() => ({ onClose: of(dialogResult) }));
@@ -259,6 +263,80 @@ describe('CommitteeDocumentsComponent', () => {
       table().documentRename.emit(rowFor('meeting_file:attachment-1'));
 
       expect(dialogOpen).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('mailing list documents', () => {
+    const mailingListDocument = (overrides: Partial<MyDocumentItem> = {}): MyDocumentItem => ({
+      id: 'groupsio_artifact:art-1',
+      name: 'Minutes.txt',
+      source: 'mailing_list',
+      foundationName: '',
+      groupOrMeetingName: 'Dev list',
+      groupOrMeetingUid: 'group-1',
+      date: '2026-09-01',
+      mailingListUid: 'ml-1',
+      mailingListWritable: true,
+      documentKind: 'file',
+      ...overrides,
+    });
+
+    it('offers row actions on a list the user can write to, and not on one they cannot', async () => {
+      relatedDocuments.push(mailingListDocument(), mailingListDocument({ id: 'groupsio_artifact:art-2', mailingListWritable: false }));
+      await render();
+
+      expect(rowFor('groupsio_artifact:art-1').manageableType).toBe('file');
+      expect(rowFor('groupsio_artifact:art-2').manageableType).toBeUndefined();
+    });
+
+    it('deletes the document by its artifact id on its list, says so, and reloads', async () => {
+      relatedDocuments.push(mailingListDocument());
+      await render();
+      let changed = 0;
+      fixture.componentInstance.documentsChanged.subscribe(() => changed++);
+
+      table().documentDelete.emit(rowFor('groupsio_artifact:art-1'));
+      await fixture.whenStable();
+
+      expect(deleteArtifact).toHaveBeenCalledWith('ml-1', 'art-1');
+      expect(deleteCommitteeDocument).not.toHaveBeenCalled();
+      expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', summary: 'Deleted' }));
+      expect(rowFor('groupsio_artifact:art-1')).toBeUndefined();
+      expect(changed).toBe(1);
+    });
+
+    it('shows the server’s reason and keeps the row when the delete fails', async () => {
+      deleteArtifact.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 403, error: { error: 'You do not have permission to manage documents on this mailing list' } }))
+      );
+      relatedDocuments.push(mailingListDocument());
+      await render();
+
+      table().documentDelete.emit(rowFor('groupsio_artifact:art-1'));
+      await fixture.whenStable();
+
+      expect(messageService.add).toHaveBeenCalledWith(
+        expect.objectContaining({ severity: 'error', detail: 'You do not have permission to manage documents on this mailing list' })
+      );
+      expect(rowFor('groupsio_artifact:art-1')).toBeTruthy();
+    });
+
+    it('opens the rename dialog on the list, with the artifact id and no folders', async () => {
+      relatedDocuments.push(mailingListDocument());
+      await render();
+
+      table().documentRename.emit(rowFor('groupsio_artifact:art-1'));
+
+      expect(dialogOpen.mock.calls[0][1].data).toEqual({
+        mode: 'rename',
+        entityType: 'mailing_list',
+        entityId: 'ml-1',
+        documentUid: 'art-1',
+        documentType: 'file',
+        name: 'Minutes.txt',
+        parentUid: null,
+        folders: [],
+      });
     });
   });
 });

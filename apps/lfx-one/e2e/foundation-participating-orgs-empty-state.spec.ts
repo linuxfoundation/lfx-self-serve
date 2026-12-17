@@ -29,7 +29,7 @@ import { expect, Page, Route, test } from '@playwright/test';
 
 import { skipWhenAuthMissing } from './helpers/auth.helper';
 import { seedEdPersona } from './helpers/campaign-planning.helper';
-import { FOUNDATION_SLUG, stubFoundationProject, stubNavLensItems } from './helpers/formation-checklist.helper';
+import { FOUNDATION_SLUG, stubFoundationProject, stubNavLensItems } from './helpers/formation-page.helper';
 import { SYNTHETIC_ORG_NAME } from './fixtures/mock-data/synthetic-org.mock';
 
 const PAGE_LOAD_TIMEOUT = 30_000;

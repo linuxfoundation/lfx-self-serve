@@ -116,7 +116,6 @@ const template: RegistrationTemplate = {
 
 const baseConfig = () => ({
   enabled: true,
-  testersOnly: true,
   cventEventId: EVENT_ID,
   registrationTypes: [] as string[],
   questions: {} as Record<string, string>,

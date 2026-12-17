@@ -14,9 +14,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   configureGoogleTab,
+  giveDemandGenAudience,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -61,6 +62,7 @@ describe('ImplementationTabComponent google search-copy gate', () => {
     const c = seedChannel(fixture, { [control]: true });
     c['campaignForm'].controls.headlines.at(0).setValue('');
     c['campaignForm'].controls.descriptions.at(0).setValue('');
+    giveDemandGenAudience(c);
 
     expect(c['searchCopyApplies']()).toBe(false);
     expect(c['campaignForm'].controls.headlines.valid).toBe(true);

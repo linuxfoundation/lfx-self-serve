@@ -7,16 +7,34 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   aiRateLimiter,
   apiRateLimiter,
+  committeeMemberAccountLookupRateLimiter,
   emailSendCodeTargetRateLimiter,
   emailSendCodeUserRateLimiter,
   impersonationSearchRateLimiter,
+  meetingExportRateLimiter,
+  meetingInviteResendRateLimiter,
+  meetingMessageRateLimiter,
+  meetingMessageTestRateLimiter,
   newsletterTestSendRateLimiter,
+  orgSearchCdpPartialRateLimiter,
   publicApiRateLimiter,
   selfResendInviteRateLimiter,
   voteLinkRateLimiter,
   shareKitMemberRateLimiter,
 } from './rate-limit.middleware';
+import {
+  ORG_SEARCH_CDP_PARTIAL_PARAM,
+  ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX,
+  ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY,
+} from '../../../../../packages/shared/src/constants/cdp-company.constants';
+import { COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/committees.constants';
 import { IMPERSONATION_SEARCH_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/impersonation.constants';
+import { MEETING_EXPORT_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/meeting-export-document.constants';
+import {
+  MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
+  MEETING_MESSAGE_RATE_LIMIT_MAX,
+  MEETING_MESSAGE_TEST_RATE_LIMIT_MAX,
+} from '../../../../../packages/shared/src/constants/meeting-message.constants';
 import { SELF_RESEND_INVITE_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/meeting-registrant.constants';
 import { NEWSLETTER_TEST_SEND_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/newsletter.constants';
 import { EMAIL_SEND_CODE_TARGET_RATE_LIMIT_MAX, EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/profile.constants';
@@ -62,14 +80,25 @@ function testIpv6Prefix(): string {
 }
 
 // Minimal Express stand-ins include headers for the default IP-key validations.
-function buildReq(opts: { sub?: string; ip?: string; email?: unknown; path?: string; method?: string }): Request {
+function buildReq(opts: {
+  sub?: string;
+  ip?: string;
+  email?: unknown;
+  path?: string;
+  method?: string;
+  body?: Record<string, unknown>;
+  params?: Record<string, string>;
+  query?: Record<string, unknown>;
+}): Request {
   return {
     ip: opts.ip ?? '203.0.113.10',
     path: opts.path ?? '/',
     method: opts.method ?? 'POST',
     headers: {},
     app: { get: () => undefined },
-    body: { email: opts.email },
+    body: opts.body ?? { email: opts.email },
+    params: opts.params ?? {},
+    query: opts.query ?? {},
     ...(opts.sub ? { oidc: { user: { sub: opts.sub } } } : {}),
   } as unknown as Request;
 }
@@ -97,6 +126,7 @@ function buildRes(): Response & { statusCode?: number; headers: Record<string, s
     on: vi.fn(),
     // express-rate-limit registers its close/finish/error handlers with `once` when skipFailedRequests is set.
     once: vi.fn(),
+    locals: {} as Record<string, unknown>,
   };
 
   return res as unknown as Response & { statusCode?: number; headers: Record<string, string> };
@@ -104,13 +134,24 @@ function buildRes(): Response & { statusCode?: number; headers: Record<string, s
 
 /** Drives the limiter once and reports whether the request was allowed through. */
 async function request(
-  opts: { sub?: string; ip?: string; email?: unknown; path?: string; method?: string; downstreamStatus?: number } = {},
+  opts: {
+    sub?: string;
+    ip?: string;
+    email?: unknown;
+    path?: string;
+    method?: string;
+    body?: Record<string, unknown>;
+    params?: Record<string, string>;
+    query?: Record<string, unknown>;
+    downstreamStatus?: number;
+  } = {},
   limiter: typeof aiRateLimiter = aiRateLimiter
 ): Promise<{
   allowed: boolean;
   statusCode?: number;
   headers: Record<string, string>;
   body: unknown;
+  locals: Record<string, unknown>;
 }> {
   const req = buildReq(opts);
   const res = buildRes();
@@ -140,6 +181,7 @@ async function request(
     headers: res.headers,
     // `undefined` when the limiter let the request through — it only writes a body on reject.
     body: sent.mock.calls[0]?.[0],
+    locals: res.locals,
   };
 }
 
@@ -280,6 +322,41 @@ describe('emailSendCodeTargetRateLimiter', () => {
   });
 });
 
+describe('meetingExportRateLimiter', () => {
+  it('allows the per-window budget of exports per user, then rejects with the 429 envelope', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_EXPORT_RATE_LIMIT_MAX; attempt++) {
+      expect((await request({ sub }, meetingExportRateLimiter)).allowed, `export ${attempt}`).toBe(true);
+    }
+    const rejected = await request({ sub }, meetingExportRateLimiter);
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.statusCode).toBe(429);
+    expect(rejected.headers['RateLimit-Policy']).toBe(`${MEETING_EXPORT_RATE_LIMIT_MAX};w=60`);
+    expect(rejected.body).toEqual({ error: 'Too many downloads. Please wait a moment and try again.', code: 'RATE_LIMITED' });
+  });
+
+  it('keys on the authenticated sub, so users behind one IP keep their own budgets', async () => {
+    const sharedIp = '198.51.100.42';
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_EXPORT_RATE_LIMIT_MAX; attempt++) {
+      await request({ sub, ip: sharedIp }, meetingExportRateLimiter);
+    }
+
+    expect((await request({ sub, ip: sharedIp }, meetingExportRateLimiter)).allowed).toBe(false);
+    expect((await request({ sub: `${sub}-another-user`, ip: sharedIp }, meetingExportRateLimiter)).allowed).toBe(true);
+  });
+
+  it('falls back to a /56-masked IP key for anonymous callers', async () => {
+    const prefix = testIpv6Prefix();
+    for (let attempt = 0; attempt < MEETING_EXPORT_RATE_LIMIT_MAX; attempt++) {
+      await request({ ip: `${prefix}:0001:0:0:0:1` }, meetingExportRateLimiter);
+    }
+
+    expect((await request({ ip: `${prefix}:00ff:0:0:0:9` }, meetingExportRateLimiter)).allowed).toBe(false);
+    expect((await request({ ip: `${prefix}:0100:0:0:0:1` }, meetingExportRateLimiter)).allowed).toBe(true);
+  });
+});
+
 describe('selfResendInviteRateLimiter', () => {
   it('allows the per-window budget of resends per user, then rejects with the 429 envelope', async () => {
     const sub = testSub();
@@ -345,6 +422,52 @@ describe('impersonationSearchRateLimiter', () => {
 
     expect((await request({ sub }, impersonationSearchRateLimiter)).allowed).toBe(false);
     expect((await request({ sub: `${sub}-another-admin` }, impersonationSearchRateLimiter)).allowed).toBe(true);
+  });
+});
+
+describe('orgSearchCdpPartialRateLimiter', () => {
+  it('marks, never rejects, opted-in searches over the budget, by signed-in subject rather than IP', async () => {
+    const sub = testSub();
+    const query = { [ORG_SEARCH_CDP_PARTIAL_PARAM]: 'true' };
+    for (let attempt = 0; attempt < ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX; attempt++) {
+      const within = await request({ sub, query }, orgSearchCdpPartialRateLimiter);
+      expect(within.allowed).toBe(true);
+      expect(within.locals[ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY]).toBeUndefined();
+    }
+
+    const over = await request({ sub, query, ip: '203.0.113.11' }, orgSearchCdpPartialRateLimiter);
+    expect(over.allowed).toBe(true);
+    expect(over.statusCode).toBeUndefined();
+    expect(over.body).toBeUndefined();
+    expect(over.locals[ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY]).toBe(true);
+    expect((await request({ sub }, orgSearchCdpPartialRateLimiter)).locals[ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY]).toBeUndefined();
+    expect((await request({ sub, query: { [ORG_SEARCH_CDP_PARTIAL_PARAM]: ['true', 'true'] } }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
+    expect((await request({ sub: `${sub}-other`, query }, orgSearchCdpPartialRateLimiter)).allowed).toBe(true);
+  });
+});
+
+describe('committeeMemberAccountLookupRateLimiter (#7229)', () => {
+  it('allows the per-window budget of lookups per user, then rejects with the 429 envelope', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX; attempt++) {
+      expect((await request({ sub }, committeeMemberAccountLookupRateLimiter)).allowed, `lookup ${attempt}`).toBe(true);
+    }
+
+    const rejected = await request({ sub }, committeeMemberAccountLookupRateLimiter);
+
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.statusCode).toBe(429);
+    expect(rejected.body).toEqual({ error: 'Too many lookups. Please wait a moment and try again.', code: 'RATE_LIMITED' });
+  });
+
+  it("keys on the user's sub, so another manager behind the same IP keeps their own budget", async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX; attempt++) {
+      await request({ sub }, committeeMemberAccountLookupRateLimiter);
+    }
+
+    expect((await request({ sub }, committeeMemberAccountLookupRateLimiter)).allowed).toBe(false);
+    expect((await request({ sub: `${sub}-another-manager` }, committeeMemberAccountLookupRateLimiter)).allowed).toBe(true);
   });
 });
 
@@ -445,5 +568,61 @@ describe('shareKitMemberRateLimiter (#6061)', () => {
     for (let attempt = 0; attempt <= LIMIT; attempt++) {
       expect((await request({ ip, path }, shareKitMemberRateLimiter)).allowed, `anonymous read ${attempt}`).toBe(true);
     }
+  });
+});
+
+describe('meeting message and bulk resend limiters (#6840)', () => {
+  const send = (sub: string, uid: string, test: boolean, downstreamStatus = 200) =>
+    Promise.all([
+      request({ sub, params: { uid }, body: { test }, downstreamStatus }, meetingMessageRateLimiter),
+      request({ sub, params: { uid }, body: { test }, downstreamStatus }, meetingMessageTestRateLimiter),
+    ]).then(([real, testSend]) => ({ allowed: real.allowed && testSend.allowed, real, testSend }));
+
+  it('caps real sends per user and meeting, counting failed attempts too, then answers with the 429 envelope', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_MESSAGE_RATE_LIMIT_MAX; attempt++) {
+      expect((await send(sub, 'm-1', false, attempt % 2 ? 200 : 502)).allowed, `send ${attempt}`).toBe(true);
+    }
+    const rejected = await send(sub, 'm-1', false);
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.real.statusCode).toBe(429);
+    expect(rejected.real.body).toEqual({
+      error: "You've sent the maximum number of messages for this meeting for now. Try again later.",
+      code: 'RATE_LIMITED',
+    });
+  });
+
+  it('gives each meeting and each user its own real-send budget', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_MESSAGE_RATE_LIMIT_MAX; attempt++) await send(sub, 'm-1', false);
+
+    expect((await send(sub, 'm-1', false)).allowed).toBe(false);
+    expect((await send(sub, 'm-2', false)).allowed).toBe(true);
+    expect((await send(`${sub}-another-user`, 'm-1', false)).allowed).toBe(true);
+  });
+
+  it('meters test sends on their own budget, so they never spend or bypass the real-send cap', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_MESSAGE_TEST_RATE_LIMIT_MAX; attempt++) {
+      expect((await send(sub, 'm-1', true)).allowed, `test ${attempt}`).toBe(true);
+    }
+    const rejected = await send(sub, 'm-2', true);
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.testSend.statusCode).toBe(429);
+    // Test sends to one meeting never touched its real-send budget, and the test cap holds across meetings.
+    for (let attempt = 0; attempt < MEETING_MESSAGE_RATE_LIMIT_MAX; attempt++) {
+      expect((await send(sub, 'm-1', false)).allowed, `real send ${attempt}`).toBe(true);
+    }
+  });
+
+  it('caps bulk resends per user and meeting, counting failed attempts too', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_INVITE_RESEND_RATE_LIMIT_MAX; attempt++) {
+      const allowed = (await request({ sub, params: { uid: 'm-1' }, body: {}, downstreamStatus: 502 }, meetingInviteResendRateLimiter)).allowed;
+      expect(allowed, `resend ${attempt}`).toBe(true);
+    }
+    const rejected = await request({ sub, params: { uid: 'm-1' }, body: {} }, meetingInviteResendRateLimiter);
+    expect([rejected.allowed, rejected.statusCode]).toEqual([false, 429]);
+    expect((await request({ sub, params: { uid: 'm-2' }, body: {} }, meetingInviteResendRateLimiter)).allowed).toBe(true);
   });
 });

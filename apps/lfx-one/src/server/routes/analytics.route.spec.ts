@@ -618,14 +618,6 @@ describe('analytics router — the Overview key resolver runs first on every Ove
       (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
     );
 
-  beforeEach(() => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it('finds the four Overview rows the page reads', () => {
     expect(overviewPaths.map((route) => route.path).sort()).toEqual(
       expect.arrayContaining([
@@ -731,5 +723,30 @@ describe('analytics router — a family roll-up key on the Overview rows goes th
     expect(body.organizations).toEqual([{ accountId: MEMBER.accountId, name: MEMBER.name }]);
     expect(execute.mock.calls.some(([, binds]) => Array.isArray(binds) && binds.includes(MEMBER.accountId))).toBe(true);
     expect(getAccessAwareOrgs).not.toHaveBeenCalled();
+  });
+});
+
+describe('analytics router — a company row with no family read refuses a family roll-up key with a 400', () => {
+  const ROLL_UP_KEY = 'family-0014100000BetaAAAA';
+  const refusingRows = [...ORG_SCOPED_ROWS].filter((path) => !FAMILY_READ_ROWS.has(path) && path !== '/org-lens-account-context');
+
+  it.each(refusingRows)('%s answers 400 before any read', async (path) => {
+    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${ROLL_UP_KEY}&foundationSlug=cncf&projectSlug=cncf`);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ errors: [expect.objectContaining({ field: 'accountId' })] });
+    expect(resolveOrgLensRollUp).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('/org-lens-account-context answers 400 for a family key among the accountIds before any read', async () => {
+    caller({ grants: [OWN] });
+
+    const res = await fetch(`${baseUrl}/api/analytics/org-lens-account-context?accountIds=${OWN},${ROLL_UP_KEY}`);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ errors: [expect.objectContaining({ field: 'accountIds' })] });
+    expect(resolveOrgLensRollUp).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
   });
 });

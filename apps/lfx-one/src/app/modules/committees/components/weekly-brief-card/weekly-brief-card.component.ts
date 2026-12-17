@@ -28,6 +28,7 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   Committee,
+  GroupWeeklyBriefShareRequest,
   PaginatedResponse,
   ShareWeeklyBriefResult,
   ValidationError,
@@ -242,6 +243,9 @@ export class WeeklyBriefCardComponent {
   // dashboard's own data path, not this one), so this derives the classification directly
   // rather than reading a field that isn't there.
   public readonly isGoverningBoardCommittee: Signal<boolean> = computed(() => isGoverningBoard(this.committee().category));
+
+  // Whether brief loads ask for the "This week so far" tally; a subclass without the tally turns it off.
+  protected readonly includeCurrentActivity: Signal<boolean> = computed(() => this.isGoverningBoardCommittee());
 
   // Current, in-progress-week activity — a BFF enrichment on the response envelope (like
   // caller_rating), sourced server-side from CommitteeActivityService's existing live
@@ -739,6 +743,15 @@ export class WeeklyBriefCardComponent {
     });
   }
 
+  // Lets the redesigned group brief send after its own confirm modal instead of the PrimeNG one.
+  protected sendConfirmedShare(channel: GroupWeeklyBriefShareRequest['channel'], committeeUid: string, revision: number): void {
+    if (channel === 'email') {
+      this.performShare(committeeUid, revision);
+    } else {
+      this.performShareToSlack(committeeUid, revision);
+    }
+  }
+
   // Private initializer functions
   // Groups sourceChips() into the fixed-order kind-sections defined by WEEKLY_BRIEF_SOURCE_SECTIONS
   // (LFXV2-3335), appending a trailing "Other" section for any chip whose kind isn't one of the
@@ -849,7 +862,7 @@ export class WeeklyBriefCardComponent {
           // majority of committees that aren't governance-classified, skipping the server's
           // fan-out here costs nothing in the UI — the section wouldn't render either way — and
           // saves a wasted upstream GET on every non-governance committee's card load.
-          return this.weeklyBriefService.getWeeklyBrief(uid, { includeCurrentActivity: this.isGoverningBoardCommittee() }).pipe(
+          return this.weeklyBriefService.getWeeklyBrief(uid, { includeCurrentActivity: this.includeCurrentActivity() }).pipe(
             catchError((err: unknown) => {
               // A failed read (e.g. upstream 503) must not look like "no brief
               // yet" — flag it so the template can show a distinct, retryable
@@ -959,7 +972,7 @@ export class WeeklyBriefCardComponent {
           // null/present, not governance, or the cap already hit) must not keep advancing the
           // counter past the cap.
           const shouldAskCurrentActivity =
-            this.isGoverningBoardCommittee() &&
+            this.includeCurrentActivity() &&
             this.briefResponse()?.current_activity === undefined &&
             currentActivityAskAttempts < WEEKLY_BRIEF_CURRENT_ACTIVITY_MAX_ASK_ATTEMPTS;
           if (shouldAskCurrentActivity) currentActivityAskAttempts += 1;

@@ -285,6 +285,62 @@ describe('ImplementationTabComponent linkedin round-trip across a tab switch', (
         .map((g) => g.urn)
     ).toEqual([US_GEO.urn]);
   });
+
+  // The split is table rows in `campaign-social-budget.utils.spec.ts` (`campaignBriefBudgetSplit`); this pins the wiring:
+  // each selected platform opens on its even share of the brief's total, over LinkedIn's strategy number, as a lifetime
+  // budget with the note; the budget across channels adds up to the total; turning a share into a daily budget drops the
+  // note; and a saved draft's own budget wins (#6993).
+  it("seeds each platform with its even share of the brief's total, and keeps a saved budget", STATE_ONLY, async () => {
+    const withTotal = {
+      ...brief(),
+      totalBudget: 20000,
+      selectedPlatforms: ['google-ads', 'linkedin-ads', 'meta-ads', 'reddit-ads'],
+      linkedInCopy: { ...brief().linkedInCopy, strategy: { budgetRecommendation: { dailyBudgetUsd: 250, lifetimeBudgetUsd: 7300, rationale: 'AI' } } },
+    } as unknown as CampaignBriefOutput;
+    type Budget = Record<
+      | 'linkedInBudgetUsd'
+      | 'metaBudgetUsd'
+      | 'redditBudgetUsd'
+      | 'linkedInBudgetSeedNote'
+      | 'metaBudgetSeedNote'
+      | 'redditBudgetSeedNote'
+      | 'googleBudgetSeedNote'
+      | 'metaLifetimeBudget',
+      () => unknown
+    > & { budgetOverview(): { remaining: number | null } | null; linkedInLifetimeBudget: { (): boolean; set(v: boolean): void } };
+    let saved: CampaignImplementationDraft | null = null;
+    const open = async (draft: CampaignImplementationDraft | null): Promise<Budget> => {
+      const f = TestBed.createComponent(tabComponentUnderTest());
+      f.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (saved = d));
+      if (draft) f.componentRef.setInput('draft', draft);
+      f.componentRef.setInput('briefData', withTotal);
+      f.detectChanges();
+      await f.whenStable();
+      return f.componentInstance as unknown as Budget;
+    };
+
+    const seeded = await open(null);
+    const note = 'Seeded from the brief total ($20,000), split evenly across Google Ads, LinkedIn, Meta and Reddit.';
+    expect([
+      seeded.linkedInBudgetUsd(),
+      seeded.linkedInLifetimeBudget(),
+      seeded.metaBudgetUsd(),
+      seeded.metaLifetimeBudget(),
+      seeded.redditBudgetUsd(),
+    ]).toEqual([5000, true, 5000, true, 5000]);
+    expect([seeded.linkedInBudgetSeedNote(), seeded.metaBudgetSeedNote(), seeded.redditBudgetSeedNote(), seeded.googleBudgetSeedNote()]).toEqual([
+      note,
+      note,
+      note,
+      note,
+    ]);
+    expect(Math.abs(seeded.budgetOverview()?.remaining ?? Number.NaN)).toBeLessThan(1);
+    seeded.linkedInLifetimeBudget.set(false);
+    expect(seeded.linkedInBudgetSeedNote()).toBeNull();
+
+    const restored = await open({ ...(saved as unknown as CampaignImplementationDraft), linkedInBudgetUsd: 1500 });
+    expect([restored.linkedInBudgetUsd(), restored.linkedInBudgetSeedNote()]).toEqual([1500, null]);
+  });
 });
 
 /**

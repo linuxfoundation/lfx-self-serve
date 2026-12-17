@@ -1,14 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { NO_ERRORS_SCHEMA, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared';
-import { RECENTLY_OPENED_VOTE_TTL_MS } from '@lfx-one/shared/constants';
-import { Lens, MyVotesResponse, ProjectContext, Vote, VoteStatusCounts } from '@lfx-one/shared/interfaces';
+import { RECENTLY_OPENED_VOTE_TTL_MS, VOTE_SORT_DEFAULT_BY_TAB } from '@lfx-one/shared/constants';
+import { Committee, Lens, MyVotesResponse, ProjectContext, Vote, VoteStatusCounts } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
 import { MailingListService } from '@services/mailing-list.service';
@@ -23,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'v
 
 import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
 import { VotesTableComponent } from '../components/votes-table/votes-table.component';
+import { VotesToolbarComponent } from '../components/votes-toolbar/votes-toolbar.component';
 import { VotesDashboardComponent } from './votes-dashboard.component';
 import { StubVoteCastDrawerComponent, NOW, vote, feed } from './votes-dashboard.spec-helper';
 
@@ -32,6 +34,7 @@ describe('VotesDashboardComponent personal summary', () => {
   let table: VotesTableComponent;
   let activeLens: WritableSignal<Lens>;
   let activeContext: WritableSignal<ProjectContext | null>;
+  let activeProject: WritableSignal<ProjectContext | null>;
   let canWrite: WritableSignal<boolean>;
   let getMyVotes: ReturnType<typeof vi.fn>;
   let hasVotesAwaitingInvitationCount: ReturnType<typeof vi.fn>;
@@ -61,6 +64,7 @@ describe('VotesDashboardComponent personal summary', () => {
     vi.setSystemTime(NOW);
     activeLens = signal<Lens>('me');
     activeContext = signal<ProjectContext | null>(null);
+    activeProject = signal<ProjectContext | null>(null);
     canWrite = signal(false);
     getMyVotes = vi.fn(() => of({ votes: feed, complete: true }));
     hasVotesAwaitingInvitationCount = vi.fn(() => false);
@@ -98,8 +102,8 @@ describe('VotesDashboardComponent personal summary', () => {
         { provide: CommitteeService, useValue: { getCommitteesByProject: vi.fn(() => of([])) } },
         { provide: LensService, useValue: { activeLens } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(true), hasProjectRole: signal(true) } },
-        { provide: ProjectContextService, useValue: { activeContext, canWrite } },
-        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
+        { provide: ProjectContextService, useValue: { activeContext, activeProject, canWrite } },
+        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }), impersonating: signal(false) } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: MailingListService, useValue: {} },
       ],
@@ -123,10 +127,200 @@ describe('VotesDashboardComponent personal summary', () => {
 
   async function management(lens: Lens = 'project'): Promise<void> {
     activeContext.set({ uid: 'project-a', name: 'Synthetic Project', slug: 'synthetic-project' });
+    activeProject.set(activeContext());
     activeLens.set(lens);
     await settle();
     table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance;
   }
+
+  it.each<Lens>(['project', 'foundation'])('falls back visibly to Closing latest on a legacy %s sort rejection from a later page', async (lens) => {
+    await management(lens);
+    table['onStatusTabChange'](PollStatus.ENDED);
+    await settle();
+    const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+    list.mockClear();
+    list.mockReturnValueOnce(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 400,
+            error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+          })
+      )
+    );
+    const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+    dashboard['onPageChange']({ first: 10, rows: 10 });
+    await settle();
+    await settle();
+
+    expect(list).toHaveBeenNthCalledWith(1, 'project-a', 10, 'page-two', undefined, ['status:ended'], undefined, VoteSort.RECENTLY_CLOSED, undefined);
+    expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:ended'], undefined, VoteSort.CLOSING_LATEST, undefined);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(dashboard['currentFirst']()).toBe(0);
+    expect(table.first()).toBe(0);
+    expect(element('votes-sort-button')?.textContent).toContain('Closing latest');
+    expect(rows()).toEqual(['ended-first-page']);
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Recently closed is unavailable. Votes sorted by Closing latest.', 'polite');
+  });
+
+  for (const lens of ['project', 'foundation'] as const) {
+    it.each([VoteSort.CREATED_NEWEST, VoteSort.CLOSING_LATEST])(
+      `preserves a newer %s selection when a pending ${lens} Recently closed request rejects immediately`,
+      async (sort) => {
+        await management(lens);
+        table['onStatusTabChange'](PollStatus.ENDED);
+        await settle();
+        const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+        const pending = new Subject<{ data: Vote[] }>();
+        list.mockClear();
+        list.mockReturnValueOnce(pending.asObservable());
+        dashboard['onPageChange']({ first: 10, rows: 10 });
+        await settle();
+        expect(list).toHaveBeenCalledOnce();
+        const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+
+        table['onSortSelect'](sort);
+        announce.mockClear();
+        // Deliberately do not run change detection: the old error wins the toObservable race.
+        pending.error(
+          new HttpErrorResponse({
+            status: 400,
+            error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+          })
+        );
+
+        expect(dashboard['filters']().sort).toBe(sort);
+        expect(announce).not.toHaveBeenCalled();
+        await settle();
+        await settle();
+        expect(table['sort']()).toBe(sort);
+        expect(list).toHaveBeenCalledTimes(2);
+        expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:ended'], undefined, sort, undefined);
+        expect(rows()).toEqual(['ended-first-page']);
+      }
+    );
+
+    it.each([
+      { tab: 'all', sort: VoteSort.CLOSING_SOONEST, filters: undefined },
+      { tab: PollStatus.ACTIVE, sort: VoteSort.CLOSING_SOONEST, filters: ['status:active'] },
+      { tab: PollStatus.DISABLED, sort: VoteSort.CREATED_NEWEST, filters: ['status:disabled'] },
+    ])(`ignores a pending ${lens} Ended rejection after switching to $tab`, async ({ tab, sort, filters }) => {
+      await management(lens);
+      table['onStatusTabChange'](PollStatus.ENDED);
+      await settle();
+      const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+      const pending = new Subject<{ data: Vote[] }>();
+      list.mockClear();
+      list.mockReturnValueOnce(pending.asObservable());
+      dashboard['onPageChange']({ first: 10, rows: 10 });
+      await settle();
+      expect(list).toHaveBeenCalledOnce();
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+
+      table['onStatusTabChange'](tab);
+      // Do not settle: the tab binding updates before the table emits its new filters.
+      pending.error(
+        new HttpErrorResponse({
+          status: 400,
+          error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+        })
+      );
+
+      expect(dashboard['myVotesStatusTab']()).toBe(tab);
+      expect(dashboard['filters']().sort).toBe(VoteSort.RECENTLY_CLOSED);
+      expect(announce).not.toHaveBeenCalled();
+      await settle();
+      await settle();
+      expect(table['sort']()).toBe(sort);
+      expect(element('votes-sort-button')?.textContent).not.toContain('Closing latest');
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined, sort, undefined);
+      expect(rows()).toEqual(['first-page']);
+      expect(announce).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { change: 'project', expectedUid: 'project-b' },
+      { change: 'lens', expectedUid: 'project-a' },
+    ])(`ignores a pending ${lens} Recently closed rejection after a $change switch`, async ({ change, expectedUid }) => {
+      await management(lens);
+      table['onStatusTabChange'](PollStatus.ENDED);
+      await settle();
+      const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+      const pending = new Subject<{ data: Vote[] }>();
+      list.mockClear();
+      list.mockReturnValueOnce(pending.asObservable());
+      dashboard['onPageChange']({ first: 10, rows: 10 });
+      await settle();
+      expect(list).toHaveBeenCalledOnce();
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+
+      if (change === 'project') activeContext.set({ uid: 'project-b', name: 'Synthetic Project B', slug: 'synthetic-project-b' });
+      else activeLens.set(lens === 'project' ? 'foundation' : 'project');
+      // Do not settle: the context signal changes before toObservable cancels the old request.
+      pending.error(
+        new HttpErrorResponse({
+          status: 400,
+          error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+        })
+      );
+
+      expect(dashboard['filters']().sort).toBe(VoteSort.RECENTLY_CLOSED);
+      await settle();
+      await settle();
+      expect(table['sort']()).toBe(VoteSort.RECENTLY_CLOSED);
+      expect(list).toHaveBeenLastCalledWith(expectedUid, 10, undefined, undefined, ['status:ended'], undefined, VoteSort.RECENTLY_CLOSED, undefined);
+      expect(announce).not.toHaveBeenCalled();
+    });
+
+    it(`keeps the ${lens} Closing latest fallback when a pending search update arrives before the next render`, async () => {
+      await management(lens);
+      table['onStatusTabChange'](PollStatus.ENDED);
+      await settle();
+      const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+      const pending = new Subject<{ data: Vote[] }>();
+      list.mockClear();
+      list.mockReturnValueOnce(pending.asObservable());
+      dashboard['onPageChange']({ first: 10, rows: 10 });
+      await settle();
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+
+      table.searchForm.controls.search.setValue('budget');
+      vi.advanceTimersByTime(290);
+      pending.error(
+        new HttpErrorResponse({
+          status: 400,
+          error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+        })
+      );
+      // jsdom renders on a ~16.7 ms faked interval started by the rejection; the debounce lands first, while the table still holds Recently closed.
+      vi.advanceTimersByTime(10);
+
+      expect(dashboard['filters']()).toMatchObject({ search: 'budget', sort: VoteSort.CLOSING_LATEST });
+      await settle();
+      await settle();
+      expect(table['sort']()).toBe(VoteSort.CLOSING_LATEST);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, 'budget', ['status:ended'], undefined, VoteSort.CLOSING_LATEST, undefined);
+      expect(list.mock.calls.some((call) => call[3] === 'budget' && call[6] === VoteSort.RECENTLY_CLOSED)).toBe(false);
+      expect(announce).toHaveBeenCalledExactlyOnceWith('Recently closed is unavailable. Votes sorted by Closing latest.', 'polite');
+    });
+  }
+
+  it.each([
+    { status: 503, error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] } },
+    { status: 400, error: { code: 'VALIDATION_ERROR', errors: [{ field: 'page_token', code: 'FIELD_VALIDATION_ERROR' }] } },
+    { status: 400, error: { code: 'OTHER_ERROR' } },
+  ])('does not switch sort for an unrelated error: %j', async (response) => {
+    await management();
+    const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+    list.mockClear();
+    list.mockReturnValueOnce(throwError(() => new HttpErrorResponse(response)));
+    table['onStatusTabChange'](PollStatus.ENDED);
+    await settle();
+    expect(list).toHaveBeenCalledOnce();
+    expect(table['sort']()).toBe(VoteSort.RECENTLY_CLOSED);
+    expect(rows()).toEqual([]);
+  });
 
   it('preserves plain status labels in the Org lens where counts are not sourced', async () => {
     await management('org');
@@ -157,8 +351,8 @@ describe('VotesDashboardComponent personal summary', () => {
       table.searchForm.controls.search.setValue(search);
       await settle();
 
-      expect(list).toHaveBeenCalledExactlyOnceWith('project-a', 10, undefined, expected, ['status:active'], undefined, VoteSort.CLOSING_SOONEST);
-      expect(count).toHaveBeenCalledExactlyOnceWith('project-a', expected, ['status:active']);
+      expect(list).toHaveBeenCalledExactlyOnceWith('project-a', 10, undefined, expected, ['status:active'], undefined, VoteSort.CLOSING_SOONEST, undefined);
+      expect(count).toHaveBeenCalledExactlyOnceWith('project-a', expected, ['status:active'], undefined);
       expect(statusCounts).toHaveBeenCalledExactlyOnceWith('project-a', expected, undefined, null);
       expect(table.searchForm.controls.search.value).toBe(search);
     });
@@ -225,8 +419,8 @@ describe('VotesDashboardComponent personal summary', () => {
         const filters = ['status:active', 'committee_name:Synthetic Board', 'poll_type:condorcet_irv'];
         expect(dashboard['currentFirst']()).toBe(0);
         expect(table.first()).toBe(0);
-        expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined, VoteSort.CLOSING_SOONEST);
-        expect(total).toHaveBeenLastCalledWith('project-a', undefined, filters);
+        expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined, VoteSort.CLOSING_SOONEST, undefined);
+        expect(total).toHaveBeenLastCalledWith('project-a', undefined, filters, undefined);
         expect(counts).toHaveBeenLastCalledWith('project-a', undefined, 'Synthetic Board', PollType.CONDORCET_IRV);
         // Summary tiles follow the Group scope only; Voting Type never changes their meaning.
         expect(summary).toHaveBeenCalledTimes(1);
@@ -235,7 +429,7 @@ describe('VotesDashboardComponent personal summary', () => {
         summary.mockClear();
         table.searchForm.controls.pollType.setValue(PollType.GENERIC);
         await settle();
-        expect(total).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'committee_name:Synthetic Board', 'poll_type:generic']);
+        expect(total).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'committee_name:Synthetic Board', 'poll_type:generic'], undefined);
         expect(summary).not.toHaveBeenCalled();
       }
     );
@@ -253,7 +447,7 @@ describe('VotesDashboardComponent personal summary', () => {
 
       await selectSummary('active');
       expect(dashboard['filters']()).toMatchObject({ status: PollStatus.ACTIVE, pollType: PollType.MAJORITY });
-      expect(vi.mocked(service.getVotesCountByProject)).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'poll_type:majority']);
+      expect(vi.mocked(service.getVotesCountByProject)).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'poll_type:majority'], undefined);
 
       table['resetFilters']();
       await settle();
@@ -275,14 +469,14 @@ describe('VotesDashboardComponent personal summary', () => {
       table.searchForm.controls.pollType.setValue(PollType.INSTANT_RUNOFF_VOTE);
       await settle();
       expect(rows()).toEqual(['soon', 'ended']);
-      expect(dashboard['tabStatusCounts']()).toEqual({ all: 2, active: 1, disabled: 0, ended: 1 });
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 2, active: 1, disabled: 0, ended: 1, voted: 0, not_voted: 2 });
       expect(cards().map((card) => card.value)).toEqual(cardsBefore);
 
       table.searchForm.controls.pollType.setValue(PollType.GENERIC);
       await settle();
       // Votes without a stored method count as Plurality.
       expect(rows()).toEqual(['beta', 'outside', 'responded', 'blank', 'later']);
-      expect(dashboard['tabStatusCounts']()).toEqual({ all: 5, active: 5, disabled: 0, ended: 0 });
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 5, active: 5, disabled: 0, ended: 0, voted: 1, not_voted: 4 });
 
       await selectSummary('needs-vote');
       expect(table.searchForm.controls.pollType.value).toBe(PollType.GENERIC);
@@ -314,29 +508,31 @@ describe('VotesDashboardComponent personal summary', () => {
 
   it('counts the personal list by foundation/project/Group/search, ignoring quick filters and the status tab', async () => {
     const counts = () => dashboard['tabStatusCounts']();
-    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
-    expect(tabLabels()).toEqual(['All 7', 'Active 6', 'Ended 1']);
+    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1, voted: 1, not_voted: 6 });
+    expect(tabLabels()).toEqual(['All 7', 'Active 6', 'Ended 1', 'Voted 1', 'Not Voted 6']);
     await selectSummary('needs-vote');
-    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
+    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1, voted: 1, not_voted: 6 });
     table['onStatusTabChange'](PollStatus.ENDED);
     await settle();
-    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
+    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1, voted: 1, not_voted: 6 });
 
     dashboard['onFoundationFilterChange']('foundation-a');
     await settle();
-    expect(counts()).toEqual({ all: 6, active: 5, disabled: 0, ended: 1 });
+    expect(counts()).toEqual({ all: 6, active: 5, disabled: 0, ended: 1, voted: 1, not_voted: 5 });
     dashboard['onProjectFilterChange']('project-a');
     table.searchForm.patchValue({ group: 'Alpha Group', search: 'ballot ' });
     await settle();
-    expect(counts()).toEqual({ all: 4, active: 3, disabled: 0, ended: 1 });
+    expect(counts()).toEqual({ all: 4, active: 3, disabled: 0, ended: 1, voted: 1, not_voted: 3 });
     for (const [tab, key] of [
       ['all', 'all'],
       [PollStatus.ACTIVE, 'active'],
       [PollStatus.ENDED, 'ended'],
+      ['voted', 'voted'],
+      ['not_voted', 'not_voted'],
     ] as const) {
       table['onStatusTabChange'](tab);
       await settle();
-      expect(rows(), tab).toHaveLength(counts()![key]);
+      expect(rows(), tab).toHaveLength(counts()![key] ?? -1);
     }
   });
 
@@ -346,17 +542,17 @@ describe('VotesDashboardComponent personal summary', () => {
     dashboard['refreshVotes']();
     await settle();
     expect(dashboard['tabStatusCounts']()).toBeNull();
-    expect(tabLabels()).toEqual(['All', 'Active', 'Ended']);
+    expect(tabLabels()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
     expect(tabAccessibleNames()).toEqual(tabLabels());
     request.error(new HttpErrorResponse({ status: 503 }));
     await settle();
     expect(dashboard['tabStatusCounts']()).toBeNull();
-    expect(tabLabels()).toEqual(['All', 'Active', 'Ended']);
+    expect(tabLabels()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
     getMyVotes.mockReturnValueOnce(of({ votes: [], complete: true }));
     dashboard['refreshVotes']();
     await settle();
-    expect(dashboard['tabStatusCounts']()).toEqual({ all: 0, active: 0, disabled: 0, ended: 0 });
-    expect(tabLabels()).toEqual(['All', 'Active', 'Ended']);
+    expect(dashboard['tabStatusCounts']()).toEqual({ all: 0, active: 0, disabled: 0, ended: 0, voted: 0, not_voted: 0 });
+    expect(tabLabels()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
     expect(tabAccessibleNames()).toEqual(tabLabels());
   });
 
@@ -368,13 +564,13 @@ describe('VotesDashboardComponent personal summary', () => {
 
     expect(dashboard['myVotesError']()).toBe(false);
     expect(dashboard['tabStatusCounts']()).toBeNull();
-    expect(tabLabels()).toEqual(['All', 'Active', 'Ended']);
+    expect(tabLabels()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
     expect(rows()).toEqual(votes.map((vote) => vote.uid));
     expect(element('votes-load-error')).toBeNull();
     expect(table.resultsComplete()).toBe(false);
     expect(element('votes-table-empty-state')?.textContent ?? '').not.toContain('No active votes');
     expect(!!element('votes-table-empty-state')).toBe(empty);
-    expect(tabAccessibleNames()).toEqual(['All', 'Active', 'Ended']);
+    expect(tabAccessibleNames()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
 
     // Filtering the usable rows cannot turn an unknown scope into a confirmed zero.
     table.searchForm.patchValue({ search: 'no matching vote' });
@@ -391,8 +587,54 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(element('votes-table-empty-state')?.textContent).toContain('No votes match your filters');
     table.searchForm.patchValue({ search: '' });
     await settle();
-    expect(dashboard['tabStatusCounts']()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
-    expect(tabLabels()).toEqual(['All 7', 'Active 6', 'Ended 1']);
+    expect(dashboard['tabStatusCounts']()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1, voted: 1, not_voted: 6 });
+    expect(tabLabels()).toEqual(['All 7', 'Active 6', 'Ended 1', 'Voted 1', 'Not Voted 6']);
+  });
+
+  describe('Voted / Not Voted response tabs (#6940)', () => {
+    it('counts an unknown response in neither tab while keeping it in the lifecycle counts', async () => {
+      getMyVotes.mockReturnValueOnce(
+        of({ votes: feed.map((item) => (item.uid === 'later' ? { ...item, response_status: undefined } : item)), complete: true })
+      );
+      dashboard['refreshVotes']();
+      await settle();
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1, voted: 1, not_voted: 5 });
+      table['onStatusTabChange']('not_voted');
+      await settle();
+      expect(rows()).not.toContain('later');
+      expect(rows()).toHaveLength(5);
+      // Response tabs keep each row's lifecycle status: the ended vote stays ended.
+      expect(table['displayedVotes']().find((row) => row.uid === 'ended')?.status).toBe(PollStatus.ENDED);
+    });
+
+    it('clears a summary shortcut, returns to page 1 and sends no status filter when a response tab is selected', async () => {
+      await selectSummary('needs-vote');
+      expect(dashboard['myVotesQuickFilter']()).toBe('needs-vote');
+      dashboard['currentFirst'].set(10);
+      element('filter-pill-voted')!.click();
+      await settle();
+      expect(dashboard['myVotesQuickFilter']()).toBeNull();
+      expect(dashboard['currentFirst']()).toBe(0);
+      expect(dashboard['myVotesStatusTab']()).toBe('voted');
+      expect(dashboard['filters']().status).toBeNull();
+      expect(rows()).toEqual(['responded']);
+    });
+
+    it('returns to Active when a summary card is selected from a response tab', async () => {
+      table['onStatusTabChange']('not_voted');
+      await settle();
+      await selectSummary('needs-vote');
+      expect(table.statusTab()).toBe(PollStatus.ACTIVE);
+      expect(dashboard['myVotesQuickFilter']()).toBe('needs-vote');
+      expect(rows()).not.toContain('ended');
+    });
+
+    it.each<Lens>(['project', 'foundation'])('keeps the %s management tabs and counts free of response tabs', async (lens) => {
+      await management(lens);
+      expect(table.showResponseTabs()).toBe(false);
+      expect(tabLabels()).toEqual(['All 9', 'Active 4', 'Draft 2', 'Ended 3']);
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 9, active: 4, disabled: 2, ended: 3 });
+    });
   });
 
   it('does not infer an empty Active status from an incomplete feed containing only ended votes', async () => {
@@ -525,6 +767,23 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(rows()).toEqual(['older']);
     });
 
+    it.each([false, true])('preserves server cutoff ordering with changed carrier sort fields: %s', async (changed) => {
+      const service = TestBed.inject(VoteService);
+      const cutoff = NOW - 2 * 86400000;
+      const page = [vote('known', -4, { status: PollStatus.ENDED }), vote('crossing', -1, { status: PollStatus.ENDED })];
+      vi.mocked(service.getVotesByProjectPaginated).mockReturnValue(of({ data: page, sort_as_of: cutoff }));
+      // A fresh array alone is not a changed page; a changed sort field does require re-sorting.
+      vi.spyOn(service, 'mergeRecentlyCreatedVotes').mockImplementation((votes) =>
+        votes.map((row) => (changed ? { ...row, creation_time: '2025-01-01T00:00:00Z' } : row))
+      );
+      await management();
+      table['onStatusTabChange'](PollStatus.ENDED);
+      await settle();
+      expect(rows()).toEqual(['known', 'crossing']);
+      expect(table.sortNowMs()).toBe(cutoff);
+      expect(page.map((row) => row.uid)).toEqual(['known', 'crossing']);
+    });
+
     it.each<Lens>(['project', 'foundation'])('sends the %s Active default sort, then returns to page 1 with a new sort', async (lens) => {
       const service = TestBed.inject(VoteService);
       await management(lens);
@@ -537,15 +796,49 @@ describe('VotesDashboardComponent personal summary', () => {
       const count = vi.mocked(service.getVotesCountByProject);
       count.mockClear();
 
-      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      table['onSortSelect'](VoteSort.RECENTLY_CLOSED);
       await settle();
 
       expect(dashboard['currentFirst']()).toBe(0);
       expect(table.first()).toBe(0);
-      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:active'], undefined, VoteSort.CREATED_OLDEST);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:active'], undefined, VoteSort.RECENTLY_CLOSED, undefined);
       expect(count).not.toHaveBeenCalled();
       expect(dashboard['totalCountReady']()).toBe(true);
       expect(rows()).toEqual(['first-page']);
+    });
+
+    it('restores the All default sort on Reset filters when the All tab is already selected', async () => {
+      const service = TestBed.inject(VoteService);
+      await management();
+      table['onStatusTabChange']('all');
+      await settle();
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+      const list = vi.mocked(service.getVotesByProjectPaginated);
+      list.mockClear();
+
+      table['resetFilters']();
+      await settle();
+      await settle();
+
+      const allDefault = VOTE_SORT_DEFAULT_BY_TAB['all'];
+      expect(allDefault).not.toBe(VoteSort.CREATED_OLDEST);
+      expect(dashboard['filters']().sort).toBe(allDefault);
+      expect(table['sort']()).toBe(allDefault);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, undefined, undefined, allDefault, undefined);
+    });
+
+    it('keeps a newer sort selection when a pending search update arrives before the next render', async () => {
+      await management();
+      table.searchForm.controls.search.setValue('budget');
+      vi.advanceTimersByTime(290);
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      // jsdom renders on a ~16.7 ms faked interval; the debounce lands first, while the table's filter stream holds the previous sort.
+      vi.advanceTimersByTime(10);
+
+      expect(dashboard['filters']()).toMatchObject({ search: 'budget', sort: VoteSort.CREATED_OLDEST });
+      await settle();
+      expect(table['sort']()).toBe(VoteSort.CREATED_OLDEST);
     });
 
     it("switches the sort to the Ended tab's default with the tab, in the same request", async () => {
@@ -557,7 +850,159 @@ describe('VotesDashboardComponent personal summary', () => {
       table['onStatusTabChange'](PollStatus.ENDED);
       await settle();
 
-      expect(list.mock.calls.map((call) => [call[4], call[6]])).toEqual([[['status:ended'], VoteSort.CLOSING_LATEST]]);
+      expect(list.mock.calls.map((call) => [call[4], call[6]])).toEqual([[['status:ended'], VoteSort.RECENTLY_CLOSED]]);
+    });
+  });
+
+  describe('Lowest turnout (#6781)', () => {
+    const list = () => vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+    const toolbar = (): VotesToolbarComponent => fixture.debugElement.query(By.directive(VotesToolbarComponent)).componentInstance;
+    const offersLowestTurnout = (): boolean =>
+      (toolbar() as unknown as { sortOptions: () => { value: VoteSort }[] }).sortOptions().some((option) => option.value === VoteSort.LOWEST_TURNOUT);
+
+    async function redesignedManagement(lens: Lens = 'project'): Promise<void> {
+      fixture.componentRef.setInput('redesign', true);
+      canWrite.set(true);
+      await management(lens);
+    }
+
+    it('is offered to project writers in the Project and Foundation lenses, but not in Me or without a grant', async () => {
+      fixture.componentRef.setInput('redesign', true);
+      await settle();
+      expect(offersLowestTurnout()).toBe(false);
+
+      for (const lens of ['project', 'foundation'] as const) {
+        await redesignedManagement(lens);
+        expect(offersLowestTurnout()).toBe(true);
+      }
+
+      canWrite.set(false);
+      await settle();
+      expect(offersLowestTurnout()).toBe(false);
+    });
+
+    it('does not re-use the old project writer grant while the destination is loading', async () => {
+      await redesignedManagement();
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      expect(toolbar().sort()).toBe(VoteSort.LOWEST_TURNOUT);
+      list().mockClear();
+
+      activeContext.set({ uid: 'project-b', name: 'Other Synthetic Project', slug: 'other-synthetic-project' });
+      await settle();
+
+      expect(canWrite()).toBe(true);
+      expect(activeProject()?.uid).toBe('project-a');
+      expect(offersLowestTurnout()).toBe(false);
+      expect(list().mock.calls.map((call) => [call[0], call[2], call[6]])).toEqual([['project-b', undefined, VoteSort.CLOSING_SOONEST]]);
+    });
+
+    it('returns to page one when the selected sort resets after access is lost', async () => {
+      await redesignedManagement();
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      dashboard['onPageChange']({ first: 10, rows: 10 });
+      await settle();
+      expect(list().mock.lastCall?.[2]).toBe('page-two');
+      list().mockClear();
+
+      canWrite.set(false);
+      await settle();
+
+      expect(dashboard['currentFirst']()).toBe(0);
+      expect(list().mock.calls.map((call) => [call[2], call[6]])).toEqual([[undefined, VoteSort.CLOSING_SOONEST]]);
+    });
+
+    it.each<Lens>(['project', 'foundation'])('lets a scoped group writer sort in %s without granting Create or Draft access', async (lens) => {
+      const getGroups = vi.mocked(TestBed.inject(CommitteeService).getCommitteesByProject);
+      getGroups.mockReturnValueOnce(of([{ uid: 'group-a', name: 'Synthetic Group', writer: true } as Committee]));
+      fixture.componentRef.setInput('redesign', true);
+      await management(lens);
+
+      expect(getGroups).toHaveBeenCalledExactlyOnceWith('project-a');
+      expect(offersLowestTurnout()).toBe(true);
+      expect(element('votes-page-create')).toBeNull();
+      expect(dashboard['redesignTabs']().map(({ value }) => value)).toEqual(['active', 'ended', 'all']);
+
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      expect(list().mock.lastCall?.[6]).toBe(VoteSort.LOWEST_TURNOUT);
+
+      const nextGroups = new Subject<Committee[]>();
+      getGroups.mockReturnValueOnce(nextGroups);
+      list().mockClear();
+      activeContext.set({ uid: 'project-b', name: 'Other Synthetic Project', slug: 'other-synthetic-project' });
+      await settle();
+      expect(getGroups).toHaveBeenLastCalledWith('project-b');
+      expect(offersLowestTurnout()).toBe(false);
+      expect(toolbar().sort()).toBe(VoteSort.CLOSING_SOONEST);
+      expect(list().mock.calls.map((call) => [call[0], call[6]])).toEqual([['project-b', VoteSort.CLOSING_SOONEST]]);
+
+      nextGroups.next([{ uid: 'group-b', name: 'Other Synthetic Group', writer: false } as Committee]);
+      await settle();
+      expect(offersLowestTurnout()).toBe(false);
+    });
+
+    it('offers Lowest turnout on Active and All but not Ended or Draft', async () => {
+      await redesignedManagement();
+      expect(offersLowestTurnout()).toBe(true);
+
+      dashboard['onRedesignTabChange']('all');
+      await settle();
+      expect(offersLowestTurnout()).toBe(true);
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      expect(toolbar().sort()).toBe(VoteSort.LOWEST_TURNOUT);
+
+      for (const [tab, defaultSort] of [
+        ['ended', VoteSort.RECENTLY_CLOSED],
+        ['disabled', VoteSort.CREATED_NEWEST],
+      ] as const) {
+        dashboard['onRedesignTabChange'](tab);
+        await settle();
+        expect(offersLowestTurnout()).toBe(false);
+        expect(toolbar().sort()).toBe(defaultSort);
+        dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+        await settle();
+        expect(list().mock.lastCall?.[6]).toBe(defaultSort);
+      }
+    });
+
+    it('requests sort=lowest_turnout when picked', async () => {
+      await redesignedManagement();
+      list().mockClear();
+
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+
+      expect(list()).toHaveBeenCalled();
+      expect(list().mock.lastCall?.[6]).toBe(VoteSort.LOWEST_TURNOUT);
+      expect(toolbar().sort()).toBe(VoteSort.LOWEST_TURNOUT);
+    });
+
+    it('falls back visibly to Closing soonest when an older server rejects the sort', async () => {
+      await redesignedManagement();
+      list().mockClear();
+      list().mockReturnValueOnce(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 400,
+              error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+            })
+        )
+      );
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+
+      dashboard['onRedesignFiltersChange']({ sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      await settle();
+
+      expect(list().mock.calls[0][6]).toBe(VoteSort.LOWEST_TURNOUT);
+      expect(list().mock.lastCall?.[6]).toBe(VoteSort.CLOSING_SOONEST);
+      expect(dashboard['filters']().sort).toBe(VoteSort.CLOSING_SOONEST);
+      expect(toolbar().sort()).toBe(VoteSort.CLOSING_SOONEST);
+      expect(announce).toHaveBeenCalledExactlyOnceWith('Lowest turnout is unavailable. Votes sorted by Closing soonest.', 'polite');
     });
   });
 

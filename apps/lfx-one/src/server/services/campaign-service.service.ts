@@ -3,6 +3,7 @@
 
 import {
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
+  CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
   CAMPAIGN_BUDGET_OUTCOME_UNCONFIRMED,
   CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE,
   CAMPAIGN_DELIVERY_TYPES,
@@ -47,16 +48,27 @@ import {
   MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   LINKEDIN_AD_ACCOUNT_ID_PATTERN,
+  CAMPAIGN_BRIEF_STORED_COPY_FIELDS,
+  CAMPAIGN_BRIEF_TYPED_COPY,
 } from '@lfx-one/shared/constants';
 import { encodePathSegment } from '../helpers/url-validation';
+import { normalizeTwitterWebEventTag, twitterWebsiteConversionsDeployment } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
 import { parseNegativeKeywordInput } from '@lfx-one/shared/utils/campaign.utils';
 import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
 import { campaignReusedCampaignFacts } from '@lfx-one/shared/utils/campaign-reused-campaign.utils';
 import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
+import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
+import {
+  briefMergeRefusal,
+  briefPlatformOverlap,
+  briefTypedSectionReplaced,
+  definedFields,
+  mergeBriefPlatforms,
+} from '@lfx-one/shared/utils/campaign-brief-merge.utils';
 import {
   emailLinkDestinations,
   escapeHtml,
@@ -66,11 +78,13 @@ import {
   stripResourceLoadingHtml,
 } from '@lfx-one/shared/utils/html-utils';
 import type {
+  TwitterWebsiteConversionsDeployment,
   ApiResponse,
   BriefMetrics,
   CampaignAudience,
   CampaignBriefApproveResult,
   CampaignBriefLoadResult,
+  CampaignBriefMergeRequest,
   CampaignBriefOutput,
   CampaignBidUpdateParams,
   CampaignBriefPersistResult,
@@ -96,6 +110,7 @@ import type {
   CampaignServiceMonitorScope,
   CampaignServiceAudience,
   CampaignServiceCampaign,
+  CampaignServiceAdStrength,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceAccessibleAccounts,
@@ -121,6 +136,7 @@ import type {
   CampaignServiceCreativeAsset,
   CampaignServiceCreativeAssetList,
   CampaignServiceCreativeAssetPlan,
+  CampaignServiceEmailHeroImage,
   CampaignServiceHubSpotCampaign,
   CampaignServiceHubSpotCampaigns,
   CampaignServiceHubSpotEventSearch,
@@ -135,6 +151,8 @@ import type {
   CampaignServiceNegativeKeywords,
   CampaignSitelink,
   CampaignToggleStatus,
+  CampaignEmailHeroImage,
+  CampaignEmailHeroImageMimeType,
   CreativeAssetLibrary,
   CreativeAssetMimeType,
   CreativeAssetRole,
@@ -164,6 +182,7 @@ import type {
   CampaignServiceLinkedInTargetingEntities,
   CampaignServiceMetaTargetingSearch,
   MetaTargetingSearchType,
+  NewsletterBriefNoteLinks,
 } from '@lfx-one/shared/interfaces';
 import { MULTI_CAMPAIGN_PLATFORMS_ENV } from '../constants/campaign-multi.constants';
 import { HUBSPOT_EMAIL_SEARCH_TIMEOUT_MS } from '../constants/campaign-newsletter.constants';
@@ -680,6 +699,16 @@ export function createAnotherRefusal(platforms: readonly string[], another: Camp
  */
 export function canCreateMicrosoftSchedule(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMicrosoftSchedule);
+}
+
+/**
+ * Whether a Microsoft create may carry `microsoftConfig.negativeKeywords` (#7011): the campaign-service create path
+ * serves it AND the Microsoft negative-keywords flag says the deployed campaign-service has
+ * `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED` on. The legacy creator never reads the list, and campaign-service
+ * refuses it with its own flag off.
+ */
+export function canSetMicrosoftNegativeKeywords(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMicrosoftNegativeKeywords);
 }
 
 /**
@@ -1234,6 +1263,35 @@ export function canCreateTwitter(): boolean {
 }
 
 /**
+ * Whether an X create may carry `twitterConfig.geoTargets` (#7015): X create is open (`canCreateTwitter`) AND the X
+ * locations flag says the deployed campaign-service has `TWITTER_CREATE_TARGETING_ENABLED` on, which refuses the list
+ * while it is off.
+ */
+export function canSetTwitterGeoTargets(): boolean {
+  return canCreateTwitter() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceTwitterGeoTargets);
+}
+
+/**
+ * The LF X account's web event tag (#7021): `CAMPAIGN_TWITTER_WEB_EVENT_TAG`, normalised as campaign-service takes it,
+ * or `null` when unset or malformed. Read per call, so an argocd change needs no restart. Never sent to the browser.
+ */
+export function twitterWebEventTag(): string | null {
+  return normalizeTwitterWebEventTag(process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV]);
+}
+
+/**
+ * Whether this deployment can send X website conversions (#7021): X create is open (`canCreateTwitter`), the flag says
+ * the deployed campaign-service has `TWITTER_WEBSITE_CONVERSIONS_ENABLED` on, and a valid web event tag is configured.
+ * The caller's `global_marketing_ops` is the controller's question (`twitterWebsiteConversionsForCaller`).
+ */
+export function canSetTwitterWebsiteConversions(): TwitterWebsiteConversionsDeployment {
+  return twitterWebsiteConversionsDeployment(
+    canCreateTwitter() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceTwitterWebsiteConversions),
+    twitterWebEventTag()
+  );
+}
+
+/**
  * Whether a Microsoft create may reference an uploaded image by `microsoftConfig.imageAssetId`.
  *
  * Needs the campaign-service create path to serve the create AND the Microsoft-assets flag. Like
@@ -1244,6 +1302,22 @@ export function canCreateTwitter(): boolean {
  */
 export function canUseMicrosoftCreativeAssets(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMicrosoftAssets);
+}
+
+/**
+ * Whether an email stage may reference an uploaded image by `hubspotConfig.heroAssetId` (the header) or
+ * `hubspotConfig.bodyImages[].assetId` (a newsletter's content images).
+ *
+ * Needs only the campaign-service create path: the email channel has no asset flag of its own, because
+ * campaign-service's HubSpot dispatcher copies the stored bytes into the portal's file manager with no
+ * URL signing and binds the asset store whenever its database is, so nothing else is there to assert. The
+ * legacy creator has no HubSpot path at all, hence the cutover half. Admits an upload into the brief's
+ * library alongside the paid-platform asset flags: without it, a deployment with every paid platform's
+ * uploads off (a newsletter-only one, or a local environment) refused the newsletter header and content
+ * image uploads the stage path would have honoured.
+ */
+export function canUseHubSpotCreativeAssets(): boolean {
+  return cutoverOwnsCreate();
 }
 
 /**
@@ -1282,8 +1356,15 @@ function creativeAssetUploadRoleField(role: CreativeAssetRole | undefined): stri
  * of its final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64
  * string, the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
  * `role` (lfx-v2-campaign-service#717) is written only when given.
+ *
+ * The email hero upload (`uploadEmailHeroImage`) sends the same body to its own route, without a role, so it takes this
+ * builder too: that is why a hero image type, which can be a GIF, is accepted beside a creative-asset type.
  */
-export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType, bytes: Buffer, role?: CreativeAssetRole): Buffer {
+export function creativeAssetUploadBody(
+  contentType: CreativeAssetUploadMimeType | CampaignEmailHeroImageMimeType,
+  bytes: Buffer,
+  role?: CreativeAssetRole
+): Buffer {
   const roleField = creativeAssetUploadRoleField(role);
   const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},${roleField}"bytes":"`, 'utf8');
   const tail = Buffer.from('"}', 'utf8');
@@ -1485,9 +1566,11 @@ export class CampaignServiceClient {
       // `possiblyStale: true` on a REFUSAL, which looks odd until you read what the field means to
       // a caller: `false` asserts the empty list is authoritative — that this brief has no
       // campaigns. Nothing was queried here, so that assertion would be manufactured from a
-      // programming error, and it is exactly the false absence this field exists to prevent. The
-      // HTTP path never reaches this (the controller refuses both blanks first), so this guards
-      // direct callers, where an unqualified "no campaigns" is the most expensive thing to say.
+      // programming error, and it is exactly the false absence this field exists to prevent.
+      //
+      // The HTTP path reaches this on purpose for `capabilities_only=true` (#7301): the controller
+      // sends a blank brief id, and this branch is the capabilities-alone answer, querying nothing.
+      // A plain blank `brief_id` is still refused by the controller first.
       return {
         campaigns: [],
         possiblyStale: true,
@@ -1532,7 +1615,9 @@ export class CampaignServiceClient {
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
+        microsoftNegativeKeywordsEnabled: canSetMicrosoftNegativeKeywords(),
         twitterCreateEnabled: canCreateTwitter(),
+        twitterGeoTargetsEnabled: canSetTwitterGeoTargets(),
         metaInstagramDsaEnabled: canCreateMetaInstagramDsa(),
         metaAudienceTargetingEnabled: canSetMetaAudienceTargeting(),
         metaCallToActionEnabled: canSetMetaCallToAction(),
@@ -1644,7 +1729,9 @@ export class CampaignServiceClient {
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
+      microsoftNegativeKeywordsEnabled: canSetMicrosoftNegativeKeywords(),
       twitterCreateEnabled: canCreateTwitter(),
+      twitterGeoTargetsEnabled: canSetTwitterGeoTargets(),
       metaInstagramDsaEnabled: canCreateMetaInstagramDsa(),
       metaAudienceTargetingEnabled: canSetMetaAudienceTargeting(),
       metaCallToActionEnabled: canSetMetaCallToAction(),
@@ -1780,7 +1867,8 @@ export class CampaignServiceClient {
     projectSlug: string,
     knownBriefId: string | null = null,
     knownEtag: string | null = null,
-    allowEtagFallback = false
+    allowEtagFallback = false,
+    merge: CampaignBriefMergeRequest | null = null
   ): Promise<CampaignBriefPersistResult> {
     const basePath = `/projects/${encodePathSegment(projectSlug)}/briefs`;
     const envelope: CampaignServiceBriefEnvelope = { brief: toBriefInput(brief, eventSlug) };
@@ -1789,7 +1877,14 @@ export class CampaignServiceClient {
     // would find the paid brief, decide it already owns the event, and PUT over it.
     const existing = await this.findBrief(req, basePath, eventSlug, brief.deliveryType ?? 'paid-marketing', brief.emailStage ?? '');
 
-    // A row exists that the caller cannot prove it owns: REFUSE rather than replace.
+    // A merge save (#7313) writes its platforms' sections INTO the stored brief, so it never replaces content the caller
+    // was not shown and needs no ownership proof; see `mergeIntoBrief`. With no stored brief it is an ordinary create.
+    if (merge !== null && existing !== null) {
+      return this.mergeIntoBrief(req, basePath, brief, existing, merge, { owned: knownBriefId === existing.brief.id, etag: knownEtag }, eventSlug);
+    }
+
+    // A row exists that the caller cannot prove it owns: REFUSE rather than replace. (A merge save returned above:
+    // `mergeIntoBrief` writes only what the caller generated and confirmed, so it needs no ownership proof.)
     //
     // This is the guard for LFXV2-3200. Without it the update branch below is reachable by a
     // caller that never saw the stored brief, and it overwrites content the user was never
@@ -2027,18 +2122,31 @@ export class CampaignServiceClient {
    * callers are a copy generation and a draft staging that are still correct with fewer links.
    */
   public async newsletterNoteLinks(req: Request, projectSlug: string, briefId: string): Promise<string[] | null> {
+    const read = await this.newsletterBriefNoteLinks(req, projectSlug, briefId);
+    return read === null ? null : read.links;
+  }
+
+  /**
+   * `newsletterNoteLinks`, also saying whether the stored brief was READ as a newsletter's
+   * (`NewsletterBriefNoteLinks.newsletter`): `null` for a brief read as another delivery type, the
+   * notes' links with `newsletter: true` for a newsletter's, and no links with `newsletter: false`
+   * and `unconfirmed: true` for a read that failed. A create gates what only a newsletter may send (its image slots, its
+   * subject-only A/B test) on `newsletter`, the stored delivery type, never on the request's own
+   * claim: a direct request naming `deliveryType: 'newsletter'` for an event brief must not get them.
+   */
+  public async newsletterBriefNoteLinks(req: Request, projectSlug: string, briefId: string): Promise<NewsletterBriefNoteLinks | null> {
     try {
       const loaded = await this.loadBriefById(req, projectSlug, briefId);
       if (loaded.status !== 'loaded' || loaded.brief === null) {
-        return [];
+        return { links: [], newsletter: false, unconfirmed: true };
       }
       if (loaded.brief.deliveryType !== 'newsletter') {
         return null;
       }
-      return extractHttpLinks(loaded.brief.eventDetails?.sourceText);
+      return { links: extractHttpLinks(loaded.brief.eventDetails?.sourceText), newsletter: true, unconfirmed: false };
     } catch (error) {
       logger.warning(req, 'newsletter_note_links', 'Could not read the brief for its notes; no link is vouched for', { err: error });
-      return [];
+      return { links: [], newsletter: false, unconfirmed: true };
     }
   }
 
@@ -3155,6 +3263,80 @@ export class CampaignServiceClient {
   }
 
   /**
+   * Upload an email hero image to the project's HubSpot file manager (`POST .../connection-hubspot/images`) and return
+   * the hosted copy, which a survey or report email then stages as `hubspotConfig.heroImageUrl`.
+   *
+   * Project-scoped, not brief-scoped: nothing is stored on a brief, and the hosted URL is the whole result. Which HubSpot
+   * portal receives the file is the PROJECT's connection's, resolved by campaign-service from `projectSlug`, exactly as
+   * for the template search and the campaign lookups above.
+   *
+   * The wire is the same two-field JSON as `uploadCreativeAsset` (`{"content_type":…,"bytes":"<base64>"}`), built by the
+   * same `creativeAssetUploadBody` and sent as a Buffer for the same reason: a declared `Content-Length`. The caller has
+   * already bounded the image (`CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES`, 2 MiB, which keeps the base64 body inside
+   * campaign-service's 4 MiB cap on a non-asset JSON body) and checked its type; campaign-service re-sniffs and decodes it
+   * in full, and its 400, 404 and 503 answers carry a readable reason that passes through.
+   *
+   * The answer is VALIDATED, not cast: the URL is what gets staged into a sent email and fetched by HubSpot, so a 2xx
+   * with a missing, private or non-http(s) address is refused here as a gateway fault rather than handed to the browser.
+   */
+  public async uploadEmailHeroImage(
+    req: Request,
+    projectSlug: string,
+    contentType: CampaignEmailHeroImageMimeType,
+    image: Buffer
+  ): Promise<CampaignEmailHeroImage> {
+    const path = `/projects/${encodePathSegment(projectSlug)}/connection-hubspot/images`;
+    const body = creativeAssetUploadBody(contentType, image);
+
+    logger.debug(req, 'upload_email_hero_image', 'Uploading email hero image to campaign-service', {
+      content_type: contentType,
+      byte_size: image.byteLength,
+    });
+
+    const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceEmailHeroImage>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      path,
+      'POST',
+      // The body is the SIXTH argument: a payload in the query position goes out with no body.
+      undefined,
+      body,
+      // A Buffer body carries no Content-Type of its own, so it is stated here.
+      { 'Content-Type': 'application/json' }
+    );
+
+    const hosted = response.data;
+    const url = canonicalHttpUrl(hosted?.url);
+    const byteSize = hosted?.byte_size;
+    const width = hosted?.width;
+    const height = hosted?.height;
+    if (
+      url === '' ||
+      // The type stored must be the type sent: a different one means the answer is not about the bytes that were uploaded.
+      hosted?.content_type !== contentType ||
+      typeof byteSize !== 'number' ||
+      !Number.isInteger(byteSize) ||
+      byteSize <= 0 ||
+      typeof width !== 'number' ||
+      !Number.isInteger(width) ||
+      width <= 0 ||
+      typeof height !== 'number' ||
+      !Number.isInteger(height) ||
+      height <= 0
+    ) {
+      logger.warning(req, 'upload_email_hero_image', 'Upstream answered the hero upload with an unusable image', { status: response.status });
+      throw new MicroserviceError('Email hero image upload answer was unusable', 502, 'BAD_GATEWAY', {
+        operation: 'upload_email_hero_image',
+        service: 'campaign_service_client',
+        path,
+        clientMessage: 'The image upload could not be confirmed. Please try again.',
+      });
+    }
+
+    return { url, contentType, byteSize, width, height };
+  }
+
+  /**
    * The brief's stored creative-asset library, with the quota the next upload will be judged
    * against (`list-creative-assets`).
    *
@@ -3678,6 +3860,76 @@ export class CampaignServiceClient {
   }
 
   /**
+   * Abandons ONE campaign whose create was left unresolved (#7148, `abandon-campaign`,
+   * lfx-v2-campaign-service#774): campaign-service soft-deletes the row so its slot can be created
+   * again, and touches nothing on the ad platform. `If-Match` is required (428 missing, 412 stale).
+   * campaign-service answers 403 unless the caller is global_marketing_ops, 503 when it cannot
+   * check, and 409 for a row that is not unresolved or whose create is still running. They are
+   * thrown, not mapped, so the error middleware relays campaign-service's own status and sentence.
+   * A 204 has no body to return. `X-Sync` makes campaign-service wait for the search index to drop
+   * the row, so the list the caller reads next no longer shows it; when the index does not confirm in
+   * time the abandon is still saved, and campaign-service answers 502 or 504 saying so; the controller
+   * answers those with 204 (`campaignAbandonSaved`).
+   */
+  public async abandonCampaign(req: Request, params: { projectSlug: string; briefId: string; campaignId: string; etag: string }): Promise<void> {
+    // Refused rather than sent: an empty segment makes a different route, and an empty If-Match is a 428.
+    for (const [field, value] of [
+      ['project', params.projectSlug],
+      ['briefId', params.briefId],
+      ['campaignId', params.campaignId],
+      ['etag', params.etag],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'Abandoning a campaign requires the project, the brief, the campaign and its etag.', {
+          operation: 'campaign_abandon',
+          service: 'campaign_service',
+        });
+      }
+    }
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/abandon`;
+    logger.debug(req, 'campaign_abandon', 'Abandoning an unresolved campaign', { brief_id: params.briefId, campaign_id: params.campaignId });
+    // `query` is the FIFTH argument and `data` the SIXTH; the headers are the SEVENTH.
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'POST', undefined, undefined, {
+      'If-Match': params.etag,
+      'X-Sync': 'true',
+    });
+  }
+
+  /**
+   * Google's Ad Strength for ONE Google Ads campaign on a brief (#7137, lfx-v2-campaign-service#768):
+   * the rating of every live ad, or Performance Max asset group, with Google's own suggestions. Read
+   * live on every call and never persisted. campaign-service answers 400 for any other platform, 409
+   * for an unprovisioned campaign or one under another account, 404 with no connection, and 5xx for
+   * a connection or platform failure. They are thrown, not mapped, so the error middleware relays
+   * campaign-service's own status and sentence.
+   */
+  public async getCampaignAdStrength(req: Request, projectSlug: string, briefId: string, campaignId: string): Promise<CampaignServiceAdStrength> {
+    // Refused rather than sent, as `getCampaignMetrics` refuses: an empty segment makes a different
+    // route that 404s at the gateway.
+    for (const [field, value] of [
+      ['project', projectSlug],
+      ['briefId', briefId],
+      ['campaignId', campaignId],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'An ad strength read requires the project, the brief and the campaign it is scoped to.', {
+          operation: 'campaign_ad_strength_read',
+          service: 'campaign_service',
+        });
+      }
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceAdStrength>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/ad-strength`,
+      'GET'
+    );
+  }
+
+  /**
    * Google Ads keyword performance for the project's OWN campaigns.
    *
    * ## This is narrower than the read it replaces
@@ -4081,8 +4333,14 @@ export class CampaignServiceClient {
    * `fetch_failed` with `metrics_pending: true`. Upstream answers 400 while its Microsoft metrics
    * are disabled.
    */
-  public async getMicrosoftAdsAccountMonitor(req: Request, projectSlug: string, accountId: string, days: number): Promise<CampaignServiceAccountMonitor> {
-    return this.getAccountMonitor(req, 'microsoft-ads', projectSlug, accountId, days);
+  public async getMicrosoftAdsAccountMonitor(
+    req: Request,
+    projectSlug: string,
+    accountId: string,
+    days: number,
+    scope?: CampaignServiceMonitorScope
+  ): Promise<CampaignServiceAccountMonitor> {
+    return this.getAccountMonitor(req, 'microsoft-ads', projectSlug, accountId, days, scope);
   }
 
   /**
@@ -4560,8 +4818,9 @@ export class CampaignServiceClient {
 
   /**
    * The shared account-monitor GET. The provider segment comes from the calling method, never the request.
-   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672,
-   * `global_marketing_ops` only); absent, the read is project-scoped as before.
+   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672; any
+   * campaign manager since #749); absent, the read is project-scoped as before. Microsoft's monitor declares `scope`
+   * only from campaign-service#755; before that it ignores it and reads account-wide as it always has.
    */
   private async getAccountMonitor(
     req: Request,
@@ -4794,6 +5053,98 @@ export class CampaignServiceClient {
   }
 
   /**
+   * Merge a generated brief's platform sections into the stored brief (#7313).
+   *
+   * One paid brief per event holds every platform as a section. Adding a platform used to mean replacing the whole brief
+   * (the other platforms' copy lost) or being refused as `unowned-brief-exists`. Here the merge is computed onto THIS
+   * request's fresh read and written with that read's ETag, so a writer in between is a 412, never a lost section. That
+   * 412, and an approval refused because the row moved after the write, come back as `merge-refused: moved`, NOT as
+   * `stale-brief` or `superseded-after-write`: their remedy is to save the caller's brief over the row, which for a merge
+   * would write the generated platforms over every other section. A merge's remedy is to merge again.
+   *
+   * Why no ownership proof: the ownership guard exists so a caller cannot write over content it never saw, and a merge
+   * by a caller that never opened the brief writes over nothing saved without being told to. Sections the stored brief
+   * holds come back as `platform-exists` until the user confirms them in `replace` (`mergeBriefPlatforms` keeps every
+   * other saved field), and the generated event-level fields are taken only from an owner (`unowned-event-fields`).
+   * The row's id is withheld on every refusal to an unowned caller, as `saveBrief` withholds it.
+   *
+   * Ownership here means CURRENT ownership: the caller names the row and its last-seen ETag is the one this request
+   * read. An owner holding an older version is reading content someone else has since replaced, so its merge is
+   * refused as `moved` (it would otherwise write its event fields or confirmed sections over theirs), and an owner
+   * with no validator is treated as a non-owner.
+   *
+   * Approval: every save approves what it wrote, because the user has just reviewed it. A merge's caller reviewed only
+   * its own platforms, so it approves only when the caller currently owns the brief or the stored row was already
+   * approved: a `draft` row's kept sections were never approved, and a merge must not promote them to dispatchable.
+   * Otherwise the row stays `draft` and the result says `approved: false`, for the caller to open and approve it.
+   *
+   * A merge that wrote returns `mergedBrief`, which the caller must adopt before it treats the returned id as its own;
+   * see `CampaignBriefPersistResult.mergedBrief`.
+   *
+   * What the merge KEEPS is written back as the stored bytes rather than as `fromBriefResponse`'s cleaned reading of
+   * them, so a merge never drops a variant or a key this build does not model: the base's structured copy is the raw
+   * stored copy, and every field `mergeBriefPlatforms` took from the base is replaced by its stored value.
+   */
+  private async mergeIntoBrief(
+    req: Request,
+    basePath: string,
+    incoming: CampaignBriefOutput,
+    existing: { brief: CampaignServiceBrief; etag: string | null },
+    merge: CampaignBriefMergeRequest,
+    caller: { owned: boolean; etag: string | null },
+    eventSlug: string
+  ): Promise<CampaignBriefPersistResult> {
+    const owned = caller.owned;
+    const refused = (fields: Partial<CampaignBriefPersistResult>): CampaignBriefPersistResult => ({
+      enabled: true,
+      briefId: owned ? existing.brief.id : '',
+      etag: null,
+      created: false,
+      approved: false,
+      ...fields,
+    });
+
+    const read = fromBriefResponse(existing.brief);
+    if (read === null) {
+      return refused({ conflict: 'merge-refused', mergeRefusal: 'unreadable-brief' });
+    }
+    if (owned && caller.etag !== null && caller.etag !== existing.etag) {
+      return refused({ conflict: 'merge-refused', mergeRefusal: 'moved' });
+    }
+    const current = owned && caller.etag !== null;
+    const rawCopy = asRecord(existing.brief.copy) ?? {};
+    const base: CampaignBriefOutput = { ...read, structuredCopy: asRecord(rawCopy['structured']) };
+    const saved = storedBriefFields(read, existing.brief);
+
+    const refusal = briefMergeRefusal(base, incoming, merge, current);
+    if (refusal !== null) {
+      return refused({ conflict: 'merge-refused', mergeRefusal: refusal });
+    }
+    const unconfirmed = briefPlatformOverlap(base, incoming, merge.take, saved).filter((platform) => !merge.replace.includes(platform));
+    if (unconfirmed.length > 0) {
+      return refused({ conflict: 'platform-exists', conflictPlatforms: unconfirmed });
+    }
+
+    const merged = mergeBriefPlatforms(base, incoming, merge, saved);
+    const replaced = new Set(CAMPAIGN_BRIEF_TYPED_COPY.map(([, field]) => field).filter((field) => briefTypedSectionReplaced(incoming, merge, saved, field)));
+    const envelope: CampaignServiceBriefEnvelope = { brief: storedWhereKept(toBriefInput(merged, eventSlug), merged, base, existing.brief, replaced) };
+    logger.info(req, 'merge_campaign_brief', 'Merging generated platforms into the saved brief', {
+      take: merge.take,
+      replace: merge.replace,
+      event_fields: merge.eventFields,
+      owned,
+    });
+
+    const approve = current || existing.brief.status === 'approved';
+    const result = await this.replaceBrief(req, basePath, envelope, existing, existing.etag, false, eventSlug, approve);
+    if (result.conflict === 'stale-brief' || result.conflict === 'superseded-after-write') {
+      return refused({ conflict: 'merge-refused', mergeRefusal: 'moved' });
+    }
+    // Cleaned as `loadBrief` cleans a read, so the caller adopts what a reload would show: the write kept the raw bytes.
+    return { ...result, mergedBrief: { ...merged, structuredCopy: asStructuredCopy(merged.structuredCopy) } };
+  }
+
+  /**
    * Replace an existing brief and approve the result.
    *
    * `update-brief` declares `PreconditionRequired` (428) for a missing `If-Match`, and the
@@ -4809,7 +5160,9 @@ export class CampaignServiceClient {
     existing: { brief: CampaignServiceBrief; etag: string | null },
     knownEtag: string | null,
     allowEtagFallback: boolean,
-    eventSlug: string
+    eventSlug: string,
+    // False only for a merge into a row whose sections this caller did not review; see `mergeIntoBrief`.
+    approve = true
   ): Promise<CampaignBriefPersistResult> {
     if (existing.etag === null) {
       throw new Error(`campaign-service returned brief ${existing.brief.id} with no ETag; cannot safely replace it`);
@@ -4893,6 +5246,9 @@ export class CampaignServiceClient {
         throw error;
       }
       updated = reconciled;
+    }
+    if (!approve) {
+      return { enabled: true, briefId: updated.data.id, etag: readBriefValidator(updated), created: false, approved: false };
     }
     return this.approveBrief(req, basePath, updated, false);
   }
@@ -5544,6 +5900,69 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       totalBudget: brief.totalBudget,
       hsUtm: brief.hsUtm,
     },
+  };
+}
+
+/**
+ * The brief fields a stored row holds a value for (#7313): those `read` holds (`definedFields`), plus every value the
+ * defensive reading dropped: a typed copy, Google extension or negative-keyword list in `copy`, a goal, budget or UTM
+ * token in `targeting`, and a non-empty keyword list. A merge must not treat a value this build cannot parse as absent
+ * and write over it unconfirmed.
+ */
+function storedBriefFields(read: CampaignBriefOutput, stored: CampaignServiceBrief): ReadonlySet<keyof CampaignBriefOutput> {
+  const fields = new Set(definedFields(read));
+  const present = (value: unknown): boolean => value !== undefined && value !== null;
+  const storedCopy = asRecord(stored.copy) ?? {};
+  for (const [field, key] of CAMPAIGN_BRIEF_STORED_COPY_FIELDS) {
+    if (present(storedCopy[key])) fields.add(field);
+  }
+  const storedTargeting = asRecord(stored.targeting) ?? {};
+  for (const field of ['campaignGoal', 'totalBudget', 'hsUtm'] as const) {
+    if (present(storedTargeting[field])) fields.add(field);
+  }
+  if (Array.isArray(stored.keywords) && stored.keywords.length > 0) fields.add('keywords');
+  return fields;
+}
+
+/**
+ * `input` with every field the merge kept from `base` put back as `stored` holds it (#7313).
+ *
+ * `mergeBriefPlatforms` keeps a field by passing the base's own value through, so identity with `base` is what marks
+ * one as kept. `fromBriefResponse` reads the stored row defensively (malformed variants dropped, unknown keys and
+ * planning fields it does not model left out), so writing its reading back would quietly lose those; the stored
+ * value is written instead. Unknown `copy` and `targeting` keys always survive. `replaced` names the typed copy the merge
+ * replaced whole: both sides can be absent there (the stored one unparsed), and it is not restored.
+ */
+function storedWhereKept(
+  input: CampaignServiceBriefInput,
+  merged: CampaignBriefOutput,
+  base: CampaignBriefOutput,
+  stored: CampaignServiceBrief,
+  replaced: ReadonlySet<keyof CampaignBriefOutput>
+): CampaignServiceBriefInput {
+  const storedCopy = asRecord(stored.copy) ?? {};
+  const storedTargeting = asRecord(stored.targeting) ?? {};
+  const copy: Record<string, unknown> = { ...storedCopy, ...asRecord(input.copy) };
+  for (const [field, key] of CAMPAIGN_BRIEF_STORED_COPY_FIELDS) {
+    // A typed copy the merge replaced stays as written, even where the reader could not parse the stored one.
+    if (merged[field] === base[field] && key in storedCopy && !replaced.has(field)) copy[key] = storedCopy[key];
+  }
+  const targeting: Record<string, unknown> = { ...storedTargeting };
+  for (const field of ['campaignGoal', 'totalBudget', 'hsUtm'] as const) {
+    if (merged[field] !== base[field]) targeting[field] = merged[field];
+  }
+  const keptEvent = merged.eventDetails === base.eventDetails;
+  // The stored list first, unknown ids included: `fromBriefResponse` drops ids this build does not recognise, and a
+  // merge must not remove a platform whose copy it keeps.
+  const platforms = [...new Set([...(stored.platforms ?? []), ...(input.platforms ?? [])])];
+  return {
+    ...input,
+    platforms,
+    url: keptEvent ? stored.url : input.url,
+    event_details: keptEvent ? (asRecord(stored.event_details) ?? undefined) : input.event_details,
+    keywords: merged.keywords === base.keywords ? stored.keywords : input.keywords,
+    copy,
+    targeting,
   };
 }
 

@@ -15,6 +15,8 @@ export interface UiTabItem {
   selectLabel?: string;
   /** Spoken form of the count, announced as "label, countLabel" (for example `102 meetings`). Use it when the bare number is not enough. */
   countLabel?: string;
+  /** Shows the count in an accent pill, for a count that asks for attention (such as votes awaiting the viewer's ballot). Also shown in the collapsed select. */
+  highlightCount?: boolean;
   /** Font Awesome class string for an icon before the label, 14px (13px in small default tabs), for example `fa-brands fa-github`. */
   icon?: string;
   /** Colour role of a 7px dot before the label, such as a group type's colour. Also shown in the collapsed select. */
@@ -245,6 +247,10 @@ export interface UiTableColumn {
   muted?: boolean;
   /** Turns the header into a button that asks for the table to be sorted by this column. */
   sortable?: boolean;
+  /** Preferred CSS width of the column, such as `120px`, so action columns line up across tables. Cells wider than it still widen the column. */
+  width?: string;
+  /** CSS minimum width of the column, such as `150px`. */
+  minWidth?: string;
 }
 
 /** The column and direction a uikit table is sorted by. */
@@ -350,6 +356,8 @@ export interface UiToastConfig {
   actions?: UiToastAction[];
   /** Milliseconds before the toast dismisses itself. Defaults to 5000, 3000 for `dark`, 8000 with actions, and never for `error`. */
   duration?: number;
+  /** Keeps the toast out of Datadog Session Replay (`data-dd-privacy="mask"`). Set it when the text names people. */
+  mask?: boolean;
 }
 
 /** A toast in the stack, as `UiToastService` holds it. */

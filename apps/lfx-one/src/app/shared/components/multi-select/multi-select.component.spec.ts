@@ -6,7 +6,7 @@ import { FormControl, FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { MultiSelect } from 'primeng/multiselect';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { MultiSelectComponent } from './multi-select.component';
 
@@ -113,5 +113,62 @@ describe('MultiSelectComponent — placeholderOnly', () => {
     control.setValue([], { emitEvent: false });
     await fixture.whenStable();
     expect(placeholderCount()).toBe(1);
+  });
+});
+
+describe('MultiSelectComponent — optionActionName', () => {
+  let fixture: ComponentFixture<MultiSelectComponent>;
+
+  // jsdom doesn't implement matchMedia; PrimeNG's Overlay calls it once the panel opens (as in select.component.spec.ts).
+  beforeAll(() => {
+    window.matchMedia ??= ((query: string) =>
+      ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }) as unknown as MediaQueryList) as typeof window.matchMedia;
+  });
+
+  afterEach(() => fixture?.destroy());
+
+  /** Renders the wrapper, opens its panel and returns the option rows PrimeNG rendered. */
+  const openOptionRows = async (optionActionName?: string): Promise<HTMLElement[]> => {
+    await TestBed.configureTestingModule({ imports: [MultiSelectComponent], providers: [provideNoopAnimations()] }).compileComponents();
+    fixture = TestBed.createComponent(MultiSelectComponent);
+    fixture.componentRef.setInput('form', new FormGroup({ picks: new FormControl<string[]>([]) }));
+    fixture.componentRef.setInput('control', 'picks');
+    fixture.componentRef.setInput('options', [
+      { label: 'Alpha', value: 'a' },
+      { label: 'Beta', value: 'b' },
+    ]);
+    fixture.componentRef.setInput('appendTo', 'self');
+    if (optionActionName) fixture.componentRef.setInput('optionActionName', optionActionName);
+    fixture.detectChanges();
+
+    (fixture.debugElement.query(By.directive(MultiSelect)).componentInstance as MultiSelect).show();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('li[role="option"]'));
+  };
+
+  it('puts the fixed RUM action name on every option row, which is the element PrimeNG takes the click on', async () => {
+    const rows = await openOptionRows('Recipient option');
+
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row.getAttribute('data-dd-action-name')).toBe('Recipient option');
+  });
+
+  it('leaves option rows unnamed when no action name is given', async () => {
+    const rows = await openOptionRows();
+
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row.hasAttribute('data-dd-action-name')).toBe(false);
   });
 });

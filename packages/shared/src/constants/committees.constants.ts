@@ -6,17 +6,23 @@ import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingS
 import type {
   BehavioralClassDisplayConfig,
   CommitteeCategoryInfo,
+  CommitteeMemberFilterChip,
+  CommitteePermissionLevel,
   CommitteeSettingsFeature,
   CommitteeTab,
   GroupBehavioralClass,
+  GroupDetailEngagementRow,
+  GroupDetailTabDisplay,
   GroupComposerChoice,
   GroupComposerStep,
+  GroupMemberFilterKey,
   GroupsHomeFilters,
   GroupTypeOption,
   JoinMode,
 } from '../interfaces/committee.interface';
 import type { MeetingAllowedVotingStatus } from '../interfaces/meeting.interface';
-import type { UiChoiceboxIconTone, UiTone } from '../interfaces/uikit.interface';
+import type { CommitteeMemberSortField } from '../interfaces/member.interface';
+import type { UiChoiceboxIconTone, UiTabItem, UiTone } from '../interfaces/uikit.interface';
 import { lfxColors } from './colors.constants';
 import { SOCIAL_LISTENING_GROUP_CATEGORIES } from './social-listening.constants';
 
@@ -305,6 +311,32 @@ export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
 /** Upstream limit on a group's name (and the display name derived from it). */
 export const GROUP_NAME_MAX_LENGTH = 100;
 
+/** Tabs of the Group settings drawer. */
+export const GROUP_SETTINGS_TABS: UiTabItem[] = [
+  { value: 'general', label: 'General', icon: 'fa-light fa-sliders' },
+  { value: 'channels', label: 'Channels', icon: 'fa-light fa-comments' },
+  { value: 'features', label: 'Features', icon: 'fa-light fa-toggle-on' },
+];
+
+/** General fields of the Group settings drawer; the feature toggles follow `COMMITTEE_SETTINGS_FEATURES`. */
+export const GROUP_SETTINGS_GENERAL_KEYS = ['name', 'description', 'category', 'parent_uid', 'member_visibility', 'join_mode'];
+
+/** Link fields of the Group settings drawer's Channels tab. */
+export const GROUP_SETTINGS_LINK_KEYS = ['chat_channel', 'repository', 'website'];
+
+/** Update error codes raised by a Slack webhook in the save, which reject the whole save before any write. */
+export const GROUP_WEBHOOK_SAVE_REJECT_CODES = ['FEATURE_DISABLED', 'IMPERSONATION_READ_ONLY', 'NOT_PROJECT_WRITER'];
+
+/** Group fields stored on the committee settings resource, which list rows never carry. */
+export const GROUP_SETTINGS_ONLY_KEYS = [
+  'business_email_required',
+  'is_audit_enabled',
+  'show_meeting_attendees',
+  'member_visibility',
+  'members_can_view_social_listening',
+  'chat_webhook_url',
+];
+
 /** Upstream limit on a group's chat channel URL. */
 export const GROUP_CHAT_CHANNEL_MAX_LENGTH = 500;
 
@@ -353,7 +385,7 @@ export const GROUP_MEMBER_VISIBILITY_CHOICES: GroupComposerChoice<CommitteeMembe
   },
 ];
 
-/** Tile colour of each group feature toggle in the composer, keyed by `COMMITTEE_SETTINGS_FEATURES` key. */
+/** Tile colour of each group feature toggle in the composer and settings drawer, keyed by `COMMITTEE_SETTINGS_FEATURES` key. */
 export const GROUP_FEATURE_TONES: Record<string, UiTone> = {
   business_email_required: 'accent',
   enable_voting: 'success',
@@ -886,6 +918,51 @@ export const BEHAVIORAL_CLASS_TONE: Record<GroupBehavioralClass, UiTone> = {
   other: 'neutral',
 };
 
+/** The redesigned group page's label and icon per tab, in its order; About keeps the charter and calendar subscribe, Settings stays until the drawer ships. */
+export const GROUP_DETAIL_TABS: Record<CommitteeTab, GroupDetailTabDisplay> = {
+  overview: { label: 'Activity', icon: 'fa-light fa-wave-pulse' },
+  members: { label: 'Members', icon: 'fa-light fa-users' },
+  meetings: { label: 'Meetings', icon: 'fa-light fa-calendar' },
+  votes: { label: 'Votes', icon: 'fa-light fa-check-to-slot' },
+  surveys: { label: 'Surveys', icon: 'fa-light fa-clipboard-list' },
+  documents: { label: 'Documents', icon: 'fa-light fa-folder-open' },
+  about: { label: 'About', icon: 'fa-light fa-circle-info' },
+  settings: { label: 'Settings', icon: 'fa-light fa-gear' },
+};
+
+/** Roles listed under Leadership in the redesigned group page's right column, in order. */
+export const GROUP_LEADERSHIP_ROLES: CommitteeMemberRole[] = [
+  CommitteeMemberRole.CHAIR,
+  CommitteeMemberRole.VICE_CHAIR,
+  CommitteeMemberRole.LEAD,
+  CommitteeMemberRole.SECRETARY,
+];
+
+/** Engagement rows in the group page's right column, in order; the component fills in the values. */
+export const GROUP_ENGAGEMENT_ROWS: Pick<GroupDetailEngagementRow, 'key' | 'label' | 'icon' | 'tip'>[] = [
+  {
+    key: 'attendance',
+    label: 'Attendance Rate',
+    icon: 'fa-light fa-chart-line',
+    tip: 'Share of invited meetings attended by roster members in the selected period. Includes Emeritus seats; excludes non-voting LF Staff seats.',
+  },
+  {
+    key: 'active',
+    label: 'Active Members',
+    icon: 'fa-light fa-user-check',
+    tip: 'Members who attended at least one meeting in the selected period, out of all members who count toward it. Excludes Emeritus and non-voting LF Staff seats.',
+  },
+  {
+    key: 'at-risk',
+    label: 'At Risk',
+    icon: 'fa-light fa-triangle-exclamation',
+    tip: 'Members with low attendance, or none despite being invited, in the selected period.',
+  },
+];
+
+/** Width of the group page's info drawer, in px. */
+export const GROUP_DETAIL_INFO_DRAWER_WIDTH = 400;
+
 /** Groups shown per batch on the redesigned Groups page; scrolling near the end shows the next batch. */
 export const GROUPS_HOME_PAGE_SIZE = 20;
 
@@ -897,6 +974,26 @@ export const GROUPS_JOIN_MODE_FILTER_ORDER: JoinMode[] = ['open', 'application',
 
 /** Width of the redesigned Groups page Filters popover above phone width, in px. */
 export const GROUPS_HOME_FILTERS_PANEL_WIDTH = 344;
+
+/** Rows per page of the redesigned group Members table. */
+export const GROUP_MEMBERS_PAGE_SIZE = 10;
+
+/** Badge tone per permission on the redesigned group Members table. */
+export const GROUP_PERMISSION_TONE: Record<CommitteePermissionLevel, UiTone> = { manage: 'success', review: 'accent', member: 'neutral' };
+
+/** Switch options of the redesigned group Members table; At Risk shows only with engagement data. */
+export const GROUP_MEMBER_VIEWS: CommitteeMemberFilterChip[] = ['all', 'voting', 'observers', 'chairs', 'atRisk'];
+
+/** Columns the redesigned group Members table sorts by; Meetings and Engagement don't sort. */
+export const GROUP_MEMBER_SORT_FIELDS: CommitteeMemberSortField[] = ['name', 'organization', 'role', 'votingStatus', 'permission'];
+
+/** Chip prefix per Members filter. */
+export const GROUP_MEMBER_FILTER_PREFIX: Record<GroupMemberFilterKey, string> = {
+  role: 'Role:',
+  votingStatus: 'Voting Status:',
+  organization: 'Company:',
+  period: 'Period:',
+};
 
 /** Navigation state for links from the redesigned Groups page, so the group page shows "Groups" as its back link. */
 export const GROUPS_HOME_LINK_STATE = { backLabel: 'Groups', fromMeLens: true } as const;
@@ -946,3 +1043,22 @@ export const COMMITTEE_BACK_PATHS: readonly string[] = ['/groups', '/profile', '
 
 /** How often the Members tab re-evaluates which pending invitations have expired while it stays open. */
 export const COMMITTEE_INVITE_EXPIRY_TICK_MS = 60 * 1000;
+
+/**
+ * Per-user budget for the Add Member dialog's exact-email LF account lookup
+ * (`POST /api/committees/:id/members/account-lookup`, #7229). Each call is an auth-service
+ * `email_to_username` request, which has no rate limit of its own and spends the Auth0 Management
+ * API quota shared with login and profile flows, and a manager typing full addresses stays far
+ * below this pace.
+ */
+export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX = 30;
+
+/**
+ * Wall-clock budget for one Add Member exact-email LF account lookup (#7229). The BFF answers only after
+ * auth-service `email_to_username` and then `user_metadata.read`, each of which can wait up to
+ * `NATS_CONFIG.REQUEST_TIMEOUT` when the responder is slow, and the dialog shows its group search results
+ * only once the lookup settles. Past the budget the lookup resolves `null`, so the group rows still render
+ * (same pattern as `FORMATION_PEOPLE_ENRICHMENT_BUDGET_MS`).
+ */
+export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS = 4000;

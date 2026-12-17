@@ -11,6 +11,7 @@ import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AccountContextService } from './account-context.service';
+import { CdpCompanyContextService } from './cdp-company-context.service';
 import { OrgLensOrgScopeService } from './org-lens-org-scope.service';
 
 const scope = (accountId: string): OrgLensOrgScope => ({
@@ -155,5 +156,20 @@ describe('OrgLensOrgScopeService', () => {
     http.expectNone('/api/orgs/org-1/lens/org-scope');
     expect(service.current()).toEqual(scope('org-1'));
     error.mockRestore();
+  });
+
+  it("serves a CDP company's own scope in current without a request (#6611)", async () => {
+    const cdpId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+    selectedAccount.set(account('org-1'));
+    await flush();
+    http.expectOne('/api/orgs/org-1/lens/org-scope').flush(scope('org-1'));
+
+    const cdp = TestBed.inject(CdpCompanyContextService);
+    cdp.enter(cdpId);
+    cdp.settle(cdpId, { state: 'ok', company: { cdpId, name: 'Acme Motors', lastActiveMonth: '2026-11' }, sections: [] });
+    await flush();
+
+    http.expectNone(() => true);
+    expect(service.current()).toEqual({ accountId: cdpId, hasInsightsOrg: false, insightsOrgId: null, insightsOrgName: null, relatedOrgCount: 1 });
   });
 });

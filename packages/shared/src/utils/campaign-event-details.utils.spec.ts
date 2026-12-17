@@ -20,7 +20,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CampaignEventDetails } from '../interfaces/campaign.interface';
-import { coerceCampaignEventDetails } from './campaign-event-details.utils';
+import { campaignRegistrationUrlOrPage, coerceCampaignEventDetails } from './campaign-event-details.utils';
 
 /**
  * What the conversion owes a caller that handed it nothing usable: every declared key present,
@@ -346,5 +346,23 @@ describe('coerceCampaignEventDetails eventPageUrl', () => {
 
   it('drops a value that is not an http(s) address', () => {
     expect('eventPageUrl' in coerceCampaignEventDetails({ eventPageUrl: 'javascript:alert(1)' })).toBe(false);
+  });
+});
+
+describe('campaignRegistrationUrlOrPage', () => {
+  const page = 'https://events.linuxfoundation.org/kubecon-cloudnativecon-north-america-2027/';
+
+  it('keeps the registration link the page gave', () => {
+    expect(campaignRegistrationUrlOrPage(' https://reg.example.com/kubecon ', page)).toBe('https://reg.example.com/kubecon');
+  });
+
+  it('uses the page itself, without its fragment, when the page gave none', () => {
+    expect(campaignRegistrationUrlOrPage('', page)).toBe(page);
+    expect(campaignRegistrationUrlOrPage('', `${page}#schedule`)).toBe(page);
+  });
+
+  it('gives nothing when the page is not an absolute http(s) URL', () => {
+    expect(campaignRegistrationUrlOrPage('', 'kubecon-na-2027')).toBe('');
+    expect(campaignRegistrationUrlOrPage('', 'javascript:alert(1)')).toBe('');
   });
 });

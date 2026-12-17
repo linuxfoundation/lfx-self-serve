@@ -1,8 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { MEETING_ATTACHMENT_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MeetingAttachment, MeetingAttachmentChanges, MeetingOccurrence } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { MessageService } from 'primeng/api';
@@ -44,6 +46,7 @@ async function mount(
     changes?: Map<string, MeetingAttachmentChanges>;
   } = {}
 ) {
+  const messageService = { add: vi.fn() };
   const meetingService = {
     attachmentScopeOverrides: signal<ReadonlyMap<string, string>>(options.scopeOverrides ?? new Map()),
     attachmentChanges: signal<ReadonlyMap<string, MeetingAttachmentChanges>>(options.changes ?? new Map()),
@@ -53,6 +56,10 @@ async function mount(
     getPastMeetingAttachments: vi.fn().mockReturnValue(of([])),
     createMeetingAttachment: vi.fn().mockReturnValue(of(attachment({ uid: 'new' }))),
     createPastMeetingAttachment: vi.fn().mockReturnValue(of(attachment({ uid: 'new' }))),
+    // The fresh read the save builds from: by default the listed row, with no ETag.
+    getMeetingAttachmentForEdit: vi.fn((_meetingId: string, uid: string) =>
+      of({ attachment: (options.attachments ?? []).find((a) => a.uid === uid) as MeetingAttachment, etag: null as string | null })
+    ),
     updateMeetingAttachment: vi.fn().mockReturnValue(of(undefined)),
     deleteMeetingAttachment: vi.fn().mockReturnValue(of(undefined)),
     uploadMeetingFile: vi.fn().mockReturnValue(of({ uid: 'file-1', type: 'file', name: 'notes.pdf' })),
@@ -60,7 +67,7 @@ async function mount(
   TestBed.configureTestingModule({
     providers: [
       { provide: MeetingService, useValue: meetingService },
-      { provide: MessageService, useValue: { add: vi.fn() } },
+      { provide: MessageService, useValue: messageService },
     ],
   });
   TestBed.overrideComponent(MeetingMaterialsDrawerComponent, { set: { template: '', imports: [] } });
@@ -75,7 +82,7 @@ async function mount(
   fixture.componentInstance.visible.set(true);
   fixture.detectChanges();
   await fixture.whenStable();
-  return { component: fixture.componentInstance, meetingService };
+  return { component: fixture.componentInstance, meetingService, messageService };
 }
 
 describe('MeetingMaterialsDrawerComponent — occurrence scope', () => {
@@ -198,14 +205,19 @@ describe('MeetingMaterialsDrawerComponent — occurrence scope', () => {
 
       component.onSave();
 
-      expect(meetingService.updateMeetingAttachment).toHaveBeenCalledWith('m1', 'series', {
-        type: 'link',
-        category: 'Other',
-        name: 'Agenda',
-        description: 'Weekly agenda',
-        link: 'https://example.com/agenda',
-        occurrence_id: OCCURRENCE_ID,
-      });
+      expect(meetingService.updateMeetingAttachment).toHaveBeenCalledWith(
+        'm1',
+        'series',
+        {
+          type: 'link',
+          category: 'Other',
+          name: 'Agenda',
+          description: 'Weekly agenda',
+          link: 'https://example.com/agenda',
+          occurrence_id: OCCURRENCE_ID,
+        },
+        null
+      );
       expect(component.effectiveScope(component.linkAttachments()[0])).toBe('occurrence');
       expect(component.pendingScopes().size).toBe(0);
     });
@@ -283,6 +295,45 @@ describe('MeetingMaterialsDrawerComponent — occurrence scope', () => {
       component.onSave();
 
       expect(meetingService.updateMeetingAttachment).not.toHaveBeenCalled();
+    });
+
+    it('builds the body from a fresh read and sends its ETag, 0 included', async () => {
+      const { component, meetingService } = await mount({ occurrence, attachments: [attachment({ uid: 'series', name: 'Old name' })] });
+      meetingService.getMeetingAttachmentForEdit.mockReturnValue(of({ attachment: attachment({ uid: 'series', name: 'Renamed elsewhere' }), etag: '0' }));
+      component.toggleScope(component.linkAttachments()[0]);
+
+      component.onSave();
+
+      expect(meetingService.getMeetingAttachmentForEdit).toHaveBeenCalledWith('m1', 'series');
+      expect(meetingService.updateMeetingAttachment).toHaveBeenCalledWith(
+        'm1',
+        'series',
+        expect.objectContaining({ name: 'Renamed elsewhere', occurrence_id: OCCURRENCE_ID }),
+        '0'
+      );
+    });
+
+    it('does not save and keeps the change staged when the fresh read fails', async () => {
+      const { component, meetingService } = await mount({ occurrence, attachments: [attachment({ uid: 'series' })] });
+      meetingService.getMeetingAttachmentForEdit.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+      component.toggleScope(component.linkAttachments()[0]);
+
+      component.onSave();
+
+      expect(meetingService.updateMeetingAttachment).not.toHaveBeenCalled();
+      expect(component.pendingScopes().get('series')).toBe('occurrence');
+    });
+
+    it('keeps a refused change staged and says the attachment changed when the save is a 412', async () => {
+      const { component, meetingService, messageService } = await mount({ occurrence, attachments: [attachment({ uid: 'series' })] });
+      meetingService.getMeetingAttachmentForEdit.mockReturnValue(of({ attachment: attachment({ uid: 'series' }), etag: '4' }));
+      meetingService.updateMeetingAttachment.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+      component.toggleScope(component.linkAttachments()[0]);
+
+      component.onSave();
+
+      expect(component.pendingScopes().get('series')).toBe('occurrence');
+      expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining(MEETING_ATTACHMENT_STALE_WRITE_MESSAGE) }));
     });
 
     it('falls back to the Other category when the index returns an empty one', async () => {

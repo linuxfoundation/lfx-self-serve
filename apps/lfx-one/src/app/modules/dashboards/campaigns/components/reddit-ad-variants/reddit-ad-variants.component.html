@@ -21,9 +21,6 @@
         [error]="view.error"
         [hint]="view.length + '/' + maxHeadline + ' characters'"
         [attr.data-testid]="'reddit-ad-variants-headline-' + i" />
-      @if (view.body) {
-        <p class="text-xs text-gray-500" [attr.data-testid]="'reddit-ad-variants-body-' + i">{{ view.body }}</p>
-      }
       <lfx-ui-button
         class="self-start"
         variant="secondary"

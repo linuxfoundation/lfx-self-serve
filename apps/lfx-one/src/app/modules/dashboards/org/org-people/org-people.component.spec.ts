@@ -7,6 +7,7 @@ import { provideRouter, Router } from '@angular/router';
 import { PersonDetailDrawerComponent } from '@components/person-detail-drawer/person-detail-drawer.component';
 import type { OrgLensEmptyStateName } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { MessageService } from 'primeng/api';
@@ -151,5 +152,27 @@ describe('OrgPeopleComponent', () => {
       expect(el.querySelector('[data-testid="org-people-skeleton"]')).not.toBeNull();
       expect(el.querySelector('[data-testid="org-people-tab-bar-skeleton"]')).toBeNull();
     });
+  });
+
+  describe('on a CDP company (lfx-self-serve#6611)', () => {
+    const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+
+    beforeEach(() => {
+      const cdp = TestBed.inject(CdpCompanyContextService);
+      cdp.enter(CDP_ID);
+      cdp.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Acme Motors', lastActiveMonth: '2026-11' }, sections: [] });
+    });
+
+    for (const tab of ['contacts', 'access']) {
+      it(`shows the unavailable state, not an empty list, on the ${tab} tab`, async () => {
+        await TestBed.inject(Router).navigateByUrl(`/?tab=${tab}`);
+        fixture.detectChanges();
+        await fixture.whenStable();
+
+        const el: HTMLElement = fixture.nativeElement;
+        expect(el.querySelector('[data-testid="org-people-cdp-unavailable-state"]')).not.toBeNull();
+        expect(el.querySelector('lfx-org-people-key-contacts, lfx-org-lens-access')).toBeNull();
+      });
+    }
   });
 });

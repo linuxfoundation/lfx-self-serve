@@ -13,6 +13,7 @@ import {
   MENTORSHIP_ADMIN_MENTOR_INVITE_LFID_MAX_LENGTH,
   MENTORSHIP_ADMIN_MENTEE_STATUS_FILTERS,
   MENTORSHIP_ADMIN_MENTEE_TABS,
+  MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_PREFIXES,
   MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_HEADER,
   MENTORSHIP_ADMIN_MENTEES_MAX_LIMIT,
@@ -33,25 +34,30 @@ import {
   MentorshipAdminMentorStatus,
   MentorshipAdminMentorStatusUpdate,
   MentorshipAdminProgramListOptions,
+  MentorshipActivityAccess,
+  MentorshipActivityQuery,
   MentorshipAttendanceType,
   MentorshipProgramVisibilityAction,
 } from '@lfx-one/shared/interfaces';
-import { isUuid, isValidEmail } from '@lfx-one/shared/utils';
+import { isMentorshipActivityActionFilter, isUuid, isValidEmail } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { parseMentorshipAdminTermInput } from '../helpers/mentorship-admin-term.helper';
 import { parseMentorshipApplicationNote } from '../helpers/mentorship-application-note.helper';
+import { parseMentorshipMentorRequestsSetting } from '../helpers/mentorship-admin-program.helper';
 import { parseMentorshipEnrollCreateRequest, parseMentorshipEnrollUpdateRequest } from '../helpers/mentorship-enroll.helper';
 import { parseMentorshipAdminPaging, parseTrimmedString } from '../helpers/mentorship-params.helper';
 import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
 import { isMentorshipProgramStatus, MentorshipAdminService } from '../services/mentorship-admin.service';
+import { MentorshipActivityService } from '../services/mentorship-activity.service';
 import { logger } from '../services/logger.service';
 import { getUsernameFromAuth } from '../utils/auth-helper';
 
 export class MentorshipAdminController {
   private readonly mentorshipAdminService = new MentorshipAdminService();
+  private readonly mentorshipActivityService = new MentorshipActivityService();
 
   // GET /api/mentorship/admin/programs
   public async getPrograms(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -192,8 +198,9 @@ export class MentorshipAdminController {
   // Auth: logged-in user required (401 otherwise). Open while impersonating, since it is a read. `type` is the tab
   // (`current` or `past`) and `status` one of that tab's status filters, or absent for all of them, as on the read
   // (400 otherwise). Upstream's 403 for a caller who does not manage the program passes through. An export that stopped at
-  // the page cap still sends the rows it read, with `X-Export-Truncated` set to their count so the page can warn. Only
-  // the program id, the tab, the status and the row count are logged, never a mentee.
+  // the page cap still sends the rows it read, with `X-Export-Truncated` set to their count so the page can warn; one whose
+  // term task read stopped at the page cap sets `X-Export-File-Links-Truncated: true`, as some file links may be missing.
+  // Only the program id, the tab, the status and the row count are logged, never a mentee.
   public async exportProgramMentees(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'export_mentorship_admin_program_mentees';
     const startTime = logger.startOperation(req, operation);
@@ -206,9 +213,9 @@ export class MentorshipAdminController {
       const programId = this.requireUuidParam(req, 'programId', operation);
 
       const { type, status } = this.parseMenteeTabAndStatus(req, operation);
-      const { csv, count, truncated } = await this.mentorshipAdminService.exportProgramMentees(req, programId, type, status);
+      const { csv, count, truncated, fileLinksTruncated } = await this.mentorshipAdminService.exportProgramMentees(req, programId, type, status);
 
-      logger.success(req, operation, startTime, { programId, type, status, result_count: count, truncated });
+      logger.success(req, operation, startTime, { programId, type, status, result_count: count, truncated, file_links_truncated: fileLinksTruncated });
       res.setHeader('Cache-Control', 'private, no-store');
       if (count === 0) {
         res.status(204).end();
@@ -218,6 +225,7 @@ export class MentorshipAdminController {
       res.setHeader('Content-Disposition', contentDispositionAttachment(`${MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_PREFIXES[type]}-${status ?? 'all'}.csv`));
       res.setHeader('X-Content-Type-Options', 'nosniff');
       if (truncated) res.setHeader(MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_HEADER, String(count));
+      if (fileLinksTruncated) res.setHeader(MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER, 'true');
       // The byte order mark lets Excel read the names as UTF-8.
       res.send(`\ufeff${csv}`);
     } catch (error) {
@@ -304,6 +312,50 @@ export class MentorshipAdminController {
 
       logger.success(req, operation, startTime, { programId, offset, limit, result_count: terms.data.length, total: terms.total });
       res.json(terms);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/mentorship/admin/programs/:programId/activity/access
+  public async getProgramActivityAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_mentorship_admin_program_activity_access';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation });
+      }
+
+      const programId = this.requireUuidParam(req, 'programId', operation);
+      const canView = await this.mentorshipActivityService.canView(req, programId);
+
+      logger.success(req, operation, startTime, { programId, can_view: canView });
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ canView } satisfies MentorshipActivityAccess);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /api/mentorship/admin/programs/:programId/activity
+  public async getProgramActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_mentorship_admin_program_activity';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation });
+      }
+
+      const programId = this.requireUuidParam(req, 'programId', operation);
+      const query = this.parseActivityQuery(req, operation);
+      const activity = await this.mentorshipActivityService.getProgramActivity(req, programId, query);
+
+      logger.success(req, operation, startTime, { programId, action: query.action, from: query.from, to: query.to, result_count: activity.data.length });
+      // History is personal data the viewer was authorized for; it must not be kept by a shared cache.
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json(activity);
     } catch (error) {
       next(error);
     }
@@ -506,6 +558,27 @@ export class MentorshipAdminController {
   // POST /api/mentorship/admin/programs/:programId/unhide -> 204
   public async unhideProgram(req: Request, res: Response, next: NextFunction): Promise<void> {
     await this.runProgramVisibilityAction(req, res, next, 'unhide');
+  }
+
+  // PUT /api/mentorship/admin/programs/:programId/mentor-requests — the "Accept mentor requests" setting -> 204
+  public async setMentorRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'set_mentorship_admin_program_mentor_requests';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation });
+      }
+
+      const programId = this.requireUuidParam(req, 'programId', operation);
+      const accept = parseMentorshipMentorRequestsSetting(req.body, operation);
+      await this.mentorshipAdminService.setMentorRequests(req, programId, accept);
+
+      logger.success(req, operation, startTime, { programId, accept });
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
   }
 
   // POST /api/mentorship/admin/programs/:programId/logo — raw PNG or JPEG bytes -> 201 + { logoUrl }
@@ -771,6 +844,45 @@ export class MentorshipAdminController {
     });
 
     return { search, status, offset, limit };
+  }
+
+  /**
+   * The Activity tab's filters: `action` is one filter option value; `from` and `to` are inclusive instants the browser
+   * derives from the user's local dates. Normalized to millisecond RFC 3339, the finest query-service accepts.
+   */
+  private parseActivityQuery(req: Request, operation: string): MentorshipActivityQuery {
+    const action = getStrictStringQueryParam(req, 'action', operation);
+    if (action !== undefined && !isMentorshipActivityActionFilter(action)) {
+      throw ServiceValidationError.forField('action', 'action must be one of the activity filter options', { operation });
+    }
+    const from = this.parseActivityInstant(req, 'from', operation);
+    const to = this.parseActivityInstant(req, 'to', operation);
+    if (from && to && from > to) {
+      throw ServiceValidationError.forField('from', 'from must not be later than to', { operation });
+    }
+    return { action, from, to };
+  }
+
+  private parseActivityInstant(req: Request, name: 'from' | 'to', operation: string): string | undefined {
+    const value = getStrictStringQueryParam(req, name, operation);
+    if (value === undefined) return undefined;
+    // RFC 3339 with an offset (without one, Date would read the server's own zone) and at most millisecond precision,
+    // the finest query-service accepts. Date rolls an impossible value over (Feb 30 becomes Mar 2, 24:00 the next day)
+    // rather than rejecting it, so each part is checked before the value is normalized.
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(?:Z|[+-](\d{2}):(\d{2}))$/i.exec(value);
+    if (!match || !this.isCalendarInstant(match)) {
+      throw ServiceValidationError.forField(name, `${name} must be an RFC 3339 date and time, with an offset and at most millisecond precision`, {
+        operation,
+      });
+    }
+    return new Date(value).toISOString();
+  }
+
+  /** Whether the parts of a matched RFC 3339 instant name a real date, time and offset. */
+  private isCalendarInstant(match: RegExpExecArray): boolean {
+    const [year, month, day, hour, minute, second, offsetHour, offsetMinute] = match.slice(1).map((part) => Number(part ?? 0));
+    const realDay = day >= 1 && day === new Date(Date.UTC(year, month - 1, day)).getUTCDate();
+    return month >= 1 && month <= 12 && realDay && hour <= 23 && minute <= 59 && second <= 59 && offsetHour <= 23 && offsetMinute <= 59;
   }
 
   private requireUuidParam(req: Request, name: 'programId' | 'applicationId' | 'termId' | 'memberId' | 'taskId' | 'projectUid', operation: string): string {

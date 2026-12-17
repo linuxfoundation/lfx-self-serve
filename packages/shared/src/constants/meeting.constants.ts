@@ -670,6 +670,12 @@ export const SECONDS_IN_MINUTE = 60;
 export const MS_IN_SECOND = 1000;
 
 /**
+ * Number of milliseconds in one hour
+ * @description Calculated as: 60 minutes × 60 seconds × 1000 milliseconds = 3,600,000 ms
+ */
+export const MS_IN_HOUR = MINUTES_IN_HOUR * SECONDS_IN_MINUTE * MS_IN_SECOND;
+
+/**
  * Number of days in a week
  * @description Standard 7-day week
  */
@@ -1010,6 +1016,18 @@ export const USER_MEETINGS_INCLUDE_ATTENDANCE = 'attendance';
 /** `include` value that makes GET /api/meetings add the viewer's `my_rsvp` / `my_rsvps` / `my_registrant_ids`, as the user feed always does. */
 export const MEETINGS_INCLUDE_VIEWER_RSVP = 'viewer_rsvp';
 
+/** `include` value that opts public meeting detail into the legacy join page's count, hosts, own RSVPs and timeline. */
+export const PUBLIC_MEETING_INCLUDE_JOIN_PAGE = 'join_page';
+
+/** `include` value that opts public meeting detail into only the count, hosts and guest-list eligibility, as the meetings-list drawer needs (#6978). */
+export const PUBLIC_MEETING_INCLUDE_GUEST_FACTS = 'guest_facts';
+
+/** People an ended date's avatar row reads before Participants is opened: the drawer grid's 8 columns by its 2 rows (#6978). */
+export const PAST_MEETING_PARTICIPANT_PREVIEW_SIZE = 16;
+
+/** Largest `page_size` `GET /api/past-meetings/:uid/participants` accepts for a single-page read. */
+export const PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX = 100;
+
 /** Meetings per query-service request when loading organizer attendance summaries. */
 export const MEETING_ATTENDANCE_BATCH_SIZE = 25;
 
@@ -1045,6 +1063,13 @@ export const MEETING_ATTACHMENT_WRITE_CONCURRENCY = 3;
 
 /** Session cache TTL for past-meeting recording fetches; balances dedupe vs post-processing staleness. */
 export const PAST_MEETING_RECORDING_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/** How often, and how many times, a restored recording's lookup is repeated while the search index still lacks its link (about a minute). */
+export const RESTORED_RECORDING_LINK_RETRY_MS = 10 * 1000;
+export const RESTORED_RECORDING_LINK_RETRIES = 6;
+
+/** Shown on the disabled Recording button while a restored recording's link is still coming back. */
+export const RESTORED_RECORDING_PENDING_TOOLTIP = 'Restored. The link can take a minute to appear. If it does not, refresh the page.';
 
 /**
  * Short TTL for the meeting-detail cache — just long enough for the writerGuard
@@ -1167,3 +1192,6 @@ export const MEETING_DETAILS_VISIBLE_FILES = 5;
 
 /** How recent an attachment change must be for the materials to show as Updated. */
 export const MEETING_MATERIALS_UPDATED_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Shown when an attachment's scope change was refused because the attachment changed after it was read for the edit. */
+export const MEETING_ATTACHMENT_STALE_WRITE_MESSAGE = 'An attachment was changed by someone else while saving, so its scope was not updated. Please try again.';

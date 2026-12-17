@@ -32,7 +32,7 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  * Repeat the main action as the first menu item. The main half is an `lfx-ui-button`; the chevron half is a native button that carries the CDK menu trigger,
  * so it gets `aria-haspopup="menu"` and `aria-expanded` from the CDK. Arrow keys, Home, End, type-ahead and Escape work inside the menu, and Escape returns focus to the chevron.
  *
- * The menu opens below the split button and lines up with its start edge, then falls back to its end edge, then above, when it does not fit.
+ * The menu opens below the split button and lines up with its end edge, then falls back to its start edge, then above, when it does not fit.
  * A `click` listener on `<lfx-ui-split-button>` hears both halves; listen to `triggered` for the main action only.
  *
  * Without a `menu`, the right half is a second action instead: an icon button named and tooltipped by `secondaryTooltip`
@@ -76,6 +76,8 @@ export class UiSplitButtonComponent {
   public readonly size = input<UiButtonSize>('default');
   /** Font Awesome class string for a leading icon on the main action, e.g. `fa-light fa-rocket`. */
   public readonly icon = input<string>('');
+  /** Font Awesome class string of the menu half's glyph. Use `fa-light fa-ellipsis` when the menu holds actions on the item rather than variants of the main action. */
+  public readonly menuIcon = input<string>('fa-light fa-chevron-down');
   /** Accessible name of the chevron half. Defaults to "More options for" and the `label`. */
   public readonly menuLabel = input<string>('');
   /** Disables both halves. They keep the variant's colours at 45% opacity. */
@@ -148,7 +150,7 @@ export class UiSplitButtonComponent {
         large: 'gap-[8px] px-[16px] button-14 [&>i]:text-[18px]',
       };
       const shape = labelled ? labelledSizes[this.size()] : `aspect-square p-0 ${glyphs[this.size()]}`;
-      // The borders of two neighbouring halves overlap by 1px; the filled variants have a transparent border and get a divider instead.
+      // The borders of two neighbouring halves overlap by 1px, and only the main half draws the shared line: two translucent borders would stack darker. The filled variants have a transparent border and get a divider instead.
       // shortcut: hover/active mixes spelled out with var(), matching lfx-ui-button. revisit: when the library ships hover/active mix tokens.
       const variants = {
         primary:
@@ -156,7 +158,8 @@ export class UiSplitButtonComponent {
         // The divider is an inset shadow: white at 30%, so it shows on the green fill in both themes.
         recording:
           'border-transparent bg-ui-success-600 text-ui-white shadow-[inset_1px_0_0_color-mix(in_srgb,var(--ui-white)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--ui-success-600)_86%,var(--ui-slate-900))] active:bg-[color-mix(in_srgb,var(--ui-success-600)_76%,var(--ui-slate-900))]',
-        secondary: '-ml-px border-ui-neutral-alpha-300 bg-ui-background-100 text-ui-neutral-900 hover:bg-ui-neutral-alpha-50 active:bg-ui-neutral-alpha-100',
+        secondary:
+          '-ml-px border-ui-neutral-alpha-300 border-l-transparent bg-transparent text-ui-neutral-900 hover:bg-ui-neutral-alpha-50 active:bg-ui-neutral-alpha-100',
       };
       // Disabled keeps the variant's colours at 45% opacity without hover or pressed steps; the glyph takes no pointer, so the native disabled button gets the click.
       const disabled = `${variants[this.variant()]
@@ -168,14 +171,14 @@ export class UiSplitButtonComponent {
   }
 
   private initMenuPositions(): Signal<ConnectedPosition[]> {
-    // The trigger is the chevron, so a start-aligned menu shifts left by the main half's width to line up with the whole control.
+    // The trigger is the chevron, which ends where the control ends; a start-aligned fallback shifts left by the main half's width to line up with the whole control.
     return computed(() => {
       const offsetX = -this.chevronOffset();
       return [
-        { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetX },
         { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top' },
-        { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetX },
+        { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetX },
         { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom' },
+        { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetX },
       ];
     });
   }

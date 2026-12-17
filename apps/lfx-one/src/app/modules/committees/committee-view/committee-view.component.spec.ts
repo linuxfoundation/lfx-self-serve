@@ -38,6 +38,7 @@ import { CommitteeViewComponent } from './committee-view.component';
 describe('CommitteeViewComponent', () => {
   let composer: MeetingComposerService;
   let getMeetingsByCommittee: ReturnType<typeof vi.fn>;
+  let meetingsRefresh$: Subject<void>;
   let getCommitteeMembers: ReturnType<typeof vi.fn>;
   let currentCommittee: Committee;
   let getCommittee: ReturnType<typeof vi.fn>;
@@ -55,6 +56,7 @@ describe('CommitteeViewComponent', () => {
 
   beforeEach(() => {
     getMeetingsByCommittee = vi.fn(() => of([meeting]));
+    meetingsRefresh$ = new Subject<void>();
     getCommitteeMembers = vi.fn(() => of([]));
     currentCommittee = committee;
     getCommittee = vi.fn(() => of(currentCommittee));
@@ -112,7 +114,7 @@ describe('CommitteeViewComponent', () => {
         { provide: DocumentService, useValue: { getCommitteeDocumentCount: vi.fn(() => of(null)) } },
         { provide: MessageService, useValue: { add: vi.fn(), clear: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: UserService, useValue: { user: signal(null), viewerUsername: signal<string | null>('viewer') } },
+        { provide: UserService, useValue: { user: signal(null), viewerUsername: signal<string | null>('viewer'), meetingsRefresh$ } },
         { provide: LensService, useValue: { activeLens: signal('project'), setLens: vi.fn() } },
         { provide: ProjectContextService, useValue: { setProject: vi.fn(), setFoundation: vi.fn(), activeContext: signal(null) } },
         { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
@@ -137,6 +139,32 @@ describe('CommitteeViewComponent', () => {
     });
 
     composer = TestBed.inject(MeetingComposerService);
+  });
+
+  it('refetches the meeting list quietly on a meetings refresh once it has loaded', () => {
+    const component = createComponent();
+    flush();
+    expect(component.upcomingMeetings()).toEqual([meeting]);
+
+    getMeetingsByCommittee.mockReturnValue(new Subject<never>());
+    meetingsRefresh$.next();
+    flush();
+
+    expect(getMeetingsByCommittee).toHaveBeenCalledTimes(2);
+    expect(component.meetingsLoading()).toBe(false);
+    expect(component.upcomingMeetings()).toEqual([meeting]);
+  });
+
+  it('keeps the skeleton when a refresh arrives before the first load answers', () => {
+    getMeetingsByCommittee.mockReturnValue(new Subject<never>());
+    const component = createComponent();
+    flush();
+
+    meetingsRefresh$.next();
+    flush();
+
+    expect(getMeetingsByCommittee).toHaveBeenCalledTimes(2);
+    expect(component.meetingsLoading()).toBe(true);
   });
 
   it('refetches the meeting list when the composer reports a save', () => {
@@ -870,6 +898,38 @@ describe('CommitteeViewComponent', () => {
       flush();
 
       expect(component.editLink()).not.toBeNull();
+    });
+  });
+
+  describe('upcomingMeetingsFiltered — no cached occurrences (#7185)', () => {
+    const pastStartTime = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
+    const futureNextOccurrence = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    it('keeps a recurring meeting with a stale start_time and no occurrences array when next_occurrence_start_time is still upcoming', () => {
+      getMeetingsByCommittee.mockReturnValue(
+        of([
+          {
+            id: 'meeting-legacy',
+            start_time: pastStartTime,
+            duration: 60,
+            next_occurrence_start_time: futureNextOccurrence,
+          } as unknown as Meeting,
+        ])
+      );
+
+      const component = createComponent();
+      flush();
+
+      expect(component.upcomingMeetingsFiltered().map((m) => m.id)).toEqual(['meeting-legacy']);
+    });
+
+    it('drops a recurring meeting with a stale start_time, no occurrences array, and no next_occurrence_start_time', () => {
+      getMeetingsByCommittee.mockReturnValue(of([{ id: 'meeting-ended', start_time: pastStartTime, duration: 60 } as unknown as Meeting]));
+
+      const component = createComponent();
+      flush();
+
+      expect(component.upcomingMeetingsFiltered()).toEqual([]);
     });
   });
 });

@@ -74,6 +74,21 @@ export function isFormationStage(stage: string | undefined | null): boolean {
 }
 
 /**
+ * Stages the project Dashboard shows its "Project in formation" block for (#7083): Draft (stored as `Prospect`), Exploratory, Engaged, On hold
+ * and Confidential. Not Disengaged: that project has left formation. Distinct from {@link isFormationStage}, which gates the header badge.
+ */
+export function isFormationBlockStage(stage: string | undefined | null): boolean {
+  return (
+    stage === ProjectStage.Prospect ||
+    stage === ProjectStage.FormationExploratory ||
+    stage === ProjectStage.FormationEngaged ||
+    stage === ProjectStage.FormationOnHold ||
+    stage === ProjectStage.FormationConfidential ||
+    stage === DRAFT_STAGE_SENTINEL
+  );
+}
+
+/**
  * Short display label for a project's Formation sub-stage (e.g. `'Engaged'`), or `null` when
  * `stage` isn't a Formation sub-stage. Single source of truth for every Formation UI surface —
  * the dashboard badge/subtitle, the sidebar Formation card, and the project-selector tag.

@@ -5,11 +5,19 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Meeting, MeetingHomeRow, MeetingOccurrence, MeetingRsvp, PastMeeting } from '@lfx-one/shared/interfaces';
+import {
+  Meeting,
+  MeetingHomeRow,
+  MeetingOccurrence,
+  MeetingRsvp,
+  PastMeeting,
+  PublicMeetingResponse,
+  PublicPastMeetingResponse,
+} from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingDetailsContext } from './meeting-details.context';
@@ -26,6 +34,10 @@ function buildRow(meeting: Meeting): MeetingHomeRow {
 
 describe('MeetingDetailsContext', () => {
   let detail: ReturnType<typeof vi.fn>;
+  let publicMeeting: ReturnType<typeof vi.fn>;
+  let publicMeeting$: Observable<PublicMeetingResponse> = EMPTY;
+  let publicPastMeeting: ReturnType<typeof vi.fn>;
+  let publicPastMeeting$: Observable<PublicPastMeetingResponse> = EMPTY;
   let toast: ReturnType<typeof vi.fn>;
   let close: ReturnType<typeof vi.fn>;
   let refreshUserMeetings: ReturnType<typeof vi.fn>;
@@ -37,6 +49,8 @@ describe('MeetingDetailsContext', () => {
 
   const create = (row: MeetingHomeRow, detail$: Observable<Meeting> = of(row.meeting), hosted = true): MeetingDetailsContext => {
     detail = vi.fn().mockReturnValue(detail$);
+    publicMeeting = vi.fn().mockReturnValue(publicMeeting$);
+    publicPastMeeting = vi.fn().mockReturnValue(publicPastMeeting$);
     toast = vi.fn();
     close = vi.fn();
     refreshUserMeetings = vi.fn();
@@ -47,7 +61,16 @@ describe('MeetingDetailsContext', () => {
       providers: [
         MeetingDetailsContext,
         { provide: MeetingDetailsSource, useValue: source },
-        { provide: MeetingService, useValue: { getMeetingDetail: detail, removedRegistrationMeetingIds: signal(new Set<string>()) } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeetingDetail: detail,
+            getPublicMeeting: publicMeeting,
+            getPublicPastMeeting: publicPastMeeting,
+            clearRemovedRegistration: vi.fn(),
+            removedRegistrationMeetingIds: signal(new Set<string>()),
+          },
+        },
         { provide: UserService, useValue: { authenticated, refreshUserMeetings, refreshUserPastMeetings: vi.fn(), confirmedMeetingRsvps: () => [] } },
         { provide: UiToastService, useValue: { show: toast } },
       ],
@@ -61,6 +84,8 @@ describe('MeetingDetailsContext', () => {
     upcomingRows.set([]);
     authenticated.set(true);
     sourceExtras = {};
+    publicMeeting$ = EMPTY;
+    publicPastMeeting$ = EMPTY;
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
@@ -72,6 +97,65 @@ describe('MeetingDetailsContext', () => {
     expect(context.meeting().title).toBe('Renamed');
     expect(context.shownRow().title).toBe('Renamed');
     expect(context.invited()).toBe(false);
+  });
+
+  describe('guest facts for a list row (#6978)', () => {
+    const HOST = { host: true, first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host', email: 'host@acme.example', avatar_url: null };
+    const SHARED = { ...MEETING, meeting_type: 'Technical', show_meeting_attendees: true, visibility: 'private' } as Meeting;
+    const respondWith = (meeting: Partial<Meeting>, fullAccess = true): Observable<PublicMeetingResponse> =>
+      of({ meeting: meeting as Meeting, project: {} as PublicMeetingResponse['project'], full_access: fullAccess, can_join: false });
+
+    it('merges the count, hosts and guest-list flag from the public detail without loading the guest list', () => {
+      publicMeeting$ = respondWith({ ...SHARED, title: 'Public copy', registrant_count: 6, roster_hosts: [HOST], can_view_guests: true });
+      const context = create(buildRow(SHARED));
+
+      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts');
+      expect(context.meeting().registrant_count).toBe(6);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+      // Only the guest facts come from it; the signed-in detail keeps the rest.
+      expect(context.meeting().title).toBe('Synthetic sync');
+      expect(context.canViewGuests()).toBe(true);
+    });
+
+    it('hides the guests from a verified-alias-only invitee until they register in the drawer', () => {
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 6, can_view_guests: false });
+      const context = create(buildRow(SHARED));
+
+      expect(context.meeting().registrant_count).toBe(6);
+      expect(context.canViewGuests()).toBe(false);
+      context.markRegistered();
+      expect(context.canViewGuests()).toBe(true);
+    });
+
+    it('skips the read when the row supplies the facts, or the viewer neither organizes nor is invited', () => {
+      create(buildRow({ ...SHARED, registrant_count: 2, can_view_guests: true }));
+      expect(publicMeeting).not.toHaveBeenCalled();
+
+      TestBed.resetTestingModule();
+      create(buildRow({ ...SHARED, invited: false }));
+      expect(publicMeeting).not.toHaveBeenCalled();
+    });
+
+    it('still reads the hosts and guest-list flag when the row carries only a count', () => {
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 3, roster_hosts: [HOST], can_view_guests: true });
+      const context = create(buildRow({ ...SHARED, registrant_count: 2 }));
+
+      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts');
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+      expect(context.meeting().can_view_guests).toBe(true);
+    });
+
+    it('keeps the row data when the read fails or returns the anonymous copy', () => {
+      publicMeeting$ = throwError(() => new HttpErrorResponse({ status: 500 }));
+      const failed = create(buildRow(SHARED));
+      expect(failed.meeting().registrant_count).toBeUndefined();
+      expect(failed.loadError()).toBe(false);
+      expect(failed.canViewGuests()).toBe(true);
+
+      TestBed.resetTestingModule();
+      publicMeeting$ = respondWith({ title: 'Synthetic sync', registrant_count: 9 } as Partial<Meeting>, false);
+      expect(create(buildRow(SHARED)).meeting().registrant_count).toBeUndefined();
+    });
   });
 
   it('keeps the public copy for a signed-out visitor, who sees no guests', () => {
@@ -204,10 +288,93 @@ describe('MeetingDetailsContext', () => {
 
     expect(detail).not.toHaveBeenCalled();
     expect(context.pastMeetingId()).toBe('past-1');
+    expect(context.rowPastMeetingId).toBe('past-1');
 
     now.set(new Date('2050-02-01T09:00:00.000Z'));
     context.occurrence.set(NEXT);
     expect(context.pastMeetingId()).toBe(`mtg-1-${Date.parse(NEXT.start_time)}`);
+    // The row keeps naming its own date.
+    expect(context.rowPastMeetingId).toBe('past-1');
+  });
+
+  describe('past guest facts for an ended date (#6978)', () => {
+    const HOST = { host: true, first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host', email: 'host@acme.example' };
+    const SHARED_PAST = { ...PAST, meeting_type: 'Technical', show_meeting_attendees: true, visibility: 'private' } as unknown as Meeting;
+    const respondWith = (meeting: Partial<PastMeeting>, fullAccess = true): Observable<PublicPastMeetingResponse> =>
+      of({ meeting: meeting as PastMeeting, project: {} as PublicPastMeetingResponse['project'], full_access: fullAccess });
+
+    it('shares the shown date facts across tab changes, and reads again for another date', () => {
+      publicPastMeeting$ = respondWith({ roster_hosts: [HOST], participant_count: 4, attended_count: 2 });
+      const context = create(buildRow(SHARED_PAST));
+      TestBed.tick();
+
+      expect(publicPastMeeting).toHaveBeenCalledWith('past-1');
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 4, attended_count: 2 });
+
+      context.tab.set('guests');
+      TestBed.tick();
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 4, attended_count: 2 });
+      expect(publicPastMeeting).toHaveBeenCalledTimes(1);
+
+      context.tab.set('agenda');
+      now.set(new Date('2050-02-01T09:00:00.000Z'));
+      context.occurrence.set(NEXT);
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenLastCalledWith(`mtg-1-${Date.parse(NEXT.start_time)}`);
+      expect(publicPastMeeting).toHaveBeenCalledTimes(2);
+    });
+
+    it('takes the hosts and count the row carries for its own date without reading them again', () => {
+      const context = create(buildRow({ ...SHARED_PAST, roster_hosts: [HOST], participant_count: 6, attended_count: 3 } as Meeting));
+      TestBed.tick();
+
+      expect(publicPastMeeting).not.toHaveBeenCalled();
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 6, attended_count: 3 });
+
+      // Another date reads its own.
+      now.set(new Date('2050-02-01T09:00:00.000Z'));
+      context.occurrence.set(NEXT);
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenCalledWith(`mtg-1-${Date.parse(NEXT.start_time)}`);
+    });
+
+    it('reads them again when the participants change, keeping the shown ones until then', () => {
+      vi.useFakeTimers();
+      const context = create(buildRow({ ...SHARED_PAST, roster_hosts: [HOST], participant_count: 6, attended_count: 3 } as Meeting));
+      TestBed.tick();
+      const reloaded = new Subject<PublicPastMeetingResponse>();
+      publicPastMeeting.mockReturnValue(reloaded);
+
+      context.refreshParticipants();
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenCalledWith('past-1');
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 6, attended_count: 3 });
+
+      reloaded.next({
+        meeting: { roster_hosts: [HOST], participant_count: 5, attended_count: 4 } as PastMeeting,
+        project: {} as PublicPastMeetingResponse['project'],
+        full_access: true,
+      });
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 5, attended_count: 4 });
+    });
+
+    it('has none for the anonymous copy, after a failure, or without guest access', () => {
+      publicPastMeeting$ = respondWith({ roster_hosts: [HOST], participant_count: 4, attended_count: 2 }, false);
+      const anonymous = create(buildRow(SHARED_PAST));
+      TestBed.tick();
+      expect(anonymous.pastGuestFacts()).toBeNull();
+
+      TestBed.resetTestingModule();
+      publicPastMeeting$ = throwError(() => new HttpErrorResponse({ status: 500 }));
+      const failed = create(buildRow(SHARED_PAST));
+      TestBed.tick();
+      expect(failed.pastGuestFacts()).toBeNull();
+
+      TestBed.resetTestingModule();
+      create(buildRow({ ...SHARED_PAST, show_meeting_attendees: false } as Meeting));
+      TestBed.tick();
+      expect(publicPastMeeting).not.toHaveBeenCalled();
+    });
   });
 
   it('reads its own clock every 5s and on focus when the page clock lags', () => {
@@ -227,7 +394,13 @@ describe('MeetingDetailsContext', () => {
   it('stops counting a drawer registration as an invitation once the viewer removes themselves', () => {
     const removed = signal(new Set<string>());
     TestBed.overrideProvider(MeetingService, {
-      useValue: { getMeetingDetail: () => of(MEETING), removedRegistrationMeetingIds: removed, clearRemovedRegistration: vi.fn() },
+      useValue: {
+        getMeetingDetail: () => of(MEETING),
+        getPublicMeeting: () => EMPTY,
+        getPublicPastMeeting: () => EMPTY,
+        removedRegistrationMeetingIds: removed,
+        clearRemovedRegistration: vi.fn(),
+      },
     });
     const context = create({ ...buildRow({ ...MEETING, invited: false }) }, of({ ...MEETING, invited: false }));
     context.markRegistered();
@@ -240,7 +413,13 @@ describe('MeetingDetailsContext', () => {
   it('counts the viewer as invited once the guests list shows them under a new registration', () => {
     const removed = signal(new Set<string>([MEETING.id]));
     TestBed.overrideProvider(MeetingService, {
-      useValue: { getMeetingDetail: () => of(MEETING), removedRegistrationMeetingIds: removed, clearRemovedRegistration: vi.fn() },
+      useValue: {
+        getMeetingDetail: () => of(MEETING),
+        getPublicMeeting: () => EMPTY,
+        getPublicPastMeeting: () => EMPTY,
+        removedRegistrationMeetingIds: removed,
+        clearRemovedRegistration: vi.fn(),
+      },
     });
     const stale = { ...MEETING, organizer: true, invited: false, my_registrant_ids: [] };
     const context = create(buildRow(stale), of(stale));

@@ -6,6 +6,7 @@ import {
   PLATFORM_AUDIENCE_UNATTRIBUTED_LABEL,
   PLATFORM_AUDIENCE_UNKNOWN_LABEL,
 } from '../constants/campaign-optimize.constants';
+import { AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS } from '../constants/campaign.constants';
 import type {
   CampaignServiceLinkedInAdsAudience,
   CampaignServiceMetaAdsAudience,
@@ -161,4 +162,15 @@ function labelOf(value: unknown, missing: string = PLATFORM_AUDIENCE_UNKNOWN_LAB
 /** `"25-34 · female"`; a missing half is shown as Unknown rather than dropped. */
 function joinLabel(first: unknown, second: unknown): string {
   return `${labelOf(first)} · ${labelOf(second)}`;
+}
+
+/**
+ * Whether an attach-existing request breaks campaign-service's cap on include and suppression
+ * lists together. `includeListIdsCount` is the number of distinct ids sent as `include_list_ids`,
+ * and 0 for the single-master form (`master_list_id`): campaign-service applies the combined cap
+ * only to `include_list_ids`, so a master plus a full suppression array is accepted there and must
+ * be here. `suppressionCount` is the number of distinct suppression ids actually posted.
+ */
+export function attachExceedsCombinedCap(includeListIdsCount: number, suppressionCount: number): boolean {
+  return includeListIdsCount > 0 && includeListIdsCount + suppressionCount > AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS;
 }

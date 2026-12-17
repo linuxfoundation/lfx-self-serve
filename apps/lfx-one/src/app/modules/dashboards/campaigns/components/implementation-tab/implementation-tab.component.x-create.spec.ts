@@ -56,7 +56,14 @@ describe('ImplementationTabComponent x create', () => {
 
   async function mount(
     enabled: boolean | null,
-    options: { platforms?: string[]; draft?: CampaignImplementationDraft | null; read?: 'pending' | 'unknown'; briefId?: string | null; bidding?: boolean } = {}
+    options: {
+      platforms?: string[];
+      draft?: CampaignImplementationDraft | null;
+      read?: 'pending' | 'unknown';
+      briefId?: string | null;
+      bidding?: boolean;
+      briefData?: CampaignBriefOutput;
+    } = {}
   ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> {
     const f = TestBed.createComponent(tabComponentUnderTest());
     let captured: CampaignImplementationDraft | null = null;
@@ -67,7 +74,7 @@ describe('ImplementationTabComponent x create', () => {
     if (options.read) f.componentRef.setInput('createCapabilityRead', options.read);
     const briefId = options.briefId === undefined ? BRIEF_ID : options.briefId;
     f.componentRef.setInput('briefPersistence', { status: briefId ? 'saved' : 'off', briefId, message: null, approved: true });
-    f.componentRef.setInput('briefData', brief(options.platforms));
+    f.componentRef.setInput('briefData', options.briefData ?? brief(options.platforms));
     f.detectChanges();
     await f.whenStable();
     f.detectChanges();
@@ -146,6 +153,93 @@ describe('ImplementationTabComponent x create', () => {
     expect(request['twitterConfig']).toEqual({ budgetAmount: 75, startDate: '2099-09-01', endDate: '2099-09-30', tweetText: 'Join us at KubeCon' });
   });
 
+  // The seed and the refusal are table-tested in campaign-brief-targeting.utils.spec.ts and campaign-twitter.utils.spec.ts;
+  // this pins the wiring (#7015): the brief seeds the chips, an operator edit reaches the draft and a draft's list, even an
+  // empty one, wins over the seed, and the list reaches `twitterConfig.geoTargets` only on an explicit yes.
+  it.each([
+    [true, ['CA']],
+    [null, undefined],
+  ])('seeds, edits and sends the x locations when the capability is %s', async (enabled, sent) => {
+    const { fixture, latest } = await mount(true);
+    fixture.componentRef.setInput('twitterGeoTargetsEnabled', enabled);
+    fixture.detectChanges();
+    expect(c(fixture)['twitterGeoTargets']()).toEqual(['US']);
+    expect(q(fixture, 'implementation-twitter-no-geo') === null).toBe(enabled === true);
+
+    if (enabled) {
+      (q(fixture, 'implementation-twitter-geo-remove-US') as HTMLButtonElement).click();
+      // A code X's client would refuse is kept in the box with an error, not silently cleared.
+      c(fixture)['twitterGeoAddForm'].controls.code.setValue('USA');
+      c(fixture)['onTwitterGeoTargetAdd']();
+      fixture.detectChanges();
+      expect(q(fixture, 'implementation-twitter-geo-add-error')?.textContent).toContain('two-letter');
+      expect(c(fixture)['twitterGeoAddForm'].controls.code.value).toBe('USA');
+      // A brief switch clears the half-typed code and its error with the chips.
+      c(fixture)['resetTwitterFields']();
+      expect(c(fixture)['twitterGeoAddForm'].controls.code.value).toBe('');
+      expect(c(fixture)['twitterGeoAddError']()).toBeNull();
+      c(fixture)['twitterGeoAddForm'].controls.code.setValue(' ca ');
+      (q(fixture, 'implementation-twitter-geo-add')?.querySelector('input') as HTMLInputElement).dispatchEvent(new Event('change', { bubbles: true }));
+      fixture.detectChanges();
+      expect(latest()?.twitterGeoTargets).toEqual(['CA']);
+      expect(q(fixture, 'implementation-twitter-geo-add-error')).toBeNull();
+      const restored = await mount(true, { draft: { ...(latest() as CampaignImplementationDraft), twitterGeoTargets: [] } });
+      expect(c(restored.fixture)['twitterGeoTargets']()).toEqual([]);
+    }
+    fill(fixture);
+
+    expect(submitted(fixture)['twitterConfig']['geoTargets']).toEqual(sent);
+  });
+
+  // The seed, the note and the refusal are table-tested in campaign-twitter-event-goal.utils.spec.ts; these pin the wiring
+  // (#7021). The DOM: the goal picker shows only on `on`, and otherwise the note says why.
+  const events = (name = 'KubeCon EU 2099', slug = 'kubecon-eu-2099'): CampaignBriefOutput =>
+    ({ ...brief(), programType: 'events', eventDetails: { ...brief().eventDetails, name, slug } }) as CampaignBriefOutput;
+
+  async function withConversions(
+    fixture: ComponentFixture<ImplementationTabComponent>,
+    conversions: 'on' | 'no-tag'
+  ): Promise<ComponentFixture<ImplementationTabComponent>> {
+    fixture.componentRef.setInput('twitterWebsiteConversions', conversions);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it.each(['on', 'no-tag'] as const)('shows the x goal picker or the clicks note when conversions are %s', async (conversions) => {
+    const fixture = await withConversions((await mount(true, { briefData: events() })).fixture, conversions);
+
+    expect(q(fixture, 'implementation-twitter-goal') === null).toBe(conversions !== 'on');
+    expect(q(fixture, 'implementation-twitter-event-clicks-note')?.textContent ?? null).toEqual(
+      conversions === 'on' ? null : expect.stringContaining('no X web event tag is configured')
+    );
+  });
+
+  // The state: the seed sends the goal, survives an events-to-events switch, and an operator pick stands it down and
+  // survives a draft restore.
+  it('seeds, sends and keeps the x goal for an events brief', STATE_ONLY, async () => {
+    const { fixture, latest } = await mount(true, { briefData: events() });
+    await withConversions(fixture, 'on');
+    fill(fixture);
+    expect(submitted(fixture)['twitterConfig']['goal']).toBe('WEBSITE_CONVERSIONS');
+    expect(latest()).toMatchObject({ twitterGoal: 'conversions', twitterEventGoalSeedPending: true });
+
+    // Another events brief on the same tab: the reset goes to clicks, and the seed moves it back.
+    fixture.componentRef.setInput('briefData', events('Open Source Summit', 'oss-na-2099'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(c(fixture)['twitterGoalForm'].controls.goal.value).toBe('conversions');
+
+    c(fixture)['twitterGoalForm'].controls.goal.setValue('clicks');
+    c(fixture)['onTwitterGoalChange']();
+    await fixture.whenStable();
+    expect(latest()).toMatchObject({ twitterGoal: 'clicks', twitterEventGoalSeedPending: false });
+    const restored = await mount(true, { briefData: events('Open Source Summit', 'oss-na-2099'), draft: latest() as CampaignImplementationDraft });
+    await withConversions(restored.fixture, 'on');
+    expect(c(restored.fixture)['twitterGoalForm'].controls.goal.value).toBe('clicks');
+  });
+
   /** A live brief switch (#4624): the budget and tweet typed for one event must not ride into the next. */
   it('drops the typed x budget and tweet text when a different brief is handed over', async () => {
     const { fixture, latest } = await mount(true);
@@ -185,6 +279,10 @@ describe('ImplementationTabComponent x create', () => {
     expect(q(fixture, 'implementation-twitter-preview-text')?.textContent).toContain('Join us at KubeCon');
     expect(q(fixture, 'implementation-twitter-preview-link')?.textContent).toContain('https://example.com/kubecon');
     expect(q(fixture, 'implementation-twitter-tweet-count')?.textContent).toContain('42/280');
+    // TW6: 30 calendar days, one fewer because X stops at the start of the end date.
+    expect(q(fixture, 'implementation-twitter-budget-flight')?.textContent?.trim()).toBe(
+      'About 75 a day, 2,175 over 29 days, stopping at the start of the end date.'
+    );
   });
 
   describe.each([
@@ -442,5 +540,20 @@ describe('ImplementationTabComponent x create', () => {
     fill(fixture);
 
     expect(submitted(fixture)['twitterConfig']).not.toHaveProperty('bidding');
+  });
+
+  // The pick is table-tested in campaign-social-copy-check.utils.spec.ts; this pins the wiring (#7017): a new brief opens
+  // on its first generated tweet X would take, and a draft's typed tweet still wins over it.
+  it("opens a new brief on its generated tweet, and keeps a draft's typed tweet over it", STATE_ONLY, async () => {
+    const generated = 'KubeCon EU 2099 meets in September. Join the maintainers.';
+    const briefData = { ...brief(), structuredCopy: { x_promoted: { variants: [{ text: '日'.repeat(200) }, { text: generated }] } } } as CampaignBriefOutput;
+    const { fixture, latest } = await mount(true, { briefData });
+
+    expect(c(fixture)['campaignForm'].controls['twitterTweetText'].value).toBe(generated);
+
+    const draft = { ...(latest() as CampaignImplementationDraft), twitterTweetText: 'Typed tweet' };
+    fixture.destroy();
+    const restored = await mount(true, { briefData, draft });
+    expect(c(restored.fixture)['campaignForm'].controls['twitterTweetText'].value).toBe('Typed tweet');
   });
 });

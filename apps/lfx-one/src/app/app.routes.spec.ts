@@ -552,3 +552,64 @@ describe('Event register permalink route isolation', () => {
     expect(eventsMount.canActivate).toContain(lensRedirectGuard);
   });
 });
+
+describe('retired formation checklist page (#7028)', () => {
+  @Component({ selector: 'lfx-overview-stub', template: '' })
+  class OverviewStubComponent {}
+
+  @Component({ selector: 'lfx-not-found-stub', template: '' })
+  class NotFoundStubComponent {}
+
+  it('redirects /project/formation to the project overview, keeping the project context in the query string', async () => {
+    const retired = findRoute(routes, 'project/formation') as Route;
+    expect(retired).toMatchObject({ pathMatch: 'full' });
+    expect(typeof retired.redirectTo).toBe('function');
+
+    // Mounted inside the same pathless shell as production, so a relative target would resolve against it (it once became /project/project/overview).
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: '', children: [retired, { path: 'project/overview', component: OverviewStubComponent }] },
+          { path: '**', component: NotFoundStubComponent },
+        ]),
+      ],
+    });
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/project/formation?project=open-data-consortium&item=legal-review');
+
+    expect(router.url).toBe('/project/overview?project=open-data-consortium&item=legal-review');
+  });
+
+  it('redirects /foundation/formations/:slug to the project Dashboard for that project (#7083)', async () => {
+    const retired = findRoute(routes, 'foundation/formations/:projectSlug') as Route;
+    expect(retired).toMatchObject({ pathMatch: 'full' });
+    expect(typeof retired.redirectTo).toBe('function');
+    expect(retired.component).toBeUndefined();
+    expect(retired.loadComponent).toBeUndefined();
+
+    // Same pathless shell as production.
+    expect(retired.canMatch).toBeUndefined();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          {
+            path: '',
+            children: [retired, { path: 'project/overview', component: OverviewStubComponent }],
+          },
+          { path: '**', component: NotFoundStubComponent },
+        ]),
+      ],
+    });
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/foundation/formations/open-data-consortium?project=tlf&tab=people');
+
+    expect(router.url).toBe('/project/overview?project=open-data-consortium&tab=people');
+  });
+
+  it('keeps the overview itself free of any formation-checklist redirect or release guard', () => {
+    const overview = findRoute(routes, 'project/overview');
+    expect(overview?.canActivate).toEqual([projectQueryParamGuard]);
+  });
+});

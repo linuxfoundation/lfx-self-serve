@@ -49,9 +49,68 @@ const navMenuServiceStubs = (setProject = vi.fn()): Provider[] => [
     provide: PersonaService,
     useValue: { isRootWriter: signal(false), personaProjects: signal({}), allPersonas: signal([]), currentPersona: signal('contributor') },
   },
-  { provide: NavigationService, useValue: { loaded: vi.fn(() => signal(true)) } },
+  { provide: NavigationService, useValue: { contextReady: vi.fn(() => signal(true)) } },
   { provide: AccountContextService, useValue: { hasOrgSelectorAccess: vi.fn(() => false) } },
 ];
+
+/**
+ * The card and menu render as soon as the lens has a context (#6981): the list now loads only when the selector opens,
+ * so gating on "list loaded" would leave a saved-context page on a skeleton. State-only, through the empty-template host.
+ */
+describe('NavMenuBase — lens load gate (#6981)', () => {
+  const lensLoadedOf = (c: NavMenuTestHostComponent): boolean => (c as unknown as { lensLoaded: () => boolean }).lensLoaded();
+
+  const createNavMenu = async (contextReady: boolean, previewing = false) => {
+    const ready = signal(contextReady);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [NavMenuTestHostComponent],
+      providers: [
+        provideRouter([]),
+        ...navMenuServiceStubs(),
+        {
+          provide: LensService,
+          useValue: {
+            activeLens: signal(previewing ? 'me' : 'project'),
+            menuLens: signal('project'),
+            previewingMenuLens: signal(previewing),
+            menuPickPending: signal(false),
+            clearMenuLensPreview: vi.fn(),
+            isHybridPersona: signal(false),
+            availableLenses: signal([{ id: 'project' }]),
+            setLens: vi.fn(),
+          },
+        },
+        { provide: NavigationService, useValue: { contextReady: vi.fn(() => ready) } },
+      ],
+    });
+    const fixture = TestBed.createComponent(NavMenuTestHostComponent);
+    fixture.componentRef.setInput('items', []);
+    await fixture.whenStable();
+    return { navMenu: fixture.componentInstance, ready };
+  };
+
+  it('is ready with a saved context and nothing loaded', async () => {
+    const { navMenu } = await createNavMenu(true);
+
+    expect(lensLoadedOf(navMenu)).toBe(true);
+  });
+
+  it('waits without a context until the default pick lands', async () => {
+    const { navMenu, ready } = await createNavMenu(false);
+    expect(lensLoadedOf(navMenu)).toBe(false);
+
+    ready.set(true);
+
+    expect(lensLoadedOf(navMenu)).toBe(true);
+  });
+
+  it('is ready while the mobile drawer previews a lens, even with no context', async () => {
+    const { navMenu } = await createNavMenu(false, true);
+
+    expect(lensLoadedOf(navMenu)).toBe(true);
+  });
+});
 
 /**
  * The Project lens landing page is decided per project by `formationOverviewRedirectGuard` (#2754):
@@ -88,7 +147,7 @@ describe('NavMenuBase — same-lens project switch re-enters the lens landing pa
     setProject.mockClear();
   });
 
-  it.each(['/project/overview?project=alpha', '/project/formation?project=alpha', '/project/overview#activity'])(
+  it.each(['/project/overview?project=alpha', '/project/overview#activity', '/project/easycla/cla-groups/00000000-0000-4000-8000-0000000000c1?project=alpha'])(
     'navigates to the overview with the new slug when switching projects on %s',
     async (url) => {
       const navMenu = await createNavMenu(url);

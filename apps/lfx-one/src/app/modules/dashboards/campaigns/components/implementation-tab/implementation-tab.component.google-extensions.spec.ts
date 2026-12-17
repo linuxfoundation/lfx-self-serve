@@ -14,12 +14,13 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
-  SEED_KEYWORD,
   configureGoogleTab,
+  giveDemandGenAudience,
   restoreGoogleDraft,
+  SEED_KEYWORD,
   seedChannel,
-  stubCreativeLibraryUpload,
   STATE_ONLY,
+  stubCreativeLibraryUpload,
   tabComponentUnderTest,
   trackStateOnlyTests,
 } from './implementation-tab.spec-helper';
@@ -77,6 +78,15 @@ describe('ImplementationTabComponent google extension seeding', () => {
     remountBrief({ structuredCopy: { google_search: { headlines: ['Attend'], descriptions: ['Join'], recommended_geos: ['es', 'FR', 'ZZ'] } } });
 
     expect(c['googleGeoTargets']()).toEqual(['ES', 'FR']);
+  });
+
+  // #6901: a Demand Gen-only brief carries its countries in the Demand Gen block.
+  it('seeds the Google countries from a Demand Gen-only brief', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+
+    remountBrief({ structuredCopy: { google_display: { headlines: ['Attend'], recommended_geos: ['DE', 'AT'] } } });
+
+    expect(c['googleGeoTargets']()).toEqual(['DE', 'AT']);
   });
 
   // A re-emit of the SAME brief must not lose typed entries. The live draft is fed back as the parent
@@ -178,12 +188,14 @@ describe('ImplementationTabComponent google extension seeding', () => {
     for (const key of listKeys) expect(held.draft?.[key]).toEqual(key === 'googleLanguages' ? ['EN'] : []);
     // Nothing typed for the previous brief survives. The NEXT brief's own generated Search copy prefills
     // the headlines and descriptions of the three image creatives (#4784, #1614), and every other field
-    // stays empty; the Demand Gen video ad is never seeded.
+    // stays empty; the Demand Gen video ad is never seeded. The display ad's long headline is the next
+    // brief's own event-facts line (#7041), since its copy leaves no headline or description for it.
     const prefilledFromNext: Record<string, string> = { headlines: 'Attend OSS', descriptions: 'Join us in Denver' };
     const seededGroups = ['performanceMaxCreative', 'demandGenCreative', 'displayCreative'];
     for (const [name, group] of Object.entries(held.draft?.googleCreatives ?? {})) {
       for (const [field, value] of Object.entries(group)) {
-        const expected = seededGroups.includes(name) ? (prefilledFromNext[field] ?? '') : '';
+        const nextOwn = name === 'displayCreative' && field === 'longHeadline' ? 'Join Open Source Summit' : prefilledFromNext[field];
+        const expected = seededGroups.includes(name) ? (nextOwn ?? '') : '';
         expect(value, `${name}.${field}`).toBe(expected);
       }
     }
@@ -481,6 +493,7 @@ describe('ImplementationTabComponent google callouts', () => {
     const c = seedChannel(fixture, { includeSearch: true });
     c['addGoogleCallout']('Free shipping');
     c['campaignForm'].patchValue({ includeSearch: false, ...channel });
+    giveDemandGenAudience(c);
     fixture.detectChanges();
     expect(c['canSubmit']()).toBe(true);
 

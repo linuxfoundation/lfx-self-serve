@@ -227,15 +227,17 @@ export interface RegistrationTemplateValidationResult {
   problems: string[];
 }
 
-// ---- Per-event settings: the `event-registration-config` flag (#6526) ----
+// ---- Per-event checkout config: the `event-registration-config` flag (#6526, narrowed in #7136) ----
 
-/** One event's entry in the `event-registration-config` flag. Unknown keys (for example `memberCodes`, parked with #6555) are ignored. */
-export interface EventRegistrationConfigEntry {
+/**
+ * One event's Stripe CHECKOUT config, an entry of the `event-registration-config` flag. Only the checkout fields live here (`enabled`, `cventEventId`,
+ * `registrationTypes`, `questions`; `slug` is just the lookup key). Nothing else reads the flag (#7136); moving it to the event service is tracked
+ * in #7131. Unknown keys (for example `memberCodes`, parked with #6555) are ignored.
+ */
+export interface EventCheckoutConfigEntry {
   /** The public event slug this entry answers for, when the entry's flag key is not itself the slug (for example `test-one-page-form-2027`). Optional. */
   slug?: string;
   enabled: boolean;
-  /** Informational: testers are targeted in LaunchDarkly, which serves everyone else the flag's default, an empty object. */
-  testersOnly?: boolean;
   /** Required for every native event: the warehouse carries no Cvent event id. */
   cventEventId?: string;
   /** Per-event exceptions: registration types offered even though the template does not list them as public, matched on Cvent `code` or `name`. */
@@ -245,7 +247,7 @@ export interface EventRegistrationConfigEntry {
 }
 
 /** The flag value: entries keyed by event slug. */
-export type EventRegistrationConfigFlag = Record<string, EventRegistrationConfigEntry>;
+export type EventCheckoutConfigFlag = Record<string, EventCheckoutConfigEntry>;
 
 // ---- Registration setup (#6526) ----
 
@@ -330,12 +332,25 @@ export interface EventRegistration {
   url: string | null;
 }
 
-/** What the native-registration check says about one event slug. `unavailable` = the switch is on but setup could not be resolved (Cvent read failed). */
+/** What the native-registration check says about one event slug. Since #7136 the mode source answers only `native` (flagged person) or `off`; `mixed` and `unavailable` are kept for the resolver's callers and fall back to the Cvent link. */
 export type NativeRegistrationStatus = 'native' | 'mixed' | 'off' | 'unavailable';
 
-/** The ONE seam the resolver uses to ask "is this event native?". Backed today by `RegistrationSetupService`; swappable for an events service. */
+/** The ONE seam the resolver uses to ask "is this person offered Register in LFX?": WHO is the `event-registration` user flag, and for lists WHICH events is the event service (resolve + settings) (`FlagBackedRegistrationModeSource`). */
 export interface RegistrationModeSource {
+  /** The flag-only answer (WHO). The register page's own backstop uses this; it never asks the event service. */
   getNativeStatus(req: unknown, slug: string): Promise<NativeRegistrationStatus>;
+  /**
+   * The per-event answer for a list (#7288): WHO (the flag) and WHICH (the event service). `native` only when the service serves the event;
+   * `cventRegistrationUrl` is the Cvent page of an Active event the service reports as `not_served`. Fails closed: never `native` on an error.
+   * A source without it is treated as `getNativeStatus` alone.
+   */
+  getRegistrationAnswer?(req: unknown, input: RegistrationResolverInput): Promise<RegistrationAnswer>;
+}
+
+/** What `RegistrationModeSource.getRegistrationAnswer` says about one event. */
+export interface RegistrationAnswer {
+  status: NativeRegistrationStatus;
+  cventRegistrationUrl?: string;
 }
 
 /** Event facts the resolver needs; slug is derived from `eventUrl` by the caller. */
@@ -351,7 +366,7 @@ export interface RegisterTarget {
   internal: boolean;
 }
 
-/** The one thing the setup-backed mode source needs from setup; lets tests (and a future events service) stand in. */
+/** The one thing Stripe checkout needs from setup (ticket prices); lets tests stand in. */
 export interface RegistrationSetupReader {
   getSetup(req: unknown, slug: string): Promise<RegistrationSetupResult>;
 }

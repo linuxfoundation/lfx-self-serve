@@ -7,6 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CAMPAIGN_BUDGET_X_CONFLICT_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH,
+  CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES,
+  CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
   CAMPAIGN_EVENT_URL_MAX_LENGTH,
   CAMPAIGN_NEWSLETTER_SUGGESTION_BRAND_MAX_LENGTH,
   CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS,
@@ -40,10 +45,17 @@ import {
   MAX_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   MAX_SPONSORS,
+  NEWSLETTER_BODY_IMAGE_LIMIT,
+  NEWSLETTER_BRIEF_UNCONFIRMED_CODE,
+  NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
   META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE,
   META_LEAD_FORMS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
+  CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
+  TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS,
+  CAMPAIGN_ABANDON_NOT_SERVED_CODE,
+  CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput } from '@lfx-one/shared/interfaces';
 
@@ -56,7 +68,7 @@ const {
   approveStoredBrief,
   loadBrief,
   loadBriefById,
-  newsletterNoteLinks,
+  newsletterBriefNoteLinks,
   createCampaigns,
   generateEmailCopy,
   legacyCreate,
@@ -71,6 +83,8 @@ const {
   listBriefCampaigns,
   getBriefMetrics,
   getCampaignMetrics,
+  getCampaignAdStrength,
+  svcAbandonCampaign,
   svcListAudiences,
   svcGetKeywords,
   svcResolveCampaign,
@@ -104,7 +118,7 @@ const {
   approveStoredBrief: vi.fn(),
   loadBrief: vi.fn(),
   loadBriefById: vi.fn(),
-  newsletterNoteLinks: vi.fn(),
+  newsletterBriefNoteLinks: vi.fn(),
   createCampaigns: vi.fn(),
   generateEmailCopy: vi.fn(),
   legacyCreate: vi.fn(),
@@ -119,6 +133,8 @@ const {
   listBriefCampaigns: vi.fn(),
   getBriefMetrics: vi.fn(),
   getCampaignMetrics: vi.fn(),
+  getCampaignAdStrength: vi.fn(),
+  svcAbandonCampaign: vi.fn(),
   svcListAudiences: vi.fn(),
   svcGetKeywords: vi.fn(),
   svcResolveCampaign: vi.fn(),
@@ -151,7 +167,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public approveStoredBrief = approveStoredBrief;
       public loadBrief = loadBrief;
       public loadBriefById = loadBriefById;
-      public newsletterNoteLinks = newsletterNoteLinks;
+      public newsletterBriefNoteLinks = newsletterBriefNoteLinks;
       public createCampaigns = createCampaigns;
       public generateEmailCopy = generateEmailCopy;
       public getJobStatus = svcGetJobStatus;
@@ -164,6 +180,8 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public listBriefCampaigns = listBriefCampaigns;
       public getBriefMetrics = getBriefMetrics;
       public getCampaignMetrics = getCampaignMetrics;
+      public getCampaignAdStrength = getCampaignAdStrength;
+      public abandonCampaign = svcAbandonCampaign;
       public listAudiences = svcListAudiences;
       public getGoogleAdsKeywords = svcGetKeywords;
       public resolveGoogleAdsCampaign = svcResolveCampaign;
@@ -302,6 +320,16 @@ describe('CampaignController.persistBrief', () => {
     expect(saveBrief.mock.calls[0][3]).toBe('tlf');
     expect(res.json).toHaveBeenCalledWith({ enabled: true, briefId: 'brief-9', etag: 'W/"1"', created: true, approved: true });
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('forwards a merge save and refuses one taking a platform the brief does not plan (#7313)', async () => {
+    const mergeable = { ...briefWithSlug('kubecon-eu-2026'), keywords: [], structuredCopy: null };
+    await controller.persistBrief(buildReq(mergeable, { project: 'tlf', merge_take: 'google-ads' }), res, next);
+    expect(saveBrief.mock.calls[0][7]).toEqual({ take: ['google-ads'], replace: [], eventFields: 'base' });
+
+    await controller.persistBrief(buildReq(mergeable, { project: 'tlf', merge_take: 'reddit-ads' }), res, next);
+    expect(saveBrief).toHaveBeenCalledTimes(1);
+    expect((vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError).statusCode).toBe(400);
   });
 
   // The page is reachable by an ED of any foundation, and campaign-service files briefs per
@@ -1237,7 +1265,7 @@ describe('CampaignController.createCampaign cutover', () => {
 
   it.each([
     ['search', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU'],
-    ['demand-gen', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | DG Display | CNCF | MoFU'],
+    ['demand-gen', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | DG Display | CNCF | MoFU'],
   ])('sends the convention campaign name on a %s create (#6508)', async (channel, expected) => {
     createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
     legacyCreate.mockResolvedValue({ jobId: 'job_1' });
@@ -1246,6 +1274,35 @@ describe('CampaignController.createCampaign cutover', () => {
     await controller.createCampaign(buildReq(body, { project: 'tlf', brief_id: 'b-1' }), res, next);
 
     expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['campaignName']).toBe(expected);
+  });
+
+  it("puts the create's targeting choice in the convention name (#7193)", async () => {
+    createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+    legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+
+    const body = googleBody({
+      campaignTypes: ['demand-gen'],
+      eventName: 'KubeCon + CloudNativeCon Europe 2027',
+      countryCode: 'ES',
+      googleTargeting: 'retargeting',
+    });
+    await controller.createCampaign(buildReq(body, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['campaignName']).toBe(
+      'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Retargeting | DG Display | CNCF | MoFU'
+    );
+  });
+
+  it('adds the event year to a convention name whose event name has none (#7126)', async () => {
+    createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+    legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+
+    const body = googleBody({ campaignTypes: ['search'], eventName: 'KubeCon + CloudNativeCon Europe', eventYear: '2027', countryCode: 'ES' });
+    await controller.createCampaign(buildReq(body, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['campaignName']).toBe(
+      'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU'
+    );
   });
 
   /**
@@ -1268,6 +1325,8 @@ describe('CampaignController.createCampaign cutover', () => {
       channel: 'demand-gen',
       startDate: '2026-04-01',
       endDate: '2026-04-30',
+      // The single ad group named by the default Targeting, Prospecting (#7206).
+      demandGenAdGroupName: 'Prospecting',
     });
   });
 
@@ -1331,6 +1390,8 @@ describe('CampaignController.createCampaign cutover', () => {
       channel: 'demand-gen',
       startDate: '2026-04-01',
       endDate: '2026-04-30',
+      // The single ad group named by the default Targeting, Prospecting (#7206).
+      demandGenAdGroupName: 'Prospecting',
     });
   });
 
@@ -3215,6 +3276,189 @@ describe('CampaignController.createCampaign cutover', () => {
     expect(sent['buttonUrl']).toBeUndefined();
   });
 
+  /**
+   * The newsletter header image (product feedback, 2026-12-03): an operator's own file is a
+   * creative asset stored for the brief, named by `heroAssetId`; a pasted link may be a Google
+   * Drive share link. Both ride the same hero fields campaign-service already reads.
+   */
+  describe('newsletter header image', () => {
+    const stage = async (hubspotConfig: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+      legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+      await controller.createCampaign(
+        buildReq(
+          { platforms: ['hubspot'], hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', ...hubspotConfig } },
+          { project: 'tlf', brief_id: 'b-1' }
+        ),
+        res,
+        next
+      );
+      return envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+    };
+
+    it('forwards a stored asset, its link and alt text, and not a URL beside it', async () => {
+      const sent = await stage({
+        heroAssetId: ' 0F3B8D6C-6A4E-4C1B-9A0E-1D2C3B4A5F60 ',
+        heroImageUrl: 'https://cdn.example.com/ignored.png',
+        heroLinkUrl: 'https://example.org/november',
+        // Trimmed and cleared of invisible characters (`sanitizeDisplayText`): a BIDI override here
+        // could reorder the alt text a screen reader speaks.
+        heroImageAlt: ' November‮ banner ',
+      });
+      expect(sent['heroAssetId'], 'the canonical lower-case id, as upstream writes it back').toBe('0f3b8d6c-6a4e-4c1b-9a0e-1d2c3b4a5f60');
+      expect(sent['heroImageUrl'], 'one image source: the asset wins').toBeUndefined();
+      expect(sent['heroLinkUrl']).toBe('https://example.org/november');
+      expect(sent['heroImageAlt']).toBe('November banner');
+    });
+
+    it('drops an id that is not a uuid, and the link and alt text that rode on it', async () => {
+      const sent = await stage({ heroAssetId: '../other-brief', heroLinkUrl: 'https://example.org/november', heroImageAlt: 'x' });
+      expect(sent['heroAssetId']).toBeUndefined();
+      expect(sent['heroLinkUrl']).toBeUndefined();
+      expect(sent['heroImageAlt']).toBeUndefined();
+    });
+
+    it('turns a Google Drive share link into its download form before validating it', async () => {
+      const sent = await stage({ heroImageUrl: 'https://drive.google.com/file/d/1aB_cD-eF9gH0iJkLmNoPqRsTuVwXyZ/view?usp=sharing', heroImageAlt: 'Header' });
+      expect(sent['heroImageUrl']).toBe('https://drive.google.com/uc?export=download&id=1aB_cD-eF9gH0iJkLmNoPqRsTuVwXyZ');
+      expect(sent['heroImageAlt']).toBe('Header');
+    });
+  });
+
+  /**
+   * The newsletter image slots (Dec 5 / Dec 7 follow-ups): the staged draft keeps the previous
+   * issue's content images in their slots, and `bodyImages` fills the slots this issue has its
+   * own image for, slot N at index N-1. Each entry gets the hero fields' own checks.
+   */
+  describe('newsletter image slots', () => {
+    const SLOT_BRIEF_ID = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+    /**
+     * Stages against a brief whose STORED delivery type is `stored`; `hint` is the request's own
+     * `deliveryType`, which the gate must not trust.
+     */
+    const stage = async (
+      hubspotConfig: Record<string, unknown>,
+      stored: 'newsletter' | 'event' = 'newsletter',
+      hint: string | undefined = stored === 'newsletter' ? 'newsletter' : undefined
+    ): Promise<Record<string, unknown>> => {
+      // Several stages in one test: `envelopeFor` reads the first call, so each starts afresh.
+      createCampaigns.mockClear();
+      createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+      legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+      newsletterBriefNoteLinks.mockResolvedValue(stored === 'newsletter' ? { links: [], newsletter: true, unconfirmed: false } : null);
+      await controller.createCampaign(
+        buildReq(
+          {
+            platforms: ['hubspot'],
+            ...(hint ? { deliveryType: hint } : {}),
+            hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>[Image 1: team]</p><p>b</p>', ...hubspotConfig },
+          },
+          { project: 'tlf', brief_id: SLOT_BRIEF_ID }
+        ),
+        res,
+        next
+      );
+      return envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+    };
+
+    it('forwards each slot with the same checks as the header image, and keeps an unusable slot as an empty entry', async () => {
+      const sent = await stage({
+        bodyImages: [
+          {
+            assetId: ' 0F3B8D6C-6A4E-4C1B-9A0E-1D2C3B4A5F60 ',
+            imageUrl: 'https://cdn.example.com/ignored.png',
+            link: 'https://example.org/one',
+            alt: ' Keynote‮ photo ',
+          },
+          {},
+          { imageUrl: 'https://drive.google.com/file/d/1aB_cD-eF9gH0iJkLmNoPqRsTuVwXyZ/view?usp=sharing', link: 'javascript:alert(1)' },
+          { assetId: '../other-brief', alt: 'x' },
+          'not an entry',
+        ],
+      });
+      expect(sent['bodyImages'], 'slot N stays at index N-1 even when a slot names nothing usable').toEqual([
+        { assetId: '0f3b8d6c-6a4e-4c1b-9a0e-1d2c3b4a5f60', link: 'https://example.org/one', alt: 'Keynote photo' },
+        {},
+        { imageUrl: 'https://drive.google.com/uc?export=download&id=1aB_cD-eF9gH0iJkLmNoPqRsTuVwXyZ' },
+        {},
+        {},
+      ]);
+    });
+
+    it('sends no list when no slot names an image, cuts the list at the limit, and forwards none for another delivery type', async () => {
+      expect((await stage({ bodyImages: [{}, { alt: 'only alt' }] }))['bodyImages'], 'keeping every slot is what the draft does untold').toBeUndefined();
+      const many = Array.from({ length: 12 }, (_, i) => ({ imageUrl: `https://cdn.example.com/${i}.png` }));
+      expect(((await stage({ bodyImages: many }))['bodyImages'] as unknown[]).length).toBe(NEWSLETTER_BODY_IMAGE_LIMIT);
+      expect((await stage({ bodyImages: [{ imageUrl: 'https://cdn.example.com/1.png' }] }, 'event'))['bodyImages']).toBeUndefined();
+      expect((await stage({ bodyImages: 'nope' }))['bodyImages']).toBeUndefined();
+    });
+
+    it('judges the delivery type by the stored brief, never the request’s own claim', async () => {
+      const one = [{ imageUrl: 'https://cdn.example.com/1.png' }];
+      expect((await stage({ bodyImages: one }, 'event', 'newsletter'))['bodyImages'], 'an event brief claimed as a newsletter gets no slots').toBeUndefined();
+      expect((await stage({ bodyImages: one }, 'newsletter', undefined))['bodyImages'], 'a newsletter brief without the hint keeps its slots').toEqual(one);
+      expect(
+        (await stage({ abTestEnabled: true, subjectB: 'Subject B' }, 'event', 'newsletter'))['abTestEnabled'],
+        'an event brief claimed as a newsletter still needs bodyHtmlB for its A/B test'
+      ).toBeUndefined();
+      expect((await stage({ abTestEnabled: true, subjectB: 'Subject B' }, 'newsletter', undefined))['abTestEnabled']).toBe(true);
+    });
+
+    /**
+     * A brief that cannot be read may be a newsletter. A request asking for what only a newsletter
+     * may stage is refused then, creating nothing, rather than staged without those settings: the
+     * operator would get a draft other than the one previewed, and nothing would say so.
+     */
+    describe('when the stored brief cannot be read', () => {
+      const attempt = async (extra: Record<string, unknown>, hubspotConfig: Record<string, unknown>): Promise<void> => {
+        createCampaigns.mockClear();
+        legacyCreate.mockClear();
+        vi.mocked(next).mockClear();
+        createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+        legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+        newsletterBriefNoteLinks.mockResolvedValue({ links: [], newsletter: false, unconfirmed: true });
+        await controller.createCampaign(
+          buildReq(
+            { platforms: ['hubspot'], ...extra, hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', ...hubspotConfig } },
+            { project: 'tlf', brief_id: SLOT_BRIEF_ID }
+          ),
+          res,
+          next
+        );
+      };
+      const refusal = (): MicroserviceError => vi.mocked(next).mock.calls[0]?.[0] as unknown as MicroserviceError;
+
+      it.each([
+        ['the newsletter hint', { deliveryType: 'newsletter' }, {}],
+        ['content images', {}, { bodyImages: [{ imageUrl: 'https://cdn.example.com/1.png' }] }],
+      ])('refuses a create that asks for %s, with a retryable 503, and creates nothing', async (_label, extra, hubspotConfig) => {
+        await attempt(extra, hubspotConfig);
+        expect(createCampaigns).not.toHaveBeenCalled();
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusal()).toBeInstanceOf(MicroserviceError);
+        expect(refusal().statusCode).toBe(503);
+        expect(refusal().code).toBe(NEWSLETTER_BRIEF_UNCONFIRMED_CODE);
+        expect(refusal().message).toBe(NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE);
+      });
+
+      it('stages an event A/B test whose variant B has a subject and no body yet, dropping the test as it always has', async () => {
+        await attempt({}, { abTestEnabled: true, subjectB: 'Subject B' });
+        expect(next).not.toHaveBeenCalled();
+        const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+        expect(sent['abTestEnabled'], 'an event test needs its own body B').toBeUndefined();
+        expect(sent['subjectB']).toBeUndefined();
+      });
+
+      it('stages a create that asks for nothing newsletter-only, under the event rules', async () => {
+        await attempt({}, { abTestEnabled: true, subjectB: 'Subject B', bodyHtmlB: '<p>B</p>', bodyImages: [] });
+        expect(next).not.toHaveBeenCalled();
+        const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+        expect(sent['bodyImages']).toBeUndefined();
+        expect(sent['abTestEnabled'], 'an event A/B test with its own body B is not newsletter-only').toBe(true);
+      });
+    });
+  });
+
   it('bounds the sponsor list before parsing, then caps the survivors', async () => {
     createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
     legacyCreate.mockResolvedValue({ jobId: 'job_1' });
@@ -3387,7 +3631,11 @@ describe('CampaignController.createCampaign cutover', () => {
     };
 
     it("keeps the links its notes carry and drops every other link's href", async () => {
-      newsletterNoteLinks.mockResolvedValue(['https://acme.example/blog/guide/', 'https://reports.example/2026']);
+      newsletterBriefNoteLinks.mockResolvedValue({
+        links: ['https://acme.example/blog/guide/', 'https://reports.example/2026'],
+        newsletter: true,
+        unconfirmed: false,
+      });
 
       const cfg = await stage({
         sourceEmailId: 'e-1',
@@ -3397,7 +3645,7 @@ describe('CampaignController.createCampaign cutover', () => {
           '<a href="https://acme.example/blog/guide">Slashless</a></p>',
       });
 
-      expect(newsletterNoteLinks).toHaveBeenCalledWith(expect.anything(), 'tlf', NEWSLETTER_BRIEF_ID);
+      expect(newsletterBriefNoteLinks).toHaveBeenCalledWith(expect.anything(), 'tlf', NEWSLETTER_BRIEF_ID);
       expect(cfg['bodyHtml']).toContain('href="https://acme.example/blog/guide/"');
       // The notes give the guide WITH its trailing slash; the slashless address is not one they carry.
       expect(cfg['bodyHtml']).toContain('<a>Slashless</a>');
@@ -3408,7 +3656,7 @@ describe('CampaignController.createCampaign cutover', () => {
     });
 
     it('stages a button only when it points at an address in the notes', async () => {
-      newsletterNoteLinks.mockResolvedValue(['https://acme.example/november/']);
+      newsletterBriefNoteLinks.mockResolvedValue({ links: ['https://acme.example/november/'], newsletter: true, unconfirmed: false });
 
       const vouched = await stage({ sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', buttonText: 'Read More', buttonUrl: 'https://acme.example/november/' });
       expect(vouched['buttonUrl']).toBe('https://acme.example/november/');
@@ -3425,9 +3673,10 @@ describe('CampaignController.createCampaign cutover', () => {
     });
 
     it('stages no link and no button when the brief cannot be read, even on the button host', async () => {
-      // newsletterNoteLinks answers [] for a brief it could not read: the brief may be a newsletter,
-      // so its body must not fall back to the host rule, which would vouch for the button's host.
-      newsletterNoteLinks.mockResolvedValue([]);
+      // A brief it could not read answers no links: the brief may be a newsletter, so its body
+      // must not fall back to the host rule, which would vouch for the button's host. The request
+      // asks for nothing only a newsletter may send, so it is staged rather than refused.
+      newsletterBriefNoteLinks.mockResolvedValue({ links: [], newsletter: false, unconfirmed: true });
 
       const cfg = await stage({
         sourceEmailId: 'e-1',
@@ -3441,7 +3690,7 @@ describe('CampaignController.createCampaign cutover', () => {
     });
 
     it('falls back to the host rule when the brief is not a newsletter', async () => {
-      newsletterNoteLinks.mockResolvedValue(null);
+      newsletterBriefNoteLinks.mockResolvedValue(null);
 
       const cfg = await stage({ sourceEmailId: 'e-1', bodyHtml: '<p><a href="https://acme.example/blog/guide">The guide</a></p>' });
 
@@ -3451,7 +3700,7 @@ describe('CampaignController.createCampaign cutover', () => {
     it('does not read the brief for a create that stages no email body', async () => {
       await stage({ sourceEmailId: 'e-1' });
 
-      expect(newsletterNoteLinks).not.toHaveBeenCalled();
+      expect(newsletterBriefNoteLinks).not.toHaveBeenCalled();
     });
   });
 
@@ -3568,6 +3817,35 @@ describe('CampaignController.createCampaign cutover', () => {
     const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
     expect(sent['previewTextB']).toBe('B preheader');
     expect(sent['preheaderB']).toBeUndefined();
+  });
+
+  it('forwards a newsletter A/B request on its subject alone, with no bodyHtmlB', async () => {
+    createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+    legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+    // A newsletter by its STORED brief: the gate reads the brief, not the request's deliveryType.
+    newsletterBriefNoteLinks.mockResolvedValue({ links: [], newsletter: true });
+
+    await controller.createCampaign(
+      buildReq(
+        {
+          platforms: ['hubspot'],
+          deliveryType: 'newsletter',
+          hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', abTestEnabled: true, subjectB: ' Subject B ', preheaderB: 'Preheader B' },
+        },
+        { project: 'tlf', brief_id: '9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' }
+      ),
+      res,
+      next
+    );
+
+    // A newsletter's variant is the staged issue under its own subject line (and preview text):
+    // both halves carry the issue's content, so the subject is the whole gate and no body goes
+    // out. An absent `bodyHtmlB` keeps that content upstream, where '' would blank it.
+    const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+    expect(sent['abTestEnabled']).toBe(true);
+    expect(sent['subjectB']).toBe('Subject B');
+    expect(sent['previewTextB']).toBe('Preheader B');
+    expect(sent['bodyHtmlB']).toBeUndefined();
   });
 
   it('omits previewTextB entirely when blank, rather than blanking B preheader', async () => {
@@ -3726,6 +4004,72 @@ describe('CampaignController.createCampaign cutover', () => {
     const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
     expect(sent['heroImageUrl']).toBe('https://cdn.example.com/hero.png');
     expect(String(sent['heroImageUrl'])).not.toContain('secret');
+  });
+
+  describe('the hero alt text', () => {
+    const stage = async (hubspotConfig: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+      legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+      await controller.createCampaign(
+        buildReq(
+          { platforms: ['hubspot'], hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', ...hubspotConfig } },
+          { project: 'tlf', brief_id: 'b-1' }
+        ),
+        res,
+        next
+      );
+      return envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+    };
+    const HERO = { heroImageUrl: 'https://cdn.example.com/hero.png' };
+
+    it('forwards the alt text with the hero it describes, trimmed, and keeps the hero link beside it', async () => {
+      const sent = await stage({ ...HERO, heroLinkUrl: 'https://survey.example.org/s/abc', heroImageAlt: '  State of Neocloud Survey  ' });
+
+      // The survey and report surface sends its campaign's name, so a screen reader announces the email rather than
+      // campaign-service's generic "Survey banner".
+      expect(sent['heroImageAlt']).toBe('State of Neocloud Survey');
+      expect(sent['heroImageUrl']).toBe(HERO.heroImageUrl);
+      expect(sent['heroLinkUrl']).toBe('https://survey.example.org/s/abc');
+    });
+
+    it('caps a long campaign name so it cannot become a paragraph a screen reader reads aloud', async () => {
+      const sent = await stage({ ...HERO, heroImageAlt: 'a'.repeat(CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH + 50) });
+
+      expect(sent['heroImageAlt']).toBe('a'.repeat(CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH));
+    });
+
+    it('strips invisible and direction-overriding characters, because it becomes an alt attribute in a sent email', async () => {
+      const sent = await stage({ ...HERO, heroImageAlt: '\u202EState\u200B of Survey' });
+
+      expect(sent['heroImageAlt']).toBe('State of Survey');
+    });
+
+    it.each([
+      ['no alt text', undefined],
+      ['a blank one', '   '],
+      ['one that is only invisible characters', '\u200B\u202E'],
+      ['one that is not a string', 42],
+      ['one that is an object', { text: 'x' }],
+    ])('sends nothing for %s, rather than an empty string upstream would read as "blank this field"', async (_label, heroImageAlt) => {
+      const sent = await stage({ ...HERO, ...(heroImageAlt === undefined ? {} : { heroImageAlt }) });
+
+      expect(sent['heroImageAlt']).toBeUndefined();
+      expect(sent['heroImageUrl']).toBe(HERO.heroImageUrl);
+    });
+
+    it('drops the alt text with the hero when the hero is refused, as it describes nothing', async () => {
+      const sent = await stage({ heroImageUrl: 'http://169.254.169.254/hero.png', heroImageAlt: 'State of Neocloud Survey' });
+
+      expect(sent['heroImageUrl']).toBeUndefined();
+      expect(sent['heroImageAlt']).toBeUndefined();
+    });
+
+    it('drops it with a hero that has no body to sit beside, for the data-loss reason the hero itself is dropped', async () => {
+      const sent = await stage({ ...HERO, bodyHtml: '   ', heroImageAlt: 'State of Neocloud Survey' });
+
+      expect(sent['heroImageUrl']).toBeUndefined();
+      expect(sent['heroImageAlt']).toBeUndefined();
+    });
   });
 
   it('caps and sanitizes the sponsor list from a direct request', async () => {
@@ -7018,6 +7362,30 @@ describe('CampaignController.createCampaign cutover', () => {
     });
   });
 
+  describe('Demand Gen ad group named by Targeting (#7206)', () => {
+    const IMAGE = { headlines: ['Join us'] };
+    const create = async (fields: Record<string, unknown>): Promise<void> => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007206', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['demand-gen'], ...fields } as never), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+    };
+    const config = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+
+    it("sends the Targeting label as the single ad group's name, and none beside named ad groups", async () => {
+      await create({ demandGenCreative: IMAGE, googleTargeting: 'retargeting' });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['demandGenAdGroupName']).toBe('Retargeting');
+      createCampaigns.mockClear();
+
+      await create({ googleTargeting: 'retargeting', demandGenAdGroups: [{ name: 'EU', creative: IMAGE }] });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()).not.toHaveProperty('demandGenAdGroupName');
+    });
+  });
+
   describe('Demand Gen audiences (#5244)', () => {
     const AUDIENCE = 'customers/1234567890/audiences/42';
     const IMAGE = { headlines: ['Join us'] };
@@ -7607,8 +7975,8 @@ describe('CampaignController.createCampaign cutover', () => {
       ['two creatives in one ad', { demandGenAds: [{ name: 'a', creative: { headlines: ['Join us'] }, videoCreative: VIDEO }] }, 'image ad and a video ad'],
       ["an ad's video ad that fails its rules", { demandGenAds: [{ name: 'a', videoCreative: { ...VIDEO, logoImages: [] } }] }, 'exactly one logo'],
       [
-        'a video ad\'s name over 255, the event\'s " - Display - " and its own',
-        { eventName: 'E'.repeat(255 - ' - Display - ab'.length), demandGenAds: [{ name: 'abc', videoCreative: VIDEO }] },
+        'a video ad\'s name over 255, the event\'s " - Demand Gen - " and its own',
+        { eventName: 'E'.repeat(255 - ' - Demand Gen - ab'.length), demandGenAds: [{ name: 'abc', videoCreative: VIDEO }] },
         'which makes 256 characters',
       ],
       [
@@ -7634,7 +8002,7 @@ describe('CampaignController.createCampaign cutover', () => {
         storedEventName,
       });
       const ADS = { demandGenAds: [{ name: 'abc', videoCreative: VIDEO }] };
-      const LONG = 'E'.repeat(255 - ' - Display - ab'.length);
+      const LONG = 'E'.repeat(255 - ' - Demand Gen - ab'.length);
 
       it('refuses on a stored name that makes 256, though the request names a short event, reading the brief once', async () => {
         loadBriefById.mockResolvedValue(stored(LONG));
@@ -7664,6 +8032,21 @@ describe('CampaignController.createCampaign cutover', () => {
         expect(refusalFrom()).toMatchObject({ field: 'demandGenAdGroups', message: expect.stringContaining('over Google') });
       });
 
+      it('bounds by the whole "<stored> - Demand Gen | <Targeting>" group name when no event name gives a convention name (#7206)', async () => {
+        loadBriefById.mockResolvedValue(stored('E'.repeat(255 - ' - Demand Gen | Prospecting - ab'.length)));
+
+        await create(ADS);
+
+        expect(createCampaigns).not.toHaveBeenCalled();
+        expect(refusalFrom()).toMatchObject({ field: 'demandGenAds', message: expect.stringContaining('which makes 256 characters') });
+        vi.mocked(next).mockClear();
+        createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007207', error: null });
+
+        await create({ demandGenAds: [{ name: 'ab', videoCreative: VIDEO }] });
+
+        expect(next).not.toHaveBeenCalled();
+      });
+
       it("keeps the request's name when the brief cannot be read", async () => {
         await create({ eventName: LONG, ...ADS });
 
@@ -7675,7 +8058,7 @@ describe('CampaignController.createCampaign cutover', () => {
     it("accepts a video ad's name of exactly 255", async () => {
       createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000005231', error: null });
 
-      await create({ eventName: 'E'.repeat(255 - ' - Display - ab'.length), demandGenAds: [{ name: 'ab', videoCreative: VIDEO }] });
+      await create({ eventName: 'E'.repeat(255 - ' - Demand Gen - ab'.length), demandGenAds: [{ name: 'ab', videoCreative: VIDEO }] });
 
       expect(next).not.toHaveBeenCalled();
     });
@@ -8570,6 +8953,48 @@ describe('CampaignController.createCampaign cutover', () => {
     expect(envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>).not.toHaveProperty('audienceSegments');
   });
 
+  describe('searchExcludedAudienceSegments (#7134)', () => {
+    const LIST_A = 'customers/1234567890/userLists/111';
+    const LIST_B = 'customers/1234567890/userLists/222';
+    const sentConfig = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+    const create = (overrides: Record<string, unknown>) =>
+      controller.createCampaign(buildReq(googleBody(overrides as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    beforeEach(() => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000c2', error: null });
+    });
+
+    it('dispatches the lists as the Search campaign excludedAudienceSegments, beside the observed ones', async () => {
+      await create({ campaignAudienceSegments: [LIST_A], searchExcludedAudienceSegments: [` ${LIST_B}`] });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(sentConfig()['excludedAudienceSegments']).toEqual([LIST_B]);
+      expect(sentConfig()['campaignAudienceSegments']).toEqual([LIST_A]);
+      expect(envelopeFor(createCampaigns)).not.toHaveProperty('searchExcludedAudienceSegments');
+    });
+
+    it('refuses a caller without global_marketing_ops with the 403', async () => {
+      asWithoutMarketingOps();
+      await create({ searchExcludedAudienceSegments: [LIST_B] });
+
+      expect((vi.mocked(next).mock.calls[0][0] as unknown as AuthorizationError).code).toBe(GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_CODE);
+      expect(createCampaigns).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['off Search', { campaignTypes: ['demand-gen'], searchExcludedAudienceSegments: [LIST_B] }, 'Search campaigns only'],
+      ['a list the campaign observes', { campaignAudienceSegments: [LIST_B], searchExcludedAudienceSegments: [LIST_B] }, 'also an audience segment'],
+      ['a list the ad group observes', { audienceSegments: [LIST_B], searchExcludedAudienceSegments: [LIST_B] }, 'also an audience segment'],
+    ])('refuses the lists %s', async (_label, overrides, message) => {
+      await create(overrides);
+
+      const error = refusalFrom();
+      expect(error.field).toBe('searchExcludedAudienceSegments');
+      expect(error.message).toContain(message);
+      expect(createCampaigns).not.toHaveBeenCalled();
+    });
+  });
+
   /**
    * The Search campaign-level lists (lfx-v2-campaign-service#525), one test per branch of upstream's
    * `validateCampaignAudienceSegments` (`search_campaign_audiences.go:63-115` at v1.0.33) the BFF can
@@ -9008,6 +9433,8 @@ describe('CampaignController.createCampaign cutover', () => {
       channel: 'demand-gen',
       startDate: '2026-04-01',
       endDate: '2026-04-30',
+      // The single ad group named by the default Targeting, Prospecting (#7206).
+      demandGenAdGroupName: 'Prospecting',
       sitelinks: [
         { text: 'Register', finalUrl: 'https://events.example.org/register' },
         { text: 'Agenda', description1: 'Talks', description2: 'Workshops', finalUrl: 'https://events.example.org/agenda' },
@@ -10699,6 +11126,26 @@ describe('CampaignController.refineBrief email refusal', () => {
     ]);
   });
 
+  it.each([
+    ['refuses a Google refine with no keywords', ['google-ads'], true],
+    ['lets an X-only refine through with no keywords (#7017)', ['twitter-ads'], false],
+  ])('%s', async (_label, platforms, refused) => {
+    const streamRes = { ...buildRes(), setHeader: vi.fn(), flushHeaders: vi.fn(), on: vi.fn(), write: vi.fn(), end: vi.fn() } as unknown as Response;
+    const body = { feedback: 'punchier', currentCopy: { x_promoted: { variants: [] } }, currentKeywords: [], platforms };
+
+    await controller.refineBrief(buildReq(body), streamRes, next);
+
+    const keywordsRefused = vi
+      .mocked(next)
+      .mock.calls.some(
+        ([error]) =>
+          (error as unknown) instanceof ServiceValidationError &&
+          JSON.stringify((error as unknown as ServiceValidationError).toResponse()).includes('currentKeywords')
+      );
+    expect(keywordsRefused).toBe(refused);
+    expect(vi.mocked(streamRes.setHeader).mock.calls.length > 0).toBe(!refused);
+  });
+
   it('still validates currentCopy for a PAID refine', async () => {
     // The contrast: without it the guard above could swallow every refine, email or not.
     const body = { feedback: 'punchier', currentCopy: null, currentKeywords: [] };
@@ -11890,6 +12337,13 @@ describe('CampaignController.listBriefCampaigns', () => {
     expect(listBriefCampaigns).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledTimes(1);
     expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+  });
+
+  it('reads the capabilities alone, listing no brief, for capabilities_only (#7301)', async () => {
+    await controller.listBriefCampaigns(listReq({ project: 'tlf', capabilities_only: 'true' }), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(listBriefCampaigns).toHaveBeenCalledWith(expect.anything(), 'tlf', '');
   });
 
   // possiblyStale is the caller's only signal that an empty list may mean "not indexed yet"
@@ -14459,6 +14913,63 @@ describe('CampaignController.createCampaign X', () => {
     });
   });
 
+  // #7015: the rules are table-tested in campaign-twitter.utils.spec.ts; this pins the wiring.
+  it.each([
+    ['forwards the locations normalised when the X locations flag is on', true, [' nl', 'DE', 'NL'], null],
+    ['refuses the locations when the X locations flag is off', false, ['NL'], 'not enabled on this deployment'],
+    ['refuses a code campaign-service would refuse', true, ['NLD'], 'X location 1 must be a two-letter'],
+  ])('%s', async (_label, geoFlag, geoTargets, refused) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceTwitterGeoTargets || geoFlag);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await create({ platforms: ['twitter-ads'], twitterConfig: twitterConfig({ geoTargets }) });
+
+    if (refused === null) {
+      expect((createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['twitterConfig']['geoTargets']).toEqual(['NL', 'DE']);
+      return;
+    }
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(refusal()).toMatchObject({ field: 'twitterConfig.geoTargets', message: expect.stringContaining(refused) });
+  });
+
+  // #7021: the rules are table-tested in campaign-twitter-event-goal.utils.spec.ts; this pins the wiring: the tag is the
+  // server's, filled in only for a marketing-ops caller, and never the request's.
+  it.each<[string, string | undefined, Record<string, unknown>, boolean, Record<string, unknown> | null, string | null]>([
+    ['fills the tag from server config', ' O3BK1 ', { goal: 'website_conversions' }, true, { goal: 'WEBSITE_CONVERSIONS', primaryWebEventTag: 'o3bk1' }, null],
+    ['refuses the goal with no tag configured', undefined, { goal: 'WEBSITE_CONVERSIONS' }, true, null, 'no X web event tag is configured'],
+    ['refuses a tag named by the request', 'o3bk1', { goal: 'WEBSITE_CONVERSIONS', primaryWebEventTag: 'zz9' }, true, null, 'set by this deployment'],
+    [
+      'answers 403 for a caller without global_marketing_ops',
+      'o3bk1',
+      { goal: 'WEBSITE_CONVERSIONS' },
+      false,
+      null,
+      TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS.restricted.code,
+    ],
+  ])('%s', async (_label, tag, goalFields, marketingOps, sent, refused) => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+    // Not a `...Once`: a row refused before the check would leave its answer queued for the next row.
+    const check = vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValue(marketingOps);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+    if (tag === undefined) delete process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV];
+    else process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV] = tag;
+
+    try {
+      await create({ platforms: ['twitter-ads'], twitterConfig: twitterConfig(goalFields) });
+    } finally {
+      delete process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV];
+      check.mockResolvedValue(true);
+    }
+
+    if (sent !== null) {
+      expect((createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['twitterConfig']).toMatchObject(sent);
+      return;
+    }
+    expect(createCampaigns).not.toHaveBeenCalled();
+    if (marketingOps) expect(refusal().message).toContain(refused);
+    else expect(vi.mocked(next).mock.calls[0][0]).toMatchObject({ code: refused });
+  });
+
   it('projects the declared fields only, so a tweetId or asUserId never reaches campaign-service', async () => {
     flagsWith(true, true);
     createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
@@ -14665,6 +15176,53 @@ describe('CampaignController.createCampaign Microsoft uploaded image', () => {
         code: 'FIELD_VALIDATION_ERROR',
       },
     ]);
+  });
+});
+
+/**
+ * `microsoftConfig.negativeKeywords` (#7011): forwarded, normalised, only when the cutover AND the Microsoft
+ * negative-keywords flag are on; refused, not dropped, otherwise, and held to campaign-service's rules. The rules are
+ * table-tested in campaign-create-negative-keywords.utils.spec.ts; this pins the wiring.
+ */
+describe('CampaignController.createCampaign Microsoft negative keywords', () => {
+  const microsoftConfig = (negativeKeywords: unknown): Record<string, unknown> => ({
+    eventName: 'KubeCon',
+    eventSlug: 'kubecon',
+    registrationUrl: 'https://example.com',
+    budgetUsd: 300,
+    geoTargets: ['US'],
+    keywords: [{ text: 'kubernetes', matchType: 'Exact' }],
+    negativeKeywords,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['the flag is on', true, [{ text: ' free   tickets ', matchType: 'Phrase' }], null],
+    ['the flag is off', false, [{ text: 'free tickets', matchType: 'Phrase' }], 'not enabled on this deployment'],
+    ['a negative is Broad', true, [{ text: 'free tickets', matchType: 'Broad' }], 'Use Exact or Phrase.'],
+  ])('when %s', async (_label, enabled, negativeKeywords, refused) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMicrosoftNegativeKeywords || enabled);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+    const next = vi.fn();
+
+    await new CampaignController().createCampaign(
+      buildReq({ platforms: ['microsoft-ads'], microsoftConfig: microsoftConfig(negativeKeywords) }, { project: 'tlf', brief_id: 'b-1' }),
+      buildRes(),
+      next
+    );
+
+    if (refused === null) {
+      const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+      expect(envelope['microsoftConfig']['negativeKeywords']).toEqual([{ text: 'free tickets', matchType: 'Phrase' }]);
+      expect(next).not.toHaveBeenCalled();
+      return;
+    }
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = next.mock.calls[0][0] as ServiceValidationError;
+    expect(error.toResponse()['errors'][0]).toMatchObject({ field: 'microsoftConfig.negativeKeywords', message: expect.stringContaining(refused) });
   });
 });
 
@@ -14986,5 +15544,208 @@ describe('CampaignController.suggestNewsletterItems', () => {
 
     expect(next).toHaveBeenCalledWith(failure);
     expect(res.json).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The refusals that decide before anything is sent upstream. The router-level spec covers the raw parser, the answer, and
+ * the happy path through campaign-service's stubbed client; these call the handler directly, as a direct caller of the method
+ * would, so the checks the parser makes first are re-made by the handler and an empty file, which the parser's own behaviour
+ * decides the shape of, is pinned without depending on it.
+ */
+describe('CampaignController.uploadEmailHeroImage', () => {
+  let controller: CampaignController;
+  let res: Response;
+  let next: NextFunction;
+
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const reqFor = (body: unknown, contentType = 'image/png', query: Record<string, unknown> = { project: 'tlf' }): Request =>
+    ({ body, query, headers: { 'content-type': contentType }, path: '/api/campaigns/email/hero-image' }) as unknown as Request;
+  const refusal = (): unknown => (next as unknown as { mock: { calls: unknown[][] } }).mock.calls[0][0];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CampaignController();
+    res = buildRes();
+    next = vi.fn();
+  });
+
+  it('refuses an empty file with a validation error naming the file, before anything is sent upstream', async () => {
+    await controller.uploadEmailHeroImage(reqFor(Buffer.alloc(0)), res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    const error = refusal() as ServiceValidationError;
+    expect(error).toBeInstanceOf(ServiceValidationError);
+    expect(error.validationErrors.map((entry) => entry.field)).toEqual(['file']);
+    expect(JSON.stringify(error.validationErrors)).toContain(CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing project, never defaulting the foundation the image would be filed under', async () => {
+    await controller.uploadEmailHeroImage(reqFor(PNG, 'image/png', {}), res, next);
+
+    const error = refusal() as ServiceValidationError;
+    expect(error).toBeInstanceOf(ServiceValidationError);
+    expect(error.validationErrors.map((entry) => entry.field)).toEqual(['project']);
+  });
+
+  it('refuses an image over the limit with a 413 even when the raw parser was bypassed', async () => {
+    await controller.uploadEmailHeroImage(reqFor(Buffer.concat([PNG, Buffer.alloc(CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES)])), res, next);
+
+    const error = refusal() as MicroserviceError;
+    expect(error).toBeInstanceOf(MicroserviceError);
+    expect(error.statusCode).toBe(413);
+    expect(error.message).toBe(CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE);
+  });
+
+  it.each([
+    ['a body the raw parser skipped, so no Buffer arrived', undefined, 'image/png'],
+    ['a parsed JSON body', { bytes: 'aGVsbG8=' }, 'application/json'],
+    ['an array of bytes', [0x89, 0x50, 0x4e, 0x47], 'image/png'],
+    ['a type outside the allowlist', Buffer.from('RIFF....WEBP', 'latin1'), 'image/webp'],
+    ['bytes that are not the declared type', Buffer.from([0xff, 0xd8, 0xff, 0xe0]), 'image/png'],
+  ])('refuses %s with a 415 and the shared message', async (_label, body, contentType) => {
+    await controller.uploadEmailHeroImage(reqFor(body, contentType), res, next);
+
+    const error = refusal() as MicroserviceError;
+    expect(error).toBeInstanceOf(MicroserviceError);
+    expect(error.statusCode).toBe(415);
+    expect(error.message).toBe(CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+});
+
+// #7137: campaign-service's own 404 sentence is relayed; a 404 with no campaign-service error body
+// (the route not there, as before its release) is "not served here", with its own code.
+describe('CampaignController.getCampaignAdStrength 404s', () => {
+  const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+  const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+  const req = {
+    query: { project: 'cncf', briefId: BRIEF_ID },
+    params: { campaignId: CAMPAIGN_ID },
+    path: `/api/campaigns/${CAMPAIGN_ID}/ad-strength`,
+  } as unknown as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isServerFeatureEnabled.mockImplementation((flag: ServerFeatureFlag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+  });
+  afterEach(() => {
+    isServerFeatureEnabled.mockReset();
+  });
+
+  it.each([
+    ['a campaign-service 404 keeps its error', { message: 'Google holds no live campaign with this id' }, 'NOT_FOUND'],
+    ['a 404 with no error body is not served here', null, CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE],
+  ])('%s', async (_label, errorBody, code) => {
+    getCampaignAdStrength.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(404, 'Not Found', errorBody, 'campaign-service', '/x'));
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignAdStrength(req, buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code }));
+  });
+
+  it('answers 404 with the not-served code and no upstream call while campaign-service briefs are off', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignAdStrength(req, buildRes(), next);
+
+    expect(getCampaignAdStrength).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE }));
+  });
+
+  it.each([
+    ['a campaign id that is not a UUID', { project: 'cncf', briefId: BRIEF_ID }, 'c-1'],
+    ['a briefId that is not a UUID', { project: 'cncf', briefId: 'b-1' }, CAMPAIGN_ID],
+    ['no project', { briefId: BRIEF_ID }, CAMPAIGN_ID],
+  ])('refuses a request with %s before any upstream call', async (_label, query, campaignId) => {
+    const next = vi.fn() as unknown as NextFunction;
+    const bad = { query, params: { campaignId }, path: `/api/campaigns/${campaignId}/ad-strength` } as unknown as Request;
+
+    await new CampaignController().getCampaignAdStrength(bad, buildRes(), next);
+
+    expect(getCampaignAdStrength).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+  });
+});
+
+// #7148: the body is validated before any upstream call, a 204 ends the response, and a 404 with no
+// campaign-service body (a campaign-service that predates abandon) is "not served here".
+describe('CampaignController.abandonCampaign', () => {
+  const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+  const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+  const request = (body: Record<string, unknown>, campaignId = CAMPAIGN_ID): Request => {
+    const { project, ...rest } = body;
+    return {
+      query: project === undefined ? {} : { project },
+      body: rest,
+      params: { campaignId },
+      path: `/api/campaigns/${campaignId}/abandon`,
+    } as unknown as Request;
+  };
+  const endRes = (): Response => ({ status: vi.fn().mockReturnThis(), end: vi.fn() }) as unknown as Response;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isServerFeatureEnabled.mockImplementation((flag: ServerFeatureFlag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+  });
+  afterEach(() => {
+    isServerFeatureEnabled.mockReset();
+  });
+
+  it('forwards the ids and etag and answers 204', async () => {
+    svcAbandonCampaign.mockResolvedValue(undefined);
+    const res = endRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().abandonCampaign(request({ project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }), res, next);
+
+    expect(svcAbandonCampaign).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'cncf', briefId: BRIEF_ID, campaignId: CAMPAIGN_ID, etag: '"4"' });
+    expect(res.status).toHaveBeenCalledWith(204);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a campaign id that is not a UUID', { project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }, 'c-1'],
+    ['a briefId that is not a UUID', { project: 'cncf', briefId: 'b-1', etag: '"4"' }, CAMPAIGN_ID],
+    ['no project', { briefId: BRIEF_ID, etag: '"4"' }, CAMPAIGN_ID],
+    ['no etag', { project: 'cncf', briefId: BRIEF_ID }, CAMPAIGN_ID],
+  ])('refuses a request with %s before any upstream call', async (_label, body, campaignId) => {
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().abandonCampaign(request(body, campaignId), endRes(), next);
+
+    expect(svcAbandonCampaign).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+  });
+
+  it.each([
+    ['campaign-service 504 after the X-Sync wait is saved: 204', { code: '504', message: 'saved, but the index did not confirm the update in time' }, true],
+    ['a gateway 504 with no body is a failure', null, false],
+  ])('%s', async (_label, errorBody, saved) => {
+    svcAbandonCampaign.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(504, 'Gateway Timeout', errorBody, 'campaign-service', '/x'));
+    const res = endRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().abandonCampaign(request({ project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }), res, next);
+
+    if (saved) {
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(next).not.toHaveBeenCalled();
+    } else {
+      expect(res.status).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 504 }));
+    }
+  });
+
+  it('maps a 404 with no campaign-service body to the not-served code', async () => {
+    svcAbandonCampaign.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(404, 'Not Found', null, 'campaign-service', '/x'));
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().abandonCampaign(request({ project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }), endRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_ABANDON_NOT_SERVED_CODE }));
   });
 });

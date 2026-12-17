@@ -3,6 +3,7 @@
 
 import type { WEEKLY_BRIEF_ERROR_REASON } from '../constants/weekly-brief.constants';
 import type { PastMeetingActivityFeedAction, TabActivityFeedAction, VoteDrawerActivityFeedAction } from './activity-feed.interface';
+import type { UiButtonVariant } from './uikit.interface';
 
 export type WeeklyBriefState = 'empty' | 'generating' | 'generated' | 'edited' | 'approved' | 'error';
 
@@ -355,4 +356,28 @@ export interface WeeklyBriefActionItem {
 
 export interface GetWeeklyBriefActionItemsResponse {
   items: WeeklyBriefActionItem[];
+}
+
+/** What the redesigned group weekly brief shows instead of the brief, when there's no brief to show. */
+export interface GroupWeeklyBriefStatus {
+  key: 'generating' | 'quiet' | 'error' | 'unavailable' | 'empty';
+  icon: string;
+  iconClass: string;
+  title: string;
+  titleClass: string;
+  text: string;
+  /** Button label; empty for none. */
+  actionLabel: string;
+  actionVariant: UiButtonVariant;
+  actionDisabled: boolean;
+  /** `retry` re-fetches the brief; `generate` asks for a new one. */
+  action: 'retry' | 'generate';
+  footnote: string;
+}
+
+/** A share the redesigned group weekly brief is asking the manager to confirm, fixed to the brief on screen when asked. */
+export interface GroupWeeklyBriefShareRequest {
+  channel: 'email' | 'slack';
+  committeeUid: string;
+  revision: number;
 }

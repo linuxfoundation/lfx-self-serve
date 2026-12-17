@@ -81,6 +81,14 @@ describe('GroupsTableComponent', () => {
     expect(cells(second)[5]).toBe('Disabled');
   });
 
+  it('shows the description under the project on the Me lens', async () => {
+    const fixture = await render([group('a', { description: ' Writes the docs ' }), group('b')]);
+    const [first, second] = rows(fixture);
+
+    expect(first.querySelector('[data-testid="groups-table-description"]')?.textContent).toBe('Writes the docs');
+    expect(second.querySelector('[data-testid="groups-table-description"]')).toBeNull();
+  });
+
   it('shows the chat channel and the menu in their columns', async () => {
     const fixture = await render([group('a', { chat_channel: 'https://acme.slack.com/archives/C1' })]);
     const [row] = rows(fixture);

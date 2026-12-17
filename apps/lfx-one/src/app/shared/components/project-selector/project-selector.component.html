@@ -8,6 +8,8 @@
     type="button"
     class="lfxn__context lfxn__context--switchable"
     (click)="togglePanel($event, popover)"
+    (pointerenter)="requestNavLoad('prefetch')"
+    (focusin)="requestNavLoad('prefetch')"
     [attr.aria-expanded]="isPanelOpen()"
     [attr.aria-label]="navbarTriggerLabel()"
     data-testid="project-selector">
@@ -43,6 +45,8 @@
     type="button"
     class="box-border content-stretch flex gap-3 items-center overflow-clip p-3 relative w-full cursor-pointer hover:bg-gray-50 transition-colors rounded-[0.75rem] border border-gray-200 shadow-[0_2px_3px_-1px_rgba(0,0,0,0.08)]"
     (click)="togglePanel($event, popover)"
+    (pointerenter)="requestNavLoad('prefetch')"
+    (focusin)="requestNavLoad('prefetch')"
     [attr.aria-expanded]="popover.overlayVisible"
     data-testid="project-selector">
     <div class="bg-gray-100 overflow-clip relative rounded-lg shrink-0 size-11 border border-gray-200">
@@ -193,7 +197,16 @@
         </div>
       } @empty {
         @if (!loading()) {
-          <div class="text-center py-8 text-gray-500 text-sm">{{ emptyMessage() }}</div>
+          @if (hasMore()) {
+            <!-- A fully filtered page has no row sentinel; keep draining until rows or the end arrive. -->
+            @defer (on viewport) {
+              <div lfxOnRender (rendered)="loadMore()" class="h-0 w-full" aria-hidden="true" data-testid="project-selector-empty-continuation"></div>
+            } @placeholder {
+              <div class="h-0 w-full" aria-hidden="true"></div>
+            }
+          } @else {
+            <div class="text-center py-8 text-gray-500 text-sm">{{ emptyMessage() }}</div>
+          }
         }
       }
 

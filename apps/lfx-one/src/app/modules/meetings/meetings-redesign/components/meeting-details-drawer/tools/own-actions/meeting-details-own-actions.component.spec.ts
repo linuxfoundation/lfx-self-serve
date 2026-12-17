@@ -123,7 +123,7 @@ describe('MeetingDetailsOwnActionsComponent', () => {
     await render();
     await click(find('meeting-details-resend'));
 
-    expect(overlay('meeting-details-resend-dialog')?.textContent).toContain('Resend Your Invitation');
+    expect(overlay('meeting-details-resend-dialog')?.textContent).toContain('Resend your Invitation');
     const message = overlay('meeting-details-resend-message');
     expect(message?.textContent?.trim()).toBe("Resend your invitation to “Synthetic sync”? We'll email it to your own address again.");
     expect(document.querySelector('[role="alertdialog"]')?.getAttribute('aria-describedby')).toBe(message?.id);

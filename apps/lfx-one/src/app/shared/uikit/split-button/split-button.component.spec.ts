@@ -166,7 +166,9 @@ describe('UiSplitButtonComponent', () => {
     await fixture.whenStable();
 
     expect(divider()).toBeNull();
-    expect(chevron().className).toContain('bg-ui-background-100');
+    expect(chevron().className).toContain('bg-transparent');
+    // The main half draws the shared line; a second translucent border on top would darken it.
+    expect(chevron().className).toContain('border-l-transparent');
   });
 
   it('disables both halves and never opens the menu', async () => {
@@ -194,7 +196,7 @@ describe('UiSplitButtonComponent', () => {
     expect(chevron().className).toContain('focus:outline-none');
   });
 
-  it('lines the menu up with the start edge of the whole control, measured from the chevron, and re-measures on resize', async () => {
+  it('lines the menu up with the end edge of the control, falling back to its start edge measured from the chevron, and re-measures on resize', async () => {
     let resize: () => void = () => undefined;
     vi.stubGlobal(
       'ResizeObserver',
@@ -215,15 +217,15 @@ describe('UiSplitButtonComponent', () => {
     await measured.whenStable();
     const trigger = measured.debugElement.query(By.directive(CdkMenuTrigger)).injector.get(CdkMenuTrigger);
 
-    expect(trigger.menuPosition?.[0]).toMatchObject({ originX: 'start', overlayX: 'start', offsetX: -86.25 });
-    expect(trigger.menuPosition?.[1]).toMatchObject({ originX: 'end', overlayX: 'end' });
-    expect(trigger.menuPosition?.[2]).toMatchObject({ originY: 'top', overlayY: 'bottom', offsetX: -86.25 });
+    expect(trigger.menuPosition?.[0]).toMatchObject({ originX: 'end', overlayX: 'end' });
+    expect(trigger.menuPosition?.[1]).toMatchObject({ originX: 'start', overlayX: 'start', offsetX: -86.25 });
+    expect(trigger.menuPosition?.[3]).toMatchObject({ originY: 'top', overlayY: 'bottom', offsetX: -86.25 });
 
     chevronLeft = 120;
     resize();
     await measured.whenStable();
 
-    expect(trigger.menuPosition?.[0].offsetX).toBe(-120);
+    expect(trigger.menuPosition?.[1].offsetX).toBe(-120);
     rect.mockRestore();
     measured.destroy();
   });
@@ -238,7 +240,7 @@ describe('UiSplitButtonComponent', () => {
     await measured.whenStable();
     const trigger = measured.debugElement.query(By.directive(CdkMenuTrigger)).injector.get(CdkMenuTrigger);
 
-    expect(trigger.menuPosition?.[0].offsetX).toBeCloseTo(-86.25, 2);
+    expect(trigger.menuPosition?.[1].offsetX).toBeCloseTo(-86.25, 2);
     measured.destroy();
   });
 

@@ -29,7 +29,6 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
   const brief = (): CampaignBriefOutput =>
     ({
       eventDetails: { name: 'KubeCon EU 2026', slug: EVENT_SLUG, countryCode: 'US', registrationUrl: 'https://example.com/kubecon' },
-      totalBudget: 500,
       selectedPlatforms: ['linkedin-ads', 'reddit-ads', 'meta-ads'],
       structuredCopy: { google_search: { headlines: ['Attend KubeCon'], descriptions: ['Join us in September'] } },
       linkedInCopy: {
@@ -611,7 +610,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     const c = at(second.fixture);
 
     expect(c.redditSubreddits()).toEqual(['briefsub']);
-    expect(c.redditInterests()).toEqual(['brief-interest']);
+    expect(c.redditInterests()).toEqual([]); // a brief seeds no interests (#6977)
     expect(c.redditKeywords()).toEqual(['brief-keyword']);
     expect(c.redditGeoTargets()).toEqual(['US']);
     expect(c.redditVariants()).toEqual([{ headline: 'Brief reddit headline', destinationUrl: 'https://example.com/brief' }]);
@@ -645,7 +644,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
 
     // The brief's values, not the draft's — and emphatically not the empty lists.
     expect(c.redditSubreddits()).toEqual(['briefsub']);
-    expect(c.redditInterests()).toEqual(['brief-interest']);
+    expect(c.redditInterests()).toEqual([]); // a brief seeds no interests (#6977)
     expect(c.redditKeywords()).toEqual(['brief-keyword']);
     expect(c.redditGeoTargets()).toEqual(['US']);
     // Asserted by VALUE, not by length: the stale draft supplies `redditVariants: []`, so a

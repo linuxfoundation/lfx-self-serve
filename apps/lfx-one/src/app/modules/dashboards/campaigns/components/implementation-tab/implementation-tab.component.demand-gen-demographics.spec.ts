@@ -302,7 +302,7 @@ describe('ImplementationTabComponent demand gen demographics', () => {
   });
 
   /** PR #5390 review: a restored value no box offers cannot be unticked, so Clear is the way out of its refusal. */
-  it('clears a restored value no box offers, releasing Create, and moves focus to the first box', async () => {
+  it('clears a restored value no box offers, leaving only the no-audience hold (#7219), and moves focus to the first box', async () => {
     const focused: HTMLElement[] = [];
     vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) {
       focused.push(this);
@@ -321,7 +321,7 @@ describe('ImplementationTabComponent demand gen demographics', () => {
 
     expect(c['campaignForm'].controls.demandGenDemographics.value).toEqual({});
     expect(c['demandGenDemographicsError']()).toBeNull();
-    expect(c['canSubmit']()).toBe(true);
+    expect(c['createBlockedReason']()).toBe('Google Ads: set an audience on every Demand Gen ad group.');
     expect(query('implementation-demand-gen-demographics-clear-single')).toBeNull();
     expect(focused.at(-1)).toBe(query('implementation-demand-gen-demographics-targeting-single')?.querySelector('input'));
   });

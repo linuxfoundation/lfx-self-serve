@@ -34,7 +34,6 @@ describe('ImplementationTabComponent bidding control', () => {
   const brief = (): CampaignBriefOutput =>
     ({
       eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://example.com/kubecon' },
-      totalBudget: 500,
       selectedPlatforms: ['linkedin-ads', 'reddit-ads', 'meta-ads', 'microsoft-ads'],
       structuredCopy: { google_search: { headlines: ['Attend KubeCon'], descriptions: ['Join us in September'] } },
       linkedInCopy: {
@@ -202,6 +201,8 @@ describe('ImplementationTabComponent bidding control', () => {
       f.componentRef.setInput('createCapabilityRead', read);
       // Reddit's own create capability answered, so its gate (#6877) is not what these bidding cases hold on.
       f.componentRef.setInput('redditCreativeEnabled', true);
+      // Microsoft's likewise (#7003).
+      f.componentRef.setInput('microsoftScheduleEnabled', false);
       f.componentRef.setInput('briefData', brief());
       f.detectChanges();
       await f.whenStable();
@@ -708,6 +709,14 @@ describe('ImplementationTabComponent performance max prefill', () => {
     expect(lines(pmax()['descriptions'])).toEqual([...generated.google_search.descriptions, ...generated.google_display.descriptions]);
     expect(pmax()['businessName']).toBe('CNCF');
     expect(prefilled()).toBe(true);
+  });
+
+  // #7086: the rule is the shared `googlePerformanceMaxLongHeadlineSource`, tested there; this checks it is wired in.
+  it("puts the brief's own long headlines first", STATE_ONLY, () => {
+    const own = ['Join KubeCon EU 2026 in Amsterdam and learn from the maintainers.'];
+    seed(brief({ ...generated, google_display: { ...generated.google_display, long_headlines: own } }));
+
+    expect(lines(pmax()['longHeadlines'])).toEqual([...own, ...generated.google_display.headlines]);
   });
 
   it('keeps every value within its field bounds: width, count and duplicates', STATE_ONLY, () => {

@@ -48,6 +48,9 @@ export class DocumentsTableComponent {
   public readonly documents = input<MyDocumentItem[]>([]);
   public readonly loading = input<boolean>(false);
   public readonly showFoundation = input<boolean>(true);
+  // The Group / Meeting / List and Source columns say where a document came from. A page whose rows all come from one place
+  // (a single mailing list's page, for instance) hides them, since they would repeat the same value on every row.
+  public readonly showOrigin = input<boolean>(true);
   public readonly testIdPrefix = input<string>('documents');
   public readonly emptyMessage = input<string>('No documents found');
   // The group whose own Documents tab this is; its name is plain text instead of a link to the page the user is already on.
@@ -73,17 +76,27 @@ export class DocumentsTableComponent {
   /** The row whose actions menu is open, so its button can report `aria-expanded`. */
   protected readonly openMenuRowId = signal<string | null>(null);
 
-  protected readonly colSpan = computed(() => (this.showFoundation() ? 7 : 6));
+  /** A mailing list row's actions follow the viewer's access to that list, not the page's, so they can appear when the page itself can't manage. */
+  protected readonly showManageColumn = computed(
+    () => this.canManage() || this.documents().some((doc) => doc.source === 'mailing_list' && !!doc.manageableType)
+  );
+  protected readonly colSpan = computed(() => (this.showFoundation() ? 7 : 6) - (this.showOrigin() ? 0 : 2));
   protected readonly hasDocuments = computed(() => this.documents().length > 0);
   protected readonly rows: Signal<MyDocumentTableRow[]> = this.initRows();
   /** Each manageable row's own menu items, keyed by row id, so a menu can only ever act on the row it belongs to. */
   protected readonly manageMenus: Signal<Map<string, MenuItem[]>> = this.initManageMenus();
   // Widen the Actions column (and narrow Name by the same amount) only when a row can show the extra menu button.
+  // Hiding the origin columns hands their width (Group / Meeting / List plus Source) to Name as well.
   protected readonly nameColumnClass = computed(() => {
-    if (this.showFoundation()) return this.canManage() ? 'w-[24%]' : 'w-[28%]';
-    return this.canManage() ? 'w-[36%]' : 'w-[40%]';
+    const manage = this.showManageColumn();
+    if (this.showFoundation()) {
+      if (this.showOrigin()) return manage ? 'w-[24%]' : 'w-[28%]';
+      return manage ? 'w-[51%]' : 'w-[55%]';
+    }
+    if (this.showOrigin()) return manage ? 'w-[36%]' : 'w-[40%]';
+    return manage ? 'w-[66%]' : 'w-[70%]';
   });
-  protected readonly actionsColumnClass = computed(() => (this.canManage() ? 'w-[9%]' : 'w-[5%]'));
+  protected readonly actionsColumnClass = computed(() => (this.showManageColumn() ? 'w-[9%]' : 'w-[5%]'));
 
   // The click is left to bubble: PrimeNG closes an open popup from its document click listener, so stopping it here
   // would leave another row's menu open when this one opens.
@@ -158,7 +171,8 @@ export class DocumentsTableComponent {
       for (const doc of this.documents()) {
         if (!doc.manageableType) continue;
         const items: MenuItem[] = [{ label: 'Rename', icon: 'fa-light fa-pen', command: () => this.documentRename.emit(doc) }];
-        if (!doc.isFolder && this.folders().length > 0) {
+        // A mailing list document lives on the list, not in a folder, so it can't be moved.
+        if (!doc.isFolder && doc.source !== 'mailing_list' && this.folders().length > 0) {
           items.push({ label: 'Move to…', icon: 'fa-light fa-folder-arrow-down', command: () => this.documentMove.emit(doc) });
         }
         items.push({
@@ -184,7 +198,10 @@ export class DocumentsTableComponent {
 
     this.confirmationService.confirm({
       header: `Delete ${doc.manageableType}`,
-      message: `Delete "${doc.name}"? This can't be undone.`,
+      message:
+        doc.source === 'mailing_list'
+          ? `Remove "${doc.name}" from LFX? It stays on the Groups.io message, and this can't be undone.`
+          : `Delete "${doc.name}"? This can't be undone.`,
       icon: 'fa-light fa-triangle-exclamation',
       acceptLabel: 'Delete',
       rejectLabel: 'Cancel',

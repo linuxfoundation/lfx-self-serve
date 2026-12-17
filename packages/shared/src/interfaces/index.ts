@@ -46,6 +46,8 @@ export * from './api.interface';
 
 // Campaign interfaces
 export * from './campaign.interface';
+export * from './campaign-email-hero-image.interface';
+export * from './campaign-survey-audience.interface';
 export * from './campaign-optimize.interface';
 export * from './campaign-keyword-history.interface';
 
@@ -55,6 +57,8 @@ export * from './permissions.interface';
 // Meeting interfaces
 export * from './meeting.interface';
 export * from './meeting-list.interface';
+export * from './meeting-message.interface';
+export * from './meeting-message-drawer.interface';
 
 // Calendar interfaces
 export * from './calendar.interface';
@@ -210,6 +214,9 @@ export * from './health-metrics.interface';
 
 // Health Metrics Engagement page (LFXV2-3366) interfaces
 export * from './health-metrics-engagement.interface';
+
+// Foundation lens event workspace (#6720) interfaces
+export * from './event-workspace.interface';
 
 // Health Metrics Events page interfaces
 export * from './health-metrics-events.interface';
@@ -367,6 +374,7 @@ export * from './crowdfunding.interface';
 // Mentorship interfaces
 export * from './mentorship.interface';
 export * from './mentorship-admin.interface';
+export * from './mentorship-activity.interface';
 export * from './mentorship-mentee.interface';
 export * from './mentorship-mentor.interface';
 export * from './mentorship-lfx-profile-card.interface';
@@ -478,6 +486,7 @@ export * from './uikit.interface';
 export * from './social-share.interface';
 export * from './org-training-view.interface';
 export * from './formation-pipeline.interface';
+export * from './my-formations.interface';
 export * from './share-kit.interface';
 
 // Company Lens — CDP companies (lfx-self-serve#2092)
@@ -485,5 +494,10 @@ export * from './cdp-company.interface';
 export * from './cdp-company.internal.interface';
 export * from './cdp-company-view.interface';
 export * from './event-registration.interface';
+export * from './event-payments.interface';
 export * from './rate-limiter.interface';
+export * from './event-service-registration.interface';
 export * from './wallet-pass.interface';
+export * from './formation-companies.interface';
+export * from './meeting-export-document.interface';
+export * from './formation-sources.interface';

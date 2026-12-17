@@ -27,6 +27,8 @@ export class UiTooltipPanelComponent {
   public readonly shortcut = input<string[]>([]);
   /** Counts shown in one line in place of the text. */
   public readonly items = input<UiTooltipItem[]>([]);
+  /** Keeps the text on one line, up to the window width. */
+  public readonly noWrap = input<boolean>(false);
 
   protected readonly hostClasses: Signal<string> = this.initHostClasses();
 
@@ -34,7 +36,10 @@ export class UiTooltipPanelComponent {
     return computed(() => {
       // Exact px, not rem; 14px root. 8px radius has no rounded-ui-* step.
       // A line of counts may run to the window edge, then wraps between pairs.
-      const width = this.items().length ? 'max-w-[calc(100vw-16px)]' : 'max-w-[240px]';
+      // A no-wrap line also runs to the window edge.
+      let width = 'max-w-[240px]';
+      if (this.items().length) width = 'max-w-[calc(100vw-16px)]';
+      else if (this.noWrap()) width = 'max-w-[calc(100vw-16px)] whitespace-nowrap';
       const base = `${width} rounded-[8px] bg-ui-neutral-900 text-ui-background-100 shadow-tooltip label-12 font-medium forced-colors:border forced-colors:border-[color:CanvasText]`;
       return this.heading() ? `${base} flex flex-col items-start gap-[2px] px-[10px] py-[6px]` : `${base} inline-flex items-center gap-[6px] px-[8px] py-[4px]`;
     });

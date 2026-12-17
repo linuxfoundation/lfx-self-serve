@@ -9,6 +9,8 @@ import {
   ORG_LENS_TIME_RANGE_QUERY_PARAM,
   ORG_TRAINING_COMPANY_QUERY_PARAM,
   ORG_TRAINING_FILTER_KEYS,
+  ORG_TRAINING_PEOPLE_VIEW,
+  ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM,
   ORG_TRAINING_VIEW_QUERY_PARAMS,
 } from '@lfx-one/shared/constants';
 import type {
@@ -18,6 +20,7 @@ import type {
   OrgTrainingGroupEmployeesResponse,
   OrgTrainingGroupsParams,
   OrgTrainingGroupsResponse,
+  OrgTrainingMonthly,
   OrgTrainingStats,
   OrgTrainingStatsQuery,
 } from '@lfx-one/shared/interfaces';
@@ -34,8 +37,17 @@ import { Observable } from 'rxjs';
 export class OrgLensTrainingService {
   private readonly http = inject(HttpClient);
 
-  public getTrainingStats(orgUid: string, query: OrgTrainingStatsQuery, company = ''): Observable<OrgTrainingStats> {
-    return this.http.get<OrgTrainingStats>(`${this.baseUrl(orgUid)}/stats`, { params: this.queryParams(query, company) });
+  /** `peopleView`: a CDP company's People → Trainees cards, which its Overview tile's read does not answer (lfx-self-serve#2092). */
+  public getTrainingStats(orgUid: string, query: OrgTrainingStatsQuery, company = '', peopleView = false): Observable<OrgTrainingStats> {
+    const params = this.queryParams(query, company);
+    return this.http.get<OrgTrainingStats>(`${this.baseUrl(orgUid)}/stats`, {
+      params: peopleView ? params.set(ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM, ORG_TRAINING_PEOPLE_VIEW) : params,
+    });
+  }
+
+  /** The Overview Education charts' monthly trend (24 months to date) over the same pairs as `getTrainingStats`. */
+  public getTrainingMonthly(orgUid: string, query: OrgTrainingStatsQuery, company = ''): Observable<OrgTrainingMonthly> {
+    return this.http.get<OrgTrainingMonthly>(`${this.baseUrl(orgUid)}/monthly`, { params: this.queryParams(query, company) });
   }
 
   public getFilterOptions(orgUid: string, range: OrgLensTimeRange): Observable<OrgTrainingFilterOptions> {

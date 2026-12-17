@@ -297,7 +297,7 @@ export class FormationsPipelineComponent {
 
   protected onRowSelect(event: { data: FormationPipelineTableRow }): void {
     const { commands, queryParams } = event.data.link;
-    this.router.navigate(commands, queryParams ? { queryParams } : { queryParamsHandling: 'preserve' });
+    this.router.navigate(commands, { queryParams });
   }
 
   protected resetFilters(): void {

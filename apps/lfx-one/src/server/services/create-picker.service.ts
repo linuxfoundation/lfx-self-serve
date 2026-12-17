@@ -69,16 +69,17 @@ export class CreatePickerService {
 
     return {
       projects: rootProjects.map((p) => this.toProjectNode(p)),
-      committees: await this.toCommitteeNodes(req, orphanCommittees),
+      // Strict: a committee whose project is dropped would leave the tree emptier than it is, which can read as "no access".
+      committees: await this.toCommitteeNodes(req, orphanCommittees, true),
     };
   }
 
   /**
    * Lazy fan-out for one tree node: a project's child projects + its committees, or a
-   * committee's child committees. Reuses `CommitteeService.getCommittees`'s existing
-   * `tags=project_uid:` / `parent=committee:` scoped-listing support — only the writer-filter
-   * post-processing (this method's own concern, not that method's broader "public || writer ||
-   * member" semantics for its other callers) is new here.
+   * committee's child committees, through the `tags=project_uid:` / `parent=committee:` scoped
+   * listings, narrowed to what the caller can write to. Every step is strict, as in `getTree`: a
+   * failed listing page, access check or project lookup rejects, so the client shows a failed load
+   * it can retry instead of a row with no children.
    */
   public async getChildren(
     req: Request,
@@ -96,14 +97,11 @@ export class CreatePickerService {
     });
 
     if (parentType === 'project') {
-      const [childProjects, projectCommittees] = await Promise.all([
+      const [childProjects, writableCommittees] = await Promise.all([
         this.projectService.getChildProjects(req, parentUid, includeMeetingCoordinator),
-        includeCommittees
-          ? this.committeeService.getCommittees(req, { tags: `project_uid:${parentUid}` }, { skipMailingListEnrichment: true })
-          : Promise.resolve([]),
+        includeCommittees ? this.committeeService.getCreatableCommittees(req, { tags: `project_uid:${parentUid}` }) : Promise.resolve([]),
       ]);
 
-      const writableCommittees = projectCommittees.filter((c) => c.writer === true);
       const writableUids = new Set(writableCommittees.map((c) => c.uid));
       // tags=project_uid: returns every committee under the project, top-level AND nested — nest a
       // committee under its actual parent (exclude it here) only when that parent is ALSO writable
@@ -114,7 +112,7 @@ export class CreatePickerService {
 
       return {
         projects: childProjects.map((p) => this.toProjectNode(p)),
-        committees: await this.toCommitteeNodes(req, directChildCommittees),
+        committees: await this.toCommitteeNodes(req, directChildCommittees, true),
       };
     }
 
@@ -122,13 +120,10 @@ export class CreatePickerService {
       return { projects: [], committees: [] };
     }
 
-    const childCommittees = await this.committeeService.getCommittees(req, { parent: `committee:${parentUid}` }, { skipMailingListEnrichment: true });
+    const childCommittees = await this.committeeService.getCreatableCommittees(req, { parent: `committee:${parentUid}` });
     return {
       projects: [],
-      committees: await this.toCommitteeNodes(
-        req,
-        childCommittees.filter((c) => c.writer === true)
-      ),
+      committees: await this.toCommitteeNodes(req, childCommittees, true),
     };
   }
 
@@ -175,15 +170,17 @@ export class CreatePickerService {
    * merge: committees whose project can't be resolved are omitted
    * entirely rather than emitted with blank `projectSlug`/`projectName`: a picked row with an
    * empty project slug would navigate with `?project=` empty, which `writerGuard` cannot resolve —
-   * exactly the post-selection dead end this picker is supposed to make impossible.
+   * exactly the post-selection dead end this picker is supposed to make impossible. With `strict`,
+   * a failed lookup rejects rather than reading as "no such project", so no committee is dropped
+   * for an outage.
    */
-  private async toCommitteeNodes(req: Request, committees: Committee[]): Promise<CreatePickerCommitteeNode[]> {
+  private async toCommitteeNodes(req: Request, committees: Committee[], strict: boolean = false): Promise<CreatePickerCommitteeNode[]> {
     if (committees.length === 0) {
       return [];
     }
 
     const projectUids = [...new Set(committees.map((c) => c.project_uid).filter(Boolean))];
-    const projectsByUid = await this.projectService.getProjectsByIds(req, projectUids);
+    const projectsByUid = await this.projectService.getProjectsByIds(req, projectUids, undefined, { strict });
 
     return committees.flatMap((c): CreatePickerCommitteeNode[] => {
       const project = projectsByUid.get(c.project_uid);

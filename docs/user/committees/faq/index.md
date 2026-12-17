@@ -4,7 +4,7 @@ description: Frequently asked questions about groups (committees) in LFX Self Se
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, faq, governance, join, leave]
-last_updated: 2026-11-23
+last_updated: 2026-12-15
 intercom_collection: Committees
 ---
 
@@ -52,7 +52,7 @@ What you see depends on your access and the group's settings. Managers and audit
 
 ## How do I add members to a group?
 
-Open the group, go to the **Members** tab, and select **Add Member** to search and add by name or email. In an Invite Only group, members who aren't managers see **Invite Someone** instead. See [Manage Groups](../manage-committees/#add-or-remove-members).
+Open the group, go to the **Members** tab, and select **Add Member**. **Find people** searches people in groups you can see; if you manage the group, entering a full primary or verified email also finds that person's LF account. You can always add someone by typing their email, even when the search finds no match. In an Invite Only group, members who aren't managers see **Invite Someone** instead. See [Manage Groups](../manage-committees/#add-or-remove-members).
 
 ## Can I add many members at once?
 

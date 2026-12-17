@@ -370,15 +370,9 @@ export function buildPipelineStatCards(
   }));
 }
 
-/**
- * The formation page (keeping the foundation context) for every row except an Archived one, which goes to the project's own
- * dashboard: the formation page replaces its whole body for an Archived project. A row without a checklist (a Draft project,
- * or a live one formation-service has not started) still opens the formation page, which shows an empty state for it.
- */
-export function getPipelineRowLink(row: Pick<FormationPipelineRow, 'slug' | 'stage'>): FormationPipelineRowLink {
-  return row.stage === 'archived'
-    ? { commands: ['/project/overview'], queryParams: { project: row.slug } }
-    : { commands: ['/foundation/formations', row.slug], queryParams: null };
+/** Every row opens the project's own Dashboard, which shows the formation status block while the project is in formation (#7083). */
+export function getPipelineRowLink(row: Pick<FormationPipelineRow, 'slug'>): FormationPipelineRowLink {
+  return { commands: ['/project/overview'], queryParams: { project: row.slug } };
 }
 
 /** Resolves every display string of a row once. */

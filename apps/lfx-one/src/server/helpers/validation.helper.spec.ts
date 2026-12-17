@@ -31,6 +31,7 @@ import {
   parseOffsetPagination,
   validateFoundationUidParameter,
   validateItemKeyParameter,
+  getRequestedFoundationSlug,
 } from './validation.helper';
 
 describe('validateItemKeyParameter', () => {
@@ -208,5 +209,27 @@ describe('parseOffsetPagination', () => {
     ['100', 100],
   ])('resolves pageSize=%s to %s — out of range falls back to the default', (pageSize, expected) => {
     expect(parse({ pageSize }).pageSize).toBe(expected);
+  });
+});
+
+describe('getRequestedFoundationSlug', () => {
+  const read = (req: Partial<Request>): string => getRequestedFoundationSlug({ method: 'GET', query: {}, params: {}, ...req } as Request, 'test');
+
+  it('reads the :foundationSlug path param of /api/foundations/:foundationSlug/... routes, so a path-scoped gate sees its foundation', () => {
+    expect(read({ params: { foundationSlug: 'agentic-ai-foundation' } })).toBe('agentic-ai-foundation');
+  });
+
+  it('prefers the path param over a query value, which a caller could use to name a different foundation', () => {
+    expect(read({ params: { foundationSlug: 'agentic-ai-foundation' }, query: { foundationSlug: 'other' } })).toBe('agentic-ai-foundation');
+  });
+
+  it('falls back to the query, reads the body on a POST, and returns an empty string when absent', () => {
+    expect(read({ query: { foundationSlug: 'cncf' } })).toBe('cncf');
+    expect(read({ method: 'POST', body: { foundationSlug: 'lf' } })).toBe('lf');
+    expect(read({})).toBe('');
+  });
+
+  it('rejects a slug that is present but not a string', () => {
+    expect(() => read({ query: { foundationSlug: ['a', 'b'] } })).toThrow();
   });
 });

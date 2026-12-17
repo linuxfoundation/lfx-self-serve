@@ -279,9 +279,33 @@ export function getMentorshipLensQueryParams(lens: Lens | undefined, slug: strin
   return (lens === 'project' || lens === 'foundation') && slug ? { project: slug } : {};
 }
 
-/** The admin program-detail tabs a program shows: a pending program has no mentees or mentors yet, so only Terms. */
-export function getMentorshipProgramDetailTabs(status: MentorshipProgramStatus): readonly MentorshipProgramDetailTabDefinition[] {
-  return status === 'pending-review' ? MENTORSHIP_PROGRAM_DETAIL_TABS.filter((tab) => tab.value === 'terms') : MENTORSHIP_PROGRAM_DETAIL_TABS;
+/**
+ * The Technologies kept in upstream's comma-separated `industry`: trimmed, blanks dropped, repeats dropped
+ * (case-insensitive) keeping the first spelling. Shared by the enroll form and the Activity tab, so both agree.
+ */
+export function splitMentorshipTechnologies(industry: string | null | undefined): string[] {
+  const seen = new Set<string>();
+  const technologies: string[] = [];
+  for (const part of (industry ?? '').split(',')) {
+    const technology = part.trim();
+    const key = technology.toLowerCase();
+    if (technology && !seen.has(key)) {
+      seen.add(key);
+      technologies.push(technology);
+    }
+  }
+  return technologies;
+}
+
+/**
+ * The admin program-detail tabs a program shows: a pending program has no mentees or mentors yet, so only Terms.
+ * Activity is added, last, only when `showActivity` is set: the flag is on and the viewer can read the history.
+ */
+export function getMentorshipProgramDetailTabs(status: MentorshipProgramStatus, showActivity = false): readonly MentorshipProgramDetailTabDefinition[] {
+  return MENTORSHIP_PROGRAM_DETAIL_TABS.filter((tab) => {
+    if (tab.value === 'activity') return showActivity;
+    return status !== 'pending-review' || tab.value === 'terms';
+  });
 }
 
 export function isMentorshipLogoFileName(fileName: string): boolean {
@@ -407,6 +431,7 @@ function toMentorshipEnrollProgramFields(
     description: form.description,
     repositoryUrl: toMentorshipHttpUrl(form.repositoryUrl),
     skills: uniqueMentorshipList(form.skills),
+    acceptMentorRequests: form.acceptMentorRequests,
     prerequisites: form.prerequisites.map((item) => {
       const description = toMentorshipPrerequisiteDescription(item);
       const challengeUrl = item.challengeUrl?.trim();
@@ -465,7 +490,8 @@ export function isSameMentorshipTerm(before: MentorshipProgramTerm | undefined, 
 
 /**
  * The wizard form for an imported program. The template's details and prerequisites are copied; the terms are not, so the
- * form starts with no terms, and the logo is not, so the admin picks one. `termsAccepted` starts over as `false`.
+ * form starts with no terms, and the logo is not, so the admin picks one. `termsAccepted` starts over as `false`, and
+ * `acceptMentorRequests` as off, as for any new program.
  */
 export function formFromMentorshipEnrollImport(importProgramId: string, data: MentorshipEnrollImport): MentorshipEnrollForm {
   return {
@@ -485,8 +511,9 @@ export function formFromMentorshipEnrollImport(importProgramId: string, data: Me
 }
 
 /**
- * The wizard form for editing a program: its details and prerequisites as import copies them, its open terms, and its current
- * logo as the preview. The terms were accepted when the program was created, so `termsAccepted` is `true`.
+ * The wizard form for editing a program: its details and prerequisites as import copies them, its open terms, its current
+ * logo as the preview, and its "Accept mentor requests" setting. The terms were accepted when the program was created, so
+ * `termsAccepted` is `true`.
  */
 export function formFromMentorshipEnrollEdit(data: MentorshipEnrollImport, terms: MentorshipProgramTerm[]): MentorshipEnrollForm {
   return {
@@ -495,6 +522,7 @@ export function formFromMentorshipEnrollEdit(data: MentorshipEnrollImport, terms
     logoFileName: data.logoUrl ? MENTORSHIP_ENROLL_CURRENT_LOGO_LABEL : '',
     logoPreviewUrl: data.logoUrl,
     termsAccepted: true,
+    acceptMentorRequests: data.acceptMentorRequests === true,
   };
 }
 

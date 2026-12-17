@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  HTTP_HEADERS,
   MAX_MEETING_DURATION,
   MEETING_AGENDA_MAX_LENGTH,
   MEETING_AGENDA_PROMPT_MAX_LENGTH,
@@ -51,6 +52,7 @@ import { resolveCommitteeV2UidMappings, resolveCommitteeV2UidsToV1Ids } from '..
 import { MicroserviceError, ServiceValidationError } from '../errors';
 import { addInvitedStatusToMeeting, applyOrganizerAndHostKeyResult, enrichMeetingsWithCreatedBy, stripHostKey } from '../helpers/meeting.helper';
 import { attachMeetingRsvpSummaries } from '../helpers/meeting-attendance.helper';
+import { parseResendMeetingInvitesRequest, parseSendMeetingMessageRequest } from '../helpers/meeting-message.helper';
 import { parseRollupProjectsPreference, readRollupProjectsPreferenceRequest, setRollupProjectsPreference } from '../helpers/meeting-rollup-preference.helper';
 import { readRollupRootUid } from '../helpers/meeting-rollup.helper';
 import { settleInBatches } from '../helpers/settle-in-batches.helper';
@@ -58,6 +60,7 @@ import { getStringQueryParam, validateUidParameter } from '../helpers/validation
 import { AiService } from '../services/ai.service';
 import { CommitteeService } from '../services/committee.service';
 import { logger } from '../services/logger.service';
+import { MeetingMessageService } from '../services/meeting-message.service';
 import { MeetingService } from '../services/meeting.service';
 import { NatsService } from '../services/nats.service';
 import { UserPreferenceService } from '../services/user-preference.service';
@@ -73,6 +76,7 @@ export class MeetingController {
   private aiService: AiService = new AiService();
   private committeeService: CommitteeService = new CommitteeService();
   private natsService: NatsService = new NatsService();
+  private meetingMessageService: MeetingMessageService = new MeetingMessageService(this.meetingService, this.natsService);
   private userService: UserService = new UserService();
   private userPreferenceService: UserPreferenceService = new UserPreferenceService();
 
@@ -267,7 +271,22 @@ export class MeetingController {
 
       // includeProject: enrich with project_slug/project_name/is_foundation so clients can
       // reconcile project context from the meeting payload itself.
-      const meeting = await this.meetingService.getMeetingById(req, uid, 'v1_meeting', { access: true, includeProject: true });
+      // The ETag is the meeting's revision. The client keeps it with the record it builds an edit
+      // form from and sends it back as `If-Match`, so a save is refused if someone else saved first.
+      let etag: string | undefined;
+      const meeting = await this.meetingService.getMeetingById(req, uid, 'v1_meeting', {
+        access: true,
+        includeProject: true,
+        onEtag: (value) => {
+          etag = value;
+        },
+      });
+      if (etag !== undefined) {
+        res.set(HTTP_HEADERS.ETAG, etag);
+        // The body is enriched with fields that change without a write to the record (for example host-key
+        // visibility), so the revision tag must never let a browser revalidate and reuse an old body.
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
+      }
 
       // Log the success
       logger.success(req, 'get_meeting_by_id', startTime, {
@@ -388,7 +407,7 @@ export class MeetingController {
       }
 
       // Update the meeting
-      const response = await this.meetingService.updateMeeting(req, uid, meetingData);
+      const response = await this.meetingService.updateMeeting(req, uid, meetingData, req.get(HTTP_HEADERS.IF_MATCH));
 
       // Log the success
       logger.success(req, 'update_meeting', startTime, {
@@ -565,12 +584,18 @@ export class MeetingController {
       }
 
       const normalizedStartTime = new Date(newStartMs).toISOString();
-      await this.meetingService.updateOccurrence(req, uid, occurrenceId, {
-        start_time: normalizedStartTime,
-        duration: duration as number,
-        ...(title !== undefined && { title: title as string }),
-        ...(description !== undefined && { description: description as string }),
-      });
+      await this.meetingService.updateOccurrence(
+        req,
+        uid,
+        occurrenceId,
+        {
+          start_time: normalizedStartTime,
+          duration: duration as number,
+          ...(title !== undefined && { title: title as string }),
+          ...(description !== undefined && { description: description as string }),
+        },
+        req.get(HTTP_HEADERS.IF_MATCH)
+      );
 
       logger.success(req, 'update_occurrence', startTime, {
         meeting_id: uid,
@@ -1483,6 +1508,72 @@ export class MeetingController {
   }
 
   /**
+   * POST /meetings/:uid/messages
+   *
+   * An organizer emails the meeting's guests (#6840): the audience the body selects, or with
+   * `test` one copy to the organizer. Organizer-only; see `MeetingMessageService.sendMeetingMessage`.
+   */
+  public async sendMeetingMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'send_meeting_message', { meeting_id: uid });
+
+    if (!validateUidParameter(uid, req, next, { operation: 'send_meeting_message', service: 'meeting_controller' })) {
+      return;
+    }
+
+    try {
+      const request = parseSendMeetingMessageRequest(req.body, { operation: 'send_meeting_message', path: req.path });
+      const result = await this.meetingMessageService.sendMeetingMessage(req, uid, request);
+
+      logger.success(req, 'send_meeting_message', startTime, {
+        meeting_id: uid,
+        test: !!request.test,
+        total: result.total,
+        sent: result.sent,
+        failed: result.failed,
+        uncertain: result.uncertain,
+        skipped: result.skipped,
+      });
+
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /meetings/:uid/registrants/resend
+   *
+   * An organizer resends the meeting invitation to the guests the body's audience selects (#6840).
+   * Organizer-only; see `MeetingMessageService.resendMeetingInvites`. The single-registrant
+   * `/:uid/registrants/:registrantId/resend` route is unchanged.
+   */
+  public async resendMeetingInvites(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'resend_meeting_invites', { meeting_id: uid });
+
+    if (!validateUidParameter(uid, req, next, { operation: 'resend_meeting_invites', service: 'meeting_controller' })) {
+      return;
+    }
+
+    try {
+      const request = parseResendMeetingInvitesRequest(req.body, { operation: 'resend_meeting_invites', path: req.path });
+      const result = await this.meetingMessageService.resendMeetingInvites(req, uid, request);
+
+      logger.success(req, 'resend_meeting_invites', startTime, {
+        meeting_id: uid,
+        total: result.total,
+        sent: result.sent,
+        failed: result.failed,
+      });
+
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * POST /meetings/:uid/rsvp
    */
   public async createMeetingRsvp(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -1745,7 +1836,7 @@ export class MeetingController {
         );
       }
 
-      await this.meetingService.updateMeetingAttachment(req, uid, attachmentId, updateData);
+      await this.meetingService.updateMeetingAttachment(req, uid, attachmentId, updateData, req.get(HTTP_HEADERS.IF_MATCH));
 
       logger.success(req, 'update_meeting_attachment', startTime, {
         meeting_id: uid,
@@ -1834,7 +1925,19 @@ export class MeetingController {
         );
       }
 
-      const attachment = await this.meetingService.getMeetingAttachmentInfo(req, uid, attachmentId);
+      // The ETag is the attachment's revision. An edit reads the attachment fresh, keeps it with that read and sends it back
+      // as `If-Match`, so the save is refused if someone else saved first.
+      let etag: string | undefined;
+      const attachment = await this.meetingService.getMeetingAttachmentInfo(req, uid, attachmentId, {
+        onEtag: (value) => {
+          etag = value;
+        },
+      });
+      if (etag !== undefined) {
+        res.set(HTTP_HEADERS.ETAG, etag);
+        // A revision tag must never let a browser revalidate and reuse an old body.
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
+      }
 
       logger.success(req, 'get_meeting_attachment', startTime, {
         meeting_id: uid,

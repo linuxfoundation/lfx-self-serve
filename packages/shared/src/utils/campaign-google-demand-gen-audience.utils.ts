@@ -4,9 +4,12 @@
 import {
   GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS,
   GOOGLE_DEMAND_GEN_AUDIENCE_RESOURCE_PATTERN,
+  GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD,
+  GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD_DEMOGRAPHICS_ONLY,
   googleAdsTrimSpace,
   isCanonicalGoogleAdsResourceId,
 } from '../constants/campaign.constants';
+import { googleDisplayDemographicsCarried } from './campaign-google-demographics.utils';
 
 /**
  * The Demand Gen audience (#5244): one Google Ads Audience per ad group, `demandGenAudience` for the
@@ -99,4 +102,36 @@ export function googleDemandGenAudienceTypeRefusal(single: unknown, groups: unkn
     if (malformed(audience)) return googleDemandGenAudienceRefusal(`The audience of Demand Gen ad group ${index + 1}`, audience);
   }
   return null;
+}
+
+/**
+ * Why Create is held because a Demand Gen create would reach no defined audience (#7193, #7219), or
+ * `null`. It reads the create as sent: with named ad groups, any group with neither an `audience` nor
+ * demographics that name a value; otherwise the single ad group with neither `demandGenAudience` nor
+ * `demandGenDemographics`. Such a campaign targets its locations alone, which LF Ads will not launch, so
+ * the Implement tab holds Create on it while Demand Gen's creative section is on screen (the legacy creator
+ * cannot send an audience at all). Only the tab holds: the BFF does not refuse such a create. It holds every creator; one the Audience picker is not offered to
+ * (`audiencePickerOffered` false) is advised to set demographics, which anyone who can create the campaign
+ * may, or to ask the LF marketing team for an Audience.
+ */
+export function googleDemandGenNoAudienceHold(
+  sent: {
+    demandGenAudience?: unknown;
+    demandGenDemographics?: unknown;
+    demandGenAdGroups?: readonly unknown[];
+  },
+  audiencePickerOffered: boolean
+): string | null {
+  const set = (value: unknown): boolean => typeof value === 'string' && value.trim() !== '';
+  const reaches = (audience: unknown, demographics: unknown): boolean => set(audience) || googleDisplayDemographicsCarried(demographics);
+  const groups = sent.demandGenAdGroups ?? [];
+  const blind =
+    groups.length > 0
+      ? groups.some((group) => {
+          const entry = group !== null && typeof group === 'object' ? (group as Record<string, unknown>) : {};
+          return !reaches(entry['audience'], entry['demographics']);
+        })
+      : !reaches(sent.demandGenAudience, sent.demandGenDemographics);
+  if (!blind) return null;
+  return audiencePickerOffered ? GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD : GOOGLE_DEMAND_GEN_NO_AUDIENCE_HOLD_DEMOGRAPHICS_ONLY;
 }

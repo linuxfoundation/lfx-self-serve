@@ -1,12 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import {
-  ORG_AFFILIATION_LOOKUP_TIMEOUT_MS,
-  ORG_CATALOGUE_FILTERED_PAGE_SKIP_CAP,
-  ORG_CATALOGUE_SEARCH_MIN_CHARS,
-  ORG_LENS_ROLLUP_ENABLED_FLAG,
-} from '@lfx-one/shared/constants';
+import { ORG_AFFILIATION_LOOKUP_TIMEOUT_MS, ORG_CATALOGUE_FILTERED_PAGE_SKIP_CAP, ORG_CATALOGUE_SEARCH_MIN_CHARS } from '@lfx-one/shared/constants';
 import {
   B2bOrgIndexedDoc,
   GetOrgItemsParams,
@@ -23,7 +18,6 @@ import { Request } from 'express';
 import { isOrgLensEmployeeViewEnabled } from '../helpers/org-lens-employee-view-flag.helper';
 import { MicroserviceError } from '../errors/microservice.error';
 import { getEffectiveUsername } from '../utils/auth-helper';
-import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { claOnlyEntryApplies, claOnlyListApplies, ClaOnlyOrg, OrgClaOnlyOrgsService } from './org-cla-only-orgs.service';
@@ -362,7 +356,7 @@ export class OrgNavigationService {
   }
 
   private async labelFamilyRoots(req: Request, items: OrgItem[], docByUid: ReadonlyMap<string, B2bOrgIndexedDoc>): Promise<OrgItem[]> {
-    if (items.length === 0 || !(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, ORG_LENS_ROLLUP_ENABLED_FLAG, false))) {
+    if (items.length === 0) {
       return items;
     }
 

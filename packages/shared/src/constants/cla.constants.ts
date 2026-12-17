@@ -1,7 +1,17 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { OrgClaDesigneeRefusal, OrgClaDetailTab, OrgClaGroup, OrgClaManagerRefusal, OrgClaStatusDisplay } from '../interfaces/cla.interface';
+import type {
+  OrgClaDesigneeRefusal,
+  OrgClaDetailTab,
+  OrgClaGroup,
+  OrgClaManagerRefusal,
+  OrgClaStatusDisplay,
+  ProjectClaGroupDetailPageState,
+  ProjectClaPermissionKey,
+  ProjectEasyclaPageState,
+  ProjectGithubOrganizationsState,
+} from '../interfaces/cla.interface';
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
 
 /** Long enough to not query on every keystroke, short enough that the CLA-group list feels live. */
@@ -276,6 +286,8 @@ export const ORG_CLA_ACCESS_REFUSED_COPY = {
  * release after this deploy.
  */
 export const ORG_EASYCLA_PATH = `/${ORG_LENS_URL_ROOT}/easycla`;
+
+export const PROJECT_EASYCLA_PATH = '/project/easycla';
 
 /**
  * Query parameter naming which corporate agreement an `/org/{org}/easycla/{claGroupId}` address is about,
@@ -1075,3 +1087,248 @@ export const ORG_CLA_ONLY_ORGS_MAX = 25;
  * is safe: the BFF refuses every non-CLA page's data to a CLA-only caller regardless.
  */
 export const ORG_CLA_ONLY_GRANTS_WAIT_MS = 10_000;
+
+export const PROJECT_CLA_ERROR_CODES = {
+  lensDisabled: 'EASYCLA_PROJECT_LENS_DISABLED',
+  projectUnavailable: 'EASYCLA_PROJECT_UNAVAILABLE',
+  claGroupNotInProject: 'EASYCLA_CLA_GROUP_NOT_IN_PROJECT',
+  forbidden: 'EASYCLA_FORBIDDEN',
+  notFound: 'EASYCLA_NOT_FOUND',
+  rejected: 'EASYCLA_REJECTED',
+  unavailable: 'EASYCLA_UNAVAILABLE',
+  orgHasEnforcedRepositories: 'EASYCLA_ORG_HAS_ENFORCED_REPOSITORIES',
+} as const;
+
+export const PROJECT_CLA_ERROR_MESSAGES = {
+  forbidden: "You don't have permission to do this in EasyCLA for this project.",
+  notFound: 'EasyCLA could not find what was requested.',
+  unavailable: 'EasyCLA is not responding right now. Please try again.',
+} as const;
+
+export const ACS_PROJECT_OBJECT_TYPE = 'project';
+
+export const PROJECT_CLA_PERMISSION_CHECKS: Readonly<Record<ProjectClaPermissionKey, { resource: string; action: string }>> = {
+  claGroupView: { resource: 'cla_group', action: 'view' },
+  claGroupCreate: { resource: 'cla_group_create', action: 'create' },
+  claGroupsInFoundationView: { resource: 'cla_groups_in_foundation', action: 'view_all' },
+  foundationEventsView: { resource: 'foundation_events', action: 'view_all' },
+  foundationEventsCsvView: { resource: 'foundation_events_csv', action: 'view_all' },
+  claGroupDelete: { resource: 'delete_cla_group', action: 'remove' },
+  enrollProjectsUpdate: { resource: 'enroll_projects', action: 'update' },
+  projectSignaturesView: { resource: 'project_signatures', action: 'view_all' },
+  signedSignatureDocumentView: { resource: 'signed_signature_document', action: 'view_all' },
+  githubOrganizationsCreate: { resource: 'github_organizations', action: 'create' },
+  githubOrganizationsView: { resource: 'github_organizations', action: 'view_all' },
+  githubOrganizationRemove: { resource: 'github_organization', action: 'remove' },
+  githubRepositoriesCreate: { resource: 'github_repositories', action: 'create' },
+  githubRepositoryRemove: { resource: 'github_repository', action: 'remove' },
+  gerritsCreate: { resource: 'gerrits', action: 'create' },
+  gerritsView: { resource: 'gerrits', action: 'view_all' },
+  gerritRemove: { resource: 'gerrit', action: 'remove' },
+  gitlabOrganizationsCreate: { resource: 'gitlab_organizations', action: 'create' },
+  gitlabOrganizationsView: { resource: 'gitlab_organizations', action: 'view_all' },
+  gitlabOrganizationDelete: { resource: 'gitlab_organization_delete', action: 'remove' },
+  gitlabOrganizationsConfigure: { resource: 'gitlab_organizations_configure', action: 'update' },
+  gitlabRepositoriesCreate: { resource: 'gitlab_repositories', action: 'create' },
+  gitlabRepositoriesView: { resource: 'gitlab_repositories', action: 'view_all' },
+  gitlabRepositoriesUpdate: { resource: 'gitlab_repositories', action: 'update' },
+};
+
+export const ACS_LF_STAFF_ROLE = 'lf-staff';
+
+/** How long the browser reuses a project's EasyCLA access answer before asking again. */
+export const PROJECT_CLA_ACCESS_CACHE_MS = 5 * 60 * 1000;
+
+export const PROJECT_EASYCLA_LOADING_STATE: ProjectEasyclaPageState = { kind: 'loading' };
+
+export const PROJECT_CLA_PAGE_COPY = {
+  title: 'EasyCLA',
+  description: 'CLA Groups are separate groups of Individual and Corporate CLAs required for contribution to a project repository.',
+  learnMoreLabel: 'Learn more about EasyCLA',
+  learnMoreUrl: 'https://docs.linuxfoundation.org/lfx/easycla',
+  notActiveTitle: 'EasyCLA is only available for active projects.',
+  notAvailableTitle: 'EasyCLA is not available',
+  notAvailableSubtitle: 'This project could not be matched to EasyCLA.',
+  noAccessTitle: "You don't have access to EasyCLA for this project",
+  noAccessSubtitle: "EasyCLA uses your project role in LFX. Ask your project's program manager for access.",
+  unavailableTitle: 'EasyCLA is not responding',
+  retryLabel: 'Try again',
+  emptyTitle: 'No CLA Groups Available',
+  emptySubtitleSuffix:
+    "doesn't require a CLA yet. Create a CLA Group to choose the CLA types and template, pick the projects it covers, and connect repositories.",
+  claGroupsLabel: 'CLA Groups',
+} as const;
+
+export const PROJECT_CLA_GROUP_CARD_COPY = {
+  corporateCla: 'Corporate CLA',
+  individualCla: 'Individual CLA',
+  enabled: 'Enabled',
+  notEnabled: 'Not enabled',
+  projectsCovered: 'Projects Covered',
+  projectCovered: 'Project Covered',
+  repositories: 'Repositories',
+  repository: 'Repository',
+  signatures: 'Signatures',
+  signature: 'Signature',
+  enrolledProjects: 'Enrolled projects',
+} as const;
+
+export const PROJECT_CLA_GROUP_DETAIL_LOADING_STATE: ProjectClaGroupDetailPageState = { kind: 'loading' };
+
+export const PROJECT_EASYCLA_LIST_ROUTE = ['/project/easycla'];
+
+export const PROJECT_CLA_NOT_FOUND_CODES: ReadonlySet<string> = new Set([PROJECT_CLA_ERROR_CODES.claGroupNotInProject, PROJECT_CLA_ERROR_CODES.notFound]);
+
+export const PROJECT_CLA_DETAIL_TAB_PARAM = 'tab';
+
+export const PROJECT_CLA_DETAIL_TABS = [
+  { id: 'projects', label: 'Projects' },
+  { id: 'template', label: 'Template' },
+  { id: 'repositories', label: 'Repositories' },
+] as const;
+
+export const PROJECT_CLA_DETAIL_COPY = {
+  breadcrumbRoot: 'EasyCLA',
+  tabsLabel: 'CLA Group sections',
+  notFoundTitle: 'This CLA Group was not found',
+  notFoundSubtitle: "It may have been removed, or it doesn't cover this project.",
+  backToList: 'Back to EasyCLA',
+  projectsHint: 'Projects enrolled in this CLA Group. A project can belong to only one CLA Group.',
+  projectName: 'Name',
+  projectRepositories: 'Repositories',
+  noProjects: 'No projects are enrolled in this CLA Group.',
+} as const;
+
+export const PROJECT_CLA_TEMPLATE_COPY = {
+  templateTypesLabel: 'Template type',
+  iclaTab: 'ICLA Template',
+  cclaTab: 'CCLA Template',
+  templateLabel: 'Template',
+  custom: 'Custom',
+  unknownName: '—',
+  customLocked: 'Custom CLA template cannot be modified. If you need a change to this template, contact support.',
+  download: 'Download',
+  downloadIcla: 'Download the ICLA template PDF',
+  downloadCcla: 'Download the CCLA template PDF',
+  staffOnly: 'Template PDFs are available to LF staff.',
+  noPdf: 'No PDF is available for this template.',
+  noTypes: 'This CLA Group has no CLA type enabled.',
+} as const;
+
+export const PROJECT_GITHUB_ORGS_LOADING_STATE: ProjectGithubOrganizationsState = { kind: 'loading' };
+
+export const GITHUB_CONNECTION_STATUSES = ['connected', 'partial_connection', 'connection_failure', 'no_connection'] as const;
+
+export const PROJECT_GITHUB_ORG_REJECTIONS = [
+  { match: 'github organization name not found', copy: 'GitHub organization name not found, please ensure it is correct' },
+  { match: 'github organization already exists', copy: 'GitHub organization already exists in a project' },
+] as const;
+
+export const PROJECT_GITHUB_ORG_COPY = {
+  heading: 'GitHub',
+  hint: 'GitHub organizations connected to this project. Install the EasyCLA GitHub App on an organization to check its repositories.',
+  addTitle: 'Add GitHub Organization',
+  nameLabel: 'GitHub organization',
+  namePlaceholder: 'Enter GitHub Org',
+  connect: 'Connect',
+  invalidName: 'The name may only contain alphanumeric characters or single hyphens, and cannot begin or end with a hyphen.',
+  duplicate: 'This organization is already associated with this project.',
+  rejectedFallback: 'GitHub organization name is invalid, please ensure it is correct',
+  addFailed: 'The GitHub organization could not be added. Please try again.',
+  listTitle: 'GitHub organizations',
+  empty: 'No GitHub organizations have been added',
+  noViewAccess: "You don't have access to this project's GitHub organizations.",
+  loadFailed: 'GitHub organizations could not be loaded.',
+  retry: 'Try again',
+  loading: 'Loading GitHub organizations',
+  appNotInstalled: 'App not installed',
+  unreadable: "Can't read repositories",
+  unreadableDetail: "EasyCLA can't read this organization's repositories from GitHub. Reinstall the EasyCLA GitHub App to reconnect it.",
+  repository: 'repository',
+  repositories: 'repositories',
+  install: 'Install GitHub EasyCLA App',
+  installFor: 'for',
+  dialogTitle: 'Install the EasyCLA GitHub App',
+  dialogOwnerOnly: "Only an owner of the GitHub organization can install the app. When it's installed, click I'm Done Installing.",
+  notOwner: 'Not an owner?',
+  copyInstructions: 'Copy instructions for an owner',
+  copied: 'Instructions copied, with the organization name and app link.',
+  copyFailed: 'The instructions could not be copied.',
+  cancel: 'Cancel',
+  done: "I'm Done Installing",
+  opensInNewTab: '(opens in a new tab)',
+} as const;
+
+export const GITHUB_REPOSITORY_ENFORCE_MAX = 500;
+
+export const PROJECT_GITHUB_REPOS_PAGE_SIZE = 20;
+
+export const PROJECT_GITHUB_REPO_COPY = {
+  organizationsLabel: 'GitHub organizations',
+  notInstalledTitle: 'The GitHub app is not installed.',
+  notInstalledDetail:
+    'Install the EasyCLA GitHub App on this organization to see its repositories and enforce CLA checks. Only an owner of the GitHub organization can install it.',
+  enforceHint:
+    'Turn on Enforce CLA to require a signed CLA on pull requests to a repository. With Enable Branch Protection on, CLA checks also apply to repository administrators, on the default branch only.',
+  autoEnableChip: 'Auto Enable New Repositories',
+  branchProtectionChip: 'Branch Protection',
+  on: 'On',
+  off: 'Off',
+  onForGroup: 'On for',
+  additionalSettings: 'Additional settings',
+  configure: 'Configure GitHub EasyCLA App',
+  disassociate: 'Disassociate GitHub organization',
+  repositoryColumn: 'Repository',
+  statusColumn: 'Status',
+  enforceColumn: 'Enforce CLA',
+  enforceAllLabel: 'Enforce CLA on all repositories',
+  enforceFor: 'Enforce CLA on',
+  opensInNewTab: '(opens in a new tab)',
+  connected: 'Connected',
+  unreachable: "Can't reach",
+  unreachableDetail: 'The EasyCLA GitHub App can no longer reach this repository. It may have been moved, deleted, or removed from the app.',
+  noRepositories: 'This organization does not have any repositories associated to it',
+  locked: 'Locked',
+  lockedOtherProjectEnforced: 'CLA already enforced by another project.',
+  lockedOtherProjectLinked: 'This repository is linked to another project in EasyCLA.',
+  lockedOtherClaGroup: 'CLA is enforced on this repository by another CLA Group.',
+  enforceTitle: 'Enforce CLA',
+  unenforceTitle: 'Unenforce CLA',
+  enforcePrompt: 'Require a signed CLA for pull requests to',
+  unenforcePrompt: 'Stop requiring a signed CLA for pull requests to',
+  enforceAllTitle: 'Enforce CLA on all repositories',
+  unenforceAllTitle: 'Unenforce CLA on all repositories',
+  allPromptPrefix: 'This applies to every repository in',
+  allPromptSuffix: "that isn't enforced by another project or CLA Group.",
+  cancel: 'Cancel',
+  enforced: 'CLA enforced.',
+  unenforced: 'CLA no longer enforced.',
+  enforceFailed: 'CLA could not be enforced. Please try again.',
+  unenforceFailed: 'CLA enforcement could not be removed. Please try again.',
+  enforcedPartPrefix: 'CLA was enforced on',
+  unenforcedPartPrefix: 'CLA enforcement was removed from',
+  partOf: 'of',
+  partSuffix: 'repositories before an error. Please try again.',
+  disassociateTitle: 'Disassociate',
+  disassociatePrompt: 'Disassociate',
+  disassociateFrom: 'from',
+  disassociateConsequence: 'Its repositories will no longer be protected by EasyCLA.',
+  disassociateBlocked: 'Unenforce CLA on all repositories in this organization before disassociating it.',
+  disassociateBlockedOtherProject: 'Some are enforced by another project, which has to unenforce them first.',
+  disassociateOk: 'OK',
+  disassociated: 'GitHub organization disassociated.',
+  disassociateFailed: 'The GitHub organization could not be disassociated. Please try again.',
+  configureTitle: 'Confirm redirect to GitHub',
+  configurePrompt: "You'll leave LFX Self Serve to change which repositories the EasyCLA GitHub App can access.",
+  configureOwnerNote: 'Only an owner of the organization can make changes. If you are not an owner, GitHub shows a 404 page.',
+  configureContinue: 'Continue to GitHub',
+  settingsTitle: 'Manage Organization',
+  autoEnableLabel: 'Auto Enable New Repositories',
+  autoEnableDetail: 'Any new repository that is added will be automatically under CLA check.',
+  branchProtectionLabel: 'Enable Branch Protection',
+  branchProtectionDetail:
+    'By default, a repository administrator can bypass CLA checks. Enabling branch protection will enforce CLA checks on a branch for all committers, including administrators. Applies to the default branch only.',
+  save: 'Save Changes',
+  saved: 'Organization settings saved.',
+  saveFailed: 'The organization settings could not be saved. Please try again.',
+} as const;

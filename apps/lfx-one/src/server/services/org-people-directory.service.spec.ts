@@ -1387,8 +1387,64 @@ describe('OrgPeopleDirectoryService.getLive — former employees who still hold 
     }
   });
 
-  it('leaves a former employee with a live seat or key-contact role current, with their address', async () => {
+  // lfx-self-serve#7061: a live seat is governance, not employment, so it must not put a former employee back under
+  // "Current employees". The former set is read without a code gate, so this holds for someone who left with no
+  // credited code too — the row exists only because the seat does.
+  it('tags a former employee who still holds a live seat, keeping the seats but no address or title', async () => {
+    fetchAllOrgSeats.mockResolvedValue([
+      seat({ username: 'grace', email: 'grace@lfx-partner.example', first_name: 'Grace', last_name: 'Hopper', committee_category: 'Board' }),
+      seat({ uid: 'seat-2', committee_uid: 'c-2', committee_name: 'WG Identity & Trust', username: 'grace' }),
+    ]);
+    getFormerUsernames.mockResolvedValue(['grace']);
+
+    const response = await run('365d');
+
+    expect(response.rows.find((row) => row.lfUsername === 'grace')).toMatchObject({
+      sources: ['board', 'committee', 'access'],
+      isFormer: true,
+      email: null,
+      title: null,
+      seatsCount: 2,
+      boardSeatsCount: 1,
+      committeeSeatsCount: 1,
+    });
+  });
+
+  // The dbt side drops a former employee from the warehouse roster when their employment ended, so on the next build
+  // there is no stored row left (and none to tag): the live seat is the only thing that still lists them, and the BFF
+  // adds that row brand new (addLiveOnlyRows). The account's former set is read WITHOUT a code gate, so someone with
+  // zero credited code is in it and the added row comes back tagged — the client's "Current employees" filter drops
+  // `isFormer` rows, so they never reach the table.
+  it('tags the live-only seat row it adds for a mapped former employee with no stored row and no credited code', async () => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([]));
     fetchAllOrgSeats.mockResolvedValue([seat({ username: 'grace', email: 'grace@lfx-partner.example', first_name: 'Grace', last_name: 'Hopper' })]);
+    getFormerUsernames.mockResolvedValue(['grace']);
+
+    const response = (await new OrgPeopleDirectoryService().getLive(req, ACCOUNT, '365d', FILTERS)) as OrgAllEmployeesResponse;
+
+    expect(response.rows).toHaveLength(1);
+    expect(response.rows[0]).toMatchObject({ sources: ['committee', 'access'], isFormer: true, seatsCount: 1, email: null, title: null });
+    expect(response.rows[0].lfUsername).toBe('grace');
+    // What the People tab's "Current employees" filter keeps.
+    expect(response.rows.filter((row) => !row.isFormer)).toEqual([]);
+  });
+
+  it('keeps a current committee member current, with the seat and their address', async () => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([]));
+    fetchAllOrgSeats.mockResolvedValue([seat({ username: 'dclarke', email: 'dclarke@lfx-partner.example' })]);
+    getFormerUsernames.mockResolvedValue(['grace']);
+
+    const response = await run('365d');
+
+    expect(response.rows.find((row) => row.lfUsername === 'dclarke')).toMatchObject({
+      sources: ['committee'],
+      seatsCount: 1,
+      email: 'dclarke@lfx-partner.example',
+    });
+    expect(response.rows.find((row) => row.lfUsername === 'dclarke')?.isFormer).toBeUndefined();
+  });
+
+  it('leaves a former employee who still holds a key-contact role current, with their address', async () => {
     getKeyContactEmployees.mockResolvedValue([
       {
         email: 'kay@lfx-partner.example',
@@ -1401,13 +1457,13 @@ describe('OrgPeopleDirectoryService.getLive — former employees who still hold 
         roles: [],
       },
     ]);
-    getAccessPrincipals.mockResolvedValue([grace, accessUser({ email: 'kay@lfx-partner.example', username: null, name: 'Kay Cee' })]);
-    getFormerUsernames.mockResolvedValue(['grace', 'kay']);
+    getAccessPrincipals.mockResolvedValue([accessUser({ email: 'kay@lfx-partner.example', username: null, name: 'Kay Cee' })]);
+    getFormerUsernames.mockResolvedValue(['kay']);
 
     const response = await run('365d');
 
     expect(response.rows.some((row) => row.isFormer)).toBe(false);
-    expect(response.rows.find((row) => row.lfUsername === 'grace')).toMatchObject({ sources: ['committee', 'access'], email: 'grace@lfx-partner.example' });
+    expect(response.rows.find((row) => row.lfUsername === 'kay')).toMatchObject({ sources: ['keyContact', 'access'], email: 'kay@lfx-partner.example' });
   });
 
   // The unranged roster feeds the assignment pickers (Board, Committee and Key Contacts reassign modals), which must not

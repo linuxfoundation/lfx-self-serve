@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import type { Signal, Type } from '@angular/core';
+import type { Observable } from 'rxjs';
 import type { UiBadgeTone } from './uikit.interface';
 
 import type {
   CLA_MANAGER_REQUEST_TYPES,
+  GITHUB_CONNECTION_STATUSES,
   ORG_CLA_APPROVAL_CRITERIA,
   ORG_CLA_DESIGNEE_NOMINATION_OUTCOMES,
   ORG_CLA_DESIGNEE_REFUSALS,
@@ -13,6 +15,7 @@ import type {
   ORG_CLA_INVALIDATION_REASONS,
   ORG_CLA_MANAGER_REFUSALS,
   ORG_CLA_PERMISSION_ACTIONS,
+  PROJECT_CLA_DETAIL_TABS,
 } from '../constants/cla.constants';
 import type { TagSeverity } from './components.interface';
 
@@ -73,19 +76,14 @@ export interface MyClaAgreement {
   projectLogo?: string;
   /**
    * Salesforce project id the CLA Group maps to (producer `projectSFID`). Omitted on a
-   * foundation-level group and when the mapping is unresolved. With `foundationSfid` this
-   * builds `/foundation/{foundationSfid}/project/{projectSfid}/cla`.
+   * foundation-level group and when the mapping is unresolved.
    */
   projectSfid?: string;
-  /**
-   * Salesforce foundation id (producer `foundationSFID`). A foundation-level group uses
-   * `/foundation/{foundationSfid}/cla`. Omitted when unresolved.
-   */
+  /** Salesforce foundation id (producer `foundationSFID`). Omitted when unresolved. */
   foundationSfid?: string;
   /**
    * CLA group UUID the agreement was signed against (producer `claGroupID`).
-   * Omitted when upstream sent none. Used to gate the CCLA Console item (#1575);
-   * display still uses `claGroupName`.
+   * Omitted when upstream sent none. Display still uses `claGroupName`.
    */
   claGroupId?: string;
   /**
@@ -96,6 +94,9 @@ export interface MyClaAgreement {
   claManager?: boolean;
   /** Employer company name — present for ECLA only. */
   companyName?: string;
+  companySfid?: string;
+  /** Signature id of the CCLA covering this ECLA — names the signing entity when one company holds several at a CLA group. */
+  cclaSignatureId?: string;
   /**
    * RFC3339 instant the agreement was signed. A bare `YYYY-MM-DD` is accepted
    * and rendered as that UTC calendar day. Empty string when the producer sent
@@ -1461,6 +1462,12 @@ export type OrgClaIdentifyManagerField = keyof OrgClaDesigneeNominationValidatio
 /** What the dialog closes with. The detail page adds the signing project and sends it. */
 export type OrgClaIdentifyManagerResult = Omit<OrgClaDesigneeNominationRequest, 'projectSfid'>;
 
+/** Where Manage in Company Lens goes, as Router commands and query parameters so the Router does the URL encoding. */
+export interface CompanyLensClaLink {
+  commands: string[];
+  queryParams?: Record<string, string>;
+}
+
 /** What a CLA row's ⋯ menu offers on Account & Settings › CLAs (#6077). */
 export interface AccountClaRowActions {
   download: boolean;
@@ -1492,4 +1499,197 @@ export interface AccountSignDialogStep<C = unknown, R = unknown> {
   component: Type<unknown>;
   config: C;
   ref: R;
+}
+
+export interface ProjectClaGroupProject {
+  projectSfid: string;
+  projectName: string;
+  repositoriesCount: number;
+}
+
+export interface ProjectClaGroup {
+  claGroupId: string;
+  claGroupName: string;
+  claGroupDescription: string;
+  foundationLevelCla: boolean;
+  foundationSfid: string;
+  foundationName: string;
+  iclaEnabled: boolean;
+  cclaEnabled: boolean;
+  cclaRequiresIcla: boolean;
+  templateId: string;
+  customTemplate: boolean;
+  repositoriesCount: number;
+  totalSignatures: number;
+  setupCompletionPct: number;
+  projects: ProjectClaGroupProject[];
+}
+
+export interface ProjectClaGroupDetail extends ProjectClaGroup {
+  templateName: string;
+  iclaPdfUrl: string | null;
+  cclaPdfUrl: string | null;
+}
+
+export interface ProjectClaGroupList {
+  projectUid: string;
+  claGroups: ProjectClaGroup[];
+}
+
+export type ProjectGithubConnectionStatus = (typeof GITHUB_CONNECTION_STATUSES)[number];
+
+export type ProjectGithubRepositoryOwnership = 'available' | 'this-project' | 'other-project';
+
+export interface ProjectGithubRepository {
+  repositoryId: string;
+  githubId: string;
+  name: string;
+  enforced: boolean;
+  reachable: boolean;
+  ownership: ProjectGithubRepositoryOwnership;
+  claGroupId: string | null;
+}
+
+export interface ProjectGithubOrganization {
+  organizationName: string;
+  installed: boolean;
+  connectionStatus: ProjectGithubConnectionStatus;
+  autoEnabled: boolean;
+  autoEnabledClaGroupId: string;
+  autoEnabledClaGroupName: string;
+  branchProtectionEnabled: boolean;
+  repositoryCount: number;
+  configureUrl: string | null;
+  repositories: ProjectGithubRepository[];
+}
+
+export interface ProjectGithubOrganizationList {
+  projectUid: string;
+  organizations: ProjectGithubOrganization[];
+}
+
+export interface ProjectGithubOrganizationCreate {
+  organizationName: string;
+}
+
+export type ProjectGithubOrganizationRowState = 'installed' | 'not-installed' | 'unreadable';
+
+export interface ProjectGithubOrganizationRow extends ProjectGithubOrganization {
+  rowState: ProjectGithubOrganizationRowState;
+  repositoryLabel: string;
+  installLabel: string;
+}
+
+export interface ProjectGithubOrganizationsReadyState {
+  kind: 'ready';
+  organizations: ProjectGithubOrganization[];
+  canCreate: boolean;
+  canEnforce: boolean;
+  canDisassociate: boolean;
+}
+
+export type ProjectGithubOrganizationsState = { kind: 'loading' } | { kind: 'no-access' } | { kind: 'unavailable' } | ProjectGithubOrganizationsReadyState;
+
+export interface ProjectGithubRepositoriesEnforce {
+  organizationName: string;
+  githubIds: string[];
+}
+
+export interface ProjectGithubOrganizationConfig {
+  autoEnabled: boolean;
+  branchProtectionEnabled: boolean;
+}
+
+export type ProjectGithubRepositoryRowState = 'enforceable' | 'enforced' | 'locked' | 'unreachable';
+
+export interface ProjectGithubRepositoryRow extends ProjectGithubRepository {
+  rowState: ProjectGithubRepositoryRowState;
+  lockReason: string;
+  url: string;
+  switchLabel: string;
+}
+
+export interface ProjectGithubEnforceAllPlan {
+  enforceGithubIds: string[];
+  unenforceRepositoryIds: string[];
+  allEnforced: boolean;
+  disabled: boolean;
+}
+
+export interface ProjectGithubOrgSettingsDialogData {
+  organizationName: string;
+  config: ProjectGithubOrganizationConfig;
+  save: (config: ProjectGithubOrganizationConfig) => Observable<void>;
+}
+
+export interface ProjectGithubInstallInstructionsInput {
+  organizationName: string;
+  projectName: string;
+  appUrl: string;
+}
+
+export type ProjectClaPermissionKey =
+  | 'claGroupView'
+  | 'claGroupCreate'
+  | 'claGroupsInFoundationView'
+  | 'foundationEventsView'
+  | 'foundationEventsCsvView'
+  | 'claGroupDelete'
+  | 'enrollProjectsUpdate'
+  | 'projectSignaturesView'
+  | 'signedSignatureDocumentView'
+  | 'githubOrganizationsCreate'
+  | 'githubOrganizationsView'
+  | 'githubOrganizationRemove'
+  | 'githubRepositoriesCreate'
+  | 'githubRepositoryRemove'
+  | 'gerritsCreate'
+  | 'gerritsView'
+  | 'gerritRemove'
+  | 'gitlabOrganizationsCreate'
+  | 'gitlabOrganizationsView'
+  | 'gitlabOrganizationDelete'
+  | 'gitlabOrganizationsConfigure'
+  | 'gitlabRepositoriesCreate'
+  | 'gitlabRepositoriesView'
+  | 'gitlabRepositoriesUpdate';
+
+export type ProjectClaPermissions = Record<ProjectClaPermissionKey, boolean>;
+
+export type ProjectEasyclaPageState =
+  | { kind: 'loading' }
+  | { kind: 'not-active'; detail: string }
+  | { kind: 'not-available' }
+  | { kind: 'no-access' }
+  | { kind: 'unavailable' }
+  | { kind: 'empty'; detail: string }
+  | { kind: 'ready'; claGroups: ProjectClaGroup[] };
+
+export type ProjectClaDetailTab = (typeof PROJECT_CLA_DETAIL_TABS)[number]['id'];
+
+export type ProjectClaTemplateType = 'icla' | 'ccla';
+
+export type ProjectClaFailureState = { kind: 'not-available' } | { kind: 'no-access' } | { kind: 'unavailable' };
+
+export interface ProjectClaGroupDetailReadyState {
+  kind: 'ready';
+  group: ProjectClaGroupDetail;
+  isLfStaff: boolean;
+}
+
+export type ProjectClaGroupDetailPageState =
+  | Exclude<ProjectEasyclaPageState, { kind: 'empty' } | { kind: 'ready' }>
+  | { kind: 'not-found' }
+  | ProjectClaGroupDetailReadyState;
+
+export interface ProjectClaAccess {
+  projectUid: string;
+  permissions: ProjectClaPermissions;
+  isLfStaff: boolean;
+}
+
+/** A project's shared access request in the browser cache, and when it stops being reused. */
+export interface ProjectClaCachedAccess {
+  request: Observable<ProjectClaAccess>;
+  expiresAt: number;
 }

@@ -47,7 +47,7 @@ function upperSet(config: Record<string, unknown>, key: string): Set<string> {
  * campaign-service's `subCountryCountry`: the country a trimmed, upper-cased id lies in, or `null` when it is not a
  * region, city or DMA id. Every DMA is in the US.
  */
-function subCountryCountry(id: string): string | null {
+export function redditSubCountryGeoCountry(id: string): string | null {
   const region = REDDIT_SUBCOUNTRY_REGION_PATTERN.exec(id) ?? REDDIT_SUBCOUNTRY_CITY_PATTERN.exec(id);
   if (region) return region[1];
   return REDDIT_SUBCOUNTRY_DMA_PATTERN.test(id) ? 'US' : null;
@@ -90,7 +90,7 @@ export function redditSubCountryGeoRefusal(raw: unknown, enabled: boolean): Redd
     const id = googleAdsToUpperCode(goTrimSpace(entry));
     if (id === '') return { field, message: `Location ${i + 1} is blank.` };
     if (/^[A-Z]{2}$/.test(id)) return { field, message: `Location ${i + 1} is a whole country. Put it in the geo targets instead.` };
-    const country = subCountryCountry(id);
+    const country = redditSubCountryGeoCountry(id);
     if (country === null || !ASSIGNED_COUNTRY_CODES.has(country)) {
       return { field, message: `Location ${i + 1} is not a Reddit region (US-CA), city (CA:6167865) or DMA (662) geolocation id.` };
     }
@@ -136,7 +136,7 @@ export function redditSubCountryGeoLabel(id: string): string {
 export function redditSubCountryGeoAddRefusal(held: readonly string[], entry: string, excludedGeoTargets: readonly string[]): string | null {
   if (entry === '') return 'Enter a Reddit geolocation id.';
   if (/^[A-Z]{2}$/.test(entry)) return 'That is a whole country. Enter a region, city or DMA inside it.';
-  const country = subCountryCountry(entry);
+  const country = redditSubCountryGeoCountry(entry);
   if (country === null || !ASSIGNED_COUNTRY_CODES.has(country)) return 'Enter a Reddit region (US-CA), city (CA:6167865) or DMA (662) geolocation id.';
   if (excludedGeoTargets.some((code) => googleAdsToUpperCode(goTrimSpace(code)) === country)) {
     return `${country} is excluded. A location cannot be targeted inside an excluded country.`;
@@ -153,7 +153,7 @@ export function redditSubCountryGeoAddRefusal(held: readonly string[], entry: st
  */
 export function redditGeoTargetsBesideSubCountry(geoTargets: readonly string[], subCountry: readonly string[], enabled: boolean | null): string[] {
   if (!redditSubCountryGeoCapability(enabled) || subCountry.length === 0) return [...geoTargets];
-  const replaced = new Set(subCountry.map((entry) => subCountryCountry(redditSubCountryGeoEntry(entry))));
+  const replaced = new Set(subCountry.map((entry) => redditSubCountryGeoCountry(redditSubCountryGeoEntry(entry))));
   return geoTargets.filter((code) => !replaced.has(googleAdsToUpperCode(goTrimSpace(code))));
 }
 

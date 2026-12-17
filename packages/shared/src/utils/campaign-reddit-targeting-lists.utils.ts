@@ -28,6 +28,17 @@ export function redditTargetingListsInEffect(
   return edited !== null && redditTargetingListsCapability(enabled) ? edited : seed;
 }
 
+/**
+ * The interests a brief seeds: none (#6977). The brief no longer asks the model for Reddit interests, and an older brief's
+ * names were made up ("Cloud Computing"): campaign-service resolves every interest before creating anything and refuses
+ * the whole create on one Reddit does not know, and it offers no lookup a brief could check them against. So whatever a
+ * brief names is ignored; the operator adds interests on Implement while campaign-service resolves them, and an edited
+ * list kept in a draft (`redditEditedInterests`) is restored as before.
+ */
+export function redditBriefInterestSeed(): string[] {
+  return [];
+}
+
 /** A typed entry as the list holds it: a subreddit trimmed, without an `r/` or `/r/` prefix; an interest trimmed. */
 export function redditTargetingListEntry(key: RedditTargetingListKey, raw: string): string {
   const trimmed = raw.trim();

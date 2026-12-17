@@ -16,6 +16,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
 import { catchError, combineLatest, map, of, switchMap, tap } from 'rxjs';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import type { ChartData, ChartOptions } from 'chart.js';
@@ -33,7 +34,17 @@ import type {
 @Component({
   selector: 'lfx-paid-social-reach-drawer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, DecimalPipe, DrawerModule, ChartComponent, EmptyStateComponent, SkeletonModule, TagComponent],
+  imports: [
+    ButtonComponent,
+    CardComponent,
+    DecimalPipe,
+    DrawerModule,
+    DrawerOverlayDirective,
+    ChartComponent,
+    EmptyStateComponent,
+    SkeletonModule,
+    TagComponent,
+  ],
   templateUrl: './paid-social-reach-drawer.component.html',
   styleUrl: './paid-social-reach-drawer.component.scss',
 })

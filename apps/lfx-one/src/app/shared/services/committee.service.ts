@@ -14,6 +14,7 @@ import {
   CommitteeInvite,
   CommitteeJoinApplication,
   CommitteeMember,
+  CommitteeMemberAccountLookupResponse,
   CommitteeMemberBulkCreateResult,
   CommitteeOrganizationReference,
   CommitteeSettingsData,
@@ -32,9 +33,10 @@ import {
   PaginatedResponse,
   QueryServiceCountResponse,
   UpdateDocumentRequest,
+  UserSearchResult,
 } from '@lfx-one/shared/interfaces';
-import { COMMITTEE_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
-import { catchError, map, Observable, of, shareReplay, take, tap, throwError } from 'rxjs';
+import { COMMITTEE_DETAIL_CACHE_TTL_MS, COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS } from '@lfx-one/shared/constants';
+import { catchError, map, Observable, of, shareReplay, take, tap, throwError, timeout } from 'rxjs';
 import { UploadQueueService } from './upload-queue.service';
 
 @Injectable({
@@ -272,6 +274,28 @@ export class CommitteeService {
     );
   }
 
+  /**
+   * Finds the LF account that owns an exact primary or verified email, for the Add Member dialog's
+   * typeahead (#7229). Only the group's writers get an answer. The email goes in the POST body so
+   * it stays out of URLs and access logs. Any failure (403, 429, directory outage), or an answer slower
+   * than `COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS`, degrades to `null`, so the group search results
+   * still show without waiting on a slow directory.
+   */
+  public lookupMemberAccount(committeeId: string, email: string): Observable<UserSearchResult | null> {
+    return this.http.post<CommitteeMemberAccountLookupResponse>(`/api/committees/${encodeURIComponent(committeeId)}/members/account-lookup`, { email }).pipe(
+      take(1),
+      timeout(COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS),
+      map((response) => response?.result ?? null),
+      catchError((error: unknown) => {
+        // Status and code only — never the typed address, which the console override ships to CloudWatch.
+        const status = error instanceof HttpErrorResponse ? error.status : undefined;
+        const code = error instanceof HttpErrorResponse ? error.error?.code : undefined;
+        console.error('Error looking up member account:', { status, code });
+        return of(null);
+      })
+    );
+  }
+
   public updateCommitteeMember(committeeId: string, memberId: string, memberData: Partial<CreateCommitteeMemberRequest>): Observable<CommitteeMember> {
     return this.http.put<CommitteeMember>(`/api/committees/${committeeId}/members/${memberId}`, memberData).pipe(
       take(1),
@@ -405,6 +429,20 @@ export class CommitteeService {
       catchError((error: HttpErrorResponse) => {
         console.error('Failed to load committee activity feed:', { status: error.status, message: error.message });
         return of([]);
+      })
+    );
+  }
+
+  /** One page of the activity feed; errors reach the caller so a drawer can offer a retry. */
+  public getCommitteeActivityPage(committeeId: string, pageSize: number, pageToken?: string): Observable<PaginatedResponse<ActivityEvent>> {
+    let params = new HttpParams().set('page_size', pageSize);
+    if (pageToken) {
+      params = params.set('page_token', pageToken);
+    }
+    return this.http.get<PaginatedResponse<ActivityEvent>>(`/api/committees/${encodeURIComponent(committeeId)}/activity`, { params }).pipe(
+      catchError((error: HttpErrorResponse) => {
+        console.error('Failed to load committee activity page:', { status: error.status, message: error.message });
+        return throwError(() => error);
       })
     );
   }

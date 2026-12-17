@@ -8,7 +8,9 @@ import { MeetingHomeRow, MeetingHomeSummaryChange, PastMeeting, PastMeetingSumma
 import { formatMeetingWhen, toPastMeetingHomeRow } from '@lfx-one/shared/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingArtifactRestoreService } from '../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
+import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs.service';
 import { LastMeetingCardComponent } from './last-meeting-card.component';
 
@@ -75,6 +77,7 @@ const rowOf = (meeting: PastMeeting): MeetingHomeRow => toPastMeetingHomeRow(mee
 describe('LastMeetingCardComponent', () => {
   let navigateByUrl: ReturnType<typeof vi.fn>;
   let openDetails: ReturnType<typeof vi.fn>;
+  let restoreArtifact: ReturnType<typeof vi.fn>;
   let dialogs: { openSummary: ReturnType<typeof vi.fn>; openRecording: ReturnType<typeof vi.fn>; copyRecordingLink: ReturnType<typeof vi.fn> };
 
   const render = async (inputs: Record<string, unknown>): Promise<ComponentFixture<LastMeetingCardComponent>> => {
@@ -93,11 +96,13 @@ describe('LastMeetingCardComponent', () => {
     navigateByUrl = vi.fn().mockResolvedValue(true);
     openDetails = vi.fn();
     dialogs = { openSummary: vi.fn(), openRecording: vi.fn(), copyRecordingLink: vi.fn() };
+    restoreArtifact = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         { provide: Router, useValue: { navigateByUrl } },
         { provide: MeetingsHomeDialogsService, useValue: dialogs },
         { provide: MeetingsHomeDetailsService, useValue: { open: openDetails } },
+        { provide: MeetingArtifactRestoreService, useValue: { restore: restoreArtifact, isRestoring: () => false } },
       ],
     });
   });
@@ -177,6 +182,9 @@ describe('LastMeetingCardComponent', () => {
     expect(organized.nativeElement.querySelector('[data-testid="meetings-home-attendance-label"]')?.textContent?.trim()).toBe('6 of 8 attended · 75%');
     expect(organized.nativeElement.querySelector('[data-testid="meetings-home-attendance-poor"]')).toBeNull();
     expect(query(other, 'meetings-home-last-card-attendance')).toBeNull();
+
+    const hidden = await render({ row: rowOf(buildMeeting({ attendance_summary: { invited: 8, attended: 6 } })), summary: null, hideAttendance: true });
+    expect(query(hidden, 'meetings-home-last-card-attendance')).toBeNull();
   });
 
   it('opens the details drawer on a card or title click, keeping the title a link to the meeting page', async () => {
@@ -241,6 +249,48 @@ describe('LastMeetingCardComponent', () => {
       expect(query(fixture, 'meetings-home-last-card-recording')).toBeNull();
     });
 
+    it('combines a tombstoned recording and summary into one note, even without the feed flags', async () => {
+      const fixture = await render({
+        row: rowOf(buildMeeting()),
+        summary: buildSummary({ deleted_at: '2026-12-07T12:00:00Z' }),
+        recordingUrl: null,
+        recordingTombstoned: true,
+      });
+
+      expect(query(fixture, 'meetings-home-last-card-recording')).toBeNull();
+      expect(query(fixture, 'meetings-home-last-card-summary')).toBeNull();
+      expect(text(fixture, 'meetings-home-last-card-artifacts-deleted')).toBe('Recording and AI summary deleted');
+    });
+
+    it('keeps a disabled Recording button while a restored recording waits for its link, and a click on it stays on the card', async () => {
+      TestBed.overrideProvider(MeetingsHomeStore, {
+        useValue: { isArtifactDeleted: () => false, isRecordingLinkPending: () => true },
+      });
+      const fixture = await render({ row: rowOf(buildMeeting({ organizer: true })), summary: null, recordingUrl: null });
+      const pending = query(fixture, 'meetings-home-last-card-recording-pending');
+
+      expect(pending?.getAttribute('aria-label')).toContain('Restored');
+      expect(query(fixture, 'meetings-home-last-card-recording')).toBeNull();
+
+      pending?.click();
+
+      expect(openDetails).not.toHaveBeenCalled();
+    });
+
+    it('lets the organizer restore a tombstoned recording', async () => {
+      const fixture = await render({ row: rowOf(buildMeeting({ organizer: true })), summary: null, recordingUrl: null, recordingTombstoned: true });
+
+      clickButton(fixture, 'meetings-home-last-card-recording-restore');
+
+      expect(restoreArtifact).toHaveBeenCalledWith('m-1-occ', 'recording', expect.any(Function));
+    });
+
+    it('offers an invitee no restore for a tombstoned recording', async () => {
+      const fixture = await render({ row: rowOf(buildMeeting({ organizer: false })), summary: null, recordingUrl: null, recordingTombstoned: true });
+
+      expect(query(fixture, 'meetings-home-last-card-recording-restore')).toBeNull();
+    });
+
     it('puts Recording before AI Summary', async () => {
       const fixture = await render({ row: rowOf(buildMeeting()), summary: buildSummary(), recordingUrl: 'https://zoom.example/rec' });
 
@@ -255,14 +305,18 @@ describe('LastMeetingCardComponent', () => {
       const fixture = await render({ row: rowOf(buildMeeting()), summary, recordingUrl: 'https://zoom.example/rec' });
 
       clickButton(fixture, 'ui-split-button-main');
-      clickButton(fixture, 'ui-split-button-secondary');
+      clickButton(fixture, 'ui-split-button-chevron');
+      fixture.detectChanges();
+      (document.querySelector('[data-testid="meetings-home-last-card-recording-copy"]') as HTMLElement).click();
       clickButton(fixture, 'meetings-home-last-card-summary');
 
       expect(openDetails).not.toHaveBeenCalled();
-      expect(query(fixture, 'ui-split-button-secondary')?.getAttribute('aria-label')).toBe('Copy recording link');
+      expect(query(fixture, 'ui-split-button-chevron')?.getAttribute('aria-label')).toBe('More recording actions');
       expect(dialogs.openRecording).toHaveBeenCalledWith('https://zoom.example/rec');
       expect(dialogs.copyRecordingLink).toHaveBeenCalledWith('https://zoom.example/rec');
-      expect(dialogs.openSummary).toHaveBeenCalledWith(expect.objectContaining({ key: 'm-1-occ', title: 'Steering sync' }), summary, expect.any(Function));
+      expect(dialogs.openSummary).toHaveBeenCalledWith(expect.objectContaining({ key: 'm-1-occ', title: 'Steering sync' }), summary, expect.any(Function), {
+        onDeleted: expect.any(Function),
+      });
     });
 
     it('passes a summary saved in the dialog back out', async () => {

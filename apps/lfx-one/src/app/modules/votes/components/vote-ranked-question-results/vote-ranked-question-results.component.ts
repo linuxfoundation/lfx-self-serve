@@ -7,16 +7,17 @@ import { CondorcetRankSummaryRow, RankedOutcomeCopy, RankedQuestionView, RankedS
 import { formatSeatCount, joinNames } from '@lfx-one/shared/utils';
 
 import { VoteIrvRoundsComponent } from '../vote-irv-rounds/vote-irv-rounds.component';
+import { VoteMeekStvRoundsComponent } from '../vote-meek-stv-rounds/vote-meek-stv-rounds.component';
 import { VoteRankCountsTableComponent } from '../vote-rank-counts-table/vote-rank-counts-table.component';
 
 /**
- * Ranked-choice breakdown for one question: the final outcome banner, standings and, for an instant-runoff outcome, the
- * round-by-round count (when `showOutcome`), or else a not-open, in-progress or finalizing status (#6305); then the rank
+ * Ranked-choice breakdown for one question: the final outcome banner, standings and, for an instant-runoff or Meek STV
+ * outcome, the round-by-round count (when `showOutcome`; Meek STV since #6050), or else a not-open, in-progress or finalizing status (#6305); then the rank
  * distribution and its exact rank counts. `creator` adds test ids and empty states; `voter` renders the same content without them.
  */
 @Component({
   selector: 'lfx-vote-ranked-question-results',
-  imports: [VoteRankCountsTableComponent, VoteIrvRoundsComponent],
+  imports: [VoteRankCountsTableComponent, VoteIrvRoundsComponent, VoteMeekStvRoundsComponent],
   templateUrl: './vote-ranked-question-results.component.html',
   host: { class: 'contents' },
 })

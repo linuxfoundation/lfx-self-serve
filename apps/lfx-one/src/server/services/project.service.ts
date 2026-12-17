@@ -40,6 +40,7 @@ import {
   KEYWORD_HISTORY_MAX_ROWS,
   KEYWORD_HISTORY_MIN_CLICKS,
   KEYWORD_HISTORY_MIN_IMPRESSIONS,
+  MAILING_LIST_ARTIFACT_UID_PREFIX,
 } from '@lfx-one/shared/constants';
 import { NatsSubjects, ProjectStage } from '@lfx-one/shared/enums';
 import {
@@ -178,6 +179,7 @@ import {
   PastMeetingRecordingQueryResult,
   PastMeetingSummaryQueryResult,
   PastMeetingTranscriptQueryResult,
+  OidcNameParts,
   UserInfo,
   WebActivitiesSummaryResponse,
   WebActivityDomainDetail,
@@ -194,6 +196,8 @@ import type {
 import {
   computeIsFoundation,
   getDefaultMarketingImpactMonth,
+  getMailingListDisplayName,
+  isPastMeetingArtifactDeleted,
   isPubliclyDiscoverableProject,
   keywordHistoryCampaignNamePattern,
   keywordHistoryStartDate,
@@ -220,6 +224,7 @@ import {
 import { buildDocumentUpdateBody } from '../helpers/document-update.helper';
 import { assertMergedRecordValid, mergeFormationRecord, validateFormationRecordBody } from '../helpers/formation-record.helper';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
+import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
 import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
@@ -489,43 +494,66 @@ export class ProjectService {
       if (writerProject.writer) {
         return writerProject;
       }
-      let result = writerProject;
-      // Only run the meeting_coordinator FGA check when the caller explicitly requests it.
-      // This field is consumed by exactly one branch of writer.guard.ts; running it on every
-      // GET /api/projects/:slug call would add a second sequential access-check round-trip
-      // for all non-writer callers (guards, components, etc.) that never read the field.
-      // Uses the Strict variant, which propagates upstream failures instead of degrading to
-      // `false` — checkSingleAccess's fallback would otherwise report a transient outage as a
-      // definitive "not a meeting coordinator", which the field's documented undefined-on-failure
-      // semantics promise not to do.
+      // Only run the meeting_coordinator / auditor_guard FGA checks the caller explicitly requests —
+      // the client's shared page-load lookup (PROJECT_ACCESS_LOOKUP) asks for both, FormationCardComponent's
+      // drill-down auditor probe (a uid no shared entry aliases) for auditor only, other lookups for
+      // neither. Requested checks go out as ONE batched access-check call (#6980) instead of one
+      // sequential round trip each. Uses the Strict variant, which propagates upstream failures
+      // instead of degrading to `false` — checkAccess's fallback would otherwise report a transient
+      // outage as a definitive "no role", which the fields' documented undefined-on-failure semantics
+      // promise not to do. An incomplete multi-role batch falls back to independent strict checks,
+      // so one unresolved relation cannot discard the other role's answer. Other batch failures leave
+      // every requested field undefined and log each warning; the client evicts that shape and retries.
+      const roleChecks: AccessCheckRequest[] = [];
       if (includeMeetingCoordinator) {
-        const isMeetingCoordinator = await this.accessCheckService
-          .checkSingleAccessStrict(req, { resource: 'project', id: project.uid, access: 'meeting_coordinator' })
-          .catch((error) => {
-            logger.warning(req, 'get_project_by_id', 'meeting coordinator check failed, skipping field', {
-              project_uid: project.uid,
-              err: error,
-            });
-            // Return undefined rather than false — false implies the check ran clean and found no
-            // role; undefined preserves the "unknown" semantics documented on Project.meetingCoordinator.
-            return undefined;
-          });
-        result = { ...result, meetingCoordinator: isMeetingCoordinator };
+        roleChecks.push({ resource: 'project', id: project.uid, access: 'meeting_coordinator' });
       }
-      // Only run the auditor FGA check when the caller explicitly requests it (FormationCardComponent's
-      // admin-link guard) — same rationale, and the same Strict variant, as meeting_coordinator above.
       if (includeAuditor) {
-        const isAuditor = await this.accessCheckService
-          .checkSingleAccessStrict(req, { resource: 'project', id: project.uid, access: 'auditor_guard' })
-          .catch((error) => {
-            logger.warning(req, 'get_project_by_id', 'auditor check failed, skipping field', {
-              project_uid: project.uid,
-              err: error,
-            });
-            // Return undefined rather than false — see meeting_coordinator comment above.
-            return undefined;
+        roleChecks.push({ resource: 'project', id: project.uid, access: 'auditor_guard' });
+      }
+      if (roleChecks.length === 0) {
+        return writerProject;
+      }
+      const roles = await this.accessCheckService.checkAccessStrict(req, roleChecks).catch(async (error) => {
+        if (error instanceof MicroserviceError && error.code === 'ACCESS_CHECK_INCOMPLETE' && roleChecks.length > 1) {
+          const resolvedRoles = new Map<string, boolean>();
+          await Promise.all(
+            roleChecks.map(async (check) => {
+              const allowed = await this.accessCheckService.checkSingleAccessStrict(req, check).catch((roleError) => {
+                const message =
+                  check.access === 'meeting_coordinator' ? 'meeting coordinator check failed, skipping field' : 'auditor check failed, skipping field';
+                logger.warning(req, 'get_project_by_id', message, { project_uid: project.uid, err: roleError });
+                return undefined;
+              });
+              if (allowed !== undefined) {
+                resolvedRoles.set(`${check.id}#${check.access}`, allowed);
+              }
+            })
+          );
+          return resolvedRoles;
+        }
+        if (includeMeetingCoordinator) {
+          logger.warning(req, 'get_project_by_id', 'meeting coordinator check failed, skipping field', {
+            project_uid: project.uid,
+            err: error,
           });
-        result = { ...result, auditor: isAuditor };
+        }
+        if (includeAuditor) {
+          logger.warning(req, 'get_project_by_id', 'auditor check failed, skipping field', {
+            project_uid: project.uid,
+            err: error,
+          });
+        }
+        // undefined rather than false — false implies the check ran clean and found no role;
+        // undefined preserves the "unknown" semantics documented on Project.meetingCoordinator/auditor.
+        return undefined;
+      });
+      let result = writerProject;
+      if (includeMeetingCoordinator) {
+        result = { ...result, meetingCoordinator: roles?.get(`${project.uid}#meeting_coordinator`) };
+      }
+      if (includeAuditor) {
+        result = { ...result, auditor: roles?.get(`${project.uid}#auditor_guard`) };
       }
       return result;
     }
@@ -595,10 +623,10 @@ export class ProjectService {
    * (#2795) deliberately does not, because a view-only formation invite is an `auditor` grant.
    *
    * `failOnPartial` is passed straight through to `fetchAllQueryResources`, which otherwise returns
-   * the pages it managed to read when a later one fails. The create picker tolerates that prefix
-   * (a shorter default tree, with search still reaching everything); a caller for whom this set IS
-   * the answer — the formation path, where a missing page silently drops invited formations under a
-   * `'complete'` state — must pass `true` so the failure reaches its own degrade handling.
+   * the pages it managed to read when a later one fails. A caller for whom this set IS the answer
+   * must pass `true` so the failure reaches its own degrade handling: the formation path, where a
+   * missing page silently drops invited formations under a `'complete'` state, and the create
+   * picker's tree, where a missing page can empty the tree and read as "no access".
    */
   public async getDirectGrantProjectRows(req: Request, options: { failOnPartial?: boolean } = {}): Promise<Project[]> {
     const resources = await fetchAllQueryResources<Project>(
@@ -621,11 +649,14 @@ export class ProjectService {
   /**
    * Direct-FGA-grant projects for the create picker's default tree — `getDirectGrantProjectRows`
    * narrowed to the projects the caller can create under (writer, or meeting coordinator when
-   * requested), via the same access-check pass the picker's search path uses.
+   * requested), via the same access-check pass the picker's search path uses, run strictly: a
+   * listing page or an access check that fails rejects instead of reading as "no access". The picker
+   * takes an empty tree to mean the user may have nowhere to create, so an unverified answer must not
+   * look like one.
    */
   public async getDirectGrantProjects(req: Request, includeMeetingCoordinator: boolean = false): Promise<Project[]> {
-    const rows = await this.getDirectGrantProjectRows(req);
-    return this.filterToCreatableProjects(req, rows, includeMeetingCoordinator);
+    const rows = await this.getDirectGrantProjectRows(req, { failOnPartial: true });
+    return this.filterToCreatableProjects(req, rows, includeMeetingCoordinator, true);
   }
 
   /**
@@ -691,17 +722,22 @@ export class ProjectService {
    * Child projects of a parent (foundation or project), for the create picker's lazy tree
    * fan-out. Reuses the same `parent=project:<uid>` query-service filter as
    * `getFoundationProjectUids`, but returns full access-checked `Project` rows instead of bare UIDs.
+   * Strict like `getDirectGrantProjects`: a listing page or an access check that fails rejects, so
+   * the picker shows a failed load it can retry rather than a row with no children.
    */
   public async getChildProjects(req: Request, parentUid: string, includeMeetingCoordinator: boolean = false): Promise<Project[]> {
-    const resources = await fetchAllQueryResources<Project>(req, (pageToken) =>
-      this.microserviceProxy.proxyRequest<QueryServiceResponse<Project>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-        type: 'project',
-        parent: `project:${parentUid}`,
-        ...(pageToken && { page_token: pageToken }),
-      })
+    const resources = await fetchAllQueryResources<Project>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<Project>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'project',
+          parent: `project:${parentUid}`,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
     );
     const filtered = resources.filter((p) => p.slug !== ROOT_PROJECT_SLUG);
-    return this.filterToCreatableProjects(req, filtered, includeMeetingCoordinator);
+    return this.filterToCreatableProjects(req, filtered, includeMeetingCoordinator, true);
   }
 
   /**
@@ -775,9 +811,18 @@ export class ProjectService {
    * (OR semantics on data.uid), and skips access checks — enrichment callers
    * (e.g., persona enrichment) don't need writer/organizer flags.
    *
+   * A batch that fails contributes no projects, so a failure reads as "no such project". With
+   * `lookup.strict` it rejects instead, for a caller that drops what it cannot resolve and must not
+   * mistake an outage for an answer.
+   *
    * Returns a map keyed by `uid` for O(1) lookup by the caller.
    */
-  public async getProjectsByIds(req: Request, uids: string[] | Set<string>, options?: ApiRequestOptions): Promise<Map<string, Project>> {
+  public async getProjectsByIds(
+    req: Request,
+    uids: string[] | Set<string>,
+    options?: ApiRequestOptions,
+    lookup: { strict?: boolean; onBatchFailure?: () => void } = {}
+  ): Promise<Map<string, Project>> {
     const idArray = Array.from(new Set(uids)).filter(Boolean);
     if (idArray.length === 0) return new Map();
 
@@ -787,7 +832,9 @@ export class ProjectService {
       batches.push(idArray.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
     }
 
-    const batchResults = await Promise.all(batches.map((batch) => this.fetchProjectBatchByIds(req, batch, options)));
+    const batchResults = await Promise.all(
+      batches.map((batch) => this.fetchProjectBatchByIds(req, batch, options, lookup.strict ?? false, lookup.onBatchFailure))
+    );
 
     // ROOT is an administrative pseudo-project — never surface it even if a caller accidentally passes its UID.
     const byUid = new Map<string, Project>();
@@ -1284,8 +1331,8 @@ export class ProjectService {
    * @param req - Express request object for logging
    * @param email - Email address to lookup
    * @returns Username associated with the email (used for display purposes)
-   * @throws ResourceNotFoundError only for an explicit directory miss (`success: false`)
-   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on an unusable reply
+   * @throws ResourceNotFoundError only for an explicit directory miss
+   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on a failed or unusable reply
    */
   public async resolveEmailToUsername(req: Request, email: string): Promise<string> {
     const codec = this.natsService.getCodec();
@@ -1307,9 +1354,15 @@ export class ProjectService {
 
         // Check if it's an error response
         if (typeof parsed === 'object' && parsed !== null && parsed.success === false) {
+          if (!this.isDirectoryUserNotFound(parsed.error)) {
+            throw new MicroserviceError('The directory could not complete the lookup. Please try again.', 502, 'BAD_GATEWAY', {
+              operation: 'resolve_email_to_username',
+              service: 'project_service',
+              path: '/nats/email-to-username',
+            });
+          }
           logger.warning(req, 'resolve_email_to_username', 'User email not found via NATS', {
             email: maskEmailForLogs(normalizedEmail),
-            error: parsed.error,
           });
 
           // Masked in the error too, not only in the log call above: `resourceId` is interpolated into
@@ -1326,11 +1379,17 @@ export class ProjectService {
           });
         }
 
-        // Extract username from JSON success response or JSON string
-        username = typeof parsed === 'string' ? parsed : parsed.username;
+        // Structured success replies are supported, but a raw LFID can also parse as a JSON primitive.
+        if (typeof parsed === 'string') {
+          username = parsed;
+        } else if (parsed !== null && typeof parsed === 'object') {
+          username = typeof parsed.username === 'string' ? parsed.username : '';
+        } else {
+          username = responseText;
+        }
       } catch (parseError) {
-        // Re-throw ResourceNotFoundError as-is
-        if (parseError instanceof ResourceNotFoundError) {
+        // Preserve classified directory errors; a non-JSON reply is a plain-text username.
+        if (!(parseError instanceof SyntaxError)) {
           throw parseError;
         }
 
@@ -1389,10 +1448,19 @@ export class ProjectService {
    * @param req - Express request object for logging
    * @param usernameOrEmail - Username or email to lookup
    * @returns UserInfo object with name, email, username, and optional avatar
-   * @throws ResourceNotFoundError only for an explicit directory miss (`success: false`)
-   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on an unusable reply
+   * @throws ResourceNotFoundError only for an explicit directory miss
+   * @throws MicroserviceError 503 on a lost answer (timeout/no responder), 502 on a failed or unusable reply
    */
   public async getUserInfo(req: Request, usernameOrEmail: string): Promise<{ name: string; email: string; username: string; avatar?: string }> {
+    const { name, email, username, avatar } = await this.getUserInfoWithNameParts(req, usernameOrEmail);
+    return avatar === undefined ? { name, email, username } : { name, email, username, avatar };
+  }
+
+  /** Directory lookup with structured names for callers that prefill separate name fields. */
+  public async getUserInfoWithNameParts(
+    req: Request,
+    usernameOrEmail: string
+  ): Promise<{ name: string; email: string; username: string; avatar?: string } & OidcNameParts> {
     const codec = this.natsService.getCodec();
 
     // For emails, resolve to username for the NATS lookup
@@ -1432,9 +1500,15 @@ export class ProjectService {
 
       // Check if it's an error response
       if (userMetadata.success === false) {
+        if (!this.isDirectoryUserNotFound(userMetadata.error)) {
+          throw new MicroserviceError('The directory could not complete the lookup. Please try again.', 502, 'BAD_GATEWAY', {
+            operation: 'get_user_info',
+            service: 'project_service',
+            path: '/nats/user-metadata-read',
+          });
+        }
         logger.warning(req, 'get_user_info', 'User metadata not found via NATS', {
           username: maskIdentifierForLogs(usernameForLookup),
-          error: userMetadata.error,
         });
 
         throw new ResourceNotFoundError('User', maskIdentifierForLogs(usernameForLookup), {
@@ -1454,11 +1528,13 @@ export class ProjectService {
         });
       }
 
-      const result: { name: string; email: string; username: string; avatar?: string } = {
+      const result: Awaited<ReturnType<ProjectService['getUserInfoWithNameParts']>> = {
         // Use the name from metadata, fallback to constructed name from given_name/family_name
         name: userData.name || `${userData.given_name || ''} ${userData.family_name || ''}`.trim() || usernameForLookup,
         email: resolvedEmail,
         username: usernameForLookup,
+        given_name: typeof userData.given_name === 'string' ? userData.given_name.trim() : null,
+        family_name: typeof userData.family_name === 'string' ? userData.family_name.trim() : null,
       };
 
       // Use picture field as avatar if available
@@ -7516,11 +7592,13 @@ export class ProjectService {
    * 100 uids per `filters_or` query, fail-soft per batch) instead of fanning out to per-project
    * `getProjectById` calls — and ungated, so callers without a direct project viewer relation
    * still resolve name/slug/tier/parent (near-live from the index rather than the live record).
+   * `onBatchFailure` reports a degraded response without changing the fail-soft result.
    */
   public async enrichWithProjectData<T extends { project_uid: string }>(
     req: Request,
     items: T[],
-    options?: ApiRequestOptions
+    options?: ApiRequestOptions,
+    onBatchFailure?: () => void
   ): Promise<(T & { project_name: string; project_slug: string; is_foundation?: boolean; parent_project_uid: string; project_logo_url: string })[]> {
     const projectUids = [...new Set(items.map((item) => item.project_uid).filter(Boolean))];
 
@@ -7529,7 +7607,8 @@ export class ProjectService {
       unique_projects: projectUids.length,
     });
 
-    const projectMap = await this.getProjectsByIds(req, projectUids, options);
+    const lookup = onBatchFailure ? { onBatchFailure } : undefined;
+    const projectMap = await this.getProjectsByIds(req, projectUids, options, lookup);
 
     logger.debug(req, 'enrich_with_project_data', 'Project enrichment complete', {
       resolved: projectMap.size,
@@ -7843,7 +7922,7 @@ export class ProjectService {
 
     // Resolve mailing list titles for groupsio artifacts. Query by project_uid, then
     // match on the numeric group_id field (groupsio_mailing_list_uid tags hold the
-    // mailing list's UUID uid, not the numeric group_id).
+    // mailing list's uid, which is a UUID or, for lists synced from v1, the numeric group_id).
     const mailingListByGroupId = new Map<number, { title: string; uid: string }>();
     if (groupsioArtifacts && groupsioArtifacts.length > 0) {
       const mlResults = await fetchAllQueryResources<GroupsIOMailingList>(
@@ -7863,26 +7942,40 @@ export class ProjectService {
         return [] as GroupsIOMailingList[];
       });
       for (const ml of mlResults) {
-        if (ml.group_id != null && ml.title) {
-          mailingListByGroupId.set(ml.group_id, { title: ml.title, uid: ml.uid });
+        const mailingListName = getMailingListDisplayName(ml);
+        if (ml.group_id != null && mailingListName) {
+          mailingListByGroupId.set(ml.group_id, { title: mailingListName, uid: ml.uid });
         }
       }
     }
 
-    const groupsioDocs: ProjectDocument[] = (groupsioArtifacts || []).map((a) => {
+    // Soft-deleted artifacts stay indexed (so history is kept); the list just doesn't show them.
+    const liveGroupsioArtifacts = (groupsioArtifacts || []).filter((a) => !isArtifactDeleted(a));
+    const writableMailingListUids =
+      liveGroupsioArtifacts.length > 0
+        ? await getWritableMailingListUids(
+            req,
+            this.accessCheckService,
+            [...mailingListByGroupId.values()].map((ml) => ml.uid)
+          )
+        : new Set<string>();
+
+    const groupsioDocs: ProjectDocument[] = liveGroupsioArtifacts.map((a) => {
       const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
       const mailingListTitle = mailingList?.title;
       return {
-        uid: `groupsio_artifact:${a.artifact_id}`,
+        uid: `${MAILING_LIST_ARTIFACT_UID_PREFIX}${a.artifact_id}`,
         type: 'link' as const,
-        name: a.filename || a.link_url || mailingListTitle || a.artifact_id,
+        name: getArtifactDisplayName(a, mailingListTitle || a.artifact_id),
         url: a.type === 'link' ? a.link_url : (a.download_url ?? a.link_url),
         mime_type: a.media_type,
         created_at: a.last_posted_at || a.created_at,
+        updated_at: a.updated_at,
         project_uid: a.project_uid,
         document_source: 'mailing_list' as const,
         document_source_name: mailingListTitle ?? '',
         mailing_list_uid: mailingList?.uid,
+        mailing_list_writable: mailingList ? writableMailingListUids.has(mailingList.uid) : false,
         document_kind: a.type === 'link' ? ('link' as const) : ('file' as const),
       };
     });
@@ -7939,40 +8032,49 @@ export class ProjectService {
       document_kind: a.type === 'link' ? ('link' as const) : ('file' as const),
     }));
 
-    const pastRecordingDocs: ProjectDocument[] = (pastRecordings || []).map((r) => ({
-      uid: `past_meeting_recording:${r.id}`,
-      type: 'link' as const,
-      name: r.title || 'Recording',
-      url: r.sessions?.[0]?.share_url ?? r.recording_files?.[0]?.play_url,
-      created_at: r.start_time || r.created_at,
-      document_source: 'recording' as const,
-      document_source_name: r.title || '',
-      past_meeting_id: r.meeting_and_occurrence_id,
-    }));
+    const pastRecordingDocs: ProjectDocument[] = (pastRecordings || [])
+      // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+      .filter((r) => !isPastMeetingArtifactDeleted(r))
+      .map((r) => ({
+        uid: `past_meeting_recording:${r.id}`,
+        type: 'link' as const,
+        name: r.title || 'Recording',
+        url: r.sessions?.[0]?.share_url ?? r.recording_files?.[0]?.play_url,
+        created_at: r.start_time || r.created_at,
+        document_source: 'recording' as const,
+        document_source_name: r.title || '',
+        past_meeting_id: r.meeting_and_occurrence_id,
+      }));
 
-    const pastTranscriptDocs: ProjectDocument[] = (pastTranscripts || []).map((t) => ({
-      uid: `past_meeting_transcript:${t.id}`,
-      type: 'link' as const,
-      name: t.title || 'Transcript',
-      url: t.sessions?.[0]?.share_url ?? t.recording_files?.[0]?.download_url,
-      created_at: t.start_time || t.created_at,
-      document_source: 'transcript' as const,
-      document_source_name: t.title || '',
-      past_meeting_id: t.meeting_and_occurrence_id,
-    }));
+    const pastTranscriptDocs: ProjectDocument[] = (pastTranscripts || [])
+      // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+      .filter((t) => !isPastMeetingArtifactDeleted(t))
+      .map((t) => ({
+        uid: `past_meeting_transcript:${t.id}`,
+        type: 'link' as const,
+        name: t.title || 'Transcript',
+        url: t.sessions?.[0]?.share_url ?? t.recording_files?.[0]?.download_url,
+        created_at: t.start_time || t.created_at,
+        document_source: 'transcript' as const,
+        document_source_name: t.title || '',
+        past_meeting_id: t.meeting_and_occurrence_id,
+      }));
 
-    const pastSummaryDocs: ProjectDocument[] = (pastSummaries || []).map((s) => ({
-      uid: `past_meeting_summary:${s.id}`,
-      type: 'link' as const,
-      name: s.summary_title || s.zoom_meeting_topic || 'Meeting Summary',
-      created_at: s.summary_start_time || s.created_at,
-      document_source: 'summary' as const,
-      document_source_name: s.zoom_meeting_topic || '',
-      past_meeting_id: s.meeting_and_occurrence_id,
-      summary_uid: s.id,
-      // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
-      summary_content: s.edited_content || s.content,
-    }));
+    const pastSummaryDocs: ProjectDocument[] = (pastSummaries || [])
+      // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+      .filter((s) => !isPastMeetingArtifactDeleted(s))
+      .map((s) => ({
+        uid: `past_meeting_summary:${s.id}`,
+        type: 'link' as const,
+        name: s.summary_title || s.zoom_meeting_topic || 'Meeting Summary',
+        created_at: s.summary_start_time || s.created_at,
+        document_source: 'summary' as const,
+        document_source_name: s.zoom_meeting_topic || '',
+        past_meeting_id: s.meeting_and_occurrence_id,
+        summary_uid: s.id,
+        // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
+        summary_content: s.edited_content || s.content,
+      }));
 
     logger.debug(req, 'get_project_documents', 'Fetched all project document types', {
       project_uid: projectId,
@@ -8584,6 +8686,12 @@ export class ProjectService {
     }
   }
 
+  private isDirectoryUserNotFound(error: unknown): boolean {
+    // Auth-service uses the same failure envelope for misses and provider errors, with no error code.
+    // Match exact miss messages; other text may contain private provider details and must not be logged.
+    return error === 'user not found' || error === 'not found' || error === 'user not found by criteria';
+  }
+
   /**
    * Resolves the complete writer summary in a fixed order, stopping once both booleans are `true`:
    *
@@ -8929,10 +9037,16 @@ export class ProjectService {
   }
 
   /**
-   * Fetches one bounded UID batch and preserves the existing fail-soft behavior.
+   * Fetches one bounded UID batch and preserves the existing fail-soft behavior, unless `strict`.
    * Only fully successful paginated responses are checked for omitted UIDs.
    */
-  private async fetchProjectBatchByIds(req: Request, batch: string[], options?: ApiRequestOptions): Promise<Project[]> {
+  private async fetchProjectBatchByIds(
+    req: Request,
+    batch: string[],
+    options?: ApiRequestOptions,
+    strict: boolean = false,
+    onBatchFailure?: () => void
+  ): Promise<Project[]> {
     try {
       const projects = await fetchAllQueryResources<Project>(
         req,
@@ -8961,10 +9075,17 @@ export class ProjectService {
       this.warnOnMissingProjectUids(req, batch, projects);
       return projects;
     } catch (error) {
-      logger.warning(req, 'get_projects_by_ids', 'Batched project fetch failed for batch, skipping', {
-        batch_size: batch.length,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      logger.warning(
+        req,
+        'get_projects_by_ids',
+        strict ? 'Batched project fetch failed for batch, rethrowing' : 'Batched project fetch failed for batch, skipping',
+        {
+          batch_size: batch.length,
+          error: error instanceof Error ? error.message : String(error),
+        }
+      );
+      if (strict) throw error;
+      onBatchFailure?.();
       return [];
     }
   }
@@ -9422,14 +9543,15 @@ export class ProjectService {
    * Shared writer/`meeting_coordinator` filtering for `getDirectGrantProjects`,
    * `getChildProjects`, and `searchCreatableProjects`. Mirrors `getProjectById`'s "skip
    * meeting_coordinator check for writers" shortcut, batched: only non-writers get the extra
-   * `meeting_coordinator` check when it's requested at all.
+   * `meeting_coordinator` check when it's requested at all. `strict` lets a failed access check
+   * reject (`checkAccessStrict`) instead of degrading to "no access".
    */
-  private async filterToCreatableProjects(req: Request, projects: Project[], includeMeetingCoordinator: boolean): Promise<Project[]> {
+  private async filterToCreatableProjects(req: Request, projects: Project[], includeMeetingCoordinator: boolean, strict: boolean = false): Promise<Project[]> {
     if (projects.length === 0) {
       return projects;
     }
 
-    const writerChecked = await this.accessCheckService.addProjectWriterToResources(req, projects);
+    const writerChecked = strict ? await this.addProjectWriterStrict(req, projects) : await this.accessCheckService.addProjectWriterToResources(req, projects);
     if (!includeMeetingCoordinator) {
       return writerChecked.filter((p) => p.writer === true);
     }
@@ -9440,8 +9562,19 @@ export class ProjectService {
     }
 
     const coordinatorChecks: AccessCheckRequest[] = nonWriters.map((p) => ({ resource: 'project', id: p.uid, access: 'meeting_coordinator' }));
-    const coordinatorResults = await this.accessCheckService.checkAccess(req, coordinatorChecks);
+    const coordinatorResults = strict
+      ? await this.accessCheckService.checkAccessStrict(req, coordinatorChecks)
+      : await this.accessCheckService.checkAccess(req, coordinatorChecks);
     return writerChecked.filter((p) => p.writer === true || coordinatorResults.get(`${p.uid}#meeting_coordinator`) === true);
+  }
+
+  /** `AccessCheckService.addProjectWriterToResources`, with a failed check rejecting rather than reading as "not a writer". */
+  private async addProjectWriterStrict(req: Request, projects: Project[]): Promise<(Project & { writer: boolean })[]> {
+    const results = await this.accessCheckService.checkAccessStrict(
+      req,
+      projects.map((project) => ({ resource: 'project', id: project.uid, access: 'writer_guard' }))
+    );
+    return projects.map((project) => ({ ...project, writer: results.get(`${project.uid}#writer_guard`) === true }));
   }
 
   /**

@@ -1,0 +1,49 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<div class="flex flex-col" data-testid="group-past-briefs">
+  @if (loading()) {
+    @for (n of [1, 2, 3]; track n) {
+      <div class="flex flex-col gap-[10px] py-[18px]">
+        <lfx-ui-skeleton width="160px" height="20px" />
+        <lfx-ui-skeleton height="14px" />
+        <lfx-ui-skeleton width="90%" height="14px" />
+      </div>
+    }
+  } @else if (error()) {
+    <lfx-ui-note variant="error" data-testid="group-past-briefs-error">
+      Couldn't load past briefs.
+      <lfx-ui-button note-action variant="secondary" (click)="onRetry()" data-testid="group-past-briefs-retry">Retry</lfx-ui-button>
+    </lfx-ui-note>
+  } @else {
+    @for (brief of briefs(); track brief.uid; let first = $first) {
+      <section
+        class="flex flex-col items-start gap-[10px] py-[18px]"
+        [class]="first ? '' : 'border-t border-ui-neutral-200'"
+        data-testid="group-past-briefs-entry">
+        <lfx-ui-badge variant="line" size="sm"
+          ><i slot="icon" class="fa-light fa-calendar" aria-hidden="true"></i>{{ brief.window_start | utcDateRange: brief.window_end }}</lfx-ui-badge
+        >
+        <p class="whitespace-pre-wrap break-words text-[14px] leading-[1.6] text-ui-neutral-700" [textContent]="brief.brief_text"></p>
+      </section>
+    }
+    @if (loadingMore()) {
+      <div class="flex items-center justify-center gap-[8px] py-[12px] text-[12px] text-ui-neutral-500" data-testid="group-past-briefs-loading-more">
+        <lfx-ui-spinner [size]="16" />Loading more…
+      </div>
+    } @else if (loadMoreError()) {
+      <lfx-ui-note variant="error" data-testid="group-past-briefs-more-error">
+        Couldn't load more briefs.
+        <lfx-ui-button note-action variant="secondary" (click)="retryLoadMore()" data-testid="group-past-briefs-more-retry">Retry</lfx-ui-button>
+      </lfx-ui-note>
+    } @else if (hasMore()) {
+      <!-- Loads the next page when it scrolls into view. -->
+      <div #end class="h-px" aria-hidden="true"></div>
+    } @else if (briefs().length === 0) {
+      <p class="py-[18px] text-[14px] text-ui-neutral-500" data-testid="group-past-briefs-empty">No past briefs yet.</p>
+    } @else {
+      <p class="py-[12px] text-center text-[12px] text-ui-neutral-400" data-testid="group-past-briefs-done">All {{ briefs().length }} briefs loaded</p>
+    }
+  }
+</div>

@@ -23,10 +23,28 @@ vi.mock('../controllers/events.controller', () => ({
     public getVisaLetter = eventsHandler;
     public getCertificate = eventsHandler;
     public getTravelFundOnlinePresence = eventsHandler;
+    public getTravelFundEmails = eventsHandler;
     public submitTravelFundApplication = eventsHandler;
+    public findOrganizationsByDomain = eventsHandler;
+    public createOrganization = eventsHandler;
+  },
+}));
+const registrationHandler = vi.fn((_req: express.Request, res: express.Response) => {
+  res.status(200).end();
+});
+vi.mock('../controllers/event-service-registration.controller', () => ({
+  EventServiceRegistrationController: class {
+    public getSetup = registrationHandler;
+    public register = registrationHandler;
+    public getStatus = registrationHandler;
+    public cancel = registrationHandler;
   },
 }));
 let impersonatingStub = false;
+const { orgCreateRateLimiter } = vi.hoisted(() => ({
+  orgCreateRateLimiter: vi.fn((_req: unknown, _res: unknown, next: () => void) => next()),
+}));
+vi.mock('../middleware/rate-limit.middleware', () => ({ orgCreateRateLimiter }));
 vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => impersonatingStub }));
 vi.mock('../services/logger.service', () => ({
   logger: {
@@ -107,8 +125,71 @@ describe('events router — travel fund application while impersonating', () => 
     expect(eventsHandler).toHaveBeenCalledTimes(1);
   });
 
+  it('reads the travel fund emails', async () => {
+    const res = await fetch(`${baseUrl}/api/events/travel-fund-emails`);
+
+    expect(res.status).toBe(200);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
+  });
+
   it('still reads the online presence while impersonating', async () => {
     const res = await fetch(`${baseUrl}/api/events/travel-fund-online-presence`);
+
+    expect(res.status).toBe(200);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('events router — native registration while impersonating', () => {
+  // The setup and status reads return the target's confirmation number (a check-in credential), so every register route refuses impersonation.
+  it.each([
+    ['GET', '/api/events/summit/register/setup'],
+    ['GET', '/api/events/summit/register/status/reg-1'],
+    ['POST', '/api/events/summit/register'],
+    ['DELETE', '/api/events/summit/register/reg-1'],
+  ])('refuses %s %s while impersonating, without reaching the controller', async (method, path) => {
+    const res = await fetch(`${baseUrl}${path}`, { method });
+
+    expect(res.status).not.toBe(200);
+    expect(registrationHandler).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['GET', '/api/events/summit/register/setup'],
+    ['GET', '/api/events/summit/register/status/reg-1'],
+    ['POST', '/api/events/summit/register'],
+    ['DELETE', '/api/events/summit/register/reg-1'],
+  ])('serves %s %s when not impersonating', async (method, path) => {
+    impersonatingStub = false;
+
+    const res = await fetch(`${baseUrl}${path}`, { method });
+
+    expect(res.status).toBe(200);
+    expect(registrationHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('events router — adding a company while impersonating', () => {
+  // The company is created in organization-service under the caller's identity, so an impersonated session can't add one (#7177).
+  it('refuses to create a company while impersonating', async () => {
+    const res = await fetch(`${baseUrl}/api/events/create-organization`, { method: 'POST' });
+
+    expect(res.status).not.toBe(200);
+    expect(eventsHandler).not.toHaveBeenCalled();
+  });
+
+  it('creates a company when not impersonating, through the per-user rate limit', async () => {
+    impersonatingStub = false;
+
+    const res = await fetch(`${baseUrl}/api/events/create-organization`, { method: 'POST' });
+
+    expect(res.status).toBe(200);
+    expect(orgCreateRateLimiter).toHaveBeenCalledTimes(1);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the domain check open while impersonating, since it only reads', async () => {
+    const res = await fetch(`${baseUrl}/api/events/organizations-by-domain?website=acme-motors.example`);
 
     expect(res.status).toBe(200);
     expect(eventsHandler).toHaveBeenCalledTimes(1);

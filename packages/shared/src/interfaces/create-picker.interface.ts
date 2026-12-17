@@ -50,3 +50,19 @@ export interface CreatePickerChildrenQuery {
   parentUid: string;
   artifactType: CreatableArtifactType;
 }
+
+/** One way to get create access, listed in the Create dialog's empty state when the user can create the chosen type nowhere. */
+export interface CreatePickerAccessStep {
+  /** Font Awesome class, such as `fa-light fa-key`. */
+  icon: string;
+  title: string;
+  description: string;
+}
+
+/** One row of the create picker's flat search results: the node, its icon, and the parent project shown after a group's name. */
+export interface CreatePickerSearchRow {
+  node: CreatePickerNode;
+  icon: string;
+  /** "— {project}" for a group, empty for a foundation or project. */
+  sub: string;
+}

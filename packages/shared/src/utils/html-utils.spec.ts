@@ -13,6 +13,7 @@ import {
   hasVisibleText,
   htmlClipboardToText,
   htmlTextExcerpt,
+  htmlToPlainText,
   plainTextToHtml,
   stripHtml,
   stripResourceLoadingHtml,
@@ -209,6 +210,17 @@ describe('stripHtml', () => {
     const depth = 200_000;
     expect(stripHtml(`${'<'.repeat(depth)}${'>'.repeat(depth)}`)).toBe('');
     expect(stripHtml(`text${'<'.repeat(depth)}`)).toBe(`text${'<'.repeat(depth)}`);
+  });
+});
+
+describe('htmlToPlainText', () => {
+  it('keeps paragraphs, line breaks and list items on their own lines', () => {
+    expect(htmlToPlainText('<p>First &amp; best.</p><p>Second<br>line</p><ul><li>One</li><li>Two</li></ul>')).toBe('First & best.\nSecond\nline\nOne\nTwo');
+  });
+
+  it('returns an empty string for null, and text unchanged', () => {
+    expect(htmlToPlainText(null)).toBe('');
+    expect(htmlToPlainText('plain')).toBe('plain');
   });
 });
 

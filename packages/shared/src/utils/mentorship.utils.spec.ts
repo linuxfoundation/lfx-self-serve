@@ -575,6 +575,11 @@ describe('toMentorshipEnrollCreateRequest', () => {
     expect(request.skills).toEqual(['Rust']);
   });
 
+  it('sends the accept mentor requests setting as the form holds it', () => {
+    expect(toMentorshipEnrollCreateRequest(validForm(), project).acceptMentorRequests).toBe(false);
+    expect(toMentorshipEnrollCreateRequest(validForm({ acceptMentorRequests: true }), project).acceptMentorRequests).toBe(true);
+  });
+
   it('ends each term on the last day of its end month and sends no id', () => {
     const [term] = toMentorshipEnrollCreateRequest(validForm(), project).terms;
 
@@ -650,6 +655,7 @@ describe('formFromMentorshipEnrollImport', () => {
       { id: 'imported-1', name: 'Essay', description: '', required: true, requireFile: false, custom: true, dueDate: '2027-01-15' },
     ],
     logoUrl: 'https://cdn.example/logo.png',
+    acceptMentorRequests: true,
   };
 
   it('copies the details, technologies and skills', () => {
@@ -667,6 +673,10 @@ describe('formFromMentorshipEnrollImport', () => {
       technologies: ['Go', 'Kubernetes'],
       skills: ['Java', 'Database'],
     });
+  });
+
+  it('starts the new program with mentor requests off, whatever the imported program has', () => {
+    expect(formFromMentorshipEnrollImport('mp_1', imported).acceptMentorRequests).toBe(false);
   });
 
   it('selects the standard prerequisites the program used and adds the rest as custom ones', () => {
@@ -807,6 +817,7 @@ describe('formFromMentorshipEnrollEdit', () => {
     skills: ['Java'],
     prerequisites: [],
     logoUrl: 'https://cdn.example/logo.png',
+    acceptMentorRequests: true,
   };
   const term: MentorshipProgramTerm = {
     id: 'term-uuid-1',
@@ -827,6 +838,16 @@ describe('formFromMentorshipEnrollEdit', () => {
     expect(form.logoFileName).toBe(MENTORSHIP_ENROLL_CURRENT_LOGO_LABEL);
     expect(form.logoPreviewUrl).toBe('https://cdn.example/logo.png');
     expect(form.termsAccepted).toBe(true);
+  });
+
+  it("keeps the program's accept mentor requests setting", () => {
+    expect(formFromMentorshipEnrollEdit(data, []).acceptMentorRequests).toBe(true);
+    expect(formFromMentorshipEnrollEdit({ ...data, acceptMentorRequests: false }, []).acceptMentorRequests).toBe(false);
+    // A template without the field reads as off, so the form never gets an undefined control value.
+    const withoutSetting: MentorshipEnrollImport = { ...data };
+    // @ts-expect-error -- models a template missing a required field
+    delete withoutSetting.acceptMentorRequests;
+    expect(formFromMentorshipEnrollEdit(withoutSetting, []).acceptMentorRequests).toBe(false);
   });
 
   it('leaves the logo empty for a program without one', () => {
@@ -1056,6 +1077,18 @@ describe('getMentorshipProgramDetailTabs', () => {
 
   it.each(['accepting', 'in-progress', 'upcoming', 'completed', 'rejected', 'hidden'] as const)('shows a %s program all four tabs in order', (status) => {
     expect(getMentorshipProgramDetailTabs(status).map((tab) => tab.value)).toEqual(['current-mentees', 'past-mentees', 'mentors', 'terms']);
+  });
+
+  it('adds Activity last, for a pending program too, only when the viewer may see it', () => {
+    expect(getMentorshipProgramDetailTabs('in-progress', true).map((tab) => tab.value)).toEqual([
+      'current-mentees',
+      'past-mentees',
+      'mentors',
+      'terms',
+      'activity',
+    ]);
+    expect(getMentorshipProgramDetailTabs('pending-review', true).map((tab) => tab.value)).toEqual(['terms', 'activity']);
+    expect(getMentorshipProgramDetailTabs('in-progress', false).map((tab) => tab.value)).not.toContain('activity');
   });
 });
 

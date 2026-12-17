@@ -12,12 +12,15 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { describe, expect, it } from 'vitest';
 
+import { ServiceValidationError } from '../errors';
+
 import {
   mapMentorshipAdminHeaderProgram,
   mapMentorshipAdminMentorRow,
   mapMentorshipAdminProgram,
   mapMentorshipAdminTermRow,
   mentorshipPublishedProgramStatus,
+  parseMentorshipMentorRequestsSetting,
 } from './mentorship-admin-program.helper';
 
 const upstream = (overrides: Partial<MentorshipUpstreamAdministeredProgram> = {}): MentorshipUpstreamAdministeredProgram => ({
@@ -246,9 +249,20 @@ describe('mapMentorshipAdminHeaderProgram', () => {
       projectName: 'Energy Project',
       status: 'in-progress',
       stats: { mentors: 2, mentees: 3, graduated: 1 },
+      acceptMentorRequests: false,
+      mentorRequestsOpen: false,
       createdOn: '2026-01-01T00:00:00Z',
       updatedOn: '2026-01-02T00:00:00Z',
     });
+  });
+
+  it('maps the accept mentor requests setting and whether requests are open', () => {
+    const base = header('published');
+    const program = (accept: boolean, open: boolean) =>
+      mapMentorshipAdminHeaderProgram({ ...base, program: { ...base.program, accept_mentor_requests: accept, mentor_requests_open: open } }).program;
+
+    expect(program(true, true)).toMatchObject({ acceptMentorRequests: true, mentorRequestsOpen: true });
+    expect(program(true, false)).toMatchObject({ acceptMentorRequests: true, mentorRequestsOpen: false });
   });
 
   it('leaves logoMissing to the list row, even for a pending program without a logo', () => {
@@ -381,5 +395,20 @@ describe('mapMentorshipAdminTermRow', () => {
 
   it('drops a deleted term', () => {
     expect(mapMentorshipAdminTermRow(termRow({ status: 'deleted' }))).toBeNull();
+  });
+});
+
+describe('parseMentorshipMentorRequestsSetting', () => {
+  it.each([true, false])('returns accept %s', (accept) => {
+    expect(parseMentorshipMentorRequestsSetting({ accept }, 'op')).toBe(accept);
+  });
+
+  it.each([
+    ['no body', undefined],
+    ['no accept', {}],
+    ['a string', { accept: 'true' }],
+    ['a number', { accept: 1 }],
+  ])('refuses %s', (_label, body) => {
+    expect(() => parseMentorshipMentorRequestsSetting(body, 'op')).toThrow(ServiceValidationError);
   });
 });

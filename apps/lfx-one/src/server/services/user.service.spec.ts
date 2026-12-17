@@ -409,6 +409,114 @@ describe('UserService profile visibility', () => {
 
       await expect(service.updateProfileVisibility(req, body)).rejects.toMatchObject({ statusCode: 500 });
     });
+
+    it('omits Name and AppName from the PATCH body to avoid upstream duplicate-name 409 (lfx-self-serve-ops#2459)', async () => {
+      mockProfile({ IsPublic: true });
+      routeGateway(pref(undefined, 'existing-id'));
+
+      await service.updateProfileVisibility(req, body);
+
+      const patchCall = gw.mock.calls.find((c) => c[2].method === 'PATCH' && c[1].includes('/preferences/existing-id'));
+      expect(patchCall).toBeDefined();
+      const patchBody = patchCall![2].body;
+      expect(patchBody).not.toHaveProperty('Name');
+      expect(patchBody).not.toHaveProperty('AppName');
+      expect(patchBody).toHaveProperty('Value');
+      expect(patchBody).toHaveProperty('Type', 'json');
+    });
+  });
+
+  describe('duplicate visibility preference self-healing (lfx-self-serve-ops#2459)', () => {
+    const body = { isPublic: true, sections: { basic: true } } as unknown as ProfileVisibilityUpdateRequest;
+
+    it('deletes duplicate rows and keeps the lowest-ID survivor on the write path', async () => {
+      mockProfile({ IsPublic: true });
+      const dup1 = pref(JSON.stringify({ basic: true }), 'aaa-keep');
+      const dup2 = pref(JSON.stringify({ basic: false }), 'zzz-dup');
+      gw.mockImplementation(async (_req, url, options) => {
+        const method = options.method ?? 'GET';
+        if (method === 'GET' && url.includes('/preferences')) {
+          return { Data: [dup1, dup2] };
+        }
+        if (method === 'DELETE' && url.includes('/preferences/zzz-dup')) {
+          return null;
+        }
+        return method === 'POST' ? { ID: 'created-id' } : null;
+      });
+
+      const result = await service.updateProfileVisibility(req, body);
+
+      expect(result.preferenceId).toBe('aaa-keep');
+      expect(gw.mock.calls.some((c) => c[2].method === 'DELETE' && c[1].includes('/preferences/zzz-dup'))).toBe(true);
+      expect(gw.mock.calls.some((c) => c[2].method === 'DELETE' && c[1].includes('/preferences/aaa-keep'))).toBe(false);
+    });
+
+    it('picks the same survivor regardless of response order (stable by ID)', async () => {
+      mockProfile({ IsPublic: true });
+      const dup1 = pref(JSON.stringify({ basic: false }), 'zzz-later');
+      const dup2 = pref(JSON.stringify({ basic: true }), 'aaa-first');
+      gw.mockImplementation(async (_req, url, options) => {
+        const method = options.method ?? 'GET';
+        if (method === 'GET' && url.includes('/preferences')) {
+          return { Data: [dup1, dup2] };
+        }
+        if (method === 'DELETE') {
+          return null;
+        }
+        return method === 'POST' ? { ID: 'created-id' } : null;
+      });
+
+      const result = await service.updateProfileVisibility(req, body);
+
+      expect(result.preferenceId).toBe('aaa-first');
+      expect(gw.mock.calls.some((c) => c[2].method === 'DELETE' && c[1].includes('/preferences/zzz-later'))).toBe(true);
+      expect(gw.mock.calls.some((c) => c[2].method === 'DELETE' && c[1].includes('/preferences/aaa-first'))).toBe(false);
+    });
+
+    it('still returns the preference and logs warnings when duplicate deletion fails', async () => {
+      mockProfile({ IsPublic: true });
+      const dup1 = pref(JSON.stringify({ basic: true }), 'aaa-keep');
+      const dup2 = pref(JSON.stringify({ basic: false }), 'zzz-dup');
+      gw.mockImplementation(async (_req, url, options) => {
+        const method = options.method ?? 'GET';
+        if (method === 'GET' && url.includes('/preferences')) {
+          return { Data: [dup1, dup2] };
+        }
+        if (method === 'DELETE') {
+          throw new MicroserviceError('forbidden', 403, 'DELETE_FAILED', { operation: 'delete_duplicate_visibility_preference', service: 'user_service' });
+        }
+        return null;
+      });
+
+      const result = await service.updateProfileVisibility(req, body);
+
+      expect(result.preferenceId).toBe('aaa-keep');
+      expect(logger.warning).toHaveBeenCalledWith(
+        req,
+        'delete_duplicate_visibility_preference',
+        expect.stringContaining('Failed to delete'),
+        expect.objectContaining({ duplicate_id: 'zzz-dup' })
+      );
+    });
+
+    it('does NOT issue DELETEs on the read path during impersonation', async () => {
+      const impersonatedReq = { apiGatewayToken: 'impersonator-gw-token', bearerToken: 'target-bearer-token' } as unknown as Request;
+      isImpersonating.mockReturnValue(true);
+      mockProfile({ IsPublic: true });
+      const dup1 = pref(JSON.stringify({ basic: true }), 'aaa-keep');
+      const dup2 = pref(JSON.stringify({ basic: false }), 'zzz-dup');
+      gw.mockImplementation(async (_req, _url, options) => {
+        const method = options.method ?? 'GET';
+        if (method === 'GET') {
+          return { Data: [dup1, dup2] };
+        }
+        return null;
+      });
+
+      await service.getProfileVisibility(impersonatedReq);
+
+      expect(gw.mock.calls.some((c) => c[2].method === 'DELETE')).toBe(false);
+    });
   });
 
   describe('updateProfileVisibility write ordering', () => {
@@ -991,6 +1099,75 @@ describe('UserService meeting fetch failure propagation (GH-4780)', () => {
   });
 });
 
+describe('UserService.getUserMeetings Upcoming filter — no cached occurrences (#7185)', () => {
+  // Legacy/v1 meetings (e.g. a Zoom-hosted v1_meeting) can carry a stale series `start_time` with
+  // no `occurrences` array at all. Me lens must fall back to the upstream-resolved
+  // `next_occurrence_start_time` the same way Project lens already does (meetings-dashboard
+  // component, PR #7158), instead of sinking the series on its stale `start_time`.
+  const req = {} as unknown as Request;
+  const pastStartTime = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
+  const futureNextOccurrence = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    getUsernameFromAuth.mockReset();
+    getEffectiveEmail.mockReset();
+    getUsernameFromAuth.mockResolvedValue(null);
+    getEffectiveEmail.mockReturnValue('');
+  });
+
+  function stubCollaborators(service: UserService): void {
+    Object.assign(service, {
+      meetingService: { getMeetingProjectName: async (_req: Request, items: Meeting[]) => items, getCommitteeNameMap: async () => new Map<string, string>() },
+      accessCheckService: {
+        addAccessToResources: async (_req: Request, items: Meeting[]) => items,
+        addPastMeetingSummaryAccessToResources: async (_req: Request, items: Meeting[]) => items,
+      },
+    });
+  }
+
+  it('keeps a recurring meeting with a stale start_time and no occurrences array when next_occurrence_start_time is still upcoming', async () => {
+    const meeting: Partial<Meeting> = {
+      id: 'v1_meeting:91031158397',
+      title: 'Legacy weekly sync',
+      start_time: pastStartTime,
+      next_occurrence_start_time: futureNextOccurrence,
+      duration: 60,
+      recurrence: { type: 2, repeat_interval: 1 },
+    };
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_meeting') return queryPage([meeting]);
+      return queryPage([]);
+    });
+    const service = new UserService();
+    stubCollaborators(service);
+
+    const result = await service.getUserMeetings(req);
+
+    expect(result.map((m) => m.id)).toEqual(['v1_meeting:91031158397']);
+  });
+
+  it('drops a recurring meeting with a stale start_time, no occurrences array, and no next_occurrence_start_time', async () => {
+    const meeting: Partial<Meeting> = {
+      id: 'v1_meeting:ended-series',
+      title: 'Cancelled weekly sync',
+      start_time: pastStartTime,
+      duration: 60,
+      recurrence: { type: 2, repeat_interval: 1 },
+    };
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_meeting') return queryPage([meeting]);
+      return queryPage([]);
+    });
+    const service = new UserService();
+    stubCollaborators(service);
+
+    const result = await service.getUserMeetings(req);
+
+    expect(result).toEqual([]);
+  });
+});
+
 describe('UserService.getPendingActions meeting rows (GH-3311)', () => {
   const req = {} as unknown as Request;
   const email = 'invitee@example.com';
@@ -1029,79 +1206,42 @@ describe('UserService.getPendingActions meeting rows (GH-3311)', () => {
   });
 });
 
-describe('UserService.getPendingActions formation items (GH-1956)', () => {
+describe('UserService.getPendingActions formation items (retired in #7028)', () => {
   const req = {} as unknown as Request;
   const email = 'assignee@example.com';
-
-  const formationRow = {
-    item_uid: 'item-1',
-    template_item_key: 'legal-review',
-    project_uid: 'project-1',
-    project_slug: 'acme-project',
-    project_name: 'Acme Project',
-    title: 'Complete legal review',
-    status: 'not_started',
-    is_gating: true,
-    due_date: null,
-    can_write: true,
-  };
-
   let service: UserService;
 
   beforeEach(() => {
     proxyRequest.mockReset();
-    getMyPendingInvitations.mockReset();
+    getMyPendingInvitations.mockReset().mockResolvedValue([]);
     getManagedPendingApplications.mockReset().mockResolvedValue([]);
-    getUsernameFromAuth.mockReset();
-    getMyFormationWork.mockReset();
-
+    getUsernameFromAuth.mockReset().mockResolvedValue('testuser');
+    getMyFormationWork.mockReset().mockResolvedValue({
+      formations: [],
+      items: [
+        {
+          item_uid: 'item-1',
+          title: 'Complete legal review',
+          project_uid: 'p-1',
+          project_slug: 'acme',
+          project_name: 'Acme',
+          status: 'not_started',
+          can_write: true,
+        },
+      ],
+      state: 'complete',
+    });
     proxyRequest.mockImplementation(() => queryPage([]));
-    getMyPendingInvitations.mockResolvedValue([]);
-    getUsernameFromAuth.mockResolvedValue('testuser');
-    getMyFormationWork.mockResolvedValue({ formations: [], items: [formationRow], state: 'complete' });
-
     service = new UserService();
   });
 
-  it('includes formation item actions, placed immediately after invitations, on the unscoped Me-lens path', async () => {
-    getMyPendingInvitations.mockResolvedValue([{ uid: 'invite-1', committee_uid: 'c-1', committee_name: 'Board' }]);
-
-    const actions = await service.getPendingActions(req, undefined, email, undefined);
-
-    expect(getMyFormationWork).toHaveBeenCalledWith(req, 'testuser', { includeFormations: false });
-    const types = actions.map((a) => a.type);
-    const invitationIndex = types.indexOf('Invitation');
-    const formationIndex = types.indexOf('FormationItem');
-    expect(formationIndex).toBeGreaterThan(-1);
-    expect(formationIndex).toBe(invitationIndex + 1);
-
-    const formationAction = actions[formationIndex];
-    expect(formationAction).toMatchObject({
-      formationItemUid: 'item-1',
-      formationProjectUid: 'project-1',
-      buttonText: 'View item',
-    });
-  });
-
-  it('does not call getMyFormationWork on a project/foundation-lens request', async () => {
-    await service.getPendingActions(req, 'project-1', email, 'acme-project');
-    expect(getMyFormationWork).not.toHaveBeenCalled();
-  });
-
-  it('degrades to no formation actions when the source errors, without failing the whole aggregation', async () => {
-    getMyFormationWork.mockRejectedValue(new Error('boom'));
-
-    const actions = await service.getPendingActions(req, undefined, email, undefined);
-
-    expect(actions.some((a) => a.type === 'FormationItem')).toBe(false);
-  });
-
-  it('skips the call when no username can be resolved from auth', async () => {
-    getUsernameFromAuth.mockResolvedValue(null);
-
-    await service.getPendingActions(req, undefined, email, undefined);
+  it('never reads formation checklist work and produces no FormationItem action, on the Me lens or a project lens', async () => {
+    const meLens = await service.getPendingActions(req, undefined, email, undefined);
+    const projectLens = await service.getPendingActions(req, 'project-1', email, 'acme-project');
 
     expect(getMyFormationWork).not.toHaveBeenCalled();
+    expect(meLens.some((action) => (action.type as string) === 'FormationItem')).toBe(false);
+    expect(projectLens.some((action) => (action.type as string) === 'FormationItem')).toBe(false);
   });
 });
 
@@ -1551,7 +1691,7 @@ describe('UserService.getPendingActions managed applications (GH-3131)', () => {
     reviewer_notes: 'private notes',
     reason: 'private reason',
   }));
-  const expectedTypes = ['Invitation', 'FormationItem', ...applications.map(() => 'JoinApplication'), 'RSVP', 'Vote', 'Survey'];
+  const expectedTypes = ['Invitation', ...applications.map(() => 'JoinApplication'), 'RSVP', 'Vote', 'Survey'];
   let service: UserService;
 
   function routeSources(failedType?: string): void {
@@ -1590,21 +1730,6 @@ describe('UserService.getPendingActions managed applications (GH-3131)', () => {
     getMyPendingInvitations.mockReset().mockResolvedValue([{ uid: 'invite', committee_uid: 'committee', committee_name: 'Board' }]);
     getUsernameFromAuth.mockReset().mockResolvedValue('testuser');
     getEffectiveEmail.mockReset().mockReturnValue(email);
-    getMyFormationWork.mockReset().mockResolvedValue({
-      formations: [],
-      items: [
-        {
-          item_uid: 'item',
-          title: 'Legal review',
-          project_uid: 'project',
-          project_slug: 'project',
-          project_name: 'Project',
-          status: 'not_started',
-          can_write: true,
-        },
-      ],
-      state: 'complete',
-    });
     routeSources();
     service = new UserService();
   });
@@ -1651,9 +1776,8 @@ describe('UserService.getPendingActions managed applications (GH-3131)', () => {
     expect(actions.map((action) => action.type)).toEqual(expectedTypes.filter((type) => type !== 'JoinApplication'));
   });
 
-  it.each(['Invitation', 'FormationItem', 'RSVP', 'Vote', 'Survey'])('retains applications and healthy sources when %s fails', async (failed) => {
+  it.each(['Invitation', 'RSVP', 'Vote', 'Survey'])('retains applications and healthy sources when %s fails', async (failed) => {
     if (failed === 'Invitation') getMyPendingInvitations.mockRejectedValue(new Error('invitations unavailable'));
-    else if (failed === 'FormationItem') getMyFormationWork.mockRejectedValue(new Error('formation unavailable'));
     else if (failed === 'RSVP') routeSources('v1_meeting_rsvp');
     else if (failed === 'Vote') routeSources('vote_response');
     else routeSources('survey_response');
@@ -1810,6 +1934,51 @@ describe('UserService.attachPastMeetingArtifacts', () => {
       [true, 'https://zoom.example/rec/1', true],
       [false, undefined, false],
     ]);
+  });
+
+  it("flags an organizer's deleted recording and summary instead of offering them", async () => {
+    const deletedAt = '2026-12-07T12:00:00Z';
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_past_meeting_recording') {
+        return queryPage([
+          {
+            meeting_and_occurrence_id: 'm1:1',
+            deleted_at: deletedAt,
+            sessions: [{ uuid: 's', start_time: yesterday, total_size: 1, share_url: 'https://zoom.example/rec/1' }],
+          },
+        ]);
+      }
+      if (params?.type === 'v1_past_meeting_summary')
+        return queryPage([
+          { id: 'summary-1', meeting_and_occurrence_id: 'm1:1', content: 'Notes', approved: false, requires_approval: true, deleted_at: deletedAt },
+        ]);
+      return queryPage([]);
+    });
+    const rows = [{ id: 'past-uid-1', meeting_and_occurrence_id: 'm1:1', start_time: yesterday, organizer: true }] as unknown as PastMeeting[];
+
+    await new UserService().attachPastMeetingArtifacts(req, rows, 'get_past_meetings');
+
+    expect(rows[0]).toMatchObject({ recording_deleted: true, has_recording: false, ai_summary_deleted: true, has_ai_summary: false });
+    expect(rows[0].recording_share_url).toBeUndefined();
+    expect(rows[0].ai_summary_uid).toBeUndefined();
+    expect(rows[0].ai_summary_awaiting_approval).toBeUndefined();
+  });
+
+  it('leaves the deleted flags off a meeting whose artifacts are intact', async () => {
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_past_meeting_recording') {
+        return queryPage([
+          { meeting_and_occurrence_id: 'm1:1', sessions: [{ uuid: 's', start_time: yesterday, total_size: 1, share_url: 'https://zoom.example/rec/1' }] },
+        ]);
+      }
+      return queryPage([]);
+    });
+    const rows = [{ id: 'past-uid-1', meeting_and_occurrence_id: 'm1:1', start_time: yesterday }] as unknown as PastMeeting[];
+
+    await new UserService().attachPastMeetingArtifacts(req, rows, 'get_past_meetings');
+
+    expect(rows[0].recording_deleted).toBeUndefined();
+    expect(rows[0].ai_summary_deleted).toBeUndefined();
   });
 
   it('makes no request for rows without an occurrence id', async () => {

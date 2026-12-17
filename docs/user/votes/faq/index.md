@@ -4,7 +4,7 @@ description: Frequently asked questions about creating, voting on, and managing 
 audience: [all]
 product_area: Votes
 tags: [votes, faq, governance, elections, abstain, results, present, clone, cancel, email]
-last_updated: 2026-12-05
+last_updated: 2026-12-16
 intercom_collection: Votes
 ---
 
@@ -24,7 +24,7 @@ You don't need the email to vote. Go to **Me → Votes** to see every vote you'r
 
 ## Can I change my vote after submitting?
 
-It depends on the vote. When its creator allows changes (the default), you can change your choices, comment or abstention until the vote ends: go to **Me → Votes**, select **Review**, edit your recorded ballot and select **Update Vote**, or use your personalized ballot link if you received one. When the creator turned changes off, your ballot is final once you submit it. You see a notice saying so before you submit, and the **Review** drawer says **Your vote is final and can't be changed.** and keeps your recorded ballot read-only. If the vote has ended or you've been removed from it, LFX Self Serve tells you so and your ballot can't be changed. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
+It depends on your ballot. Go to **Me → Votes** and select **Review** to open your recorded ballot. If **Update Vote** is available, edit your choices, comment or abstention, then select it to resubmit. You can also use your personalized ballot link if it allows changes. If the creator turned changes off or your ballot can't be edited, you can review it without changing it. If the vote has ended or you've been removed from it, LFX Self Serve tells you so and your ballot can't be changed. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
 
 The creator's management page has no ballot-changing controls. Invited voters who also manage the vote must use **Me → Votes → Review** to change their own ballot. Management access does not allow changing anyone else's ballot. In the Me-lens **Review** drawer, and on personalized links for named votes, a comment-only change preserves your recorded ranking; include previously unranked options in a ranked multiple-selection question only by selecting **Add to ranking**. Pseudo-anonymous links do not prefill previous answers: enter your intended choices again. To replace a recorded ranked single-selection abstention, clear **Abstain from this vote**, then select **Rank all options** and reorder.
 
@@ -89,7 +89,7 @@ Select **⋮ → Clone**. The questions and settings are copied into a new **Cre
 
 ## Why can't I see a vote I should be able to vote in?
 
-Go to **Me → Votes**. It lists every vote you are invited to across all your projects and foundations, so you don't need to switch to a project or foundation lens to vote. The list opens on the **Active** tab; select **All** or **Ended** to see your other votes. The Project and Foundation **Votes** dashboards are for managing votes.
+Go to **Me → Votes**. It lists every vote you are invited to across all your projects and foundations, so you don't need to switch to a project or foundation lens to vote. The list opens on the **Active** tab; select **All** or **Ended** to see your other votes, or **Voted** or **Not Voted** to see the votes you have or haven't voted on. The Project and Foundation **Votes** dashboards are for managing votes.
 
 If the vote isn't listed in **Me → Votes**, you may not be in its **Eligible Participants**. Contact the person managing the vote or your project administrator.
 

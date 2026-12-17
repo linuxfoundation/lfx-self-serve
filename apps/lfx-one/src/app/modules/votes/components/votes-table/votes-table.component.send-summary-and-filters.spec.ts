@@ -8,7 +8,7 @@ import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { MyVotesQuickFilter, PollStatus, VoteResponseStatus } from '@lfx-one/shared';
-import { PollType } from '@lfx-one/shared/enums';
+import { PollType, VoteSort } from '@lfx-one/shared/enums';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
 import { VoteService } from '@services/vote.service';
@@ -23,6 +23,9 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { SendVoteSummaryResponse, VoteSummaryPreviewResponse } from '@lfx-one/shared/interfaces';
 import { VoteSummarySendService } from '@services/vote-summary-send.service';
 import { VoteSummaryDialogComponent } from '../vote-summary-dialog/vote-summary-dialog.component';
+
+@Component({ selector: 'lfx-votes-table-response-state', template: '', providers: [ConfirmationService, DialogService] })
+class ResponseStateVotesTableComponent extends VotesTableComponent {}
 
 @Component({
   selector: 'lfx-summary-test-host',
@@ -55,7 +58,7 @@ describe('VotesTableComponent — personal summary filters', () => {
       },
     });
     await TestBed.configureTestingModule({
-      imports: [VotesTableComponent, SummaryHostComponent],
+      imports: [VotesTableComponent, ResponseStateVotesTableComponent, SummaryHostComponent],
       providers: [
         provideRouter([]),
         provideNoopAnimations(),
@@ -78,8 +81,8 @@ describe('VotesTableComponent — personal summary filters', () => {
     fixture.detectChanges();
     await fixture.whenStable();
   }
-  async function render(): Promise<void> {
-    const rendered = TestBed.createComponent(VotesTableComponent);
+  async function render(stateOnly = false): Promise<void> {
+    const rendered = TestBed.createComponent(stateOnly ? ResponseStateVotesTableComponent : VotesTableComponent);
     fixture = rendered;
     table = rendered.componentInstance;
     rendered.componentRef.setInput('votes', VOTES);
@@ -248,6 +251,120 @@ describe('VotesTableComponent — personal summary filters', () => {
     expect(table.searchForm.controls.search.value).toBe('Board');
     await settle(true);
     expect(rows()).toEqual(['other']);
+  });
+
+  describe('Voted / Not Voted response tabs (#6940)', () => {
+    const RESPONSE_VOTES = [
+      vote('voted-active', { response_status: VoteResponseStatus.RESPONDED }),
+      vote('voted-ended', { status: PollStatus.ENDED, response_status: VoteResponseStatus.RESPONDED }),
+      vote('voted-other', { committee_name: 'Other Group', response_status: VoteResponseStatus.RESPONDED }),
+      vote('voted-budget', { name: 'Budget', response_status: VoteResponseStatus.RESPONDED, poll_type: PollType.INSTANT_RUNOFF_VOTE }),
+      vote('pending-active'),
+      vote('pending-ended', { status: PollStatus.ENDED }),
+      vote('unknown-active', { response_status: undefined }),
+      vote('unknown-ended', { status: PollStatus.ENDED, response_status: undefined }),
+    ];
+
+    async function renderResponses(votes = RESPONSE_VOTES, stateOnly = false): Promise<void> {
+      await render(stateOnly);
+      fixture.componentRef.setInput('showResponseTabs', true);
+      fixture.componentRef.setInput('votes', votes);
+      await settle(true);
+    }
+    const statuses = (): string[] => table['displayedVotes']().map((row) => `${row.uid}:${row.status}`);
+
+    it('shows voted and not-voted rows across active and ended votes, each keeping its status, and never unknown rows', async () => {
+      await renderResponses();
+      await tab('voted');
+      expect(statuses()).toEqual(['voted-active:active', 'voted-budget:active', 'voted-other:active', 'voted-ended:ended']);
+      await tab('not_voted');
+      expect(statuses()).toEqual(['pending-active:active', 'pending-ended:ended']);
+      await tab('all');
+      expect(rows()).toEqual(expect.arrayContaining(['unknown-active', 'unknown-ended']));
+    });
+
+    it('combines response tabs with search, Group, Voting Type and sort', async () => {
+      await renderResponses();
+      await tab('voted');
+      // Closing latest puts active and ended votes in one bucket; equal deadlines then fall back to uid order.
+      table['onSortSelect'](VoteSort.CLOSING_LATEST);
+      await settle();
+      expect(rows()).toEqual(['voted-active', 'voted-budget', 'voted-ended', 'voted-other']);
+      table.searchForm.patchValue({ search: 'board', group: 'Alpha Group' });
+      await settle(true);
+      expect(rows()).toEqual(['voted-active', 'voted-ended']);
+      table.searchForm.patchValue({ search: '', group: null, pollType: PollType.INSTANT_RUNOFF_VOTE });
+      await settle(true);
+      expect(rows()).toEqual(['voted-budget']);
+    });
+
+    it('emits no lifecycle status for a response tab (state only)', async () => {
+      await renderResponses(RESPONSE_VOTES, true);
+      const emitted: (PollStatus | null)[] = [];
+      table.filtersChange.subscribe((state) => emitted.push(state.status));
+      // Response tabs carry status null, never a personal-response id as a lifecycle status.
+      for (const status of [PollStatus.ENDED, 'voted', PollStatus.ACTIVE, 'not_voted']) {
+        table.statusTab.set(status);
+        await settle();
+      }
+      expect(emitted).toEqual([PollStatus.ENDED, null, PollStatus.ACTIVE, null]);
+    });
+
+    it('shows response-specific empty states, and the filters copy once another filter applies', async () => {
+      await renderResponses([vote('unknown', { response_status: undefined })]);
+      await tab('voted');
+      expect(emptyState()?.textContent).toContain("No votes you've voted on");
+      expect(emptyState()?.textContent).toContain('Votes you have voted on, including abstentions, will appear here.');
+      await tab('not_voted');
+      expect(emptyState()?.textContent).toContain('No votes without your vote');
+      expect(emptyState()?.textContent).toContain("Votes you haven't voted on will appear here.");
+      table.searchForm.controls.search.setValue('absent');
+      await settle(true);
+      expect(emptyState()?.textContent).toContain('No votes match your filters');
+    });
+
+    it('uses a neutral details action for unknown active responses without changing known or ended actions', async () => {
+      await renderResponses();
+      await tab('all');
+      const viewed: string[] = [];
+      table.viewVote.subscribe((uid) => viewed.push(uid));
+      const button = (uid: string): HTMLButtonElement | null => fixture.nativeElement.querySelector(`[data-testid="votes-cast-${uid}"] button`);
+      expect(button('pending-active')?.textContent).toContain('Vote');
+      expect(button('voted-active')?.textContent).toContain('Review');
+      expect(button('unknown-active')?.textContent).toContain('View details');
+      button('unknown-active')!.click();
+      expect(viewed).toEqual(['unknown-active']);
+      expect(button('unknown-ended')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-results-unknown-ended"]')?.textContent).toContain('Results');
+    });
+
+    it('keeps hidden response selections and emitted lifecycle filters valid (state only)', async () => {
+      await renderResponses(RESPONSE_VOTES, true);
+      table.statusTab.set('voted');
+      await settle();
+      const emitted: (PollStatus | null)[] = [];
+      table.filtersChange.subscribe((state) => emitted.push(state.status));
+      fixture.componentRef.setInput('showResponseTabs', false);
+      await settle();
+      expect(table.statusTab()).toBe('all');
+      table.statusTab.set('not_voted');
+      await settle();
+      expect(table.statusTab()).toBe('all');
+      // Voted, Not Voted and All share the same null lifecycle filter and default sort; identical filter states are not re-emitted.
+      expect(emitted).toEqual([]);
+      table.statusTab.set(PollStatus.ACTIVE);
+      await settle();
+      expect(emitted.at(-1)).toBe(PollStatus.ACTIVE);
+    });
+
+    it('offers only Results on an ended vote the viewer did not vote on', async () => {
+      await renderResponses();
+      await tab('not_voted');
+      const button = (id: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+      expect(button('votes-results-pending-ended')?.textContent).toContain('Results');
+      expect(button('votes-cast-pending-ended')).toBeNull();
+      expect(button('votes-cast-pending-active')?.textContent).toContain('Vote');
+    });
   });
 
   describe('Voting Type filter (#6361)', () => {

@@ -12,7 +12,15 @@ import { MessageService } from 'primeng/api';
 import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
-import { SEED_KEYWORD, seedChannel, stubCreativeLibraryUpload, STATE_ONLY, tabComponentUnderTest, trackStateOnlyTests } from './implementation-tab.spec-helper';
+import {
+  giveDemandGenAudience,
+  SEED_KEYWORD,
+  seedChannel,
+  STATE_ONLY,
+  stubCreativeLibraryUpload,
+  tabComponentUnderTest,
+  trackStateOnlyTests,
+} from './implementation-tab.spec-helper';
 
 stubCreativeLibraryUpload();
 trackStateOnlyTests();
@@ -149,6 +157,20 @@ describe('ImplementationTabComponent demand gen capability gate', () => {
     fixture.detectChanges();
 
     expect(c['campaignNames']()).toHaveLength(2);
+  });
+
+  /** #7126: the event's year, from the brief's dates, reaches the previewed name and the request alike. */
+  it('puts the event year from the brief dates in the previewed name and the request', STATE_ONLY, () => {
+    fixture.componentRef.setInput('briefData', {
+      eventDetails: { name: 'KubeCon EU', slug: 'kubecon-eu', registrationUrl: 'https://example.com', countryCode: 'ES', dates: 'March 23-26, 2027' },
+      selectedPlatforms: ['google-ads'],
+      keywords: [SEED_KEYWORD],
+    } as unknown as CampaignBriefOutput);
+    fixture.detectChanges();
+
+    const c = fixture.componentInstance as unknown as Record<string, any>;
+    expect(c['campaignNames']()[0]).toContain('Events | KubeCon EU 2027 | EMEA |');
+    expect(c['buildCreateRequest'](['google-ads']).eventYear).toBe('2027');
   });
 
   /**
@@ -544,6 +566,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
    */
   it('lets search combined with demand gen through once the cutover owns the create, one campaign each', STATE_ONLY, () => {
     const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, { demandGen: true, googleChannels: true, googleCreative: true });
+    giveDemandGenAudience(c);
 
     expect(c['canSubmit']()).toBe(true);
   });
@@ -735,8 +758,19 @@ describe('ImplementationTabComponent google channels capability gate', () => {
 
       expect(c['campaignNames']()).toEqual([
         'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU',
-        'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | Display | CNCF | MoFU',
+        'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Display | CNCF | MoFU',
       ]);
+    });
+
+    it('puts the Targeting choice in every previewed name and in the create request (#7193)', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
+      c['campaignForm'].patchValue({ eventName: 'KubeCon + CloudNativeCon Europe 2027', countryCode: 'ES' });
+      expect(c['buildCreateRequest'](['google-ads']).googleTargeting).toBeUndefined();
+
+      c['campaignForm'].controls.googleTargeting.setValue('retargeting');
+
+      expect(c['campaignNames']().every((name: string) => name.includes('| Conversions | Retargeting |'))).toBe(true);
+      expect(c['buildCreateRequest'](['google-ads']).googleTargeting).toBe('retargeting');
     });
 
     it('holds Create with the reason while the split does not add up to 100%', () => {
@@ -784,6 +818,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
 
     it('sends one create per type in order, each with its budget share, and shows a mixed outcome', STATE_ONLY, () => {
       const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      giveDemandGenAudience(c);
       const created = { platform: 'google-ads', campaignId: 'g-1' } as unknown as CampaignCreateResponse['campaigns'][number];
       const create = vi
         .spyOn(TestBed.inject(CampaignService), 'createCampaign')
@@ -803,6 +838,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
 
     it('stops at the first refused create, so no later type goes without the other platforms', STATE_ONLY, () => {
       const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      giveDemandGenAudience(c);
       const create = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: '', error: 'refused upstream' }));
       // jsdom has no scrollIntoView; the reveal itself is covered by the create-failures spec.
       vi.spyOn(c as unknown as { revealCreateMessage: () => void }, 'revealCreateMessage').mockImplementation(() => undefined);
@@ -820,6 +856,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
 
     it('writes nothing from a run a reset has moved past', STATE_ONLY, () => {
       const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      giveDemandGenAudience(c);
       const answer = new Subject<{ jobId: string; error?: string }>();
       vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(answer);
 

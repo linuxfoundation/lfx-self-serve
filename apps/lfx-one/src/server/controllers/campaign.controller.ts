@@ -5,19 +5,35 @@
 // re-exports `form.utils`, which imports `@angular/forms`. A server spec that pulls the
 // barrel in dies with "PlatformLocation needs to be compiled using the JIT compiler".
 // Verified by switching to the barrel and watching the suite fail.
+import { campaignListBriefScope } from '@lfx-one/shared/utils/campaign-capability-read.utils';
+import { parseBriefMergeQuery } from '@lfx-one/shared/utils/campaign-brief-merge.utils';
 import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeDisplayText, stripResourceLoadingHtml } from '@lfx-one/shared/utils/html-utils';
+import { campaignAbandonSaved } from '@lfx-one/shared/utils/campaign-abandon.utils';
+import { normalizeDriveShareLink } from '@lfx-one/shared/utils/drive-link.utils';
+import { isUuid } from '@lfx-one/shared/utils/string.utils';
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
+import {
+  isCampaignEmailHeroImageMimeType,
+  normalizeCampaignEmailHeroAlt,
+  sniffCampaignEmailHeroImageMimeType,
+} from '@lfx-one/shared/utils/campaign-email-hero-image.utils';
 import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsors } from '@lfx-one/shared/utils/campaign.utils';
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
+import { refineKeywordsRequired } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
-import { googleCampaignConventionName } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import {
+  googleCampaignConventionName,
+  googleDemandGenAdGroupNameField,
+  googleDemandGenSingleAdGroupBoundName,
+} from '@lfx-one/shared/utils/campaign-google-name.utils';
 import { googleSearchKeywordGroups } from '@lfx-one/shared/utils/campaign-google-keyword-groups.utils';
 import {
   googleSharedNegativeKeywordListsPayload,
   googleSharedNegativeKeywordListsRefusal,
   isGoogleSharedNegativeKeywordListResourceName,
 } from '@lfx-one/shared/utils/campaign-google-shared-negative-lists.utils';
-import { twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
+import { normalizeTwitterGeoTargets, twitterGeoTargetsRefusal, twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
+import { twitterGoalRefusal, twitterWebsiteConversionsForCaller } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
 import { resolveLinkedInTargetingProfileId, roundUsdToCentsLikeGo } from '@lfx-one/shared/utils/campaign-linkedin.utils';
 import { correctLinkedInGeoTargets, linkedInConfigKeyRefusal } from '@lfx-one/shared/utils/campaign-linkedin-config.utils';
 import { linkedInGeoSearchLocations, linkedInGeoSearchQueryRefusal } from '@lfx-one/shared/utils/campaign-linkedin-geo.utils';
@@ -64,6 +80,7 @@ import {
   googleDisplayDemographicsRefusal,
   googleObservedDemographicsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-demographics.utils';
+import { campaignCreateNegativeKeywordsRefusal } from '@lfx-one/shared/utils/campaign-create-negative-keywords.utils';
 import {
   googleAdditionalSearchAdsRefusal,
   googleCreateNegativeKeywordsRefusal,
@@ -77,11 +94,7 @@ import {
   googlePerformanceMaxSearchThemesRefusal,
   googlePerformanceMaxShortDescriptionMissing,
 } from '@lfx-one/shared/utils/campaign-google-creative.utils';
-import {
-  googleDemandGenAdGroupsRefusal,
-  googleDemandGenAdsRefusal,
-  googleDemandGenSingleAdGroupName,
-} from '@lfx-one/shared/utils/campaign-google-demand-gen-ad-groups.utils';
+import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-ad-groups.utils';
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
 import {
   googleDisplayAudiencesCarried,
@@ -90,7 +103,11 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-display-audiences.utils';
 import { googleExcludedPlacementsRefusal } from '@lfx-one/shared/utils/campaign-google-placements.utils';
 import { googleDemandGenVideoCreativeRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-video.utils';
-import { googleCampaignAudienceSegmentFault, googleCampaignAudienceSegmentsRefusal } from '@lfx-one/shared/utils/campaign-google-user-lists.utils';
+import {
+  googleCampaignAudienceSegmentFault,
+  googleCampaignAudienceSegmentsRefusal,
+  googleSearchExcludedUserListsRefusal,
+} from '@lfx-one/shared/utils/campaign-google-user-lists.utils';
 import {
   compactMetaAudienceTargeting,
   metaAudienceTargetingRefusal,
@@ -258,6 +275,7 @@ import {
   GOOGLE_ADS_CUSTOM_AUDIENCE_RESOURCE_PATTERN,
   GOOGLE_ADS_GEO_SEARCH_BOUNDS,
   GOOGLE_ADS_GEO_SEARCH_COUNTRY_PATTERN,
+  GOOGLE_ADS_MONITOR_ACCOUNT_ID_PATTERN,
   GOOGLE_ADS_GEO_SUGGESTION_ID_PATTERN,
   GOOGLE_ADS_CONVERSION_ACTION_ID_PATTERN,
   GOOGLE_ADS_CONVERSION_ACTION_RESOURCE_PATTERN,
@@ -295,6 +313,8 @@ import {
   GOOGLE_AUDIENCES_RESTRICTED_CODE,
   GOOGLE_AUDIENCES_RESTRICTED_MESSAGE,
   GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE_CODE,
+  NEWSLETTER_BRIEF_UNCONFIRMED_CODE,
+  NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
   GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE_MESSAGE,
   GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_CODE,
   GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_MESSAGE,
@@ -411,6 +431,7 @@ import {
   REDDIT_ADS_MONITOR_ACCOUNT_ID_PATTERN,
   TOGGLEABLE_CAMPAIGN_PLATFORMS,
   TWITTER_ADS_MONITOR_ACCOUNT_ID_PATTERN,
+  TWITTER_GOAL_WEBSITE_CONVERSIONS,
   TWITTER_MAX_BUDGET,
   VALID_CAMPAIGN_BID_TYPES,
   VALID_CAMPAIGN_BUDGET_TYPES,
@@ -434,6 +455,7 @@ import {
   META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE,
   META_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS,
+  TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS,
   REDDIT_PIXELS_ACCESS_ERRORS,
   LINKEDIN_MARKETING_OPS_ACCESS_ERRORS,
   LINKEDIN_GEO_SEARCH_BUSY_MESSAGE,
@@ -449,6 +471,13 @@ import {
   META_LEAD_FORMS_RESTRICTED_MESSAGE,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
+  CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES,
+  CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
+  NEWSLETTER_BODY_IMAGE_LIMIT,
+  CAMPAIGN_ABANDON_NOT_SERVED_CODE,
+  CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
@@ -482,6 +511,10 @@ import {
   CampaignServiceClient,
   canCreateMetaInstagramDsa,
   canCreateMicrosoftSchedule,
+  canSetMicrosoftNegativeKeywords,
+  canSetTwitterGeoTargets,
+  canSetTwitterWebsiteConversions,
+  twitterWebEventTag,
   canCreateTwitter,
   canCreateWithAudienceSegments,
   canCreateWithBidding,
@@ -534,6 +567,7 @@ import {
   canListRedditPixels,
   canSetRedditConversionPixel,
   canUseGoogleCreativeAssets,
+  canUseHubSpotCreativeAssets,
   canUseLinkedInCreativeAssets,
   canUseMetaCreativeAssets,
   canUseMicrosoftCreativeAssets,
@@ -925,7 +959,8 @@ export class CampaignController {
       return;
     }
 
-    if (!body.currentKeywords || !Array.isArray(body.currentKeywords) || body.currentKeywords.length === 0) {
+    // An X-only brief (#7017) has no generated keywords, so its refine sends an empty list (`refineKeywordsRequired`).
+    if (!body.currentKeywords || !Array.isArray(body.currentKeywords) || (refineKeywordsRequired(body.platforms) && body.currentKeywords.length === 0)) {
       const validationError = ServiceValidationError.forField('currentKeywords', 'currentKeywords must be a non-empty array', {
         operation: 'campaign_refine_brief',
         service: 'campaign_controller',
@@ -1053,7 +1088,10 @@ export class CampaignController {
       const carriesList = (raw: unknown): boolean => raw !== undefined && raw !== null && !(Array.isArray(raw) && raw.length === 0);
       const carriesAdGroupSegments = carriesList(body?.audienceSegments as unknown);
       const carriesCampaignSegments = carriesList(body?.campaignAudienceSegments as unknown);
-      const carriesSegments = carriesAdGroupSegments || carriesCampaignSegments;
+      // The Search campaign's excluded user lists (#7134), which campaign-service gates on the same relation
+      // (lfx-v2-campaign-service#765).
+      const carriesSearchExclusions = carriesList(body?.searchExcludedAudienceSegments as unknown);
+      const carriesSegments = carriesAdGroupSegments || carriesCampaignSegments || carriesSearchExclusions;
       if (googleImplied && carriesSegments) {
         const access = await this.googleMarketingOpsAccess(req, projectSlug, 'check_google_audience_segments_access', 'audience segments');
         if (access !== 'granted') {
@@ -1254,7 +1292,10 @@ export class CampaignController {
       // form never sends them in that state (`googleAudienceSegmentsEnabled` is false there), but a
       // capability read and a create can land on pods with different flags mid-rollout.
       if (googleImplied && carriesSegments && !canCreateWithAudienceSegments()) {
-        const field = carriesAdGroupSegments ? 'audienceSegments' : 'campaignAudienceSegments';
+        // The field the caller actually sent, the observed ones first (#7134: exclusions alone name themselves).
+        let field = 'searchExcludedAudienceSegments';
+        if (carriesAdGroupSegments) field = 'audienceSegments';
+        else if (carriesCampaignSegments) field = 'campaignAudienceSegments';
         next(
           ServiceValidationError.forField(field, `Google audience segments are not enabled on this deployment; omit ${field}`, {
             operation: 'campaign_create',
@@ -1496,6 +1537,20 @@ export class CampaignController {
         return;
       }
 
+      // Microsoft's create-time negatives (#7011), refused rather than dropped while this deployment cannot send them,
+      // and held to campaign-service's rules (`microsoft.ValidateNegativeKeywords`) so a bad list is this request's 400
+      // rather than a failed job.
+      const microsoftNegativesRefusal = this.microsoftNegativeKeywordsRefusal(body);
+      if (microsoftNegativesRefusal !== null) {
+        next(
+          ServiceValidationError.forField('microsoftConfig.negativeKeywords', microsoftNegativesRefusal, {
+            operation: 'campaign_create',
+            service: 'campaign_controller',
+          })
+        );
+        return;
+      }
+
       // Reddit's config refusals (#6108 rows 1-3 and 5-9, plus `bidding`, the uploaded image and the per-campaign pixel):
       // each feature refused, never dropped, while this deployment cannot send it, and held to campaign-service's rules,
       // in its PreflightCreate order. Only for a create that selects Reddit: campaign-service pre-checks and dispatches
@@ -1526,6 +1581,12 @@ export class CampaignController {
       }
       if (redditConfigNamesCustomAudiences(body?.redditConfig)) {
         await this.requireMarketingOpsAccess(req, projectSlug, 'campaign_create', 'the Reddit custom audiences', REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS);
+      }
+      // X website conversions (#7021): `buildTwitterConfig` fills the shared X account's web event tag, which
+      // campaign-service accepts only from `global_marketing_ops` on the project (403), so the same check is made here,
+      // before anything is queued, and never passes on a check that failed (503).
+      if (this.twitterConfigAsksForConversions(body)) {
+        await this.requireMarketingOpsAccess(req, projectSlug, 'campaign_create', 'X website conversions', TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS);
       }
 
       // Any top-level or variant LinkedIn key the create route does not check is refused before any LinkedIn
@@ -1700,9 +1761,9 @@ export class CampaignController {
       const metaFormat = this.metaFormatToForward(body);
       // The Meta Instant Form of a `leads` create (#5940), or none. See `metaLeadFormToForward`.
       const metaLeadFormIdToSend = await this.metaLeadFormToForward(req, projectSlug, body);
-      // The addresses a NEWSLETTER brief's notes carry, or null for every other create. See
-      // `emailNoteLinksToVouch`.
-      const emailNoteLinks = await this.emailNoteLinksToVouch(req, projectSlug, briefId, body);
+      // The addresses a NEWSLETTER brief's notes carry, or null for every other create, and
+      // whether the stored brief was read as a newsletter. See `emailNoteLinksToVouch`.
+      const { noteLinks: emailNoteLinks, storedIsNewsletter } = await this.emailNoteLinksToVouch(req, projectSlug, briefId, body);
       const configEnvelope = this.createConfigEnvelope(
         body,
         linkedInAdAccountId,
@@ -1711,7 +1772,8 @@ export class CampaignController {
         metaLeadFormIdToSend,
         metaDelivery,
         metaFormat,
-        emailNoteLinks
+        emailNoteLinks,
+        storedIsNewsletter
       );
 
       // The channel the Google config resolved to, read ONCE for every channel fence below rather
@@ -2484,6 +2546,25 @@ export class CampaignController {
         const refusal = this.googleCampaignAudienceSegmentsRefusal(body, rawCampaignSegments, googleChannel);
         if (refusal !== null) {
           next(ServiceValidationError.forField('campaignAudienceSegments', refusal, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The Search campaign's excluded user lists (#7134): Search only, each entry a user list resource name,
+      // and none the campaign also observes on either observation field (`googleSearchExcludedUserListsRefusal`), as
+      // upstream's `search_audience_exclusions.go` refuses overlap with both. The account match is upstream's.
+      const rawSearchExclusions = body?.searchExcludedAudienceSegments as unknown;
+      if (cutoverOn && platforms.includes('google-ads') && rawSearchExclusions !== undefined && rawSearchExclusions !== null) {
+        const offSearch =
+          typeof googleChannel === 'string' && googleChannel !== 'search' && Array.isArray(rawSearchExclusions) && rawSearchExclusions.length > 0;
+        const refusal = offSearch
+          ? 'Google Ads excludes user lists from this form on Search campaigns only. Remove the excluded user lists or pick Search, then create again.'
+          : googleSearchExcludedUserListsRefusal(rawSearchExclusions, [
+              ...this.googleAudienceSegmentList(body?.campaignAudienceSegments),
+              ...this.googleAudienceSegmentList(body?.audienceSegments),
+            ]);
+        if (refusal !== null) {
+          next(ServiceValidationError.forField('searchExcludedAudienceSegments', refusal, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -3311,6 +3392,18 @@ export class CampaignController {
       return;
     }
 
+    // A merge save (#7313) adds the brief's platforms to the event's saved brief instead of replacing it.
+    const merge = parseBriefMergeQuery(req.query, brief);
+    if (merge === 'invalid') {
+      next(
+        ServiceValidationError.forField('merge_take', 'merge_take must list platforms the brief plans, merge_replace only taken ones', {
+          operation: 'campaign_persist_brief',
+          service: 'campaign_controller',
+        })
+      );
+      return;
+    }
+
     const startTime = logger.startOperation(req, 'campaign_persist_brief', { eventSlug, projectSlug });
 
     try {
@@ -3327,13 +3420,15 @@ export class CampaignController {
       // past a stale-brief warning, or restored a brief whose read carried no validator — rather
       // than "the write returned no validator", where nothing was shown and nothing was chosen.
       const allowEtagFallback = req.query['etag_fallback'] === '1';
-      const result = await this.campaignServiceClient.saveBrief(req, brief, eventSlug, projectSlug, knownBriefId, knownEtag, allowEtagFallback);
+      const result = await this.campaignServiceClient.saveBrief(req, brief, eventSlug, projectSlug, knownBriefId, knownEtag, allowEtagFallback, merge);
       logger.success(req, 'campaign_persist_brief', startTime, {
         eventSlug,
         projectSlug,
         briefId: result.briefId,
         created: result.created,
         approved: result.approved,
+        merge: merge !== null,
+        conflict: result.conflict,
       });
       res.json(result);
     } catch (error) {
@@ -3678,7 +3773,8 @@ export class CampaignController {
    *
    * Refused before anything is sent upstream: EVERY capability off (`canUseRedditCreativeAssets`,
    * `canUseGoogleCreativeAssets`, `canUseMetaCreativeAssets`, `canUseLinkedInCreativeAssets`,
-   * `canUseMicrosoftCreativeAssets` and `canCreateTwitter` (the tweet image) — nothing could use the asset; any one alone admits the upload), a missing `project` or `brief_id`,
+   * `canUseMicrosoftCreativeAssets`, `canCreateTwitter` (the tweet image) and `canUseHubSpotCreativeAssets` (an email's
+   * header or a newsletter's content images) — nothing could use the asset; any one alone admits the upload), a missing `project` or `brief_id`,
    * a `role` other than `logo` or `image` (optional, #6839; 400), a type outside
    * `CREATIVE_ASSET_UPLOAD_MIME_TYPES`, an MP4 while `canSetLinkedInVideoAds()`, `canSetRedditVideo()` and `canSetMetaVideo()` are
    * all off (only a LinkedIn video ad, a Reddit video post or a Meta video ad uses one), a PDF while `canSetLinkedInDocument()` is off (only a LinkedIn document ad uses one, campaign-service#665), or
@@ -3698,14 +3794,16 @@ export class CampaignController {
     // can use an image on any platform is reason enough to let it in. Refusing unless Reddit's
     // flag were on would mean a Google-only deployment could read and delete the library it is not
     // allowed to add to. On GOOGLE_ASSETS the upload is what the Google image slots name as
-    // `{ imageAssetId }` in a create.
+    // `{ imageAssetId }` in a create. The email channel counts too: an email stage names a stored
+    // header or content image, and it needs no flag beyond the create cutover.
     if (
       !canUseRedditCreativeAssets() &&
       !canUseGoogleCreativeAssets() &&
       !canUseMetaCreativeAssets() &&
       !canUseLinkedInCreativeAssets() &&
       !canUseMicrosoftCreativeAssets() &&
-      !canCreateTwitter()
+      !canCreateTwitter() &&
+      !canUseHubSpotCreativeAssets()
     ) {
       fail('file', 'image uploads are not enabled on this deployment; paste an image URL instead');
       return;
@@ -3784,6 +3882,76 @@ export class CampaignController {
       const asset = await this.campaignServiceClient.uploadCreativeAsset(req, projectSlug, briefId, declaredType, image, role);
       logger.success(req, operation, startTime, { briefId, assetId: asset.id, created: asset.created });
       res.status(asset.created ? 201 : 200).json(asset);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/email/hero-image?project=` — the raw bytes of an image the operator picked as a survey or report
+   * email's hero, typed `image/png`, `image/jpeg` or `image/gif`. campaign-service uploads it to the project's HubSpot file
+   * manager and the answer is `{ url, contentType, byteSize, width, height }` with 201; `url` is what the staged draft
+   * then carries as `hubspotConfig.heroImageUrl`, rendered at the top of the email under the logo.
+   *
+   * Project-scoped, not brief-scoped: nothing is stored on a brief, and a hero is chosen before or after copy is written,
+   * so no brief id exists to ask for. Behind the same `requireCampaignManager` guard as every campaign route and, like
+   * `/email-copy` beside it, not behind an ad-platform capability flag: those flags describe ad assets.
+   *
+   * Refused before anything is sent upstream: a missing `project` (400), a type outside
+   * `CAMPAIGN_EMAIL_HERO_IMAGE_MIME_TYPES` or bytes that are not the type they claim (415), an empty body (400), and a
+   * body over `CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES` (413, from the route's raw parser before this runs; the length is
+   * re-checked here so a direct caller of this method gets the same answer). Upstream 4xx/5xx pass through with
+   * campaign-service's own message. Only the type and size are logged, never the bytes.
+   */
+  public async uploadEmailHeroImage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_upload_email_hero_image';
+    const fail = (field: string, message: string): void => {
+      next(ServiceValidationError.forField(field, message, { operation, service: 'campaign_controller' }));
+    };
+
+    // Refused, not defaulted, for the reason `uploadCreativeAsset` refuses: a constant here would put
+    // one foundation's image in another foundation's HubSpot portal.
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      fail('project', 'no foundation is selected; reload the campaigns page from the sidebar');
+      return;
+    }
+
+    // `express.raw` skips a body whose type is not on its list, so a wrong type arrives here with no
+    // Buffer — told apart from an empty file by the declared type, not by the body.
+    const declaredType = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    const image: unknown = req.body;
+    // Narrowed where it enters: only a raw parser's Buffer is a body, never a parsed array or string.
+    if (!isCampaignEmailHeroImageMimeType(declaredType) || Array.isArray(image) || !Buffer.isBuffer(image)) {
+      next(this.unsupportedEmailHeroImage(req, operation));
+      return;
+    }
+    if (image.byteLength === 0) {
+      fail('file', CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE);
+      return;
+    }
+    if (image.byteLength > CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES) {
+      next(
+        new MicroserviceError(CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE, 413, 'PAYLOAD_TOO_LARGE', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    // The declared type is the browser's claim; campaign-service re-sniffs and would refuse a mismatch with a 400.
+    // Checking the magic bytes here gives that the wrong-type answer without a base64 round trip.
+    if (sniffCampaignEmailHeroImageMimeType(image) !== declaredType) {
+      next(this.unsupportedEmailHeroImage(req, operation));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { projectSlug, contentType: declaredType, byteSize: image.byteLength });
+    try {
+      const hero = await this.campaignServiceClient.uploadEmailHeroImage(req, projectSlug, declaredType, image);
+      logger.success(req, operation, startTime, { projectSlug, contentType: hero.contentType, byteSize: hero.byteSize });
+      res.status(201).json(hero);
     } catch (error) {
       next(error);
     }
@@ -3991,6 +4159,134 @@ export class CampaignController {
   }
 
   /**
+   * Abandon ONE campaign whose create was left unresolved (#7148), so its slot can be created again.
+   * Query `?project=`, body `{ briefId, etag }`. Gated like `getCampaignAdStrength`: behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS` (404 while off), the campaign and `briefId` checked as
+   * UUIDs, `project` and `etag` required. campaign-service decides who may abandon
+   * (global_marketing_ops) and which rows qualify; its refusals are relayed as they come, except a
+   * 404 with no campaign-service body, which is the route not being there: "not served here".
+   */
+  public async abandonCampaign(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_abandon';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code: CAMPAIGN_ABANDON_NOT_SERVED_CODE })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const body: Record<string, unknown> = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const briefId = typeof body['briefId'] === 'string' ? body['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', 'the brief UUID is required to abandon a campaign', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    // On the query, as on every sibling campaign write, so requireCampaignManager scopes the caller to it.
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    const etag = typeof body['etag'] === 'string' ? body['etag'].trim() : '';
+    if (etag.length === 0) {
+      next(
+        ServiceValidationError.forField('etag', "the campaign's etag is required to abandon it", { operation, service: 'campaign_controller', path: req.path })
+      );
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug });
+    try {
+      await this.campaignServiceClient.abandonCampaign(req, { projectSlug, briefId, campaignId, etag });
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug });
+      res.status(204).end();
+    } catch (error) {
+      // campaign-service's own 502/504 after an X-Sync wait: the abandon is saved, only the index is behind.
+      if (error instanceof MicroserviceError && campaignAbandonSaved(error.statusCode, error.errorBody)) {
+        logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, index_confirmed: false });
+        res.status(204).end();
+        return;
+      }
+      next(notServedOr(error, operation, req, CAMPAIGN_ABANDON_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
+   * Read Google's Ad Strength for ONE Google Ads campaign on a brief (#7137): the Implement tab's
+   * "Already created" panel asks for it per row, on demand, because every read reaches Google.
+   *
+   * Gated and validated exactly as `getCampaignMetrics`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required. Upstream's
+   * refusals are relayed as they come.
+   */
+  public async getCampaignAdStrength(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_ad_strength_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's ad strength", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug });
+    try {
+      const result = await this.campaignServiceClient.getCampaignAdStrength(req, projectSlug, briefId, campaignId);
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, ads: result.ads.length, asset_groups: result.asset_groups.length });
+      res.json(result);
+    } catch (error) {
+      next(notServedOr(error, operation, req, CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
    * Google Ads account monitor. The project is required, so a request naming none is a 400 for every
    * caller.
    *
@@ -4016,6 +4312,10 @@ export class CampaignController {
     }
     if (isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMonitor)) {
       await this.serveGoogleConnectionMonitor(req, res, next, projectSlug);
+      return;
+    }
+    // A picked account (#7076) comes from a pod with the cutover ON; the legacy read below ignores it, so it is refused.
+    if (this.refuseCutoverMismatch(req, next, 'campaign_monitor')) {
       return;
     }
     if (!(await this.requireSharedAccountMonitorAccess(req, next, 'campaign_monitor', 'Google Ads'))) {
@@ -4109,10 +4409,15 @@ export class CampaignController {
    * Both scopes are REQUIRED and neither is defaulted: `project` is the authorization boundary
    * the platform applies FGA against, and `brief_id` is what narrows to this brief. Guessing
    * either would widen the read past what the caller asked for.
+   *
+   * The one exception is `capabilities_only=true` (#7301): it lists no brief and answers the create
+   * capabilities alone, for a page whose brief could not be saved and so has no id (`campaignListBriefScope`).
    */
   public async listBriefCampaigns(req: Request, res: Response, next: NextFunction): Promise<void> {
     const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
-    const briefId = typeof req.query['brief_id'] === 'string' ? req.query['brief_id'].trim() : '';
+    const requestedBriefId = typeof req.query['brief_id'] === 'string' ? req.query['brief_id'].trim() : '';
+    const capabilitiesOnly = typeof req.query['capabilities_only'] === 'string' ? req.query['capabilities_only'] : '';
+    const briefId = campaignListBriefScope(requestedBriefId, capabilitiesOnly);
 
     if (projectSlug === '') {
       next(
@@ -4124,7 +4429,7 @@ export class CampaignController {
       );
       return;
     }
-    if (briefId === '') {
+    if (briefId === null) {
       next(
         ServiceValidationError.forField('brief_id', 'brief_id is required', {
           operation: 'list_brief_campaigns',
@@ -4154,8 +4459,14 @@ export class CampaignController {
       const metaTargetingDeployed = canSetMetaAudienceTargeting();
       const metaLeadFormsDeployed = canSetMetaLeadForm();
       const redditCustomAudiencesDeployed = canSetRedditCustomAudiences();
+      const twitterConversionsDeployment = canSetTwitterWebsiteConversions();
       const marketingOps =
-        segmentsDeployed || conversionsDeployed || metaTargetingDeployed || metaLeadFormsDeployed || redditCustomAudiencesDeployed
+        segmentsDeployed ||
+        conversionsDeployed ||
+        metaTargetingDeployed ||
+        metaLeadFormsDeployed ||
+        redditCustomAudiencesDeployed ||
+        twitterConversionsDeployment === 'on'
           ? await this.googleMarketingOpsAccess(req, projectSlug, 'list_brief_campaigns', 'Google marketing-ops capabilities')
           : 'denied';
       let googleAudienceSegmentsEnabled: boolean | null = false;
@@ -4196,8 +4507,12 @@ export class CampaignController {
       if (redditCustomAudiencesDeployed) {
         redditCustomAudiencesEnabled = marketingOps === 'unverified' ? null : marketingOps === 'granted';
       }
+      // X website conversions (#7021) on the deployment's answer and, when it is `on`, the same relation, which
+      // campaign-service checks before it accepts the shared X account's web event tag. The tag itself is not sent.
+      const twitterWebsiteConversions = twitterWebsiteConversionsForCaller(twitterConversionsDeployment, marketingOps);
       const result: CampaignListResult = {
         ...listed,
+        twitterWebsiteConversions,
         metaCustomAudiencesEnabled,
         metaLeadFormsEnabled,
         redditCustomAudiencesEnabled,
@@ -5023,6 +5338,7 @@ export class CampaignController {
             resourceName: a.resource_name,
             name: typeof a.name === 'string' && a.name.trim() !== '' ? a.name : a.id,
             category: typeof a.category === 'string' ? a.category : '',
+            ...(typeof a.origin === 'string' ? { origin: a.origin } : {}),
             primaryForGoal: a.primary_for_goal === true,
           })),
       };
@@ -6221,7 +6537,7 @@ export class CampaignController {
       operation: 'microsoft_monitor',
       platformLabel: 'Microsoft Ads',
       accountIdPattern: MICROSOFT_ADS_MONITOR_ACCOUNT_ID_PATTERN,
-      read: (projectSlug, accountId, days) => this.campaignServiceClient.getMicrosoftAdsAccountMonitor(req, projectSlug, accountId, days),
+      read: (projectSlug, accountId, days, scope) => this.campaignServiceClient.getMicrosoftAdsAccountMonitor(req, projectSlug, accountId, days, scope),
     });
   }
 
@@ -6239,7 +6555,6 @@ export class CampaignController {
       operation: 'twitter_monitor',
       platformLabel: 'X Ads',
       accountIdPattern: TWITTER_ADS_MONITOR_ACCOUNT_ID_PATTERN,
-      scoped: true,
       read: (projectSlug, accountId, days, scope) => this.campaignServiceClient.getTwitterAdsAccountMonitor(req, projectSlug, accountId, days, scope),
     });
   }
@@ -7005,7 +7320,7 @@ export class CampaignController {
     if (projectSlug === null) {
       return;
     }
-    const scope = await this.accountMonitorScope(req, projectSlug, opts.operation);
+    const scope = this.accountMonitorScope(req);
     const startTime = logger.startOperation(req, opts.operation, { days: opts.days, accountId: opts.accountId, viaCampaignService: true, scope });
 
     try {
@@ -7048,6 +7363,23 @@ export class CampaignController {
       return;
     }
     const days = this.parseMonitorDays(req);
+    // The account picked in the Monitor or Optimize tab (#7076): read as named, and campaign-service decides whether
+    // this project's connection, or the LF system row, may read it. No origin is set, so no note says where it came from.
+    if (!this.isMonitorAccountOmitted(req)) {
+      const pickedAccountId = this.requireMonitorAccountId(req, next, operation, 'Google Ads', GOOGLE_ADS_MONITOR_ACCOUNT_ID_PATTERN);
+      if (pickedAccountId === null) {
+        return;
+      }
+      await this.serveLegacyShapedMonitor(req, res, next, {
+        operation,
+        platformLabel: 'Google Ads',
+        days,
+        accountId: pickedAccountId,
+        read: (slug, scope) => this.campaignServiceClient.getGoogleAdsAccountMonitor(req, slug, pickedAccountId, days, scope),
+        toResponse: (payload) => ({ ...toGoogleMonitorResponse(payload, new Date().toISOString()), accountId: pickedAccountId }),
+      });
+      return;
+    }
     const ownAccountId = connection.state === 'connected' ? connection.accountId : null;
     if (ownAccountId !== null) {
       await this.serveLegacyShapedMonitor(req, res, next, {
@@ -7155,7 +7487,7 @@ export class CampaignController {
     return account;
   }
 
-  /** Whether a LinkedIn/Reddit/Meta monitor read named no account: absent or blank, never a malformed one. */
+  /** Whether a Google/LinkedIn/Reddit/Meta monitor read named no account: absent or blank, never a malformed one. */
   private isMonitorAccountOmitted(req: Request): boolean {
     const raw = req.query['accountKey'];
     return raw === undefined || (typeof raw === 'string' && raw.trim() === '');
@@ -7236,8 +7568,6 @@ export class CampaignController {
       operation: string;
       platformLabel: string;
       accountIdPattern: RegExp;
-      /** True on X, whose monitor takes `scope` (#672); Microsoft's is account-wide already. */
-      scoped?: boolean;
       read: (projectSlug: string, accountId: string, days: number, scope: CampaignServiceMonitorScope) => Promise<CampaignServiceAccountMonitor>;
     }
   ): Promise<void> {
@@ -7256,7 +7586,7 @@ export class CampaignController {
       return;
     }
     const days = this.parseMonitorDays(req);
-    const scope = opts.scoped ? await this.accountMonitorScope(req, projectSlug, opts.operation) : undefined;
+    const scope = this.accountMonitorScope(req);
     const startTime = logger.startOperation(req, opts.operation, { days, accountId, viaCampaignService: true, scope });
 
     try {
@@ -7425,20 +7755,14 @@ export class CampaignController {
   }
 
   /**
-   * The scope of a campaign-service account-monitor read (#6209): `account` — every campaign on the shared ad
-   * account, whoever created it (linuxfoundation/lfx-v2-campaign-service#672) — only while
-   * `LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR_ACCOUNT_SCOPE` is on, the request opts in (`accountWide=true`, sent by the
-   * Monitor tab only: the Optimize tab reads these same routes and its levers act on the project's own campaigns),
-   * and the caller holds `global_marketing_ops` on the project, the relation campaign-service admits it on. Anything
-   * else, a check that could not be made included, keeps the project-scoped read: the narrower view, never an error.
+   * The scope of a campaign-service account-monitor read (#6209): `account` — every campaign on the ad account,
+   * whoever created it (linuxfoundation/lfx-v2-campaign-service#672) — while
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR_ACCOUNT_SCOPE` is on and the request opts in (`accountWide=true`, sent by
+   * the Monitor and Optimize tabs). Open to every campaign manager the route admits (#7076, campaign-service#749): the
+   * paid-marketing owners decided on 10–11 Dec that the account-wide view is not limited to `global_marketing_ops`.
    */
-  private async accountMonitorScope(req: Request, projectSlug: string, operation: string): Promise<CampaignServiceMonitorScope> {
-    const flagOn = isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMonitorAccountScope);
-    const requested = req.query[MONITOR_ACCOUNT_WIDE_PARAM] === 'true';
-    if (!flagOn || !requested) {
-      return undefined;
-    }
-    return campaignMonitorScope(flagOn, requested, await this.googleMarketingOpsAccess(req, projectSlug, operation, 'the account-wide monitor read'));
+  private accountMonitorScope(req: Request): CampaignServiceMonitorScope {
+    return campaignMonitorScope(isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMonitorAccountScope), req.query[MONITOR_ACCOUNT_WIDE_PARAM] === 'true');
   }
 
   /**
@@ -7659,6 +7983,15 @@ export class CampaignController {
    */
   private unsupportedCreativeAsset(req: Request, operation: string, declaredType: string, message?: string): MicroserviceError {
     return new MicroserviceError(message ?? creativeAssetWrongTypeMessage(declaredType), 415, 'UNSUPPORTED_MEDIA_TYPE', {
+      operation,
+      service: 'campaign_controller',
+      path: req.path,
+    });
+  }
+
+  /** 415 for an email hero upload that is not a PNG, JPEG or GIF, or whose bytes are not the type declared. */
+  private unsupportedEmailHeroImage(req: Request, operation: string): MicroserviceError {
+    return new MicroserviceError(CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE, 415, 'UNSUPPORTED_MEDIA_TYPE', {
       operation,
       service: 'campaign_controller',
       path: req.path,
@@ -7917,6 +8250,22 @@ export class CampaignController {
   }
 
   /**
+   * Why `microsoftConfig.negativeKeywords` cannot be sent (#7011), or `null`. An absent, `null` or empty list asks for
+   * nothing. Otherwise refused while `canSetMicrosoftNegativeKeywords` is off (campaign-service would refuse it with
+   * its own flag off, and the legacy creator never reads it), then judged by `campaignCreateNegativeKeywordsRefusal`.
+   */
+  private microsoftNegativeKeywordsRefusal(body: CampaignCreateRequest): string | null {
+    const config: unknown = body?.microsoftConfig;
+    if (config === null || typeof config !== 'object') return null;
+    const negatives: unknown = (config as Record<string, unknown>)['negativeKeywords'];
+    if (negatives === undefined || negatives === null || (Array.isArray(negatives) && negatives.length === 0)) return null;
+    if (!canSetMicrosoftNegativeKeywords()) {
+      return 'Microsoft negative keywords at create are not enabled on this deployment; clear them, or add them from Optimize once the campaign is live';
+    }
+    return campaignCreateNegativeKeywordsRefusal(negatives, 'microsoft-ads');
+  }
+
+  /**
    * The first lane config carrying `bidding` while this deployment cannot honour it (see `createCampaign`), or `null`.
    * Reddit's is `redditCreateConfigRefusal`'s, judged only when the create selects Reddit.
    */
@@ -7981,6 +8330,11 @@ export class CampaignController {
    * - `tweetText`: non-blank, and within X's weighted cap once the destination link is appended
    *   (copy that carries a link of its own is judged on its own weight, see `twitterTweetTextError`).
    * - `imageAssetId`: when present, a non-blank string; whether it names an asset is upstream's call.
+   * - `geoTargets` (#7015): a non-empty list only while `canSetTwitterGeoTargets` (campaign-service refuses it with
+   *   its `TWITTER_CREATE_TARGETING_ENABLED` off), then `twitterGeoTargetsRefusal`, the `NormalizeCreateTargeting`
+   *   rules. Whether X offers a location for a code is X's answer at create, before anything is made.
+   * - `goal` / `primaryWebEventTag` (#7021): `twitterGoalRefusal`. The tag is never the request's (the BFF fills it from
+   *   `CAMPAIGN_TWITTER_WEB_EVENT_TAG`), and a goal needs `canSetTwitterWebsiteConversions` to answer `on`.
    *
    * A missing `twitterConfig` with `twitter-ads` selected is NOT refused here: `hasPlatformConfig`
    * already refuses an unconfigured platform by name inside `createCampaigns`.
@@ -8022,7 +8376,23 @@ export class CampaignController {
         message: 'the X image must be the id of an image uploaded to this brief; omit imageAssetId for a tweet with no image',
       };
     }
-    return null;
+    const geoTargets = raw.geoTargets;
+    if (Array.isArray(geoTargets) && geoTargets.length > 0 && !canSetTwitterGeoTargets()) {
+      return {
+        field: 'twitterConfig.geoTargets',
+        message: 'X location targeting is not enabled on this deployment; remove geoTargets, and the campaign targets every market X serves',
+      };
+    }
+    const geoRefusal = twitterGeoTargetsRefusal(geoTargets);
+    if (geoRefusal !== null) return { field: 'twitterConfig.geoTargets', message: geoRefusal };
+    return twitterGoalRefusal(raw, canSetTwitterWebsiteConversions());
+  }
+
+  /** Whether an X create asks for website conversions (#7021): X selected and a non-blank `twitterConfig.goal`. */
+  private twitterConfigAsksForConversions(body: CampaignCreateRequest): boolean {
+    if (!Array.isArray(body?.platforms) || !body.platforms.includes('twitter-ads')) return false;
+    const goal = (body?.twitterConfig as { goal?: unknown } | undefined)?.goal;
+    return typeof goal === 'string' && goal.trim() !== '';
   }
 
   /** A real `YYYY-MM-DD` date, exactly as written: Go's `validateDate` does not trim, so neither does this. */
@@ -8142,7 +8512,8 @@ export class CampaignController {
     metaLeadFormIdToSend: string | null = null,
     metaDelivery: MetaDeliveryOptions = {},
     metaFormat: MetaAdFormat | null = null,
-    emailNoteLinks: readonly string[] | null = null
+    emailNoteLinks: readonly string[] | null = null,
+    storedIsNewsletter = false
   ): Record<string, unknown> {
     const envelope: Record<string, unknown> = {};
     if (body?.hsToken) envelope['hsToken'] = body.hsToken;
@@ -8163,7 +8534,7 @@ export class CampaignController {
     const twitterConfig = this.buildTwitterConfig(body);
     if (twitterConfig) envelope['twitterConfig'] = twitterConfig;
 
-    const hubspotConfig = this.buildHubSpotConfig(body, emailNoteLinks);
+    const hubspotConfig = this.buildHubSpotConfig(body, emailNoteLinks, storedIsNewsletter);
     if (hubspotConfig) envelope['hubspotConfig'] = hubspotConfig;
 
     return envelope;
@@ -8181,17 +8552,55 @@ export class CampaignController {
    * Asked only for a create that stages a HubSpot email with a body, and only when the request
    * names its brief: nothing else has a body to judge. A brief that cannot be read answers `[]`,
    * so the body loses every link and its button rather than falling back to the host rule.
+   *
+   * `storedIsNewsletter` is the same read's answer to whether the STORED brief is a newsletter's.
+   * What only a newsletter may send (its image slots, its subject-only A/B test) is gated on it,
+   * not on the request's `deliveryType`: a direct request must not claim a newsletter for an
+   * event brief, and a newsletter request without the hint must not lose its images.
+   *
+   * A failed read is not a newsletter here, which keeps the stricter event rules for a request
+   * that asks for nothing a newsletter alone may send. One that does ask for it (content images, or
+   * the `deliveryType` hint) is refused with a 503 instead, creating
+   * nothing: staging it without those settings would give the operator a draft different from the
+   * one they previewed and approved, without a word. A retry reads the brief again.
    */
-  private async emailNoteLinksToVouch(req: Request, projectSlug: string, briefId: string, body: CampaignCreateRequest): Promise<string[] | null> {
+  private async emailNoteLinksToVouch(
+    req: Request,
+    projectSlug: string,
+    briefId: string,
+    body: CampaignCreateRequest
+  ): Promise<{ noteLinks: string[] | null; storedIsNewsletter: boolean }> {
+    const none = { noteLinks: null, storedIsNewsletter: false };
     const stagesEmail = Array.isArray(body?.platforms) && body.platforms.includes('hubspot');
     const rawBody: unknown = body?.hubspotConfig?.bodyHtml;
     if (!stagesEmail || typeof rawBody !== 'string' || rawBody.trim() === '' || projectSlug === '' || !isCampaignServiceJobId(briefId)) {
-      return null;
+      return none;
     }
     if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
-      return null;
+      return none;
     }
-    return this.campaignServiceClient.newsletterNoteLinks(req, projectSlug, briefId);
+    const read = await this.campaignServiceClient.newsletterBriefNoteLinks(req, projectSlug, briefId);
+    if (read?.unconfirmed && this.asksForNewsletterOnlySettings(body)) {
+      throw new MicroserviceError(NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE, 503, NEWSLETTER_BRIEF_UNCONFIRMED_CODE, {
+        operation: 'campaign_create',
+        service: 'campaign_controller',
+        path: req.path,
+        clientMessage: NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
+      });
+    }
+    return read ? { noteLinks: read.links, storedIsNewsletter: read.newsletter } : none;
+  }
+
+  /**
+   * Whether a create asks for anything only a newsletter may stage: the request's own
+   * `deliveryType: 'newsletter'` hint, or content images. Used only when the stored brief could
+   * not be read, to refuse rather than stage without them. An A/B test with a subject B and no
+   * body B is NOT one: an event email's test sends that shape while variant B is unfinished, and
+   * the A/B gate already drops it there, as it always has.
+   */
+  private asksForNewsletterOnlySettings(body: CampaignCreateRequest): boolean {
+    const images = body?.hubspotConfig?.bodyImages;
+    return body?.deliveryType === 'newsletter' || (Array.isArray(images) && images.length > 0);
   }
 
   /**
@@ -8644,6 +9053,8 @@ export class CampaignController {
     const audienceSegments = this.googleAudienceSegments(body);
     // Normalized only, likewise — `createCampaign` names every campaign-level list refusal first.
     const campaignAudienceSegments = this.googleCampaignAudienceSegments(body);
+    // Normalized only, likewise: `createCampaign` names every excluded user list refusal first (#7134).
+    const searchExclusions = this.googleSearchExcludedUserLists(body);
     // Normalized only, as the two above are — `createCampaign` names every snippet refusal first.
     const structuredSnippets = this.googleStructuredSnippets(body, 'search');
     // Normalized only, as the three above are — `createCampaign` names every call, promotion and
@@ -8702,6 +9113,7 @@ export class CampaignController {
       ...searchLanguages,
       ...audienceSegments,
       ...campaignAudienceSegments,
+      ...searchExclusions,
       // Normalized only — `createCampaign` names every shared negative keyword list refusal first.
       ...googleSharedNegativeKeywordListsPayload('search', Array.isArray(body?.sharedNegativeKeywordLists) ? body.sharedNegativeKeywordLists : []),
       ...callouts,
@@ -8809,9 +9221,18 @@ export class CampaignController {
     return googleExcludedPlacementsRefusal(raw);
   }
 
-  /** The convention campaign name for one Google channel (#6508), or nothing without an event name. */
+  /**
+   * The convention campaign name for one Google channel (#6508), or nothing without an event name. Its
+   * Targeting segment is the create's choice (#7193); an absent or unknown one reads as Prospecting.
+   */
   private googleCampaignName(body: CampaignCreateRequest, channel: GoogleCampaignChannel): { campaignName?: string } {
-    const campaignName = googleCampaignConventionName({ eventName: body.eventName, countryCode: body.countryCode, channel });
+    const campaignName = googleCampaignConventionName({
+      eventName: body.eventName,
+      countryCode: body.countryCode,
+      channel,
+      eventYear: body.eventYear,
+      targeting: body.googleTargeting,
+    });
     return campaignName === '' ? {} : { campaignName };
   }
 
@@ -8936,7 +9357,10 @@ export class CampaignController {
     if (sent[GOOGLE_CREATIVE_REQUEST_KEYS['demand-gen']] !== undefined || sent[GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY] !== undefined) {
       return "Demand Gen ads replace the single Demand Gen ad, so the campaign-level image ad and video ad must be empty. Set each ad's creative instead.";
     }
-    return googleDemandGenAdsRefusal(owner, googleDemandGenSingleAdGroupName(eventName), ads);
+    // The group is named by its Targeting label alone on a convention-named campaign, and
+    // `<event> - Demand Gen | <label>` without one (#7206): bound each ad by the name it will get.
+    const conventionNamed = this.googleCampaignName(body, 'demand-gen').campaignName !== undefined;
+    return googleDemandGenAdsRefusal(owner, googleDemandGenSingleAdGroupBoundName(eventName, conventionNamed, body.googleTargeting), ads);
   }
 
   /**
@@ -9095,6 +9519,16 @@ export class CampaignController {
   private googleCampaignAudienceSegments(body: CampaignCreateRequest): { campaignAudienceSegments?: string[] } {
     const clean = this.googleAudienceSegmentList(body?.campaignAudienceSegments);
     return clean.length > 0 ? { campaignAudienceSegments: clean } : {};
+  }
+
+  /**
+   * The Search campaign's excluded user lists (#7134), spread-ready as upstream's `excludedAudienceSegments`
+   * (lfx-v2-campaign-service#765), or `{}` when the request names none. Search only: only the Search branch
+   * calls it, and `createCampaign` refuses the field on any other channel. Trimmed as the observed lists are.
+   */
+  private googleSearchExcludedUserLists(body: CampaignCreateRequest): { excludedAudienceSegments?: string[] } {
+    const clean = this.googleAudienceSegmentList(body?.searchExcludedAudienceSegments);
+    return clean.length > 0 ? { excludedAudienceSegments: clean } : {};
   }
 
   /**
@@ -9924,6 +10358,8 @@ export class CampaignController {
           GOOGLE_DEMAND_GEN_DEMOGRAPHICS_REQUEST_KEY,
           (body as unknown as Record<string, unknown>)[GOOGLE_DEMAND_GEN_DEMOGRAPHICS_REQUEST_KEY]
         ),
+        // The single ad group named by the create's Targeting choice (#7206); left out beside named groups.
+        ...googleDemandGenAdGroupNameField(body.googleTargeting, (body as unknown as Record<string, unknown>)[GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY]),
       };
     }
     // The named Display ad groups (#475) ride beside the single Display ad on the same terms, for
@@ -11070,7 +11506,9 @@ export class CampaignController {
     // `startDate` / `endDate` travel in `rest`, untouched as Meta's are. They reach this point only
     // when the deployment can honour them: `createCampaign` refuses either key first otherwise
     // (`unservedMicrosoftScheduleField`), rather than dropping a flight the operator set.
-    const { budgetUsd, cpcBid, timeZone, keywords, geoTargets, ...rest } = body.microsoftConfig as MicrosoftCampaignCreateRequest;
+    // `negativeKeywords` is named so it is normalised rather than passed through: `createCampaign` has already refused
+    // a list this deployment cannot send or campaign-service would refuse (`microsoftNegativeKeywordsRefusal`).
+    const { budgetUsd, cpcBid, timeZone, keywords, geoTargets, negativeKeywords, ...rest } = body.microsoftConfig as MicrosoftCampaignCreateRequest;
 
     // Finite AND positive. `Number.isFinite` rejects NaN and both infinities; the client applies
     // the same test during dispatch, so failing here reports it as a refusal instead of a job
@@ -11146,7 +11584,21 @@ export class CampaignController {
       geoTargets: cleanGeoTargets,
       ...(Number.isFinite(cpcBid) && (cpcBid as number) >= MICROSOFT_MIN_CPC_BID && (cpcBid as number) <= MICROSOFT_MAX_CPC_BID ? { cpcBid } : {}),
       ...(typeof timeZone === 'string' && timeZone.trim() ? { timeZone: timeZone.trim() } : {}),
+      ...this.microsoftCreateNegativeKeywords(negativeKeywords),
     };
+  }
+
+  /**
+   * The create-time Microsoft negatives as campaign-service takes them (`microsoftKeywordConfig`), each text with its
+   * whitespace collapsed and trimmed as `parseNegativeKeywordInput` normalises it, or `{}` when there are none.
+   */
+  private microsoftCreateNegativeKeywords(list: unknown): Record<string, unknown> {
+    if (!Array.isArray(list)) return {};
+    const negativeKeywords = list
+      .filter((kw) => typeof kw?.text === 'string' && typeof kw?.matchType === 'string')
+      .map((kw) => ({ text: (kw.text as string).replace(/\s+/g, ' ').trim(), matchType: kw.matchType as string }))
+      .filter((kw) => kw.text !== '');
+    return negativeKeywords.length > 0 ? { negativeKeywords } : {};
   }
 
   /**
@@ -11171,13 +11623,20 @@ export class CampaignController {
     if (!Array.isArray(body?.platforms) || !body.platforms.includes('twitter-ads')) return null;
     const config: unknown = body?.twitterConfig;
     if (config === null || typeof config !== 'object' || Array.isArray(config)) return null;
-    const { budgetAmount, startDate, endDate, tweetText, imageAssetId } = config as Partial<TwitterCampaignCreateRequest>;
+    const { budgetAmount, startDate, endDate, tweetText, imageAssetId, geoTargets } = config as Partial<TwitterCampaignCreateRequest>;
+    // `twitterConfigRefusal` has refused a list this deployment cannot send or campaign-service would refuse (#7015).
+    const countries = Array.isArray(geoTargets) ? normalizeTwitterGeoTargets(geoTargets) : [];
+    // Website conversions (#7021): `twitterConfigRefusal` has refused a request-named tag and a goal this deployment
+    // cannot send, so the tag here is the server's own, filled in only when the request asks for the goal.
+    const webEventTag = this.twitterConfigAsksForConversions(body) ? twitterWebEventTag() : null;
     return {
       budgetAmount,
       startDate,
       endDate,
       tweetText,
       ...(typeof imageAssetId === 'string' && imageAssetId.trim() !== '' ? { imageAssetId: imageAssetId.trim() } : {}),
+      ...(countries.length > 0 ? { geoTargets: countries } : {}),
+      ...(webEventTag !== null ? { goal: TWITTER_GOAL_WEBSITE_CONVERSIONS, primaryWebEventTag: webEventTag } : {}),
       ...('bidding' in config ? { bidding: (config as { bidding?: unknown }).bidding } : {}),
     };
   }
@@ -11207,7 +11666,11 @@ export class CampaignController {
    * The legacy path does NOT fail loudly on `hubspot`: it records "Unsupported platform(s)" in an
    * errors array and then completes with nothing created, which is why the refusal is explicit.
    */
-  private buildHubSpotConfig(body: CampaignCreateRequest, noteLinks: readonly string[] | null = null): Record<string, unknown> | null {
+  private buildHubSpotConfig(
+    body: CampaignCreateRequest,
+    noteLinks: readonly string[] | null = null,
+    storedIsNewsletter = false
+  ): Record<string, unknown> | null {
     // Type-checked at runtime, not just by the `CampaignCreateRequest` cast. This route has no
     // body validator — `req.body` is asserted, not parsed — so a caller sending
     // `sourceEmailId: 123` reaches here as a number and `.trim()` throws a TypeError, answering a
@@ -11320,7 +11783,41 @@ export class CampaignController {
     // `heroLinkUrl`, and `sponsors` and rendered each as its own module, but none was named here,
     // so the frontend baked their HTML into `bodyHtml` instead — HubSpot's rich-text sanitizer then
     // stripped the `<table>`/`<hr>` wrapper, leaving only one sponsor logo and no hosted hero image.
-    const heroImageUrl = canonicalHttpUrl(body.hubspotConfig?.heroImageUrl);
+    // A Google Drive share link is turned into its download form BEFORE validation, here as on the
+    // client, so a direct request pasting the share link gets the same image the UI would: the
+    // viewer page it names answers with HTML, which campaign-service refuses as "not an image".
+    const rawHeroImageUrl = body.hubspotConfig?.heroImageUrl;
+    const heroImageUrl = canonicalHttpUrl(typeof rawHeroImageUrl === 'string' ? normalizeDriveShareLink(rawHeroImageUrl) : rawHeroImageUrl);
+    // The operator's own file: a creative asset stored for THIS brief, which campaign-service
+    // resolves scoped to the brief and refuses pre-create when it is not one. Only its shape is
+    // checked here; lower-cased so the snapshot matches the canonical id upstream writes back.
+    const rawHeroAssetId = body.hubspotConfig?.heroAssetId;
+    const heroAssetId = typeof rawHeroAssetId === 'string' && isUuid(rawHeroAssetId.trim()) ? rawHeroAssetId.trim().toLowerCase() : '';
+    // The hero's alt text, through the normalizer the campaigns page stages it with, so what is kept is what was sent. Rides
+    // inside the hero gate below, since upstream ignores it without an image.
+    const heroImageAlt = normalizeCampaignEmailHeroAlt(body.hubspotConfig?.heroImageAlt);
+    // A NEWSLETTER's image slots, slot N at index N-1: each entry gets the hero fields' own checks
+    // (the asset id's shape, the image and link URLs through the same validator, the alt text
+    // cleared of invisible characters), an entry naming nothing usable becomes an empty one that
+    // keeps the previous issue's image rather than being dropped and renumbering the slots after
+    // it, and the list is cut at the limit campaign-service would refuse it over. Another
+    // delivery type has no previous issue to keep images from, so none are forwarded for it:
+    // judged by the STORED brief (`storedIsNewsletter`), never the request's `deliveryType`.
+    const bodyImages =
+      storedIsNewsletter && Array.isArray(body.hubspotConfig?.bodyImages)
+        ? body.hubspotConfig.bodyImages.slice(0, NEWSLETTER_BODY_IMAGE_LIMIT).map((entry): Record<string, string> => {
+            if (entry === null || typeof entry !== 'object') return {};
+            const rawAssetId = (entry as { assetId?: unknown }).assetId;
+            const assetId = typeof rawAssetId === 'string' && isUuid(rawAssetId.trim()) ? rawAssetId.trim().toLowerCase() : '';
+            const rawImageUrl = (entry as { imageUrl?: unknown }).imageUrl;
+            const imageUrl = canonicalHttpUrl(typeof rawImageUrl === 'string' ? normalizeDriveShareLink(rawImageUrl) : rawImageUrl);
+            if (!assetId && !imageUrl) return {};
+            const rawAlt = (entry as { alt?: unknown }).alt;
+            const alt = sanitizeDisplayText(typeof rawAlt === 'string' ? rawAlt.trim() : '').slice(0, 200);
+            const link = canonicalHttpUrl((entry as { link?: unknown }).link);
+            return { ...(assetId ? { assetId } : { imageUrl }), ...(link ? { link } : {}), ...(alt ? { alt } : {}) };
+          })
+        : [];
     const sponsors = Array.isArray(body.hubspotConfig?.sponsors)
       ? // The logo goes through the SAME validator as the other link fields: it becomes an
         // `<img src>` in a sent email and is fetched server-side, so a non-empty check alone let
@@ -11362,8 +11859,20 @@ export class CampaignController {
       ...(hasVisibleHtmlText(bodyHtml)
         ? {
             ...(buttonUrl && buttonIsVouched ? { buttonUrl, ...(buttonText ? { buttonText } : {}) } : {}),
-            ...(heroImageUrl ? { heroImageUrl, ...(heroLinkUrl ? { heroLinkUrl } : {}) } : {}),
+            // One image source: the stored asset when the request names one, else the URL.
+            // Upstream ignores `heroImageUrl` beside `heroAssetId` anyway; not forwarding it keeps
+            // the snapshot honest about which image the draft got.
+            ...(heroAssetId || heroImageUrl
+              ? {
+                  ...(heroAssetId ? { heroAssetId } : { heroImageUrl }),
+                  ...(heroLinkUrl ? { heroLinkUrl } : {}),
+                  ...(heroImageAlt ? { heroImageAlt } : {}),
+                }
+              : {}),
             ...(sponsors.length > 0 ? { sponsors } : {}),
+            // Only when an entry names an image: a list of empty entries asks for what the draft
+            // does untold, keep the previous issue's images in their slots.
+            ...(bodyImages.some((entry) => Object.keys(entry).length > 0) ? { bodyImages } : {}),
           }
         : {}),
       // BOTH halves, matching `abTestIsStageable` on the client. This is the boundary that
@@ -11375,8 +11884,19 @@ export class CampaignController {
       // `previewText` above: the Go decoder reads the latter and silently drops the former.
       // Rides INSIDE the A/B gate and is dropped when blank -- upstream preserves the parent's
       // preview text for an absent value, so forwarding '' would BLANK B's preheader.
-      ...(abTestEnabled && subjectB !== '' && hasVisibleHtmlText(bodyHtmlB)
-        ? { abTestEnabled, subjectB, bodyHtmlB, ...(preheaderB !== '' ? { previewTextB: preheaderB } : {}) }
+      // A NEWSLETTER's test varies the subject line: its variant is a copy of the staged issue,
+      // under the previous issue's header and footer, that campaign-service gives its own subject
+      // and preview text. So the gate is the subject alone there, and `bodyHtmlB` goes out only
+      // when it has visible text (campaign-service writes it between the kept chrome); an absent
+      // one keeps the issue's content, where '' would blank it. A newsletter by its STORED brief
+      // (`storedIsNewsletter`): the request's `deliveryType` cannot relax this gate.
+      ...(abTestEnabled && subjectB !== '' && (storedIsNewsletter || hasVisibleHtmlText(bodyHtmlB))
+        ? {
+            abTestEnabled,
+            subjectB,
+            ...(hasVisibleHtmlText(bodyHtmlB) ? { bodyHtmlB } : {}),
+            ...(preheaderB !== '' ? { previewTextB: preheaderB } : {}),
+          }
         : {}),
     };
   }
@@ -11494,4 +12014,19 @@ function newsletterBriefRequestProblem(body: CampaignBriefRequest): { field: str
     }
   }
   return null;
+}
+
+/**
+ * campaign-service answers its own 404s (no connection, campaign gone from the platform) with a JSON
+ * error body. A 404 without one is the route not being there at all, such as a campaign-service that
+ * predates it: that is "not served here", with the route's own code, not a sentence to relay. Any
+ * other error is returned as it came.
+ */
+function notServedOr(error: unknown, operation: string, req: Request, code: string): unknown {
+  const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
+  const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
+  if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
+    return new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code });
+  }
+  return error;
 }

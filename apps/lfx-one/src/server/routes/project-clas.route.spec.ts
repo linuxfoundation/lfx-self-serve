@@ -1,0 +1,544 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import '@angular/compiler';
+
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import type { Server } from 'node:http';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const {
+  resolveProjectSfid,
+  listClaGroups,
+  listClaGroupSummaries,
+  getClaGroupDetail,
+  listGithubOrganizations,
+  addGithubOrganization,
+  enforceGithubRepositories,
+  unenforceGithubRepository,
+  updateGithubOrganizationConfig,
+  disassociateGithubOrganization,
+  isImpersonating,
+  getEffectiveUsername,
+  getEffectiveEmail,
+  isFlagEnabled,
+  getAccess,
+} = vi.hoisted(() => ({
+  resolveProjectSfid: vi.fn(),
+  listClaGroups: vi.fn(),
+  listClaGroupSummaries: vi.fn(),
+  getClaGroupDetail: vi.fn(),
+  listGithubOrganizations: vi.fn(),
+  addGithubOrganization: vi.fn(),
+  enforceGithubRepositories: vi.fn(),
+  unenforceGithubRepository: vi.fn(),
+  updateGithubOrganizationConfig: vi.fn(),
+  disassociateGithubOrganization: vi.fn(),
+  isImpersonating: vi.fn(),
+  getEffectiveUsername: vi.fn(),
+  getEffectiveEmail: vi.fn(),
+  isFlagEnabled: vi.fn(),
+  getAccess: vi.fn(),
+}));
+
+vi.mock('../services/project-cla.service', () => ({
+  ProjectClaService: class {
+    public resolveProjectSfid = resolveProjectSfid;
+    public listClaGroups = listClaGroups;
+    public listClaGroupSummaries = listClaGroupSummaries;
+    public getClaGroupDetail = getClaGroupDetail;
+    public listGithubOrganizations = listGithubOrganizations;
+    public addGithubOrganization = addGithubOrganization;
+    public enforceGithubRepositories = enforceGithubRepositories;
+    public unenforceGithubRepository = unenforceGithubRepository;
+    public updateGithubOrganizationConfig = updateGithubOrganizationConfig;
+    public disassociateGithubOrganization = disassociateGithubOrganization;
+  },
+}));
+vi.mock('../services/project-cla-access.service', () => ({
+  ProjectClaAccessService: class {
+    public getAccess = getAccess;
+  },
+}));
+vi.mock('../services/launchdarkly-server.service', () => ({
+  LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled }) },
+}));
+vi.mock('../utils/auth-helper', () => ({ isImpersonating, getEffectiveUsername, getEffectiveEmail }));
+vi.mock('../services/logger.service', () => ({
+  logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(() => 0), success: vi.fn() },
+}));
+
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
+import type { ProjectClaAccess, ProjectClaGroup, ProjectClaGroupDetail, ProjectClaPermissions, ProjectGithubOrganization } from '@lfx-one/shared/interfaces';
+
+import { MicroserviceError, ResourceNotFoundError } from '../errors';
+import type { EasyClaGroupSummary } from '../types/cla.types';
+import router from './project-clas.route';
+
+const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
+const PROJECT_SFID = 'a0900000000TestAAA';
+const GROUP_ID = '00000000-0000-4000-8000-0000000000c1';
+const OTHER_GROUP_ID = '00000000-0000-4000-8000-0000000000c2';
+
+const GROUP: ProjectClaGroup = {
+  claGroupId: GROUP_ID,
+  claGroupName: 'Synthetic CLA Group',
+  claGroupDescription: '',
+  foundationLevelCla: false,
+  foundationSfid: PROJECT_SFID,
+  foundationName: 'Synthetic Foundation',
+  iclaEnabled: true,
+  cclaEnabled: true,
+  cclaRequiresIcla: false,
+  templateId: '',
+  customTemplate: true,
+  repositoriesCount: 0,
+  totalSignatures: 0,
+  setupCompletionPct: 0,
+  projects: [],
+};
+
+const SUMMARY: EasyClaGroupSummary = { cla_group_id: GROUP_ID, cla_group_name: 'Synthetic CLA Group' };
+const OTHER_SUMMARY: EasyClaGroupSummary = { cla_group_id: OTHER_GROUP_ID, cla_group_name: 'Another group' };
+
+const DETAIL: ProjectClaGroupDetail = { ...GROUP, templateName: '', iclaPdfUrl: null, cclaPdfUrl: null };
+
+const ORGANIZATION: ProjectGithubOrganization = {
+  organizationName: 'synthetic-org',
+  installed: false,
+  connectionStatus: 'no_connection',
+  autoEnabled: false,
+  autoEnabledClaGroupId: '',
+  autoEnabledClaGroupName: '',
+  branchProtectionEnabled: false,
+  repositoryCount: 0,
+  configureUrl: null,
+  repositories: [],
+};
+
+const REPOSITORY_ID = '00000000-0000-4000-8000-0000000000f1';
+
+const ACCESS: ProjectClaAccess = {
+  projectUid: PROJECT_UID,
+  permissions: { ...(Object.fromEntries(Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, false])) as ProjectClaPermissions), claGroupView: true },
+  isLfStaff: false,
+};
+
+let server: Server;
+let origin: string;
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/projects/:projectUid/easycla', router);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  app.use((error: { statusCode?: number; code?: string }, _req: Request, res: Response, _next: NextFunction) => {
+    res.status(error.statusCode ?? 500).json({ code: error.code });
+  });
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected TCP listener');
+  origin = `http://127.0.0.1:${address.port}`;
+});
+afterAll(() => new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))));
+
+async function call(path: string, method = 'GET', projectUid = PROJECT_UID, payload: unknown = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const response = await fetch(`${origin}/api/projects/${projectUid}/easycla${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: method === 'GET' ? undefined : JSON.stringify(payload),
+  });
+  return { status: response.status, body: (await response.json().catch(() => ({}))) as Record<string, unknown> };
+}
+
+describe('project lens EasyCLA routes (#6709)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isImpersonating.mockReturnValue(false);
+    getEffectiveUsername.mockReturnValue('synthetic-user');
+    getEffectiveEmail.mockReturnValue('contributor@example.org');
+    isFlagEnabled.mockResolvedValue(true);
+    resolveProjectSfid.mockResolvedValue(PROJECT_SFID);
+    listClaGroups.mockResolvedValue([GROUP]);
+    listClaGroupSummaries.mockResolvedValue([SUMMARY]);
+    getClaGroupDetail.mockResolvedValue(DETAIL);
+    getAccess.mockResolvedValue(ACCESS);
+    listGithubOrganizations.mockResolvedValue([ORGANIZATION]);
+    addGithubOrganization.mockResolvedValue(ORGANIZATION);
+    enforceGithubRepositories.mockResolvedValue(undefined);
+    unenforceGithubRepository.mockResolvedValue(undefined);
+    updateGithubOrganizationConfig.mockResolvedValue(undefined);
+    disassociateGithubOrganization.mockResolvedValue(undefined);
+  });
+
+  describe('feature flag (#6710)', () => {
+    it.each(
+      ['GET', 'POST'].flatMap((method) => [
+        [method, '/access'],
+        [method, '/cla-groups'],
+        [method, `/cla-groups/${GROUP_ID}`],
+        [method, '/github/organizations'],
+      ])
+    )('answers EASYCLA_PROJECT_LENS_DISABLED to %s %s while the flag is off, before any lookup', async (method, path) => {
+      isFlagEnabled.mockResolvedValue(false);
+      isImpersonating.mockReturnValue(true);
+
+      const { status, body } = await call(path, method);
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.lensDisabled);
+      expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), PROJECT_LENS_CLA_M4_ENABLED_FLAG, false, expect.anything());
+      expect(resolveProjectSfid).not.toHaveBeenCalled();
+      expect(getAccess).not.toHaveBeenCalled();
+      expect(listClaGroups).not.toHaveBeenCalled();
+      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+    });
+
+    it('evaluates the flag for the LFID username with the verified email, so an email targeting rule matches', async () => {
+      await call('/access');
+
+      expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), PROJECT_LENS_CLA_M4_ENABLED_FLAG, false, {
+        key: 'synthetic-user',
+        email: 'contributor@example.org',
+      });
+    });
+
+    it('leaves the email out when the session has no verified email', async () => {
+      getEffectiveEmail.mockReturnValue(null);
+
+      await call('/access');
+
+      expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), PROJECT_LENS_CLA_M4_ENABLED_FLAG, false, { key: 'synthetic-user' });
+    });
+
+    it('answers EASYCLA_PROJECT_LENS_DISABLED when the session has no username', async () => {
+      getEffectiveUsername.mockReturnValue(null);
+      isFlagEnabled.mockResolvedValue(false);
+
+      const { status, body } = await call('/access');
+
+      expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), PROJECT_LENS_CLA_M4_ENABLED_FLAG, false, undefined);
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.lensDisabled);
+    });
+  });
+
+  describe('access (#6710)', () => {
+    it('returns the caller’s EasyCLA access for the project’s Salesforce id', async () => {
+      const { status, body } = await call('/access');
+
+      expect(status).toBe(200);
+      expect(body).toEqual(ACCESS);
+      expect(getAccess).toHaveBeenCalledWith(expect.anything(), PROJECT_UID, PROJECT_SFID);
+    });
+
+    it('answers EASYCLA_PROJECT_UNAVAILABLE when the project id lookup fails, without asking ACS', async () => {
+      resolveProjectSfid.mockRejectedValue(new ResourceNotFoundError('EasyCLA project', PROJECT_UID, { code: PROJECT_CLA_ERROR_CODES.projectUnavailable }));
+
+      const { status, body } = await call('/access');
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.projectUnavailable);
+      expect(getAccess).not.toHaveBeenCalled();
+    });
+
+    it('answers EASYCLA_UNAVAILABLE when the permission check fails', async () => {
+      getAccess.mockRejectedValue(new MicroserviceError('down', 502, PROJECT_CLA_ERROR_CODES.unavailable));
+
+      const { status, body } = await call('/access');
+
+      expect(status).toBe(502);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.unavailable);
+    });
+
+    it('serves the read while impersonating', async () => {
+      isImpersonating.mockReturnValue(true);
+
+      expect((await call('/access')).status).toBe(200);
+    });
+  });
+
+  it('lists the project’s CLA Groups for its Salesforce id', async () => {
+    const { status, body } = await call('/cla-groups');
+
+    expect(status).toBe(200);
+    expect(body).toEqual({ projectUid: PROJECT_UID, claGroups: [GROUP] });
+    expect(resolveProjectSfid).toHaveBeenCalledWith(expect.anything(), PROJECT_UID);
+    expect(listClaGroups).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+  });
+
+  it('answers EASYCLA_PROJECT_UNAVAILABLE when the project id lookup fails, without asking EasyCLA', async () => {
+    resolveProjectSfid.mockRejectedValue(new ResourceNotFoundError('EasyCLA project', PROJECT_UID, { code: PROJECT_CLA_ERROR_CODES.projectUnavailable }));
+
+    const { status, body } = await call('/cla-groups');
+
+    expect(status).toBe(404);
+    expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.projectUnavailable);
+    expect(listClaGroups).not.toHaveBeenCalled();
+  });
+
+  it('answers EASYCLA_FORBIDDEN when EasyCLA refuses the user', async () => {
+    listClaGroups.mockRejectedValue(new MicroserviceError('refused', 403, PROJECT_CLA_ERROR_CODES.forbidden));
+
+    const { status, body } = await call('/cla-groups');
+
+    expect(status).toBe(403);
+    expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.forbidden);
+  });
+
+  it.each(['/cla-groups', `/cla-groups/${GROUP_ID}`])('rejects a project id that is not a UUID on %s before any lookup', async (path) => {
+    const { status } = await call(path, 'GET', 'not-a-uuid');
+
+    expect(status).toBe(400);
+    expect(resolveProjectSfid).not.toHaveBeenCalled();
+  });
+
+  it('answers EASYCLA_PROJECT_UNAVAILABLE on /cla-groups/:claGroupId when the project id lookup fails, without asking EasyCLA', async () => {
+    resolveProjectSfid.mockRejectedValue(new ResourceNotFoundError('EasyCLA project', PROJECT_UID, { code: PROJECT_CLA_ERROR_CODES.projectUnavailable }));
+
+    const { status, body } = await call(`/cla-groups/${GROUP_ID}`);
+
+    expect(status).toBe(404);
+    expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.projectUnavailable);
+    expect(listClaGroupSummaries).not.toHaveBeenCalled();
+  });
+
+  describe('impersonation', () => {
+    beforeEach(() => isImpersonating.mockReturnValue(true));
+
+    it.each(
+      ['POST', 'PUT', 'PATCH', 'DELETE'].flatMap((method) => [
+        [method, '/cla-groups'],
+        [method, `/cla-groups/${GROUP_ID}`],
+        [method, '/github/organizations'],
+        [method, '/github/organizations/synthetic-org'],
+        [method, `/github/repositories/${REPOSITORY_ID}`],
+        [method, `/cla-groups/${GROUP_ID}/github/repositories`],
+        [method, `/cla-groups/${GROUP_ID}/github/organizations/synthetic-org/config`],
+      ])
+    )('refuses %s %s before the project lookup', async (method, path) => {
+      const { status, body } = await call(path, method, PROJECT_UID, { organizationName: 'synthetic-org' });
+
+      expect(status).toBe(403);
+      expect(body['code']).toBe('IMPERSONATION_READ_ONLY');
+      expect(resolveProjectSfid).not.toHaveBeenCalled();
+      expect(addGithubOrganization).not.toHaveBeenCalled();
+    });
+
+    it.each(['/cla-groups', `/cla-groups/${GROUP_ID}`, '/github/organizations'])('still serves reads on %s', async (path) => {
+      const { status } = await call(path);
+      expect(status).toBe(200);
+    });
+  });
+
+  describe('a CLA Group of the project', () => {
+    it.each([
+      ['upper-case', GROUP_ID.toUpperCase()],
+      ['unhyphenated', GROUP_ID.replaceAll('-', '')],
+    ])('returns the group for its %s id when it belongs to the project, wherever it sits in the list', async (_spelling, pathId) => {
+      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY, SUMMARY]);
+
+      const { status, body } = await call(`/cla-groups/${pathId}`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual(DETAIL);
+      expect(getClaGroupDetail).toHaveBeenCalledWith(expect.anything(), SUMMARY);
+    });
+
+    it('answers with the detail the service builds, PDF addresses included when it sets them (#7242)', async () => {
+      const staffDetail: ProjectClaGroupDetail = { ...DETAIL, iclaPdfUrl: 'https://files.example.org/icla.pdf', cclaPdfUrl: null };
+      getClaGroupDetail.mockResolvedValue(staffDetail);
+
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual(staffDetail);
+    });
+
+    it('passes a failure building the detail to the error handler', async () => {
+      getClaGroupDetail.mockRejectedValue(new MicroserviceError('down', 502, PROJECT_CLA_ERROR_CODES.unavailable));
+
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}`);
+
+      expect(status).toBe(502);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.unavailable);
+    });
+
+    it('answers EASYCLA_CLA_GROUP_NOT_IN_PROJECT for a group of another project', async () => {
+      const { status, body } = await call(`/cla-groups/${OTHER_GROUP_ID}`);
+
+      expect(listClaGroupSummaries).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+      expect(getClaGroupDetail).not.toHaveBeenCalled();
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.claGroupNotInProject);
+    });
+
+    it('rejects a CLA Group id that is not a UUID without asking EasyCLA', async () => {
+      const { status } = await call('/cla-groups/not-a-uuid');
+
+      expect(status).toBe(400);
+      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+    });
+
+    it('answers EASYCLA_FORBIDDEN when EasyCLA refuses the membership read', async () => {
+      listClaGroupSummaries.mockRejectedValue(new MicroserviceError('refused', 403, PROJECT_CLA_ERROR_CODES.forbidden));
+
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}`);
+
+      expect(status).toBe(403);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.forbidden);
+    });
+  });
+
+  describe('GitHub organizations (#6711)', () => {
+    it('lists the project’s GitHub organizations for its Salesforce id', async () => {
+      const { status, body } = await call('/github/organizations');
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, organizations: [ORGANIZATION] });
+      expect(listGithubOrganizations).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+    });
+
+    it('answers EASYCLA_PROJECT_UNAVAILABLE when the project id lookup fails, without asking EasyCLA', async () => {
+      resolveProjectSfid.mockRejectedValue(new ResourceNotFoundError('EasyCLA project', PROJECT_UID, { code: PROJECT_CLA_ERROR_CODES.projectUnavailable }));
+
+      const { status, body } = await call('/github/organizations');
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.projectUnavailable);
+      expect(listGithubOrganizations).not.toHaveBeenCalled();
+    });
+
+    it('adds the trimmed organization name to the project and answers 201 with it', async () => {
+      const { status, body } = await call('/github/organizations', 'POST', PROJECT_UID, { organizationName: '  synthetic-org ' });
+
+      expect(status).toBe(201);
+      expect(body).toEqual(ORGANIZATION);
+      expect(addGithubOrganization).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, 'synthetic-org');
+    });
+
+    it.each([
+      ['no name', {}],
+      ['a name that is not a string', { organizationName: 42 }],
+      ['a name GitHub would refuse', { organizationName: '-bad--name-' }],
+      ['an empty name', { organizationName: '   ' }],
+    ])('rejects %s without asking EasyCLA', async (_case, payload) => {
+      const { status } = await call('/github/organizations', 'POST', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(resolveProjectSfid).toHaveBeenCalledWith(expect.anything(), PROJECT_UID);
+      expect(addGithubOrganization).not.toHaveBeenCalled();
+    });
+
+    it('relays EasyCLA’s rejection of the name', async () => {
+      addGithubOrganization.mockRejectedValue(new MicroserviceError('rejected', 409, PROJECT_CLA_ERROR_CODES.rejected));
+
+      const { status, body } = await call('/github/organizations', 'POST', PROJECT_UID, { organizationName: 'synthetic-org' });
+
+      expect(status).toBe(409);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.rejected);
+    });
+  });
+
+  describe('GitHub repositories and organization writes (#6711)', () => {
+    it('enforces repositories for the canonical CLA Group id, deduplicating the ids', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID.toUpperCase()}/github/repositories`, 'POST', PROJECT_UID, {
+        organizationName: ' synthetic-org ',
+        githubIds: ['101', '102', '101'],
+      });
+
+      expect(status).toBe(204);
+      expect(enforceGithubRepositories).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, 'synthetic-org', ['101', '102']);
+    });
+
+    it.each([
+      ['no ids', { organizationName: 'synthetic-org', githubIds: [] }],
+      ['ids that are not a list', { organizationName: 'synthetic-org', githubIds: '101' }],
+      ['an id that is not digits', { organizationName: 'synthetic-org', githubIds: ['101', 'abc'] }],
+      ['a numeric id', { organizationName: 'synthetic-org', githubIds: [101] }],
+      ['too many ids', { organizationName: 'synthetic-org', githubIds: Array.from({ length: 501 }, (_, index) => String(index + 1)) }],
+      ['a name GitHub would refuse', { organizationName: '-bad-', githubIds: ['101'] }],
+    ])('rejects an enforce with %s without asking EasyCLA', async (_case, payload) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/github/repositories`, 'POST', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(enforceGithubRepositories).not.toHaveBeenCalled();
+    });
+
+    it('refuses to enforce for a CLA Group of another project', async () => {
+      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
+
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}/github/repositories`, 'POST', PROJECT_UID, {
+        organizationName: 'synthetic-org',
+        githubIds: ['101'],
+      });
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.claGroupNotInProject);
+      expect(enforceGithubRepositories).not.toHaveBeenCalled();
+    });
+
+    it('unenforces a repository by its EasyCLA id', async () => {
+      const { status } = await call(`/github/repositories/${REPOSITORY_ID}`, 'DELETE');
+
+      expect(status).toBe(204);
+      expect(unenforceGithubRepository).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, REPOSITORY_ID);
+    });
+
+    it('rejects a repository id that is not a UUID without asking EasyCLA', async () => {
+      const { status } = await call('/github/repositories/not-a-uuid', 'DELETE');
+
+      expect(status).toBe(400);
+      expect(unenforceGithubRepository).not.toHaveBeenCalled();
+    });
+
+    it('saves organization settings for the CLA Group', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/github/organizations/synthetic-org/config`, 'PUT', PROJECT_UID, {
+        autoEnabled: true,
+        branchProtectionEnabled: false,
+      });
+
+      expect(status).toBe(204);
+      expect(updateGithubOrganizationConfig).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, 'synthetic-org', {
+        autoEnabled: true,
+        branchProtectionEnabled: false,
+      });
+    });
+
+    it.each([
+      ['a missing flag', { autoEnabled: true }],
+      ['a string flag', { autoEnabled: 'true', branchProtectionEnabled: false }],
+    ])('rejects settings with %s without asking EasyCLA', async (_case, payload) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/github/organizations/synthetic-org/config`, 'PUT', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(updateGithubOrganizationConfig).not.toHaveBeenCalled();
+    });
+
+    it('disassociates an organization', async () => {
+      const { status } = await call('/github/organizations/synthetic-org', 'DELETE');
+
+      expect(status).toBe(204);
+      expect(disassociateGithubOrganization).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, 'synthetic-org');
+    });
+
+    it('rejects an organization name GitHub would refuse without asking EasyCLA', async () => {
+      const { status } = await call('/github/organizations/bad--name', 'DELETE');
+
+      expect(status).toBe(400);
+      expect(disassociateGithubOrganization).not.toHaveBeenCalled();
+    });
+
+    it('relays the refusal while repositories are still enforced', async () => {
+      disassociateGithubOrganization.mockRejectedValue(new MicroserviceError('enforced', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories));
+
+      const { status, body } = await call('/github/organizations/synthetic-org', 'DELETE');
+
+      expect(status).toBe(409);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories);
+    });
+  });
+});

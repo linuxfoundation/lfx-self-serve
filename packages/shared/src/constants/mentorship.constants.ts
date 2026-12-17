@@ -265,6 +265,14 @@ export const MENTORSHIP_ADMIN_DECISION_REFUSALS: Readonly<Partial<Record<Mentors
  * for Past), for one status or all. The header row, in column order; the BFF writes each row in the same order.
  */
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_COLUMNS = ['Name', 'Email', 'Status', 'Term', 'Tasks Submitted', 'Applied On', 'Updated On'] as const;
+/** Column for a prerequisite task with a file but no name; upstream requires a name, so this is only a guard. */
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_UNNAMED_TASK_COLUMN = 'Prerequisite';
+/**
+ * The page a mentee export's file link opens, with the task id after it: it sends a signed-out reader to sign in, then
+ * reads the file through the access check that View and Download use, and like View shows a PDF or text file in the
+ * tab and downloads any other type (lfx-mentorship#530).
+ */
+export const MENTORSHIP_TASK_FILE_PAGE_PATH = '/mentorship/files';
 /** The menu entry that downloads every status. */
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_ALL_LABEL = 'All';
 /** File name stem per tab; the BFF adds the status (or `all`) and `.csv`. */
@@ -288,6 +296,11 @@ export const MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_SUMMARY = 'Download incom
 /** `{count}` is the number of rows the file holds. */
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_TRUNCATED_TEMPLATE =
   'The file holds only the first {count} mentees: this program has more than one download can include.';
+/** Set by the BFF to `true` when a term's task read stopped at its page cap, so some file link cells may be empty. */
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_HEADER = 'X-Export-File-Links-Truncated';
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_SUMMARY = 'Some file links are missing';
+export const MENTORSHIP_ADMIN_MENTEES_EXPORT_FILE_LINKS_TRUNCATED_MESSAGE =
+  "A term has more tasks than one download can read, so some mentees' file links were left out. Their files are still on the program page.";
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_TOAST_LIFE = 5000;
 
 /** Copy of the reviewer-note save toasts on Current Mentees. */
@@ -447,16 +460,32 @@ export const MENTORSHIP_PROGRAM_HIDE_BLOCKED_MESSAGE =
 export const MENTORSHIP_PROGRAM_UNHIDE_BLOCKED_MESSAGE = "This program can't be made visible: its status has changed. The page has been refreshed.";
 export const MENTORSHIP_PROGRAM_VISIBILITY_FAILED_MESSAGE = "The program's visibility couldn't be changed. Please try again.";
 
+/** The "Accept mentor requests" setting, on the Mentors tab and the enroll wizard's Program Setup step. */
+export const MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL = 'Accept mentor requests';
+/** The info button's name beside the setting's switch. */
+export const MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL = 'About Accept mentor requests';
+/** The info tooltip beside the setting's switch: everything the setting does and does not change. */
+export const MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP =
+  "When on, mentors can ask to join this program from their mentor profile, and you approve or decline each request on the program's Mentors tab. Requests are open only while the program is approved and visible and has a term that has not ended, so they stop by themselves after the last term ends and start again when you add the next term. Turning it off stops new requests; requests already waiting can still be approved or declined. Invitations work either way.";
+/** Added to the tooltip when the setting is on but upstream says requests are not open: unpublished, or no term left. */
+export const MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE =
+  "Right now mentors can't ask to join: the program must be approved and visible, with a term that has not ended.";
+export const MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE = 'Mentor requests turned on.';
+export const MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE = 'Mentor requests turned off.';
+export const MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE = "The mentor requests setting couldn't be saved. Please try again.";
+
 /**
  * Underline tabs on `/mentorship/admin/:programId`. Order matches the admin screenshot;
- * `countKey` names the `MentorshipAdminProgramTabCounts` field each tab's badge reads.
+ * `countKey` names the `MentorshipAdminProgramTabCounts` field each tab's badge reads; Activity has no count. It is shown
+ * only to a viewer who can read the program's history (lfx-mentorship#503), see `getMentorshipProgramDetailTabs`.
  */
 export const MENTORSHIP_PROGRAM_DETAIL_TABS = [
   { value: 'current-mentees', label: 'Current Mentees', countKey: 'currentMentees' },
   { value: 'past-mentees', label: 'Past Mentees', countKey: 'pastMentees' },
   { value: 'mentors', label: 'Mentors', countKey: 'mentors' },
   { value: 'terms', label: 'Terms', countKey: 'terms' },
-] as const satisfies readonly { value: string; label: string; countKey: keyof MentorshipAdminProgramTabCounts }[];
+  { value: 'activity', label: 'Activity' },
+] as const satisfies readonly { value: string; label: string; countKey?: keyof MentorshipAdminProgramTabCounts }[];
 
 /**
  * Mentor request statuses as the mentor sees them on the Become a Mentor form. Source of the

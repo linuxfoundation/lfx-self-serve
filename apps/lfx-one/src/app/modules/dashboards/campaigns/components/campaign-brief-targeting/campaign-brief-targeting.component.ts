@@ -8,8 +8,8 @@ import type { GoogleBriefTargeting } from '@lfx-one/shared/interfaces';
 /**
  * The Plan tab's Targeting block for a Google brief (#6560): the locations, audience and assets note the brief
  * recommends, shown on the review step so the operator reads them before Proceed. Presentational only; the parent reads
- * the brief's Google Search copy with `googleBriefTargeting`, which owns every rule, and renders this only when it has
- * something to show.
+ * the block that carries the brief's targeting (the Search copy, or the Demand Gen copy of a Demand Gen-only brief,
+ * #6901) with `googleBriefTargeting`, which owns every rule, and renders this only when it has something to show.
  */
 @Component({
   selector: 'lfx-campaign-brief-targeting',

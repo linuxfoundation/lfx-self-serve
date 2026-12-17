@@ -9,37 +9,23 @@
 
 import { expect, Page, Request, test } from '@playwright/test';
 
-import { getMockFormation } from './fixtures/mock-data/formation.mock';
-import {
-  buildBaseProject,
-  FORMATION_PROJECT_SLUG,
-  gotoProjectFormation,
-  mockFormationChecklistApis,
-  setPersonaCookie,
-  stubFormationFlag,
-  stubPersona,
-  stubProjectLensItems,
-} from './helpers/formation-checklist.helper';
+import { buildBaseProject, FORMATION_PROJECT_SLUG, gotoFormationPageAsAuditor, mockFormationPageApis } from './helpers/formation-page.helper';
 
 test.setTimeout(60_000);
 
 const DRAWER_TIMEOUT = 20_000;
 
 async function openDrawer(page: Page, putStatus = 200): Promise<Request[]> {
-  // The card opens the drawer for the checklist's `parent_project_uid`, so the project, checklist and the
-  // GET/PUT interceptors must all agree on that UID rather than buildBaseProject's generated one.
-  const projectUid = getMockFormation(FORMATION_PROJECT_SLUG)?.parent_project_uid;
-  if (!projectUid) throw new Error(`No mock formation for ${FORMATION_PROJECT_SLUG}`);
+  // The card opens the drawer for the project's own uid; the edit needs a writer project and a formation-team caller.
   const project = buildBaseProject(FORMATION_PROJECT_SLUG, {
-    uid: projectUid,
+    writer: true,
     stage: 'Formation - Engaged',
     category: 'project',
     legal_entity_name: 'Cascade Data LLC',
     legal_entity_type: 'Series LLC',
   });
   const puts: Request[] = [];
-  await stubProjectLensItems(page, project);
-  await mockFormationChecklistApis(page, { project });
+  await mockFormationPageApis(page, { project });
   await page.route(`**/api/projects/${project.uid}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(project) }));
   await page.route(`**/api/projects/${project.uid}/formation-record`, (route) => {
     puts.push(route.request());
@@ -47,19 +33,13 @@ async function openDrawer(page: Page, putStatus = 200): Promise<Request[]> {
     return route.fulfill({ status: putStatus, contentType: 'application/json', body: JSON.stringify(body) });
   });
 
-  await gotoProjectFormation(page, FORMATION_PROJECT_SLUG);
+  await gotoFormationPageAsAuditor(page, FORMATION_PROJECT_SLUG);
   await page.getByTestId('formation-card-edit-button').click({ timeout: DRAWER_TIMEOUT });
   await expect(page.getByTestId('formation-record-edit-drawer')).toBeVisible({ timeout: DRAWER_TIMEOUT });
   return puts;
 }
 
 test.describe('Formation record edit drawer (#5134)', () => {
-  test.beforeEach(async ({ page }) => {
-    await stubFormationFlag(page, true);
-    await stubPersona(page, false);
-    await setPersonaCookie(page);
-  });
-
   test('saves only the changed legal entity name', async ({ page }) => {
     const puts = await openDrawer(page);
 

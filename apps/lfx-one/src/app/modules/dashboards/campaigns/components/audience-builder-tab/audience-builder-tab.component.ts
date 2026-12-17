@@ -7,7 +7,14 @@ import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, I
 import { outputFromObservable, takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { CampaignService } from '@services/campaign.service';
-import { campaignEventPageKey, campaignUpcomingEventDates, campaignUpcomingEventLabel, findCampaignUpcomingEvent } from '@lfx-one/shared/utils';
+import {
+  attachExceedsCombinedCap,
+  buildCampaignSurveyAudiencePlan,
+  campaignEventPageKey,
+  campaignUpcomingEventDates,
+  campaignUpcomingEventLabel,
+  findCampaignUpcomingEvent,
+} from '@lfx-one/shared/utils';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import {
   catchError,
@@ -26,6 +33,7 @@ import {
 } from 'rxjs';
 
 import {
+  AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS,
   AUDIENCE_ATTACH_MAX_LIST_IDS,
   AUDIENCE_BUILD_MODES,
   AUDIENCE_DESCRIBE_DEBOUNCE_MS,
@@ -82,9 +90,11 @@ import type {
   AudienceStartOverAction,
   AudienceStepKey,
   AudienceSuppressionList,
+  AudienceSurveyRedraft,
   AudienceWriteDispatchContext,
   CampaignAudience,
   CampaignEmailStage,
+  CampaignSurveyStage,
   SSEEvent,
 } from '@lfx-one/shared/interfaces';
 
@@ -160,6 +170,18 @@ export class AudienceBuilderTabComponent {
    * the current-registrants check aside (lfx-v2-campaign-service#244). Blank when none is known.
    */
   public readonly emailStage = input<CampaignEmailStage | ''>('');
+  /**
+   * SURVEY surface only: which asset the send promotes, and the text it is written from.
+   *
+   * Separate from `emailStage` rather than folded into it because the two are separate
+   * vocabularies upstream -- `audienceQaStage` deliberately passes a survey stage as no stage at
+   * all, since QA takes only the event stages -- so a survey send reaches this tab today with no
+   * stage at all. These two carry what the audience is drafted from; both empty on every event
+   * brief, which is what leaves the draft off.
+   */
+  public readonly surveyStage = input<CampaignSurveyStage | ''>('');
+  /** The survey or report text pasted on Planning. Its first line names the campaign. */
+  public readonly surveySourceText = input('');
   /**
    * The identity of the event the parent's brief is for (slug, then name, then URL), normalized.
    *
@@ -636,6 +658,23 @@ export class AudienceBuilderTabComponent {
   private readonly loadedSuppressionKeys = new Set<string>();
   /** Bumped per preset so choosing the same signal twice re-applies it. */
   private customPresetVersion = 0;
+  /**
+   * The survey stage and source text the audience draft was last applied for.
+   *
+   * Applying a draft starts the custom builder over, so it must happen once per distinct pair and
+   * not on every tick: without this, leaving the tab and coming back re-emitted the same pair and
+   * wiped criteria the operator had edited by hand.
+   */
+  private lastSurveyAudienceKey = '';
+  /** The survey redraft `pendingStartOver === 'survey'` is asking about; applied only on confirm. */
+  protected readonly pendingSurveyRedraft = signal<AudienceSurveyRedraft | null>(null);
+  /**
+   * The list-name spellings still to try after the one in the use-existing search, and the query they follow on from.
+   *
+   * A portal names its house list one of several ways, so a draft searches each spelling in turn until one finds a list.
+   * Tied to the query it was set for: once the operator types their own, the remaining spellings are dropped.
+   */
+  private existingSearchFallbacks: { query: string; rest: readonly string[] } | null = null;
   private previewSeq = 0;
   private suppressionCountSeq = 0;
   /**
@@ -996,7 +1035,7 @@ export class AudienceBuilderTabComponent {
   protected readonly registrantsEvent = computed(() => (this.registrantsRow() === null ? '' : this.loadedRegistrantsEdition()));
 
   /** The existing registrants list id, which goes up as the edition rather than as a plain id. */
-  private readonly registrantsSentId = computed(() => {
+  protected readonly registrantsSentId = computed(() => {
     const row = this.registrantsRow();
     return this.registrantsEvent() !== '' && row !== null ? row.listId : '';
   });
@@ -1867,14 +1906,30 @@ export class AudienceBuilderTabComponent {
    * exclusions this attach records are the ones ticked from that fetch, so attaching while it is in
    * flight or failed records a send with no GDPR/CASL suppression.
    */
-  protected readonly canUseSelectionDirectly = computed(() => this.canUseExistingMaster() && this.inclusion().size > 0 && this.listLimitMessage() === '');
+  protected readonly canUseSelectionDirectly = computed(() => this.canUseExistingMaster() && this.inclusion().size > 0 && this.directUseLimitMessage() === '');
 
   /**
-   * Why direct use is off when the only obstacle is the selection's size; '' otherwise. The BFF
-   * refuses more than AUDIENCE_ATTACH_MAX_LIST_IDS include ids, so offering the action past that
-   * only produced a failed attach.
+   * Why direct use is off when the only obstacle is the selection's size; '' otherwise. Two bounds
+   * apply, and offering the action past either only produced a failed attach: the per-array cap
+   * (`listLimitMessage`, AUDIENCE_ATTACH_MAX_LIST_IDS selected or excluded), and campaign-service's
+   * cap on include lists and suppressions together (AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS), which
+   * applies only when several lists go up as include ids -- a single list is sent as the master,
+   * which that cap does not cover -- and counts the exclusions the attach actually posts.
    */
-  protected readonly directUseLimitMessage = computed(() => this.listLimitMessage());
+  protected readonly directUseLimitMessage = computed(() => {
+    const perArray = this.listLimitMessage();
+    if (perArray !== '') {
+      return perArray;
+    }
+    // A direct attach is also capped on both sides together (compose is not), so only this action
+    // checks it, on what it posts: several lists as include ids, and `sentExcludeIds` (the
+    // registrants list goes up as its edition, outside the count).
+    const includes = this.inclusion().size;
+    if (attachExceedsCombinedCap(includes > 1 ? includes : 0, this.sentExcludeIds().length)) {
+      return `Select and exclude at most ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS} lists together. One attach can carry at most ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS}.`;
+    }
+    return '';
+  });
 
   /**
    * Why a compose or a direct attach of the current selection would be refused by the BFF's
@@ -2027,6 +2082,25 @@ export class AudienceBuilderTabComponent {
       .pipe(distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.followStageForRegistrantsSuppression());
 
+    // SURVEY surface: draft the audience from the pasted source text, so the operator arrives at a
+    // filled-in tab rather than an empty one. `active` is read here and not in the key, because the
+    // key is what decides whether a draft has already been applied -- putting a leaving-and-
+    // returning signal in it would re-apply the same draft over the operator's own edits.
+    // `ready` is read for the same reason: a draft that arrives while the builder is disabled (degraded, or locked by a
+    // compose) waits for it, and is applied once the builder can take it rather than behind its back.
+    toObservable(
+      computed(() => ({
+        active: this.active(),
+        // A create in flight is part of readiness too: `draftSurveyAudience` defers while one runs, and reading it here is
+        // what reconsiders the deferred draft (or its redraft prompt) once the create finishes.
+        ready: !this.selectionLocked() && !this.degraded() && !this.customCreating(),
+        stage: this.surveyStage(),
+        text: this.surveySourceText(),
+      }))
+    )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ active, ready, stage, text }) => this.draftSurveyAudience(active && ready, stage, text));
+
     // "What this audience means": once the selection settles, describe each selected list the tab
     // has not described yet -- one request for a burst of ticks, never one per tick. Read-only, and
     // only while this tab is the one on screen with a usable connection.
@@ -2091,14 +2165,16 @@ export class AudienceBuilderTabComponent {
       )
       .subscribe((query) => this.onExcludeSearch(query));
 
+    // Deduplicated per run, not per query alone: a reset (a foundation switch) clears the results, and the same house-list
+    // spelling drafted again for the next foundation must search that portal rather than be dropped as a repeat.
     this.existingSearchControl.valueChanges
       .pipe(
-        map((value) => value.trim()),
+        map((value) => ({ query: value.trim(), run: this.runGeneration })),
         debounceTime(AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS),
-        distinctUntilChanged(),
+        distinctUntilChanged((a, b) => a.query === b.query && a.run === b.run),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((query) => this.onExistingSearch(query));
+      .subscribe(({ query }) => this.onExistingSearch(query));
 
     // The last NON-empty event key (see `eventKey`); used by the reset below. Declared here
     // because a project switch must clear it too: carried over, project A's last event made a
@@ -2742,8 +2818,10 @@ export class AudienceBuilderTabComponent {
     // leave it armed for the next Draft from event page.
     const visitorsOnly = this.pendingVisitorsOnly;
     const picked = this.pendingPick();
+    const redraft = this.pendingSurveyRedraft();
     this.pendingVisitorsOnly = false;
     this.pendingPick.set(null);
+    this.pendingSurveyRedraft.set(null);
     this.pendingStartOver.set(null);
     if (action === 'discover') {
       this.onDiscover(true);
@@ -2751,12 +2829,15 @@ export class AudienceBuilderTabComponent {
       this.onGenerateEventPlan(true, visitorsOnly);
     } else if (action === 'pick' && picked !== null) {
       this.onEventPicked(picked, true);
+    } else if (action === 'survey' && redraft !== null && !this.selectionLocked() && !this.customCreating()) {
+      this.applySurveyAudience(redraft.stage, redraft.sourceText, true);
     }
   }
 
   protected onCancelStartOver(): void {
     this.pendingVisitorsOnly = false;
     this.pendingPick.set(null);
+    this.pendingSurveyRedraft.set(null);
     this.pendingStartOver.set(null);
   }
 
@@ -3066,6 +3147,9 @@ export class AudienceBuilderTabComponent {
   /** The "use an existing list" typeahead; guarded like `onSearch`, on its own state. */
   protected onExistingSearch(query: string): void {
     const seq = ++this.existingSearchSeq;
+    if (this.existingSearchFallbacks !== null && this.existingSearchFallbacks.query !== query) {
+      this.existingSearchFallbacks = null;
+    }
     if (query.length === 0) {
       this.existingSearchResults.set([]);
       this.existingSearching.set(false);
@@ -3079,6 +3163,18 @@ export class AudienceBuilderTabComponent {
       .subscribe({
         next: (results) => {
           if (run !== this.runGeneration || seq !== this.existingSearchSeq) return;
+          // A drafted search that found nothing tries the house list's next spelling. Only while the query is still the
+          // one the draft put in: anything the operator typed is theirs, and its empty result stands.
+          // The CONTROL's value, not only the query this answer is for: typing changes the control at once but reaches
+          // `onExistingSearch` only after the debounce, so an answer landing in that window must not replace the typed text.
+          const fallbacks = this.existingSearchFallbacks;
+          const stillDrafted = this.existingSearchControl.value.trim() === query;
+          if (results.length === 0 && fallbacks !== null && fallbacks.query === query && stillDrafted && fallbacks.rest.length > 0) {
+            const [next, ...rest] = fallbacks.rest;
+            this.existingSearchFallbacks = rest.length > 0 ? { query: next, rest } : null;
+            this.existingSearchControl.setValue(next);
+            return;
+          }
           this.existingSearchResults.set(results);
           this.existingSearching.set(false);
         },
@@ -4026,6 +4122,11 @@ export class AudienceBuilderTabComponent {
       this.attachError.set(`At most ${AUDIENCE_ATTACH_MAX_LIST_IDS} lists can be excluded from one send.`);
       return;
     }
+    // One include goes up as the master, which campaign-service does not cap together.
+    if (attachExceedsCombinedCap(includes.length > 1 ? includes.length : 0, sentExclusions.length)) {
+      this.attachError.set(`One attach can name at most ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS} lists, sent to and excluded together.`);
+      return;
+    }
     if (sentExclusions.length === 0) {
       this.attachError.set('Select at least one suppression list under Exclusions first.');
       return;
@@ -4415,6 +4516,14 @@ export class AudienceBuilderTabComponent {
     this.pendingStartOver.set(null);
     this.pendingVisitorsOnly = false;
     this.pendingPick.set(null);
+    this.pendingSurveyRedraft.set(null);
+    this.existingSearchFallbacks = null;
+    // Forgotten with the builder it described: the next survey draft is a FIRST draft again, applied unasked, rather
+    // than skipped as already applied (same text) or held behind a prompt over a builder that is now empty. Only when
+    // the builder is actually reset: one that keeps its criteria keeps the prompt that protects them.
+    if (resetBuilder) {
+      this.lastSurveyAudienceKey = '';
+    }
     // Further editions name the previous event's co-located editions: kept, they would go out as
     // `currentRegistrantsEvents` on the next event's compose or attach.
     this.extraEditionsControl.setValue('');
@@ -4685,6 +4794,68 @@ export class AudienceBuilderTabComponent {
     if (changed) {
       this.suppression.set(next);
       this.invalidatePreview();
+    }
+  }
+
+  /**
+   * Drafts a SURVEY or REPORT send's audience from the text pasted on Planning, so the operator
+   * reaches a filled-in tab instead of an empty one.
+   *
+   * Runs once per distinct stage and source text. The key is what records that, and `active` is
+   * deliberately not part of it: leaving the tab and coming back is not a new campaign, and keying
+   * on it would re-apply the draft -- which starts the builder over -- on top of criteria the
+   * operator had edited by hand.
+   *
+   * It SELECTS nothing. The house list is searched for, never picked, because `onUseExistingList`
+   * attaches, and attaching writes the audience to the brief: an automatic pick would be a write
+   * the operator never made, off a name match, in a portal where more than one list carries the
+   * same audience. What gets created, and from which list, stays the operator's call at preview.
+   */
+  private draftSurveyAudience(active: boolean, stage: CampaignSurveyStage | '', sourceText: string): void {
+    const text = sourceText.trim();
+    if (!active || stage === '' || text === '' || this.customCreating()) {
+      return;
+    }
+    const key = `${stage}\u0000${text}`;
+    if (key === this.lastSurveyAudienceKey) {
+      return;
+    }
+    const first = this.lastSurveyAudienceKey === '';
+    this.lastSurveyAudienceKey = key;
+
+    // Only the FIRST draft is applied unasked. After that the builder may hold criteria the operator edited, which this
+    // tab cannot see (the builder reports only a create in flight), and applying a preset starts the builder over -- so a
+    // typo fixed on Planning would silently wipe them. It asks instead, as Discover and Draft from event page do.
+    if (!first) {
+      this.pendingSurveyRedraft.set({ stage, sourceText: text });
+      this.pendingStartOver.set('survey');
+      return;
+    }
+    this.applySurveyAudience(stage, text);
+  }
+
+  /** Puts the survey or report audience drafted from `sourceText` into the builder and the use-existing search. */
+  private applySurveyAudience(stage: CampaignSurveyStage, sourceText: string, redraft = false): void {
+    const plan = buildCampaignSurveyAudiencePlan({ sourceText, stage });
+    // Both the builder and "Or use an existing list" are Build-view sections, so a draft applied
+    // from Use existing lists would be invisible.
+    this.mode.set('build');
+    const [firstTerm = '', ...rest] = plan.listSearchTerms;
+    this.existingSearchFallbacks = rest.length > 0 ? { query: firstTerm, rest } : null;
+    this.existingSearchControl.setValue(firstTerm);
+    // A report promotion goes to that one list unchanged, so it has nothing to compose and no
+    // audience to describe. A survey adds the newsletter base to it, which is a list to build.
+    //
+    // Unless a partner runs its own send: the report then needs that partner's subscribers suppressed, which the plain list
+    // cannot carry, so the plan (the list plus the carve-out) goes to the builder as a survey's does.
+    if (stage !== 'Report Promo' || plan.partnerLabel !== '') {
+      this.customPreset.set({ version: ++this.customPresetVersion, request: plan.request });
+    } else if (redraft) {
+      // A confirmed redraft to a REPORT must still replace what the builder holds -- the survey's newsletter-OR-research
+      // criteria -- or the send would keep an audience a report promotion never goes to. There is nothing to put in its
+      // place, so the builder starts over empty.
+      this.customPreset.set(null);
+      this.customResetKey.update((k) => k + 1);
     }
   }
 }

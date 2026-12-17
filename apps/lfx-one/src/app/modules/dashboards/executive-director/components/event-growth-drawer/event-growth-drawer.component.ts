@@ -16,6 +16,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { formatCompact, formatNumber, splitByPriority, type MarketingSplitByPriority } from '@lfx-one/shared/utils';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 
 import type { ChartData, ChartOptions } from 'chart.js';
 import type { EventGrowthResponse, EventGrowthTopEventView, MarketingKeyInsight, MarketingRecommendedAction } from '@lfx-one/shared/interfaces';
@@ -23,7 +24,7 @@ import type { EventGrowthResponse, EventGrowthTopEventView, MarketingKeyInsight,
 @Component({
   selector: 'lfx-event-growth-drawer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, ChartComponent, DatePipe, DecimalPipe, DrawerModule, TagComponent],
+  imports: [ButtonComponent, CardComponent, ChartComponent, DatePipe, DecimalPipe, DrawerModule, DrawerOverlayDirective, TagComponent],
   templateUrl: './event-growth-drawer.component.html',
 })
 export class EventGrowthDrawerComponent {

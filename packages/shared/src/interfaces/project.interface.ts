@@ -59,6 +59,18 @@ export interface Project {
 export type ProjectQueryResponse = Project[];
 
 /**
+ * Role-check options for the client `ProjectService.getProject` / `getProjectStrict` lookups.
+ * Each flag maps to a `GET /api/projects/:slug` query param: `meetingCoordinator` →
+ * `?meeting_coordinator=true`, `auditor` → `?auditor=true`, `strictWriter` →
+ * `?strict_writer=true` (a failure-preserving writer check).
+ */
+export interface ProjectRoleCheckOptions {
+  meetingCoordinator?: boolean;
+  auditor?: boolean;
+  strictWriter?: boolean;
+}
+
+/**
  * project-service `POST /projects` body (`CreateProjectRequestBody`) — only the fields the BFF sends when a
  * project application is accepted (#1995). `name`, `slug`, `description` and `parent_uid` are required upstream.
  */
@@ -99,6 +111,10 @@ export interface ProjectSettings {
   executive_director?: UserInfo | null;
   program_manager?: UserInfo | null;
   opportunity_owner?: UserInfo | null;
+  /** UID of the project's formation committee; absent or empty when not marked. */
+  formation_committee_uid?: string | null;
+  /** UID of the project's formation mailing list; absent or empty when not marked. */
+  formation_mailing_list_uid?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -231,6 +247,8 @@ export interface ProjectDocument {
   committee_uid?: string;
   /** Mailing list UID — set on mailing list rows whose list resolved, so the UI can open the list's details page (the numeric groups.io id is not what that page opens by) */
   mailing_list_uid?: string;
+  /** Whether the viewer has writer access on the mailing list a mailing list artifact belongs to. */
+  mailing_list_writable?: boolean;
   /** Past meeting id (`meeting_and_occurrence_id`) — set on recording, transcript and summary rows so the UI can open the past meeting details */
   past_meeting_id?: string;
   /** Summary UID — set on past_meeting_summary rows for the preview dialog */

@@ -17,12 +17,14 @@ import {
   DocumentUpdateMode,
   DocumentUpdatePatch,
   FilterPillOption,
+  GroupsIOArtifact,
   MyDocumentItem,
   MyDocumentSource,
 } from '@lfx-one/shared/interfaces';
-import { applyDocumentUpdates, compareDocumentsByRecency, mergeDocumentUpdate } from '@lfx-one/shared/utils';
+import { applyDocumentUpdates, compareDocumentsByRecency, getArtifactId, mergeDocumentUpdate } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { DocumentService } from '@services/document.service';
+import { MailingListService } from '@services/mailing-list.service';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -45,6 +47,7 @@ export class CommitteeDocumentsComponent {
   // === Services ===
   private readonly committeeService = inject(CommitteeService);
   private readonly documentService = inject(DocumentService);
+  private readonly mailingListService = inject(MailingListService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly dialogService = inject(DialogService);
   private readonly messageService = inject(MessageService);
@@ -73,6 +76,10 @@ export class CommitteeDocumentsComponent {
   protected readonly refreshTrigger = signal<number>(0);
   /** Uids of group documents deleted in this session, hidden from the list even if a reload still returns them. */
   private readonly deletedDocumentUids = signal<ReadonlySet<string>>(new Set());
+  /** Row ids of mailing list documents deleted in this session. The related list is not refetched, so they are hidden here. */
+  private readonly deletedRelatedIds = signal<ReadonlySet<string>>(new Set());
+  /** Mailing list documents renamed in this session, by row id, laid over the related list for the same reason. */
+  private readonly renamedRelatedNames = signal<ReadonlyMap<string, string>>(new Map());
   /** Renames and moves made in this session, laid over a fetched list that may not show them yet (see `applyDocumentUpdates`). */
   private readonly updatedDocuments = signal<ReadonlyMap<string, DocumentUpdatePatch>>(new Map());
   /** Selected source pill: 'all' or a source bucket (link, file, meeting, mailing_list). */
@@ -97,7 +104,9 @@ export class CommitteeDocumentsComponent {
   /** The group's own folders, links and files, leaving out rows deleted in this session. */
   protected readonly committeeDocuments: Signal<CommitteeDocument[]> = this.initCommitteeDocuments();
   /** Meeting and mailing list documents associated with the committee (committee links are excluded; they come from committeeDocuments). */
-  protected readonly relatedDocuments: Signal<MyDocumentItem[]> = this.initRelatedDocuments();
+  private readonly fetchedRelatedDocuments: Signal<MyDocumentItem[]> = this.initRelatedDocuments();
+  /** The related documents with this session's mailing list deletes and renames applied, and Rename/Delete offered on the lists the viewer can write to. */
+  protected readonly relatedDocuments: Signal<MyDocumentItem[]> = this.initDisplayedRelatedDocuments();
   protected readonly documents: Signal<MyDocumentItem[]> = this.initDocuments();
   private readonly flattenedDocuments: Signal<MyDocumentItem[]> = this.initFlattenedDocuments();
   protected readonly sourceTabOptions: Signal<FilterPillOption[]> = this.initSourceTabOptions();
@@ -185,6 +194,11 @@ export class CommitteeDocumentsComponent {
     const type = doc.manageableType;
     if (!type) return;
 
+    if (doc.source === 'mailing_list') {
+      this.deleteMailingListDocument(doc);
+      return;
+    }
+
     // Row ids are `committee_<type>:<uid>`.
     const documentUid = doc.id.slice(doc.id.indexOf(':') + 1);
 
@@ -209,6 +223,10 @@ export class CommitteeDocumentsComponent {
 
   /** Opens the rename dialog for a group document the user picked in the table. */
   public onDocumentRename(doc: MyDocumentItem): void {
+    if (doc.source === 'mailing_list') {
+      this.openMailingListRenameDialog(doc);
+      return;
+    }
     this.openUpdateDialog(doc, 'rename');
   }
 
@@ -422,6 +440,77 @@ export class CommitteeDocumentsComponent {
       ),
       { initialValue: [] as CommitteeDocument[] }
     );
+  }
+
+  private initDisplayedRelatedDocuments(): Signal<MyDocumentItem[]> {
+    return computed(() => {
+      const deleted = this.deletedRelatedIds();
+      const renamed = this.renamedRelatedNames();
+      return this.fetchedRelatedDocuments()
+        .filter((item) => !deleted.has(item.id))
+        .map((item) => {
+          if (item.source !== 'mailing_list') return item;
+          const manageableType = item.mailingListUid && item.mailingListWritable ? item.documentKind : undefined;
+          return {
+            ...item,
+            name: renamed.get(item.id) ?? item.name,
+            manageableType: manageableType === 'link' || manageableType === 'file' ? manageableType : undefined,
+          };
+        });
+    });
+  }
+
+  /** Removes a mailing list document from LFX the user already confirmed in the table. The Groups.io message is untouched. */
+  private deleteMailingListDocument(doc: MyDocumentItem): void {
+    // Row ids are `groupsio_artifact:<artifact id>`.
+    this.mailingListService
+      .deleteArtifact(doc.mailingListUid ?? '', getArtifactId(doc.id))
+      .pipe(take(1))
+      .subscribe({
+        next: () => {
+          this.messageService.add({ severity: 'success', summary: 'Deleted', detail: `"${doc.name}" was deleted.` });
+          this.deletedRelatedIds.update((ids) => new Set(ids).add(doc.id));
+          this.documentsChanged.emit();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.messageService.add({
+            severity: 'error',
+            summary: 'Delete failed',
+            detail: getHttpErrorDetail(err, `Failed to delete "${doc.name}". Please try again.`),
+          });
+        },
+      });
+  }
+
+  private openMailingListRenameDialog(doc: MyDocumentItem): void {
+    const type = doc.manageableType;
+    if (!type) return;
+
+    const data: DocumentUpdateDialogData = {
+      mode: 'rename',
+      entityType: 'mailing_list',
+      entityId: doc.mailingListUid ?? '',
+      documentUid: getArtifactId(doc.id),
+      documentType: type,
+      name: doc.name,
+      parentUid: null,
+      folders: [],
+    };
+
+    const dialogRef: DynamicDialogRef | null = this.dialogService.open(DocumentUpdateDialogComponent, {
+      header: `Rename ${type}`,
+      width: '480px',
+      modal: true,
+      closable: true,
+      data,
+    });
+
+    dialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((updated: GroupsIOArtifact | undefined) => {
+      if (!updated?.name) return;
+      const name = updated.name;
+      this.messageService.add({ severity: 'success', summary: 'Renamed', detail: `"${name}" was updated.` });
+      this.renamedRelatedNames.update((names) => new Map(names).set(doc.id, name));
+    });
   }
 
   private initRelatedDocuments(): Signal<MyDocumentItem[]> {

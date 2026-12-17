@@ -237,7 +237,8 @@ export class OrgLensAccessService {
 
   /**
    * The account's former employees' usernames, for the Employment filter (lfx-self-serve#4627) — the set the people
-   * directory tags former access principals with; `null` when the warehouse read failed, so the list flags nobody.
+   * directory tags a former employee's live rows with (seats, access); `null` when the warehouse read failed, so the
+   * list flags nobody.
    */
   private async readFormerUsernames(req: Request, orgUid: string): Promise<ReadonlySet<string> | null> {
     try {

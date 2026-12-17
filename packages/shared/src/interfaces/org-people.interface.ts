@@ -231,6 +231,7 @@ export interface OrgAllEmployeeRowVm extends OrgAllEmployeeRow {
   keyContactRolePills: OrgKeyContactRolePillVm[];
   /** Tooltip text listing every key-contact role, shown on the multi-role count chip. Empty when fewer than two roles. */
   keyContactRolesTooltip: string;
+  nameTooltip: string;
   /** Precomputed `<tr>` class list — keeps the template free of conditional class bindings on every cell. */
   rowClass: string;
   /**
@@ -406,9 +407,10 @@ export type OrgCompanyEmailsStatus = 'resolved' | 'unavailable' | 'failed';
  * the warehouse, or a key contact whose records name no LF username — not a claim that the person has no LF account.
  * `unconfirmed`: a username the warehouse does not know (or that names more than one LF account), a client-supplied
  * username not proven to be in the org, or a key-contact lookup without an agreed username, finished without a
- * qualifying address.
+ * qualifying address. `no_company_account`: a CDP company (lfx-self-serve#2092), which has no Salesforce account and no
+ * company addresses to show (set client-side; no request is made).
  */
-export type OrgCompanyEmailsUnavailableReason = 'no_identity' | 'unlinked_identity' | 'unconfirmed';
+export type OrgCompanyEmailsUnavailableReason = 'no_identity' | 'unlinked_identity' | 'unconfirmed' | 'no_company_account';
 
 /**
  * Response for the company-emails lookups, keyed on a person key, an LF username or key-contact record ids, and never

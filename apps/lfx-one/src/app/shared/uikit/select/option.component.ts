@@ -51,6 +51,7 @@ export class UiOptionComponent {
   protected readonly isSelected: Signal<boolean> = computed(() => this.host.isSelected(this.item));
   protected readonly isActive: Signal<boolean> = computed(() => this.host.isActive(this.item));
   protected readonly isVisible: Signal<boolean> = computed(() => this.host.isVisible?.(this.item) ?? true);
+  protected readonly isLocked: Signal<boolean> = computed(() => this.host.isLocked?.(this.item) ?? false);
   /** The plain label split around the part the list emphasises (the typed text of a combobox). */
   protected readonly labelParts: Signal<UiOptionLabelParts> = this.initLabelParts();
   protected readonly hostClasses: Signal<string> = this.initHostClasses();

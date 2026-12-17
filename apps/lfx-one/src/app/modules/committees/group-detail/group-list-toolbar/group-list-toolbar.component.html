@@ -1,0 +1,82 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<div class="flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[8px]">
+  @if (views().length) {
+    <!-- flex-1 min-w-0: the switch measures its own room to decide when to become a dropdown. -->
+    <lfx-ui-switch class="min-w-0 flex-1" size="small" collapseToSelect [ariaLabel]="viewLabel()" [(value)]="view" data-testid="group-list-toolbar-views">
+      @for (option of views(); track option.value) {
+        <lfx-ui-switch-option [value]="option.value" [label]="option.label" [count]="option.count ?? null" />
+      }
+    </lfx-ui-switch>
+  }
+  <div class="ml-auto flex flex-none items-center gap-[8px] empty:hidden" data-testid="group-list-toolbar-actions">
+    <ng-content select="[toolbarActions]" />
+  </div>
+</div>
+
+@if (searchPlaceholder() || filters()) {
+  <!-- One row even on phones: the search gives up the uikit's 300px minimum to keep Filters beside it. -->
+  <div class="flex items-center gap-[8px]">
+    @if (searchPlaceholder()) {
+      <lfx-ui-search-input
+        class="!min-w-0 flex-1"
+        [placeholder]="searchPlaceholder()"
+        [ariaLabel]="searchPlaceholder()"
+        [(value)]="search"
+        data-testid="group-list-toolbar-search" />
+    }
+    @if (filters()) {
+      <span class="relative inline-flex flex-none">
+        <lfx-ui-button
+          variant="tertiary"
+          icon="fa-light fa-bars-filter"
+          iconOnly
+          lfxUiTooltip="Filters"
+          popoverLabel="Filters"
+          popoverPadding="none"
+          popoverAlign="end"
+          [ariaLabel]="filtersLabel()"
+          [popover]="panel"
+          [popoverWidth]="panelWidth"
+          data-testid="group-list-toolbar-filters" />
+        @if (filterCount()) {
+          <lfx-ui-badge
+            class="pointer-events-none absolute -right-[6px] -top-[6px]"
+            tone="accent"
+            variant="solid"
+            size="sm"
+            aria-hidden="true"
+            data-testid="group-list-toolbar-filter-count"
+            >{{ filterCount() }}</lfx-ui-badge
+          >
+        }
+      </span>
+    }
+  </div>
+}
+
+@if (chips().length) {
+  <lfx-ui-chip-group class="-mt-[4px]" ariaLabel="Active filters" data-testid="group-list-toolbar-chips">
+    @for (chip of chips(); track chip.key) {
+      <lfx-ui-chip size="md" [prefix]="chip.prefix" [label]="chip.label" (dismissed)="chipRemoved.emit(chip.key)" data-testid="group-list-toolbar-chip" />
+    }
+  </lfx-ui-chip-group>
+}
+
+<ng-template #panel let-close="close">
+  <!-- Exact px design values: 6px body padding, 10px/12px footer padding. -->
+  <div class="flex flex-col" data-testid="group-list-toolbar-panel">
+    <div class="flex flex-col gap-[2px] p-[6px]">
+      <ng-container [ngTemplateOutlet]="filters()" />
+    </div>
+    @if (filterCount()) {
+      <div class="flex items-center gap-[8px] border-t border-gray-200 bg-gray-50 px-[12px] py-[10px]">
+        <lfx-ui-button variant="tertiary-accent" icon="fa-light fa-arrow-rotate-left" (click)="reset({ close })" data-testid="group-list-toolbar-reset">
+          Reset Filters
+        </lfx-ui-button>
+      </div>
+    }
+  </div>
+</ng-template>

@@ -77,6 +77,7 @@ import type {
 import { buildHealthAriaLabel, formatHealthLabel, isPartialHealthScore, parseLocalDateString } from '@lfx-one/shared/utils';
 import type { MenuItem } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { InputTextModule } from 'primeng/inputtext';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TooltipModule } from 'primeng/tooltip';
@@ -111,6 +112,7 @@ import { catchError, combineLatest, debounceTime, distinctUntilChanged, filter, 
     TagComponent,
     OrgHealthPopupComponent,
     DrawerModule,
+    DrawerOverlayDirective,
     InputTextModule,
     SkeletonModule,
     TooltipModule,

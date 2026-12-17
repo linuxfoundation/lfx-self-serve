@@ -3,12 +3,26 @@
 
 import { Clipboard, ClipboardModule } from '@angular/cdk/clipboard';
 import { DatePipe, isPlatformBrowser, isPlatformServer, NgClass } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, inject, linkedSignal, OnInit, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  linkedSignal,
+  OnInit,
+  PLATFORM_ID,
+  signal,
+  Signal,
+  untracked,
+  WritableSignal,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MeetingOrganizerComponent } from '@app/modules/meetings/components/meeting-organizer/meeting-organizer.component';
 import { MeetingRegistrantsDisplayComponent } from '@app/modules/meetings/components/meeting-registrants-display/meeting-registrants-display.component';
+import { MeetingArtifactActionsComponent } from '@app/modules/meetings/components/meeting-artifact-actions/meeting-artifact-actions.component';
 import { MeetingSummaryModalComponent } from '@app/modules/meetings/components/meeting-summary-modal/meeting-summary-modal.component';
 import { SummaryModalComponent } from '@components/summary-modal/summary-modal.component';
 import { TranscriptModalComponent } from '@app/modules/meetings/components/transcript-modal/transcript-modal.component';
@@ -25,6 +39,7 @@ import {
   buildJoinUrlWithParams,
   buildOccurrenceNavTimeline,
   canJoinMeeting,
+  canMessageMeetingGuests,
   DEFAULT_EARLY_JOIN_TIME,
   DEFAULT_MEETING_TYPE_CONFIG,
   getActiveOccurrences,
@@ -37,6 +52,9 @@ import {
   getLargestSessionShareUrl,
   getPastMeetingResourceId,
   getPastMeetingTranscriptUrl,
+  getPastMeetingArtifactDeletedTooltip,
+  isPastMeetingArtifactDeleted,
+  isPastMeetingArtifactRestorable,
   MaterialsChangedEvent,
   MeetingAttachment,
   MeetingCancelOccurrenceResult,
@@ -51,17 +69,22 @@ import {
   MeetingSelfRegistrationRemovalEvent,
   OccurrenceNavItem,
   resolveOccurrenceRecurrence,
+  PastMeeting,
+  PastMeetingArtifactDeletedResult,
+  PastMeetingArtifactKind,
   PastMeetingAttachment,
   PastMeetingParticipant,
   PastMeetingRecording,
   PastMeetingSummary,
+  PastMeetingSummaryStatusBadge,
+  PastMeetingTranscript,
   PublicMeetingOccurrencesResponse,
   PublicMeetingParentProject,
   PublicMeetingProject,
   TagSeverity,
   User,
 } from '@lfx-one/shared';
-import { MAX_MEETING_DURATION } from '@lfx-one/shared/constants';
+import { MAX_MEETING_DURATION, RESTORED_RECORDING_PENDING_TOOLTIP } from '@lfx-one/shared/constants';
 import {
   applyAttachmentScopeOverrides,
   applyMeetingAttachmentChanges,
@@ -78,6 +101,7 @@ import {
   isHostKeyVisible,
   isMeetingAttendeeListShared,
   isMeetingInviteResponsesEnabled,
+  isSameOccurrenceId,
   reconcileOptimisticPad,
   selectApplicableRsvp,
 } from '@lfx-one/shared/utils';
@@ -89,12 +113,15 @@ import { bindLfxDocumentTitle } from '@shared/utils/document-title.util';
 import { extractErrorMessage, isBffValidationError } from '@shared/utils/http-error.utils';
 import { MeetingInviteResendService } from '@services/meeting-invite-resend.service';
 import { MeetingService } from '@services/meeting.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
+import { PastMeetingArtifactRestoreService } from '@services/past-meeting-artifact-restore.service';
 import { OverlayStateService } from '@services/overlay-state.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { openProjectIcalSubscribeDialog } from '@app/modules/committees/utils/ical-subscribe.util';
 import { DialogService, DynamicDialogModule, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -127,6 +154,8 @@ import { GuestFormComponent } from '../components/guest-form/guest-form.componen
 import { AttachmentScopeBadgeComponent } from '../components/attachment-scope-badge/attachment-scope-badge.component';
 import { HostKeyPanelComponent } from '../components/host-key-panel/host-key-panel.component';
 import { MeetingMaterialsDrawerComponent } from '../components/meeting-materials-drawer/meeting-materials-drawer.component';
+import { MeetingMessageDrawerComponent } from '../components/meeting-message-drawer/meeting-message-drawer.component';
+import { MeetingResendInvitesDialogComponent } from '../components/meeting-resend-invites-dialog/meeting-resend-invites-dialog.component';
 import { MeetingRsvpDetailsComponent } from '../components/meeting-rsvp-details/meeting-rsvp-details.component';
 import { PublicRegistrationModalComponent } from '../components/public-registration-modal/public-registration-modal.component';
 import { RescheduleOccurrenceDialogComponent } from '../components/reschedule-occurrence-dialog/reschedule-occurrence-dialog.component';
@@ -152,6 +181,7 @@ import { MeetingPageDataService } from '../services/meeting-page-data.service';
     TooltipModule,
     ConfirmDialogModule,
     DrawerModule,
+    DrawerOverlayDirective,
     SkeletonModule,
     MeetingTimePipe,
     RecurrenceSummaryPipe,
@@ -161,8 +191,11 @@ import { MeetingPageDataService } from '../services/meeting-page-data.service';
     FileTypeDisplayPipe,
     DynamicDialogModule,
     MeetingMaterialsDrawerComponent,
+    MeetingMessageDrawerComponent,
+    MeetingResendInvitesDialogComponent,
     AttachmentScopeBadgeComponent,
     ImpersonationBannerComponent,
+    MeetingArtifactActionsComponent,
   ],
   providers: [DialogService, ConfirmationService, MeetingPageDataService],
   templateUrl: './meeting-join.component.html',
@@ -186,6 +219,8 @@ export class MeetingJoinComponent implements OnInit {
   private readonly platformId = inject(PLATFORM_ID);
   // Public meeting load: SSR seed, password, not-found and error routing, occurrence and clock.
   private readonly pageData = inject(MeetingPageDataService);
+  private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly artifactRestore = inject(PastMeetingArtifactRestoreService);
 
   // Class variables with types
   public authenticated: WritableSignal<boolean>;
@@ -226,6 +261,8 @@ export class MeetingJoinComponent implements OnInit {
   public canJoinMeeting: Signal<boolean>;
   public fetchedJoinUrl: Signal<string | undefined>;
   public isLoadingJoinUrl: WritableSignal<boolean> = signal<boolean>(false);
+  /** True while the edit-start read for the Edit Occurrence dialog is in flight. */
+  protected readonly isOpeningReschedule: WritableSignal<boolean> = signal<boolean>(false);
   public joinUrlError: WritableSignal<string | null> = signal<string | null>(null);
   public joinUrlErrorCode: WritableSignal<string | null> = signal<string | null>(null);
   public attachments: Signal<MeetingAttachment[]>;
@@ -236,6 +273,8 @@ export class MeetingJoinComponent implements OnInit {
   /** True when `zoom_redirect=false` is on the URL — suppresses automatic Zoom open. */
   private readonly zoomRedirectDisabled: Signal<boolean>;
   public showRegistrants: WritableSignal<boolean> = signal<boolean>(false);
+  // The guest list loads only once someone opens it (Show Members or the RSVP card's Add), not on page load (#6978).
+  protected rosterRequested: WritableSignal<boolean> = signal<boolean>(false);
   public showGuestForm: WritableSignal<boolean> = signal<boolean>(false);
   // Wall clock for the time-gated UI: the join window (canJoinMeeting) and "has ended" (isPastMeeting). Nothing else makes
   // those re-run as time passes, so a page left open across T-10 kept a disabled Join until reload. Deliberately NOT read by
@@ -257,7 +296,9 @@ export class MeetingJoinComponent implements OnInit {
   // The project whose public calendar feed Subscribe opens.
   protected readonly calendarProjectUid: Signal<string> = computed(() => this.project()?.uid || this.meeting()?.project_uid || '');
   // The bar yields to full-screen overlays (the guests drawer covers the viewport) and the materials drawer.
-  protected readonly stickyBarSuppressed: Signal<boolean> = computed(() => this.showRegistrants() || this.materialsDrawerVisible());
+  protected readonly stickyBarSuppressed: Signal<boolean> = computed(
+    () => this.showRegistrants() || this.materialsDrawerVisible() || this.messageDrawerVisible() || this.resendDialogVisible()
+  );
   // "Join opens 11:50 AM", in the viewer's zone; the date is added when the window opens on a different day. Waits for the zone
   // (resolved after first render) so server and client markup agree.
   protected readonly joinUnlockLabel: Signal<string> = this.initJoinUnlockLabel();
@@ -266,11 +307,14 @@ export class MeetingJoinComponent implements OnInit {
   // newly-added rows (see additionalRegistrantsCount computed below).
   private optimisticAdditional = signal(0);
   public materialsDrawerVisible = signal(false);
+  public messageDrawerVisible = signal(false);
+  public resendDialogVisible = signal(false);
   protected showAllFiles = signal(false);
   // Single gate for the host-key callout: BFF authorized (can_view_host_key + key sent) and inside the
   // 70-min pre / 40-min post window applied server-side. The frontend trusts the BFF's flag directly.
   protected readonly hostKeyVisible: Signal<boolean> = computed(() => isHostKeyVisible(this.meeting()));
   protected readonly canManageOccurrence: Signal<boolean> = this.initCanManageOccurrence();
+  protected readonly canMessageGuests: Signal<boolean> = this.initCanMessageGuests();
   protected visibleFiles = computed(() => (this.showAllFiles() ? this.materialFiles() : this.materialFiles().slice(0, 5)));
   protected hasMoreFiles = computed(() => this.materialFiles().length > 5);
   // Authoritative "view as past" flag derived from the hyphenated occurrence ID URL pattern —
@@ -303,6 +347,8 @@ export class MeetingJoinComponent implements OnInit {
   // otherwise fetched once per series and would keep the occurrence at its old slot.
   private seriesOccurrencesRefresh$ = new BehaviorSubject<void>(undefined);
   private pastMeetingAttachmentsRefresh$ = new BehaviorSubject<void>(undefined);
+  // Fires after a restore, so the recording and transcript are fetched again with their links back.
+  private pastMeetingArtifactsRefresh$ = new BehaviorSubject<void>(undefined);
   // Set immediately on self-registration success so the UI responds before the meeting refetch
   // settles the invited flag (query-service indexing lag).
   private optimisticInvited = signal(false);
@@ -336,7 +382,56 @@ export class MeetingJoinComponent implements OnInit {
   private pastMeetingRecording: Signal<PastMeetingRecording | null>;
   protected pastMeetingAttachments: Signal<PastMeetingAttachment[]>;
   protected primaryRecordingUrl: Signal<string | null>;
+  private pastMeetingTranscript: Signal<PastMeetingTranscript | null>;
   protected transcriptUrl: Signal<string | null>;
+  // Artifacts the organizer deleted on this page, keyed `kind:pastMeetingResourceId` so another meeting never inherits one.
+  private readonly deletedArtifactKeys = signal<ReadonlySet<string>>(new Set());
+  // Deleted artifacts keep a disabled button: deleted on this page, fetched as a tombstone, or flagged by the past meetings feed.
+  protected recordingDeleted = computed(
+    () =>
+      !this.isArtifactRestoredHere('recording') &&
+      (this.isArtifactDeletedHere('recording') ||
+        isPastMeetingArtifactDeleted(this.pastMeetingRecording()) ||
+        !!(this.meeting() as Partial<PastMeeting> | undefined)?.recording_deleted)
+  );
+  // A restored recording whose link the search index has not returned yet keeps a disabled button instead of vanishing.
+  protected recordingPending = computed(
+    () =>
+      this.isArtifactRestoredHere('recording') && !this.primaryRecordingUrl() && this.meetingService.isRestoredRecordingLinkPending(this.artifactResourceId())
+  );
+  protected readonly recordingPendingTooltip = RESTORED_RECORDING_PENDING_TOOLTIP;
+  protected summaryDeleted = computed(
+    () =>
+      this.isArtifactDeletedHere('summary') ||
+      isPastMeetingArtifactDeleted(this.pastMeetingSummary()) ||
+      !!(this.meeting() as Partial<PastMeeting> | undefined)?.ai_summary_deleted
+  );
+  protected transcriptDeleted = computed(
+    () => !this.isArtifactRestoredHere('transcript') && (this.isArtifactDeletedHere('transcript') || isPastMeetingArtifactDeleted(this.pastMeetingTranscript()))
+  );
+  // An organizer's delete of the artifact is in flight.
+  protected recordingDeleting = computed(() => this.artifactDelete.isDeleting('recording', this.artifactResourceId()));
+  protected summaryDeleting = computed(() => this.artifactDelete.isDeleting('summary', this.artifactResourceId()));
+  // An organizer's restore of the artifact is in flight.
+  protected recordingRestoring = computed(() => this.artifactRestore.isRestoring('recording', this.artifactResourceId()));
+  protected transcriptRestoring = computed(() => this.artifactRestore.isRestoring('transcript', this.artifactResourceId()));
+  protected transcriptDeleting = computed(() => this.artifactDelete.isDeleting('transcript', this.artifactResourceId()));
+  // The id the artifacts were fetched by, so a delete or a local "deleted" mark addresses the same resource.
+  private artifactResourceId = computed(() => {
+    const meeting = this.meeting();
+    return meeting ? getPastMeetingResourceId(meeting) : '';
+  });
+  // Only the meeting organizer may delete a past meeting's recording, transcript or AI summary.
+  protected canDeleteArtifacts = computed(() => !!this.meeting()?.organizer && !!this.artifactResourceId());
+  // Review status on the organizer's split AI summary button, matching the plain button's Approved / Pending pill.
+  protected summaryBadge: Signal<PastMeetingSummaryStatusBadge | null> = computed(() => {
+    if (this.pastMeetingSummary()?.approved) return { label: 'Approved', severity: 'success' };
+    if (this.summaryAwaitingApproval()) return { label: 'Pending', severity: 'warn' };
+    return null;
+  });
+  protected readonly recordingDeletedTooltip = getPastMeetingArtifactDeletedTooltip('recording');
+  protected readonly summaryDeletedTooltip = getPastMeetingArtifactDeletedTooltip('summary');
+  protected readonly transcriptDeletedTooltip = getPastMeetingArtifactDeletedTooltip('transcript');
   // Past meetings badge on a real fetched recording; upcoming keep the recording_enabled config flag.
   protected showRecordingBadge = computed(() => (this.loadedViaPastMeetingId() ? !!this.primaryRecordingUrl() : !!this.meeting()?.recording_enabled));
   // Returns meeting_and_occurrence_id when set (occurrences use a composite key for attachment API calls).
@@ -417,9 +512,27 @@ export class MeetingJoinComponent implements OnInit {
   // navigations, so a stale key (different meeting entirely) must fall back to an empty list
   // instead of leaking a previous meeting's roster into the new one.
   private registrantsRosterKey = signal<string | null>(null);
-  // Counts from actual data
-  // An invitee who may not see the guests gets no roster, only the server's count.
-  protected totalInvitees = computed(() => (this.canViewGuests() ? this.registrants().length : (this.meeting()?.registrant_count ?? 0)));
+  // True once the guest list for the shown meeting+occurrence has loaded (see `registrantsRosterKey`).
+  protected rosterLoaded = computed(() => {
+    const meeting = this.meeting();
+    if (!meeting?.id) return false;
+    const occurrenceId = resolveRsvpOccurrenceId(meeting, { occurrence: this.currentOccurrence() });
+    return this.registrantsRosterKey() === this.buildRegistrantsRosterKey(meeting.id, occurrenceId);
+  });
+  // Counts from actual data: the loaded guest list, else the server's count-only total (#6978). Null when
+  // neither is known, so the page never claims "0 invited" for a meeting whose count failed to load.
+  protected totalInvitees = computed<number | null>(() =>
+    this.canViewGuests() && this.rosterLoaded() ? this.registrants().length : (this.meeting()?.registrant_count ?? null)
+  );
+  // The invitee summary shows the count when known, and still offers Show Members to guest-list viewers when it is not.
+  protected showInviteeSummary = computed(() => {
+    const total = this.totalInvitees();
+    return !this.isPastMeeting() && (total === null ? this.authenticated() && this.canViewGuests() : total > 0);
+  });
+  protected inviteeSummaryLabel = computed(() => {
+    const total = this.totalInvitees();
+    return total === null ? 'Show guests' : `${total} invited`;
+  });
   // The roster the child component holds is now the base count — this pad is purely optimistic,
   // covering the window between an add and the query-service refetch catching up.
   public additionalRegistrantsCount = computed(() => this.optimisticAdditional());
@@ -428,7 +541,14 @@ export class MeetingJoinComponent implements OnInit {
   // Host source for the organizer chip: registrants for upcoming, participants for past (the
   // upcoming registrants signal is empty on past join pages), so the chip and the participants
   // drawer resolve organizers from the same people.
-  protected organizerChipHosts = computed<MeetingHostCandidate[]>(() => (this.isPastMeeting() ? this.pastMeetingParticipants() : this.registrants()));
+  // Before the guest list loads, the meeting response's host rows stand in for it (#6978), on past pages too.
+  protected organizerChipHosts = computed<MeetingHostCandidate[]>(() => {
+    if (this.isPastMeeting()) {
+      const participants = this.pastMeetingParticipants();
+      return participants.length ? participants : (this.meeting()?.roster_hosts ?? []);
+    }
+    return this.rosterLoaded() ? this.registrants() : (this.meeting()?.roster_hosts ?? []);
+  });
   // Past meeting attendance stats: derived from the participants when the viewer gets them, else
   // the server's counts — the participants endpoint hides the rows from viewers not on them.
   protected participantCount = computed(() => this.pastMeetingParticipants().length || (this.meeting()?.participant_count ?? 0));
@@ -454,7 +574,12 @@ export class MeetingJoinComponent implements OnInit {
   public canResendInvite: Signal<boolean>;
   // Matches the BFF roster gate: an invitee sees the other guests only when the organizer shares them.
   protected attendeeListShared = computed(() => isMeetingAttendeeListShared(this.meeting()));
-  protected canViewGuests = computed(() => !!this.meeting()?.organizer || (this.effectivelyInvited() && this.attendeeListShared()));
+  // The server withholds the guest list from a verified-alias-only invitee until they register on this page (#6978).
+  protected canViewGuests = computed(
+    () =>
+      !!this.meeting()?.organizer ||
+      ((this.meeting()?.can_view_guests !== false || this.optimisticInvited()) && this.effectivelyInvited() && this.attendeeListShared())
+  );
   public canRegisterForMeeting: Signal<boolean>;
   // Invited organizers respond directly alongside their guest overview.
   public canRespondAsOrganizer: Signal<boolean>;
@@ -462,6 +587,8 @@ export class MeetingJoinComponent implements OnInit {
   // Current user's RSVP for this meeting (null when not responded). Fetched at this level so a
   // confirmed organizer response reaches the guest overview and leaving can clear its registration.
   public currentUserRsvp: Signal<MeetingRsvp | null>;
+  // The viewer's own RSVPs from the meeting response (#6978), or null when absent or loaded for another subject.
+  protected knownViewerRsvps: Signal<MeetingRsvp[] | null>;
   public overviewConfirmedRsvps: Signal<MeetingRsvp[]>;
   // Emits the freshly-submitted RSVP from the button-group so the chip updates immediately,
   // bypassing any query-service indexing lag that would otherwise return stale data on refetch.
@@ -487,7 +614,14 @@ export class MeetingJoinComponent implements OnInit {
     // subscribes to it immediately and must send a password-gated recurring meeting's password.
     // An in-place /meetings/:id -> /meetings/:other keeps this component alive but unmounts the
     // drawer, so close it or its overlay registration keeps the support launcher hidden.
-    this.meeting = this.pageData.load(() => this.showRegistrants.set(false));
+    // The message drawer and resend dialog close too, so their flags do not keep the mobile action bar hidden on the next meeting.
+    this.meeting = this.pageData.load(() => {
+      this.showRegistrants.set(false);
+      this.rosterRequested.set(false);
+      this.messageDrawerVisible.set(false);
+      this.resendDialogVisible.set(false);
+    });
+    this.knownViewerRsvps = this.initializeKnownViewerRsvps();
     this.currentOccurrence = this.initializeCurrentOccurrence();
     this.displayRecurrence = computed(() => resolveOccurrenceRecurrence(this.meeting(), this.currentOccurrence()));
     this.seriesOccurrences = this.initializeSeriesOccurrences();
@@ -553,7 +687,8 @@ export class MeetingJoinComponent implements OnInit {
       });
 
     this.primaryRecordingUrl = this.initializePrimaryRecordingUrl();
-    this.transcriptUrl = this.initializeTranscriptUrl();
+    this.pastMeetingTranscript = this.initializePastMeetingTranscript();
+    this.transcriptUrl = computed(() => getPastMeetingTranscriptUrl(this.pastMeetingTranscript()));
     this.pastMeetingParticipants = this.initializePastMeetingParticipants();
 
     // Initialize invited/registration signals
@@ -656,35 +791,60 @@ export class MeetingJoinComponent implements OnInit {
     });
   }
 
-  /** Opens the edit dialog (time, duration, title, agenda) for the occurrence this page is showing. */
+  /**
+   * Opens the edit dialog (time, duration, title, agenda) for the occurrence this page is showing.
+   * @description The page's own meeting comes from the public endpoint, which carries no ETag, so the
+   * dialog is seeded from a fresh detail read instead. That read stores the meeting's ETag, and the
+   * occurrence PUT sends it as `If-Match`, so the fields the organizer edits and the revision guarding
+   * Save come from the same snapshot. Without it a stale draft could overwrite another organizer's change.
+   */
   public rescheduleCurrentOccurrence(): void {
-    const meeting = this.meeting();
-    const occurrence = this.currentOccurrence();
-    if (!occurrence) {
+    const occurrenceId = this.currentOccurrence()?.occurrence_id;
+    if (!occurrenceId || this.isOpeningReschedule()) {
       return;
     }
 
-    const dialogRef = this.dialogService.open(RescheduleOccurrenceDialogComponent, {
-      header: 'Edit Occurrence',
-      width: '520px',
-      modal: true,
-      closable: true,
-      dismissableMask: false,
-      data: { meeting, occurrence, maxDuration: MAX_MEETING_DURATION },
-    }) as DynamicDialogRef;
+    // This page stays mounted across /meetings/:id and ?occurrence= changes, so a late read must not open
+    // (or report on) an editor for a meeting or occurrence the organizer has already left.
+    const meetingId = this.meeting().id;
+    const isStillShown = (): boolean => {
+      const shown = this.currentOccurrence()?.occurrence_id;
+      return this.meeting()?.id === meetingId && !!shown && (shown === occurrenceId || isSameOccurrenceId(shown, occurrenceId));
+    };
 
-    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: MeetingRescheduleOccurrenceResult | undefined) => {
-      if (!result?.confirmed || !result.start_time) {
-        return;
-      }
-
-      this.messageService.add({
-        severity: 'success',
-        summary: 'Occurrence updated',
-        detail: 'Only this occurrence was changed. The rest of the series is unchanged.',
+    this.isOpeningReschedule.set(true);
+    this.meetingService
+      .getMeetingDetail(meetingId, { skipCache: true })
+      .pipe(
+        take(1),
+        finalize(() => this.isOpeningReschedule.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (detail) => {
+          if (!isStillShown()) {
+            return;
+          }
+          const occurrence = detail.occurrences?.find(
+            (candidate) => candidate.occurrence_id === occurrenceId || isSameOccurrenceId(candidate.occurrence_id, occurrenceId)
+          );
+          if (!occurrence) {
+            // Someone moved or cancelled it since this page loaded, so editing the old slot would fail anyway.
+            this.messageService.add({
+              severity: 'warn',
+              summary: 'Occurrence changed',
+              detail: 'This occurrence was changed or removed by someone else. Reload the page to see the latest.',
+            });
+            return;
+          }
+          this.openRescheduleDialog(detail, occurrence);
+        },
+        error: () => {
+          if (isStillShown()) {
+            this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Could not load the occurrence to edit. Please try again.' });
+          }
+        },
       });
-      this.showOccurrenceAfterChange(new Date(result.start_time).getTime());
-    });
   }
 
   /** Opens the cancel confirmation for the occurrence this page is showing. */
@@ -729,7 +889,17 @@ export class MeetingJoinComponent implements OnInit {
       return;
     }
 
-    this.showRegistrants.set(!this.showRegistrants());
+    if (this.showRegistrants()) {
+      this.showRegistrants.set(false);
+      return;
+    }
+    this.openRegistrants();
+  }
+
+  /** Opens the guest drawer, loading the guest list the first time (#6978). */
+  public openRegistrants(): void {
+    this.rosterRequested.set(true);
+    this.showRegistrants.set(true);
   }
 
   public onDrawerHide(): void {
@@ -932,52 +1102,106 @@ export class MeetingJoinComponent implements OnInit {
     // modal with Edit and Approve; everyone else gets the read-only view below.
     const pastMeetingUid = this.pastMeetingResourceId();
     if (canReviewPastMeetingSummary(this.meeting()) && summary.uid && pastMeetingUid) {
-      this.dialogService.open(SummaryModalComponent, {
-        header: 'Meeting Summary',
-        width: '800px',
-        modal: true,
-        closable: true,
-        dismissableMask: true,
-        data: {
-          summaryContent: summary.summary_data?.edited_content || summary.summary_data?.content || '',
-          summaryUid: summary.uid,
-          pastMeetingUid,
-          meetingTitle: this.meeting()?.title,
-          approved: summary.approved,
-          readOnly: false,
-          // Reflect an edit or approval on the page's badge right away, however the dialog is dismissed.
-          // A save can finish after the dialog is dismissed and the page has moved to another meeting; only apply it
-          // while the page still shows the summary and past meeting the dialog was opened for.
-          onSummaryUpdated: (update: { content: string; approved: boolean }) => {
-            if (this.pastMeetingSummary()?.uid !== summary.uid || this.pastMeetingResourceId() !== pastMeetingUid) return;
-            this.pastMeetingSummary.set({ ...summary, approved: update.approved, summary_data: { ...summary.summary_data, edited_content: update.content } });
+      this.dialogService
+        .open(SummaryModalComponent, {
+          header: 'Meeting Summary',
+          width: '800px',
+          modal: true,
+          closable: true,
+          dismissableMask: true,
+          data: {
+            summaryContent: summary.summary_data?.edited_content || summary.summary_data?.content || '',
+            summaryUid: summary.uid,
+            pastMeetingUid,
+            meetingTitle: this.meeting()?.title,
+            approved: summary.approved,
+            readOnly: false,
+            // Reflect an edit or approval on the page's badge right away, however the dialog is dismissed.
+            // A save can finish after the dialog is dismissed and the page has moved to another meeting; only apply it
+            // while the page still shows the summary and past meeting the dialog was opened for.
+            onSummaryUpdated: (update: { content: string; approved: boolean }) => {
+              if (this.pastMeetingSummary()?.uid !== summary.uid || this.pastMeetingResourceId() !== pastMeetingUid) return;
+              this.pastMeetingSummary.set({ ...summary, approved: update.approved, summary_data: { ...summary.summary_data, edited_content: update.content } });
+            },
+            canDelete: this.canDeleteArtifacts(),
           },
-        },
-      });
+        })
+        ?.onClose.pipe(take(1))
+        .subscribe((result?: Partial<PastMeetingArtifactDeletedResult>) => this.markArtifactDeleted(result?.deleted, pastMeetingUid));
       return;
     }
 
-    this.dialogService.open(MeetingSummaryModalComponent, {
-      header: 'AI Summary',
-      width: '700px',
-      modal: true,
-      closable: true,
-      dismissableMask: true,
-      data: { summary },
-    });
+    const resourceId = this.artifactResourceId();
+    this.dialogService
+      .open(MeetingSummaryModalComponent, {
+        header: 'AI Summary',
+        width: '700px',
+        modal: true,
+        closable: true,
+        dismissableMask: true,
+        data: { summary, pastMeetingUid: resourceId, canDelete: this.canDeleteArtifacts() },
+      })
+      ?.onClose.pipe(take(1))
+      .subscribe((result?: PastMeetingArtifactDeletedResult) => this.markArtifactDeleted(result?.deleted, resourceId));
   }
 
   public openTranscriptModal(): void {
     const meeting = this.meeting();
     if (!meeting) return;
 
-    this.dialogService.open(TranscriptModalComponent, {
-      header: 'Transcript',
-      width: '700px',
+    const pastMeetingUid = getPastMeetingResourceId(meeting);
+    this.dialogService
+      .open(TranscriptModalComponent, {
+        header: 'Transcript',
+        width: '700px',
+        modal: true,
+        closable: true,
+        dismissableMask: true,
+        data: { pastMeetingUid, meetingTitle: meeting.title, canDelete: this.canDeleteArtifacts() },
+      })
+      ?.onClose.pipe(take(1))
+      .subscribe((result?: PastMeetingArtifactDeletedResult) => this.markArtifactDeleted(result?.deleted, pastMeetingUid));
+  }
+
+  /** Confirms with the organizer, then deletes the artifact; its button stays, disabled, with a "deleted" tooltip. */
+  public confirmDeleteArtifact(kind: PastMeetingArtifactKind): void {
+    const pastMeetingUid = this.artifactResourceId();
+    if (!this.canDeleteArtifacts() || !pastMeetingUid) return;
+    const summaryUid = this.pastMeetingSummary()?.uid;
+    if (kind === 'summary' && !summaryUid) return;
+    this.artifactDelete.confirmDelete(this.confirmationService, { kind, pastMeetingUid, summaryUid }, (deleted) =>
+      this.markArtifactDeleted(deleted, pastMeetingUid)
+    );
+  }
+
+  /** Restores the organizer's deleted recording or transcript from Zoom's trash, then fetches it again so its button works. */
+  public restoreArtifact(kind: PastMeetingArtifactKind): void {
+    const pastMeetingUid = this.artifactResourceId();
+    if (!this.canDeleteArtifacts() || !pastMeetingUid || !isPastMeetingArtifactRestorable(kind)) return;
+    this.artifactRestore.restore({ kind, pastMeetingUid }, () => this.pastMeetingArtifactsRefresh$.next());
+  }
+
+  private openRescheduleDialog(meeting: Meeting, occurrence: MeetingOccurrence): void {
+    const dialogRef = this.dialogService.open(RescheduleOccurrenceDialogComponent, {
+      header: 'Edit Occurrence',
+      width: '520px',
       modal: true,
       closable: true,
-      dismissableMask: true,
-      data: { pastMeetingUid: getPastMeetingResourceId(meeting), meetingTitle: meeting.title },
+      dismissableMask: false,
+      data: { meeting, occurrence, maxDuration: MAX_MEETING_DURATION },
+    }) as DynamicDialogRef;
+
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: MeetingRescheduleOccurrenceResult | undefined) => {
+      if (!result?.confirmed || !result.start_time) {
+        return;
+      }
+
+      this.messageService.add({
+        severity: 'success',
+        summary: 'Occurrence updated',
+        detail: 'Only this occurrence was changed. The rest of the series is unchanged.',
+      });
+      this.showOccurrenceAfterChange(new Date(result.start_time).getTime());
     });
   }
 
@@ -1101,8 +1325,8 @@ export class MeetingJoinComponent implements OnInit {
   }
 
   /**
-   * Fetches the full series timeline (past + future occurrences) for recurring meetings.
-   * Skipped on the server — the nav is progressive enhancement; the client fetches at hydration.
+   * Uses the full series timeline seeded by join-page server enrichment at hydration.
+   * Navigation remains browser-only; fetches only if the seed is missing or a refresh is requested.
    */
   private initializeSeriesOccurrences(): Signal<PublicMeetingOccurrencesResponse> {
     const empty: PublicMeetingOccurrencesResponse = { past: [], future: [] };
@@ -1111,15 +1335,20 @@ export class MeetingJoinComponent implements OnInit {
     }
     return toSignal(
       toObservable(this.meeting).pipe(
-        // Recurring meetings always fetch. Past payloads (composite id ≠ series uid) fetch even
+        // Recurring meetings always load a timeline (seeded or fetched). Past payloads (composite id ≠ series uid) fetch even
         // without a recurrence rule — the ITX past_meetings payload omits `recurrence` entirely,
         // and the timeline itself reveals whether there is anywhere to navigate.
         filter((meeting) => !!meeting && (!!meeting.recurrence || getMeetingSeriesUid(meeting) !== meeting.id)),
-        map((meeting) => getMeetingSeriesUid(meeting)),
-        distinctUntilChanged(),
-        switchMap((seriesUid) =>
-          this.seriesOccurrencesRefresh$.pipe(switchMap(() => this.meetingService.getPublicMeetingOccurrences(seriesUid, this.password())))
-        )
+        distinctUntilChanged((a, b) => getMeetingSeriesUid(a) === getMeetingSeriesUid(b)),
+        switchMap((meeting) => {
+          const seriesUid = getMeetingSeriesUid(meeting);
+          // The meeting response carries the timeline on its full-access tiers (#6978); /occurrences is only
+          // called without it, or to refresh after an organizer reschedules or cancels a date.
+          const seeded = meeting.series_timeline;
+          return this.seriesOccurrencesRefresh$.pipe(
+            switchMap((_, index) => (index === 0 && seeded ? of(seeded) : this.meetingService.getPublicMeetingOccurrences(seriesUid, this.password())))
+          );
+        })
       ),
       { initialValue: empty }
     );
@@ -1136,6 +1365,16 @@ export class MeetingJoinComponent implements OnInit {
         !this.isPastMeeting() &&
         !!this.currentOccurrence()
     );
+  }
+
+  /** Organizers message or bulk-resend to the guests of an upcoming meeting whose shown date is not cancelled (#6840). */
+  private initCanMessageGuests(): Signal<boolean> {
+    return computed(() => {
+      const meeting = this.meeting();
+      return (
+        this.authenticated() && !!meeting && !this.loadedViaPastMeetingId() && canMessageMeetingGuests(meeting, this.currentOccurrence(), !this.isPastMeeting())
+      );
+    });
   }
 
   /**
@@ -1549,6 +1788,16 @@ export class MeetingJoinComponent implements OnInit {
     return computed(() => !!this.meeting()?.organizer && this.effectivelyInvited() && this.inviteResponsesEnabled());
   }
 
+  // The response's RSVPs belong to the subject that loaded the meeting; after an in-place subject swap
+  // (impersonation) they are dropped so the page fetches the new viewer's answer instead.
+  private initializeKnownViewerRsvps(): Signal<MeetingRsvp[] | null> {
+    const loadedFor = linkedSignal({ source: this.meeting, computation: () => untracked(() => this.userService.user()?.sub ?? null) });
+    return computed(() => {
+      const rsvps = this.meeting()?.my_rsvps;
+      return rsvps && loadedFor() === (this.userService.user()?.sub ?? null) ? rsvps : null;
+    });
+  }
+
   private initializeCurrentUserRsvp(): Signal<MeetingRsvp | null> {
     const meeting$ = toObservable(this.meeting);
     const occurrence$ = toObservable(this.currentOccurrence);
@@ -1593,6 +1842,15 @@ export class MeetingJoinComponent implements OnInit {
           }
           const occurrenceId = resolveRsvpOccurrenceId(meeting, { occurrence });
           const allDatesOnly = !!meeting.recurrence && !occurrenceId;
+          // The meeting response already carries the viewer's RSVPs (#6978): select locally, with the answers
+          // saved in this session first, as the button group does. /rsvp/me is only the fallback without them.
+          const known = this.knownViewerRsvps();
+          if (known) {
+            const candidates = [...this.userService.confirmedMeetingRsvps(meeting.id), ...known].filter((rsvp) =>
+              this.userService.isMeetingRsvpCurrent(rsvp, meeting)
+            );
+            return of(selectApplicableRsvp(occurrenceId, allDatesOnly ? candidates.filter((rsvp) => rsvp.scope === 'all') : candidates));
+          }
           // Capture the current update revision at fetch dispatch time. If a manual update
           // bumps the counter before the server response arrives (typically because the
           // query-service hasn't indexed the new RSVP yet), the filter drops both the
@@ -1676,10 +1934,11 @@ export class MeetingJoinComponent implements OnInit {
 
   private initializePastMeetingRecording(): Signal<PastMeetingRecording | null> {
     return toSignal(
-      this.pastMeetingResourceKey$(of(null)).pipe(
+      this.pastMeetingResourceKey$(this.pastMeetingArtifactsRefresh$).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
-          return this.meetingService.getPastMeetingRecording(id).pipe(catchError(() => of(null)));
+          // Emit null first so the previous occurrence's recording is not offered while a restored one waits for its link.
+          return concat(of(null), this.meetingService.getPastMeetingRecording(id, { waitForRestoredLink: true }).pipe(catchError(() => of(null))));
         })
       ),
       { initialValue: null }
@@ -1717,6 +1976,9 @@ export class MeetingJoinComponent implements OnInit {
       this.pastMeetingResourceKey$(of(null)).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of([] as PastMeetingParticipant[]);
+          // The response's counts and host rows stand in for the list, so it loads only when they are missing (#6978).
+          // The guest drawer loads its own list when opened.
+          if (this.meeting()?.participant_count !== undefined) return of([] as PastMeetingParticipant[]);
           return this.meetingService.getPastMeetingParticipants(id).pipe(catchError(() => of([] as PastMeetingParticipant[])));
         })
       ),
@@ -1741,21 +2003,31 @@ export class MeetingJoinComponent implements OnInit {
     return computed(() => isPastMeetingSummaryAwaitingApproval(this.pastMeetingSummary()));
   }
 
-  private initializeTranscriptUrl(): Signal<string | null> {
+  private initializePastMeetingTranscript(): Signal<PastMeetingTranscript | null> {
     // Transcripts are a separate query-service resource — NOT part of the
     // recording's recording_files — so they must be fetched independently.
     return toSignal(
-      this.pastMeetingResourceKey$(of(null)).pipe(
+      this.pastMeetingResourceKey$(this.pastMeetingArtifactsRefresh$).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
-          return this.meetingService.getPastMeetingTranscript(id).pipe(
-            map((transcript) => getPastMeetingTranscriptUrl(transcript)),
-            catchError(() => of(null))
-          );
+          return this.meetingService.getPastMeetingTranscript(id).pipe(catchError(() => of(null)));
         })
       ),
       { initialValue: null }
     );
+  }
+
+  private isArtifactDeletedHere(kind: PastMeetingArtifactKind): boolean {
+    return this.deletedArtifactKeys().has(`${kind}:${this.artifactResourceId()}`) || this.artifactDelete.isDeleted(kind, this.artifactResourceId());
+  }
+
+  private isArtifactRestoredHere(kind: PastMeetingArtifactKind): boolean {
+    return this.artifactDelete.isRestored(kind, this.artifactResourceId());
+  }
+
+  private markArtifactDeleted(kind: PastMeetingArtifactKind | undefined, pastMeetingUid: string): void {
+    if (!kind) return;
+    this.deletedArtifactKeys.update((keys) => new Set(keys).add(`${kind}:${pastMeetingUid}`));
   }
 
   // The server resolves the foundation project and maps root-level projects to null (LFXV2-3266) —
@@ -1777,14 +2049,20 @@ export class MeetingJoinComponent implements OnInit {
         toObservable(this.authenticated),
         this.registrantsRefresh$,
         toObservable(this.optimisticInvited),
+        toObservable(this.rosterRequested),
       ]).pipe(
-        switchMap(([meeting, occurrence, authenticated, , optimisticInvited]) => {
-          const canViewGuests = meeting?.organizer || ((meeting?.invited || optimisticInvited) && isMeetingAttendeeListShared(meeting));
-          if (!meeting?.id || !authenticated || !canViewGuests || this.isPastMeeting()) {
-            // No fetch will happen on this branch (unauthenticated, not allowed to see the guests, or
-            // a past meeting) — clear the loading flag so the RSVP card doesn't hang on a skeleton.
+        switchMap(([meeting, occurrence, authenticated, , optimisticInvited, rosterRequested]) => {
+          const rosterEligible = meeting?.can_view_guests !== false || optimisticInvited;
+          const canViewGuests = meeting?.organizer || (rosterEligible && (meeting?.invited || optimisticInvited) && isMeetingAttendeeListShared(meeting));
+          if (!meeting?.id || !authenticated || !canViewGuests || !rosterRequested || this.isPastMeeting()) {
+            // No fetch will happen on this branch (unauthenticated, not allowed to see the guests, the
+            // guest list not opened yet (#6978), or a past meeting) — clear the loading flag so the RSVP
+            // card doesn't hang on a skeleton. Refresh requests also land here until the list is opened.
             this.registrantsLoading.set(false);
             this.registrantsLoadFailed.set(false);
+            // The roster is now empty, so no meeting+occurrence has a loaded one. Otherwise returning in place to a
+            // meeting whose list was opened earlier would read this empty list as its loaded roster (#6978).
+            this.registrantsRosterKey.set(null);
             return of([] as MeetingRegistrant[]);
           }
           this.registrantsLoading.set(true);

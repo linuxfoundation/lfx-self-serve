@@ -149,7 +149,7 @@ export function majorityRulesValidator(): ValidatorFn {
 }
 
 /**
- * Group validator for a Meek STV vote's Seats to fill (#6630): a whole number from 2 to 10, lower than the option count of every question.
+ * Group validator for a Meek STV vote's Seats to fill (#6630): a whole number from 2 to 50, lower than the option count of every question.
  * Non-Meek STV votes are never checked, so a hidden seat value never blocks them. The options rule is skipped while the range is invalid.
  * @returns ValidatorFn that returns `{ meekStvSeats: { range?: true, options?: number[] } }` (one-based question numbers) if invalid
  */

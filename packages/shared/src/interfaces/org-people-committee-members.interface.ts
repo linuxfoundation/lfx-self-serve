@@ -22,6 +22,11 @@ export interface CommitteeMemberPerson {
    * `email`. Null must surface as "Emails aren't shown on this page", never inferred or backfilled.
    */
   username?: string | null;
+  /**
+   * The warehouse person key, set only on a CDP company's seats (lfx-self-serve#2092), which carry no email: the person's
+   * grouping key there and the drawer's detail key.
+   */
+  personKey?: string | null;
 }
 
 /** One committee seat held by one person on one (non-Board) committee in one foundation. */

@@ -21,9 +21,9 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { combineDateTime, formatMeetingOccurrenceLabel, formatMeetingToastWhen, resolveMeetingBaseCount } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
-import { IntercomService } from '@services/intercom.service';
 import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
+import { OverlayStateService } from '@services/overlay-state.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
@@ -31,6 +31,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { syncEntityProjectContext, syncEntityProjectContextFallback } from '@shared/utils/entity-project-context.util';
 import { MessageService } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { filter, pairwise, take } from 'rxjs';
 
 import { MeetingComposerFormService } from './meeting-composer-form.service';
@@ -58,6 +59,7 @@ import { ComposerPlatformFeaturesComponent } from './sections/composer-platform-
   selector: 'lfx-meeting-composer-host',
   imports: [
     DrawerModule,
+    DrawerOverlayDirective,
     MeetingComposerRailComponent,
     MeetingComposerPreviewComponent,
     ButtonComponent,
@@ -80,11 +82,12 @@ export class MeetingComposerHostComponent {
   private readonly projectService = inject(ProjectService);
   private readonly meetingService = inject(MeetingService);
   private readonly lensService = inject(LensService);
-  private readonly intercomService = inject(IntercomService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly modal = inject(UiModalService);
+  private readonly overlayState = inject(OverlayStateService);
+  private readonly overlayId = 'meeting-composer';
 
   private deleteDialog: DialogRef<boolean, MeetingComposerDeleteDialogComponent> | null = null;
 
@@ -111,6 +114,35 @@ export class MeetingComposerHostComponent {
    */
   protected readonly isEditMode: Signal<boolean> = this.formService.isEditMode;
   protected readonly isOccurrenceEdit: Signal<boolean> = this.formService.isOccurrenceEdit;
+  /**
+   * Whether this open hydrates from an existing record before the organizer sees it (#6847).
+   * @description Edit and duplicate both load a meeting before the form can be used, which is why the
+   * free-navigation chrome (no stepper lock, no live preview, no Back) is gated on this rather than on
+   * {@link isEditMode} alone — see {@link MeetingComposerFormService#needsHydration}.
+   */
+  protected readonly needsHydration: Signal<boolean> = this.formService.needsHydration;
+  /** Drawer header title — the only one of the three modes without its own save-button label to match. */
+  protected readonly headerTitle: Signal<string> = computed(() => {
+    switch (this.formService.mode()) {
+      case 'edit':
+        return 'Edit meeting';
+      case 'duplicate':
+        return 'Duplicate meeting';
+      default:
+        return 'Create meeting';
+    }
+  });
+  /** Footer submit button label, matching {@link headerTitle}'s per-mode wording. */
+  protected readonly submitLabel: Signal<string> = computed(() => {
+    switch (this.formService.mode()) {
+      case 'edit':
+        return 'Save changes';
+      case 'duplicate':
+        return 'Duplicate meeting';
+      default:
+        return 'Create meeting';
+    }
+  });
   /**
    * What the edit-scope banner says this open changes, or `null` when there is no scope to state.
    * @description Only a recurring meeting has two scopes, so a one-off edit and a create show no banner.
@@ -150,7 +182,7 @@ export class MeetingComposerHostComponent {
       return false;
     }
 
-    return this.isEditMode() || this.activeIndex() + 1 <= this.formService.sectionAdvanceLimit();
+    return this.needsHydration() || this.activeIndex() + 1 <= this.formService.sectionAdvanceLimit();
   });
   /**
    * Gated on whole-form validity, which is the same rule `validateForSubmit()` applies.
@@ -284,12 +316,20 @@ export class MeetingComposerHostComponent {
         this.deleteDialog?.close();
       });
 
-    // Intercom's launcher bubble floats over the drawer's footer and covers its actions, so it is hidden
-    // while the composer is open and restored when it closes or this host goes away.
+    // Intercom's launcher bubble covers the composer's footer actions (#5416), so the composer registers as an open overlay and
+    // AppComponent hides the bubble (#5676). This is the only registration for the quick-create <p-dialog> and the inline
+    // redesign modal, which neither DrawerOverlayDirective nor UiModalService registers; on the legacy drawer path the
+    // directive's second registration, under another id, is harmless.
     toObservable(this.composer.isOpen)
       .pipe(takeUntilDestroyed())
-      .subscribe((isOpen) => this.intercomService.setLauncherHidden(isOpen));
-    this.destroyRef.onDestroy(() => this.intercomService.setLauncherHidden(false));
+      .subscribe((isOpen) => {
+        if (isOpen) {
+          this.overlayState.register(this.overlayId);
+        } else {
+          this.overlayState.unregister(this.overlayId);
+        }
+      });
+    this.destroyRef.onDestroy(() => this.overlayState.unregister(this.overlayId));
 
     // The create toast sits above the drawer, so opening the composer retires it; only the newest survives.
     toObservable(this.composer.isOpen)
@@ -397,6 +437,8 @@ export class MeetingComposerHostComponent {
 
     const wasEditMode = this.formService.isEditMode();
     const wasOccurrenceEdit = this.formService.isOccurrenceEdit();
+    const context = this.composer.context();
+    const saved = context ? { mode: context.mode, meetingUid: context.meetingUid } : null;
     const savedEdit = this.redesign() && wasEditMode ? this.redesignEditToast() : null;
 
     // `submit()` completes without emitting when the save outlived its open, so reaching here always
@@ -420,14 +462,15 @@ export class MeetingComposerHostComponent {
           this.announceCreatedMeeting(meeting);
         }
 
-        this.composer.notifySaved();
+        this.composer.notifySaved(saved);
         this.composer.close();
       });
   }
 
   /** The occurrence is gone, so there is nothing left to edit; the cancel dialog has already confirmed it. */
   protected onOccurrenceCancelled(): void {
-    this.composer.notifySaved();
+    const context = this.composer.context();
+    this.composer.notifySaved(context ? { mode: context.mode, meetingUid: context.meetingUid } : null);
     this.composer.close();
   }
 
@@ -618,7 +661,7 @@ export class MeetingComposerHostComponent {
     }
 
     this.toast.show({ variant: 'dark', message: 'Meeting deleted', description: description.join(' · ') });
-    this.composer.notifySaved();
+    this.composer.notifySaved({ mode: 'edit', meetingUid: meeting.id });
     // A late result must not close a composer opened since for another meeting.
     if (!this.composer.isOpen() || this.composer.context()?.meetingUid === meeting.id) {
       this.composer.close();

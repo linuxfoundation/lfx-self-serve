@@ -9,6 +9,8 @@ import {
   fitGoogleDescription,
   fitGoogleDescriptions,
   googleBriefEventFacts,
+  googleDisplayLongHeadlineFallbacks,
+  googlePerformanceMaxLongHeadlineSource,
   googleEventNameHeadline,
   googleHeadlineNamesEvent,
   googleImageAdHeadlineSource,
@@ -171,7 +173,7 @@ describe('googleShortDescriptionCut (#6850)', () => {
     ['nothing when every line could only be cut at a word', [oneSentence], [oneSentence], null],
     ['nothing when Demand Gen already holds a short line', [sentenceThenMore], ['Register today.'], null],
     [
-      'a Demand Gen line when no Search line has a sentence that fits',
+      'a Demand Gen line when only Demand Gen has a sentence that fits',
       [oneSentence],
       ['Join us in Barcelona. Hands-on labs, talks and the hallway track.'],
       { list: 'demandGen', index: 0, text: 'Join us in Barcelona.' },
@@ -189,6 +191,12 @@ describe('googleShortDescriptionCut (#6850)', () => {
       { list: 'search', index: 2, text: 'Meet the maintainers in Barcelona.' },
     ],
     ['nothing with no lines', [], [], null],
+    [
+      'a Demand Gen line first when both ads have a sentence that fits (#7143)',
+      [sentenceThenMore],
+      ['Join us in Barcelona. Hands-on labs, talks and the hallway track.'],
+      { list: 'demandGen', index: 0, text: 'Join us in Barcelona.' },
+    ],
   ] as const)('%s', (_label, search, demandGen, expected) => {
     expect(googleShortDescriptionCut(search, demandGen, 60)).toEqual(expected);
   });
@@ -440,5 +448,50 @@ describe('event name in Demand Gen headlines (B3)', () => {
   it('adds no second copy of a shortened name headline already in the list', () => {
     const headlines = ['Open Source Summit', 'Learn Linux from maintainers'];
     expect(checkDemandGenHeadlines(headlines, [], { name: 'Open Source Summit North America 2026' }, limits)).toEqual(headlines);
+  });
+});
+
+describe('googlePerformanceMaxLongHeadlineSource', () => {
+  it.each<[string, unknown[], unknown[], unknown[]]>([
+    ["puts the brief's own long headlines first", ['Long one.', 'Long two.'], ['Short'], ['Long one.', 'Long two.', 'Short']],
+    ['falls back to the Demand Gen headlines for a brief saved before #7086', [], ['Short one', 'Short two'], ['Short one', 'Short two']],
+    ['is empty when the brief has neither', [], [], []],
+  ])('%s', (_label, longHeadlines, demandGen, expected) => {
+    expect(googlePerformanceMaxLongHeadlineSource(longHeadlines, demandGen)).toEqual(expected);
+  });
+});
+
+describe('googleDisplayLongHeadlineFallbacks', () => {
+  const na2028 = { name: 'KubeCon + CloudNativeCon North America 2028', dates: 'December 11-14, 2028', city: 'Denver', countryCode: 'US' };
+
+  it('offers the name, city and dates first, then less, then shorter forms of the name, each held to the copy rules', () => {
+    expect(googleDisplayLongHeadlineFallbacks(na2028)).toEqual([
+      'Join KubeCon + CloudNativeCon North America 2028 in Denver, December 11-14, 2028',
+      'Join KubeCon + CloudNativeCon North America 2028, December 11-14, 2028',
+      'Join KubeCon + CloudNativeCon North America 2028 in Denver',
+      'Join KubeCon + CloudNativeCon North America 2028',
+      'Join KubeCon + CloudNativeCon North America',
+      'Join KubeCon North America 2028',
+      'Join KubeCon North America',
+      'Join KubeCon',
+    ]);
+  });
+
+  it('keeps the dates when there is no separate city to name', () => {
+    expect(googleDisplayLongHeadlineFallbacks({ name: 'KubeCon Japan Yokohama', city: 'Yokohama', dates: 'July 29-30, 2027' })[0]).toBe(
+      'Join KubeCon Japan Yokohama, July 29-30, 2027'
+    );
+    expect(googleDisplayLongHeadlineFallbacks({ name: 'KubeCon Japan Yokohama', city: '', dates: 'July 29-30, 2027' })[0]).toBe(
+      'Join KubeCon Japan Yokohama, July 29-30, 2027'
+    );
+  });
+
+  it('does not repeat a city the name holds, and has nothing to say without a name', () => {
+    expect(googleDisplayLongHeadlineFallbacks({ name: 'KubeCon Japan Yokohama', city: 'Yokohama', dates: '' })[0]).toBe('Join KubeCon Japan Yokohama');
+    expect(googleDisplayLongHeadlineFallbacks({ name: '  ', city: 'Denver', dates: 'December 11-14, 2028' })).toEqual([]);
+  });
+
+  it('repairs or drops a line the copy rules refuse', () => {
+    expect(googleDisplayLongHeadlineFallbacks({ name: 'OSS Summit | Europe', city: '', dates: '' })[0]).toBe('Join OSS Summit, Europe');
   });
 });

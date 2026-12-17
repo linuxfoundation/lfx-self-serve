@@ -17,6 +17,7 @@ import type {
   CampaignDeliveryType,
   CampaignIndexDoc,
   CampaignListResult,
+  CampaignPlatform,
   CampaignSavedBriefOffer,
   CampaignTab,
   ProjectContext,
@@ -35,6 +36,9 @@ import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { CampaignsComponent } from './campaigns.component';
 import { STATE_ONLY, campaignsComponentUnderTest, trackStateOnlyTests } from './campaigns.spec-helper';
+
+/** `persistBrief`'s merge argument (#7313), for the tests about ids and validators; the merge itself is pinned below. */
+const ANY_MERGE = { asymmetricMatch: (): boolean => true, toString: (): string => 'AnyMerge' };
 
 /**
  * The controller spec covers what the server does with a brief. What is only observable here is
@@ -552,6 +556,107 @@ describe('CampaignsComponent brief persistence', () => {
       expect(internals.selectedTab(), 'the paid flow selected a tab it renders no panel for').toBe(before);
     });
 
+    // The rules are table-tested in campaign-brief-merge.utils.spec.ts (`briefSaveMergeRequest`, `briefAfterSave`); this
+    // pins the wiring (#7313): a Proceed's save asks for a merge, the merged brief is what Implement shows next, and the
+    // session's next save of it is the owner's.
+    it('merges a Proceed into the event brief, adopts the merged brief, and saves it next as its owner', async () => {
+      // What the Plan tab hands over: the saved LinkedIn section beside the Google one it adds.
+      const combined = {
+        ...brief,
+        selectedPlatforms: ['linkedin-ads', 'google-ads'],
+        mergeAdds: { platforms: ['google-ads'], copyKeys: [], inherited: {} },
+      } as CampaignBriefOutput;
+      const merged = { ...brief, selectedPlatforms: ['linkedin-ads', 'google-ads'] } as CampaignBriefOutput;
+      persistBrief.mockReturnValueOnce(of({ enabled: true, briefId: 'b-1', etag: '"2"', created: false, approved: true, mergedBrief: merged }));
+      proceed(combined);
+      await fixture.whenStable();
+
+      // Only the added Google section goes, so the saved LinkedIn one is not offered back as new.
+      expect(persistBrief).toHaveBeenLastCalledWith({ ...brief, structuredCopy: null }, expect.anything(), null, null, false, {
+        take: ['google-ads'],
+        replace: [],
+        eventFields: 'base',
+      });
+      expect((fixture.componentInstance as unknown as { briefOutput(): CampaignBriefOutput | null }).briefOutput()).toBe(merged);
+
+      persistBrief.mockReturnValueOnce(NEVER);
+      proceed(merged);
+      await fixture.whenStable();
+      expect(persistBrief).toHaveBeenLastCalledWith(merged, expect.anything(), 'b-1', '"2"', false, {
+        take: ['linkedin-ads', 'google-ads'],
+        replace: ['linkedin-ads', 'google-ads'],
+        eventFields: 'incoming',
+      });
+    });
+
+    // Rule 4: a refusal naming saved sections is kept for the banner's offer, and the confirmed save goes again with just
+    // those platforms in `replace`, keeping the saved event fields.
+    it('saves over the platforms a platform-exists refusal named, once confirmed', async () => {
+      persistBrief.mockReturnValueOnce(
+        of({ enabled: true, briefId: '', etag: null, created: false, approved: false, conflict: 'platform-exists', conflictPlatforms: ['google-ads'] })
+      );
+      proceed();
+      await fixture.whenStable();
+      expect(state()).toMatchObject({ status: 'error', conflict: 'platform-exists', conflictPlatforms: ['google-ads'] });
+
+      // Another writer added a section meanwhile: the next offer keeps the confirmed one beside it. A second confirm while
+      // that save is in flight sends nothing.
+      const confirmedSave = new Subject<CampaignBriefPersistResult>();
+      persistBrief.mockReturnValueOnce(confirmedSave);
+      const page = fixture.componentInstance as unknown as { onSaveOverBriefPlatforms(platforms: CampaignPlatform[]): void };
+      page.onSaveOverBriefPlatforms(['google-ads']);
+      page.onSaveOverBriefPlatforms(['google-ads']);
+      await fixture.whenStable();
+      expect(persistBrief).toHaveBeenCalledTimes(2);
+      confirmedSave.next({
+        enabled: true,
+        briefId: '',
+        etag: null,
+        created: false,
+        approved: false,
+        conflict: 'platform-exists',
+        conflictPlatforms: ['meta-ads'],
+      });
+      confirmedSave.complete();
+      // A queued save would run on the next turn of the save queue.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await fixture.whenStable();
+      expect(persistBrief).toHaveBeenCalledTimes(2);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), null, null, false, {
+        take: ['google-ads'],
+        replace: ['google-ads'],
+        eventFields: 'base',
+      });
+      expect(state().conflictPlatforms).toEqual(['google-ads', 'meta-ads']);
+    });
+
+    // A merge that wrote while another Proceed for the event waited is not shown (the page holds the newer brief), but
+    // the row is this session's: the waiting save goes out as its owner (#7313).
+    it('records a superseded merge as owned without showing its merged brief', async () => {
+      const first = new Subject<CampaignBriefPersistResult>();
+      persistBrief.mockReturnValueOnce(first);
+      proceed();
+      await fixture.whenStable();
+      const newer = { ...brief, selectedPlatforms: ['linkedin-ads', 'google-ads'] } as CampaignBriefOutput;
+      persistBrief.mockReturnValueOnce(NEVER);
+      proceed(newer);
+      await fixture.whenStable();
+
+      const merged = { ...brief, selectedPlatforms: ['reddit-ads', 'google-ads'] } as CampaignBriefOutput;
+      first.next({ enabled: true, briefId: 'b-1', etag: '"2"', created: true, approved: true, mergedBrief: merged });
+      first.complete();
+      // The waiting save runs on the next turn of the save queue.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await fixture.whenStable();
+
+      expect((fixture.componentInstance as unknown as { briefOutput(): CampaignBriefOutput | null }).briefOutput()).toBe(newer);
+      expect(persistBrief).toHaveBeenLastCalledWith(newer, expect.anything(), 'b-1', '"2"', false, {
+        take: ['linkedin-ads', 'google-ads'],
+        replace: ['linkedin-ads', 'google-ads'],
+        eventFields: 'incoming',
+      });
+    });
+
     it('does not lend a CREATED brief id to another event', async () => {
       persistBrief.mockReturnValue(of({ enabled: true, briefId: 'b-a', etag: '"1"', created: true, approved: true }));
       proceed();
@@ -563,7 +668,7 @@ describe('CampaignsComponent brief persistence', () => {
       proceed(otherBrief);
       await fixture.whenStable();
 
-      expect(persistBrief).toHaveBeenLastCalledWith(otherBrief, expect.anything(), null, null, false);
+      expect(persistBrief).toHaveBeenLastCalledWith(otherBrief, expect.anything(), null, null, false, ANY_MERGE);
     });
 
     /**
@@ -606,7 +711,7 @@ describe('CampaignsComponent brief persistence', () => {
 
       proceed(eventsBrief);
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(eventsBrief, expect.anything(), 'restored-a', null, true);
+      expect(persistBrief).toHaveBeenLastCalledWith(eventsBrief, expect.anything(), 'restored-a', null, true, ANY_MERGE);
     });
 
     it('still resets when the USER switches program, unlike a restore adopt', STATE_ONLY, async () => {
@@ -634,7 +739,7 @@ describe('CampaignsComponent brief persistence', () => {
       // is what distinguishes a user switch from a restore-adopt.
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true, ANY_MERGE);
     });
 
     it('sends the LOAD-TIME validator as If-Match, so a concurrent edit is refused not overwritten', STATE_ONLY, async () => {
@@ -655,7 +760,7 @@ describe('CampaignsComponent brief persistence', () => {
 
       // The validator the user was SHOWN, and no fallback licence. Passing `true` here would let
       // the server substitute its own fresh read, which is the overwrite this ticket closes.
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v1"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v1"', false, ANY_MERGE);
     });
 
     it('surfaces a concurrent edit as stale-brief, then lets the next Proceed overwrite', STATE_ONLY, async () => {
@@ -684,7 +789,7 @@ describe('CampaignsComponent brief persistence', () => {
       persistBrief.mockReturnValue(NEVER);
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true, ANY_MERGE);
     });
 
     it('treats an ABSENT etag field like a null one, so a rolling deploy cannot block restores', STATE_ONLY, async () => {
@@ -701,7 +806,7 @@ describe('CampaignsComponent brief persistence', () => {
 
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true, ANY_MERGE);
     });
 
     it('still grants the overwrite licence when the read produced NO validator', async () => {
@@ -737,7 +842,7 @@ describe('CampaignsComponent brief persistence', () => {
 
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true, ANY_MERGE);
     });
 
     it('drops a save that resolves after the user restored a different brief', async () => {
@@ -803,7 +908,7 @@ describe('CampaignsComponent brief persistence', () => {
         proceed();
         await fixture.whenStable();
 
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v2"', false);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v2"', false, ANY_MERGE);
       });
 
       it('does not license an overwrite the user was never warned about', STATE_ONLY, async () => {
@@ -824,7 +929,7 @@ describe('CampaignsComponent brief persistence', () => {
         // `unverified-validator`, the banner says proceeding again replaces what is stored, and
         // the conflict handler then promotes the record to `'overwrite'` — one warned click away,
         // which is the whole point of refusing here.
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, false);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, false, ANY_MERGE);
       });
 
       it('carries through an overwrite permission the restore already held', STATE_ONLY, async () => {
@@ -841,7 +946,7 @@ describe('CampaignsComponent brief persistence', () => {
         await fixture.whenStable();
 
         // The trailing `true` is the fallback licence, carried, not newly granted.
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true, ANY_MERGE);
       });
 
       // Blank is what an unresolved foundation reads as, and the server refuses it — a brief is
@@ -984,7 +1089,7 @@ describe('CampaignsComponent brief persistence', () => {
         persistBrief.mockReturnValue(of({ enabled: true, briefId: 'restored-a', etag: 'W/"v3"', created: false, approved: true }));
         proceed();
         await fixture.whenStable();
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v2"', false);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v2"', false, ANY_MERGE);
       });
 
       /**
@@ -1140,7 +1245,7 @@ describe('CampaignsComponent brief persistence', () => {
         persistBrief.mockReturnValue(of({ enabled: true, briefId: 'restored-b', etag: 'W/"b3"', created: false, approved: true }));
         proceed();
         await fixture.whenStable();
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-b', 'W/"b2"', false);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-b', 'W/"b2"', false, ANY_MERGE);
       });
 
       /**
@@ -1161,7 +1266,7 @@ describe('CampaignsComponent brief persistence', () => {
 
         // No validator, and `allowFallback` true: the rejected ETag is not replayed, and the
         // server may use the one it reads itself.
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true, ANY_MERGE);
       });
 
       /**
@@ -1183,7 +1288,7 @@ describe('CampaignsComponent brief persistence', () => {
 
         // The validator the user was shown, and no fallback licence: a save that lands on a row
         // someone else moved is refused rather than overwriting it.
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v1"', false);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v1"', false, ANY_MERGE);
       });
 
       /**
@@ -1224,7 +1329,7 @@ describe('CampaignsComponent brief persistence', () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
         await fixture.whenStable();
 
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v2"', false);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v2"', false, ANY_MERGE);
       });
 
       /** A save for a DIFFERENT event must not queue behind an approval it has nothing to do with. */
@@ -1361,7 +1466,7 @@ describe('CampaignsComponent brief persistence', () => {
         persistBrief.mockReturnValue(NEVER);
         proceed();
         await fixture.whenStable();
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v2"', false);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', 'W/"v2"', false, ANY_MERGE);
       });
     });
 
@@ -1512,7 +1617,7 @@ describe('CampaignsComponent brief persistence', () => {
       proceed(otherBrief);
       await fixture.whenStable();
 
-      expect(persistBrief).toHaveBeenLastCalledWith(otherBrief, expect.anything(), null, null, false);
+      expect(persistBrief).toHaveBeenLastCalledWith(otherBrief, expect.anything(), null, null, false, ANY_MERGE);
     });
 
     it("still replays an event's own id when that event is proceeded again", STATE_ONLY, async () => {
@@ -1533,7 +1638,7 @@ describe('CampaignsComponent brief persistence', () => {
       // `true` — a restore is an explicit decision to work from the stored brief, so an absent
       // validator is permission rather than an unknown. Marking it unknown would refuse the first
       // save after every validator-less restore, which is this feature's main path.
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'restored-a', null, true, ANY_MERGE);
     });
 
     it('sends the created brief id on the next save of the same session', async () => {
@@ -1541,7 +1646,7 @@ describe('CampaignsComponent brief persistence', () => {
 
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), null, null, false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), null, null, false, ANY_MERGE);
 
       proceed();
       await fixture.whenStable();
@@ -1550,7 +1655,7 @@ describe('CampaignsComponent brief persistence', () => {
       // The ETag rides with the id: it is this caller's last-seen version, and sending it is
       // what makes the server's If-Match a real precondition rather than one re-derived from
       // the save's own read.
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', '"1"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', '"1"', false, ANY_MERGE);
     });
 
     /**
@@ -1580,7 +1685,7 @@ describe('CampaignsComponent brief persistence', () => {
       // `resetToPlanning` emptying the map, NOT the response being superseded — the record now
       // happens before the generation check, because ownership does not expire when the user
       // navigates away. See the queued-save test below for the case that distinction protects.
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), null, null, false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), null, null, false, ANY_MERGE);
     });
 
     /**
@@ -1591,6 +1696,49 @@ describe('CampaignsComponent brief persistence', () => {
      */
     describe('Replace saved brief', () => {
       let loadBrief: Mock;
+      let readBriefCapabilities: Mock;
+      /** The capabilities-alone answer (#7301): every flag the endpoint returns, no campaigns, Reddit's authored post on. */
+      const capabilitiesAloneResult: CampaignListResult = {
+        campaigns: [],
+        possiblyStale: true,
+        statusToggleEnabled: false,
+        demandGenEnabled: false,
+        googleChannelsEnabled: false,
+        googleCreativeEnabled: false,
+        redditCreativeEnabled: true,
+        redditAssetUploadEnabled: false,
+        redditConversionPixelEnabled: false,
+        redditConversionEventEnabled: false,
+        googleAssetUploadEnabled: false,
+        metaCreativeEnabled: false,
+        metaAssetUploadEnabled: false,
+        linkedInAssetUploadEnabled: false,
+        linkedInTargetingEditEnabled: false,
+        linkedInAccountSelectionEnabled: false,
+        linkedInDailyCapEnabled: false,
+        linkedInVariantCopyEnabled: false,
+        linkedInCallToActionEnabled: false,
+        linkedInTextAdsEnabled: false,
+        linkedInVideoAdsEnabled: false,
+        linkedInTargetCostEnabled: false,
+        linkedInTargetingEnabled: false,
+        linkedInConversionsEnabled: false,
+        linkedInLeadGenEnabled: false,
+        linkedInCarouselEnabled: false,
+        linkedInDocumentEnabled: false,
+        linkedInBoostEnabled: false,
+        linkedInDeliveryOptionsEnabled: false,
+        linkedInTrafficManualBidEnabled: false,
+        microsoftAssetUploadEnabled: false,
+        biddingEnabled: false,
+        microsoftScheduleEnabled: false,
+        microsoftNegativeKeywordsEnabled: false,
+        twitterGeoTargetsEnabled: false,
+        twitterCreateEnabled: false,
+        metaInstagramDsaEnabled: false,
+        googleAudienceSegmentsEnabled: false,
+        googleGeoSearchEnabled: false,
+      };
 
       function replace(): void {
         (fixture.componentInstance as unknown as { onReplaceSavedBrief(): void }).onReplaceSavedBrief();
@@ -1615,6 +1763,14 @@ describe('CampaignsComponent brief persistence', () => {
         await fixture.whenStable();
         loadBrief = vi.fn();
         vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockImplementation(loadBrief);
+        // Only the capabilities-alone read (a `null` id) is answered here; a brief's read goes through as before.
+        const campaigns = TestBed.inject(CampaignService);
+        const briefRead = campaigns.readBriefCapabilities.bind(campaigns);
+        readBriefCapabilities = vi
+          .spyOn(campaigns, 'readBriefCapabilities')
+          .mockImplementation((projectSlug: string, briefId: string | null) =>
+            briefId === null ? of(capabilitiesAloneResult) : briefRead(projectSlug, briefId)
+          );
         persistBrief.mockReturnValueOnce(of({ enabled: true, briefId: '', etag: null, created: false, approved: false, conflict: 'unowned-brief-exists' }));
         proceed();
         await fixture.whenStable();
@@ -1625,7 +1781,31 @@ describe('CampaignsComponent brief persistence', () => {
         expect(state().conflict).toBe('unowned-brief-exists');
       });
 
+      it('still reads the create capabilities, alone, so the gated controls show while the user decides (#7301)', STATE_ONLY, () => {
+        expect(readBriefCapabilities).toHaveBeenCalledWith('foundation-a', null);
+        expect((fixture.componentInstance as unknown as { briefCampaignsRedditCreativeEnabled(): boolean | null }).briefCampaignsRedditCreativeEnabled()).toBe(
+          true
+        );
+      });
+
+      it('reads them again on every Implement entry while the refusal stands (#7301)', STATE_ONLY, () => {
+        readBriefCapabilities.mockClear();
+        (fixture.componentInstance as unknown as { loadCreateCapabilities(withList: boolean): void }).loadCreateCapabilities(true);
+        expect(readBriefCapabilities).toHaveBeenCalledWith('foundation-a', null);
+      });
+
+      it('retries that read, not the save-the-brief guidance, from the Retry (#7301)', STATE_ONLY, () => {
+        readBriefCapabilities.mockClear();
+        (fixture.componentInstance as unknown as { retryCreateCapabilities(): void }).retryCreateCapabilities();
+        expect(readBriefCapabilities).toHaveBeenCalledWith('foundation-a', null);
+      });
+
+      // Replace saved brief writes over the whole row, so it sends no merge (#7313): the `null` last argument below.
+      // The brief on screen is a combined one: the replace sends it whole, without the merge marker, and the
+      // screen adopts that body, so the next save is not limited to the added sections.
       it('re-saves the brief on screen as the owner of the stored row, with its ETag as the precondition', STATE_ONLY, async () => {
+        const internals = fixture.componentInstance as unknown as { briefOutput: WritableSignal<CampaignBriefOutput | null> };
+        internals.briefOutput.set({ ...brief, mergeAdds: { platforms: ['google-ads'], copyKeys: [], inherited: {} } });
         loadBrief.mockReturnValue(of(loaded('stored-1', 'W/"5"')));
         persistBrief.mockReturnValueOnce(of({ enabled: true, briefId: 'stored-1', etag: 'W/"6"', created: false, approved: true }));
 
@@ -1634,7 +1814,9 @@ describe('CampaignsComponent brief persistence', () => {
 
         expect(loadBrief).toHaveBeenCalledWith('kubecon-eu-2026', 'foundation-a', 'paid-marketing', '');
         // A validator was read, so no overwrite licence is granted: the save is a real If-Match.
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', 'W/"5"', false);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', 'W/"5"', false, null);
+        expect(persistBrief.mock.lastCall?.[0]).not.toHaveProperty('mergeAdds');
+        expect(internals.briefOutput()).toEqual(brief);
         expect(state()).toMatchObject({ status: 'saved', briefId: 'stored-1', approved: true });
         expect(state().conflict).toBeUndefined();
       });
@@ -1646,7 +1828,7 @@ describe('CampaignsComponent brief persistence', () => {
         replace();
         await fixture.whenStable();
 
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', null, true);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', null, true, null);
       });
 
       it('replaces a stored brief this build cannot open', STATE_ONLY, async () => {
@@ -1656,7 +1838,7 @@ describe('CampaignsComponent brief persistence', () => {
         replace();
         await fixture.whenStable();
 
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', 'W/"5"', false);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', 'W/"5"', false, null);
       });
 
       it('creates when the stored brief has gone since the refusal', STATE_ONLY, async () => {
@@ -1666,7 +1848,7 @@ describe('CampaignsComponent brief persistence', () => {
         replace();
         await fixture.whenStable();
 
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', null, null, false);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', null, null, false, null);
       });
 
       it('warns rather than overwrites when the stored brief moved after the read', STATE_ONLY, async () => {
@@ -1772,7 +1954,7 @@ describe('CampaignsComponent brief persistence', () => {
         first.complete();
         await fixture.whenStable();
 
-        expect(persistBrief.mock.calls[callsBefore]).toEqual([brief, 'foundation-a', null, null, false]);
+        expect(persistBrief.mock.calls[callsBefore]).toEqual([brief, 'foundation-a', null, null, false, ANY_MERGE]);
       });
 
       it('cancels the read when the page is destroyed', STATE_ONLY, () => {
@@ -1824,7 +2006,7 @@ describe('CampaignsComponent brief persistence', () => {
         replace();
         await fixture.whenStable();
 
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', null, true);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', null, true, null);
       });
     });
 
@@ -1879,7 +2061,7 @@ describe('CampaignsComponent brief persistence', () => {
       // The id is kept, and the retry carries fallback permission. The user has now been SHOWN
       // that the write may have been overtaken, which is what converts the unknown validator into
       // a decision — without it they are blocked once on the very save the warning invites.
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', null, true);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', null, true, ANY_MERGE);
     });
 
     it('does not confirm a write that was superseded before it could be approved', async () => {
@@ -1926,7 +2108,7 @@ describe('CampaignsComponent brief persistence', () => {
 
       // B must still carry the last-seen validator, so the server can refuse it too. A repeated
       // refusal is recoverable and visible; a silent overwrite of someone else's work is neither.
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', '"1"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', '"1"', false, ANY_MERGE);
     });
 
     it('says what proceeding again will do, not just that it can be retried', async () => {
@@ -1955,14 +2137,14 @@ describe('CampaignsComponent brief persistence', () => {
       persistBrief.mockReturnValue(of({ enabled: true, briefId: 'b-1', etag: null, created: false, approved: false, conflict: 'unverified-validator' }));
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', null, false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', null, false, ANY_MERGE);
       expect(state().status).toBe('error');
 
       // Warned. The retry may now fall back.
       persistBrief.mockReturnValue(NEVER);
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', null, true);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', null, true, ANY_MERGE);
     });
 
     it('lets a retry through after a stale-brief conflict instead of dead-ending', async () => {
@@ -1975,7 +2157,7 @@ describe('CampaignsComponent brief persistence', () => {
       persistBrief.mockReturnValue(of({ enabled: true, briefId: 'b-1', etag: null, created: false, approved: false, conflict: 'stale-brief' }));
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', '"1"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', '"1"', false, ANY_MERGE);
 
       // The retry must NOT re-send the rejected ETag. Keeping it would make every attempt fail
       // identically — a permanent dead end for a save this session is entitled to make. Ownership
@@ -1986,7 +2168,7 @@ describe('CampaignsComponent brief persistence', () => {
       // `true` — this is the EXPLICIT overwrite path. The user was shown the stale-brief warning
       // and proceeded, so the absent validator is a decision rather than an unknown, and the
       // server may fall back to the one it reads. An unwarned null must NOT reach this state.
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', null, true);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', null, true, ANY_MERGE);
     });
 
     it('treats a padded slug as a different brief from the unpadded one', async () => {
@@ -2006,7 +2188,7 @@ describe('CampaignsComponent brief persistence', () => {
       await fixture.whenStable();
 
       // Must NOT inherit the unpadded brief's id: it names a different row.
-      expect(persistBrief).toHaveBeenLastCalledWith(padded, expect.anything(), null, null, false);
+      expect(persistBrief).toHaveBeenLastCalledWith(padded, expect.anything(), null, null, false, ANY_MERGE);
     });
 
     it('keeps an id recorded by a save that lands after a foundation switch', STATE_ONLY, async () => {
@@ -2033,7 +2215,7 @@ describe('CampaignsComponent brief persistence', () => {
       proceed();
       await fixture.whenStable();
 
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'tlf', 'tlf-1', 'W/"1"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'tlf', 'tlf-1', 'W/"1"', false, ANY_MERGE);
     });
 
     it('hands a queued save the id its predecessor created for the same event', async () => {
@@ -2058,7 +2240,7 @@ describe('CampaignsComponent brief persistence', () => {
       // The ETag rides with the id: it is this caller's last-seen version, and sending it is
       // what makes the server's If-Match a real precondition rather than one re-derived from
       // the save's own read.
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', 'W/"1"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', 'W/"1"', false, ANY_MERGE);
     });
 
     /**
@@ -2079,7 +2261,7 @@ describe('CampaignsComponent brief persistence', () => {
       // that event as unowned, with no read path in this phase to recover. The keys are
       // (project, event) so nothing else can inherit it, and ownershipGeneration already stops a
       // late response re-filing after the discard.
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', '"1"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), 'b-1', '"1"', false, ANY_MERGE);
     });
 
     it('files the brief under the foundation selected at save time', async () => {
@@ -2098,7 +2280,7 @@ describe('CampaignsComponent brief persistence', () => {
       // would let it replace a stored brief nobody looked at (LFXV2-3200).
       // The third argument is the known brief id, null here: nothing has been saved yet in this
       // session, so the page can claim no ownership and the save must CREATE.
-      expect(persistBrief).toHaveBeenCalledWith(brief, 'cncf', null, null, false);
+      expect(persistBrief).toHaveBeenCalledWith(brief, 'cncf', null, null, false, ANY_MERGE);
     });
 
     it("never replays one foundation's brief id against another foundation", async () => {
@@ -2106,7 +2288,7 @@ describe('CampaignsComponent brief persistence', () => {
       persistBrief.mockReturnValue(of({ enabled: true, briefId: 'tlf-1', etag: '"1"', created: true, approved: true }));
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'tlf', null, null, false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'tlf', null, null, false, ANY_MERGE);
 
       // Switch to CNCF and save. The brief survives the switch by design, but the OWNERSHIP does
       // not: `tlf-1` names a row in a different project, so this must create rather than replace.
@@ -2115,7 +2297,7 @@ describe('CampaignsComponent brief persistence', () => {
       persistBrief.mockReturnValue(of({ enabled: true, briefId: 'cncf-1', etag: '"1"', created: true, approved: true }));
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'cncf', null, null, false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'cncf', null, null, false, ANY_MERGE);
 
       // Back to TLF. A single scalar would now hold `cncf-1` and send it here, and the server
       // would refuse an update against a row this session genuinely owns. The id TLF issued is
@@ -2125,7 +2307,7 @@ describe('CampaignsComponent brief persistence', () => {
       persistBrief.mockReturnValue(of({ enabled: true, briefId: 'tlf-1', etag: '"2"', created: false, approved: true }));
       proceed();
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'tlf', 'tlf-1', '"1"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'tlf', 'tlf-1', '"1"', false, ANY_MERGE);
     });
 
     /**
@@ -2242,6 +2424,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -2305,6 +2489,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -2379,6 +2565,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -2438,6 +2626,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: true,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -2493,6 +2683,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: true,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: true,
@@ -2552,6 +2744,8 @@ describe('CampaignsComponent brief persistence', () => {
             googleAudienceSegmentsEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleGeoSearchEnabled: false,
@@ -2613,6 +2807,8 @@ describe('CampaignsComponent brief persistence', () => {
             googleAudienceSegmentsEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleGeoSearchEnabled: false,
@@ -2674,6 +2870,8 @@ describe('CampaignsComponent brief persistence', () => {
             googleAudienceSegmentsEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleGeoSearchEnabled: false,
@@ -2801,6 +2999,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -2874,6 +3074,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -2918,6 +3120,8 @@ describe('CampaignsComponent brief persistence', () => {
           microsoftAssetUploadEnabled: false,
           biddingEnabled: false,
           microsoftScheduleEnabled: false,
+          microsoftNegativeKeywordsEnabled: false,
+          twitterGeoTargetsEnabled: false,
           twitterCreateEnabled: false,
           metaInstagramDsaEnabled: false,
           googleAudienceSegmentsEnabled: false,
@@ -2978,6 +3182,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3039,6 +3245,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3095,6 +3303,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3164,6 +3374,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3234,6 +3446,8 @@ describe('CampaignsComponent brief persistence', () => {
           microsoftAssetUploadEnabled: false,
           biddingEnabled: false,
           microsoftScheduleEnabled: false,
+          microsoftNegativeKeywordsEnabled: false,
+          twitterGeoTargetsEnabled: false,
           twitterCreateEnabled: false,
           metaInstagramDsaEnabled: false,
           googleAudienceSegmentsEnabled: false,
@@ -3304,6 +3518,8 @@ describe('CampaignsComponent brief persistence', () => {
           microsoftAssetUploadEnabled: false,
           biddingEnabled: false,
           microsoftScheduleEnabled: false,
+          microsoftNegativeKeywordsEnabled: false,
+          twitterGeoTargetsEnabled: false,
           twitterCreateEnabled: false,
           metaInstagramDsaEnabled: false,
           googleAudienceSegmentsEnabled: false,
@@ -3358,6 +3574,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3438,6 +3656,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3514,6 +3734,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3560,6 +3782,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3615,6 +3839,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: true,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3682,6 +3908,8 @@ describe('CampaignsComponent brief persistence', () => {
           microsoftAssetUploadEnabled: false,
           biddingEnabled: false,
           microsoftScheduleEnabled: false,
+          microsoftNegativeKeywordsEnabled: false,
+          twitterGeoTargetsEnabled: false,
           twitterCreateEnabled: false,
           metaInstagramDsaEnabled: false,
           googleAudienceSegmentsEnabled: false,
@@ -3743,6 +3971,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3804,6 +4034,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -3868,6 +4100,8 @@ describe('CampaignsComponent brief persistence', () => {
           microsoftAssetUploadEnabled: false,
           biddingEnabled: false,
           microsoftScheduleEnabled: false,
+          microsoftNegativeKeywordsEnabled: false,
+          twitterGeoTargetsEnabled: false,
           twitterCreateEnabled: false,
           metaInstagramDsaEnabled: false,
           googleAudienceSegmentsEnabled: false,
@@ -3963,6 +4197,8 @@ describe('CampaignsComponent brief persistence', () => {
             microsoftAssetUploadEnabled: false,
             biddingEnabled: false,
             microsoftScheduleEnabled: false,
+            microsoftNegativeKeywordsEnabled: false,
+            twitterGeoTargetsEnabled: false,
             twitterCreateEnabled: false,
             metaInstagramDsaEnabled: false,
             googleAudienceSegmentsEnabled: false,
@@ -4027,7 +4263,7 @@ describe('CampaignsComponent brief persistence', () => {
 
       // A replace of THIS row, conditioned on the version the user opened. `saveBrief` approves it
       // in the same call, which is what re-enables Create.
-      expect(persistBrief).toHaveBeenLastCalledWith(edited, 'foundation-a', 'stored-1', 'W/"3"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(edited, 'foundation-a', 'stored-1', 'W/"3"', false, ANY_MERGE);
       expect(state()).toMatchObject({ status: 'saved', briefId: 'stored-1', approved: true });
       expect(tab()).toBe('implementation');
     });
@@ -4038,7 +4274,7 @@ describe('CampaignsComponent brief persistence', () => {
       proceed();
       await fixture.whenStable();
 
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', null, true);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', null, true, null);
     });
 
     it('keeps a newer validator this session holds for the same content (an approval moved only the ETag)', STATE_ONLY, async () => {
@@ -4053,7 +4289,7 @@ describe('CampaignsComponent brief persistence', () => {
       proceed();
       await fixture.whenStable();
 
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', 'W/"4"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', 'W/"4"', false, ANY_MERGE);
     });
 
     it("re-reads the row instead of opening an offer older than this session's last save", STATE_ONLY, async () => {
@@ -4076,7 +4312,7 @@ describe('CampaignsComponent brief persistence', () => {
       persistBrief.mockReturnValueOnce(NEVER);
       proceed(current);
       await fixture.whenStable();
-      expect(persistBrief).toHaveBeenLastCalledWith(current, 'foundation-a', 'stored-1', 'W/"9"', false);
+      expect(persistBrief).toHaveBeenLastCalledWith(current, 'foundation-a', 'stored-1', 'W/"9"', false, ANY_MERGE);
     });
 
     it('waits for a save still running, then re-reads, rather than opening the offer under it', STATE_ONLY, async () => {
@@ -4118,7 +4354,7 @@ describe('CampaignsComponent brief persistence', () => {
       persistBrief.mockReturnValueOnce(NEVER);
       proceed();
       await fixture.whenStable();
-      expect(persistBrief, "the approval's ETag was dropped").toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', 'W/"4"', false);
+      expect(persistBrief, "the approval's ETag was dropped").toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', 'W/"4"', false, ANY_MERGE);
     });
 
     it('drops a pending re-read when Planning discards its brief meanwhile', STATE_ONLY, async () => {
@@ -4309,7 +4545,7 @@ describe('CampaignsComponent brief persistence', () => {
         persistBrief.mockReturnValueOnce(NEVER);
         proceed(stored);
         await fixture.whenStable();
-        expect(persistBrief).toHaveBeenLastCalledWith(stored, 'foundation-a', 'stored-1', 'W/"5"', false);
+        expect(persistBrief).toHaveBeenLastCalledWith(stored, 'foundation-a', 'stored-1', 'W/"5"', false, ANY_MERGE);
       });
 
       it('keeps the refusal, and Create blocked, when the open cannot even start', STATE_ONLY, async () => {

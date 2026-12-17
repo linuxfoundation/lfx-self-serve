@@ -78,13 +78,27 @@ public async getVotesUpstreamPage(
 
 The `page_token` from the query service passes through unchanged.
 
-> **Exception (GH-1558, #6568):** the route-mounted `VoteService.getVotes` (`GET /api/votes`) is _not_ a
+> **Exception (GH-1558, #6568, #6939, #6781):** the route-mounted `VoteService.getVotes` (`GET /api/votes`) is _not_ a
 > passthrough. It drains the full filtered set with `fetchAllQueryResources`, normalizes and filters
 > it, sorts **before** slicing the requested page, and emits its own opaque `offset:<n>` page_token.
 > The optional BFF-only `sort` accepts exactly one of `closing_soonest`, `closing_latest`,
-> `created_newest`, or `created_oldest`; invalid values are rejected before upstream work and the
-> key is never forwarded to the query service. A supplied key uses shared `compareVotesBySort`;
-> omitting it preserves `compareVotesByRecency` (active first, then `creation_time` descending).
+> `recently_closed`, `created_newest`, `created_oldest`, or `lowest_turnout`; invalid values are rejected before
+> upstream work and the key is never forwarded to the query service. A supplied key uses shared
+> `compareVotesBySort`; `recently_closed` prefers `early_end_time` and trusts a past `end_time`
+> against one `now` per request, so all comparisons within that request use the same cutoff.
+> `lowest_turnout` (#6781) puts active votes with known counts against a positive electorate first, by exact response
+> rate ascending (ties closing soonest), then every other vote in `closing_soonest` order. The BFF accepts it from any
+> caller, since it only orders rows the caller can already see. In the redesigned Project and Foundation lists, Active and All offer
+> it to project writers and writers of a group in the active scope. The previous project's writer grant does not carry over
+> while the new project loads. This does not grant Create or Draft access.
+> An older server's `400` on this key falls back to Closing soonest with an announcement, as `recently_closed` falls back to Closing latest.
+> The response carries that cutoff as `sort_as_of` (epoch milliseconds). Dashboard and table
+> overlays reuse it and preserve server order on untouched pages; a legacy response without
+> a cutoff is not locally re-sorted under `recently_closed`. Closure fields must contain complete
+> timezone-qualified timestamps; date-only and timezone-free values remain undated in this mode.
+> The cutoff advances between page requests: an ended vote without `early_end_time` whose
+> `end_time` passes between page loads can shift across `offset:` pages. Omitting `sort` preserves
+> `compareVotesByRecency` (active first, then `creation_time` descending).
 > Project/Foundation dashboards supply the selected sort and reapply it after optimistic carrier
 > overlays, and the table reapplies it after its confirmed deadline-extension and close overlays,
 > without changing indexed page membership or cursors. Missing recently-created rows
@@ -96,11 +110,24 @@ The `page_token` from the query service passes through unchanged.
 ### Management vote summaries, status-tab counts, and closing-only lists
 
 `GET /api/votes/summary` accepts exactly one nonempty `parent=project:<uid>` and an optional
-nonempty `group` committee name. Other keys and repeated values are rejected. Accepted Group
-names are trimmed before the caller-authorized indexed scan uses `committee_name:<group>`.
-The endpoint returns `{ active_votes, closing_soon, as_of }`. No invitation lookup or project enrichment
-is needed. Search, status, Voting Type, and pagination never affect these totals; foundation scope is the
-selected foundation's project UID, not an expansion into descendants.
+`group` committee name, repeated for up to `VOTE_GROUP_FILTER_MAX` names (#6781) with the same validation as
+status-counts. Other keys and a repeated `parent` are rejected. Accepted Group names are trimmed and de-duplicated,
+then `buildVoteGroupFilterClauses` scopes the caller-authorized indexed scan: one name sends `filters`
+(`committee_name:<group>`), several send `filters_or`, the same clauses as a multi-group list.
+The endpoint returns `{ active_votes, closing_soon, as_of, below_quorum_closing_soon }`. No invitation lookup or
+project enrichment is needed. Search, status, Voting Type, and pagination never affect these totals; foundation
+scope is the selected foundation's project UID, not an expansion into descendants.
+
+`below_quorum_closing_soon` (#6781) lists the open Majority votes with a quorum whose indexed turnout is below it and
+whose `end_time` is less than `VOTE_DEADLINE_SOON_DAYS` (a rolling 72 hours) after `as_of`, overdue-but-open votes
+included. Each entry is `{ uid, name, end_time, quorum_percentage, votes_needed, not_responded }`, closing soonest first.
+The rule is the shared `isVoteBelowQuorumClosingSoon`, which the redesigned list also uses to turn rows amber, and
+`votes_needed` is the detail page's `computeMajorityQuorumStatus` count. Only votes the caller can manage are listed:
+one batched `addAccessToResources(req, candidates, 'vote')` writer check runs on those candidates alone (none when
+there are no candidates), and a failed check counts as no access. Votes whose index rows lack a valid whole-number
+`quorum_percentage` from 1 to 100 never appear; the redesigned row falls back to plain turnout. Index rows can lack
+the field before voting-service v0.4.0 or until they are reindexed. The next-step banner (#6223) will consume this list;
+the redesigned page does not request the summary yet.
 
 `GET /api/votes?closing_soon=true` applies the shared active/deadline predicate to the complete
 normalized set **before** sorting and slicing. This BFF-only flag accepts a single `true` or
@@ -111,15 +138,29 @@ False/omitted flags preserve the ordinary response shape. Summary and list both 
 
 `GET /api/votes/status-counts` returns `{ all, active, disabled, ended }` for the votes table's
 status tabs (#3687). It accepts exactly one nonempty `parent=project:<uid>`, plus an optional
-nonempty `name` search, an optional nonempty `group` committee name, and an optional
-`poll_type` that must be exactly one known `PollType` value (#6361). Other keys, repeated values
-and unknown or differently cased voting types are rejected, and accepted name/group values are
-trimmed. Unlike the summary, search and Voting Type apply here, because each tab count must equal
-its tab's list total. One caller-authorized scan (`failOnPartial: true`) forwards `name` and
-`committee_name:<group>` upstream, applies the shared `matchesVotePollTypeFilter` locally, then
+nonempty `name` search, one or more `group` committee names, and an optional `poll_type` that
+must be exactly one known `PollType` value (#6361). `group` may repeat up to
+`VOTE_GROUP_FILTER_MAX` (20) times (#6971): Express's `qs` parser turns a 21st repeated key into an
+index-keyed object, so the BFF caps there and returns a 400 rather than scoping wrongly. Other keys,
+repeated values of any other key, a blank or non-string `group`, more than 20 distinct groups and
+unknown or differently cased voting types are rejected; accepted name/group values are trimmed and
+duplicate groups collapse. Unlike the summary, search and Voting Type apply here, because each tab
+count must equal its tab's list total. One caller-authorized scan (`failOnPartial: true`) forwards
+`name` and the shared `buildVoteGroupFilterClauses` output upstream (one group:
+`filters=committee_name:<group>`, byte-identical to the single-group request; two or more:
+`filters_or=committee_name:<group>` per group, which the query service ORs together and ANDs with
+the rest), applies the shared `matchesVotePollTypeFilter` locally, then
 buckets rows with the shared `countVotesByStatus`. `all` counts every row, including statuses that are
 unrecognized after normalization; those rows fall into no per-status bucket. Status, quick
 filters, and pagination never affect these counts.
+
+`GET /api/votes` and `GET /api/votes/count` narrow to several groups with the same clauses: one
+repeated `filters_or=committee_name:<group>` per group, which the BFF already forwards upstream
+verbatim, so a multi-group list total and its tab count come from the same query-service OR group.
+Recognized `status:`/`poll_type:` clauses are still stripped from `filters` and matched locally.
+Before any upstream call both endpoints require `filters_or` to be one clause or a list of nonblank
+`field:value` clauses; an object (21+ repeated keys), a non-string entry or a blank field or value
+is a 400, never an `[object Object]` upstream term.
 
 Any `filters=status:<x>` clause whose value normalizes to a known `PollStatus` (`active`,
 `disabled`, `ended`) is evaluated locally with normalized status for both `GET /api/votes` and
@@ -159,11 +200,23 @@ clients. New clients request `include_status=true` to receive `{ votes, complete
 the personal-newsletter feed's opt-in convention. Only the exact single string `true` opts in.
 Invitation enumeration retains successfully fetched pages when a later page exhausts retries,
 but marks the feed incomplete.
+An incomplete response scan keeps positive submitted-ballot evidence, but leaves awaiting-only
+responses unknown: an unread page may contain a submitted duplicate. This keeps those rows out
+of Not Voted and prevents offering Vote until a complete scan confirms the awaiting state.
+Response-scan completeness is tracked separately from subsequent vote-detail failures.
 Per-vote detail reads that explicitly return upstream 403/404 are skipped as not visible to the
 caller without marking the feed incomplete; exact counts describe the remaining readable votes.
 Other failed or empty required vote-detail reads still mark it incomplete while keeping usable
 votes. A first-page failure still fails the request. Optional project metadata does not prove
 invitation or vote-detail completeness.
+
+Each RESPONDED vote can also carry `response_submitted_at` (#6220): the latest parseable
+`vote_creation_time` across the viewer's own current, identity-checked submitted rows. This is
+the latest known indexed ballot time, not an independently verified guarantee of the latest
+ballot edit: that depends on ITX updating the timestamp and the index reflecting the change.
+It is left out after an incomplete response scan, because an unread page may hold a later time,
+when no submitted row has a time, and in Admin Mode, which never exposes submission times.
+Pseudo-anonymous votes still return it, because it is the viewer's own data.
 
 The Me-lens status tabs show unavailable counts unless `complete` is explicitly true; a
 partial feed with no usable rows is not a confirmed zero. Filtering or switching status tabs
@@ -262,6 +315,12 @@ For a paginated source that also performs authorization and enrichment, a timeou
 `CommitteeService.getManagedPendingApplications` shares a five-second deadline across discovery pages, writer checks, live reads, and committee-name enrichment. Writer checks run sequentially in batches of at most 100. Groups that pass are then narrowed to those whose own `settings.writers` roster lists the caller (username, then email), so project/foundation admins with inherited writer access do not get every group's requests in their pending actions; roster reads run ten at a time, a 403/404 means "not on the roster", and any other failure rejects the source. Live reads run ten at a time and do not start another wave after the deadline. Metadata reads are likewise limited to one 100-UID batch at a time and pass the same deadline through `getCommitteesByIds`. Timeout or other strict failures reject the entire application source; the Me pending-actions aggregator isolates that failure from its other sources rather than returning an incomplete application list.
 
 This is containment, not writer-scoped discovery. The query service filters returned applications by viewer access, but its status-only candidate search can still walk unrelated pending records upstream. Its direct-grant filter and access-check's `/my-grants` do not enumerate effective inherited writers, so using them as a no-manager short-circuit would exclude legitimate managers. Fully scoped discovery requires an upstream contract that preserves effective writer access.
+
+`GET /api/mailing-lists/my-mailing-lists` keeps its array response when a linked-group, Groups.io service, or project enrichment batch fails. It sets
+`X-LFX-Mailing-List-Enrichment-Failed: true` only for an unsuccessful lookup, not for successfully queried but missing
+or inaccessible records. The Angular client preserves the flag through hydration and displays the returned lists without
+reusing that response on the next visit. It also displays confirmed self-service Join and Leave changes while waiting
+for the index, and does not cache a response that still disagrees with a confirmed membership change.
 
 ## Frontend: Service Layer
 

@@ -19,6 +19,7 @@ const {
   getMyWouldEndVote,
   createVoteResponse,
   updateMyVoteResponse,
+  updateVoteSvc,
   endVoteSvc,
   assertVoteWrite,
   hasVoteWrite,
@@ -38,6 +39,7 @@ const {
   getMyWouldEndVote: vi.fn(),
   createVoteResponse: vi.fn(),
   updateMyVoteResponse: vi.fn(),
+  updateVoteSvc: vi.fn(),
   endVoteSvc: vi.fn(),
   assertVoteWrite: vi.fn(),
   hasVoteWrite: vi.fn(),
@@ -59,12 +61,16 @@ vi.mock('../services/vote.service', () => ({
     public getMyWouldEndVote = getMyWouldEndVote;
     public createVoteResponse = createVoteResponse;
     public updateMyVoteResponse = updateMyVoteResponse;
+    public updateVote = updateVoteSvc;
     public endVote = endVoteSvc;
   },
 }));
 vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite, hasVoteWrite }));
 vi.mock('../services/logger.service', () => ({ logger: { startOperation: vi.fn(), success, sanitize: vi.fn((value: unknown) => value) } }));
-vi.mock('@lfx-one/shared/utils', () => ({ codePointLength: (value: string) => [...value].length }));
+vi.mock('@lfx-one/shared/utils', async () => {
+  const { normalizeVoteGroupNames } = await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
+  return { codePointLength: (value: string) => [...value].length, normalizeVoteGroupNames };
+});
 
 import { VOTE_VOTERS_DRAFT } from '@lfx-one/shared/constants';
 import { VoteVoterStatus } from '@lfx-one/shared/enums';
@@ -133,8 +139,12 @@ describe('VoteController management reads', () => {
     { parent: { uid: 'a' } },
     { parent: 'project:a', group: '' },
     { parent: 'project:a', group: ' ' },
-    { parent: 'project:a', group: ['A'] },
+    { parent: 'project:a', group: [] },
+    { parent: 'project:a', group: ['A', ' '] },
+    { parent: 'project:a', group: ['A', { name: 'B' }] },
     { parent: 'project:a', group: { name: 'A' } },
+    { parent: 'project:a', group: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `Synthetic Group ${i}`])) },
+    { parent: 'project:a', group: Array.from({ length: 21 }, (_, i) => `Synthetic Group ${i}`) },
     ...['name', 'filters', 'status', 'page_token', 'page_size', 'type', 'closing_soon'].map((key) => ({ parent: 'project:a', [key]: 'anything' })),
   ])('rejects malformed or unsupported summary queries %j', async (query) => {
     await controller.getVotesSummary(request(query), res, next);
@@ -143,14 +153,38 @@ describe('VoteController management reads', () => {
     expect(json).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, 'Synthetic Board', ' Synthetic Board '])('forwards only the validated scope and summary: %s', async (group) => {
-    const summary = { active_votes: 3, closing_soon: 1, as_of: '2026-10-09T12:00:00Z' };
+  it.each([
+    [undefined, []],
+    ['Synthetic Board', ['Synthetic Board']],
+    [' Synthetic Board ', ['Synthetic Board']],
+    [
+      ['Board A', ' Board B ', 'Board A'],
+      ['Board A', 'Board B'],
+    ],
+    [Array.from({ length: 20 }, (_, i) => `Synthetic Group ${i}`), Array.from({ length: 20 }, (_, i) => `Synthetic Group ${i}`)],
+  ])('forwards only the validated scope and summary: %j', async (group, groups) => {
+    const summary = { active_votes: 3, closing_soon: 1, as_of: '2026-10-09T12:00:00Z', below_quorum_closing_soon: [] };
     getVotesSummary.mockResolvedValue(summary);
     const req = request({ parent: 'project:synthetic', ...(group && { group }) });
     await controller.getVotesSummary(req, res, next);
-    expect(getVotesSummary).toHaveBeenCalledWith(req, 'project:synthetic', group?.trim());
+    expect(getVotesSummary).toHaveBeenCalledWith(req, 'project:synthetic', groups);
     expect(json).toHaveBeenCalledWith(summary);
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('logs the below-quorum count, never the names (#6781)', async () => {
+    const summary = {
+      active_votes: 3,
+      closing_soon: 1,
+      as_of: '2026-10-09T12:00:00Z',
+      below_quorum_closing_soon: [
+        { uid: 'v1', name: 'Synthetic vote', end_time: '2026-10-10T12:00:00Z', quorum_percentage: 50, votes_needed: 2, not_responded: 4 },
+      ],
+    };
+    getVotesSummary.mockResolvedValue(summary);
+    const req = request({ parent: 'project:synthetic' });
+    await controller.getVotesSummary(req, res, next);
+    expect(success).toHaveBeenCalledWith(req, 'get_votes_summary', undefined, { active_votes: 3, closing_soon: 1, below_quorum_closing_soon: 1 });
   });
 
   it('propagates summary failure via next(error)', async () => {
@@ -172,14 +206,24 @@ describe('VoteController management reads', () => {
     { parent: 'project:a', name: ' ' },
     { parent: 'project:a', name: ['A'] },
     { parent: 'project:a', group: '' },
-    { parent: 'project:a', group: ['A'] },
+    { parent: 'project:a', group: [] },
+    { parent: 'project:a', group: ['A', ' '] },
+    { parent: 'project:a', group: ['A', ''] },
+    { parent: 'project:a', group: ['A', { name: 'B' }] },
     { parent: 'project:a', group: { name: 'A' } },
+    // Express (qs arrayLimit 20) parses 21 repeated `group` keys as an index-keyed object (#6971).
+    { parent: 'project:a', group: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `Synthetic Group ${i}`])) },
+    { parent: 'project:a', group: Array.from({ length: 21 }, (_, i) => `Synthetic Group ${i}`) },
     { parent: 'project:a', poll_type: '' },
     { parent: 'project:a', poll_type: 'approval' },
     { parent: 'project:a', poll_type: 'GENERIC' },
     { parent: 'project:a', poll_type: ' generic' },
     { parent: 'project:a', poll_type: ['generic', 'majority'] },
     { parent: 'project:a', poll_type: { value: 'generic' } },
+    ...['', ' ', 'bad:uid', 'x'.repeat(129), [], ['valid', ' '], { 0: 'valid' }, Array.from({ length: 21 }, (_, i) => `vote-${i}`)].map((closedVoteUid) => ({
+      parent: 'project:a',
+      closed_vote_uid: closedVoteUid,
+    })),
     ...['filters', 'status', 'page_token', 'page_size', 'type', 'closing_soon'].map((key) => ({ parent: 'project:a', [key]: 'anything' })),
   ])('rejects malformed or unsupported status-counts queries %j', async (query) => {
     await controller.getVoteStatusCounts(request(query), res, next);
@@ -198,8 +242,38 @@ describe('VoteController management reads', () => {
     getVoteStatusCounts.mockResolvedValue(counts);
     const req = request({ parent: 'project:synthetic', ...(name && { name }), ...(group && { group }), ...(pollType && { poll_type: pollType }) });
     await controller.getVoteStatusCounts(req, res, next);
-    expect(getVoteStatusCounts).toHaveBeenCalledWith(req, 'project:synthetic', name?.trim(), group?.trim(), pollType);
+    expect(getVoteStatusCounts).toHaveBeenCalledWith(req, 'project:synthetic', name?.trim(), group ? [group.trim()] : [], pollType);
     expect(json).toHaveBeenCalledWith(counts);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each(['closed-a', ['closed-a', 'closed-b', 'closed-a'], Array.from({ length: 20 }, (_, i) => `closed-${i}`)].map((closedVoteUid) => ({ closedVoteUid })))(
+    'forwards bounded reconciliation IDs without changing the count scope: %j',
+    async ({ closedVoteUid }) => {
+      const counts = { all: 1, active: 1, disabled: 0, ended: 0, indexed_statuses: { 'closed-a': 'active' } };
+      getVoteStatusCounts.mockResolvedValue(counts);
+      const req = request({ parent: 'project:synthetic', closed_vote_uid: closedVoteUid });
+      await controller.getVoteStatusCounts(req, res, next);
+      expect(getVoteStatusCounts).toHaveBeenCalledWith(req, 'project:synthetic', undefined, [], undefined, [
+        ...new Set(typeof closedVoteUid === 'string' ? [closedVoteUid] : closedVoteUid),
+      ]);
+      expect(json).toHaveBeenCalledWith(counts);
+      expect(next).not.toHaveBeenCalled();
+    }
+  );
+
+  const twentyGroups = Array.from({ length: 20 }, (_, i) => `Synthetic Group ${i}`);
+  it.each([
+    { group: ['Synthetic Board'], groups: ['Synthetic Board'] },
+    { group: ['Synthetic Board', 'Synthetic TSC'], groups: ['Synthetic Board', 'Synthetic TSC'] },
+    { group: [' Synthetic Board', 'Synthetic Board ', 'Synthetic TSC'], groups: ['Synthetic Board', 'Synthetic TSC'] },
+    { group: ['Synthetic: Board', 'Synthetic TSC'], groups: ['Synthetic: Board', 'Synthetic TSC'] },
+    { group: twentyGroups, groups: twentyGroups },
+  ])('forwards one or several trimmed, de-duplicated groups (#6971): %j', async ({ group, groups }) => {
+    getVoteStatusCounts.mockResolvedValue({ all: 0, active: 0, disabled: 0, ended: 0 });
+    const req = request({ parent: 'project:synthetic', group });
+    await controller.getVoteStatusCounts(req, res, next);
+    expect(getVoteStatusCounts).toHaveBeenCalledWith(req, 'project:synthetic', undefined, groups, undefined);
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -226,6 +300,23 @@ describe('VoteController management reads', () => {
     getVotes.mockResolvedValue(result);
     await controller.getVotes(request({}), res, next);
     expect(json).toHaveBeenCalledWith(result);
+  });
+
+  it.each([undefined, 0, Date.parse('2026-06-15T12:00:00Z')])('forwards optional sort_as_of without changing ordinary responses: %s', async (sortAsOf) => {
+    const result = {
+      data: [{ uid: 'synthetic-vote' }],
+      page_token: 'offset:1',
+      total_records: 2,
+      ...(sortAsOf !== undefined && { sort_as_of: sortAsOf }),
+    };
+    getVotes.mockResolvedValue(result);
+    const req = request({ sort: 'recently_closed' });
+
+    await controller.getVotes(req, res, next);
+
+    expect(getVotes).toHaveBeenCalledWith(req, req.query);
+    expect(json).toHaveBeenCalledExactlyOnceWith(result);
+    expect(next).not.toHaveBeenCalled();
   });
 });
 
@@ -486,7 +577,8 @@ describe('VoteController own ballot (#4331)', () => {
   const json = vi.fn();
   const send = vi.fn();
   const status = vi.fn(() => ({ send }));
-  const res = { json, status } as unknown as Response;
+  const set = vi.fn();
+  const res = { json, status, set } as unknown as Response;
   const next = vi.fn();
   beforeEach(() => vi.resetAllMocks());
 
@@ -498,9 +590,24 @@ describe('VoteController own ballot (#4331)', () => {
 
       await controller.getMyVoteBallot(req, res, next);
 
-      expect(getMyVoteBallot).toHaveBeenCalledWith(req, VOTE_UID);
+      expect(getMyVoteBallot).toHaveBeenCalledWith(req, VOTE_UID, { onEtag: expect.any(Function) });
       expect(json).toHaveBeenCalledWith(ballot);
       expect(next).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it("returns the ballot's revision as the ETag and refuses browser caching of the body", async () => {
+      const ballot = { vote_response_uid: RESPONSE_UID, vote_uid: VOTE_UID, abstained: false, poll_answers: [], comment_responses: [] };
+      getMyVoteBallot.mockImplementation(async (_req: Request, _uid: string, options: { onEtag: (etag: string) => void }) => {
+        options.onEtag('0');
+        return ballot;
+      });
+
+      await controller.getMyVoteBallot({ params: { uid: VOTE_UID } } as unknown as Request, res, next);
+
+      expect(set).toHaveBeenCalledWith('ETag', '0');
+      expect(set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(json).toHaveBeenCalledWith(ballot);
     });
 
     it('responds 404 when the caller has no submitted ballot', async () => {
@@ -581,7 +688,8 @@ describe('VoteController own ballot (#4331)', () => {
   });
 
   describe('updateMyVoteResponse (#4723)', () => {
-    const request = (body: unknown, uid = VOTE_UID) => ({ params: { uid }, body }) as unknown as Request;
+    const request = (body: unknown, uid = VOTE_UID, headers: Record<string, string> = {}) =>
+      ({ params: { uid }, body, get: (name: string) => headers[name] }) as unknown as Request;
     const comments = [{ prompt_id: 'p-1', comment_text: 'Changed my mind' }];
 
     it('forwards the validated ballot for the route vote and responds 204', async () => {
@@ -590,7 +698,7 @@ describe('VoteController own ballot (#4331)', () => {
       await controller.updateMyVoteResponse(req, res, next);
 
       // Only allowlisted fields cross the boundary: a client-sent response uid is dropped.
-      expect(updateMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID, { abstain: false, user_vote_content: answers, comment_responses: comments });
+      expect(updateMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID, { abstain: false, user_vote_content: answers, comment_responses: comments }, undefined);
       expect(status).toHaveBeenCalledWith(204);
       expect(next).not.toHaveBeenCalled();
     });
@@ -600,7 +708,15 @@ describe('VoteController own ballot (#4331)', () => {
 
       await controller.updateMyVoteResponse(req, res, next);
 
-      expect(updateMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID, { abstain: true, comment_responses: [] });
+      expect(updateMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID, { abstain: true, comment_responses: [] }, undefined);
+    });
+
+    it('forwards the caller If-Match so a ballot changed since it was read is refused upstream', async () => {
+      const req = request({ abstain: true }, VOTE_UID, { 'If-Match': '3' });
+
+      await controller.updateMyVoteResponse(req, res, next);
+
+      expect(updateMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID, { abstain: true, comment_responses: undefined }, '3');
     });
 
     it.each([undefined, 'true', 1])('rejects a non-boolean abstain (%s) without calling the service', async (abstain) => {
@@ -632,7 +748,8 @@ describe('VoteController own ballot (#4331)', () => {
 describe('VoteController getVoteById writer decoration (#4140)', () => {
   const controller = new VoteController();
   const json = vi.fn();
-  const res = { json } as unknown as Response;
+  const set = vi.fn();
+  const res = { json, set } as unknown as Response;
   const next = vi.fn();
   const request = (query: Record<string, unknown>) => ({ params: { uid: 'vote-1' }, query }) as unknown as Request;
 
@@ -643,13 +760,56 @@ describe('VoteController getVoteById writer decoration (#4140)', () => {
 
   it('asks for vote#writer only when include_writer=true', async () => {
     await controller.getVoteById(request({ include_writer: 'true' }), res, next);
-    expect(getVoteById).toHaveBeenCalledWith(expect.anything(), 'vote-1', { includeProject: true, includeWriter: true });
+    expect(getVoteById).toHaveBeenCalledWith(expect.anything(), 'vote-1', { includeProject: true, includeWriter: true, onEtag: expect.any(Function) });
   });
 
   it('skips the writer lookup by default so polling and existing callers pay nothing extra', async () => {
     await controller.getVoteById(request({}), res, next);
-    expect(getVoteById).toHaveBeenCalledWith(expect.anything(), 'vote-1', { includeProject: true, includeWriter: false });
+    expect(getVoteById).toHaveBeenCalledWith(expect.anything(), 'vote-1', { includeProject: true, includeWriter: false, onEtag: expect.any(Function) });
     expect(json).toHaveBeenCalledWith(expect.objectContaining({ uid: 'vote-1' }));
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("returns the vote's revision as the ETag and refuses browser caching of the body", async () => {
+    getVoteById.mockImplementationOnce(async (_req: Request, _uid: string, options: { onEtag: (etag: string) => void }) => {
+      options.onEtag('7');
+      return { uid: 'vote-1', name: 'Budget', project_uid: 'p1' };
+    });
+
+    await controller.getVoteById(request({}), res, next);
+
+    expect(set).toHaveBeenCalledWith('ETag', '7');
+    expect(set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+  });
+});
+
+describe('VoteController updateVote If-Match', () => {
+  const controller = new VoteController();
+  const json = vi.fn();
+  const res = { json } as unknown as Response;
+  const next = vi.fn();
+  const request = (headers: Record<string, string> = {}) =>
+    ({ params: { uid: 'vote-1' }, body: { name: 'Budget' }, get: (name: string) => headers[name] }) as unknown as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    updateVoteSvc.mockResolvedValue({ uid: 'vote-1', name: 'Budget', project_uid: 'p1' });
+  });
+
+  it('forwards the caller If-Match so a vote changed since it was read is refused upstream', async () => {
+    const req = request({ 'If-Match': '0' });
+
+    await controller.updateVote(req, res, next);
+
+    expect(updateVoteSvc).toHaveBeenCalledWith(req, 'vote-1', expect.objectContaining({ name: 'Budget' }), '0');
+  });
+
+  it('sends no If-Match when the caller sent none, so the update stays unconditional', async () => {
+    const req = request();
+
+    await controller.updateVote(req, res, next);
+
+    expect(updateVoteSvc).toHaveBeenCalledWith(req, 'vote-1', expect.objectContaining({ name: 'Budget' }), undefined);
   });
 });
 

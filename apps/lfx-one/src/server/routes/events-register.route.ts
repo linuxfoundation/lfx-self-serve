@@ -11,10 +11,14 @@ import { getRegistrationModeResolver, RegistrationModeResolver } from '../servic
 /**
  * `GET /events/:slug/register` (#6530 D4). Mounted after `authMiddleware`, so a signed-out visitor signs in first and returns to this exact
  * URL, query included. native/mixed fall through to the Angular register route; cvent/other get a 302 to the resolved URL with utm_*, `ref`
- * and click ids kept; none goes to the events page.
+ * and click ids kept; none goes to the events page. The `event-registration` user flag alone decides who reaches the register page (#7136): the
+ * page asks the event service whether the event is served and says so when it is not.
  */
 export function createEventsRegisterHandler(
-  deps: { resolver?: Pick<RegistrationModeResolver, 'resolve' | 'getNativeStatus'>; events?: Pick<EventsService, 'getEventLinksBySlug'> } = {}
+  deps: {
+    resolver?: Pick<RegistrationModeResolver, 'resolve' | 'getNativeStatus'>;
+    events?: Pick<EventsService, 'getEventLinksBySlug'>;
+  } = {}
 ) {
   const resolver = deps.resolver ?? getRegistrationModeResolver();
   const events = deps.events ?? new EventsService();
@@ -27,8 +31,8 @@ export function createEventsRegisterHandler(
     }
 
     try {
-      // The registration config answers first: an entry for this slug (by key or by its `slug` field) that resolves native or mixed needs
-      // no warehouse lookup. Anything else falls back to the Snowflake lookup for the Cvent / other link.
+      // A person with the `event-registration` flag always opens the register page: it asks the event service about this event and shows the
+      // "not available in LFX yet" fallback (with the Cvent link) when the event is not served. Everyone else gets the redirect rules below.
       const status = await resolver.getNativeStatus(req, slug);
       if (status === 'native' || status === 'mixed') {
         next();

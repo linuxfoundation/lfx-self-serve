@@ -8,7 +8,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ButtonComponent } from '@components/button/button.component';
 import { CommitteeSelectorComponent } from '@components/committee-selector/committee-selector.component';
-import { COMMITTEE_LABEL, MAILING_LIST_NAME_PATTERN, MAILING_LIST_TOTAL_STEPS } from '@lfx-one/shared/constants';
+import { COMMITTEE_LABEL, MAILING_LIST_NAME_PATTERN, MAILING_LIST_STALE_WRITE_MESSAGE, MAILING_LIST_TOTAL_STEPS } from '@lfx-one/shared/constants';
 import { GroupsIOServiceType, MailingListAudienceAccess, MailingListSyncMode, MailingListType } from '@lfx-one/shared/enums';
 import {
   CommitteeReference,
@@ -26,7 +26,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
 import { MessageService } from 'primeng/api';
 import { StepperModule } from 'primeng/stepper';
-import { catchError, filter, Observable, of, switchMap, tap, throwError } from 'rxjs';
+import { catchError, filter, map, Observable, of, switchMap, tap, throwError } from 'rxjs';
 
 import { MailingListBasicInfoComponent } from '../components/mailing-list-basic-info/mailing-list-basic-info.component';
 import { MailingListSettingsComponent } from '../components/mailing-list-settings/mailing-list-settings.component';
@@ -72,6 +72,8 @@ export class MailingListManageComponent {
   public readonly parentService = signal<InheritedGroupsIOService | null>(null);
   private readonly internalStep = signal<number>(1);
   private readonly createdService = signal<GroupsIOService | null>(null);
+  /** The ETag of the record the edit form was built from; sent as `If-Match` so a save after someone else's change is refused. */
+  private mailingListEtag: string | null = null;
   public readonly hasDuplicateNameError = signal<boolean>(false);
 
   // Complex computed/toSignal signals
@@ -178,7 +180,9 @@ export class MailingListManageComponent {
           }
           const data = this.prepareMailingListData(service);
 
-          return this.isEditMode() ? this.mailingListService.updateMailingList(this.mailingListId()!, data) : this.mailingListService.createMailingList(data);
+          return this.isEditMode()
+            ? this.mailingListService.updateMailingList(this.mailingListId()!, data, this.mailingListEtag)
+            : this.mailingListService.createMailingList(data);
         })
       )
       .subscribe({
@@ -210,6 +214,8 @@ export class MailingListManageComponent {
               summary: 'Error',
               detail: 'A mailing list with this name already exists',
             });
+          } else if (this.isEditMode() && httpStatus === 412) {
+            this.messageService.add({ severity: 'warn', summary: 'Mailing list changed', detail: MAILING_LIST_STALE_WRITE_MESSAGE });
           } else if (isInvalidName) {
             // The form already enforces the name rules, so a rejection here means the address we generated
             // from the project prefix was refused, not that the user typed something wrong. Say so, and
@@ -295,7 +301,9 @@ export class MailingListManageComponent {
           if (mailingListId) {
             this.mode.set('edit');
             this.mailingListId.set(mailingListId);
-            return this.mailingListService.getMailingList(mailingListId).pipe(
+            return this.mailingListService.getMailingListForEdit(mailingListId).pipe(
+              tap(({ etag }) => (this.mailingListEtag = etag)),
+              map(({ mailingList }) => mailingList),
               catchError(() => {
                 this.messageService.add({
                   severity: 'error',

@@ -66,6 +66,7 @@ import {
   TWITTER_IMAGE_MAX_BYTES,
   TWITTER_IMAGE_TOO_LARGE_MESSAGE,
   TWITTER_MAX_BUDGET,
+  TWITTER_MAX_GEO_TARGETS,
   TWITTER_MAX_TWEET_WEIGHTED_CHARS,
   META_CHAR_LIMITS,
   META_DEFAULT_PLACEMENTS,
@@ -95,6 +96,9 @@ import {
   CAMPAIGN_FUNNEL_STAGE_SHORT_LABELS,
   CAMPAIGN_STATUS_DELETED,
   CAMPAIGN_TACTIC_OPTIONS,
+  GOOGLE_CAMPAIGN_TARGETING_DEFAULT,
+  GOOGLE_CAMPAIGN_TARGETING_OPTIONS,
+  GOOGLE_CAMPAIGN_TARGETINGS,
   CAMPAIGN_STATUSES_NOT_REUSED,
   GOOGLE_ADS_BIDDING_BOUNDS,
   GOOGLE_ADS_CONVERSION_ACTION_PATTERN,
@@ -108,6 +112,7 @@ import {
   GOOGLE_ADS_LANGUAGE_LABELS,
   GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS,
   GOOGLE_ADS_MAX_EXCLUDED_PLACEMENTS,
+  GOOGLE_ADS_MAX_SEARCH_AD_PATH_WIDTH,
   GOOGLE_ADS_MAX_CALL_EXTENSIONS,
   GOOGLE_ADS_MAX_CALLOUTS,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
@@ -178,6 +183,8 @@ import {
   GOOGLE_CREATIVE_FIELD_SPECS,
   GOOGLE_CREATIVE_IMAGE_MAX_BYTES,
   GOOGLE_CREATIVE_PREFILL_NOTICES,
+  GOOGLE_DEMAND_GEN_VIDEO_PREFILL_NOTICE,
+  GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY,
   GOOGLE_MIN_DAILY_BUDGET_USD,
   GOOGLE_CREATIVE_REQUEST_KEYS,
   GOOGLE_CREATIVE_SECTION_NOTICES,
@@ -224,6 +231,7 @@ import {
   DEFAULT_REDDIT_CONVERSION_EVENT,
   DEFAULT_REDDIT_OBJECTIVE,
   REDDIT_CALL_TO_ACTIONS,
+  REDDIT_CAMPAIGN_NAME_MAX_LENGTH,
   REDDIT_CONVERSION_EVENT_LABELS,
   REDDIT_CONVERSION_EVENTS,
   REDDIT_MAX_BUDGET_USD,
@@ -258,7 +266,9 @@ import { extractFieldOrEnvelopeMessage, isBffValidationError, serverAuthoredMess
 import {
   catchError,
   concatMap,
+  distinctUntilChanged,
   filter,
+  forkJoin,
   from,
   map,
   merge,
@@ -277,6 +287,8 @@ import {
 
 import type { Signal } from '@angular/core';
 import type {
+  TwitterGoal,
+  TwitterWebsiteConversionsState,
   CampaignBiddingCapabilityBlock,
   CampaignRedditCustomAudiencesBlock,
   CampaignRedditDemographicsBlock,
@@ -289,6 +301,7 @@ import type {
   CampaignBiddingPlatform,
   CampaignBriefOutput,
   CampaignBriefPersistenceState,
+  CampaignBriefBudgetSplit,
   CampaignBudgetOverview,
   CampaignBudgetOverviewChannel,
   CampaignCapabilityReadState,
@@ -312,6 +325,7 @@ import type {
   CampaignExistingRow,
   CampaignIndexDoc,
   CampaignKeyword,
+  CampaignNegativeKeywordInput,
   CampaignNegativeKeywordMatchType,
   CampaignPlatform,
   CampaignPlatformResult,
@@ -348,6 +362,7 @@ import type {
   CreativeSlotAssignment,
   GoogleAdsAgeRange,
   GoogleAdsConversionActionOption,
+  GoogleConversionGoalNote,
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
   GoogleAdsGeoTargetType,
@@ -369,12 +384,14 @@ import type {
   GoogleChannelBudgetSplit,
   GoogleChannelCreateOutcome,
   GoogleConversionActionPickerState,
+  GoogleCopyWarning,
   GoogleCreativeChannel,
   GoogleCreativeEitherOrRule,
   GoogleCreativeFieldOption,
   GoogleCreativeFieldSpec,
   GoogleCreativeGroup,
   GoogleDemandGenAdFormat,
+  GoogleCampaignTargeting,
   GoogleDemandGenAd,
   GoogleDemandGenAdControls,
   GoogleDemandGenAdDraft,
@@ -455,6 +472,7 @@ import type {
   RedditTargetedLists,
   RedditTargetingExclusionsDraft,
   RedditTargetingListsDraft,
+  RedditCreatePreview,
   RedditObjective,
   RedditVideoGoal,
   RedditVideoPostDraft,
@@ -475,9 +493,12 @@ import type {
   GoogleSearchKeywordGroups,
 } from '@lfx-one/shared/interfaces';
 import {
+  briefRefusalOffersReplace,
+  briefSaveOverOffer,
   campaignBiddingError,
   campaignBiddingPayload,
   campaignBudgetOverview,
+  campaignEventYear,
   campaignFlightDays,
   campaignLabelColumns,
   campaignReusedCampaignNote,
@@ -495,6 +516,7 @@ import {
   googleAdsToUpperCode,
   googleBriefEventFacts,
   googleCallExtensionRefusal,
+  googleAudienceListsHeldLabel,
   googleCampaignAudienceSegmentFault,
   googleChannelDeviceAdjustmentRefusedSentence,
   googleChannelOffersManualCpc,
@@ -503,6 +525,7 @@ import {
   googleChannelTakesDeviceExclusionsOnly,
   googleConversionActionLabel,
   googleConversionActionsTextWithPicked,
+  googleConversionGoalNote,
   googleCreateNegativeKeywords,
   googleCreateNegativeKeywordsRefusal,
   googleCreativeFieldWidth,
@@ -513,6 +536,7 @@ import {
   googleDemandGenAdGroupsRefusal,
   googleDemandGenAdsRefusal,
   googleDemandGenAudiencesRefusal,
+  googleDemandGenNoAudienceHold,
   googleDemandGenDemographicsLeftOut,
   googleDemandGenDemographicsRefusal,
   googleDemandGenSingleAdGroupName,
@@ -532,6 +556,9 @@ import {
   googleGeoTargetTypeField,
   googleGeoTargetTypeHeldMessage,
   googleImageAdHeadlineSource,
+  googleDisplayLongHeadlineFallbacks,
+  googlePerformanceMaxLongHeadlineSource,
+  implementationDraftForReplay,
   isGoogleAdsGeoTargetType,
   isGoogleLogoSlot,
   googleObservedDemographicsRefusal,
@@ -550,8 +577,13 @@ import {
   googleSharedAdCopyApplies,
   googleSharedAdCopyLabel,
   googleStrategyTakesScheduleAdjustments,
+  googleSuggestedApplyBlockedMessage,
+  googleSuggestedAssetsForSlot,
   googleSuggestedLogoInAdSlot,
   googleSuggestedNegativeKeywordsText,
+  campaignCreateNegativeKeywords,
+  campaignCreateNegativeKeywordsRefusal,
+  microsoftSuggestedNegativeKeywordsText,
   googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
   googleUploadRoleForSlot,
@@ -610,6 +642,9 @@ import {
   linkedInEventObjectiveSeedBase,
   linkedInObjectiveEditIsAnswer,
   linkedInEventObjectiveSeedPendingFromDraft,
+  linkedInLeadGenGoalSeedPendingFromDraft,
+  linkedInFundedEndDate,
+  linkedInLeadGenGoalSeed,
   linkedInBiddingWithTargetCost,
   linkedInTargetCostCreateRefusal,
   linkedInTargetCostOffered,
@@ -660,6 +695,7 @@ import {
   redditGeoTargetsBesideSubCountry,
   redditSubCountryGeoCapability,
   redditSubCountryGeoDraftRefusal,
+  redditCreatePreview,
   redditSubCountryGeoField,
   redditDemographicsCapability,
   emptyRedditDemographicsDraft,
@@ -683,6 +719,9 @@ import {
   redditImageField,
   redditImageFileDescribedBy,
   redditImageFileRefusal,
+  redditImageSizeHint,
+  redditImageSizeRefusal,
+  settleImageProbe,
   redditImageUploadHoldsCreate,
   redditImageUploadLiveMessage,
   redditImageUploadStatusMessage,
@@ -701,6 +740,7 @@ import {
   linkedInGeoSearchQueryRefusal,
   linkedInGeoSearchQueryText,
   linkedInBriefSeed,
+  twitterBriefTweetSeed,
   linkedInDraftFields,
   linkedInDraftRestore,
   newLinkedInVariantDraft,
@@ -709,6 +749,10 @@ import {
   metaAdOptionsBlock,
   metaAdOptionsForCreate,
   metaAdOptionsAfterObjectiveChange,
+  metaEventClicksNote,
+  metaEventObjectiveSeed,
+  metaEventObjectiveSeedPendingFromDraft,
+  metaEventPixelOffered,
   metaAdOptionsRefusal,
   metaAdOptionsWithChoice,
   metaAdOptionsWithoutUnsupported,
@@ -737,9 +781,13 @@ import {
   metaFrequencyCapRefusal,
   metaBasicsRefusal,
   metaBriefSeed,
+  linkedInBriefSuggestedGeos,
+  microsoftBriefGeoSeed,
+  twitterBriefGeoSeed,
   googleBriefBiddingSeed,
   googleBriefChannelSeed,
   googleBriefGeoSeed,
+  googleBriefTargetingBlock,
   googleChannelCountryTargets,
   googleCountriesOrFallback,
   googleLargestGeoListCount,
@@ -747,7 +795,13 @@ import {
   googleGeoListWith,
   googleCreateCapabilityBlock,
   redditCreateCapabilityBlock,
+  microsoftCreateCapabilityBlock,
   redditBriefBudgetSeed,
+  redditBudgetPerDayLine,
+  redditNextFlightDayChangeMs,
+  campaignBriefBudgetSeedNote,
+  dailyBudgetFlightLine,
+  campaignBriefBudgetSplit,
   googleEventConversionActionSeed,
   googleEventConversionSeedPendingFromDraft,
   googleSlotGroupsNotShown,
@@ -775,6 +829,7 @@ import {
   metaImageUploadHoldsCreate,
   metaImageUploadStatusMessage,
   metaImageUrlWithheld,
+  metaInstagramDsaBlock,
   metaInstagramDsaFields,
   metaInstagramUserIdError,
   metaLeadFormDraftRefusal,
@@ -812,13 +867,32 @@ import {
   twitterComposedTweetLength,
   twitterStartDateTooSoon,
   twitterTweetTextError,
+  normalizeTwitterGeoTargets,
+  twitterGeoCodeError,
+  twitterConfigGoal,
+  twitterEventClicksNote,
+  twitterEventGoalSeed,
+  twitterEventGoalSeedPendingFromDraft,
   googleChannelBudgetSplit,
   googleCampaignConventionName,
+  googleCopyWarnings,
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
 } from '@lfx-one/shared/utils';
+// Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
+// knock each other out of the merge queue.
+import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
+import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
+import { isAdStrengthReadable } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
+import {
+  campaignExistingPlatformNotices,
+  campaignRemovedUpstream,
+  campaignsToCheckForUpstreamRemoval,
+} from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
 
+import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
+import { CampaignAdStrengthPanelComponent } from '../campaign-ad-strength-panel/campaign-ad-strength-panel.component';
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
 import { CampaignBudgetOverviewComponent } from '../campaign-budget-overview/campaign-budget-overview.component';
 import { CampaignCreateAnotherDialogComponent } from '../campaign-create-another-dialog/campaign-create-another-dialog.component';
@@ -917,6 +991,8 @@ let linkedInVariantKeySequence = 0;
   selector: 'lfx-implementation-tab',
   imports: [
     ReactiveFormsModule,
+    CampaignAbandonControlComponent,
+    CampaignAdStrengthPanelComponent,
     ButtonComponent,
     FileUploadComponent,
     AutocompleteComponent,
@@ -1534,6 +1610,16 @@ export class ImplementationTabComponent implements OnInit {
   public readonly microsoftScheduleEnabled = input<boolean | null>(null);
 
   /**
+   * Whether a Microsoft create may carry the reviewed negative keywords (#7011) —
+   * `CampaignListResult.microsoftNegativeKeywordsEnabled`, behind `LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_NEGATIVE_KEYWORDS`.
+   * It answers in the same read as `microsoftScheduleEnabled`, so `microsoftCreateCapabilityBlock` (#7003) already holds
+   * Create until it is known. `null` and `false` show no editor and send no list, the create exactly as before.
+   */
+  public readonly microsoftNegativeKeywordsEnabled = input<boolean | null>(null);
+  /** @see microsoftNegativeKeywordsEnabled — an explicit yes, never a `null`. */
+  protected readonly microsoftNegativeKeywordsAvailable = computed<boolean>(() => this.microsoftNegativeKeywordsEnabled() === true);
+
+  /**
    * Whether THIS caller may send Google audience segments — `CampaignListResult.googleAudienceSegmentsEnabled`.
    * `global_marketing_ops` on the project (the LF marketing team) only: every foundation's Google Ads
    * connection points at one shared LF customer. `null` (unanswered) and `false` hide the section, and a draft
@@ -1588,6 +1674,24 @@ export class ImplementationTabComponent implements OnInit {
 
   /** @see twitterCreateEnabled — an explicit yes, never a `null`. */
   protected readonly twitterCreateAvailable = computed<boolean>(() => this.twitterCreateEnabled() === true);
+
+  /**
+   * Whether an X create carries the section's locations (#7015) — `CampaignListResult.twitterGeoTargetsEnabled`,
+   * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_GEO_TARGETS`. It answers in the same read as `twitterCreateEnabled`, so
+   * `twitterCreateBlock` already holds Create until it is known. `null` and `false` show no chips and send no list: the
+   * campaign has no location targeting, and the section says so.
+   */
+  public readonly twitterGeoTargetsEnabled = input<boolean | null>(null);
+  /** @see twitterGeoTargetsEnabled — an explicit yes, with X create open. */
+  protected readonly twitterGeoTargetsAvailable = computed<boolean>(() => this.twitterCreateAvailable() && this.twitterGeoTargetsEnabled() === true);
+
+  /**
+   * Whether THIS caller can send X website conversions (#7021) — `CampaignListResult.twitterWebsiteConversions`: `on`
+   * only with X create open, `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS` on, a configured web event tag
+   * and `global_marketing_ops`; otherwise why not. Answered in the same read as `twitterCreateEnabled`, so
+   * `twitterCreateBlock` already holds Create until it is known. The tag itself never reaches the browser.
+   */
+  public readonly twitterWebsiteConversions = input<TwitterWebsiteConversionsState | null>(null);
 
   /**
    * Whether this deployment collects the Meta Instagram account id and the EU DSA
@@ -1730,6 +1834,12 @@ export class ImplementationTabComponent implements OnInit {
   public readonly replaceSavedBriefRequested = output<void>();
 
   /**
+   * Asks the parent to save this brief over just the saved sections a `platform-exists` refusal named (rule 4, #7313),
+   * after the user confirms in the banner. See `saveOverOffer`.
+   */
+  public readonly saveOverBriefPlatformsRequested = output<CampaignPlatform[]>();
+
+  /**
    * The campaigns already created from this brief, as the page's list read returned them (#4983).
    * `null` is NOT LOADED (no saved brief yet, or a read in flight), never "none": only an answered
    * read supports saying anything about what exists.
@@ -1754,6 +1864,9 @@ export class ImplementationTabComponent implements OnInit {
 
   /** Asks the parent to read the campaign list again after a failed read. */
   public readonly retryBriefCampaigns = output<void>();
+
+  /** Asks the parent to read the campaign list again after a row was abandoned (#7148). */
+  public readonly campaignAbandoned = output<void>();
 
   /**
    * A create job reached a terminal state, so the campaigns already created for this event may have
@@ -1781,6 +1894,8 @@ export class ImplementationTabComponent implements OnInit {
   /** The funnel-stage and tactic choices for a "create another" (#4983, "ss-3"). */
   protected readonly funnelStageOptions = [...CAMPAIGN_FUNNEL_STAGE_OPTIONS];
   protected readonly tacticOptions = [...CAMPAIGN_TACTIC_OPTIONS];
+  /** The Targeting choices for the Google campaign names (#7193). */
+  protected readonly googleTargetingOptions = [...GOOGLE_CAMPAIGN_TARGETING_OPTIONS];
   protected readonly funnelStageShortLabels = CAMPAIGN_FUNNEL_STAGE_SHORT_LABELS;
 
   /**
@@ -1870,6 +1985,25 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly existingPlatformNotices: Signal<CampaignExistingPlatformNotice[]> = this.initExistingPlatformNotices();
 
   /**
+   * The listed campaigns the platform reports removed (#7107): Google Ads says `REMOVED`. The index keeps such a campaign as created, so without this the panel counted it as live. Read once per list
+   * through the live settings read; a read that fails otherwise marks nothing.
+   */
+  private readonly upstreamRemovedIds = signal<ReadonlySet<string>>(new Set());
+
+  /**
+   * Campaigns abandoned from this tab (#7148). Kept out of the panel even if the list read after the
+   * abandon still has them, because the search index had not dropped them yet.
+   */
+  private readonly abandonedIds = signal<ReadonlySet<string>>(new Set());
+
+  /** The brief's campaigns less those abandoned from this tab (#7148): what the panel, its notices and the slot lookup read. */
+  private readonly listedBriefCampaigns: Signal<CampaignIndexDoc[] | null> = computed(() => {
+    const campaigns = this.briefCampaigns();
+    const abandoned = this.abandonedIds();
+    return campaigns === null ? null : campaigns.filter((campaign) => !abandoned.has(campaign.id));
+  });
+
+  /**
    * What Create Another would really do on a platform that already has a campaign (#4983), until a
    * deliberate second campaign ships. Without `new_version` campaign-service treats a repeat create of
    * the same campaign (same platform, and for Google the same campaign type) as a retry and returns the
@@ -1890,24 +2024,30 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly canEditBrief = computed(() => this.step() !== 'creating');
 
   /**
-   * Whether Edit brief is offered at all (#4983). Not on the `unowned-brief-exists` refusal: the brief
-   * here was refused because another brief is saved for the event, so editing THIS one and proceeding
-   * is refused again. Open to edit and Replace saved brief, in the banner, are the ways out there.
+   * Whether Edit brief is offered at all (#4983). Not on a refusal `briefRefusalOffersReplace` names: the brief here was
+   * refused because the event's saved brief holds it or its platforms (#7313), so editing THIS one and proceeding is
+   * refused again. Open to edit and Replace saved brief, in the banner, are the ways out there.
    */
   protected readonly showEditBrief = computed(
-    () => this.briefData() !== null && !(this.briefPersistence().status === 'error' && this.briefPersistence().conflict === 'unowned-brief-exists')
+    () => this.briefData() !== null && !(this.briefPersistence().status === 'error' && briefRefusalOffersReplace(this.briefPersistence().conflict))
   );
 
   /**
    * Whether the save banner offers "Replace saved brief".
    *
-   * Only on `unowned-brief-exists`: that is the one refusal Retry cannot clear, and Restore or Open
-   * to edit (#4983) escape it only by discarding this brief. Hidden while a save is in flight, so a
-   * second click cannot queue a second replace behind the first.
+   * Only on the refusals `briefRefusalOffersReplace` names (another brief saved for the event, or platforms it already
+   * holds, #7313): Retry cannot clear them, and Restore or Open to edit (#4983) escape them only by discarding this
+   * brief. Hidden while a save is in flight, so a second click cannot queue a second replace behind the first.
    */
   protected readonly canReplaceSavedBrief = computed(
-    () => this.briefPersistence().status === 'error' && this.briefPersistence().conflict === 'unowned-brief-exists' && !this.briefSaveInFlight()
+    () => this.briefPersistence().status === 'error' && briefRefusalOffersReplace(this.briefPersistence().conflict) && !this.briefSaveInFlight()
   );
+
+  /** The saved sections the banner offers to save over after a confirm (rule 4, #7313), from `briefSaveOverOffer`. */
+  protected readonly saveOverOffer = computed(() => briefSaveOverOffer(this.briefPersistence(), this.briefSaveInFlight()));
+
+  /** Whether the banner is asking the user to confirm saving over those sections. A new refusal asks again. */
+  protected readonly confirmingSaveOver = linkedSignal({ source: this.saveOverOffer, computation: () => false });
 
   /**
    * Text for the always-present live region in the template.
@@ -1981,6 +2121,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleCreativeNotices = GOOGLE_CREATIVE_SECTION_NOTICES;
   /** The prefill notice of each channel the brief seeds; Search's names only its business name, the one Search asset seeded (#6483). */
   protected readonly googleCreativePrefillNotices: Readonly<Partial<Record<GoogleCreativeChannel, string>>> = GOOGLE_CREATIVE_PREFILL_NOTICES;
+  protected readonly demandGenVideoPrefillNotice = GOOGLE_DEMAND_GEN_VIDEO_PREFILL_NOTICE;
   /**
    * The Google plan groups the coverage grid leaves out (#1614, #6483): every Google channel whose
    * creative section is not rendered, so an unticked type, Video, which has no section, and every type
@@ -2112,6 +2253,9 @@ export class ImplementationTabComponent implements OnInit {
     demandGenCreative: this.buildCreativeGroup('demand-gen'),
     performanceMaxCreative: this.buildCreativeGroup('performance-max'),
     displayCreative: this.buildCreativeGroup('display'),
+    // The Targeting segment of every Google convention name the create sends (#7193): one of
+    // GOOGLE_CAMPAIGN_TARGETINGS (Prospecting, Retargeting, Intent or Other, #7198), Prospecting by default.
+    googleTargeting: this.fb.nonNullable.control<GoogleCampaignTargeting>(GOOGLE_CAMPAIGN_TARGETING_DEFAULT),
     // The Search campaign's ad images, business logo and business name (#5262), on the same terms.
     searchAssets: this.buildCreativeGroup('search'),
     // Demand Gen's second creative, the video ad (#5226), and the choice between the two. Both groups
@@ -2539,6 +2683,11 @@ export class ImplementationTabComponent implements OnInit {
    * objective or its rules (`linkedInObjectiveEditIsAnswer`).
    */
   private readonly linkedInEventObjectiveSeedPending = signal(false);
+  /**
+   * Whether a Lead Generation brief may still seed its LinkedIn objective (#7204, `linkedInLeadGenGoalSeed`): set by
+   * `populateFromBrief`, and cleared once it seeds, by a restored draft's chosen objective, or by an operator change.
+   */
+  private readonly linkedInLeadGenGoalSeedPending = signal(false);
   /** The project and ad account (`linkedInSegmentsOwner`) the seed last settled for, so another account is seeded anew. */
   private readonly linkedInEventObjectiveSeededFor = signal<string | null>(null);
   /** Whether the seed still waits on a rule read for the current project and ad account. */
@@ -2688,11 +2837,22 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
   /** The budget box's label and hint: daily only once the budget type is offered and chosen. */
   protected readonly redditBudgetCopy = computed<RedditBudgetCopy>(() => redditBudgetCopy(this.redditDelivery(), this.redditDeliveryCapabilities()));
+  /** Now, ticking at each UTC midnight, where a Reddit flight's start and end fall (`redditNextFlightDayChangeMs`). */
+  private readonly redditFlightClockMs: Signal<number> = this.initFlightClock(redditNextFlightDayChangeMs);
   /** The warning under the budget box when the budget is under Reddit's $5 daily minimum for the flight (cs#703), else `null`. */
   protected readonly redditBudgetFloorWarning = computed<string | null>(() => {
+    void this.redditFlightClockMs();
     const { start, end } = this.googleBudgetInputs();
     const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
     return redditBudgetFloorWarning(this.redditBudgetUsd(), budgetType, start, end, Date.now());
+  });
+  /** The line under the Reddit budget (#6993): what it comes to a day, or in total, over the flight as campaign-service sends it. */
+  protected readonly redditBudgetPerDayLine = computed<string | null>(() => {
+    const { start, end } = this.googleBudgetInputs();
+    const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
+    // Re-read at each UTC midnight, where a Reddit flight starts and ends, as well as on every input change (#6998 review).
+    void this.redditFlightClockMs();
+    return redditBudgetPerDayLine(this.redditBudgetUsd(), budgetType, start, end, Date.now());
   });
   /** The Reddit subreddits and countries to exclude (#6108 row 3), kept whatever the capability says; only the request is gated. */
   protected readonly redditTargetingExclusions = signal<RedditTargetingExclusionsDraft>(redditBriefReset().targetingExclusions);
@@ -2702,6 +2862,39 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditSentGeoTargets = computed<string[]>(() =>
     redditGeoTargetsBesideSubCountry(this.redditEffectiveGeoTargets(), this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled())
   );
+  protected readonly redditCampaignNameMaxLength = REDDIT_CAMPAIGN_NAME_MAX_LENGTH;
+  /**
+   * The Reddit campaign name and each ad's final URL campaign-service will create (#7303), from the values its Reddit
+   * create reads: the stored brief's event name, slug and registration URL, the HubSpot token, the project slug, and the
+   * objective, countries, locations and variants this create sends. A "create another" adds its stage, tactic and next
+   * slot; with no stage chosen yet the name cannot be known, so only the URLs show. One URL per variant only when each
+   * variant becomes its own ad (`redditAdVariantsCheck` is `'every'`), else the single ad's. `null` unless campaign-service
+   * serves the create (`redditConversionPixelAvailable`, the bare create-path answer): the legacy creator names the
+   * campaign and builds its URLs by other rules.
+   */
+  protected readonly redditPreview = computed<(RedditCreatePreview & { nameKnown: boolean }) | null>(() => {
+    if (!this.redditConversionPixelAvailable()) return null;
+    const details = this.briefData()?.eventDetails;
+    const another = this.createAnotherMode() && this.createAnotherPlatforms().includes('reddit-ads') ? this.buildCreateAnother() : undefined;
+    const latest = another?.expectedSlotVersions['reddit-ads'];
+    const tactic = another?.tactic === undefined ? {} : { tactic: another.tactic };
+    const labels = another ? { funnelStage: another.funnelStage, ...tactic } : {};
+    const preview = redditCreatePreview({
+      eventName: details?.name ?? '',
+      eventSlug: details?.slug ?? '',
+      registrationUrl: details?.registrationUrl ?? '',
+      hsToken: this.briefHsToken() ?? '',
+      project: this.activeFoundationSlug(),
+      objective: this.redditObjective(),
+      geoTargets: this.redditSentGeoTargets(),
+      subCountryGeoTargets: redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()).subCountryGeoTargets ?? [],
+      variantCount: this.redditVariantsSentNow().length,
+      adPerVariant: this.redditAdVariantsCheck() === 'every',
+      ...labels,
+      ...(latest === undefined ? {} : { slotVersion: latest + 1 }),
+    });
+    return { ...preview, nameKnown: another !== null };
+  });
   /** The excluded countries a Reddit create sends, which no location may lie in: the editor and the Create check read the same list. */
   protected readonly redditSentExcludedGeoTargets = computed<string[]>(
     () => redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()).excludedGeoTargets ?? []
@@ -2786,6 +2979,18 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly redditImageUrl = signal('');
   protected readonly redditCallToAction = signal<RedditCallToAction | ''>('');
+  /** The sizes Reddit image ads work in, under the image field (#7304). */
+  protected readonly redditImageSizeHint = redditImageSizeHint();
+  /**
+   * What the browser learned about the pasted image the create sends (#7304), probed on blur as the Google image fields
+   * are (`onRedditImageUrlBlur`); `undefined` while no pasted image goes out (an upload, or a post URL, wins).
+   */
+  protected readonly redditImageProbe = computed<GoogleTypedImageProbe | undefined>(() => {
+    const field = this.redditImageField();
+    return 'imageUrl' in field && !this.redditPostUrl() ? this.googleTypedImageProbes()[field.imageUrl] : undefined;
+  });
+  /** Why that image holds Create (`redditImageSizeRefusal`): a shape Reddit image ads do not work in, or a first check still loading. */
+  protected readonly redditImageSizeError = computed<string | null>(() => redditImageSizeRefusal(this.redditImageProbe()));
   /**
    * An image UPLOADED for this brief — the creative-asset id campaign-service returned and the file
    * name it was chosen as. Sent as `imageAssetId` in place of `imageUrl` while
@@ -2904,6 +3109,41 @@ export class ImplementationTabComponent implements OnInit {
     ['twitter-image-file-hint', 'twitter-image-file-status', ...(this.twitterImageUploadStatus() === 'error' ? ['twitter-image-file-error'] : [])].join(' ')
   );
   private twitterImageUploadSub: Subscription | null = null;
+  /**
+   * The X locations (#7015), ISO codes, seeded from the brief (`twitterBriefGeoSeed`); a draft's list, even an empty
+   * one, restores over the seed. Sent as `twitterConfig.geoTargets` only on `twitterGeoTargetsAvailable`. Empty sends
+   * none, and the campaign can serve in every market X serves.
+   */
+  protected readonly twitterGeoTargets = signal<string[]>([]);
+  protected readonly twitterMaxGeoTargets = TWITTER_MAX_GEO_TARGETS;
+  /** The X location add box, as a form for `lfx-input-text` (frontend-checklist 14.1); never drafted or sent itself. */
+  protected readonly twitterGeoAddForm = this.fb.nonNullable.group({ code: '' });
+  /** Why the typed X location was not added (`twitterGeoCodeError`), or `null`; the typed text is kept for correcting. */
+  protected readonly twitterGeoAddError = signal<string | null>(null);
+  /**
+   * The X goal (#7021), as a form for `lfx-radio-button`: website clicks (no `goal` sent) or website conversions, sent
+   * only while `twitterWebsiteConversions` is `on` (`twitterConfigGoal`). Seeded for an events brief, restored from the
+   * draft.
+   */
+  protected readonly twitterGoalForm = this.fb.nonNullable.group({ goal: 'clicks' as TwitterGoal });
+  /** The X goal as a signal (#7021), so the seed fires again when a brief switch resets the form under a pending seed. */
+  private readonly twitterGoal = toSignal(this.twitterGoalForm.controls.goal.valueChanges, { initialValue: this.twitterGoalForm.controls.goal.value });
+  /**
+   * Whether an events brief may still seed its X goal (#7021): the operator has not picked one. Set by
+   * `populateFromBrief`, restored from the draft (`twitterEventGoalSeedPendingFromDraft`), saved with it, and cleared by
+   * an operator pick.
+   */
+  private readonly twitterEventGoalSeedPending = signal(false);
+  /** What decides an events brief's X goal (#7021): the brief, this caller's capability and whether the seed decides. */
+  private readonly twitterEventGoalInput = computed(() => ({
+    programType: this.briefData()?.programType,
+    conversions: this.twitterWebsiteConversions(),
+    seedPending: this.twitterEventGoalSeedPending(),
+  }));
+  /** The line saying an X event campaign will optimize for clicks, and why (#7021), or `null`. */
+  protected readonly twitterEventClicksNote = computed<string | null>(() =>
+    twitterEventClicksNote({ ...this.twitterEventGoalInput(), goal: this.twitterGoal() })
+  );
   /** The picker is offered only for a saved brief that is not mid-save, since an upload belongs to one brief. */
   protected readonly twitterImagePickerDisabled = computed(() => !this.briefPersistence().briefId || this.briefPersistence().status === 'saving');
   protected readonly twitterMaxTweetChars = TWITTER_MAX_TWEET_WEIGHTED_CHARS;
@@ -2960,7 +3200,41 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly microsoftKeywordDraft = signal('');
   protected readonly microsoftGeoTargets = signal<string[]>([]);
   protected readonly microsoftKeywords = signal<MicrosoftKeyword[]>([]);
+  /**
+   * The Microsoft create-time negative keywords (#7011) as typed, one per line, seeded from the brief's suggestions
+   * held to the I16 rule (`microsoftSuggestedNegativeKeywordsText`), and the one match type they are all sent with
+   * (Exact or Phrase; Microsoft takes no Broad negative). A draft's own text restores over the seed.
+   */
+  protected readonly microsoftNegativeKeywordsText = signal('');
+  protected readonly microsoftNegativeKeywordMatchType = signal<CampaignNegativeKeywordMatchType>(
+    CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['microsoft-ads'].defaultMatchType
+  );
+  protected readonly microsoftNegativeRules = CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['microsoft-ads'];
+  /** The negatives a Microsoft create carries: the editor's kept lines, under its match type. */
+  protected readonly microsoftNegativeKeywords = computed<CampaignNegativeKeywordInput[]>(() =>
+    campaignCreateNegativeKeywords(this.microsoftNegativeKeywordsText(), this.microsoftNegativeKeywordMatchType(), 'microsoft-ads')
+  );
+  /** The editor's line problems first, numbered as the operator sees them, then the shared refusal on what is sent. */
+  protected readonly microsoftNegativeKeywordsError = computed<string | null>(() => {
+    if (!this.microsoftNegativeKeywordsAvailable()) return null;
+    const { problems } = parseNegativeKeywordInput(this.microsoftNegativeKeywordsText(), this.microsoftNegativeRules.maxTextLength);
+    if (problems.length > 0) return `Negative keyword line ${problems[0].line} ("${googleAdsEchoed(problems[0].text)}"): ${problems[0].reason}`;
+    return campaignCreateNegativeKeywordsRefusal(this.microsoftNegativeKeywords(), 'microsoft-ads');
+  });
   protected readonly microsoftBudgetUsd = signal(DEFAULT_MICROSOFT_BUDGET_USD);
+  /**
+   * The line under the Microsoft budget (MS6): over the flight while the schedule applies, else "no end date". None while
+   * the create-capability notice shows, when whether the flight applies is not yet known, or while the budget is refused.
+   */
+  protected readonly microsoftBudgetFlightLine = computed<string | null>(() => {
+    if (this.microsoftCreateCapabilityBlock() !== null) return null;
+    const { start, end } = this.googleBudgetInputs();
+    const openEnded = !this.microsoftScheduleAvailable();
+    // A budget Create refuses (under 1 or over the cap) shows no line, as X's does.
+    const budget = this.microsoftBudgetUsd();
+    const daily = budget >= 1 && budget <= MICROSOFT_MAX_BUDGET ? budget : null;
+    return dailyBudgetFlightLine({ daily, startDate: start, endDate: end, openEnded, endDayExcluded: false });
+  });
   protected readonly microsoftCpcBid = signal('');
 
   /**
@@ -3219,6 +3493,12 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleAudienceSegments = signal<string[]>([]);
   /**
+   * The user lists the Search campaign EXCLUDES (#7134), such as the event's registrant list, as full resource
+   * names, sent as `searchExcludedAudienceSegments` (lfx-v2-campaign-service#765). Picked from the same user list
+   * read as {@link googleAudienceSegments}; a list is in one of the two, never both. Nothing is pre-selected.
+   */
+  protected readonly googleSearchExcludedUserLists = signal<string[]>([]);
+  /**
    * The audience segment picker's type filter as chosen (#6558). A view choice only: it is not drafted or
    * sent, and it narrows the rows offered, never `googleAudienceSegments`. `googleUserListTypeInEffect` is
    * the value that applies.
@@ -3248,9 +3528,15 @@ export class ImplementationTabComponent implements OnInit {
    */
   private readonly googleCreativeSeeds = signal<Partial<Record<GoogleCreativeChannel, Record<string, string>>>>({});
   /**
-   * The brief's planning total the Google daily budget was divided from (#4847), shown beside the
-   * field so the operator can compare it with the flight total. Null when the brief has no positive
-   * total. Set by every brief seed, so a brief switch never shows the previous brief's figure.
+   * The copy the brief offers the Demand Gen video ad (#7092), kept until the operator switches the single ad to video
+   * ({@link fillDemandGenVideoFromBrief}). Empty when the brief offers none. Once filled, the prefill notice compares the
+   * video ad against it, as {@link googleCreativeSeeds} does for the image creatives.
+   */
+  private readonly demandGenVideoSeed = signal<Record<string, string>>({});
+  /**
+   * Google's share of the brief's planning total (#4847, #6993), which the Google daily budget was divided from, shown
+   * beside the field so the operator can compare it with the flight total. Null when the brief has no positive total or
+   * Google is not selected. Set by every brief seed, so a brief switch never shows the previous brief's figure.
    */
   protected readonly googleBriefTotalBudget = signal<number | null>(null);
   /**
@@ -3258,6 +3544,40 @@ export class ImplementationTabComponent implements OnInit {
    * null whenever the Google daily budget was not seeded from it, so a brief without Google would show no total.
    */
   protected readonly briefTotalBudget = signal<number | null>(null);
+  /**
+   * The brief's total split across the selected platforms (#6993) and the amount each budget was seeded with, so the note
+   * under a budget shows only while it still holds its seed. Null when the brief has no total; set by every brief seed.
+   */
+  private readonly briefBudgetSeed = signal<{
+    split: CampaignBriefBudgetSplit;
+    google: number | null;
+    linkedIn?: number;
+    meta?: number;
+    reddit?: number;
+  } | null>(null);
+  /**
+   * Where each budget's seeded figure came from (#6993), while the budget still holds it. An operator's figure or a restored
+   * draft's hides it, and so does a lifetime share turned into a daily budget, since the note would then misstate the plan.
+   */
+  protected readonly googleBudgetSeedNote = computed(() => {
+    void this.campaignFormRevision();
+    const seed = this.briefBudgetSeed();
+    return campaignBriefBudgetSeedNote(seed?.split ?? null, seed?.google, this.campaignForm.controls.budgetUsd.value);
+  });
+  protected readonly linkedInBudgetSeedNote = computed(() =>
+    campaignBriefBudgetSeedNote(
+      this.briefBudgetSeed()?.split ?? null,
+      this.briefBudgetSeed()?.linkedIn,
+      this.linkedInLifetimeBudget() ? this.linkedInBudgetUsd() : null
+    )
+  );
+  protected readonly metaBudgetSeedNote = computed(() =>
+    campaignBriefBudgetSeedNote(this.briefBudgetSeed()?.split ?? null, this.briefBudgetSeed()?.meta, this.metaLifetimeBudget() ? this.metaBudgetUsd() : null)
+  );
+  protected readonly redditBudgetSeedNote = computed(() => {
+    const lifetime = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities()).budgetType === 'lifetime';
+    return campaignBriefBudgetSeedNote(this.briefBudgetSeed()?.split ?? null, this.briefBudgetSeed()?.reddit, lifetime ? this.redditBudgetUsd() : null);
+  });
   protected readonly googleMaxCallouts = GOOGLE_ADS_MAX_CALLOUTS;
   protected readonly googleMaxCalloutRunes = GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES;
   /**
@@ -3456,9 +3776,9 @@ export class ImplementationTabComponent implements OnInit {
   /** Meta Pixel id. Only read — and only required — under the `conversions` objective. */
   protected readonly metaPixelId = signal('');
   /**
-   * What the browser last learned about each pasted Google image URL, keyed by the URL itself, so a
+   * What the browser last learned about each pasted Google or Reddit image URL, keyed by the URL itself, so a
    * result follows the URL into any slot it is pasted into. Probed again on every blur (see
-   * `onGoogleImageFieldBlur`), best effort where the browser answers from its cache.
+   * `onGoogleImageFieldBlur` and `probeRedditImageUrl`), best effort where the browser answers from its cache.
    */
   private readonly googleTypedImageProbes = signal<Readonly<Record<string, GoogleTypedImageProbe>>>({});
   /** What the last "Use suggested images" did, and for which brief, so the line never outlives a brief switch (#4825). */
@@ -4027,8 +4347,10 @@ export class ImplementationTabComponent implements OnInit {
    * Meta has a client-side ineligible set because Meta refuses those codes at the ad set, AFTER
    * the campaign POST. Microsoft resolves every ISO-2 code against its own geographical-locations
    * file at create time and fails BEFORE anything is created, so an unresolvable code costs a
-   * clear upstream error rather than a half-built campaign. Duplicating that resolution here would
-   * be a second list that could only drift from Microsoft's own.
+   * clear upstream error rather than a half-built campaign. Filtering what the operator typed here
+   * would silently drop a chip they chose. Only the brief's seed is filtered, against
+   * `MICROSOFT_UNTARGETABLE_COUNTRY_CODES` (#7004), so a suggestion never opens Create on a code
+   * Microsoft refuses.
    *
    * Empty is a real answer: it means nothing usable was supplied, and `canSubmit` blocks on it
    * rather than letting Microsoft serve the campaign EVERYWHERE.
@@ -4187,6 +4509,8 @@ export class ImplementationTabComponent implements OnInit {
   });
 
   protected readonly googleAudienceSegmentsFull = computed(() => this.googleAudienceSegments().length >= GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS);
+  /** The excluded picker's cap (#7134), upstream's same 20: at it the picker gives way to a note, as the observed one does. */
+  protected readonly googleSearchExclusionsFull = computed(() => this.googleSearchExcludedUserLists().length >= GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS);
 
   /** Rune length of the in-progress sitelink link text. Spread, not `.length` — as the callout. */
   protected readonly googleSitelinkTextLength = computed(() => [...googleAdsTrimSpace(this.googleSitelinkDraft().text)].length);
@@ -4551,6 +4875,32 @@ export class ImplementationTabComponent implements OnInit {
 
   /** Whether the pixel field applies at all — only `conversions` carries a promoted pixel object. */
   protected readonly metaRequiresPixel = computed(() => metaRequiresPixel(this.metaObjective()));
+  /**
+   * Whether an events brief may still seed its Meta objective (#6976): the operator has not chosen one. Set by
+   * `populateFromBrief`, restored from the draft (`metaEventObjectiveSeedPendingFromDraft`), saved with it, and cleared
+   * by an operator change of the objective or the conversion event.
+   */
+  private readonly metaEventObjectiveSeedPending = signal(false);
+  /** What decides an events brief's Meta objective (#6976): the brief, the conversion event capability and the pixel. */
+  private readonly metaEventObjectiveInput = computed(() => ({
+    programType: this.briefData()?.programType,
+    conversionEventEnabled: this.metaAdOptionsEnabled().conversionEvent,
+    pixelId: this.metaPixelId(),
+  }));
+  /**
+   * The pixel box shows under `conversions`, and on an events brief while the seed decides and this deployment sends
+   * the conversion event (#6976, `metaEventPixelOffered`), so a pixel can be entered under `traffic` and the campaign
+   * switch to conversions.
+   */
+  protected readonly metaPixelShown = computed(
+    () =>
+      this.metaRequiresPixel() ||
+      metaEventPixelOffered({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending(), objective: this.metaObjective() })
+  );
+  /** The line saying an event campaign will optimize for clicks, and why (#6976), or `null`. */
+  protected readonly metaEventClicksNote = computed<string | null>(() =>
+    metaEventClicksNote({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending(), objective: this.metaObjective() })
+  );
 
   /**
    * Whether at least one SELECTABLE placement is on.
@@ -4703,6 +5053,20 @@ export class ImplementationTabComponent implements OnInit {
   });
 
   /**
+   * Why Create is held for a restored Instagram id or EU DSA disclosure this deployment has not confirmed it
+   * sends, or `null` (#6986): {@link metaAdOptionsBlock}'s states, on the same capability read.
+   */
+  protected readonly metaInstagramDsaBlock = computed<CampaignBiddingCapabilityBlock | null>(() =>
+    metaInstagramDsaBlock({
+      draft: this.metaInstagramDsaDraft(),
+      usesInstagram: this.metaUsesInstagram(),
+      enabled: this.metaInstagramDsaEnabled(),
+      createCapabilityRead: this.createCapabilityRead(),
+      briefId: this.briefPersistence().briefId,
+    })
+  );
+
+  /**
    * The three keys `submit` adds to `metaConfig`, or none. Off: nothing, so the create is exactly
    * the one before this shipped (and the create route refuses the keys). On: the Instagram id only
    * for an Instagram placement, and the disclosures only as a pair — `canSubmit` has already blocked
@@ -4794,6 +5158,21 @@ export class ImplementationTabComponent implements OnInit {
   /** The always-mounted live region's text for `redditCreateCapabilityBlock`; `''` when nothing blocks. */
   protected readonly redditCreateCapabilityMessage = computed(() => this.redditCreateCapabilityBlock()?.message ?? '');
 
+  /** Why a Microsoft create waits for the create-capability read (#7003), or `null`; rule in `microsoftCreateCapabilityBlock`. */
+  protected readonly microsoftCreateCapabilityBlock = computed<CampaignBiddingCapabilityBlock | null>(() => {
+    const persistence = this.briefPersistence();
+    return microsoftCreateCapabilityBlock({
+      microsoftSelected: this.showMicrosoftSection(),
+      microsoftScheduleEnabled: this.microsoftScheduleEnabled(),
+      read: this.createCapabilityRead(),
+      briefSaved: !!persistence.briefId,
+      persistenceOff: persistence.status === 'off' && persistence.briefId === null,
+    });
+  });
+
+  /** The always-mounted live region's text for `microsoftCreateCapabilityBlock`; `''` when nothing blocks. */
+  protected readonly microsoftCreateCapabilityMessage = computed(() => this.microsoftCreateCapabilityBlock()?.message ?? '');
+
   /**
    * Why Create is blocked for an uploaded Reddit image this tab still holds but cannot send, or
    * `null`. `redditImageField` withholds the asset unless the upload capability is an explicit yes,
@@ -4856,6 +5235,11 @@ export class ImplementationTabComponent implements OnInit {
    * offered as soon as it is stored.
    */
   protected readonly googleCreativeLibrary: Signal<CreativeAssetLibraryState> = this.initGoogleCreativeLibrary();
+  /** The library for the coverage panel (#7224): its assets once read, else `null`, so a logo slot counts stored logos only. */
+  protected readonly googleCoverageLibrary = computed(() => {
+    const library = this.googleCreativeLibrary();
+    return library.status === 'ready' ? library.assets : null;
+  });
   /** Each rendered Google image slot's library controls, keyed `<request key>.<control>`. */
   protected readonly googleImageSlots: Signal<Record<string, GoogleCreativeImageSlotView>> = this.initGoogleImageSlots();
   /** The advisory line under a Google image slot about its pasted URLs, keyed `<request key>.<control>`; absent when there is nothing to say. */
@@ -4967,6 +5351,13 @@ export class ImplementationTabComponent implements OnInit {
     if (amount === null) return 'Enter a daily budget for X.';
     if (amount < 1 || amount > TWITTER_MAX_BUDGET) return `Enter a daily budget from 1 to ${TWITTER_MAX_BUDGET.toLocaleString('en-US')}.`;
     return null;
+  });
+
+  /** The line under the X budget (TW6): over the flight, one day fewer since X stops at the start of the end date. None while the budget is refused. */
+  protected readonly twitterBudgetFlightLine = computed<string | null>(() => {
+    const { start, end } = this.googleBudgetInputs();
+    const daily = this.twitterBudgetError() === null ? this.twitterBudgetAmount() : null;
+    return dailyBudgetFlightLine({ daily, startDate: start, endDate: end, openEnded: false, endDayExcluded: true });
   });
 
   /** The authored tweet's copy as typed. */
@@ -5147,6 +5538,9 @@ export class ImplementationTabComponent implements OnInit {
     // A retained Demand Gen audience the request cannot carry (#5244), on the audience segments' terms:
     // held, never dropped, whatever the cutover.
     if (this.demandGenAudienceBlock() !== null) return 'Google Ads: resolve the Demand Gen audience notice.';
+    // A Demand Gen ad group with no Audience and no demographics (#7219): LF Ads will not launch one that
+    // targets its locations alone. The message is under the Demand Gen audience.
+    if (googleSelected && this.demandGenNoAudienceHold() !== null) return 'Google Ads: set an audience on every Demand Gen ad group.';
     // Demand Gen demographics campaign-service would refuse (#498, #518).
     if (googleSelected && this.demandGenDemographicsError() !== null) return 'Google Ads: fix the Demand Gen demographics.';
     // Retained Demand Gen demographics the request cannot carry, held on the audience block's terms.
@@ -5253,6 +5647,7 @@ export class ImplementationTabComponent implements OnInit {
               ? null
               : this.redditNoAdWarning(),
           creativeAvailable: this.redditCreativeAvailable(),
+          imageSizeRefusal: this.redditImageSizeError(),
         })
       : null;
     if (redditRefusal !== null) return redditRefusal;
@@ -5264,6 +5659,7 @@ export class ImplementationTabComponent implements OnInit {
           hasPlacement: this.metaHasPlacement(),
           pixelValid: this.metaPixelValid(),
           instagramDsaInvalid: !!(this.metaInstagramUserIdError() || this.metaDsaBeneficiaryError() || this.metaDsaPayorError()),
+          instagramDsaBlock: this.metaInstagramDsaBlock()?.message ?? null,
           audienceTargetingBlock: this.metaAudienceTargetingBlock()?.message ?? null,
           audienceTargetingError: this.metaAudienceTargetingError(),
           detailedTargetingBlock: this.metaDetailedTargetingBlock()?.message ?? null,
@@ -5332,10 +5728,13 @@ export class ImplementationTabComponent implements OnInit {
     //
     // The floor of 1 is this app's, and it is deliberately stricter than the client's `> 0` —
     // Meta, LinkedIn and Reddit all gate the same way and every budget input declares `min="1"`.
+    // The capability notice first (#7003): until the read answers, the request leaves out the flight dates.
+    if (microsoftSelected && this.microsoftCreateCapabilityBlock() !== null) return 'Microsoft Ads: resolve the flight dates notice.';
     if (microsoftSelected && (!Number.isFinite(this.microsoftBudgetUsd()) || this.microsoftBudgetUsd() < 1 || this.microsoftBudgetUsd() > MICROSOFT_MAX_BUDGET))
       return `Microsoft Ads: set a daily budget from $1 to $${MICROSOFT_MAX_BUDGET}.`;
     if (microsoftSelected && this.microsoftEffectiveKeywords().length === 0) return 'Microsoft Ads: add at least one keyword.';
     if (microsoftSelected && this.microsoftEffectiveGeoTargets().length === 0) return 'Microsoft Ads: add at least one location.';
+    if (microsoftSelected && this.microsoftNegativeKeywordsError() !== null) return 'Microsoft Ads: fix the negative keywords.';
     // The legacy max CPC field is hidden — and not sent — while the Bidding control is offered, so
     // a stale value in it must not block a create the operator cannot see the reason for.
     if (microsoftSelected && this.microsoftLegacyCpcBidApplies() && !this.microsoftCpcBidValid()) return 'Microsoft Ads: fix the max CPC bid.';
@@ -5498,7 +5897,7 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly budgetOverview: Signal<CampaignBudgetOverview | null> = this.initBudgetOverview();
   /**
-   * Whether the flight on screen spends more than the brief's total (#1614): the seed floors the daily
+   * Whether the flight on screen spends more than Google's share of the brief's total (#1614, #6993): the seed floors the daily
    * budget at the minimum when the total cannot fund the flight, and the operator may raise it. Said
    * beside the field rather than refused, because spending more than the plan is the operator's call.
    */
@@ -5523,6 +5922,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly budgetSplitApplies: Signal<boolean> = this.initBudgetSplitApplies();
   /** Which Google image creatives still show copy the brief seeded, by channel; drives each section's prefill notice. */
   protected readonly googleCreativePrefillShown: Signal<Partial<Record<GoogleCreativeChannel, boolean>>> = this.initGoogleCreativePrefillShown();
+  protected readonly demandGenVideoPrefillShown: Signal<boolean> = this.initDemandGenVideoPrefillShown();
   protected readonly searchCopyApplies: Signal<boolean> = this.initSearchCopyApplies();
   protected readonly googleCreativeSections: Signal<GoogleCreativeSection[]> = this.initGoogleCreativeSections();
   /**
@@ -5778,6 +6178,14 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleFirstAdHeadlinesError: Signal<string | null> = this.initGoogleFirstAdCopyWidthError('headlines');
   protected readonly googleFirstAdDescriptionsError: Signal<string | null> = this.initGoogleFirstAdCopyWidthError('descriptions');
+  /**
+   * The paid-media reviewer's copy warnings (#7013) on the Search ad's own headlines, descriptions and paths, listed
+   * under its descriptions. They never hold Create: the copy can go to Google, it just deserves a look first. Typed copy
+   * is judged as generated copy is; a course's copy is exempt, as from the hard-fail rules (#6995).
+   */
+  protected readonly googleSearchCopyWarnings: Signal<GoogleCopyWarning[]> = this.initGoogleSearchCopyWarnings();
+  /** The same warnings on the Demand Gen image ad's headlines and descriptions, keyed by channel; a channel with none is absent. */
+  protected readonly googleCreativeCopyWarnings: Signal<Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>>> = this.initGoogleCreativeCopyWarnings();
   protected readonly googleNegativeKeywordsError: Signal<string | null> = this.initGoogleNegativeKeywordsError();
   /**
    * The held-Search-settings sentence, or `''`: Search partners, display paths, further ads and
@@ -5817,9 +6225,12 @@ export class ImplementationTabComponent implements OnInit {
    * `unavailable` with a reason, and the typed box is the way in, exactly as before.
    */
   protected readonly googleUserListPicker: Signal<GoogleUserListPickerState> = this.initGoogleUserListPicker();
-  /** The listed user lists not yet among the segments: the rows the picker offers, so a list is never added twice. */
+  /**
+   * The listed user lists not yet observed or excluded: the rows both pickers offer, so a list is never added
+   * twice, nor observed and excluded at once (#7134).
+   */
   protected readonly googleUserListPickerOptions: Signal<GoogleUserListPickerOption[]> = computed(() =>
-    googleUnpickedUserLists(this.googleUserListPicker().lists, this.googleAudienceSegments())
+    googleUnpickedUserLists(this.googleUserListPicker().lists, [...this.googleAudienceSegments(), ...this.googleSearchExcludedUserLists()])
   );
   /**
    * The type filter's rows for the lists still to pick (#6558); empty, and the filter hidden, while they
@@ -5859,11 +6270,14 @@ export class ImplementationTabComponent implements OnInit {
    * a second combobox on the tab can never be the one cleared.
    */
   private readonly googleUserListCombobox = viewChild<UiComboboxComponent>('googleUserListCombobox');
+  private readonly googleExcludedUserListCombobox = viewChild<UiComboboxComponent>('googleExcludedUserListCombobox');
   /** The refusal beside Create Campaign, scrolled into view by `revealCreateMessage`. */
   private readonly createMessage = viewChild<ElementRef<HTMLElement>>('createMessage');
   /** Where focus goes when a pick hides the picker: the typed box below the cap, else the newest chip's Remove button. */
   private readonly googleAudienceSegmentAddInput = viewChild<ElementRef<HTMLInputElement>>('googleAudienceSegmentAddInput');
   private readonly googleAudienceSegmentRemoveButtons = viewChildren<ElementRef<HTMLButtonElement>>('googleAudienceSegmentRemove');
+  /** Where focus goes when an excluded pick hides the excluded picker: the newest excluded chip's Remove button. */
+  private readonly googleExcludedUserListRemoveButtons = viewChildren<ElementRef<HTMLButtonElement>>('googleExcludedUserListRemove');
   protected readonly userListPickerEmpty = GOOGLE_USER_LIST_PICKER_EMPTY;
   protected readonly userListPickerLoading = GOOGLE_USER_LIST_PICKER_LOADING;
   protected readonly userListPickerTruncated = GOOGLE_USER_LIST_PICKER_TRUNCATED;
@@ -5889,6 +6303,12 @@ export class ImplementationTabComponent implements OnInit {
    * for a switch back and not sent. One string feeds the visible notice and the live region.
    */
   protected readonly googleConversionActionsWithheldMessage: Signal<string> = this.initGoogleConversionActionsWithheldMessage();
+  /** Which conversion goal the conversion-action pick uses, an account goal or a custom goal (#7140), or null. */
+  protected readonly googleConversionGoalNote: Signal<GoogleConversionGoalNote | null> = computed(() => {
+    void this.campaignFormRevision();
+    const picker = this.googleConversionActionPicker();
+    return picker.status === 'loaded' ? googleConversionGoalNote(this.campaignForm.getRawValue().googleConversionActions, picker.actions) : null;
+  });
   /** The listed actions the free-text value names, which the picker shows as picked. */
   protected readonly googlePickedConversionActions: Signal<string[]> = this.initGooglePickedConversionActions();
   protected readonly googleBiddingError: Signal<string | null> = this.initGoogleBiddingError();
@@ -5925,6 +6345,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleAudiencePickerAnnouncement: Signal<string> = this.initGoogleAudiencePickerAnnouncement();
   /** Why Create is held for a Demand Gen audience the create would carry, or `null` (#5244). */
   protected readonly demandGenAudienceError: Signal<string | null> = this.initDemandGenAudienceError();
+  /** Why Create is held because a Demand Gen create reaches no defined audience (#7193, #7219), or `null`. */
+  protected readonly demandGenNoAudienceHold: Signal<string | null> = this.initDemandGenNoAudienceHold();
   /**
    * The audiences {@link demandGenAudienceBlock} holds, each named by its ad group, listed in the block
    * while Demand Gen's creative section is not on screen, so the selection stays visible there too.
@@ -6125,6 +6547,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly displayMaxAdGroups = GOOGLE_DISPLAY_MAX_AD_GROUPS;
   protected readonly googleCreativeEmptyWarning: Signal<string | null> = this.initGoogleCreativeEmptyWarning();
   protected readonly redditNoAdWarning: Signal<string | null> = this.initRedditNoAdWarning();
+  /**
+   * The event's year, read from the brief's event dates (#7126), for the Google campaign name. The
+   * event's, not the flight's: a 2027 event's campaign can start in 2026. Empty when the dates name no year
+   * ({@link campaignEventYear}).
+   */
+  private readonly eventYear: Signal<string> = computed(() => campaignEventYear(this.briefData()?.eventDetails?.dates));
   /** The Google campaign name of each ticked type, as campaign-service will be sent it (#6508). */
   protected readonly campaignNames: Signal<string[]> = this.initCampaignNames();
 
@@ -6158,7 +6586,7 @@ export class ImplementationTabComponent implements OnInit {
   private seeding = false;
 
   /**
-   * Whether an events brief still waits to pick its Events - Purchase conversion action (#6522). Set by
+   * Whether an events brief still waits to pick its Event Registrations conversion action (#6522). Set by
    * `populateFromBrief`, restored from the draft (`googleEventConversionSeedPendingFromDraft`), saved with it, and
    * cleared by an operator edit of the box and by the one attempt the loaded list allows.
    */
@@ -6226,6 +6654,25 @@ export class ImplementationTabComponent implements OnInit {
       untracked(() => this.emitDraft());
     });
 
+    // Ask Google whether each listed Google campaign still exists (#7107), once per set of listed campaigns. A new list
+    // replaces the answer, so a campaign that leaves the list never stays marked.
+    // Keyed on the project too, so a list that arrives before the project context is checked once the context does.
+    toObservable(
+      computed(() => {
+        const projectSlug = this.activeFoundationSlug();
+        const campaigns = projectSlug ? campaignsToCheckForUpstreamRemoval(this.briefCampaigns() ?? []) : [];
+        return { projectSlug, campaigns, key: `${projectSlug}|${campaigns.map((c) => c.id).join('|')}` };
+      })
+    )
+      .pipe(
+        distinctUntilChanged((a, b) => a.key === b.key),
+        switchMap(({ projectSlug, campaigns }) =>
+          campaigns.length === 0 ? of([]) : forkJoin(campaigns.map((campaign) => this.readUpstreamRemoval(campaign, projectSlug)))
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((ids) => this.upstreamRemovedIds.set(new Set(ids.filter((id): id is string => id !== null))));
+
     // The LinkedIn events objective seed (#6881) waits for the rule read, and never runs on a document ad (LinkedIn offers
     // it no website objective); observed, like the Google seed below, so switching back from a document still seeds.
     toObservable(computed(() => (this.linkedInEventObjectiveSeedWaiting() && !this.linkedInDocumentSelected() ? this.linkedInConversionRules() : null)))
@@ -6235,7 +6682,54 @@ export class ImplementationTabComponent implements OnInit {
       )
       .subscribe((rules) => this.seedLinkedInEventObjective(rules));
 
-    // The Events - Purchase seed (#6522) waits for the conversion-action list, which loads only once the section shows.
+    // The Lead Generation brief's LinkedIn objective (#7204) waits for the lead gen capability, then stands the events
+    // seed down so a later rule read cannot put Website conversions back.
+    toObservable(
+      computed(() =>
+        this.linkedInLeadGenGoalSeedPending()
+          ? linkedInLeadGenGoalSeed(this.linkedInObjectiveDraft(), this.briefData()?.campaignGoal, this.linkedInLeadGenEnabled())
+          : null
+      )
+    )
+      .pipe(
+        filter((draft): draft is LinkedInObjectiveDraft => draft !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((draft) => {
+        this.linkedInLeadGenGoalSeedPending.set(false);
+        this.linkedInEventObjectiveSeedPending.set(false);
+        this.linkedInObjectiveDraft.set(draft);
+        this.emitDraft();
+      });
+
+    // The Meta events objective seed (#6976) holds an untouched objective on conversions while a valid pixel is set and
+    // the conversion event is sent, and on traffic otherwise. Observed, like the seeds around it, since it writes signals;
+    // it emits again when the capability returns (a foundation switch clears the ad options), so the event is restored.
+    toObservable(computed(() => metaEventObjectiveSeed(this.metaObjective(), this.metaEventObjectiveInput(), this.metaEventObjectiveSeedPending())))
+      .pipe(
+        filter((objective): objective is MetaObjective => objective !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((objective) => this.seedMetaEventObjective(objective));
+
+    // The X events goal seed (#7021) holds an untouched goal on conversions while this caller can send them, and on
+    // clicks otherwise. Observed, like the seeds around it, since it writes the form; it emits again when the capability
+    // is re-read, so a capability that goes away takes the goal back to clicks.
+    // It reads the goal too: a brief switch resets the form to clicks while the inputs stay the same, and the seed must
+    // still move it back.
+    toObservable(
+      computed(() => {
+        const seed = twitterEventGoalSeed(this.twitterEventGoalInput());
+        return seed === this.twitterGoal() ? null : seed;
+      })
+    )
+      .pipe(
+        filter((goal): goal is TwitterGoal => goal !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((goal) => this.seedTwitterEventGoal(goal));
+
+    // The Event Registrations seed (#6522) waits for the conversion-action list, which loads only once the section shows.
     // Observed through `toObservable` rather than an `effect()`, which this repo reserves for logging: the seed writes
     // the form and a signal.
     toObservable(
@@ -6255,6 +6749,17 @@ export class ImplementationTabComponent implements OnInit {
     this.campaignForm.controls.googleConversionActions.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       if (!this.seeding) this.googleEventConversionSeedPending.set(false);
     });
+
+    // The Demand Gen video ad is filled from the brief when the operator switches to it (#7092), not when the brief
+    // loads, and emptied again on the switch back while it holds only that copy, so the image ad never shows the "kept
+    // but not sent" note over copy the operator did not write. The rebuild's own writes, a draft restore among them,
+    // run with `seeding` set and change nothing.
+    this.campaignForm.controls.demandGenAdFormat.valueChanges
+      .pipe(
+        filter(() => !this.seeding),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((format) => (format === 'video' ? this.fillDemandGenVideoFromBrief() : this.clearUntouchedDemandGenVideo()));
 
     // A same-event refine restores a pending X upload while `persistBrief` has the brief id
     // cleared, so `resumeTwitterImageUpload` parks it. The save hands the same id back without a
@@ -6467,6 +6972,30 @@ export class ImplementationTabComponent implements OnInit {
 
   // === Protected Methods ===
 
+  /** Opens the banner's confirm (rule 4, #7313), moving focus to its confirm button: the button clicked is gone. */
+  protected openSaveOverConfirm(): void {
+    this.confirmingSaveOver.set(true);
+    this.focusBannerButton('implementation-brief-save-over-confirm-btn');
+  }
+
+  /** Closes the confirm without saving, returning focus to the Save over button it replaced. */
+  protected cancelSaveOver(): void {
+    this.confirmingSaveOver.set(false);
+    this.focusBannerButton('implementation-brief-save-over-btn');
+  }
+
+  /** The banner's confirm (rule 4, #7313): asks the parent to save over the offered sections. */
+  protected confirmSaveOver(): void {
+    const offer = this.saveOverOffer();
+    this.confirmingSaveOver.set(false);
+    if (offer !== null) this.saveOverBriefPlatformsRequested.emit(offer.platforms);
+    // The banner and its buttons go with the save; the save status stays, so focus lands there and the next Tab reaches
+    // whatever the save leaves, a new offer included.
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[data-testid="implementation-brief-persistence"]')?.focus(), {
+      injector: this.injector,
+    });
+  }
+
   /**
    * The Google channels this form is actually asking for, in the catalogue's order.
    *
@@ -6495,6 +7024,12 @@ export class ImplementationTabComponent implements OnInit {
     }
     if (override !== null) return channels.includes(override) ? [override] : [];
     return channels;
+  }
+
+  /** A row was abandoned (#7148): stop listing it and ask the parent to read the list again. */
+  protected onCampaignAbandoned(campaignId: string): void {
+    this.abandonedIds.update((ids) => new Set([...ids, campaignId]));
+    this.campaignAbandoned.emit();
   }
 
   // No `Validators.required` on the pushed control, matching the array declaration: an added box
@@ -6721,6 +7256,11 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** Check the pasted Reddit image's size once the operator leaves the field (`probeRedditImageUrl`, #7304). */
+  protected onRedditImageUrlBlur(): void {
+    this.probeRedditImageUrl();
+  }
+
   /**
    * Upload the chosen image for this brief and keep its asset id.
    *
@@ -6904,7 +7444,10 @@ export class ImplementationTabComponent implements OnInit {
   protected onLinkedInObjectiveDraftChange(draft: LinkedInObjectiveDraft): void {
     // An objective or rules the operator changes are their answer, so the events seed (#6881) stands down; a target cost
     // alone is not.
-    if (linkedInObjectiveEditIsAnswer(this.linkedInObjectiveDraft(), draft)) this.linkedInEventObjectiveSeedPending.set(false);
+    if (linkedInObjectiveEditIsAnswer(this.linkedInObjectiveDraft(), draft)) {
+      this.linkedInEventObjectiveSeedPending.set(false);
+      this.linkedInLeadGenGoalSeedPending.set(false);
+    }
     this.linkedInObjectiveDraft.set(draft);
     this.emitDraft();
   }
@@ -7336,8 +7879,18 @@ export class ImplementationTabComponent implements OnInit {
     let kept = 0;
     // The images this click puts in ad image (non-logo) slots, checked against the plan's logo picks below (#6825).
     const placedInAdSlots: string[] = [];
+    // Logo slots are filled by the library's roles (#7040), so nothing is applied before the library has been read.
+    const libraryState = this.googleCreativeLibrary();
+    const blocked = googleSuggestedApplyBlockedMessage(libraryState.status);
+    if (blocked !== null) {
+      this.googleSuggestedApply.update((previous) => ({ briefId, message: blocked, seq: (previous?.seq ?? 0) + 1 }));
+      return;
+    }
+    const library = libraryState.assets;
     for (const assignment of assignments) {
-      if (assignment.platform !== 'google-ads' || assignment.assetIds.length === 0) continue;
+      // A logo slot takes only an image stored as a logo (#7040): the plan picks an unroled square card for it on size.
+      const assetIds = assignment.platform === 'google-ads' ? googleSuggestedAssetsForSlot(assignment.slot, assignment.assetIds, library) : [];
+      if (assetIds.length === 0) continue;
       const channel = GOOGLE_CHANNELS_WITH_CREATIVE.find((candidate) => GOOGLE_ADS_CHANNEL_TYPE_ENUMS[candidate] === assignment.channel);
       if (!channel) continue;
       // The plan names the slot in the platform layer's vocabulary, not the request's; see the table.
@@ -7353,8 +7906,8 @@ export class ImplementationTabComponent implements OnInit {
         kept += 1;
         continue;
       }
-      const max = fields.find((field) => field.control === control)?.max ?? assignment.assetIds.length;
-      for (const assetId of assignment.assetIds.slice(0, max)) {
+      const max = fields.find((field) => field.control === control)?.max ?? assetIds.length;
+      for (const assetId of assetIds.slice(0, max)) {
         this.holdGoogleImage(key, { id: assetId, name: '', briefId });
         if (!isGoogleLogoSlot(assignment.slot)) placedInAdSlots.push(assetId);
       }
@@ -7372,7 +7925,7 @@ export class ImplementationTabComponent implements OnInit {
     }
     // A plan can't tell a logo from a photo stored with no role, so a square logo may land in an ad image slot too
     // (#6825, C4); one stored with a role (#6839) is placed by it.
-    if (googleSuggestedLogoInAdSlot(assignments, placedInAdSlots, this.googleCreativeLibrary().assets)) {
+    if (googleSuggestedLogoInAdSlot(assignments, placedInAdSlots, library)) {
       message += ' An image suggested as your logo also went into an ad image slot. If it is your logo, remove it from the ad image slots.';
     }
     this.googleSuggestedApply.update((previous) => ({ briefId, message, seq: (previous?.seq ?? 0) + 1 }));
@@ -7486,6 +8039,8 @@ export class ImplementationTabComponent implements OnInit {
   protected onMetaObjectiveChange(event: Event): void {
     // A choice made while the foundation is unknown wins over the draft still waiting for it (#6107).
     this.pendingMetaDraft = null;
+    // An objective the operator chooses is their answer, so the events seed (#6976) stands down.
+    this.metaEventObjectiveSeedPending.set(false);
     this.metaObjective.set((event.target as HTMLSelectElement).value as MetaObjective);
     // A conversion event or optimization goal the new objective does not take is cleared, not kept hidden (#5934),
     // and a switch to conversions starts on Complete registration rather than the unsent PURCHASE default (#6879).
@@ -7522,6 +8077,9 @@ export class ImplementationTabComponent implements OnInit {
   /** One Meta ad choice (#5934); the empty "Not set" option removes the key, so nothing is sent. */
   protected onMetaAdOptionChange(key: MetaAdOptionKey, value: string | null): void {
     this.pendingMetaDraft = null;
+    // A conversion event or optimization goal the operator chooses is their answer too (#6976): moving the objective
+    // would clear it, so the seed no longer does.
+    if (key === 'conversionEvent' || key === 'optimizationGoal') this.metaEventObjectiveSeedPending.set(false);
     this.metaAdOptions.update((options) => metaAdOptionsWithChoice(options, key, value));
     this.emitDraft();
   }
@@ -7575,6 +8133,15 @@ export class ImplementationTabComponent implements OnInit {
   protected clearUnsupportedMetaAdOptions(): void {
     this.metaAdOptions.update((options) => metaAdOptionsWithoutUnsupported(options, this.metaAdOptionsEnabled()));
     this.emitDraft();
+  }
+
+  /**
+   * Empties what an `unsupported` {@link metaInstagramDsaBlock} names, whose fields are hidden: the disclosures, and the
+   * Instagram id only while an Instagram placement is on (the block does not count it otherwise).
+   */
+  protected clearMetaInstagramDsa(): void {
+    // An emitting patch, so `metaInstagramDsaDraft` follows and the draft is saved.
+    this.metaInstagramDsaForm.patchValue({ dsaBeneficiary: '', dsaPayor: '', ...(this.metaUsesInstagram() ? { instagramUserId: '' } : {}) });
   }
 
   /** Back to Meta's defaults: the way past an `unsupported` {@link metaAudienceTargetingBlock}, whose section is hidden. */
@@ -7717,7 +8284,8 @@ export class ImplementationTabComponent implements OnInit {
    *
    * No eligibility filter here at all, for the reason given on `microsoftEffectiveGeoTargets`:
    * Microsoft resolves codes against its own table at create time and fails before creating
-   * anything, so membership is its call rather than a list this app would have to keep in step.
+   * anything, so a typed code is its call. Only the brief's seed is held to
+   * `MICROSOFT_UNTARGETABLE_COUNTRY_CODES` (#7004).
    */
   protected addMicrosoftGeoTarget(code: string): void {
     // Same door-refusal as the keyword cap — the client bounds geo targets at 30.
@@ -8060,6 +8628,18 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  protected onMicrosoftNegativeKeywordsTextChange(text: string): void {
+    this.microsoftNegativeKeywordsText.set(text);
+    this.emitDraft();
+  }
+
+  protected onMicrosoftNegativeKeywordMatchTypeChange(value: unknown): void {
+    const match = this.microsoftNegativeRules.matchTypes.find((option) => option.value === value);
+    if (!match) return;
+    this.microsoftNegativeKeywordMatchType.set(match.value);
+    this.emitDraft();
+  }
+
   protected onGoogleNegativeKeywordMatchTypeChange(matchType: CampaignNegativeKeywordMatchType): void {
     this.googleNegativeKeywordMatchType.set(matchType);
     this.emitDraft();
@@ -8079,6 +8659,8 @@ export class ImplementationTabComponent implements OnInit {
    *     the box with its warning beside it ({@link googleCampaignAudienceSegmentFault}).
    *   - REPEAT: declined quietly. Upstream collapses a repeat rather than refusing it, so a second
    *     chip would show the operator a segment the request does not carry twice.
+   *   - EXCLUDED: declined quietly. A list the Search campaign already excludes cannot also be
+   *     observed; the BFF refuses the pair (`googleSearchExcludedUserListsRefusal`, #7134).
    *
    * Trimmed with Go's rules ({@link googleAdsTrimSpace}), as the callout add is. The BOOLEAN keeps
    * the text in the box on a refusal, the same contract as {@link addGoogleCallout}.
@@ -8088,6 +8670,7 @@ export class ImplementationTabComponent implements OnInit {
     const trimmed = googleAdsTrimSpace(text);
     if (googleCampaignAudienceSegmentFault(trimmed) !== null) return false;
     if (this.googleAudienceSegments().includes(trimmed)) return false;
+    if (this.googleSearchExcludedUserLists().includes(trimmed)) return false;
     // The name first, as the Display pickers record theirs: the list's change emits the draft, which carries it.
     const name = this.googleUserListPicker().lists.find((list) => list.resourceName === trimmed)?.name;
     if (name !== undefined) this.googleAudienceSegmentAddedNames.update((names) => new Map(names).set(trimmed, name));
@@ -8116,11 +8699,39 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** The block's way out: drop every retained segment, the only action that never needs the read. */
+  /** The block's way out: drop every retained segment and excluded list, the only action that never needs the read. */
   protected onGoogleAudienceSegmentsRemoveAll(): void {
     this.googleAudienceSegments.set([]);
+    this.googleSearchExcludedUserLists.set([]);
     this.emitDraft();
   }
+
+  /**
+   * Exclude one picked user list from the Search campaign (#7134). The picker offers only lists not yet observed
+   * or excluded, so the add needs no check of its own beyond the shape every list entry gets.
+   */
+  protected onGoogleExcludedUserListPicked(resourceName: string | null): void {
+    if (resourceName === null) return;
+    const trimmed = googleAdsTrimSpace(resourceName);
+    this.googleExcludedUserListCombobox()?.writeValue(null);
+    if (this.googleSearchExclusionsFull()) return;
+    if (googleCampaignAudienceSegmentFault(trimmed) !== null) return;
+    if (this.googleSearchExcludedUserLists().includes(trimmed) || this.googleAudienceSegments().includes(trimmed)) return;
+    const name = this.googleUserListPicker().lists.find((list) => list.resourceName === trimmed)?.name;
+    if (name !== undefined) this.googleAudienceSegmentAddedNames.update((names) => new Map(names).set(trimmed, name));
+    this.googleSearchExcludedUserLists.update((lists) => [...lists, trimmed]);
+    this.emitDraft();
+    // The pick that takes the last list on offer or reaches the cap removes the picker while it holds focus.
+    if (this.googleUserListPickerOptions().length === 0 || this.googleSearchExclusionsFull()) {
+      afterNextRender(() => this.googleExcludedUserListRemoveButtons().at(-1)?.nativeElement.focus(), { injector: this.injector });
+    }
+  }
+
+  protected removeGoogleSearchExcludedUserList(index: number): void {
+    this.googleSearchExcludedUserLists.update((lists) => lists.filter((_, i) => i !== index));
+    this.emitDraft();
+  }
+
   /**
    * A Display user list picker's type filter select (#6591). Only a value that picker offers is taken, so it can
    * never narrow to a group its lists do not hold; the picks are left as they are.
@@ -8403,6 +9014,32 @@ export class ImplementationTabComponent implements OnInit {
 
   protected removeGooglePrice(index: number): void {
     this.googlePrices.update((prices) => prices.filter((_, i) => i !== index));
+    this.emitDraft();
+  }
+
+  /** An operator pick of the X goal (#7021) is their answer, so the events seed stands down. */
+  protected onTwitterGoalChange(): void {
+    this.twitterEventGoalSeedPending.set(false);
+    this.emitDraft();
+  }
+
+  /** Add a typed X country (#7015), shaped as campaign-service takes it; whether X targets it is X's answer at create. */
+  protected onTwitterGeoTargetAdd(): void {
+    const control = this.twitterGeoAddForm.controls.code;
+    if (control.value.trim() === '') {
+      this.twitterGeoAddError.set(null);
+      return;
+    }
+    const error = twitterGeoCodeError(control.value);
+    this.twitterGeoAddError.set(error);
+    if (error !== null || this.twitterGeoTargets().length >= TWITTER_MAX_GEO_TARGETS) return;
+    this.twitterGeoTargets.update((targets) => normalizeTwitterGeoTargets([...targets, control.value]));
+    this.emitDraft();
+    control.setValue('');
+  }
+
+  protected removeTwitterGeoTarget(code: string): void {
+    this.twitterGeoTargets.update((targets) => targets.filter((target) => target !== code));
     this.emitDraft();
   }
 
@@ -8997,6 +9634,10 @@ export class ImplementationTabComponent implements OnInit {
       ...(another === undefined ? {} : { another }),
       eventName: form.eventName,
       eventSlug: slug,
+      // The Google campaign name's year (#7126); absent when the brief's dates name none.
+      ...(this.eventYear() === '' ? {} : { eventYear: this.eventYear() }),
+      // The Google names' Targeting segment (#7193); absent at the default, which the BFF reads as Prospecting.
+      ...(form.googleTargeting === GOOGLE_CAMPAIGN_TARGETING_DEFAULT ? {} : { googleTargeting: form.googleTargeting }),
       countryCode: form.countryCode,
       registrationUrl: form.registrationUrl,
       hsToken: this.briefHsToken() ?? undefined,
@@ -9231,6 +9872,11 @@ export class ImplementationTabComponent implements OnInit {
               // the guard and the request cannot disagree — see `microsoftEffectiveGeoTargets`.
               geoTargets: this.microsoftEffectiveGeoTargets(),
               keywords: this.microsoftEffectiveKeywords(),
+              // The reviewed negatives (#7011), ONLY on an explicit yes: campaign-service refuses the list while its
+              // `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED` is off, and the create route refuses it while the capability is.
+              ...(this.microsoftNegativeKeywordsAvailable() && this.microsoftNegativeKeywords().length > 0
+                ? { negativeKeywords: this.microsoftNegativeKeywords() }
+                : {}),
               // Sent only when set. An explicit 0 would claim a bid the account does not have,
               // whereas omitting it lets Microsoft apply the account-currency minimum.
               //
@@ -9297,7 +9943,7 @@ export class ImplementationTabComponent implements OnInit {
     // A type whose slot already holds a campaign is NOT refused: its create returns that campaign (`reused`), which
     // is what makes a retry after a partial failure safe. The progress log names those types before anything is sent.
     const existing = split.shares
-      .filter((share) => this.withGoogleChannel(share.channel, () => this.slotLatest('google-ads')) !== null)
+      .filter((share) => this.withGoogleChannel(share.channel, () => this.slotLatest('google-ads', true)) !== null)
       .map((share) => GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel]);
     for (const [i, share] of split.shares.entries()) {
       const label = GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel];
@@ -9978,8 +10624,28 @@ export class ImplementationTabComponent implements OnInit {
       endDate,
       tweetText: this.twitterTweetText().trim(),
       ...(this.twitterImageSent() ? { imageAssetId: this.twitterImageAssetId() } : {}),
+      // The locations (#7015), ONLY on an explicit yes: campaign-service refuses the list while its
+      // `TWITTER_CREATE_TARGETING_ENABLED` is off, and the create route refuses it while the capability is.
+      ...(this.twitterGeoTargetsAvailable() && this.twitterGeoTargets().length > 0 ? { geoTargets: [...this.twitterGeoTargets()] } : {}),
+      // Website conversions (#7021) only while this caller can send them; the BFF fills the web event tag.
+      ...this.twitterGoalField(),
       ...this.biddingField('twitter-ads'),
     };
+  }
+
+  /** `twitterConfig.goal` (#7021), or nothing for website clicks: see `twitterConfigGoal`. */
+  private twitterGoalField(): Pick<TwitterCampaignCreateRequest, 'goal'> {
+    const goal = twitterConfigGoal(this.twitterGoalForm.controls.goal.value, this.twitterWebsiteConversions());
+    return goal === null ? {} : { goal };
+  }
+
+  /** Hold an events brief's untouched X goal where the seed puts it (#7021, `twitterEventGoalSeed`). */
+  private seedTwitterEventGoal(goal: TwitterGoal): void {
+    const control = this.twitterGoalForm.controls.goal;
+    // An operator pick in the same tick stands the seed down before this runs.
+    if (!this.twitterEventGoalSeedPending() || control.value === goal) return;
+    control.setValue(goal);
+    this.emitDraft();
   }
 
   /** Whether the uploaded X image goes out: X creation is an explicit yes and the asset was made for the open brief. */
@@ -10102,6 +10768,13 @@ export class ImplementationTabComponent implements OnInit {
    * the LinkedIn upload's terms. Shared by the full-draft restore and the same-event carry.
    */
   private applyTwitterDraft(draft: CampaignTwitterDraft): void {
+    // The locations (#7015) whenever present: an empty list is a clear the operator made, kept over the brief's seed.
+    if (draft.twitterGeoTargets !== undefined) this.twitterGeoTargets.set([...draft.twitterGeoTargets]);
+    // The X goal (#7021) and whether its events seed still decides, as the draft saved them; an older draft's goal is the
+    // operator's.
+    if (draft.twitterGoal === 'clicks' || draft.twitterGoal === 'conversions') this.twitterGoalForm.controls.goal.setValue(draft.twitterGoal);
+    const twitterGoalSeedPending = twitterEventGoalSeedPendingFromDraft(draft);
+    if (twitterGoalSeedPending !== null) this.twitterEventGoalSeedPending.set(twitterGoalSeedPending);
     if (draft.twitterBudget !== undefined) this.campaignForm.controls.twitterBudget.setValue(draft.twitterBudget);
     if (draft.twitterTweetText !== undefined) this.campaignForm.controls.twitterTweetText.setValue(draft.twitterTweetText);
     if (draft.twitterImageAssetId !== undefined) {
@@ -10654,6 +11327,15 @@ export class ImplementationTabComponent implements OnInit {
    * only: a server render reads the time once. The pending timer is cleared when the tab is destroyed.
    */
   private initLinkedInFlightClock(): Signal<number> {
+    return this.initFlightClock(linkedInNextFlightDayChangeMs);
+  }
+
+  /**
+   * A clock that ticks only at the moments `nextChangeMs` names, so a flight's counted days follow the time with the page
+   * left open, without polling. Browser only: a server render reads the time once. The pending timer is cleared when the
+   * tab is destroyed.
+   */
+  private initFlightClock(nextChangeMs: (nowMs: number) => number): Signal<number> {
     const clock = signal(Date.now());
     if (!isPlatformBrowser(this.platformId)) return clock.asReadonly();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -10664,7 +11346,7 @@ export class ImplementationTabComponent implements OnInit {
           clock.set(Date.now());
           schedule();
         },
-        Math.max(0, linkedInNextFlightDayChangeMs(now) - now)
+        Math.max(0, nextChangeMs(now) - now)
       );
     };
     schedule();
@@ -10936,8 +11618,10 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   private applyDraft(): void {
-    const draft = this.draft();
+    const held = this.draft();
     const currentSlug = this.campaignForm.controls.eventSlug.value ?? '';
+    // Platforms the brief gained since the draft was taken, and the budget split, keep what the seed just wrote (#7313).
+    const draft = held && implementationDraftForReplay(held, this.currentDraft());
     if (!draft) {
       // No full draft — a fresh proceed — but possibly the X fields of a same-event refine.
       const carried = this.twitterDraft();
@@ -11023,6 +11707,10 @@ export class ImplementationTabComponent implements OnInit {
     // correct only while nothing read the sections between the patch above and this line.
     if (draft.demandGenAdFormat === 'image' || draft.demandGenAdFormat === 'video') {
       this.campaignForm.controls.demandGenAdFormat.setValue(draft.demandGenAdFormat);
+    }
+    // Present-only, and only one of GOOGLE_CAMPAIGN_TARGETINGS: an older draft keeps the default (#7193).
+    if ((GOOGLE_CAMPAIGN_TARGETINGS as readonly unknown[]).includes(draft.googleTargeting)) {
+      this.campaignForm.controls.googleTargeting.setValue(draft.googleTargeting as GoogleCampaignTargeting);
     }
     // The placement exclusions box (#462), restored only as a string. Emitting, not silent, for the
     // format's reason: `googleExcludedPlacementsError` and the held message re-read the control only
@@ -11180,6 +11868,9 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleAudienceSegments !== undefined) {
       this.googleAudienceSegments.set([...draft.googleAudienceSegments]);
     }
+    if (draft.googleSearchExcludedUserLists !== undefined) {
+      this.googleSearchExcludedUserLists.set([...draft.googleSearchExcludedUserLists]);
+    }
     // The names the segments were added under (#5493), string pairs only, as the Display names restore.
     if (draft.googleAudienceSegmentNames !== null && typeof draft.googleAudienceSegmentNames === 'object') {
       const names = Object.entries(draft.googleAudienceSegmentNames).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
@@ -11220,7 +11911,7 @@ export class ImplementationTabComponent implements OnInit {
     // not others only as the section grows — and a blanket patch of `undefined` would clear a
     // seeded value rather than leave it.
     this.restoreGoogleBidding(draft);
-    // Whether the Events - Purchase seed (#6522) still waits, as the draft saved it.
+    // Whether the Event Registrations seed (#6522) still waits, as the draft saved it.
     const seedPending = googleEventConversionSeedPendingFromDraft(draft);
     if (seedPending !== null) this.googleEventConversionSeedPending.set(seedPending);
     // The search themes box (#5262), on the same present-only, string-only rule as the bidding text.
@@ -11241,6 +11932,9 @@ export class ImplementationTabComponent implements OnInit {
     this.metaObjective.set(metaRestore.objective);
     if (metaRestore.placements !== undefined) this.metaPlacements.set(metaRestore.placements);
     if (metaRestore.pixelId !== undefined) this.metaPixelId.set(metaRestore.pixelId);
+    // Whether the Meta events objective seed (#6976) still decides, as the draft saved it; an older draft's objective is the operator's.
+    const metaSeedPending = metaEventObjectiveSeedPendingFromDraft(draft);
+    if (metaSeedPending !== null) this.metaEventObjectiveSeedPending.set(metaSeedPending);
     // ONE emitting patch: `metaInstagramDsaDraft` (what validation, `submit` and `emitDraft` read) follows this
     // group's `valueChanges`, so a silent write would leave the inputs showing the restored text while every check
     // still saw blanks (PR #4483 review). The emit cannot loop: `applyDraft` runs only while `seeding`.
@@ -11280,7 +11974,10 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.budgetUsd !== undefined) this.redditBudgetUsd.set(redditRestore.budgetUsd);
     if (redditRestore.objective !== undefined) this.redditObjective.set(redditRestore.objective);
     if (redditRestore.postUrl !== undefined) this.redditPostUrl.set(redditRestore.postUrl);
-    if (redditRestore.imageUrl !== undefined) this.redditImageUrl.set(redditRestore.imageUrl);
+    if (redditRestore.imageUrl !== undefined) {
+      this.redditImageUrl.set(redditRestore.imageUrl);
+      this.probeRedditImageUrl();
+    }
     if (redditRestore.callToAction !== undefined) this.redditCallToAction.set(redditRestore.callToAction);
     // An emitting patch, as `metaInstagramDsaForm`'s restore is: `redditConversionPixelDraft` follows
     // the group's `valueChanges`, and the draft subscription honours `seeding`, so it cannot loop.
@@ -11338,6 +12035,10 @@ export class ImplementationTabComponent implements OnInit {
     // Whether the events objective seed (#6881) still waits, as the draft saved it; an older draft's objective is the operator's.
     const linkedInSeedPending = linkedInEventObjectiveSeedPendingFromDraft(draft);
     if (linkedInSeedPending !== null) this.linkedInEventObjectiveSeedPending.set(linkedInSeedPending);
+    // Whether the Lead Generation goal seed (#7204) still waits, as the draft saved it, so an objective set back to the
+    // default stays the operator's; an older draft's objective stands it down unless the events seed wrote it while pending.
+    const linkedInLeadGenSeedPending = linkedInLeadGenGoalSeedPendingFromDraft(draft);
+    if (linkedInLeadGenSeedPending !== null) this.linkedInLeadGenGoalSeedPending.set(linkedInLeadGenSeedPending);
     if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
@@ -11371,6 +12072,10 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.microsoftKeywords !== undefined) {
       this.microsoftKeywords.set(draft.microsoftKeywords.map((k) => ({ ...k })));
     }
+    if (draft.microsoftNegativeKeywordsText !== undefined) this.microsoftNegativeKeywordsText.set(draft.microsoftNegativeKeywordsText);
+    // Only a match type Microsoft takes: a stored Broad would leave the select empty and hold Create.
+    const draftNegativeMatch = this.microsoftNegativeRules.matchTypes.find((option) => option.value === draft.microsoftNegativeKeywordMatchType);
+    if (draftNegativeMatch) this.microsoftNegativeKeywordMatchType.set(draftNegativeMatch.value);
     if (draft.microsoftCpcBid !== undefined) {
       this.microsoftCpcBid.set(draft.microsoftCpcBid);
     }
@@ -11384,7 +12089,8 @@ export class ImplementationTabComponent implements OnInit {
    *
    * Performance Max was the one Google channel whose copy a person still had to write, although the
    * brief already holds copy of the right shape: Search headlines fit its headlines (both 30 wide),
-   * Demand Gen headlines fit its long headlines (90), Search and Demand Gen descriptions fit its
+   * the brief's long headlines, then its Demand Gen headlines, fit its long headlines (90,
+   * `googlePerformanceMaxLongHeadlineSource`, #7086), Search and Demand Gen descriptions fit its
    * descriptions (90), and Demand Gen's business name is the business name. Images are never
    * generated, so they stay the operator's.
    *
@@ -11405,7 +12111,11 @@ export class ImplementationTabComponent implements OnInit {
     const longHeadlines = this.cappedCreativeCopy(
       channel,
       'longHeadlines',
-      this.fittingCreativeCopy(channel, 'longHeadlines', this.asArray(demandGen?.['headlines']))
+      this.fittingCreativeCopy(
+        channel,
+        'longHeadlines',
+        googlePerformanceMaxLongHeadlineSource(this.asArray(demandGen?.['long_headlines']), this.asArray(demandGen?.['headlines']))
+      )
     );
     const descriptionPool = this.fittingCreativeCopy(channel, 'descriptions', [
       ...this.asArray(search?.['descriptions']),
@@ -11441,8 +12151,9 @@ export class ImplementationTabComponent implements OnInit {
    * seeded only when it is on this ad's own list (`listedCallToAction`,
    * `GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION`), which is not the Display list; anything else stays None.
    *
-   * Only the image ad is seeded: the video ad (#5226) needs a long headline and a YouTube video the
-   * brief does not hold, and the named ad groups are the operator's own split.
+   * Only the image ad is filled here. The video ad's copy (#5226) is kept by {@link seedDemandGenVideoCreative} and
+   * written by {@link fillDemandGenVideoFromBrief} when the operator switches to it; the named ad groups are the
+   * operator's own split.
    */
   private seedDemandGenCreative(brief: CampaignBriefOutput): void {
     const channel = 'demand-gen';
@@ -11453,6 +12164,68 @@ export class ImplementationTabComponent implements OnInit {
       businessName: copy.businessName,
       callToActionText: copy.callToActionText,
     });
+  }
+
+  /**
+   * Keep the brief's copy for the Demand Gen video ad (#7092), fitted and capped to the video ad's own fields
+   * (`GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS`) as the image ad's is: never truncated, de-duplicated. The lines come
+   * from {@link googleDemandGenVideoSeedSource}; a long headline that repeats a kept headline is skipped, as the display
+   * ad skips one. Nothing is written to the form here: {@link fillDemandGenVideoFromBrief} does that on the switch.
+   */
+  private seedDemandGenVideoCreative(brief: CampaignBriefOutput): void {
+    const specs: readonly GoogleCreativeFieldSpec[] = GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS;
+    const source = googleDemandGenVideoSeedSource(
+      this.generatedDemandGenCopy(brief),
+      this.generatedCopy(brief, ['google_search']),
+      googleBriefEventFacts(brief.eventDetails)
+    );
+    const list = (control: string, candidates: unknown[]): string[] =>
+      this.cappedCreativeLines(specs, control, this.fittingCreativeLines(specs, control, candidates));
+    const headlines = list('headlines', source.headlines);
+    const taken = new Set(headlines.map((line) => this.creativeRepeatKey(line)));
+    const longHeadlines = this.cappedCreativeLines(
+      specs,
+      'longHeadlines',
+      this.fittingCreativeLines(specs, 'longHeadlines', source.longHeadlines).filter((line) => !taken.has(this.creativeRepeatKey(line)))
+    );
+    const seed: Record<string, string> = {
+      headlines: headlines.join('\n'),
+      longHeadlines: longHeadlines.join('\n'),
+      descriptions: list('descriptions', source.descriptions).join('\n'),
+      businessName: this.fittingCreativeLines(specs, 'businessName', [source.businessName])[0] ?? '',
+      callToAction: source.callToAction,
+    };
+    this.demandGenVideoSeed.set(Object.values(seed).some((value) => value !== '') ? seed : {});
+  }
+
+  /**
+   * Fill the single Demand Gen video ad from {@link demandGenVideoSeed} (#7092), only while it holds no text at all, so
+   * copy the operator typed, or a draft restored, is never written over. YouTube videos and the logo stay theirs.
+   */
+  private fillDemandGenVideoFromBrief(): void {
+    const seed = this.demandGenVideoSeed();
+    if (Object.keys(seed).length === 0) return;
+    const group = this.campaignForm.controls.demandGenVideoCreative;
+    const raw = group.getRawValue() as Record<string, string | null | undefined>;
+    if (Object.values(raw).some((value) => typeof value === 'string' && value.trim() !== '')) return;
+    group.patchValue(seed);
+  }
+
+  /**
+   * Empty the single Demand Gen video ad again when the operator leaves it holding exactly the copy
+   * {@link fillDemandGenVideoFromBrief} wrote (#7092): every field equal to the seed, no YouTube video or logo typed and
+   * no stored image held. Anything the operator added or changed keeps the whole ad, and the "kept but not sent" note
+   * says so.
+   */
+  private clearUntouchedDemandGenVideo(): void {
+    const seed = this.demandGenVideoSeed();
+    if (Object.keys(seed).length === 0) return;
+    const group = this.campaignForm.controls.demandGenVideoCreative;
+    const raw = group.getRawValue() as Record<string, string | null | undefined>;
+    if (Object.entries(raw).some(([field, value]) => (value ?? '') !== (seed[field] ?? ''))) return;
+    const prefix = `${GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY}.`;
+    if (Object.entries(this.googleHeldImages()).some(([key, images]) => key.startsWith(prefix) && images.length > 0)) return;
+    group.reset();
   }
 
   /**
@@ -11477,12 +12250,13 @@ export class ImplementationTabComponent implements OnInit {
    * rules, because the brief writes one `google_display` set for both channels. The call to action is
    * kept only when it is one of `GOOGLE_DISPLAY_CALLS_TO_ACTION`.
    *
-   * The long headline (one value, 90 wide) is the first Demand Gen headline the headlines above did
-   * not already take (on a brief generated before #5384, usually one of the 31-40 wide ones too long
-   * for them), leaving out any that only give a place and a date as the headlines do (B3), and failing
-   * that the first Search description the descriptions did not take. A headline reads as a headline, so it is
-   * preferred over a description; skipping values already seeded keeps the ad from repeating one line
-   * in two of its fields. When every candidate is taken the field is left for the operator.
+   * The long headline (one value, 90 wide) is the first of the brief's own long headlines (#7041), then the first
+   * Demand Gen headline the headlines above did not already take (on a brief generated before #5384, usually one of
+   * the 31-40 wide ones too long for them), leaving out any that only give a place and a date as the headlines do
+   * (B3), then the first Search description the descriptions did not take, and last a line built from the event's
+   * name, city and dates (`googleDisplayLongHeadlineFallbacks`), so a display ad can be created from any brief that has generated copy. A
+   * headline reads as a headline, so it is preferred over a description; skipping values already seeded keeps the ad
+   * from repeating one line in two of its fields. When every candidate is taken the field is left for the operator.
    */
   private seedDisplayCreative(brief: CampaignBriefOutput): void {
     const channel = 'display';
@@ -11497,8 +12271,13 @@ export class ImplementationTabComponent implements OnInit {
       googleBriefEventFacts(brief.eventDetails)
     );
     const candidates = [
+      ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedDemandGenCopy(brief)?.['long_headlines'])),
       ...this.fittingCreativeCopy(channel, 'longHeadline', headlines),
       ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedCopy(brief, ['google_search'])?.['descriptions'])),
+      // Only beside generated copy: a brief with none seeds nothing, so the ad is not "filled in from the brief" by this alone.
+      ...(copy.headlines.length > 0 || copy.descriptions.length > 0
+        ? this.fittingCreativeCopy(channel, 'longHeadline', googleDisplayLongHeadlineFallbacks(googleBriefEventFacts(brief.eventDetails)))
+        : []),
     ];
     this.seedGoogleCreative(channel, {
       headlines: copy.headlines.join('\n'),
@@ -11573,9 +12352,16 @@ export class ImplementationTabComponent implements OnInit {
    * Empty when the channel has no such field.
    */
   private fittingCreativeCopy(channel: GoogleCreativeChannel, control: string, values: unknown[]): string[] {
-    // Typed as the shared spec, as `initGoogleCreativeSections` reads it: not every catalogue entry
-    // declares `width` or `max`, and the literal tuple type would refuse the lookup.
-    const specs: readonly GoogleCreativeFieldSpec[] = GOOGLE_CREATIVE_FIELD_SPECS[channel];
+    return this.fittingCreativeLines(GOOGLE_CREATIVE_FIELD_SPECS[channel], control, values);
+  }
+
+  /**
+   * {@link fittingCreativeCopy} against any field catalogue, such as the Demand Gen video ad's
+   * (`GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS`), which is not a channel's. Typed as the shared
+   * spec, as `initGoogleCreativeSections` reads it: not every catalogue entry declares `width` or
+   * `max`, and the literal tuple type would refuse the lookup.
+   */
+  private fittingCreativeLines(specs: readonly GoogleCreativeFieldSpec[], control: string, values: unknown[]): string[] {
     const spec = specs.find((field) => field.control === control);
     if (spec === undefined) return [];
     // A line break inside one generated value would split it into extra entries of a one-per-line
@@ -11615,7 +12401,11 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The first values up to the creative field's catalogue `max`, or all of them when it states none. */
   private cappedCreativeCopy(channel: GoogleCreativeChannel, control: string, values: string[]): string[] {
-    const specs: readonly GoogleCreativeFieldSpec[] = GOOGLE_CREATIVE_FIELD_SPECS[channel];
+    return this.cappedCreativeLines(GOOGLE_CREATIVE_FIELD_SPECS[channel], control, values);
+  }
+
+  /** {@link cappedCreativeCopy} against any field catalogue. */
+  private cappedCreativeLines(specs: readonly GoogleCreativeFieldSpec[], control: string, values: string[]): string[] {
     return values.slice(0, specs.find((field) => field.control === control)?.max ?? values.length);
   }
 
@@ -11684,8 +12474,13 @@ export class ImplementationTabComponent implements OnInit {
 
   /** Snapshot the user-editable fields for the parent to hold across this component's teardown. */
   private emitDraft(): void {
+    this.draftChange.emit(this.currentDraft());
+  }
+
+  /** The form and platform signals as a draft: what `emitDraft` sends, and the seed `applyDraft` reseeds from (#7313). */
+  private currentDraft(): CampaignImplementationDraft {
     const form = this.campaignForm.getRawValue();
-    this.draftChange.emit({
+    return {
       eventName: form.eventName,
       countryCode: form.countryCode,
       registrationUrl: form.registrationUrl,
@@ -11721,6 +12516,7 @@ export class ImplementationTabComponent implements OnInit {
       // Display copy the moment they look away.
       googleCreatives: this.googleCreativeSnapshot(),
       demandGenAdFormat: this.campaignForm.controls.demandGenAdFormat.value,
+      googleTargeting: this.campaignForm.controls.googleTargeting.value,
       // The split and every group, both formats raw, on the same terms (#5226).
       demandGenAdGroupsSplit: this.campaignForm.controls.demandGenAdGroupsSplit.value,
       demandGenAdGroups: this.campaignForm.controls.demandGenAdGroups.controls.map((group) => ({
@@ -11787,6 +12583,7 @@ export class ImplementationTabComponent implements OnInit {
       googleNegativeKeywordsText: this.googleNegativeKeywordsText(),
       googleNegativeKeywordMatchType: this.googleNegativeKeywordMatchType(),
       googleAudienceSegments: [...this.googleAudienceSegments()],
+      googleSearchExcludedUserLists: [...this.googleSearchExcludedUserLists()],
       googleAudienceSegmentNames: Object.fromEntries(this.googleAudienceSegmentAddedNames()),
       googleCallouts: [...this.googleCallouts()],
       // Entries copied too, for the reason the restore above gives in the other direction.
@@ -11807,6 +12604,8 @@ export class ImplementationTabComponent implements OnInit {
       googleConversionActions: form.googleConversionActions,
       googleEventConversionSeedPending: this.googleEventConversionSeedPending(),
       linkedInEventObjectiveSeedPending: this.linkedInEventObjectiveSeedPending(),
+      linkedInLeadGenGoalSeedPending: this.linkedInLeadGenGoalSeedPending(),
+      metaEventObjectiveSeedPending: this.metaEventObjectiveSeedPending(),
       googleExcludedPlacements: form.googleExcludedPlacements,
       // Raw text, as the conversion actions are; held whatever the channel.
       googlePerformanceMaxSearchThemes: form.googlePerformanceMaxSearchThemes,
@@ -11844,7 +12643,12 @@ export class ImplementationTabComponent implements OnInit {
       // see the field docs on `CampaignImplementationDraft`.
       microsoftBudgetUsd: this.microsoftBudgetUsd(),
       microsoftGeoTargets: [...this.microsoftGeoTargets()],
+      twitterGeoTargets: [...this.twitterGeoTargets()],
+      twitterGoal: this.twitterGoalForm.controls.goal.value,
+      twitterEventGoalSeedPending: this.twitterEventGoalSeedPending(),
       microsoftKeywords: this.microsoftKeywords().map((k) => ({ ...k })),
+      microsoftNegativeKeywordsText: this.microsoftNegativeKeywordsText(),
+      microsoftNegativeKeywordMatchType: this.microsoftNegativeKeywordMatchType(),
       microsoftCpcBid: this.microsoftCpcBid(),
       // Snapshotted whatever `biddingAvailable()` says, like the Reddit creative below: a capability
       // decides what is sent, not what the draft remembers. Entries copied so the parent holds values.
@@ -11963,7 +12767,7 @@ export class ImplementationTabComponent implements OnInit {
       microsoftImageUploadPendingBriefId: this.microsoftImageUploadPendingBriefId(),
       microsoftImageUploadFailedMessage: this.microsoftImageUploadFailedBriefId() ? this.microsoftImageUploadError() : '',
       microsoftImageUploadFailedBriefId: this.microsoftImageUploadFailedBriefId(),
-    });
+    };
   }
 
   private populateFromBrief(brief: CampaignBriefOutput): void {
@@ -12020,16 +12824,27 @@ export class ImplementationTabComponent implements OnInit {
     // keep within the brief's total only when Google is the brief's ONLY platform: the end date is one
     // control every selected platform's create reads, so shortening it for Google would cut a Meta or
     // LinkedIn flight short too. Beside other platforms the end date is kept and Google seeds the floor,
-    // and `googleBudgetOverPlan` says that spends more than the brief plans.
+    // and `googleBudgetOverPlan` says that spends more than the brief plans for Google.
+    //
+    // Google's part of the total is its share of the split (#6993): the total divided evenly across the selected Google, LinkedIn,
+    // Meta and Reddit, so Google alone still takes all of it.
     const briefTotal = brief.totalBudget ?? null;
     const seededPlatforms = brief.selectedPlatforms?.length ? this.selectablePlatforms(brief.selectedPlatforms) : this.selectedPlatforms();
+    const budgetSplit = campaignBriefBudgetSplit(briefTotal, seededPlatforms);
+    const googleShare = budgetSplit?.shares['google-ads'] ?? null;
+    // A far-off event's flight is cut to what LinkedIn's share funds at its $10 a day (#7204), else Create opens held.
+    const eventEndDate = defaultCampaignEndDate(details.dates, this.todayDate, this.defaultEndDate);
+    const fundedEndDate = linkedInFundedEndDate(budgetSplit?.shares['linkedin-ads'], this.todayDate, eventEndDate, Date.now());
     const { endDate, dailyBudget: seededDailyBudget } = googleSeededFlight(
-      briefTotal,
+      googleShare,
       this.todayDate,
-      defaultCampaignEndDate(details.dates, this.todayDate, this.defaultEndDate),
+      fundedEndDate,
       seededPlatforms.length === 1 && seededPlatforms[0] === 'google-ads'
     );
-    this.googleBriefTotalBudget.set(seededDailyBudget === null ? null : briefTotal);
+    this.googleBriefTotalBudget.set(seededDailyBudget === null ? null : googleShare);
+    const googleFlightDays = campaignFlightDays(this.todayDate, endDate);
+    const googleSeedFunded =
+      seededDailyBudget !== null && googleShare !== null && googleFlightDays !== null && seededDailyBudget * googleFlightDays <= googleShare + 0.005;
     this.briefTotalBudget.set(briefTotal);
     this.campaignForm.patchValue({
       eventName: details.name,
@@ -12039,22 +12854,22 @@ export class ImplementationTabComponent implements OnInit {
       budgetUsd: seededDailyBudget ?? DEFAULT_GOOGLE_DAILY_BUDGET_USD,
       startDate: this.todayDate,
       endDate,
-      // The X fields are typed, never generated, so a new brief starts them blank. A same-event
-      // refine gets them back from `twitterDraft` in `applyDraft`, which runs after this seed.
+      // The X budget is typed, so a new brief starts it blank; the tweet opens on the brief's first generated tweet X
+      // would take (#7017), else blank. A draft and a same-event refine's `twitterDraft` restore the typed values in
+      // `applyDraft`, which runs after this seed, so an operator's tweet still wins.
       twitterBudget: '',
-      twitterTweetText: '',
+      twitterTweetText: twitterBriefTweetSeed(this.generatedCopy(brief, ['x_promoted'])),
     });
-    // Reddit's lifetime budget from the brief (#6877): its total when Reddit is the only platform, never below $5 a day.
+    // Reddit's lifetime budget from the brief (#6877, #6993): its share of the total, else the default raised to $5 a day.
     // After the reset above and before `applyDraft`, so a saved draft's own budget still wins.
-    this.redditBudgetUsd.set(
-      redditBriefBudgetSeed({
-        briefTotal,
-        redditOnly: seededPlatforms.length === 1 && seededPlatforms[0] === 'reddit-ads',
-        startDate: this.todayDate,
-        endDate,
-        nowMs: Date.now(),
-      })
-    );
+    const redditShare = budgetSplit?.shares['reddit-ads'] ?? null;
+    this.redditBudgetUsd.set(redditBriefBudgetSeed({ share: redditShare, startDate: this.todayDate, endDate, nowMs: Date.now() }));
+    // Meta's share as a lifetime budget (#6993); with none, the reset's default stands.
+    const metaShare = budgetSplit?.shares['meta-ads'];
+    if (metaShare !== undefined) {
+      this.metaBudgetUsd.set(metaShare);
+      this.metaLifetimeBudget.set(true);
+    }
 
     if (brief.selectedPlatforms?.length) {
       // A brief saved BEFORE a platform was disabled still names it, and the Plan picker cannot
@@ -12122,6 +12937,7 @@ export class ImplementationTabComponent implements OnInit {
     // After `resetGoogleFields` emptied the creative groups, like the Search copy above; the draft
     // restore runs after these seeds, so an operator's own copy still wins (#4784, #1614).
     this.seedDemandGenCreative(brief);
+    this.seedDemandGenVideoCreative(brief);
     this.seedPerformanceMaxCreative(brief);
     this.seedDisplayCreative(brief);
     this.seedSearchCreative(brief);
@@ -12153,22 +12969,38 @@ export class ImplementationTabComponent implements OnInit {
       this.campaignForm.controls.linkedInGeoTargets.setValue(correctLinkedInGeoTargets(linkedInSeed.geoTargets));
       this.campaignForm.controls.linkedInTargetingProfile.setValue(linkedInSeed.targetingProfile);
       this.resetLinkedInTargeting();
-      // The strategy's lifetime budget, only when it is a finite number (`linkedInBriefSeed`).
-      if (linkedInSeed.lifetimeBudgetUsd !== undefined) {
-        this.linkedInBudgetUsd.set(linkedInSeed.lifetimeBudgetUsd);
-        this.linkedInLifetimeBudget.set(true);
-      }
     }
+    // LinkedIn's lifetime budget (#6993): its share of the brief's total, else the strategy's own number when it is a finite
+    // one (`linkedInBriefSeed`), else the reset's default. Not raised to LinkedIn's minimum: a share under it shows the
+    // floor refusal under the budget. After the reset above and before `applyDraft`, so a saved draft's own budget still wins.
+    const linkedInBudget = budgetSplit?.shares['linkedin-ads'] ?? linkedInSeed?.lifetimeBudgetUsd;
+    if (linkedInBudget !== undefined) {
+      this.linkedInBudgetUsd.set(linkedInBudget);
+      this.linkedInLifetimeBudget.set(true);
+    }
+    this.briefBudgetSeed.set(
+      budgetSplit === null
+        ? null
+        : {
+            split: budgetSplit,
+            // Only a daily budget the share funds: one raised to Google's floor did not come from the split.
+            google: googleSeedFunded ? seededDailyBudget : null,
+            linkedIn: budgetSplit.shares['linkedin-ads'],
+            meta: budgetSplit.shares['meta-ads'],
+            reddit: redditShare === null ? undefined : this.redditBudgetUsd(),
+          }
+    );
 
     // The typed Reddit copy over the legacy `reddit_promoted` block (`redditBriefSeed`).
     const redditSeed = redditBriefSeed(brief);
     if (redditSeed) this.setRedditBriefLists(redditSeed);
 
-    // The brief's Google countries (#6451), from the same Search block the copy comes from (either brief shape), only
-    // codes the country picker offers. None leaves the event-country fallback.
-    this.googleGeoTargets.set(googleBriefGeoSeed(this.generatedCopy(brief, ['google_search'])?.['recommended_geos']));
+    // The brief's Google countries (#6451), from the block that carries its targeting (either brief shape): the Search
+    // block, or the Demand Gen block for a Demand Gen-only brief (#6901). Only codes the country picker offers. None
+    // leaves the event-country fallback.
+    this.googleGeoTargets.set(googleBriefGeoSeed(googleBriefTargetingBlock(brief.structuredCopy)?.['recommended_geos']));
 
-    // An events brief bids with Maximize Conversions and, once the account's list loads, picks its Events - Purchase
+    // An events brief bids with Maximize Conversions and, once the account's list loads, picks its Event Registrations
     // conversion action (#6522). `applyDraft` runs after this, so a saved draft still wins over both.
     this.campaignForm.patchValue({ googleBiddingStrategy: googleBriefBiddingSeed(brief.programType) });
     // The Google channels the brief planned (#6655), so a Search + Demand Gen plan does not open as
@@ -12179,6 +13011,15 @@ export class ImplementationTabComponent implements OnInit {
     // runs after this, so a saved draft still wins.
     this.linkedInEventObjectiveSeedPending.set(brief.programType === 'events');
     this.linkedInEventObjectiveSeededFor.set(null);
+    // A Lead Generation brief's LinkedIn objective is lead generation once lead gen is offered (#7204), over the events
+    // seed. `applyDraft` runs after this, so a saved draft still wins.
+    this.linkedInLeadGenGoalSeedPending.set(brief.campaignGoal === 'lead-generation');
+    // An events brief's Meta objective follows the pixel and the conversion event capability (#6976). `applyDraft` runs
+    // after this, so a saved draft still wins.
+    this.metaEventObjectiveSeedPending.set(brief.programType === 'events');
+    // An events brief's X goal defaults to website conversions where this caller can send them (#7021). `applyDraft` runs
+    // after this, so a saved draft still wins.
+    this.twitterEventGoalSeedPending.set(brief.programType === 'events');
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
@@ -12192,6 +13033,11 @@ export class ImplementationTabComponent implements OnInit {
     // what the shared judge accepts and capped at its count, as the Microsoft seed below is filtered:
     // an untouched create must not open held on a suggestion. A draft's own text restores over this.
     this.googleNegativeKeywordsText.set(googleSuggestedNegativeKeywordsText(brief.negativeKeywords));
+    // Microsoft's from the same suggestions (#7011), held to the I16 rule: no year, conference or event-name negative
+    // on an event brief. A draft's own text restores over this.
+    this.microsoftNegativeKeywordsText.set(
+      microsoftSuggestedNegativeKeywordsText(brief.negativeKeywords, { programType: brief.programType, eventName: brief.eventDetails?.name })
+    );
 
     // Microsoft's seed (LFXV2-3312). The brief's own keywords feed it DIRECTLY, with no
     // translation: `CampaignKeyword.matchType` is already the PascalCase vocabulary
@@ -12230,15 +13076,25 @@ export class ImplementationTabComponent implements OnInit {
         // returns null for — and exists only to satisfy the type without a cast.
         .map((k) => ({ text: k.term.trim(), matchType: canonicalMicrosoftMatchType(k.matchType) ?? 'Phrase' }))
     );
-    // Geo chips are left EMPTY here rather than seeded from the country code.
+    // Geo chips from the countries another selected platform suggests (#7004): Google's first, held to the venue
+    // region and to the codes Microsoft targets (`microsoftBriefGeoSeed`). None, as on a Microsoft-only brief, leaves
+    // them empty and `microsoftEffectiveGeoTargets` falls back to the event country ("defaults to XX").
     //
-    // `countryCodeValue` must not be read in this method: it is a `toSignal` over
-    // `campaignForm.valueChanges`, and when this seed ran tracked, reading it made the seed's own
-    // `patchValue` re-enter the effect continuously — the spec suite hung before running a single test.
-    //
-    // Nothing is lost by leaving it empty: `microsoftEffectiveGeoTargets` already falls back to
-    // the country code, so the request still carries a target, and the template renders that
-    // fallback explicitly ("defaults to XX") rather than leaving it invisible.
+    // The host is the brief's own `countryCode`, never `countryCodeValue`: that is a `toSignal` over
+    // `campaignForm.valueChanges`, and when this seed ran tracked, reading it made the seed's own `patchValue` re-enter
+    // the effect continuously — the spec suite hung before running a single test. This method runs inside the
+    // constructor effect's `untracked()`. `applyDraft` runs after it, so a draft's list, even an empty one saved before
+    // this seed existed, still wins.
+    const suggestedGeos = {
+      'google-ads': googleBriefTargetingBlock(brief.structuredCopy)?.['recommended_geos'],
+      'meta-ads': metaSeed?.geoTargets,
+      'reddit-ads': redditSeed?.geoTargets,
+      'linkedin-ads': linkedInBriefSuggestedGeos(brief.structuredCopy, linkedInSeed?.geoTargets),
+    };
+    this.microsoftGeoTargets.set(microsoftBriefGeoSeed(suggestedGeos, seededPlatforms, details.countryCode, brief.programType));
+    // X's from the same suggestions, in the same order (#7015), less the countries X sells no advertising in. With none,
+    // an event seeds its own country, since X has no fallback at create; a course stays global.
+    this.twitterGeoTargets.set(twitterBriefGeoSeed(suggestedGeos, seededPlatforms, details.countryCode, brief.programType));
     this.briefHsToken.set(brief.hsUtm);
   }
 
@@ -12321,6 +13177,8 @@ export class ImplementationTabComponent implements OnInit {
     this.microsoftBudgetUsd.set(DEFAULT_MICROSOFT_BUDGET_USD);
     this.microsoftCpcBid.set('');
     this.microsoftGeoTargets.set([]);
+    this.microsoftNegativeKeywordsText.set('');
+    this.microsoftNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['microsoft-ads'].defaultMatchType);
   }
 
   /**
@@ -12329,6 +13187,7 @@ export class ImplementationTabComponent implements OnInit {
    */
   private resetGoogleFields(): void {
     this.googleCreativeSeeds.set({});
+    this.demandGenVideoSeed.set({});
     // Another brief, even on the same foundation, starts with no shared negative keyword lists (#6837).
     this.googleSharedNegativeKeywordLists.set([]);
     this.googleChannelPctForm.reset();
@@ -12352,6 +13211,7 @@ export class ImplementationTabComponent implements OnInit {
       this.creativeGroup(groupName).reset();
     }
     this.campaignForm.controls.demandGenAdFormat.reset();
+    this.campaignForm.controls.googleTargeting.reset();
     this.campaignForm.controls.demandGenAdGroupsSplit.reset();
     this.campaignForm.controls.demandGenAdGroups.clear();
     this.campaignForm.controls.demandGenAdName.reset();
@@ -12391,6 +13251,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleNegativeKeywordsText.set('');
     this.googleNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType);
     this.googleAudienceSegments.set([]);
+    this.googleSearchExcludedUserLists.set([]);
     this.googleAudienceSegmentAddedNames.set(new Map());
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
@@ -12400,9 +13261,14 @@ export class ImplementationTabComponent implements OnInit {
     this.googlePrices.set([]);
   }
 
-  /** X: the budget and tweet text. */
+  /** X: the budget, tweet text and locations. */
   private resetTwitterFields(): void {
     this.campaignForm.patchValue({ twitterBudget: '', twitterTweetText: '' });
+    this.twitterGeoTargets.set([]);
+    // A half-typed location and its error belong to the brief being left, like the chips they would have added to.
+    this.twitterGeoAddForm.reset();
+    this.twitterGeoAddError.set(null);
+    this.twitterGoalForm.reset();
   }
 
   private pollJob(jobId: string, projectSlug: string): void {
@@ -12454,14 +13320,19 @@ export class ImplementationTabComponent implements OnInit {
    *
    * A version this tab saw counts until the list shows that very campaign deleted; campaign-service
    * compares against the latest LIVE slot, so expecting a deleted one would only ever return the older.
+   *
+   * `skipRemoved` also skips a campaign removed in Google Ads. Whether the slot holds a campaign a create would
+   * return asks that, since campaign-service retires such a campaign and creates anew (cs#739). The expected slot
+   * version does not: campaign-service checks it against its own row before it looks upstream (#7107).
    */
-  private slotLatest(platform: string): number | null {
+  private slotLatest(platform: string, skipRemoved = false): number | null {
     const variant = this.createVariant(platform);
     let seen = this.seenSlotVersions()[this.seenSlotKey(platform, variant)] ?? 0;
     let latest: CampaignIndexDoc | null = null;
-    for (const campaign of this.briefCampaigns() ?? []) {
+    for (const campaign of this.listedBriefCampaigns() ?? []) {
       if (!this.inSlot(campaign, platform, variant)) continue;
-      if (campaign.status === CAMPAIGN_STATUS_DELETED) {
+      // A campaign removed in Google Ads counts unless `skipRemoved` says otherwise (see above, #7107).
+      if (campaign.status === CAMPAIGN_STATUS_DELETED || (skipRemoved && this.upstreamRemovedIds().has(campaign.id))) {
         if ((campaign.slot_version ?? 1) === seen) seen = 0;
         continue;
       }
@@ -12527,7 +13398,9 @@ export class ImplementationTabComponent implements OnInit {
    * reported that the index does not show yet, so a create made moments ago is never missing (#4983).
    */
   private confirmationCampaigns(platforms: readonly string[]): CampaignExistingRow[] {
-    const listed = this.existingCampaigns().filter((campaign) => platforms.includes(campaign.platform));
+    // A campaign removed in Google Ads is not one campaign-service returns, so it is not listed (#7107).
+    const removed = this.upstreamRemovedIds();
+    const listed = this.existingCampaigns().filter((campaign) => platforms.includes(campaign.platform) && !removed.has(campaign.id));
     const docs = this.briefCampaigns() ?? [];
     const prefix = `${this.briefPersistence().briefId ?? ''}|`;
     const pending = Object.entries(this.seenCampaigns())
@@ -12578,6 +13451,21 @@ export class ImplementationTabComponent implements OnInit {
     };
   }
 
+  /**
+   * One campaign's removal check (#7107): its id when Google reports it `REMOVED`, `null` otherwise. A failed read
+   * marks nothing, not even a 404, which campaign-service also answers for an LFX row it cannot find; a removed Google
+   * campaign is still returned by the read, with status `REMOVED`.
+   */
+  private readUpstreamRemoval(campaign: CampaignIndexDoc, projectSlug: string): Observable<string | null> {
+    return this.campaignService.getCampaignSettings(projectSlug, campaign.brief_id, campaign.id).pipe(
+      map((readback) => (campaignRemovedUpstream(readback) ? campaign.id : null)),
+      catchError((err: unknown) => {
+        console.error('Failed to read the Google Ads campaign settings for the Already created panel:', err);
+        return of(null);
+      })
+    );
+  }
+
   /** A platform id as the panel names it: the picker's label, HubSpot email, or the id itself. */
   private existingPlatformLabel(platform: string): string {
     if (platform === CAMPAIGN_EMAIL_CHANNEL_PLATFORM) {
@@ -12601,7 +13489,7 @@ export class ImplementationTabComponent implements OnInit {
       // Google type. Under the override the selection is one type, so the override itself says a
       // multi-type run is checking it.
       if (this.googleMultiChannelCreate() || this.googleChannelOverride() !== null) return [];
-      return this.selectedPlatforms().filter((platform) => this.slotLatest(platform) !== null);
+      return this.selectedPlatforms().filter((platform) => this.slotLatest(platform, true) !== null);
     });
   }
 
@@ -12629,48 +13517,53 @@ export class ImplementationTabComponent implements OnInit {
 
   private initExistingCampaigns(): Signal<CampaignExistingRow[]> {
     return computed(() =>
-      (this.briefCampaigns() ?? [])
+      (this.listedBriefCampaigns() ?? [])
         .filter((campaign) => campaign.status !== CAMPAIGN_STATUS_DELETED)
         .map((campaign) => ({
           id: campaign.id,
           platform: campaign.platform,
           platformLabel: this.existingPlatformLabel(campaign.platform),
           name: campaign.campaign_name,
-          status: campaign.status.replace(/_/g, ' '),
+          status: this.upstreamRemovedIds().has(campaign.id)
+            ? `removed in ${this.existingPlatformLabel(campaign.platform)}`
+            : campaign.status.replace(/_/g, ' '),
           slot: typeof campaign.slot_version === 'number' ? String(campaign.slot_version) : CAMPAIGN_LABEL_ABSENT,
           labels: campaignLabelColumns(campaign, this.labelTimeZone),
+          briefId: campaign.brief_id,
+          adStrengthReadable: isAdStrengthReadable(campaign, this.upstreamRemovedIds()),
+          abandonEtag: campaignAbandonEtag(campaign),
         }))
     );
   }
 
   private initExistingPlatformNotices(): Signal<CampaignExistingPlatformNotice[]> {
-    return computed(() => {
-      const counts = new Map<string, number>();
-      for (const campaign of this.briefCampaigns() ?? []) {
-        if (campaign.status !== CAMPAIGN_STATUS_DELETED) {
-          counts.set(campaign.platform, (counts.get(campaign.platform) ?? 0) + 1);
-        }
-      }
-      return [...counts.entries()].map(([platform, count]) => {
-        const label = this.existingPlatformLabel(platform);
-        const noun = count === 1 ? 'campaign' : 'campaigns';
-        return { platform, label, count, message: `You already have ${count} ${label} ${noun} for this event.` };
-      });
-    });
+    return computed(() =>
+      campaignExistingPlatformNotices(this.listedBriefCampaigns() ?? [], this.upstreamRemovedIds(), (platform) => this.existingPlatformLabel(platform))
+    );
   }
 
   private initCreateAnotherNotice(): Signal<string | null> {
     return computed(() => {
       const platforms = new Set<string>();
       for (const campaign of this.briefCampaigns() ?? []) {
+        // A campaign removed in Google Ads is not returned: campaign-service frees its slot and creates anew (cs#739).
         const reusable =
-          !!campaign.platform_campaign_id && campaign.status !== CAMPAIGN_STATUS_DELETED && !CAMPAIGN_STATUSES_NOT_REUSED.includes(campaign.status);
+          !!campaign.platform_campaign_id &&
+          campaign.status !== CAMPAIGN_STATUS_DELETED &&
+          !CAMPAIGN_STATUSES_NOT_REUSED.includes(campaign.status) &&
+          !this.upstreamRemovedIds().has(campaign.id);
         if (reusable) {
           platforms.add(campaign.platform);
         }
       }
+      // A result for a campaign since found removed in Google Ads is not one campaign-service returns either (#7107).
+      const removedPlatformIds = new Set(
+        (this.briefCampaigns() ?? [])
+          .filter((campaign) => this.upstreamRemovedIds().has(campaign.id))
+          .map((campaign) => `${campaign.platform}|${campaign.platform_campaign_id}`)
+      );
       for (const result of this.platformResults()) {
-        if (result.ok) {
+        if (result.ok && !(result.campaignId && removedPlatformIds.has(`${result.platform}|${result.campaignId}`))) {
           platforms.add(result.platform);
         }
       }
@@ -12684,8 +13577,8 @@ export class ImplementationTabComponent implements OnInit {
       }
       const labels = [...platforms].map((platform) => this.existingPlatformLabel(platform));
       return (
-        `Creating the same campaign again on ${labels.join(', ')} returns the one already created there instead of making a second, ` +
-        "and the results list it again. A second campaign on the same platform isn't available here yet."
+        `Create Another on ${labels.join(', ')} would return the campaign listed for it instead of making a second one. ` +
+        "A second campaign on the same platform isn't available here yet."
       );
     });
   }
@@ -12708,6 +13601,18 @@ export class ImplementationTabComponent implements OnInit {
         shown[channel] = Object.entries(seed).some(([field, value]) => value !== '' && raw[field] === value);
       }
       return shown;
+    });
+  }
+
+  /**
+   * Whether the Demand Gen video ad's prefill notice is true right now (#7092): some field still holds the copy the
+   * brief filled in. Derived, for the reasons {@link initGoogleCreativePrefillShown} gives.
+   */
+  private initDemandGenVideoPrefillShown(): Signal<boolean> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      const raw = this.campaignForm.controls.demandGenVideoCreative.getRawValue() as Record<string, string>;
+      return Object.entries(this.demandGenVideoSeed()).some(([field, value]) => value !== '' && raw[field] === value);
     });
   }
 
@@ -12839,13 +13744,76 @@ export class ImplementationTabComponent implements OnInit {
     });
     return computed(() => {
       const form = formValue();
-      if (!form.eventName) return [];
+      // Google's convention names only (#7204): the other platforms' names are campaign-service's own, so with Google not
+      // selected the preview would name a campaign nobody creates.
+      if (!form.eventName || !this.showGoogleSection()) return [];
       // The SAME derivation the request builder uses, so the preview names only the types a create
       // will send; with none ticked yet it previews Search, the default type.
       const channels = this.selectedGoogleChannels();
       return (channels.length > 0 ? channels : (['search'] as const)).map((channel) =>
-        googleCampaignConventionName({ eventName: form.eventName, countryCode: form.countryCode, channel })
+        googleCampaignConventionName({
+          eventName: form.eventName,
+          countryCode: form.countryCode,
+          channel,
+          eventYear: this.eventYear(),
+          targeting: form.googleTargeting,
+        })
       );
+    });
+  }
+
+  /** Read off the form's own Search copy, so typed and generated lines are judged alike; see {@link googleSearchCopyWarnings}. */
+  private initGoogleSearchCopyWarnings(): Signal<GoogleCopyWarning[]> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      if (!this.searchCopyApplies()) return [];
+      const form = this.campaignForm.getRawValue();
+      return googleCopyWarnings({
+        programType: this.briefData()?.programType,
+        eventName: form.eventName ?? '',
+        headlines: form.headlines as string[],
+        descriptions: form.descriptions as string[],
+        // The paths are sent only while the Search ads panel shows, so only then are they judged.
+        paths: this.googleSearchAdsAvailable() ? [this.googleSearchPath1(), this.googleSearchPath2()] : [],
+        // Judged only while the sitelinks editor shows, so the count is the one Create sends (#7084).
+        ...(this.googleSitelinksAvailable() ? { sitelinkCount: this.googleSitelinks().length } : {}),
+        widths: {
+          headline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
+          description: CAMPAIGN_CHAR_LIMITS.searchDescription,
+          path: GOOGLE_ADS_MAX_SEARCH_AD_PATH_WIDTH,
+        },
+      });
+    });
+  }
+
+  /**
+   * Read off {@link googleCreativePayload}, as {@link googleCreativeError} is, so the warnings judge exactly the lines
+   * Create would send. Demand Gen only: the reviewer's rules cover Search and Demand Gen, and its video ad and named ad
+   * groups keep their copy elsewhere.
+   */
+  private initGoogleCreativeCopyWarnings(): Signal<Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>>> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      const warningsByChannel: Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>> = {};
+      const payload = this.googleCreativePayload();
+      const eventName = this.campaignForm.getRawValue().eventName ?? '';
+      for (const section of this.googleCreativeSections()) {
+        const creative = payload[section.groupName];
+        if (section.channel !== 'demand-gen' || section.format !== 'image' || creative === undefined) continue;
+        const width = (control: string, fallback: number): number => section.fields.find((field) => field.control === control)?.width ?? fallback;
+        const warnings = googleCopyWarnings({
+          programType: this.briefData()?.programType,
+          eventName,
+          headlines: this.asArray(creative['headlines']),
+          descriptions: this.asArray(creative['descriptions']),
+          widths: {
+            headline: width('headlines', CAMPAIGN_CHAR_LIMITS.searchHeadline),
+            description: width('descriptions', CAMPAIGN_CHAR_LIMITS.searchDescription),
+          },
+        });
+        if (warnings.length > 0) warningsByChannel[section.channel] = warnings;
+      }
+      return warningsByChannel;
     });
   }
 
@@ -13825,9 +14793,8 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => {
       const channel = this.resolveGoogleChannel();
       if (channel === null || !(GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel)) return null;
-      const count = this.googleAudienceSegments().length;
-      if (count === 0 || this.googleAudienceSegmentsAvailable()) return null;
-      const held = `${count} audience segment${count === 1 ? '' : 's'}`;
+      const held = googleAudienceListsHeldLabel(this.googleAudienceSegments().length, this.googleSearchExcludedUserLists().length);
+      if (held === '' || this.googleAudienceSegmentsAvailable()) return null;
 
       if (this.googleCreativeEnabled() === false) {
         return {
@@ -13903,9 +14870,9 @@ export class ImplementationTabComponent implements OnInit {
   private initGoogleAudienceSegmentsWithheldWarning(): Signal<string | null> {
     return computed(() => {
       const channel = this.resolveGoogleChannel();
-      const count = this.googleAudienceSegments().length;
-      if (!channel || (GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel) || count === 0) return null;
-      return `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaigns do not take audience segments, so the ${count} you added will not be sent. Switch back to Search to keep them.`;
+      const held = googleAudienceListsHeldLabel(this.googleAudienceSegments().length, this.googleSearchExcludedUserLists().length);
+      if (!channel || (GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel) || held === '') return null;
+      return `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaigns do not take audience segments, so the ${held} you added will not be sent. Switch back to Search to keep them.`;
     });
   }
 
@@ -14366,7 +15333,8 @@ export class ImplementationTabComponent implements OnInit {
       if (picker.status === 'loading') return GOOGLE_CONVERSION_ACTION_PICKER_LOADING;
       if (picker.status === 'unavailable') return picker.reason ?? '';
       if (picker.status === 'loaded' && picker.actions.length === 0) return GOOGLE_CONVERSION_ACTION_PICKER_EMPTY;
-      return '';
+      // The goal note changes with the pick, so it is announced here too (#7140).
+      return this.googleConversionGoalNote()?.message ?? '';
     });
   }
 
@@ -14943,7 +15911,12 @@ export class ImplementationTabComponent implements OnInit {
   private googleAudienceSegmentsPayload(): Partial<CampaignCreateRequest> {
     if (!this.googleAudienceSegmentsAvailable()) return {};
     const segments = this.googleAudienceSegments();
-    return segments.length > 0 ? { campaignAudienceSegments: [...segments] } : {};
+    const excluded = this.googleSearchExcludedUserLists();
+    return {
+      ...(segments.length > 0 ? { campaignAudienceSegments: [...segments] } : {}),
+      // The Search campaign's excluded user lists (#7134), on the same gate.
+      ...(excluded.length > 0 ? { searchExcludedAudienceSegments: [...excluded] } : {}),
+    };
   }
 
   /**
@@ -15714,6 +16687,25 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
+   * {@link demandGenNoAudienceHold}: the shared judge over what the create would send, while Demand Gen's
+   * section is on screen, for every creator; its advice names the Audience picker only when it is offered.
+   */
+  private initDemandGenNoAudienceHold(): Signal<string | null> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      if (!(this.demandGenAdsShown() || this.demandGenAdGroupsActive())) return null;
+      return googleDemandGenNoAudienceHold(
+        {
+          ...this.googleDemandGenAudiencePayload(),
+          ...this.googleDemandGenDemographicsPayload(),
+          ...this.googleDemandGenAdGroupsPayload(),
+        },
+        this.googleDemandGenAudienceEnabled() === true
+      );
+    });
+  }
+
+  /**
    * {@link demandGenAudienceError}: over exactly what the create sends, the shared judge the BFF refuses
    * on, here with the account the picker read, so another account's Audience is refused too. The account
    * is not judged until the list has loaded. Only for a caller answered yes: any other answer, `null`
@@ -15781,9 +16773,12 @@ export class ImplementationTabComponent implements OnInit {
         };
       }
       if (this.googleDemandGenAudienceEnabled() === false) {
+        // The demographics step only while demandGenNoAudienceHold can hold (#7219): its own gate.
+        const thenDemographics =
+          this.demandGenAdsShown() || this.demandGenAdGroupsActive() ? ', then set demographics on any ad group left without an audience,' : '';
         return {
           kind: 'restricted',
-          message: `Only the LF marketing team can target a Google Ads Audience on Demand Gen, because every foundation shares one Google Ads account. Remove ${held} on this brief to create the campaign, or ask the LF marketing team to add ${them}.`,
+          message: `Only the LF marketing team can target a Google Ads Audience on Demand Gen, because every foundation shares one Google Ads account. Remove ${held} on this brief${thenDemographics} to create the campaign. Or ask the LF marketing team to create it.`,
         };
       }
       // `unknown` is treated like a failure, as the bidding block records: nothing else starts the read.
@@ -16799,7 +17794,20 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Pick the account's Events - Purchase action for an events brief (#6522), once, and only into an empty box: an id
+   * Hold an events brief's untouched Meta objective where the seed puts it (#6976, `metaEventObjectiveSeed`), with the
+   * ad choices as an objective change leaves them: a switch to conversions starts on Complete registration (#6879).
+   * Re-applied on the same objective too, so a conversion event cleared by a foundation switch comes back.
+   */
+  private seedMetaEventObjective(objective: MetaObjective): void {
+    const options = metaAdOptionsAfterObjectiveChange(this.metaAdOptions(), objective, this.metaAdOptionsEnabled());
+    if (objective === this.metaObjective() && options.conversionEvent === this.metaAdOptions().conversionEvent) return;
+    this.metaObjective.set(objective);
+    this.metaAdOptions.set(options);
+    this.emitDraft();
+  }
+
+  /**
+   * Pick the account's Event Registrations action for an events brief (#6522), once, and only into an empty box: an id
    * the operator already typed or picked stays as it is. Nothing is picked when the account has no such action.
    */
   private seedGoogleEventConversionAction(actions: readonly GoogleAdsConversionActionOption[]): void {
@@ -16811,8 +17819,21 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
+   * Check the pasted Reddit image's size by loading it in the browser (#7304), as `onGoogleImageFieldBlur` does for Google,
+   * with the same guards: in the browser only, an http(s) URL, never one on this application's own host, and not while a
+   * probe of it is in flight. On blur, and after a draft restores the URL, so a restored image is checked too.
+   */
+  private probeRedditImageUrl(): void {
+    const url = this.redditImageUrl();
+    if (!url || !isPlatformBrowser(this.platformId)) return;
+    const probe = this.googleTypedImageProbes()[url];
+    if (probe?.state !== 'checking' && !probe?.rechecking && isHttpUrl(url, true) && !this.isOwnHostUrl(url)) this.probeGoogleTypedImage(url);
+  }
+
+  /**
    * Load one pasted URL as an image and record its natural size, or that it could not be loaded within
-   * `GOOGLE_TYPED_IMAGE_PROBE_TIMEOUT_MS`. Only ever called in the browser (`onGoogleImageFieldBlur`).
+   * `GOOGLE_TYPED_IMAGE_PROBE_TIMEOUT_MS`. Only ever called in the browser (`onGoogleImageFieldBlur`,
+   * `probeRedditImageUrl`).
    * A load that fails here may still succeed from campaign-service — a host can refuse hotlinking or
    * need a referrer — so a failure is reported as "could not check", never as a wrong image.
    */
@@ -16843,7 +17864,8 @@ export class ImplementationTabComponent implements OnInit {
       if (settled) return;
       stop();
       unregister();
-      this.googleTypedImageProbes.update((probes) => ({ ...probes, [url]: probe }));
+      // A recheck that fails keeps the size an earlier check measured (`settleImageProbe`).
+      this.googleTypedImageProbes.update((probes) => ({ ...probes, [url]: settleImageProbe(probes[url], probe) }));
     };
     const timer = setTimeout(() => settle({ state: 'failed' }), GOOGLE_TYPED_IMAGE_PROBE_TIMEOUT_MS);
     image.onload = () => settle({ state: 'loaded', width: image.naturalWidth, height: image.naturalHeight });
@@ -16859,7 +17881,7 @@ export class ImplementationTabComponent implements OnInit {
    * port makes such a URL safe. A trailing dot (`app.example.org.`) survives URL parsing but names the
    * same host, so it is dropped from both sides before comparing. No image an ad uses is served from
    * here, and campaign-service still checks every pasted URL at Create. Only called in the browser
-   * (`onGoogleImageFieldBlur`).
+   * (`onGoogleImageFieldBlur`, `probeRedditImageUrl`).
    */
   private isOwnHostUrl(url: string): boolean {
     const bareHost = (hostname: string): string => hostname.replace(/\.+$/, '');
@@ -16915,5 +17937,10 @@ export class ImplementationTabComponent implements OnInit {
    */
   private trimCreativeLine(line: string): string {
     return line.trim();
+  }
+
+  /** Focuses a banner button once it renders; the save banner swaps its buttons, so keyboard focus must follow. */
+  private focusBannerButton(testId: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="${testId}"] button`)?.focus(), { injector: this.injector });
   }
 }

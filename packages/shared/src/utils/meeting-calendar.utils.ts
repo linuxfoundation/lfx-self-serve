@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { BEHAVIORAL_CLASS_CALENDAR_COLORS, PUBLIC_CALENDAR_LEGEND } from '../constants/calendar-colors.constants';
+import { RecurrenceType } from '../enums';
 import {
   Meeting,
   MeetingCalendarGridEntry,
+  MeetingOccurrence,
   MeetingOccurrenceRoute,
+  MeetingOccurrenceSummary,
+  MeetingRecurrence,
   PastMeeting,
   PublicCalendarItem,
   PublicCalendarMeeting,
@@ -33,6 +37,7 @@ import {
   isVoteCalendarEventPast,
   resolveMeetingCalendarColors,
   resolveSurveyCalendarColors,
+  resolveUpcomingMeetingDurationMinutes,
   resolveVoteCalendarColors,
 } from './meeting.utils';
 import { getPastMeetingResourceId, getPastMeetingStartTimeMs, isPastMeetingCalendarRow } from './past-meeting.utils';
@@ -46,8 +51,9 @@ import { getPastMeetingResourceId, getPastMeetingStartTimeMs, isPastMeetingCalen
  */
 export function meetingToCalendarEvents(meeting: Meeting | PastMeeting, contextProjectUid?: string): MeetingCalendarEventInput[] {
   const projectPrefix = getCalendarProjectPrefix(meeting, contextProjectUid);
-  if (meeting.occurrences && meeting.occurrences.length > 0) {
-    return meeting.occurrences.map((occ) => {
+  const occurrences = resolveMeetingOccurrences(meeting);
+  if (occurrences.length > 0) {
+    const events = occurrences.map((occ) => {
       const occurrenceDuration = occ.duration ?? meeting.duration;
       const isCancelled = isMeetingOccurrenceCancelled(occ, meeting.cancelled_occurrences);
       const isPast = !isCancelled && hasMeetingEnded(meeting, { ...occ, duration: occurrenceDuration });
@@ -78,11 +84,13 @@ export function meetingToCalendarEvents(meeting: Meeting | PastMeeting, contextP
         },
       };
     });
+    const missingNextOccurrence = buildMissingNextOccurrenceEvent(meeting, events, projectPrefix);
+    return missingNextOccurrence ? [...events, missingNextOccurrence] : events;
   }
 
   const pastRow = isPastMeetingCalendarRow(meeting);
   const startTimeMs = pastRow ? getPastMeetingStartTimeMs(meeting) : null;
-  const startTime = startTimeMs !== null ? new Date(startTimeMs).toISOString() : meeting.start_time;
+  const startTime = startTimeMs !== null ? new Date(startTimeMs).toISOString() : (meeting.next_occurrence_start_time ?? meeting.start_time);
   const isPast = isOccurrencePast(startTime, meeting.duration);
   const colors = resolveMeetingCalendarColors(false, isPast);
   const pastResourceId = pastRow ? getPastMeetingResourceId(meeting) : undefined;
@@ -112,6 +120,107 @@ export function meetingToCalendarEvents(meeting: Meeting | PastMeeting, contextP
       },
     },
   ];
+}
+
+/**
+ * The instant recurrence expansion starts from. A series' `start_time` is its original start, so it keeps the old time of
+ * day after an "all following" edit moves the series; the meeting service's `next_occurrence_start_time` already has such
+ * edits applied, so expansion anchors on it when present. The anchor sets the time of day and the cadence phase (day, week
+ * or month the interval counts from); the rule itself is still the series' own.
+ *
+ * Series that stop after a set number of meetings keep `start_time`, because the remaining count is measured from the
+ * original start. Known limit: if the next occurrence alone was rescheduled (not "all following"), its time, and for a
+ * multi-interval or weekday-less series its day, is carried to the dates after it, since `updated_occurrences` is not
+ * available here to tell the two apart.
+ */
+export function resolveRecurrenceExpansionStart(meeting: {
+  start_time: string;
+  next_occurrence_start_time?: string | null;
+  recurrence?: Pick<MeetingRecurrence, 'end_times'> | null;
+}): string {
+  const next = meeting.next_occurrence_start_time;
+  if (!next || meeting.recurrence?.end_times != null) return meeting.start_time;
+  const nextMs = Date.parse(next);
+  if (isNaN(nextMs) || nextMs < Date.parse(meeting.start_time)) return meeting.start_time;
+  return next;
+}
+
+/**
+ * Returns the occurrences to render for an internal/authenticated calendar row: the server-provided list
+ * when available, or dates expanded from the recurrence rule when the query service omitted them
+ * (LFXV2-2054) — the same fallback {@link resolvePublicMeetingOccurrences} applies on the public calendar.
+ * Without it, a recurring series with an empty `occurrences` array falls through to the single-event
+ * branch below and silently drops every occurrence but one. Past-meeting rows are never expanded — they
+ * represent a single archived date.
+ */
+function resolveMeetingOccurrences(meeting: Meeting | PastMeeting): MeetingOccurrence[] {
+  if (meeting.occurrences?.length) return meeting.occurrences;
+  if (isPastMeetingCalendarRow(meeting)) return [];
+  if (!meeting.recurrence) return [];
+  return expandRecurrenceDates(
+    resolveRecurrenceExpansionStart(meeting),
+    meeting.recurrence,
+    meeting.duration,
+    meeting.cancelled_occurrences,
+    new Date(),
+    meeting.timezone
+  );
+}
+
+/**
+ * Synthesizes a calendar event for the upstream-resolved `next_occurrence_start_time` when it falls on
+ * a date the cached `occurrences` array doesn't cover.
+ *
+ * That array isn't guaranteed to carry every future occurrence (LFXV2-2054) — the same gap
+ * {@link hasUpcomingOccurrenceEnded} already works around for the Upcoming list via this same field.
+ * Without this, a series the list correctly shows as upcoming today renders no event at all on the
+ * calendar, because `meetingToCalendarEvents` otherwise draws exclusively from `occurrences`.
+ */
+function buildMissingNextOccurrenceEvent(
+  meeting: Meeting | PastMeeting,
+  existingEvents: MeetingCalendarEventInput[],
+  projectPrefix: string
+): MeetingCalendarEventInput | null {
+  const nextStart = meeting.next_occurrence_start_time;
+  if (!nextStart) {
+    return null;
+  }
+  const nextStartMs = Date.parse(nextStart);
+  if (Number.isNaN(nextStartMs)) {
+    return null;
+  }
+  const alreadyCovered = existingEvents.some((event) => typeof event.start === 'string' && Date.parse(event.start) === nextStartMs);
+  if (alreadyCovered) {
+    return null;
+  }
+
+  const duration = resolveUpcomingMeetingDurationMinutes(meeting);
+  const isPast = isOccurrencePast(nextStart, duration);
+  const colors = resolveMeetingCalendarColors(false, isPast);
+  const classNames = ['meeting-event'];
+  if (isPast) {
+    classNames.push('meeting-event-past');
+  }
+
+  return {
+    id: `${meeting.id}-next-occurrence`,
+    title: projectPrefix + meeting.title,
+    start: nextStart,
+    end: addMinutesToDate(nextStart, duration).toISOString(),
+    backgroundColor: colors.bg,
+    borderColor: colors.border,
+    textColor: colors.text,
+    display: 'block',
+    classNames,
+    extendedProps: {
+      type: 'meeting',
+      meetingId: meeting.id,
+      cancelled: false,
+      password: meeting.password ?? undefined,
+      startTime: nextStart,
+      durationMinutes: duration,
+    },
+  };
 }
 
 /**
@@ -175,8 +284,9 @@ export function publicMeetingToCalendarEvents(meeting: PublicCalendarMeeting, co
   const committee = resolvePublicCalendarCommittee(meeting, context);
   const title = resolvePublicCalendarTitle(meeting.title, committee, context);
 
-  if (meeting.occurrences && meeting.occurrences.length > 0) {
-    return meeting.occurrences.map((occ) => {
+  const occurrences = resolvePublicMeetingOccurrences(meeting);
+  if (occurrences.length > 0) {
+    return occurrences.map((occ) => {
       // `duration` is typed required, but indexed occurrences omit it when there is no per-occurrence
       // override — same fallback the sibling mapper applies. Without it `isOccurrencePast` computes
       // NaN (never past) and `addMinutesToDate` quietly substitutes 60 minutes.
@@ -255,8 +365,9 @@ export function publicMeetingToCalendarGridEntries(meeting: PublicCalendarMeetin
     durationMinutes,
     past: isOccurrencePast(startTime, durationMinutes, now),
   });
-  if (meeting.occurrences?.length) {
-    return meeting.occurrences
+  const occurrences = resolvePublicMeetingOccurrences(meeting, now);
+  if (occurrences.length) {
+    return occurrences
       .filter((occ) => !isMeetingOccurrenceCancelled(occ, meeting.cancelled_occurrences))
       .map((occ) => entry(`${meeting.id}-${occ.occurrence_id}`, occ.start_time, occ.duration ?? meeting.duration));
   }
@@ -442,4 +553,342 @@ function getCalendarProjectPrefix(meeting: Pick<Meeting, 'project_uid' | 'projec
   const projectName = meeting.project_name?.trim();
   if (!contextProjectUid || !projectName || meeting.project_uid === contextProjectUid) return '';
   return `${projectName} · `;
+}
+
+/**
+ * Returns the occurrences to render for a public calendar meeting: the server-provided list when available,
+ * or dates expanded from the recurrence rule when the query service omitted them. Past-meeting rows
+ * (which carry `meeting_and_occurrence_id`) are never expanded — they represent a single archived date.
+ *
+ * Expansion works from {@link resolveRecurrenceExpansionStart} (the next occurrence when usable, else the series `start_time`),
+ * which can still drift from the times of the real occurrences (e.g. a `start_time` fallback, or a rescheduled date), so a
+ * cancelled occurrence id may not equal any expanded date's id. Upcoming cancelled ids are therefore
+ * emitted as cancelled occurrences in their own right, and any expanded date on the same local day is dropped, so a
+ * cancelled date never also renders as a live event at the drifted time.
+ */
+function resolvePublicMeetingOccurrences(meeting: PublicCalendarMeeting, now = new Date()): MeetingOccurrenceSummary[] {
+  if (meeting.occurrences?.length) return meeting.occurrences;
+  if (meeting.meeting_and_occurrence_id) return [];
+  if (!meeting.recurrence) return [];
+
+  const expanded = expandRecurrenceDates(
+    resolveRecurrenceExpansionStart(meeting),
+    meeting.recurrence,
+    meeting.duration,
+    meeting.cancelled_occurrences,
+    now,
+    meeting.timezone
+  );
+  const cancelledDates = parseCancelledOccurrenceDates(meeting.cancelled_occurrences);
+  if (!cancelledDates.length) return expanded;
+
+  // Days of every cancelled id, past ones included: a drifted expanded date can still be upcoming on a day whose
+  // cancelled occurrence has already started.
+  const dayOf = (iso: string | Date): string => getLocalDayKey(new Date(iso), meeting.timezone);
+  const cancelledDays = new Set(cancelledDates.map(dayOf));
+  const kept = expanded.filter((occ) => !cancelledDays.has(dayOf(occ.start_time)));
+  const droppedDays = new Set(expanded.filter((occ) => cancelledDays.has(dayOf(occ.start_time))).map((occ) => dayOf(occ.start_time)));
+
+  // A cancelled id is emitted when upcoming, or when it replaces an expanded date dropped from its day. The second case
+  // keeps a series whose last date was cancelled non-empty, so callers do not fall back to the live series start.
+  const cancelled = cancelledDates
+    .filter((date) => date >= now || droppedDays.has(dayOf(date)))
+    .map((date) => ({
+      occurrence_id: String(Math.floor(date.getTime() / 1000)),
+      start_time: date.toISOString(),
+      duration: meeting.duration,
+      status: 'cancel',
+    }));
+  return [...kept, ...cancelled].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+}
+
+/** Cancelled occurrence ids (Unix seconds, the Zoom convention) as valid dates; unparseable ids are skipped. */
+function parseCancelledOccurrenceDates(cancelledOccurrences?: string[]): Date[] {
+  return (cancelledOccurrences ?? []).flatMap((id) => {
+    const seconds = Number(id);
+    if (!id || !Number.isFinite(seconds)) return [];
+    const date = new Date(seconds * 1000);
+    return isNaN(date.getTime()) ? [] : [date];
+  });
+}
+
+/** `year-month-day` (month 0-based) of a date in the given timezone, falling back to UTC when the timezone is missing or invalid. */
+function getLocalDayKey(date: Date, timezone?: string): string {
+  let parts: LocalParts;
+  try {
+    parts = getLocalParts(date, timezone || 'UTC');
+  } catch {
+    parts = getLocalParts(date, 'UTC');
+  }
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+// ============================================================================
+// Recurrence Expansion
+// ============================================================================
+
+const RECURRENCE_EXPANSION_HORIZON_MS = 6 * 30 * 24 * 60 * 60 * 1000;
+
+const WEEKDAY_MAP: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+interface LocalParts {
+  year: number;
+  month: number;
+  day: number;
+  weekday: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+function getLocalParts(date: Date, timezone: string): LocalParts {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    weekday: 'short',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+    hourCycle: 'h23',
+    timeZone: timezone,
+  }).formatToParts(date);
+  const val = (type: string): string => parts.find((p) => p.type === type)?.value ?? '0';
+  return {
+    year: parseInt(val('year'), 10),
+    month: parseInt(val('month'), 10) - 1,
+    day: parseInt(val('day'), 10),
+    weekday: WEEKDAY_MAP[val('weekday')] ?? 0,
+    hour: parseInt(val('hour'), 10),
+    minute: parseInt(val('minute'), 10),
+    second: parseInt(val('second'), 10),
+  };
+}
+
+function localToUtc(year: number, month: number, day: number, hour: number, minute: number, second: number, timezone: string): Date {
+  const target = Date.UTC(year, month, day, hour, minute, second);
+  const guess = new Date(target);
+  const local = getLocalParts(guess, timezone);
+  const localMs = Date.UTC(local.year, local.month, local.day, local.hour, local.minute, local.second);
+  const result = new Date(target + (target - localMs));
+  const check = getLocalParts(result, timezone);
+  const checkMs = Date.UTC(check.year, check.month, check.day, check.hour, check.minute, check.second);
+  if (checkMs !== target) return new Date(result.getTime() + (target - checkMs));
+  return result;
+}
+
+/**
+ * Generates future occurrence dates by expanding a recurrence rule.
+ *
+ * The query service sometimes returns recurring meetings without their `occurrences` array populated,
+ * so both the public calendar and the project lens calendar fall back to the original series `start_time`
+ * (which can be years in the past) and show no future dates. This function fills that gap by computing
+ * occurrence dates from the recurrence rule itself.
+ *
+ * Generated occurrence ids follow the Zoom convention: 10-digit Unix seconds of the start time.
+ */
+export function expandRecurrenceDates(
+  seriesStart: string,
+  recurrence: MeetingRecurrence,
+  duration: number,
+  cancelledOccurrences?: string[],
+  now = new Date(),
+  timezone = 'UTC'
+): MeetingOccurrenceSummary[] {
+  const start = new Date(seriesStart);
+  if (isNaN(start.getTime())) return [];
+  if (!recurrence.repeat_interval || recurrence.repeat_interval < 1 || !Number.isFinite(recurrence.repeat_interval)) return [];
+
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: timezone });
+  } catch {
+    timezone = 'UTC';
+  }
+
+  const endByDate = recurrence.end_date_time ? new Date(recurrence.end_date_time) : null;
+  const horizon = new Date(now.getTime() + RECURRENCE_EXPANSION_HORIZON_MS);
+  const effectiveEnd = endByDate && endByDate < horizon ? endByDate : horizon;
+
+  const cancelled = new Set(cancelledOccurrences ?? []);
+  let dates: Date[];
+
+  // An occurrence that started up to `duration` minutes ago may still be in progress — keep it
+  // visible until it ends rather than cutting it off the moment it starts (#7331).
+  const lowerBound = new Date(now.getTime() - duration * 60 * 1000);
+
+  switch (recurrence.type) {
+    case RecurrenceType.DAILY:
+      dates = expandDailyDates(start, recurrence.repeat_interval, lowerBound, effectiveEnd, timezone);
+      break;
+    case RecurrenceType.WEEKLY:
+      dates = expandWeeklyDates(start, recurrence.repeat_interval, recurrence.weekly_days, lowerBound, effectiveEnd, timezone);
+      break;
+    case RecurrenceType.MONTHLY:
+      dates = expandMonthlyDates(start, recurrence, lowerBound, effectiveEnd, timezone);
+      break;
+    default:
+      return [];
+  }
+
+  if (recurrence.end_times != null) {
+    const pastCount = countOccurrencesBefore(start, recurrence, lowerBound, timezone);
+    const remaining = Math.max(0, recurrence.end_times - pastCount);
+    dates = dates.slice(0, remaining);
+  }
+
+  return dates
+    .filter((date) => !cancelled.has(Math.floor(date.getTime() / 1000).toString()))
+    .map((date) => ({
+      occurrence_id: Math.floor(date.getTime() / 1000).toString(),
+      start_time: date.toISOString(),
+      duration,
+      status: 'available',
+    }));
+}
+
+function expandDailyDates(seriesStart: Date, interval: number, from: Date, to: Date, timezone: string): Date[] {
+  const dates: Date[] = [];
+  const local = getLocalParts(seriesStart, timezone);
+  const dayMs = 24 * 60 * 60 * 1000;
+  const diff = Math.max(0, from.getTime() - seriesStart.getTime());
+  const skipDays = Math.floor(diff / (dayMs * interval)) * interval;
+
+  for (let dayOffset = skipDays; dates.length <= 500; dayOffset += interval) {
+    const date = localToUtc(local.year, local.month, local.day + dayOffset, local.hour, local.minute, local.second, timezone);
+    if (date > to) break;
+    if (date >= from) dates.push(date);
+  }
+  return dates;
+}
+
+function expandWeeklyDates(seriesStart: Date, interval: number, weeklyDaysStr: string | undefined, from: Date, to: Date, timezone: string): Date[] {
+  const dates: Date[] = [];
+  const local = getLocalParts(seriesStart, timezone);
+  const targetDays = weeklyDaysStr ? parseWeeklyDays(weeklyDaysStr).sort((a, b) => a - b) : [local.weekday];
+  if (!targetDays.length) return [];
+
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  const diff = Math.max(0, from.getTime() - seriesStart.getTime());
+  const skipWeeks = Math.max(0, Math.floor(diff / (weekMs * interval)) * interval - interval);
+  let cursorDay = local.day - local.weekday + skipWeeks * 7;
+
+  for (let iter = 0; iter < 500; iter++) {
+    for (const jsDay of targetDays) {
+      const date = localToUtc(local.year, local.month, cursorDay + jsDay, local.hour, local.minute, local.second, timezone);
+      if (date > to) return dates.sort((a, b) => a.getTime() - b.getTime());
+      if (date >= from && date >= seriesStart) dates.push(date);
+    }
+    cursorDay += 7 * interval;
+    if (dates.length > 500) break;
+  }
+
+  return dates.sort((a, b) => a.getTime() - b.getTime());
+}
+
+function expandMonthlyDates(seriesStart: Date, recurrence: MeetingRecurrence, from: Date, to: Date, timezone: string): Date[] {
+  const dates: Date[] = [];
+  const interval = recurrence.repeat_interval;
+  const local = getLocalParts(seriesStart, timezone);
+  const fromLocal = getLocalParts(from, timezone);
+  const diffMonths = (fromLocal.year - local.year) * 12 + (fromLocal.month - local.month);
+  const skipMonths = Math.max(0, Math.floor(diffMonths / interval) * interval - interval);
+
+  let monthOffset = skipMonths;
+  while (monthOffset < skipMonths + 24 * interval) {
+    const date = monthlyDateAtOffset(local, recurrence, monthOffset, timezone);
+    if (date && date > to) break;
+    if (date && date >= from && date >= seriesStart) dates.push(date);
+    monthOffset += interval;
+    if (dates.length > 500) break;
+  }
+
+  return dates;
+}
+
+/** Computes the occurrence date for a given monthly `monthOffset` from `local` (the series start's local parts), or `null` if that month has no matching Nth-weekday occurrence. */
+function monthlyDateAtOffset(local: LocalParts, recurrence: MeetingRecurrence, monthOffset: number, timezone: string): Date | null {
+  const totalMonths = local.month + monthOffset;
+  const year = local.year + Math.floor(totalMonths / 12);
+  const month = totalMonths % 12;
+
+  if (recurrence.monthly_day != null) {
+    const maxDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const day = Math.min(recurrence.monthly_day, maxDay);
+    return localToUtc(year, month, day, local.hour, local.minute, local.second, timezone);
+  }
+  if (recurrence.monthly_week != null && recurrence.monthly_week_day != null) {
+    const nthDay = getNthWeekdayDayOfMonth(year, month, recurrence.monthly_week, recurrence.monthly_week_day);
+    if (nthDay != null) return localToUtc(year, month, nthDay, local.hour, local.minute, local.second, timezone);
+  }
+  return null;
+}
+
+/** Zoom `weekly_days` uses 1=Sunday..7=Saturday; JS `getDay()` uses 0=Sunday..6=Saturday. */
+function parseWeeklyDays(str: string): number[] {
+  return str
+    .split(',')
+    .map((s) => parseInt(s.trim(), 10))
+    .filter((n) => n >= 1 && n <= 7)
+    .map((zoomDay) => zoomDay - 1);
+}
+
+/** Returns the day-of-month for the Nth (1-4) or last (-1) weekday. `weekDay` follows Zoom: 1=Sunday..7=Saturday. */
+function getNthWeekdayDayOfMonth(year: number, month: number, week: number, weekDay: number): number | null {
+  const jsDay = weekDay - 1;
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  if (week === -1) {
+    const lastDayWeekday = new Date(Date.UTC(year, month + 1, 0)).getUTCDay();
+    return daysInMonth - ((lastDayWeekday - jsDay + 7) % 7);
+  }
+  const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  const firstOccurrence = 1 + ((jsDay - firstWeekday + 7) % 7);
+  const day = firstOccurrence + (week - 1) * 7;
+  return day > daysInMonth ? null : day;
+}
+
+/**
+ * Counts how many occurrences happened before `before`, to enforce `end_times`.
+ *
+ * This re-runs the same per-type expansion used to generate the visible occurrences, bounded to
+ * `[seriesStart, before)`, instead of estimating via closed-form division — the division estimate
+ * undercounts whenever `before` falls between an occurrence's start and the next interval
+ * boundary, which let an extra trailing date slip past the `end_times` cap (#7331). This is only
+ * called when `recurrence.end_times` is set, which Zoom caps well under the 500-iteration bound
+ * used by the expansion helpers below.
+ */
+function countOccurrencesBefore(seriesStart: Date, recurrence: MeetingRecurrence, before: Date, timezone: string): number {
+  if (before.getTime() <= seriesStart.getTime()) return 0;
+  const upTo = new Date(before.getTime() - 1);
+
+  switch (recurrence.type) {
+    case RecurrenceType.DAILY:
+      return expandDailyDates(seriesStart, recurrence.repeat_interval, seriesStart, upTo, timezone).length;
+    case RecurrenceType.WEEKLY:
+      return expandWeeklyDates(seriesStart, recurrence.repeat_interval, recurrence.weekly_days, seriesStart, upTo, timezone).length;
+    case RecurrenceType.MONTHLY:
+      return countMonthlyOccurrencesBefore(seriesStart, recurrence, upTo, timezone);
+    default:
+      return 0;
+  }
+}
+
+/**
+ * Counts monthly occurrences in `[seriesStart, upTo]` without `expandMonthlyDates`'s fixed
+ * 24-interval window, which is sized for forward expansion and undercounts a long-running
+ * monthly series when reused here (#7333).
+ */
+function countMonthlyOccurrencesBefore(seriesStart: Date, recurrence: MeetingRecurrence, upTo: Date, timezone: string): number {
+  const interval = recurrence.repeat_interval;
+  const local = getLocalParts(seriesStart, timezone);
+  const upToLocal = getLocalParts(upTo, timezone);
+  const diffMonths = (upToLocal.year - local.year) * 12 + (upToLocal.month - local.month);
+  const maxOffset = Math.max(0, diffMonths + 2 * interval);
+
+  let count = 0;
+  for (let monthOffset = 0; monthOffset <= maxOffset; monthOffset += interval) {
+    const date = monthlyDateAtOffset(local, recurrence, monthOffset, timezone);
+    if (date && date > upTo) break;
+    if (date && date >= seriesStart) count++;
+  }
+  return count;
 }

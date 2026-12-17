@@ -1,0 +1,225 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ActivatedRoute, provideRouter } from '@angular/router';
+import { EventsService } from '@services/events.service';
+import { ProjectContextService } from '@services/project-context.service';
+import { of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { EventWorkspacePageComponent } from './event-workspace-page.component';
+
+import type { EventWorkspace } from '@lfx-one/shared/interfaces';
+
+const empty = (reason: 'not-applicable' | 'not-available-in-data-layer' | 'not-yet-integrated') => ({ data: null, reason }) as const;
+
+function upcoming(): EventWorkspace {
+  return {
+    event: {
+      eventId: 'evt-27',
+      eventName: 'Acme Con 2027',
+      eventStartDate: '2027-04-28',
+      eventEndDate: '2027-04-29',
+      city: 'San Francisco',
+      isVirtual: false,
+      isPastEvent: false,
+      daysOut: 144,
+    },
+    pacing: {
+      data: {
+        registered: 63,
+        goal: 8000,
+        forecast: {
+          eventId: 'evt-2027',
+          eventName: 'Acme Con 2027',
+          eventStartDate: '2027-04-28',
+          forecastAvg: 4356,
+          forecastLow: 3920,
+          forecastHigh: 4792,
+          registrationsNow: 63,
+          priorYearSamePoint: null,
+          goal: 8000,
+          daysLeft: 144,
+          isNewEvent: false,
+          city: 'San Francisco',
+          isVirtual: false,
+        },
+        lastEditionSameDaysOut: null,
+        lastEditionReason: 'editions-not-linked',
+        lastEditionFinal: null,
+        lastEditionCheckedIn: null,
+      },
+      reason: null,
+    },
+    sponsorship: { data: { bookedUsd: 756210, count: 14, goalUsd: 3500000, lastEditionBookedUsd: null, lastEditionCount: null }, reason: null },
+    unsponsoredCompanies: empty('not-available-in-data-layer'),
+    shareKit: empty('not-yet-integrated'),
+    speakers: empty('not-yet-integrated'),
+    afterEvent: empty('not-applicable'),
+    asOf: '2026-12-06T01:53:05.274Z',
+  };
+}
+
+function past(): EventWorkspace {
+  return {
+    ...upcoming(),
+    event: {
+      eventId: 'evt-26',
+      eventName: 'Acme Con 2026',
+      eventStartDate: '2026-10-22',
+      eventEndDate: '2026-10-24',
+      city: 'San Jose',
+      isVirtual: false,
+      isPastEvent: true,
+      daysOut: null,
+    },
+    pacing: empty('not-applicable'),
+    afterEvent: {
+      data: {
+        registered: 4369,
+        goal: 5000,
+        lastEditionRegistered: 4800,
+        checkedIn: null,
+        checkedInReason: 'not-available-in-data-layer',
+        sponsorshipUsd: 3610730,
+        sponsorshipCount: 123,
+      },
+      reason: null,
+    },
+  };
+}
+
+describe('EventWorkspacePageComponent', () => {
+  let fixture: ComponentFixture<EventWorkspacePageComponent>;
+  let getEventWorkspace: ReturnType<typeof vi.fn>;
+  let el: HTMLElement;
+
+  async function render(result: EventWorkspace | Error, foundation: { slug: string } | null = { slug: 'acme' }, eventId = 'evt-27'): Promise<void> {
+    getEventWorkspace = vi.fn().mockReturnValue(result instanceof Error ? throwError(() => result) : of(result));
+
+    await TestBed.configureTestingModule({
+      imports: [EventWorkspacePageComponent],
+      providers: [
+        provideRouter([]),
+        { provide: EventsService, useValue: { getEventWorkspace } },
+        { provide: ProjectContextService, useValue: { selectedFoundation: signal(foundation) } },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            queryParams: of({ project: 'stale-foundation', other: 'x' }),
+            paramMap: of(new Map([['eventId', eventId]]) as unknown as import('@angular/router').ParamMap),
+          },
+        },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(EventWorkspacePageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    el = fixture.nativeElement as HTMLElement;
+  }
+
+  const has = (id: string) => el.querySelector(`[data-testid="${id}"]`) !== null;
+  const text = (id: string) => el.querySelector(`[data-testid="${id}"]`)?.textContent?.replace(/\s+/g, ' ').trim();
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+  });
+
+  it('reads the workspace for the selected foundation and the routed event', async () => {
+    await render(upcoming());
+
+    expect(getEventWorkspace).toHaveBeenCalledWith('acme', 'evt-27');
+  });
+
+  it('sends the back link to the selected foundation, not the stale project in the route', async () => {
+    await render(upcoming());
+
+    const href = (el.querySelector('[data-testid="event-workspace-back"]') as HTMLAnchorElement).getAttribute('href');
+    expect(href).toContain('project=acme');
+    expect(href).not.toContain('stale-foundation');
+  });
+
+  it('shows the header, pacing and sponsorship of an upcoming event, and no after-event block', async () => {
+    await render(upcoming());
+
+    expect(text('event-workspace-name')).toBe('Acme Con 2027');
+    expect(text('event-workspace-days-out')).toBe('144 days out');
+    expect(text('event-workspace-pacing-registered')).toBe('63');
+    expect(text('event-workspace-sponsorship-booked')).toBe('$756,210');
+    expect(has('event-workspace-after-event')).toBe(false);
+    expect(text('event-workspace-as-of')).toContain('Numbers as of');
+  });
+
+  it.each(['Asia/Kolkata', 'Pacific/Auckland', 'America/Los_Angeles'])('writes the event days as calendar dates in %s, never a day early', async (timeZone) => {
+    const previous = process.env['TZ'];
+    process.env['TZ'] = timeZone;
+    try {
+      await render(upcoming());
+
+      expect(text('event-workspace-date')).toBe('Apr 28 – 29, 2027');
+    } finally {
+      if (previous === undefined) delete process.env['TZ'];
+      else process.env['TZ'] = previous;
+    }
+  });
+
+  it('shows the after-event block of a past event, and no pacing block', async () => {
+    await render(past(), { slug: 'acme' }, 'evt-26');
+
+    expect(text('event-workspace-days-out')).toBe('Past event');
+    expect(text('event-workspace-after-event-registered')).toBe('4,369');
+    expect(text('event-workspace-after-event-sponsorship')).toBe('$3,610,730');
+    expect(has('event-workspace-pacing')).toBe(false);
+    // Sponsorship appears once, inside "After the event", not as a second panel above it.
+    expect(has('event-workspace-sponsorship')).toBe(false);
+  });
+
+  it('keeps the sponsorship card for a past event whose after-event block has no data', async () => {
+    await render({ ...past(), afterEvent: { data: null, reason: 'source-unavailable' } }, { slug: 'acme' }, 'evt-26');
+
+    expect(has('event-workspace-sponsorship')).toBe(true);
+  });
+
+  it('renders the unfilled panels as empty states with their reasons, never as an error', async () => {
+    await render(upcoming());
+
+    expect(el.querySelector('[data-testid="event-workspace-unsponsored-empty"]')?.getAttribute('data-reason')).toBe('not-available-in-data-layer');
+    expect(el.querySelector('[data-testid="event-workspace-share-kit-empty"]')?.getAttribute('data-reason')).toBe('not-yet-integrated');
+    expect(el.querySelector('[data-testid="event-workspace-speakers-empty"]')?.getAttribute('data-reason')).toBe('not-yet-integrated');
+    expect(has('event-workspace-unavailable')).toBe(false);
+  });
+
+  it('shows "Send to sponsorship team" disabled with "Coming soon", since no sponsorship-lead destination exists yet', async () => {
+    await render(upcoming());
+
+    const button = el.querySelector('[data-testid="event-workspace-send-to-sponsorship"]') as HTMLElement;
+    expect(button).not.toBeNull();
+    expect(button.textContent).toContain('Send to sponsorship team');
+    expect((button.querySelector('button') ?? button).hasAttribute('disabled')).toBe(true);
+    expect(el.querySelector('[data-testid="event-workspace-send-to-sponsorship-soon"]')?.textContent?.trim()).toBe('Coming soon');
+  });
+
+  it('never offers a way to register someone (#7006 waits on the events team role and the event service endpoint)', async () => {
+    await render(upcoming());
+
+    expect(el.textContent?.toLowerCase()).not.toContain('register someone');
+  });
+
+  it('says the workspace is unavailable when the endpoint refuses (flag off, no access, unknown event)', async () => {
+    await render(new Error('403'));
+
+    expect(has('event-workspace-unavailable')).toBe(true);
+    expect(has('event-workspace-name')).toBe(false);
+  });
+
+  it('does not read anything before a foundation is selected', async () => {
+    await render(upcoming(), null);
+
+    expect(getEventWorkspace).not.toHaveBeenCalled();
+    expect(has('event-workspace-loading')).toBe(true);
+  });
+});

@@ -28,15 +28,25 @@ import {
   MyDocumentTableRow,
   ProjectContext,
   ProjectDocument,
+  ProjectDocumentSource,
+  ProjectDocumentType,
 } from '@lfx-one/shared/interfaces';
-import { applyDocumentUpdates, compareDocumentsByRecency, getDocumentSourceLink, mergeDocumentUpdate, resolveProjectDocumentKind } from '@lfx-one/shared/utils';
+import {
+  applyDocumentUpdates,
+  compareDocumentsByRecency,
+  getArtifactId,
+  getDocumentSourceLink,
+  mergeDocumentUpdate,
+  resolveProjectDocumentKind,
+} from '@lfx-one/shared/utils';
 import { DocumentService } from '@services/document.service';
 import { LensService } from '@services/lens.service';
+import { MailingListService } from '@services/mailing-list.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
-import { combineLatest, catchError, debounceTime, distinctUntilChanged, finalize, map, merge, of, startWith, Subject, switchMap, take } from 'rxjs';
+import { combineLatest, catchError, debounceTime, distinctUntilChanged, finalize, map, merge, Observable, of, startWith, Subject, switchMap, take } from 'rxjs';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { MyDocumentSourceTagPipe } from '@app/shared/pipes/my-document-source-tag.pipe';
 import { MessageService } from 'primeng/api';
@@ -84,6 +94,7 @@ export class DocumentsDashboardComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly dialogService = inject(DialogService);
   private readonly projectService = inject(ProjectService);
+  private readonly mailingListService = inject(MailingListService);
   private readonly messageService = inject(MessageService);
 
   // === Constants ===
@@ -263,8 +274,7 @@ export class DocumentsDashboardComponent {
     // Row ids are `project_<type>:<uid>`.
     const documentUid = doc.id.slice(doc.id.indexOf(':') + 1);
 
-    this.projectService
-      .deleteProjectDocument(projectUid, documentUid, type)
+    this.deleteDocument(doc, projectUid, documentUid, type)
       .pipe(take(1))
       .subscribe({
         next: () => {
@@ -509,8 +519,28 @@ export class DocumentsDashboardComponent {
       projectDocumentSource: docSource,
       documentKind: resolveProjectDocumentKind(doc, docSource),
       // Only the project's own folders, links and files are managed through the project API; committee, meeting and mailing list rows are not.
-      manageableType: docSource === 'project' ? doc.type : undefined,
+      manageableType: this.resolveManageableType(doc, docSource),
+      mailingListWritable: doc.mailing_list_writable,
     };
+  }
+
+  /**
+   * The type to send when a row's Rename or Delete is used. Native project rows are managed through the project API. A mailing
+   * list row is managed through its list, so it needs the list resolved and the viewer to be a writer on it. Committee and
+   * meeting rows are not managed here.
+   */
+  private resolveManageableType(doc: ProjectDocument, docSource: ProjectDocumentSource | undefined): ProjectDocumentType | undefined {
+    if (docSource === 'project') return doc.type;
+    if (docSource === 'mailing_list' && doc.mailing_list_uid && doc.mailing_list_writable) return doc.document_kind === 'link' ? 'link' : 'file';
+    return undefined;
+  }
+
+  /** Deletes through the API that owns the row: a mailing list document through its list, anything else through the project. */
+  private deleteDocument(doc: MyDocumentItem, projectUid: string, documentUid: string, type: ProjectDocumentType): Observable<void> {
+    if (doc.source === 'mailing_list') {
+      return this.mailingListService.deleteArtifact(doc.mailingListUid ?? '', getArtifactId(documentUid));
+    }
+    return this.projectService.deleteProjectDocument(projectUid, documentUid, type);
   }
 
   private initFolderOptions(): Signal<{ label: string; value: string }[]> {
@@ -757,11 +787,13 @@ export class DocumentsDashboardComponent {
     // Row ids are `project_<type>:<uid>`.
     const documentUid = doc.id.slice(doc.id.indexOf(':') + 1);
     const current = this.rawProjectDocuments().find((d) => d.uid === documentUid);
+    const isMailingList = doc.source === 'mailing_list';
     const data: DocumentUpdateDialogData = {
       mode,
-      entityType: 'project',
-      entityId: projectUid,
-      documentUid,
+      // A mailing list document is renamed on its list, by the artifact id inside its row uid (`groupsio_artifact:<id>`).
+      entityType: isMailingList ? 'mailing_list' : 'project',
+      entityId: isMailingList ? (doc.mailingListUid ?? '') : projectUid,
+      documentUid: isMailingList ? getArtifactId(documentUid) : documentUid,
       documentType: type,
       name: current?.name ?? doc.name,
       parentUid: current?.parent_uid ?? null,

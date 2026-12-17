@@ -4,7 +4,6 @@
 import type { ChartData, ChartOptions, ChartType } from 'chart.js';
 
 import type { CommitteeOrganizationReference } from './committee.interface';
-import type { FormationItemStatus } from './formation.interface';
 import type { Meeting } from './meeting.interface';
 import type { Vote } from './poll.interface';
 
@@ -567,13 +566,13 @@ export interface ProgressItemWithChart extends ProgressItem {
  * Pending-action row discriminator. String union (not enum) so it round-trips through JSON
  * without value-vs-key reverse-mapping footguns.
  */
-export type PendingActionType = 'RSVP' | 'Vote' | 'Survey' | 'Agenda' | 'Submitted' | 'Invitation' | 'JoinApplication' | 'BriefAction' | 'FormationItem';
+export type PendingActionType = 'RSVP' | 'Vote' | 'Survey' | 'Agenda' | 'Submitted' | 'Invitation' | 'JoinApplication' | 'BriefAction';
 
 /**
  * Pending-actions drawer section discriminator. String union for consistency with `PendingActionType`;
  * derived client-side by the drawer's grouping computed — it never crosses a serialization boundary.
  */
-export type PendingActionSection = 'meetings' | 'votes' | 'surveys' | 'invitations' | 'applications' | 'formation' | 'other';
+export type PendingActionSection = 'meetings' | 'votes' | 'surveys' | 'invitations' | 'applications' | 'other';
 
 /**
  * Pending action item for task list
@@ -640,48 +639,13 @@ export interface PendingActionItem {
   inviteRequiresOrganization?: boolean;
   /** Weekly-brief action-item UID (set on BriefAction action types). Gives HiddenActionsService's identifier scheme a stable per-item key instead of falling back to type+badge+text. */
   briefActionUid?: string;
-  /** Project uid the formation item belongs to (set on FormationItem action types). Pairs with `formationItemKey` as the item's address; the row's link itself is built from `formationProjectSlug`. */
-  formationProjectUid?: string;
-  /** Owning project slug (set on FormationItem action types) — drives `?project=` on the row's checklist link (#2732), mirroring `inviteProjectSlug`. */
-  formationProjectSlug?: string;
-  /** `template_item_key` (set on FormationItem action types) — the stable key the checklist's `?item=` deep link takes (`FORMATION_ITEM_QUERY_PARAM`, #2732). */
-  formationItemKey?: string;
-  /** Formation item uid (set on FormationItem action types). Gives HiddenActionsService's identifier scheme, and `getRowKey`, a stable per-item key. */
-  formationItemUid?: string;
-  /** Current status (set on FormationItem action types) — drives the row's status chip via `FORMATION_ITEM_STATUS_LABELS` / `FORMATION_ITEM_STATUS_SEVERITY` (#2732). */
-  formationItemStatus?: FormationItemStatus;
-  /** Whether the item is gating (set on FormationItem action types) — drives the "required for Active" segment of the row's meta line. */
-  formationIsGating?: boolean;
-}
-
-/**
- * The per-row view a Pending Actions surface precomputes for a FormationItem row (#2732) — shared
- * by the dashboard list and its "View all" drawer through `buildFormationPendingActionView`, so
- * neither template calls a function and the two can't drift. All-null with `isFormationItem: false`
- * for every other row type.
- */
-export interface FormationPendingActionView {
-  /** True when the row is a FormationItem carrying both the project slug and item key its link needs. */
-  isFormationItem: boolean;
-  /** `[FORMATION_CHECKLIST_PATH]` — bound to the View item button's `routerLink`; null when not a linkable formation row. */
-  formationViewCommands: string[] | null;
-  /** `{ project, item }` — the checklist's `?project=` plus the `?item=` deep link (`FORMATION_ITEM_QUERY_PARAM`). */
-  formationViewQueryParams: Record<string, string> | null;
-  /** Precomputed `aria-label` for the View item control ("View {title} on the formation checklist") — built in TS so the template never concatenates. */
-  formationViewAriaLabel: string | null;
-  /** Status chip label from `FORMATION_ITEM_STATUS_LABELS`. */
-  formationStatusLabel: string | null;
-  /** Status chip tone from `FORMATION_ITEM_STATUS_SEVERITY`. */
-  formationStatusSeverity: TagSeverity | null;
-  /** "Aug 31" — the row's `date` (a DATE-ONLY string) via `formatIsoDateShortLabel`; null when absent or malformed. */
-  formationDueLabel: string | null;
 }
 
 /**
  * Pending action decorated with template-friendly view state
  * @description Extends PendingActionItem with precomputed flags so the dashboard template can avoid function calls in `@for ... track` and conditional bindings.
  */
-export interface DecoratedPendingAction extends PendingActionItem, FormationPendingActionView {
+export interface DecoratedPendingAction extends PendingActionItem {
   /** Stable row identifier used for `@for ... track` and to scope expanded-RSVP state */
   rowKey: string;
   /** True when the action is an RSVP that should expand inline (RSVP type with a meetingUid) */
@@ -721,7 +685,7 @@ export interface DecoratedPendingAction extends PendingActionItem, FormationPend
 }
 
 /** Pending action row for the right-side drawer — adds inline-RSVP flags and per-row meeting-fetch state. */
-export interface DrawerActionRow extends PendingActionItem, FormationPendingActionView {
+export interface DrawerActionRow extends PendingActionItem {
   /** Stable row identifier used for `@for ... track` */
   rowKey: string;
   /** True when the action is an RSVP that should render inline RSVP buttons (RSVP type with a meetingUid and no fetch failure) */

@@ -20,15 +20,6 @@ const rsvpRow: PendingActionItem = {
   buttonText: 'RSVP',
   meetingUid: 'meeting-1',
 };
-const formationRow: PendingActionItem = {
-  type: 'FormationItem',
-  badge: 'Acme Project',
-  text: 'Complete legal review',
-  icon: '',
-  severity: 'accent',
-  buttonText: 'View item',
-  formationItemUid: 'item-1',
-};
 
 describe('HiddenActionsService', () => {
   let service: HiddenActionsService;
@@ -59,15 +50,6 @@ describe('HiddenActionsService', () => {
   it('shows a row with no cookie', () => {
     check.mockReturnValue(false);
     expect(service.isActionHidden(rsvpRow)).toBe(false);
-  });
-
-  // #2732: formation rows no longer offer Dismiss (they are resolved on the checklist), but a
-  // dismiss cookie written while the button existed lives ~10 years — with no control left to undo
-  // it, honouring it would hide that item forever. Cookies never hide a formation row.
-  it('never hides a formation row, even when a dismiss cookie from before #2732 is present', () => {
-    check.mockReturnValue(true);
-    expect(service.isActionHidden(formationRow)).toBe(false);
-    expect(check).not.toHaveBeenCalled();
   });
 
   it('never cookie-hides a join application with an incomplete address, even when a cookie matches', () => {

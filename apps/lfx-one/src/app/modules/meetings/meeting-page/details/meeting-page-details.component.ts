@@ -6,12 +6,12 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { ActivatedRoute, Router } from '@angular/router';
 import { openProjectIcalSubscribeDialog } from '@app/modules/committees/utils/ical-subscribe.util';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
-import { Meeting, MeetingHomeRow, MeetingOccurrence, MeetingRsvp } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingComposerContext, MeetingHomeRow, MeetingOccurrence, MeetingRsvp } from '@lfx-one/shared/interfaces';
 import { getActiveOccurrences, getPastMeetingResourceId, isPastMeetingCalendarRow, isSameOccurrenceId, selectApplicableRsvp } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { DialogService } from 'primeng/dynamicdialog';
-import { catchError, distinctUntilChanged, filter, of, skip, take } from 'rxjs';
+import { catchError, distinctUntilChanged, filter, of, skip, switchMap, take } from 'rxjs';
 
 import { MeetingDetailsBodyComponent } from '../../meetings-redesign/components/meeting-details-drawer/body/meeting-details-body.component';
 import { MeetingDetailsContext } from '../../meetings-redesign/components/meeting-details-drawer/meeting-details.context';
@@ -79,10 +79,21 @@ export class MeetingPageDetailsComponent {
             )
         );
     }
-    // The composer opens over this page only from its own Edit, so a save is an edit of this meeting.
-    toObservable(inject(MeetingComposerService).saveCount)
-      .pipe(skip(1), takeUntilDestroyed())
+    // Only a save of this meeting changes it; a duplicate, or an edit of that copy, leaves it as it was.
+    const composer = inject(MeetingComposerService);
+    toObservable(composer.saveCount)
+      .pipe(
+        skip(1),
+        filter(() => this.isOwnSave(composer.lastSaved())),
+        takeUntilDestroyed()
+      )
       .subscribe(() => this.showEditedDate());
+  }
+
+  private isOwnSave(saved: Pick<MeetingComposerContext, 'mode' | 'meetingUid'> | null): boolean {
+    const meeting = this.context.shownRow().meeting;
+    const id = isPastMeetingCalendarRow(meeting) ? meeting.meeting_id : meeting.id;
+    return !!saved && saved.mode !== 'duplicate' && saved.meetingUid === id;
   }
 
   /** An edit can move the shown date, so the URL follows it to its new start (MD-097); anything else reloads. */
@@ -139,15 +150,34 @@ function provideMeetingPageSource(): Provider {
 }
 
 /**
- * The page's own row with the viewer's saved answer, which the public payload lacks; empty until it loads.
+ * The page's own row with the viewer's saved answer, using the public payload first; empty until a fallback loads.
  * @description The schedule reads the answer from these rows, as from the meetings home list; answers saved here overlay it.
  */
 function initAnsweredRows(row: MeetingHomeRow): Signal<MeetingHomeRow[]> {
   if (isPastMeetingCalendarRow(row.meeting)) return signal<MeetingHomeRow[]>([]).asReadonly();
   const userService = inject(UserService);
   // A viewer who is not invited has no saved answer, but can register here and then answer.
+  const meetingService = inject(MeetingService);
+  const loadedFor = userService.user()?.sub ?? null;
   const saved: Signal<MeetingRsvp | null | undefined> = row.meeting.invited
-    ? toSignal(inject(MeetingService).getMeetingRsvpForCurrentUser(row.meeting.id, row.occurrenceId ?? undefined))
+    ? toSignal(
+        toObservable(computed(() => userService.user()?.sub ?? null)).pipe(
+          distinctUntilChanged(),
+          switchMap((subject) => {
+            // A seed belongs to the viewer who loaded this page, never a later impersonated subject.
+            const known = subject === loadedFor ? row.meeting.my_rsvps : undefined;
+            if (known) {
+              return of(
+                selectApplicableRsvp(
+                  row.occurrenceId,
+                  known.filter((rsvp) => userService.isMeetingRsvpCurrent(rsvp, row.meeting))
+                )
+              );
+            }
+            return meetingService.getMeetingRsvpForCurrentUser(row.meeting.id, row.occurrenceId ?? undefined);
+          })
+        )
+      )
     : signal(null);
   return computed(() => {
     const answer = saved();

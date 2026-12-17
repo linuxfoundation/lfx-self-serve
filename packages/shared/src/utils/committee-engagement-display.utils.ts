@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { COMMITTEE_ENGAGEMENT_SUPPORTED_WINDOWS } from '../constants/committee-engagement.constants';
-import type { CommitteeMemberEngagement, CommitteeEngagementWindow } from '../interfaces/committee-engagement.interface';
+import type {
+  CommitteeEngagementResponse,
+  CommitteeEngagementSummary,
+  CommitteeMemberEngagement,
+  CommitteeEngagementWindow,
+} from '../interfaces/committee-engagement.interface';
+import { isCommitteeMemberRateEligible } from './committee-engagement-classifier.utils';
 
 /**
  * Narrows an untyped window id (e.g. a filter-pill's emitted string) to a supported
@@ -49,4 +55,18 @@ export function formatCommitteeEngagementMeetings(row: CommitteeMemberEngagement
  */
 export function formatCommitteeEngagementRatePercent(rate: number): string {
   return `${Math.round(rate * 100)}%`;
+}
+
+/**
+ * Attendance Rate label, or `null` when no rate-eligible member was invited in the window (GH-1848):
+ * the server's `0` then means "no data", not "nobody attended".
+ */
+export function getCommitteeEngagementAttendanceRateLabel(engagement: CommitteeEngagementResponse): string | null {
+  const hasContributor = engagement.members.some((m) => m.invited > 0 && isCommitteeMemberRateEligible({ role: m.role, votingStatus: m.voting_status }));
+  return hasContributor ? formatCommitteeEngagementRatePercent(engagement.summary.attendance_rate) : null;
+}
+
+/** Active Members label `active/eligible`, or `null` when no seat counts toward it (only Emeritus or non-voting LF Staff). */
+export function getCommitteeEngagementActiveMembersLabel(summary: CommitteeEngagementSummary): string | null {
+  return summary.eligible_count > 0 ? `${summary.active_count}/${summary.eligible_count}` : null;
 }

@@ -57,6 +57,7 @@ describe('MeetingPageDetailsComponent', () => {
   let getMeetingDetail: ReturnType<typeof vi.fn>;
   let getMeetingRsvpForCurrentUser: ReturnType<typeof vi.fn>;
   let confirmed: ReturnType<typeof signal<MeetingRsvp[]>>;
+  let viewer: ReturnType<typeof signal<{ sub: string }>>;
   let route: { snapshot: { paramMap: ReturnType<typeof convertToParamMap>; queryParamMap: ReturnType<typeof convertToParamMap> } };
   let occurrence: ReturnType<typeof signal<MeetingOccurrence | null>>;
   let row: ReturnType<typeof signal<MeetingHomeRow | null>>;
@@ -79,6 +80,7 @@ describe('MeetingPageDetailsComponent', () => {
     getMeetingDetail = vi.fn();
     getMeetingRsvpForCurrentUser = vi.fn().mockReturnValue(of(null));
     confirmed = signal<MeetingRsvp[]>([]);
+    viewer = signal({ sub: 'synthetic-viewer' });
     route = { snapshot: { paramMap: convertToParamMap({ id: '123' }), queryParamMap: convertToParamMap({}) } };
     occurrence = signal<MeetingOccurrence | null>(null);
     row = signal<MeetingHomeRow | null>(PAST_ROW);
@@ -103,7 +105,10 @@ describe('MeetingPageDetailsComponent', () => {
           },
         },
         { provide: MeetingService, useValue: { getMeetingDetail, getMeetingRsvpForCurrentUser } },
-        { provide: UserService, useValue: { authenticated: signal(true), confirmedMeetingRsvps: () => confirmed() } },
+        {
+          provide: UserService,
+          useValue: { authenticated: signal(true), user: viewer, isMeetingRsvpCurrent: () => true, confirmedMeetingRsvps: () => confirmed() },
+        },
       ],
     });
     TestBed.overrideComponent(MeetingPageDetailsComponent, {
@@ -234,6 +239,29 @@ describe('MeetingPageDetailsComponent', () => {
       expect(page.upcomingRows()[0].myRsvp?.response_type).toBe('declined');
     });
 
+    it.each([{ myRsvps: [] }, { myRsvps: [answer('accepted', '2029-01-01T00:00:00Z')] }])(
+      'uses supplied viewer RSVPs without a separate lookup (%j)',
+      ({ myRsvps }) => {
+        row.set({ ...UPCOMING_ROW, meeting: { ...SERIES, my_rsvps: myRsvps } });
+        const page = source();
+        TestBed.tick();
+        expect(getMeetingRsvpForCurrentUser).not.toHaveBeenCalled();
+        expect(page.upcomingRows()[0].myRsvp?.response_type ?? null).toBe(myRsvps[0]?.response_type ?? null);
+        confirmed.set([answer('declined', '2029-06-01T00:00:00Z')]);
+        expect(page.upcomingRows()[0].myRsvp?.response_type).toBe('declined');
+      }
+    );
+
+    it('drops supplied viewer RSVPs after the effective subject changes', () => {
+      row.set({ ...UPCOMING_ROW, meeting: { ...SERIES, my_rsvps: [answer('accepted', '2029-01-01T00:00:00Z')] } });
+      const page = source();
+      TestBed.tick();
+      viewer.set({ sub: 'another-synthetic-viewer' });
+      TestBed.tick();
+      expect(getMeetingRsvpForCurrentUser).toHaveBeenCalledWith('123', '2');
+      expect(page.upcomingRows()[0].myRsvp).toBeNull();
+    });
+
     it('loads none for a past row', () => {
       expect(source().upcomingRows()).toEqual([]);
       expect(getMeetingRsvpForCurrentUser).not.toHaveBeenCalled();
@@ -289,7 +317,10 @@ describe('MeetingPageDetailsComponent', () => {
     const save = (): void => {
       TestBed.createComponent(MeetingPageDetailsComponent);
       TestBed.tick();
-      TestBed.inject(MeetingComposerService).notifySaved();
+      const composer = TestBed.inject(MeetingComposerService);
+      composer.open({ mode: 'edit', meetingUid: '123', projectUid: 'project-1' });
+      composer.notifySaved({ mode: 'edit', meetingUid: '123' });
+      composer.close();
       TestBed.tick();
     };
 
@@ -311,6 +342,45 @@ describe('MeetingPageDetailsComponent', () => {
 
       expect(getMeetingDetail).not.toHaveBeenCalled();
       expect(refresh).toHaveBeenCalled();
+    });
+
+    it('leaves the page alone when the save was a duplicate', () => {
+      row.set(UPCOMING_ROW);
+      TestBed.createComponent(MeetingPageDetailsComponent);
+      TestBed.tick();
+      const composer = TestBed.inject(MeetingComposerService);
+      composer.open({ mode: 'duplicate', meetingUid: '123', projectUid: 'project-1' });
+      composer.notifySaved({ mode: 'duplicate', meetingUid: '123' });
+      composer.close();
+      TestBed.tick();
+
+      expect(getMeetingDetail).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('reloads for a delete of this meeting that lands after its composer closed', () => {
+      row.set({ ...UPCOMING_ROW, key: '123', meeting: { ...SERIES, recurrence: null }, occurrence: null, occurrenceId: null });
+      TestBed.createComponent(MeetingPageDetailsComponent);
+      TestBed.tick();
+      TestBed.inject(MeetingComposerService).notifySaved({ mode: 'edit', meetingUid: '123' });
+      TestBed.tick();
+
+      expect(refresh).toHaveBeenCalled();
+    });
+
+    it('leaves the page alone when another meeting was edited, such as the new copy', () => {
+      row.set(UPCOMING_ROW);
+      TestBed.createComponent(MeetingPageDetailsComponent);
+      TestBed.tick();
+      const composer = TestBed.inject(MeetingComposerService);
+      composer.open({ mode: 'edit', meetingUid: 'copy-456', projectUid: 'project-1' });
+      composer.notifySaved({ mode: 'edit', meetingUid: 'copy-456' });
+      composer.close();
+      TestBed.tick();
+
+      expect(getMeetingDetail).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
     });
   });
 });

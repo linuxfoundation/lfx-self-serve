@@ -5,6 +5,7 @@ import { ALLOWED_ORG_LOGO_MIME_TYPES, MAX_ORG_LOGO_SIZE_BYTES, ORG_ACCOUNT_ID_PA
 import express, { NextFunction, Request, Response, Router } from 'express';
 
 import { CdpOverviewController } from '../controllers/cdp-overview.controller';
+import { CdpPeopleController } from '../controllers/cdp-people.controller';
 import { CdpProjectsController } from '../controllers/cdp-projects.controller';
 import { OrgIdentityController } from '../controllers/org-identity.controller';
 import { MicroserviceError } from '../errors/microservice.error';
@@ -26,7 +27,12 @@ import { OrgLensRoiController } from '../controllers/org-lens-roi.controller';
 import { OrgLensGroupsController } from '../controllers/org-lens-groups.controller';
 import { OrgLensTrainingController } from '../controllers/org-lens-training.controller';
 import { isOrgLensEmployeeViewEnabled } from '../helpers/org-lens-employee-view-flag.helper';
-import { cdpOverviewByOrgUidParam, cdpProjectsByOrgUidParam } from '../middleware/require-cdp-overview.middleware';
+import {
+  cdpOverviewByOrgUidParam,
+  cdpPeopleByOrgUidParam,
+  cdpProjectsByOrgUidParam,
+  cdpTrainingStatsByOrgUidParam,
+} from '../middleware/require-cdp-overview.middleware';
 import { requireOrgLensAccess } from '../middleware/require-org-lens-access.middleware';
 
 /**
@@ -91,6 +97,7 @@ function buildOrgsRouter(): Router {
   const orgIdentityController = new OrgIdentityController();
   const cdpOverviewController = new CdpOverviewController();
   const cdpProjectsController = new CdpProjectsController();
+  const cdpPeopleController = new CdpPeopleController();
 
   // Spec 020 — org-selector identity & role-grants endpoints.
   router.get('/me/role-grants', (req, res, next) => orgIdentityController.getRoleGrants(req, res, next));
@@ -122,19 +129,61 @@ function buildOrgsRouter(): Router {
 
   // CDP key resolver (lfx-self-serve#2092), declared before the org-membership gate below: a CDP id in `:orgUid`
   // (a company with no linked account) is answered here from the CDP tables behind the LF-staff check. Any other id
-  // falls through to the gate and the account routes, unchanged. Only these two Overview reads and the Projects list
-  // accept a CDP id; Projects search, project detail and workspaces stay account-only (the gate refuses a CDP id).
+  // falls through to the gate and the account routes, unchanged. Only these two Overview reads, the Projects list and the
+  // People reads below accept a CDP id; Projects search, project detail, workspaces, key contacts, Company Lens Access,
+  // company addresses and every write stay account-only (the gate refuses a CDP id).
   router.get(
     '/:orgUid/lens/foundations-and-projects',
     cdpOverviewByOrgUidParam((req, res, next) => cdpOverviewController.foundationsAndProjects(req, res, next))
   );
+  // The Overview tile and the People → Trainees cards share this read.
   router.get(
     '/:orgUid/lens/training/stats',
-    cdpOverviewByOrgUidParam((req, res, next) => cdpOverviewController.trainingStats(req, res, next))
+    cdpTrainingStatsByOrgUidParam(
+      (req, res, next) => cdpOverviewController.trainingStats(req, res, next),
+      (req, res, next) => cdpPeopleController.getTrainingStats(req, res, next)
+    )
+  );
+  router.get(
+    '/:orgUid/lens/training/filter-options',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getTrainingFilterOptions(req, res, next))
   );
   router.get(
     '/:orgUid/lens/projects',
     cdpProjectsByOrgUidParam((req, res, next) => cdpProjectsController.getProjects(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/people/all',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getAllEmployees(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/people/former',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getFormerEmployees(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/people/board-members',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getBoardMembers(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/people/committee-members',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getCommitteeMembers(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/people/contributors',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getContributors(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/people/event-attendees',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getEventAttendees(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/people/trainees',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getTrainees(req, res, next))
+  );
+  // After the named reads above, so none of them is taken for a person key.
+  router.get(
+    '/:orgUid/lens/people/:personKey/detail',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getEmployeeDetail(req, res, next))
   );
 
   // Org-membership read gate for the whole lens family. Previously only the meetings, ROI and
@@ -260,6 +309,7 @@ function buildOrgsRouter(): Router {
 
   // Shared Training / Trainees view: one stats call, one options call, one group-by table + drawer.
   router.get('/:orgUid/lens/training/stats', (req, res, next) => orgLensTrainingController.getTrainingStats(req, res, next));
+  router.get('/:orgUid/lens/training/monthly', (req, res, next) => orgLensTrainingController.getTrainingMonthly(req, res, next));
   router.get('/:orgUid/lens/training/filter-options', (req, res, next) => orgLensTrainingController.getFilterOptions(req, res, next));
   router.get('/:orgUid/lens/training/groups/employees', blockEmployeeView, (req, res, next) => orgLensTrainingController.getGroupEmployees(req, res, next));
   router.get('/:orgUid/lens/training/groups', (req, res, next) => orgLensTrainingController.getGroups(req, res, next));

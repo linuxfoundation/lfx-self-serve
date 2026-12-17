@@ -3,7 +3,7 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { DestroyRef, Injectable, Injector, PLATFORM_ID, computed, inject } from '@angular/core';
+import { DestroyRef, Injectable, Injector, PLATFORM_ID, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FAVORITE_PROJECTS_MAX_VALUES, FAVORITE_PROJECTS_PREFERENCE_CONTEXT_ID, FAVORITE_PROJECTS_PREFERENCE_NAME } from '@lfx-one/shared/constants';
 import { PreferenceReadResponse, PreferenceUpsertRequest } from '@lfx-one/shared/interfaces';
@@ -50,9 +50,18 @@ export class FavoriteProjectsService {
     onLoadError: () => this.notifyUnavailable(),
   });
 
+  /** Flips true once the signed-in user (or its absence) has been applied to the store — one effect turn after construction. */
+  private readonly contextApplied = signal(false);
+
   public readonly state = this.store.state;
   /** The BFF blocks favorite writes while impersonating, so the UI hides the toggle instead of failing it. */
   public readonly favoritesAvailable = computed(() => !this.userService.impersonating());
+  /**
+   * True once the favorites are known (#6981): the user context has been applied and the preference GET is not in flight.
+   * The store starts with `loading: false` before its context arrives, so `!loading` alone is not "settled". A failed
+   * load counts as settled (with an empty set), so it can never block a reader waiting on this.
+   */
+  public readonly settled = computed(() => this.contextApplied() && !this.store.state().loading);
 
   public constructor() {
     toObservable(this.userService.user)
@@ -60,6 +69,7 @@ export class FavoriteProjectsService {
       .subscribe((user) => {
         const userId = user?.sub;
         this.store.setContext(userId ? { userId, projectId: FAVORITE_PROJECTS_PREFERENCE_CONTEXT_ID } : null);
+        this.contextApplied.set(true);
       });
   }
 

@@ -5,13 +5,18 @@
 
 import {
   COMING_SOON_SENTINEL,
+  GATEWAZE_EVENT_ID_LIKE,
   DEFAULT_EVENT_SORT_FIELD,
+  RECOMMENDED_EVENTS_LIMIT,
   DEFAULT_VISA_REQUEST_SORT_FIELD,
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
   GITHUB_PRIMARY_SUB_PREFIX,
   MY_EVENT_STATUS,
+  ORG_SEARCH_CREATE_ORG_DEFAULTS,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
+  TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID,
+  TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH,
   TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
   TRAVEL_FUND_EVENTS_TABLE,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS,
@@ -49,7 +54,12 @@ import {
   TravelFundOnlinePresence,
   TravelFundProjectFlags,
   TravelFundRequestsResponse,
+  TravelFundUserServiceCommunityEventFields,
+  TravelFundUserServiceProjectFields,
+  TravelFundUserServiceRequest,
+  OrgCreateRequest,
   OrgSearchResponse,
+  OrgSearchResult,
   RequestType,
   VisaRequest,
   VisaRequestApplication,
@@ -70,6 +80,7 @@ import {
   isValidLinkedinHandle,
   isValidWebsiteUrl,
   isWebsiteUrlWithinMaxLength,
+  normalizeCompanyWebsite,
   normalizeLinkedinHandle,
   normalizeToUrl,
   toSafeHttpsUrl,
@@ -77,7 +88,9 @@ import {
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
+import { getApiGatewayBaseUrl } from '../helpers/api-gateway.helper';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
+import { gatewayFetch } from '../helpers/gateway-fetch.helper';
 import { mapGithubIdentities } from '../helpers/github-identities.helper';
 import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
 import { Auth0Service } from './auth0.service';
@@ -95,6 +108,100 @@ export class EventsService {
   public constructor() {
     this.snowflakeService = SnowflakeService.getInstance();
     this.userService = new UserService();
+  }
+
+  /**
+   * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT upcoming events, not yet registered, that belong to a project the user contributes to.
+   * Projects are matched on project id (the slug is resolved to `PROJECT_ID` through `EVENT_REGISTRATIONS`; `SILVER_DIM.EVENTS` carries no slug column), never on the project name.
+   * One warehouse query. Each row's action is the #6530 resolver's `registration`; the list never decides it.
+   */
+  public async getRecommendedEvents(req: Request, registrant: EventRegistrantIdentity, affiliatedProjectSlugs: string[] = []): Promise<MyEventsResponse> {
+    const empty: MyEventsResponse = { data: [], total: 0, pageSize: RECOMMENDED_EVENTS_LIMIT, offset: 0 };
+    const slugs = affiliatedProjectSlugs.map((slug) => slug.toLowerCase());
+    if (slugs.length === 0) return empty;
+
+    const registrantFilter = registrantFilterSql(registrant);
+    const sources = [
+      ...(slugs.length > 0
+        ? [
+            `D.PROJECT_ID IN (
+              SELECT PROJECT_ID FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
+              WHERE LOWER(PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')}) AND PROJECT_ID IS NOT NULL
+            )`,
+          ]
+        : []),
+    ];
+    // Gatewaze/warehouse twins (same project, dates and city, one Gatewaze id and one not) are one event. The keys are nullable, so they
+    // are compared with EQUAL_NULL (two NULLs match) rather than `=`, which would never match a NULL city or project. A registration on either
+    // twin excludes the event (below); the collapse itself runs in QUALIFY, after the scope filter, so a Gatewaze row is dropped only when its
+    // warehouse twin is itself a candidate and not when the twin is out of scope.
+    const twinMatch = (alias: string): string => `(
+      ((${alias}.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!') <> (D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'))
+      AND EQUAL_NULL(${alias}.PROJECT_NAME, D.PROJECT_NAME)
+      AND EQUAL_NULL(${alias}.EVENT_START_DATE, D.EVENT_START_DATE)
+      AND EQUAL_NULL(${alias}.EVENT_END_DATE, D.EVENT_END_DATE)
+      AND EQUAL_NULL(LOWER(${alias}.EVENT_CITY), LOWER(D.EVENT_CITY))
+    )`;
+    const sql = `
+      SELECT
+        D.EVENT_ID,
+        D.EVENT_NAME,
+        D.EVENT_START_DATE,
+        D.EVENT_END_DATE,
+        D.EVENT_LOCATION,
+        D.EVENT_CITY,
+        D.EVENT_COUNTRY,
+        D.PROJECT_ID,
+        D.PROJECT_NAME,
+        NULL AS PROJECT_SLUG,
+        NULL AS ACCOUNT_NAME,
+        NULL AS ACCOUNT_LOGO_URL,
+        NULL AS EVENT_SOURCE,
+        D.EVENT_URL,
+        D.EVENT_REGISTRATION_URL,
+        NULL AS USER_ROLE,
+        NULL AS REGISTRATION_STATUS,
+        NULL AS TF_REQUEST_STATUS,
+        NULL AS VL_REQUEST_STATUS,
+        NULL AS GROSS_REVENUE,
+        NULL AS TAX_AMOUNT,
+        NULL AS NET_REVENUE,
+        NULL AS USER_ATTENDED,
+        FALSE AS IS_REGISTERED,
+        FALSE AS IS_PAST_EVENT,
+        NULL AS TRAVEL_FUND_END_TS,
+        1 AS TOTAL_RECORDS
+      FROM ANALYTICS.SILVER_DIM.EVENTS D
+      WHERE D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
+        AND D.EVENT_IS_PAST = FALSE
+        AND (${sources.join(' OR ')})
+        AND NOT EXISTS (
+          SELECT 1 FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS R
+          JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID
+          WHERE (T.EVENT_ID = D.EVENT_ID OR ${twinMatch('T')})
+            AND (COALESCE(R.IS_COLOCATED_EVENT, FALSE) OR (${registrantFilter.sql} AND R.REGISTRATION_STATUS = 'Accepted'))
+        )
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY D.EVENT_ID ORDER BY D.EVENT_START_DATE) = 1
+        AND NOT (
+          D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+          AND SUM(IFF(D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!', 0, 1)) OVER (
+            PARTITION BY D.PROJECT_NAME, D.EVENT_START_DATE, D.EVENT_END_DATE, LOWER(D.EVENT_CITY)
+          ) > 0
+        )
+      ORDER BY D.EVENT_START_DATE ASC, D.EVENT_ID ASC
+      LIMIT ${RECOMMENDED_EVENTS_LIMIT}
+    `;
+    const binds = [...slugs, ...registrantFilter.binds];
+
+    // A warehouse failure is rethrown, so the card shows "unavailable" rather than asserting there is nothing to recommend.
+    const { rows } = await this.snowflakeService.execute<MyEventRow>(sql, binds);
+
+    const fromWarehouse = await this.withRegistration(
+      req,
+      rows.map((row) => this.mapRowToEvent(row))
+    );
+    const data = fromWarehouse.slice(0, RECOMMENDED_EVENTS_LIMIT);
+    return { data, total: data.length, pageSize: RECOMMENDED_EVENTS_LIMIT, offset: 0 };
   }
 
   public async getMyEvents(req: Request, registrant: EventRegistrantIdentity, options: GetMyEventsOptions): Promise<MyEventsResponse> {
@@ -402,7 +509,9 @@ export class EventsService {
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
     const mapped = result.rows.map((row) => this.mapRowToEvent(row));
     // Past events never show Register, so they skip the (possibly Cvent-backed) resolution.
-    const data = isPast === true ? mapped : await this.withWalletPass(req, await this.withRegistration(req, mapped));
+    // The pass is only for the registered rows of the plain upcoming list: not past rows, and not the visa picker (isVisaRequestAccepted), whose ids are
+    // Salesforce ids. Travel funding has its own endpoint and never reaches this path.
+    const data = isPast === true ? mapped : await this.withWalletPass(req, await this.withRegistration(req, mapped), isVisaRequestAccepted === true);
 
     logger.debug(req, 'get_my_events', 'Fetched events', { count: data.length, total });
 
@@ -506,7 +615,7 @@ export class EventsService {
   }
 
   public async getEvents(req: Request, options: GetEventsOptions): Promise<EventsResponse> {
-    const { isPast, eventId, projectNames, searchQuery, status, sortField: rawSortField, pageSize, offset, sortOrder } = options;
+    const { isPast, eventId, projectNames, searchQuery, status, category, sortField: rawSortField, pageSize, offset, sortOrder } = options;
     const sortField = rawSortField && VALID_EVENT_SORT_FIELDS.has(rawSortField) ? rawSortField : DEFAULT_EVENT_SORT_FIELD;
     const normalizedSortOrder: EventSortOrder = sortOrder === 'DESC' ? 'DESC' : 'ASC';
     const normalizedPageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : 10;
@@ -527,6 +636,36 @@ export class EventsService {
     const eventIdFilter = eventId ? 'AND EVENT_ID = ?' : '';
     const projectNamesFilter = projectNames && projectNames.length > 0 ? `AND PROJECT_NAME IN (${projectNames.map(() => '?').join(', ')})` : '';
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
+    const categoryFilter = category ? 'AND EVENT_CATEGORY = ?' : '';
+    // One row per event: a Gatewaze row that repeats a warehouse row (same project, dates and city) is dropped here, in the
+    // query, so page size and total stay right. The warehouse row is the one that can have a workspace, so the Gatewaze row
+    // is dropped only when its twin passes the same list filters (search, status, type, past/upcoming); otherwise the
+    // twin would not be shown and the event would vanish. Names are not compared, since the two sources title the same
+    // event differently. A Gatewaze row with no twin stays.
+    let twinStatusFilter = '';
+    if (status === COMING_SOON_SENTINEL) {
+      twinStatusFilter = "AND D.EVENT_STATUS IN ('Pending', 'Planned')";
+    } else if (status) {
+      twinStatusFilter = 'AND D.EVENT_STATUS = ?';
+    }
+    const duplicateFilter = eventId
+      ? ''
+      : `AND NOT (
+          E.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+          AND EXISTS (
+            SELECT 1 FROM ANALYTICS.SILVER_DIM.EVENTS D
+            WHERE D.EVENT_ID NOT LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+              AND D.PROJECT_NAME = E.PROJECT_NAME
+              AND D.EVENT_START_DATE = E.EVENT_START_DATE
+              AND D.EVENT_END_DATE = E.EVENT_END_DATE
+              AND LOWER(D.EVENT_CITY) = LOWER(E.EVENT_CITY)
+              AND D.EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+              ${isPast !== undefined ? `AND D.EVENT_IS_PAST = ${isPast ? 'TRUE' : 'FALSE'}` : ''}
+              ${searchQuery ? 'AND D.EVENT_NAME ILIKE ?' : ''}
+              ${twinStatusFilter}
+              ${category ? 'AND D.EVENT_CATEGORY = ?' : ''}
+          )
+        )`;
     let statusFilter = '';
     if (status === COMING_SOON_SENTINEL) {
       statusFilter = "AND EVENT_STATUS IN ('Pending', 'Planned')";
@@ -560,6 +699,8 @@ export class EventsService {
         ${projectNamesFilter}
         ${searchQueryFilter}
         ${statusFilter}
+        ${categoryFilter}
+        ${duplicateFilter}
       GROUP BY
         E.EVENT_ID,
         EVENT_NAME,
@@ -580,6 +721,13 @@ export class EventsService {
     if (projectNames && projectNames.length > 0) binds.push(...projectNames);
     if (searchQuery) binds.push(`%${searchQuery}%`);
     if (status && status !== COMING_SOON_SENTINEL) binds.push(status);
+    if (category) binds.push(category);
+    if (!eventId) {
+      // The twin check repeats the list filters, in the order the duplicate predicate lists them.
+      if (searchQuery) binds.push(`%${searchQuery}%`);
+      if (status && status !== COMING_SOON_SENTINEL) binds.push(status);
+      if (category) binds.push(category);
+    }
 
     logger.debug(req, 'get_events', 'Executing events query', { bind_count: binds.length });
 
@@ -1007,6 +1155,8 @@ export class EventsService {
     }
     if (!Number.isFinite(estimatedTotal) || estimatedTotal <= 0) validationErrors.push('estimatedTotal');
     validationErrors.push(...this.validateTravelFundProjectQuestions(aboutMe, projectFlags));
+    const diversityOther = this.readTravelFundDiversityOther(aboutMe);
+    if (diversityOther === null) validationErrors.push('diversityGroupOtherDescription');
     const onlinePresence = this.readTravelFundOnlinePresence(aboutMe);
     validationErrors.push(...onlinePresence.errors);
     if (validationErrors.length > 0) {
@@ -1024,8 +1174,9 @@ export class EventsService {
       });
     }
 
-    let eventID = travelFundEvent.userServiceEventId;
-    if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
+    // myprofile sent 'community' for the community event, not the record's ID; the dev override is for real events only.
+    let eventID = travelFundEvent.isCommunityEvent ? TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID : travelFundEvent.userServiceEventId;
+    if (!travelFundEvent.isCommunityEvent && process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_travel_fund_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
         override_event_id: process.env['API_GW_DEV_EVENT_ID_OVERRIDE'],
         original_event_id: travelFundEvent.userServiceEventId,
@@ -1033,8 +1184,8 @@ export class EventsService {
       eventID = process.env['API_GW_DEV_EVENT_ID_OVERRIDE'];
     }
 
-    const body = {
-      ...this.buildCommunityEventFields(travelFundEvent, payload),
+    const body: TravelFundUserServiceRequest = {
+      ...this.buildCommunityEventFields(travelFundEvent, payload, projectFlags),
       accommodationNumberOfNights,
       citizenshipCountry: aboutMe.citizenshipCountry,
       email: aboutMe.email,
@@ -1050,6 +1201,7 @@ export class EventsService {
       username: aboutMe.email,
       isDiversityLGBTQIAPlus: aboutMe.isLgbtqia,
       isDiversityOther: aboutMe.isDiversityOther,
+      diversityGroupOtherDescription: diversityOther ?? '',
       isDiversityPersonWithDisability: aboutMe.isPersonWithDisability,
       isDiversityPreferNotToAnswer: aboutMe.preferNotToAnswer,
       isDiversityWoman: aboutMe.isWoman,
@@ -1164,15 +1316,70 @@ export class EventsService {
       return { data: [] };
     }
 
-    const items = json.Data ?? [];
-
-    const data = items
-      .filter((item): item is { ID: string; Name: string } => typeof item.ID === 'string' && typeof item.Name === 'string')
-      .map((item) => ({ id: item.ID, name: item.Name }));
+    const data = this.toOrgSearchResults(json.Data);
 
     logger.debug(req, 'search_organizations', 'Organization search complete', { result_count: data.length });
 
     return { data };
+  }
+
+  /**
+   * Companies in organization-service whose website matches `website`, reduced to its bare domain first.
+   * The Add Company dialog checks this before creating a company, so a domain already in use is not added twice.
+   */
+  public async findOrganizationsByDomain(req: Request, website: string): Promise<OrgSearchResponse> {
+    const domain = normalizeCompanyWebsite(website);
+    logger.debug(req, 'find_organizations_by_domain', 'Looking up companies by domain', { domain });
+
+    const baseUrl = getApiGatewayBaseUrl('find_organizations_by_domain', 'events_service');
+    const params = new URLSearchParams({ domain, pageSize: '10' });
+    const json = await gatewayFetch<{ Data?: { ID?: string; Name?: string }[] }>(req, `${baseUrl}/organization-service/v1/orgs?${params.toString()}`, {
+      operation: 'find_organizations_by_domain',
+      service: 'events_service',
+      errorMessage: 'Failed to look up companies by domain',
+      errorCode: 'ORGANIZATION_DOMAIN_LOOKUP_FAILED',
+    });
+
+    const data = this.toOrgSearchResults(json?.Data);
+    logger.debug(req, 'find_organizations_by_domain', 'Domain lookup complete', { result_count: data.length });
+
+    return { data };
+  }
+
+  /**
+   * Creates a company in organization-service for the visa letter and travel fund Company field, and returns it in
+   * the search result's shape so the field can select it. A 409 (the company already exists) reaches the client as is.
+   */
+  public async createOrganization(req: Request, payload: OrgCreateRequest): Promise<OrgSearchResult> {
+    const website = normalizeCompanyWebsite(payload.website);
+    logger.debug(req, 'create_organization', 'Creating company in organization-service', { website });
+
+    const baseUrl = getApiGatewayBaseUrl('create_organization', 'events_service');
+    const org = await gatewayFetch<{ ID?: string; Name?: string }>(req, `${baseUrl}/organization-service/v1/orgs`, {
+      operation: 'create_organization',
+      service: 'events_service',
+      method: 'POST',
+      body: {
+        Name: payload.name,
+        Website: website,
+        ...ORG_SEARCH_CREATE_ORG_DEFAULTS,
+        Description: payload.name,
+      },
+      errorMessage: 'Failed to create company',
+      errorCode: 'ORGANIZATION_CREATE_FAILED',
+    });
+
+    const [created] = this.toOrgSearchResults(org ? [org] : []);
+    if (!created) {
+      throw new MicroserviceError('organization-service returned no company ID', 502, 'UPSTREAM_INVALID_RESPONSE', {
+        operation: 'create_organization',
+        service: 'events_service',
+      });
+    }
+
+    logger.info(req, 'create_organization', 'Company created in organization-service', { organization_id: created.id });
+
+    return created;
   }
 
   /**
@@ -1460,24 +1667,29 @@ export class EventsService {
       status: row.EVENT_STATUS ?? null,
       isPast: row.IS_PAST_EVENT,
       attendees: row.ATTENDEES ?? null,
+      // Marked later by the controller, which alone knows the caller and the foundation.
+      hasWorkspace: false,
     };
   }
 
-  /** Marks the registered events that offer a wallet pass: the one flag is on and the registration lookup can serve the event. Evaluated on the server; any failure hides the action. */
-  private async withWalletPass(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
-    if (!events.some((event) => event.isRegistered)) {
+  /**
+   * Marks the registered events that offer a wallet pass: the one flag is on and the registration lookup can serve the event. Evaluated on the server; any
+   * failure hides the action. Only registration rows qualify: never in visa mode, never a row keyed by a Salesforce id (`platformEventId` is set when the
+   * row's id was swapped for one), and never a discovery row.
+   */
+  private async withWalletPass(req: Request, events: MyEvent[], visaMode: boolean): Promise<MyEvent[]> {
+    const registered = visaMode ? [] : events.filter((event) => event.isRegistered && !event.platformEventId);
+    if (registered.length === 0) {
       return events;
     }
     try {
-      const registered = events.filter((event) => event.isRegistered);
-      const available = await new WalletPassAvailability().availableSlugs(
+      // The event_uid is the EVENT_ID of the person's own registration row; the slug is only the route key and the config fallback.
+      const available = await new WalletPassAvailability().availableFor(
         req,
-        registered.map((event) => extractEventSlugFromUrl(event.url))
+        registered.map((event) => ({ slug: extractEventSlugFromUrl(event.url), eventId: event.id }))
       );
-      return events.map((event) => {
-        const slug = extractEventSlugFromUrl(event.url);
-        return { ...event, walletPassAvailable: event.isRegistered && slug !== null && available.has(slug) };
-      });
+      const availableById = new Map(registered.map((event, index) => [event.id, available[index]]));
+      return events.map((event) => ({ ...event, walletPassAvailable: event.isRegistered && availableById.get(event.id) === true }));
     } catch (error) {
       // Hiding the action is the safe fallback, but a systematic failure must be visible. The error carries no identity or pass data.
       logger.warning(req, 'get_my_events', 'Wallet pass availability failed; hiding the action', { err: error });
@@ -1644,25 +1856,67 @@ export class EventsService {
   }
 
   /**
-   * User-service community event fields, as openprofile sends them: the applicant's own event replaces the
-   * picked record, and the user-service ignores eventID for it. Empty for a regular event.
+   * The "Other" group description to send: trimmed when Other is checked, '' when it isn't (an answer to a
+   * hidden question is dropped, not checked). Null when Other is checked and the description is missing,
+   * blank, not a string or longer than the limit.
    */
-  private buildCommunityEventFields(travelFundEvent: OpenTravelFundEvent, payload: TravelFundApplication): Record<string, unknown> {
-    const community = payload.communityEvent;
-    if (!travelFundEvent.isCommunityEvent || !community) return {};
+  private readTravelFundDiversityOther(aboutMe: TravelFundAboutMe): string | null {
+    if (aboutMe.isDiversityOther !== true) return '';
+    const raw: unknown = aboutMe.diversityOtherDescription;
+    const description = typeof raw === 'string' ? raw.trim() : '';
+    return description && description.length <= TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH ? description : null;
+  }
 
+  /**
+   * User-service community event fields. myprofile sends every one of them for every event: the applicant's own
+   * event for the community event, otherwise '' for the text fields and tomorrow (UTC) for both dates. The
+   * justification is the open source involvement answer, which CNCF events don't ask.
+   */
+  private buildCommunityEventFields(
+    travelFundEvent: OpenTravelFundEvent,
+    payload: TravelFundApplication,
+    projectFlags: TravelFundProjectFlags
+  ): TravelFundUserServiceCommunityEventFields {
+    const justification = projectFlags.isCNCFEvent ? '' : payload.aboutMe.openSourceInvolvement;
+    const community = payload.communityEvent;
+
+    if (travelFundEvent.isCommunityEvent) {
+      // The controller rejects a community application without its event; this keeps the body from going out without it.
+      if (!community) {
+        throw new MicroserviceError('The community event details are missing', 422, 'INVALID_REQUEST_FIELDS', {
+          operation: 'submit_travel_fund_application',
+          errorBody: { validationErrors: ['communityEvent'] },
+        });
+      }
+
+      return {
+        isCommunityEvent: true,
+        communityEventName: community.name,
+        communityEventLocationName: '',
+        communityEventLocationAddress: community.address,
+        communityEventLocationCity: community.city,
+        communityEventLocationState: community.state,
+        communityEventLocationZip: community.zip,
+        communityEventLocationCountry: community.country,
+        communityEventStartDate: `${community.startDate}T00:00:00Z`,
+        communityEventEndDate: `${community.endDate}T00:00:00Z`,
+        communityEventJustificationForFunding: justification,
+      };
+    }
+
+    const tomorrow = `${new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}T00:00:00Z`;
     return {
-      isCommunityEvent: true,
-      communityEventName: community.name,
+      isCommunityEvent: false,
+      communityEventName: '',
       communityEventLocationName: '',
-      communityEventLocationAddress: community.address,
-      communityEventLocationCity: community.city,
-      communityEventLocationState: community.state,
-      communityEventLocationZip: community.zip,
-      communityEventLocationCountry: community.country,
-      communityEventStartDate: `${community.startDate}T00:00:00Z`,
-      communityEventEndDate: `${community.endDate}T00:00:00Z`,
-      communityEventJustificationForFunding: payload.aboutMe.openSourceInvolvement,
+      communityEventLocationAddress: '',
+      communityEventLocationCity: '',
+      communityEventLocationState: '',
+      communityEventLocationZip: '',
+      communityEventLocationCountry: '',
+      communityEventStartDate: tomorrow,
+      communityEventEndDate: tomorrow,
+      communityEventJustificationForFunding: justification,
     };
   }
 
@@ -1714,7 +1968,7 @@ export class EventsService {
    * User-service funding and project-specific fields. Every field is always sent; an answer to a question the
    * event didn't ask is replaced with its default, so a crafted request can't set a CNCF flag on another event.
    */
-  private buildTravelFundProjectFields(aboutMe: TravelFundAboutMe, projectFlags: TravelFundProjectFlags): Record<string, unknown> {
+  private buildTravelFundProjectFields(aboutMe: TravelFundAboutMe, projectFlags: TravelFundProjectFlags): TravelFundUserServiceProjectFields {
     const { isCNCFEvent, isPyTorchEvent } = projectFlags;
     const isPartialFunding = aboutMe.canReceiveFunds === 'partial_assistance';
 
@@ -1741,5 +1995,12 @@ export class EventsService {
     if (city && country) return `${city}, ${country}`;
     if (location) return location;
     return city ?? country ?? 'Virtual';
+  }
+
+  /** organization-service items as `{ id, name }`, dropping any without a string ID and Name. */
+  private toOrgSearchResults(items: { ID?: string; Name?: string }[] | undefined): OrgSearchResult[] {
+    return (items ?? [])
+      .filter((item): item is { ID: string; Name: string } => typeof item.ID === 'string' && typeof item.Name === 'string')
+      .map((item) => ({ id: item.ID, name: item.Name }));
   }
 }

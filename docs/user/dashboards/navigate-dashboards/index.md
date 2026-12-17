@@ -4,7 +4,7 @@ description: How to switch lenses and use the LFX Self Serve dashboard effective
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, lens, navigation, company, employer, home, project picker, favorites]
-last_updated: 2026-12-08
+last_updated: 2026-12-14
 intercom_collection: Dashboards
 ---
 
@@ -23,7 +23,7 @@ On a phone or small screen, the lens switcher sits in the navigation menu. Selec
 
 Your lens selection is saved for 30 days. The next time you sign in, the app restores your last-used lens.
 
-If the navigation shows **Some views couldn't load**, select **Retry** beside that message to check your available views again. The message is available even when only **Me** and **Company** appear. On a small screen, open the navigation menu to find it. Views already available remain usable while the check runs; any newly confirmed Foundation or Projects access appears without reloading the page. If the check still cannot finish, the message and Retry remain available.
+If the navigation shows **Some views couldn't load** at the bottom of its menu, select **Retry** below that message to check your available views again. The message is available even when only **Me** and **Company** appear. On a small screen, open the navigation menu to find it. Views already available remain usable while the check runs; any newly confirmed Foundation or Projects access appears without reloading the page. If the check still cannot finish, the message and Retry remain available.
 
 ## Me lens
 
@@ -35,7 +35,7 @@ If you manage groups, **My Pending Actions** also shows **Join request** rows ac
 
 Navigating to another page does not cancel a confirmed approval or rejection that is already being saved. If join-request discovery is too slow or unavailable, those rows are omitted for that refresh while the other pending-action sources remain available; a later refresh can load them again.
 
-In the Pending Actions drawer, each **Meetings**, **Votes**, **Surveys** or **Other** section has a **Dismiss all** button in its header. Select it and confirm to dismiss every item in that section at once; dismissed items do not come back in this browser. Items still loading their RSVP options are skipped. **Invitations**, **Applications** and **Formation** have no **Dismiss all**, because those items are resolved by accepting or declining, reviewing, or completing them.
+In the Pending Actions drawer, each **Meetings**, **Votes**, **Surveys** or **Other** section has a **Dismiss all** button in its header. Select it and confirm to dismiss every item in that section at once; dismissed items do not come back in this browser. Items still loading their RSVP options are skipped. **Invitations** and **Applications** have no **Dismiss all**, because those items are resolved by accepting or declining, or by reviewing them.
 
 The drawer updates as the list refreshes, including loading RSVP controls for new meeting actions. If RSVP options fail to load, you can still open the meeting page; the card and drawer try loading those options again when a replacement feed arrives. Once the list is empty, the **My Pending Actions** section fades away after you close the drawer.
 

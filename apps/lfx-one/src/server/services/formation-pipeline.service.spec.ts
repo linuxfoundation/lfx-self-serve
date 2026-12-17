@@ -685,3 +685,67 @@ describe('FormationPipelineService.getPipeline — LF staff view (#5544)', () =>
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
+
+describe('FormationPipelineService.getSummary', () => {
+  let service: InstanceType<typeof FormationPipelineService>;
+
+  /** Serves one project document by uid, plus its settings document. */
+  function mockSummary(projectDoc: Partial<UpstreamPipelineProject> | null, settings: UpstreamPipelineSettings[] = []): void {
+    proxyRequest.mockImplementation(async (_req: unknown, _service: string, _path: string, _method: string, params: Record<string, unknown>) => {
+      if (params['type'] === 'project') return resources(projectDoc ? [project(projectDoc)] : []);
+      if (params['type'] === 'project_settings') return resources(settings);
+      throw new Error(`unexpected read ${String(params['type'])}`);
+    });
+  }
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    checkSingleAccess.mockReset();
+    checkSingleAccess.mockResolvedValue(true);
+    service = new FormationPipelineService();
+  });
+
+  it('rejects a caller outside the formation team and LF staff before any read', async () => {
+    checkSingleAccess.mockResolvedValue(false);
+
+    await expect(service.getSummary(req, 'p1')).rejects.toMatchObject({ statusCode: 403, code: 'FORMATION_TEAM_REQUIRED' });
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('returns expected launch and Formation Lead for the uid', async () => {
+    mockSummary({ uid: 'p1', slug: 'alpha', stage: 'Formation - Engaged' }, [
+      { uid: 'p1', announcement_date: '2099-10-25', formation_lead: { name: 'Pat Lead', email: 'lead@example.org', username: 'plead' } },
+    ]);
+
+    await expect(service.getSummary(req, 'p1')).resolves.toEqual({
+      uid: 'p1',
+      slug: 'alpha',
+      stage: 'engaged',
+      announcement_date: '2099-10-25',
+      formation_lead_name: 'Pat Lead',
+    });
+  });
+
+  it('returns nulls when the project has no settings document', async () => {
+    mockSummary({ uid: 'p1', stage: 'Formation - Exploratory' });
+
+    await expect(service.getSummary(req, 'p1')).resolves.toMatchObject({ announcement_date: null, formation_lead_name: null });
+  });
+
+  it.each([
+    ['an unknown uid', null],
+    ['an Active project', { uid: 'p1', stage: 'Active' }],
+  ])('404s for %s', async (_label, doc) => {
+    mockSummary(doc);
+
+    await expect(service.getSummary(req, 'p1')).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('404s a Draft project for LF staff who are not on the formation team', async () => {
+    checkSingleAccess.mockImplementation(async (_req: unknown, check: { id: string }) => check.id !== 'formation');
+    mockSummary({ uid: 'p1', stage: 'Prospect' });
+
+    await expect(service.getSummary(req, 'p1')).rejects.toMatchObject({ statusCode: 404 });
+  });
+});

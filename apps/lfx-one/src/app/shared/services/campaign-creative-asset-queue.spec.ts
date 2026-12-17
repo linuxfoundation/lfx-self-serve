@@ -56,6 +56,18 @@ describe('CampaignService library upload queue', () => {
     http.verify();
   });
 
+  it('stores a library image as a logo or an ad image by its file name (#7040)', () => {
+    service.enqueueCreativeAssetUploads([png('cncf-logo.png'), png('square-1200x1200.png')], 'tlf', BRIEF_ID);
+
+    let pending = open();
+    expect(pending[0].request.params.get('role')).toBe('logo');
+    pending[0].flush(asset('logo-1'));
+
+    pending = open();
+    expect(pending[0].request.params.get('role')).toBe('image');
+    pending[0].flush(asset('square-1'));
+  });
+
   it('sends one file at a time, in pick order, and starts the next only once the first settles', () => {
     service.enqueueCreativeAssetUploads([png('a.png'), png('b.png'), png('c.png')], 'tlf', BRIEF_ID);
 

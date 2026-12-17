@@ -11,6 +11,7 @@ import {
   MeetingDetailsTab,
   MeetingHomeRowProject,
   MeetingHomeRowType,
+  MeetingHostCandidate,
   MeetingVisibilityInfo,
   UiTabItem,
 } from '@lfx-one/shared/interfaces';
@@ -101,17 +102,20 @@ export class MeetingDetailsBodyComponent {
   );
   /** Agenda whenever the guests are hidden from the viewer. */
   protected readonly activeTab: Signal<MeetingDetailsTab> = computed(() => (this.context.canViewGuests() ? this.context.tab() : 'agenda'));
+  /** Keep the list mounted after its first visit, but never carry that visit to another meeting or date. */
+  protected readonly guestsMounted = this.context.guestsRequested;
+  protected readonly guestCount: Signal<number | null> = computed(() => (this.guestsMounted() ? this.context.guestCount() : this.initialGuestCount()));
   protected readonly tabs: Signal<UiTabItem[]> = computed(() => [
     { value: 'agenda', label: 'Agenda & Materials', icon: 'fa-light fa-paperclip' },
     {
       value: 'guests',
       label: this.context.state() === 'ended' ? 'Participants' : 'Guests',
       icon: 'fa-light fa-people-group',
-      count: this.context.guestCount() ?? undefined,
+      count: this.guestCount() ?? undefined,
     },
   ]);
   /** The header and tabs fades, except over a guests list, which brings its own sticky toolbar. */
-  protected readonly showFades: Signal<boolean> = computed(() => this.activeTab() !== 'guests' || !this.context.guestCount());
+  protected readonly showFades: Signal<boolean> = computed(() => this.activeTab() !== 'guests' || !this.guestCount());
   protected readonly visibilityIcons = MEETING_DETAILS_VISIBILITY_ICONS;
   protected readonly visibilityTones = MEETING_DETAILS_VISIBILITY_TONES;
 
@@ -133,14 +137,35 @@ export class MeetingDetailsBodyComponent {
       const meeting = this.context.meeting();
       const row = this.context.shownRow();
       const pastId = this.context.pastMeetingId();
-      // Hosts come from the guest list, so their emails show only to viewers who may see it.
-      const hosts = this.context.canViewGuests() ? this.context.hosts() : [];
-      return getMeetingDetailsOrganizers(meeting, hosts, this.userService.viewerUsername(), {
+      // Hosts come from the guest list, so their emails show only to viewers who may see it; an ended date reads its participants' hosts.
+      const initialHosts = this.context.state() === 'ended' ? this.initialPastHosts() : (meeting.roster_hosts ?? []);
+      const hosts = this.guestsMounted() ? this.context.hosts() : initialHosts;
+      return getMeetingDetailsOrganizers(meeting, this.context.canViewGuests() ? hosts : [], this.userService.viewerUsername(), {
         meetingTitle: row.title,
         meetingDate: new Date(row.startTime).toLocaleDateString('en-US', { dateStyle: 'medium' }),
         detailUrl: getMeetingShareUrl(environment.urls.home, pastId ?? (isPastMeetingCalendarRow(meeting) ? meeting.meeting_id : meeting.id)),
       });
     });
+  }
+
+  /** The ended date's hosts from its past detail, else, for the row's own date, the hosts the meeting already carries. */
+  private initialPastHosts(): readonly MeetingHostCandidate[] {
+    const read = this.context.pastGuestFacts()?.roster_hosts;
+    if (read !== undefined) return read;
+    // The row's hosts describe only the date it names.
+    const meeting = this.context.meeting();
+    if (!isPastMeetingCalendarRow(meeting) || this.context.pastMeetingId() !== this.context.rowPastMeetingId) return [];
+    return meeting.roster_hosts ?? [];
+  }
+
+  private initialGuestCount(): number | null {
+    const meeting = this.context.meeting();
+    if (this.context.state() !== 'ended') return meeting.registrant_count ?? null;
+    const read = this.context.pastGuestFacts()?.participant_count;
+    if (read !== undefined) return read;
+    // The row's counts describe only the date it names.
+    if (this.context.pastMeetingId() !== this.context.rowPastMeetingId) return null;
+    return meeting.participant_count ?? (isPastMeetingCalendarRow(meeting) ? meeting.attendance_summary?.invited : undefined) ?? null;
   }
 
   /** Shows the compact title once the big one has scrolled above the sticky header. */

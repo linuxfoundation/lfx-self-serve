@@ -4,7 +4,7 @@ description: How to find mailing lists, join or leave one, open a list's page, a
 audience: [all]
 product_area: Mailing Lists
 tags: [mailing-lists, join, leave, subscribe, filters, edit, linked groups]
-last_updated: 2026-11-10
+last_updated: 2026-12-17
 intercom_collection: Mailing Lists
 ---
 
@@ -18,6 +18,10 @@ Use this article to find the mailing lists for a project, join or leave a list, 
    - **Your own view (Me).** Select **Mailing Lists** in the sidebar. You see only the lists you are subscribed to, across all foundations and projects.
 
 If a project has no lists, you see "No mailing lists yet. This project has no mailing lists set up yet." In your own view, an empty page says "Mailing lists you're subscribed to will appear here." If the project has no mailing list service at all, see [Create a Mailing List](../create-mailing-list/).
+
+If you see "Unable to load your mailing list subscriptions" in your own view, select **Retry**. A failed load doesn't mean you have no subscriptions.
+
+On a project or foundation page, a failed load of your subscriptions shows "Unable to check your subscriptions, so Join is hidden." above the list. Select **Retry** to load them again.
 
 ## What the page shows
 
@@ -56,14 +60,14 @@ The list shows 10 mailing lists per page, and you can switch to 25 or 50. Lists 
 1. Find the list on the project or foundation page.
 2. Select **Join** at the end of the row.
 
-You are subscribed with the email address on your account, and you receive messages individually. You see "Joined mailing list" and "You have joined" followed by the list's name. It can take a moment for the page to show your new subscription.
+You are subscribed with the email address on your account, and you receive messages individually. You see "Joined mailing list" and "You have joined" followed by the list's name. The list shows that you are a member after joining. If you switch to **Me** before the subscription has finished loading, **Leave** may briefly be unavailable. Reopen **Mailing Lists** if you need to check again.
 
 **Join** only appears when:
 
 - The list's **Audience & Access** is **Public**. For **Approval Required** and **Invite Only** lists, someone who manages the list adds you. See [Mailing List Settings and Visibility](../mailing-list-settings/).
-- You are not already subscribed.
+- You are not already subscribed. After leaving, **Join** stays hidden until the page can confirm whether you have another subscription to that list. If it stays hidden after about 30 seconds, reopen **Mailing Lists** to check again.
 - You don't manage mailing lists for this project. The view for people who manage lists has no **Join** button. To add yourself, use **Add Subscriber** on the list's page. See [Manage Subscribers](../manage-subscribers/).
-- Your subscriptions have finished loading. If they couldn't be loaded, **Join** is hidden so you aren't offered a list you already belong to.
+- Your subscriptions have finished loading. If they couldn't be loaded, **Join** is hidden so you aren't offered a list you already belong to, and a notice with **Retry** explains why.
 
 If joining fails, you see "Failed to join" followed by the list's name. Try again.
 
@@ -98,6 +102,7 @@ Below that are:
 - **Linked Groups**: groups whose members are automatically subscribed to the list, or "No groups linked to this mailing list". Select a group's name to open its details page. **Manage Groups** opens the edit form so you can change the link.
 - **Enabled Features**: the list's **Audience & Access**, **Posting Permission**, and **Visibility**. Hover over an item for a short explanation.
 - **Subscribers**: the people on the list. See [Manage Subscribers](../manage-subscribers/).
+- **Documents**: the files and links shared on the list, with a count in the heading. Select a document to open or download it, and use the search box to filter by name. The table has no group or source columns, because every document is from this list. If you have write access to the list, **More actions** on a row lets you rename or delete the document. See [Mailing list documents](../../documents/manage-documents/#mailing-list-documents). If nothing has been shared, you see "No documents have been shared on this list yet".
 
 ## Edit a list
 

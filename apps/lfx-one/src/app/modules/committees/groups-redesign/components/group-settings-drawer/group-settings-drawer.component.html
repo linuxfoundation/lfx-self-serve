@@ -1,0 +1,299 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
+<ng-template #content>
+  <lfx-ui-drawer heading="Group Settings" [subtitle]="group().name" data-testid="group-settings-drawer">
+    <!-- Full width, so the tab list never overflows its own focus-ring margin. -->
+    <lfx-ui-tabs
+      drawerToolbar
+      class="w-full"
+      ariaLabel="Settings sections"
+      idPrefix="group-settings"
+      [tabs]="tabs"
+      [value]="activeTab()"
+      (valueChange)="onTabChange($event)"
+      data-testid="group-settings-tabs" />
+
+    @if (loading()) {
+      <div class="flex flex-col gap-[16px]" role="status" aria-label="Loading group settings" data-testid="group-settings-loading">
+        <lfx-ui-skeleton height="40px" />
+        <lfx-ui-skeleton height="88px" />
+        <lfx-ui-skeleton height="160px" />
+      </div>
+    } @else if (loadFailed()) {
+      <lfx-ui-note variant="error" announce data-testid="group-settings-load-failed">
+        Couldn’t load this group’s settings.
+        <lfx-ui-button note-action variant="secondary" (click)="load()" data-testid="group-settings-retry">Retry</lfx-ui-button>
+      </lfx-ui-note>
+    } @else {
+      <div class="contents" [formGroup]="form">
+        @if (activeTab() === 'general') {
+          <div class="flex flex-col gap-[24px]" role="tabpanel" id="group-settings-panel-general" aria-labelledby="group-settings-tab-general">
+            <section class="flex flex-col gap-[20px]" aria-labelledby="group-settings-general-title" data-testid="group-settings-general">
+              <div class="flex flex-col gap-[4px]">
+                <h3 id="group-settings-general-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">General</h3>
+                <p class="m-0 text-[12px] leading-[16px] text-gray-500">Name, purpose and where this group sits in the project.</p>
+              </div>
+              <lfx-ui-input
+                label="Group name"
+                placeholder="Enter group name"
+                required
+                [maxlength]="nameMaxLength"
+                [error]="nameError()"
+                formControlName="name"
+                data-testid="group-settings-name" />
+              <lfx-ui-textarea
+                label="Description (optional)"
+                placeholder="Describe the group's purpose and scope"
+                [maxlength]="2000"
+                [hint]="descriptionCount() + '/2000'"
+                formControlName="description"
+                data-testid="group-settings-description" />
+              <div class="grid grid-cols-1 gap-[16px] min-[560px]:grid-cols-2">
+                <lfx-ui-select label="Group type" placeholder="Select type" formControlName="category" data-testid="group-settings-type">
+                  @for (option of categoryOptions(); track option.value) {
+                    <lfx-ui-option [value]="option.value" [label]="option.label" />
+                  }
+                </lfx-ui-select>
+                <lfx-ui-select
+                  label="Parent group (optional)"
+                  prefixIcon="fa-light fa-sitemap"
+                  [error]="parentLoadFailed() ? 'Couldn’t load this project’s groups.' : ''"
+                  formControlName="parent_uid"
+                  data-testid="group-settings-parent">
+                  @for (option of parentOptions(); track option.value) {
+                    <lfx-ui-option
+                      [value]="option.value ?? ''"
+                      [label]="option.label"
+                      [icon]="option.value ? 'fa-light fa-people-group' : 'fa-light fa-minus'" />
+                  }
+                </lfx-ui-select>
+              </div>
+            </section>
+
+            <section class="flex flex-col gap-[20px] border-t border-gray-200 pt-[24px]" aria-labelledby="group-settings-visibility-title">
+              <div class="flex flex-col gap-[4px]">
+                <h3 id="group-settings-visibility-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">Member visibility</h3>
+                <p class="m-0 text-[12px] leading-[16px] text-gray-500">Controls what members can see about each other. Managers always see the full roster.</p>
+              </div>
+              <lfx-ui-choicebox-group
+                ariaLabel="Member profile visibility"
+                [columns]="2"
+                formControlName="member_visibility"
+                data-testid="group-settings-visibility">
+                @for (choice of visibilities; track choice.value) {
+                  <lfx-ui-choicebox
+                    controlPosition="end"
+                    [value]="choice.value"
+                    [label]="choice.label"
+                    [description]="choice.description"
+                    [icon]="choice.icon"
+                    [checkedIcon]="choice.checkedIcon"
+                    [iconTone]="choice.tone"
+                    [attr.data-testid]="'group-settings-visibility-' + choice.value" />
+                }
+              </lfx-ui-choicebox-group>
+            </section>
+
+            <section class="flex flex-col gap-[20px] border-t border-gray-200 pt-[24px]" aria-labelledby="group-settings-join-title">
+              <div class="flex flex-col gap-[4px]">
+                <h3 id="group-settings-join-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">How can people join the group?</h3>
+                <p class="m-0 text-[12px] leading-[16px] text-gray-500">Choose how new members get in. You can change this at any time.</p>
+              </div>
+              <lfx-ui-choicebox-group ariaLabel="Join mode" [columns]="2" formControlName="join_mode" data-testid="group-settings-join-mode">
+                @for (choice of joinModes; track choice.value) {
+                  <lfx-ui-choicebox
+                    [value]="choice.value"
+                    [label]="choice.label"
+                    [description]="choice.description"
+                    [icon]="choice.icon"
+                    [checkedIcon]="choice.checkedIcon"
+                    [iconTone]="choice.tone"
+                    [attr.data-testid]="'group-settings-join-mode-' + choice.value" />
+                }
+              </lfx-ui-choicebox-group>
+            </section>
+
+            <section class="flex flex-col gap-[20px] border-t border-gray-200 pt-[24px]" aria-labelledby="group-settings-delete-title">
+              <div class="flex flex-col gap-[4px]">
+                <h3 id="group-settings-delete-title" class="m-0 text-[16px] font-medium leading-[24px] text-red-700">Delete group</h3>
+                <p class="m-0 text-[12px] leading-[16px] text-gray-500">
+                  Permanently deletes this group and all associated data, including meetings, votes, surveys and member records. This can't be undone.
+                </p>
+              </div>
+              <lfx-ui-button
+                class="self-start"
+                variant="danger-tertiary"
+                icon="fa-light fa-trash"
+                [disabled]="saving() || listsBusy()"
+                (click)="requestDelete()"
+                data-testid="group-settings-delete"
+                >Delete Group</lfx-ui-button
+              >
+            </section>
+          </div>
+        } @else if (activeTab() === 'features') {
+          <section
+            class="flex flex-col gap-[12px]"
+            role="tabpanel"
+            id="group-settings-panel-features"
+            aria-labelledby="group-settings-tab-features"
+            data-testid="group-settings-features-panel">
+            <div class="flex flex-col gap-[4px]">
+              <h3 class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">Group features</h3>
+              <p class="m-0 text-[12px] leading-[16px] text-gray-500">Turn capabilities on or off for this group.</p>
+            </div>
+            <lfx-group-feature-toggles [form]="form" [category]="category()" testIdPrefix="group-settings" />
+          </section>
+        }
+
+        <!-- Kept while hidden, so the mailing lists and their pending changes survive a tab switch; `flex` would override [hidden]. -->
+        @if (channelsShown() && committee(); as group) {
+          <div
+            class="flex-col gap-[24px]"
+            role="tabpanel"
+            id="group-settings-panel-channels"
+            aria-labelledby="group-settings-tab-channels"
+            [class.flex]="activeTab() === 'channels'"
+            [class.hidden]="activeTab() !== 'channels'"
+            data-testid="group-settings-channels-panel">
+            <section class="flex flex-col gap-[20px]" aria-labelledby="group-settings-lists-title">
+              <div class="flex flex-col gap-[4px]">
+                <h3 id="group-settings-lists-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">Mailing lists</h3>
+                <p class="m-0 text-[12px] leading-[16px] text-gray-500">Members are auto-subscribed to every associated list.</p>
+              </div>
+              <lfx-group-mailing-lists [group]="group" [locked]="saving()" />
+            </section>
+
+            <section class="flex flex-col gap-[20px] border-t border-gray-200 pt-[24px]" aria-labelledby="group-settings-links-title">
+              <div class="flex flex-col gap-[4px]">
+                <h3 id="group-settings-links-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">Chat &amp; links</h3>
+                <p class="m-0 text-[12px] leading-[16px] text-gray-500">Shown in the group’s Channels panel.</p>
+              </div>
+              <lfx-ui-input
+                label="Chat channel (optional)"
+                type="url"
+                placeholder="https://slack.com/... or https://discord.gg/..."
+                prefixIcon="fa-light fa-comments"
+                hint="Slack or Discord channel URL."
+                [error]="chatError()"
+                [maxlength]="chatMaxLength"
+                formControlName="chat_channel"
+                (focusout)="trimLink('chat_channel')"
+                data-testid="group-settings-chat" />
+              <lfx-ui-input
+                label="Repository (optional)"
+                type="url"
+                placeholder="GitHub, GitLab, or other repository URL"
+                prefixIcon="fa-light fa-code-branch"
+                [error]="repositoryError()"
+                formControlName="repository"
+                (focusout)="trimLink('repository')"
+                data-testid="group-settings-repository" />
+              <lfx-ui-input
+                label="Website (optional)"
+                type="url"
+                placeholder="https://"
+                prefixIcon="fa-light fa-globe"
+                [error]="websiteError()"
+                formControlName="website"
+                (focusout)="trimLink('website')"
+                data-testid="group-settings-website" />
+            </section>
+
+            @if (webhookEnabled()) {
+              <section
+                class="flex flex-col gap-[12px] border-t border-gray-200 pt-[24px]"
+                aria-labelledby="group-settings-webhook-title"
+                data-testid="group-settings-webhook">
+                <div class="flex flex-col gap-[4px]">
+                  <h3 id="group-settings-webhook-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">Slack incoming webhook</h3>
+                  <p class="m-0 text-[12px] leading-[16px] text-gray-500">Send the weekly brief to a Slack channel with one click.</p>
+                </div>
+                @if (webhookInputVisible()) {
+                  <!-- The URL is a credential: never read back, and masked in Session Replay. -->
+                  <lfx-ui-input
+                    ariaLabel="Slack incoming webhook URL"
+                    type="url"
+                    placeholder="https://hooks.slack.com/services/..."
+                    prefixIcon="fa-brands fa-slack"
+                    autocomplete="off"
+                    data-dd-privacy="mask"
+                    [error]="webhookError()"
+                    formControlName="chat_webhook_url"
+                    (focusout)="trimLink('chat_webhook_url')"
+                    data-testid="group-settings-webhook-input" />
+                  @if (webhookRemovalStaged()) {
+                    <p class="m-0 text-[12px] leading-[16px] text-amber-700" role="status" data-testid="group-settings-webhook-removal">
+                      The webhook is removed when you save. Enter a new URL to replace it, or Cancel to keep it.
+                    </p>
+                  }
+                  @if (webhookConfigured()) {
+                    <lfx-ui-button
+                      class="self-start"
+                      variant="secondary"
+                      size="small"
+                      [disabled]="saving()"
+                      (click)="cancelWebhookEdit()"
+                      data-testid="group-settings-webhook-cancel"
+                      >Cancel</lfx-ui-button
+                    >
+                  }
+                } @else {
+                  <div class="flex items-center justify-between gap-[12px]" data-testid="group-settings-webhook-configured">
+                    <lfx-ui-badge tone="success" dot="success">Configured</lfx-ui-badge>
+                    <span class="flex gap-[6px]">
+                      <lfx-ui-button
+                        variant="secondary"
+                        size="small"
+                        [disabled]="impersonating() || saving()"
+                        (click)="webhookEditing.set(true)"
+                        data-testid="group-settings-webhook-replace"
+                        >Replace</lfx-ui-button
+                      >
+                      <lfx-ui-button
+                        variant="danger-tertiary"
+                        size="small"
+                        [disabled]="impersonating() || saving()"
+                        (click)="removeWebhook()"
+                        data-testid="group-settings-webhook-remove"
+                        >Remove</lfx-ui-button
+                      >
+                    </span>
+                  </div>
+                }
+                @if (impersonating()) {
+                  <p class="m-0 text-[12px] leading-[16px] text-gray-500" data-testid="group-settings-webhook-impersonating">
+                    Configuring the Slack webhook is unavailable while impersonating another user.
+                  </p>
+                }
+              </section>
+            }
+          </div>
+        }
+      </div>
+    }
+
+    <ng-container drawerFooter>
+      <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="cancel()" data-testid="group-settings-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button
+        variant="primary"
+        [disabled]="loading() || loadFailed() || listsBusy()"
+        [loading]="saving()"
+        (click)="save()"
+        data-testid="group-settings-save"
+        >Save Changes</lfx-ui-button
+      >
+    </ng-container>
+  </lfx-ui-drawer>
+</ng-template>
+
+<ng-template #discardDialog let-ref="dialogRef">
+  <lfx-ui-modal size="sm" heading="Discard your changes?" subtitle="Your unsaved settings will be lost." data-testid="group-settings-discard">
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="ref.close(false)" data-testid="group-settings-discard-cancel">Keep Editing</lfx-ui-button>
+      <lfx-ui-button variant="danger" (click)="ref.close(true)" data-testid="group-settings-discard-confirm">Discard</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>

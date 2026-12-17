@@ -29,7 +29,6 @@ import {
   Meeting,
   MeetingRegistrant,
   MeetingRsvp,
-  MyFormationItemRow,
   PastMeeting,
   PastMeetingParticipant,
   PastMeetingRecording,
@@ -54,15 +53,16 @@ import {
   Vote,
 } from '@lfx-one/shared/interfaces';
 import {
-  buildFormationItemActions,
   buildInvitationActions,
   codePointLength,
   getCurrentOrNextOccurrence,
   getLargestSessionShareUrl,
   getPastMeetingSummaryContent,
   getSurveyDisplayStatus,
-  hasMeetingEnded,
+  getUpcomingMeetingStartTime,
   isMeetingInviteResponsesEnabled,
+  isMeetingStillUpcoming,
+  isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
@@ -87,7 +87,6 @@ import { fetchCurrentUserVoteResponses, getParentVoteId } from '../helpers/vote-
 import { getEffectiveEmail, getUsernameFromAuth, isImpersonating, stripAuthPrefix } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
 import { CommitteeService } from './committee.service';
-import { formationService } from './formation.service';
 import { logger } from './logger.service';
 import { MeetingService } from './meeting.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
@@ -588,12 +587,7 @@ export class UserService {
           const durationMinutes = parseToInt(meeting.duration) ?? 0;
           return now < startMs + durationMinutes * 60 * 1000;
         })
-      : normalizedMeetings.filter((meeting) => {
-          if (meeting.occurrences && meeting.occurrences.length > 0) {
-            return meeting.occurrences.some((occurrence) => occurrence.status !== 'cancel' && !hasMeetingEnded(meeting, occurrence));
-          }
-          return !hasMeetingEnded(meeting);
-        });
+      : normalizedMeetings.filter((meeting) => isMeetingStillUpcoming(meeting));
 
     // Sort by the next active occurrence so recurring meetings — whose meeting.start_time is the
     // series start (often in the past) — are ordered by when the user will actually attend next.
@@ -601,8 +595,12 @@ export class UserService {
     const sortedMeetings = [...upcomingMeetings].sort((a, b) => {
       const occurrenceA = getCurrentOrNextOccurrence(a);
       const occurrenceB = getCurrentOrNextOccurrence(b);
-      const timeA = occurrenceA ? new Date(occurrenceA.start_time).getTime() : new Date(a.start_time).getTime();
-      const timeB = occurrenceB ? new Date(occurrenceB.start_time).getTime() : new Date(b.start_time).getTime();
+      // getUpcomingMeetingStartTime falls back through next_occurrence_start_time before the series' own
+      // start_time, which can be months in the past for a long-running recurring meeting — sorting on the
+      // raw start_time here would sink such a series to the top instead of its true place (#7209 review:
+      // cursor/Bugbot, greptile-apps, copilot-pull-request-reviewer).
+      const timeA = new Date(getUpcomingMeetingStartTime(a, occurrenceA) ?? a.start_time).getTime();
+      const timeB = new Date(getUpcomingMeetingStartTime(b, occurrenceB) ?? b.start_time).getTime();
       return timeA - timeB;
     });
 
@@ -1194,8 +1192,44 @@ export class UserService {
     };
 
     // Read-first upsert: only the preference's Value changes; AppName/Name/Type/System are preserved.
+    // The dedup lives here (not in fetchVisibilityPreference) so it only runs on the write path —
+    // the read-only GET stays safe during impersonation (lfx-self-serve-ops#2459 review feedback).
     const applySections = async (): Promise<string | null> => {
-      const existing = await this.fetchVisibilityPreference(req, sfid, 'update_profile_visibility');
+      const matches = await this.fetchVisibilityPreferences(req, sfid, 'update_profile_visibility');
+
+      if (matches.length > 1) {
+        // Sort by ID for a deterministic survivor across concurrent requests.
+        matches.sort((a, b) => a.ID.localeCompare(b.ID));
+
+        logger.warning(req, 'update_profile_visibility', 'Duplicate visibility preferences detected; removing extras', {
+          sfid,
+          kept_id: matches[0].ID,
+          duplicate_ids: matches.slice(1).map((p) => p.ID),
+        });
+
+        const deleteBaseUrl = getUserServiceBaseUrl('delete_duplicate_visibility_preference', 'user_service');
+        const results = await Promise.allSettled(
+          matches.slice(1).map((dup) =>
+            gatewayFetch<unknown>(req, `${deleteBaseUrl}/users/${encodeURIComponent(sfid)}/preferences/${encodeURIComponent(dup.ID)}`, {
+              operation: 'delete_duplicate_visibility_preference',
+              service: 'user_service',
+              errorMessage: 'Duplicate visibility preference deletion failed',
+              errorCode: 'VISIBILITY_PREFERENCE_DELETE_FAILED',
+              method: 'DELETE',
+            })
+          )
+        );
+        results.forEach((r, i) => {
+          if (r.status === 'rejected') {
+            logger.warning(req, 'delete_duplicate_visibility_preference', 'Failed to delete duplicate visibility preference', {
+              sfid,
+              duplicate_id: matches[i + 1].ID,
+            });
+          }
+        });
+      }
+
+      const existing = matches[0] ?? null;
       return this.upsertVisibilityPreference(req, sfid, existing, value);
     };
 
@@ -1295,15 +1329,19 @@ export class UserService {
       });
   }
 
-  /** Looks up the recording share URL and primary AI summary of each past meeting occurrence; no ids issues no requests. */
+  /** Looks up the recording and primary AI summary of each past meeting occurrence; no ids issues no requests. */
   private fetchPastMeetingArtifactMaps(
     req: Request,
     operation: string,
     pastMeetingIds: string[]
-  ): Promise<[Map<string, string | null>, Map<string, PastMeetingSummary | null>]> {
+  ): Promise<[Map<string, PastMeetingRecording | null>, Map<string, PastMeetingSummary | null>]> {
     return Promise.all([
-      this.fetchPastMeetingArtifacts<PastMeetingRecording, string | null>(req, operation, 'v1_past_meeting_recording', pastMeetingIds, ([recording]) =>
-        getLargestSessionShareUrl(recording ?? null)
+      this.fetchPastMeetingArtifacts<PastMeetingRecording, PastMeetingRecording | null>(
+        req,
+        operation,
+        'v1_past_meeting_recording',
+        pastMeetingIds,
+        ([recording]) => recording ?? null
       ),
       // selectPrimaryPastMeetingSummary reads only `data` from each item.
       this.fetchPastMeetingArtifacts<PastMeetingSummary, PastMeetingSummary | null>(req, operation, 'v1_past_meeting_summary', pastMeetingIds, (summaries) =>
@@ -1315,16 +1353,24 @@ export class UserService {
   /** Writes looked-up artifacts onto past meetings by `meeting_and_occurrence_id`; ids missing from a map stay undefined. */
   private applyPastMeetingArtifacts(
     meetings: PastMeeting[],
-    recordingUrls: Map<string, string | null>,
+    recordings: Map<string, PastMeetingRecording | null>,
     primarySummaries: Map<string, PastMeetingSummary | null>
   ): void {
     for (const meeting of meetings) {
       const key = meeting.meeting_and_occurrence_id ?? meeting.id;
-      const recordingUrl = recordingUrls.get(key);
-      meeting.has_recording = recordingUrl === undefined ? undefined : recordingUrl !== null;
+      const recording = recordings.get(key);
+      // An organizer's deletion leaves a tombstone record, so the home list can say so instead of dropping the button.
+      const recordingDeleted = isPastMeetingArtifactDeleted(recording);
+      if (recordingDeleted) meeting.recording_deleted = true;
+      const recordingUrl = recording === undefined || recordingDeleted ? undefined : getLargestSessionShareUrl(recording);
+      meeting.has_recording = recording === undefined ? undefined : !!recordingUrl;
       // Sent with the feed so the home page copies it within the click (Safari drops clipboard access after an await).
       if (recordingUrl) meeting.recording_share_url = recordingUrl;
-      meeting.has_ai_summary = primarySummaries.has(key) ? getPastMeetingSummaryContent(meeting, primarySummaries.get(key)) !== null : undefined;
+      const summaryDeleted = isPastMeetingArtifactDeleted(primarySummaries.get(key));
+      if (summaryDeleted) meeting.ai_summary_deleted = true;
+      meeting.has_ai_summary = primarySummaries.has(key)
+        ? !summaryDeleted && getPastMeetingSummaryContent(meeting, primarySummaries.get(key)) !== null
+        : undefined;
       // Only an organizer gets a summary that awaits approval, so the flag never reaches an invitee.
       const summary = meeting.has_ai_summary ? primarySummaries.get(key) : null;
       if (summary) {
@@ -1451,7 +1497,9 @@ export class UserService {
     }
   }
 
-  /** PATCH an existing `visibility` preference's `Value`, preserving AppName/Name/Type/System. */
+  /** PATCH an existing `visibility` preference's `Value`. Only mutable fields are sent — omitting
+   *  `Name`/`AppName` avoids the upstream duplicate-name validation that 409s when stale duplicate
+   *  preference rows exist for the same user (lfx-self-serve-ops#2459). */
   private async patchVisibilityPreference(req: Request, sfid: string, existing: UserServicePreference, value: string): Promise<string> {
     const baseUrl = getUserServiceBaseUrl('update_profile_visibility', 'user_service');
     await gatewayFetch<unknown>(req, `${baseUrl}/users/${encodeURIComponent(sfid)}/preferences/${encodeURIComponent(existing.ID)}`, {
@@ -1460,7 +1508,7 @@ export class UserService {
       errorMessage: 'Visibility preference update failed',
       errorCode: 'VISIBILITY_PREFERENCE_UPDATE_FAILED',
       method: 'PATCH',
-      body: { AppName: existing.AppName, Name: existing.Name, Type: existing.Type, System: existing.System, Value: value },
+      body: { Type: existing.Type, System: existing.System, Value: value },
     });
     return existing.ID;
   }
@@ -1473,9 +1521,15 @@ export class UserService {
    * target's token while impersonating.
    */
   private async fetchVisibilityPreference(req: Request, sfid: string, operation: string, bearerToken?: string): Promise<UserServicePreference | null> {
+    const matches = await this.fetchVisibilityPreferences(req, sfid, operation, bearerToken);
+    return matches[0] ?? null;
+  }
+
+  /** Returns all matching `visibility`/`myprofile` preference rows (usually 0 or 1; >1 means duplicates). */
+  private async fetchVisibilityPreferences(req: Request, sfid: string, operation: string, bearerToken?: string): Promise<UserServicePreference[]> {
     const baseUrl = getUserServiceBaseUrl(operation, 'user_service');
     // Upstream $filter values are unquoted (`Name eq visibility`) — quoting matches nothing. A failed
-    // filter returns everything, so the find below (by AppName+Name, the uniqueness key) is the real guard.
+    // filter returns everything, so the filter below (by AppName+Name, the uniqueness key) is the real guard.
     const filter = encodeURIComponent(`Name eq ${VISIBILITY_PREFERENCE_NAME}`);
     const url = `${baseUrl}/users/${encodeURIComponent(sfid)}/preferences?$filter=${filter}`;
 
@@ -1489,7 +1543,7 @@ export class UserService {
       bearerToken,
     });
 
-    return list?.Data?.find((p) => p.Name === VISIBILITY_PREFERENCE_NAME && p.AppName === VISIBILITY_PREFERENCE_APP_NAME) ?? null;
+    return list?.Data?.filter((p) => p.Name === VISIBILITY_PREFERENCE_NAME && p.AppName === VISIBILITY_PREFERENCE_APP_NAME) ?? [];
   }
 
   /**
@@ -1591,7 +1645,7 @@ export class UserService {
     // Phase 1: surveys, meetings, pending votes, and Me-only review/assigned sources are independent —
     // issue them in parallel. Each source has its own `.catch` returning [] so one flaky source
     // can't wipe the whole list.
-    const [surveyRows, meetings, pendingVotes, pendingInvitations, formationItems, pendingApplications] = await Promise.all([
+    const [surveyRows, meetings, pendingVotes, pendingInvitations, pendingApplications] = await Promise.all([
       this.fetchPendingSurveyResponses(req, projectUid).catch((error) => {
         logger.warning(req, 'get_user_pending_actions', 'Failed to fetch surveys for pending actions', { err: error });
         return [] as SurveyResponseRecord[];
@@ -1614,23 +1668,6 @@ export class UserService {
           })
         : Promise.resolve([] as PendingInvitation[]),
 
-      // Formation checklist work assigned to the caller only belongs on the unscoped Me-lens path
-      // (GH-1956) — same rationale as pending invitations above. `username` may be null when the
-      // auth context can't resolve one; formation work has nothing to key off of in that case.
-      // `includeFormations: false` (PR #2444 review): this call only ever reads `.items` below —
-      // the My Formations page (#2753) issues its own separate request for `.formations` — so skip the
-      // formation-aggregate query and its join loop entirely rather than doing that work twice on
-      // every Me-lens page load.
-      isMeLens && username
-        ? formationService
-            .getMyFormationWork(req, username, { includeFormations: false })
-            .then((result) => result.items)
-            .catch((error) => {
-              logger.warning(req, 'get_user_pending_actions', 'Failed to fetch formation work for pending actions', { err: error });
-              return [] as MyFormationItemRow[];
-            })
-        : Promise.resolve([] as MyFormationItemRow[]),
-
       // Review authority comes from being on the group's own writer roster (not inherited writer access), not the caller's email identity.
       isMeLens
         ? this.committeeService.getManagedPendingApplications(req).catch((error) => {
@@ -1644,7 +1681,6 @@ export class UserService {
     const voteActions = this.transformVotesToActions(pendingVotes);
     const surveyActions = this.transformSurveysToActions(req, surveyRows);
     const invitationActions = this.transformInvitationsToActions(pendingInvitations);
-    const formationItemActions = this.transformFormationItemsToActions(formationItems);
     const applicationActions = this.transformApplicationsToActions(pendingApplications);
 
     // Phase 2: RSVP + registrant lookups only pay off when at least one in-window meeting
@@ -1665,10 +1701,9 @@ export class UserService {
     }
 
     // Order by actionability: pending invitations are the most actionable (someone is waiting on
-    // the user to join) and only ever appear on the Me lens, so they lead. Formation checklist
-    // items come next — assigned work with a due date is more actionable than an RSVP (GH-1956).
-    // Join applications follow assigned work. RSVPs and votes have closing windows next. Surveys are time-bounded by their cutoff.
-    return [...invitationActions, ...formationItemActions, ...applicationActions, ...rsvpActions, ...voteActions, ...surveyActions];
+    // the user to join) and only ever appear on the Me lens, so they lead. Formation checklist items are no longer a source (#7028).
+    // Join applications follow. RSVPs and votes have closing windows next. Surveys are time-bounded by their cutoff.
+    return [...invitationActions, ...applicationActions, ...rsvpActions, ...voteActions, ...surveyActions];
   }
 
   /**
@@ -2021,18 +2056,6 @@ export class UserService {
       applicationMessage: application.message,
       applicationSubmittedAt: application.created_at,
     }));
-  }
-
-  /**
-   * Transform formation checklist items assigned to the caller into pending action rows (GH-1956,
-   * Me lens only). `formationService.getMyFormationWork` already filters to open items
-   * (`isAssignedItemOpen` — never `done`/`skipped`) and to the calling username, so this is a
-   * straight structural mapping; the row shape itself lives in the shared package
-   * (`buildFormationItemActions`) so it's unit-testable without standing up Express, mirroring
-   * `transformInvitationsToActions` above.
-   */
-  private transformFormationItemsToActions(items: MyFormationItemRow[]): PendingActionItem[] {
-    return buildFormationItemActions(items);
   }
 
   /**

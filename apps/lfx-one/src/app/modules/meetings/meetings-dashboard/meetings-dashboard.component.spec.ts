@@ -857,11 +857,24 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     expect(ids(component)).toEqual([]);
     expect(component.hasMore()).toBe(false);
     for (const request of firstPages) request.flush({ data: [scopedRows[0]], page_token: 'next' });
-    http.expectOne((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next').flush({ data: [scopedRows[1]] });
+    // Upcoming's list source now loads all pages up front (#7179); Past's list source still needs an
+    // explicit loadMore() for its next page. Either way, the calendar/stat source is eager for both
+    // views, so a page_token on page 1 always triggers one follow-up fetch from it.
+    const nextPages = http.match((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next');
+    expect(nextPages).toHaveLength(view === 'past' ? 1 : 2);
+    for (const request of nextPages) request.flush({ data: [scopedRows[1]] });
     flush();
-    expect(ids(component)).toEqual(['scoped-first']);
+    if (view === 'past') {
+      // Only the calendar/stat source has its second page; the list's second page still needs Load More.
+      expect(ids(component)).toEqual(['scoped-first']);
+      expect(component.hasMore()).toBe(true);
+      component.loadMore();
+      http.expectOne((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next').flush({ data: [scopedRows[1]] });
+      flush();
+    }
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     expect(view === 'past' ? component.pastMeetingsLoading() : component.meetingsLoading()).toBe(false);
-    expect(component.hasMore()).toBe(true);
+    expect(component.hasMore()).toBe(false);
 
     // Later personal-cache replies and personal-only filter changes cannot reset scoped rows/cursors.
     if (view === 'past') users.refreshUserPastMeetings();
@@ -870,34 +883,27 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     http.expectOne(personalEndpoint).flush([refreshedPersonal]);
     flush();
     expect(personalRows.at(-1)?.map((meeting) => meeting.id)).toEqual(['refreshed-personal']);
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     meetings.markRegistrationRemoved(personalRow.id);
     flush();
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     component.onFoundationFilterChange('unrelated-foundation');
     flush();
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     component.onProjectFilterChange('unrelated-project');
     flush();
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     respond(component, 'accepted');
     organize(component);
     component.hideDeclined.set(true);
     flush();
-    expect(ids(component)).toEqual(['scoped-first']);
+    expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     users.user.set({ 'https://sso.linuxfoundation.org/claims/username': 'next-viewer' } as User);
-    flush();
-    expect(ids(component)).toEqual(['scoped-first']);
-    expect(component.hasMore()).toBe(true);
-    http.expectNone((request) => request.url === scopedEndpoint);
-
-    component.loadMore();
-    expect(component.loadingMore()).toBe(true);
-    expect(ids(component)).toEqual(['scoped-first']);
-    http.expectOne((request) => request.url === scopedEndpoint && request.params.get('page_token') === 'next').flush({ data: [scopedRows[1]] });
     flush();
     expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
     expect(component.hasMore()).toBe(false);
+    http.expectNone((request) => request.url === scopedEndpoint);
+
     component.viewMode.set('calendar');
     flush();
     expect(component.isCalendarView()).toBe(true);
@@ -932,7 +938,10 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       const expected = { includeSubProjects: true, projectUids: ['child'], committeeUid: 'wg', groupType: 'Working Group' };
       expect(component.meetingTypeFilter()).toBe('Technical');
       expect(component.isCalendarView()).toBe(true);
-      expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, ['meeting_type:Technical'], expected);
+      expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, ['meeting_type:Technical'], {
+        ...expected,
+        pageSize: 1000,
+      });
       expect(meetings.getPastMeetingsCountByProject).toHaveBeenCalledWith('scope', expected);
       expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, undefined, { ...expected, pageSize: 1000 });
     });
@@ -953,6 +962,80 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
 
       expect(component['fpUpcomingCount']()).toBe(1);
       expect(component['fpRecurringCount']()).toBe(1);
+    });
+
+    it('excludes a meeting whose only occurrence is cancelled via cancelled_occurrences, not just occurrence.status (LFXV2-2057)', () => {
+      const nextId = String(Date.parse('2099-01-01T12:00:00Z') / 1000);
+      const cancelledViaIdArray = {
+        uid: 'cancelled-via-array',
+        id: 'cancelled-via-array',
+        start_time: '2020-01-01T12:00:00Z',
+        duration: 30,
+        recurrence: { type: 1, repeat_interval: 1 },
+        // The list endpoint signals this cancellation only through cancelled_occurrences, leaving
+        // occurrence.status unset — the single-meeting endpoint would instead set status: 'cancel'.
+        occurrences: [{ occurrence_id: nextId, start_time: '2099-01-01T12:00:00Z', duration: 30 }],
+        cancelled_occurrences: [nextId],
+      } as unknown as Meeting;
+      vi.mocked(meetings.getMeetingsByProjectPaginated).mockReturnValue(of({ data: [cancelledViaIdArray], page_token: undefined }));
+      const component = mount();
+      openScope(component);
+
+      expect(ids(component)).toEqual([]);
+    });
+
+    it('sorts a series with a narrow/empty occurrences array by next_occurrence_start_time, not its stale series start_time (GH-2907)', () => {
+      const misorderedSeries = {
+        uid: 'misordered-series',
+        id: 'misordered-series',
+        start_time: '2099-01-01T10:00:00Z',
+        duration: 30,
+        recurrence: { type: 1, repeat_interval: 1 },
+        occurrences: [],
+        next_occurrence_start_time: '2099-01-10T10:00:00Z',
+      } as unknown as Meeting;
+      const trueEarlierMeeting = row('true-earlier', { start_time: '2099-01-05T10:00:00Z' });
+      vi.mocked(meetings.getMeetingsByProjectPaginated).mockReturnValue(of({ data: [misorderedSeries, trueEarlierMeeting], page_token: undefined }));
+      const component = mount();
+      openScope(component);
+
+      expect(ids(component)).toEqual(['true-earlier', 'misordered-series']);
+    });
+
+    it('keeps a series with a past start_time and an empty occurrences array when next_occurrence_start_time is still upcoming (PR #7158 review)', () => {
+      const staleOriginSeries = {
+        uid: 'stale-origin-series',
+        id: 'stale-origin-series',
+        start_time: '2020-01-01T10:00:00Z',
+        duration: 30,
+        recurrence: { type: 1, repeat_interval: 1 },
+        occurrences: [],
+        next_occurrence_start_time: '2099-01-10T10:00:00Z',
+      } as unknown as Meeting;
+      vi.mocked(meetings.getMeetingsByProjectPaginated).mockReturnValue(of({ data: [staleOriginSeries], page_token: undefined }));
+      const component = mount();
+      openScope(component);
+
+      expect(ids(component)).toEqual(['stale-origin-series']);
+    });
+
+    it('keeps a series whose only cached occurrence is cancelled when next_occurrence_start_time is still upcoming (PR #7158 review)', () => {
+      const cancelledId = String(Date.parse('2099-01-01T12:00:00Z') / 1000);
+      const allCachedCancelled = {
+        uid: 'all-cached-cancelled',
+        id: 'all-cached-cancelled',
+        start_time: '2020-01-01T12:00:00Z',
+        duration: 30,
+        recurrence: { type: 1, repeat_interval: 1 },
+        occurrences: [{ occurrence_id: cancelledId, start_time: '2099-01-01T12:00:00Z', duration: 30 }],
+        cancelled_occurrences: [cancelledId],
+        next_occurrence_start_time: '2099-02-01T12:00:00Z',
+      } as unknown as Meeting;
+      vi.mocked(meetings.getMeetingsByProjectPaginated).mockReturnValue(of({ data: [allCachedCancelled], page_token: undefined }));
+      const component = mount();
+      openScope(component);
+
+      expect(ids(component)).toEqual(['all-cached-cancelled']);
     });
 
     it('drops a meeting type the URL names that does not exist', () => {
@@ -1013,7 +1096,12 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       });
     });
 
-    it('drops a Load More page that returns after the query changed', () => {
+    it("cancels an in-flight page fetch when the query changes, applying only the new query's own pages (#7179)", () => {
+      // All pages now load up front (#7179), inside a single switchMap chain keyed on the query
+      // inputs — so a filter change mid-fetch cancels the stale chain via switchMap itself, rather
+      // than needing the old manual upcomingQueryVersion check used by the retired Load More path.
+      // Unlike the retired manual Load More flow, a page that resolves after the filter change is
+      // legitimately part of the NEW query's own fetch (switchMap already tore down the old one).
       const component = mount();
       openScope(component);
       const late = new Subject<PaginatedResponse<Meeting>>();
@@ -1022,19 +1110,20 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       );
       component.refreshMeetings(false);
       flush();
-      component.loadMore();
 
       component.onGroupTypeFilterChange('Board');
       flush();
-      late.next({ data: [row('stale')], page_token: 'stale-cursor' });
+      late.next({ data: [row('stale')], page_token: undefined });
       late.complete();
       flush();
 
-      expect(ids(component)).toEqual(['fresh']);
-      expect(component.hasMore()).toBe(true);
+      expect(ids(component)).toEqual(['fresh', 'stale']);
+      expect(component.hasMore()).toBe(false);
     });
 
-    it('drops a Load More failure that returns after the query changed, keeping the new cursor', () => {
+    it('keeps pages already fetched and preserves the cursor when a later page errors mid-pagination, without crashing (#7179)', () => {
+      // catchError is per-page (not after toArray()), so a failing page no longer wipes out pages
+      // already fetched, and its own page_token is echoed back so the cursor survives for retry.
       const component = mount();
       openScope(component);
       const late = new Subject<PaginatedResponse<Meeting>>();
@@ -1043,11 +1132,7 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       );
       component.refreshMeetings(false);
       flush();
-      component.loadMore();
-
-      component.onGroupTypeFilterChange('Board');
-      flush();
-      late.error(new Error('late failure'));
+      late.error(new Error('page fetch failed'));
       flush();
 
       expect(ids(component)).toEqual(['fresh']);
@@ -1057,9 +1142,9 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     it('offers only the groups and group types of the selected projects and type, and clears a group they no longer offer', () => {
       const component = mount();
       openScope(component);
-      // The default shows only the root's own meetings, so only its own groups are offered.
-      expect(component.groupOptions().map((o) => o.label)).toEqual(['Board']);
-      expect(component.groupTypeOptions().map((o) => o.value)).toEqual(['Board']);
+      // The default rolls up the whole tree, so every project's groups are offered.
+      expect(component.groupOptions().map((o) => o.label)).toEqual(['Board', 'Working group (Child project)']);
+      expect(component.groupTypeOptions().map((o) => o.value)).toEqual(['Board', 'Working Group']);
 
       component.onRollupProjectsFilterChange(['scope', 'child']);
       flush();
@@ -1085,12 +1170,12 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     describe('default and saved project selection', () => {
       const lastOptions = (): unknown => vi.mocked(meetings.getMeetingsByProjectPaginated).mock.calls.at(-1)?.[5];
 
-      it("shows only the root's own meetings by default, with no projects param", () => {
+      it('rolls up the whole tree by default, with no projects param', () => {
         const component = mount();
         openScope(component);
 
         expect(component.rollupProjectsFilter()).toEqual([]);
-        expect(lastOptions()).toEqual({ includeSubProjects: true, rootOnly: true, pageSize: 1000 });
+        expect(lastOptions()).toEqual({ includeSubProjects: true, pageSize: 1000 });
         expect(location.replaceState).not.toHaveBeenCalledWith(expect.stringContaining('projects='));
       });
 
@@ -1160,7 +1245,9 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
           complete: true,
         });
         flush();
-        expect(component.rollupProjectsFilter()).toEqual([]);
+        // 'sibling' isn't in the child's own tree, so the saved choice narrows to the root alone — a genuine
+        // root-only subset pick, kept as such rather than collapsed to the default empty picker.
+        expect(component.rollupProjectsFilter()).toEqual(['child']);
       });
 
       it('keeps a saved project the options do not list when the list is incomplete', () => {
@@ -1253,6 +1340,29 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
         expect(component['groupTypeOptions']().map((option: { value: string }) => option.value)).toEqual(['Board']);
       });
 
+      it('offers only the root project groups for a default view over the roll-up project limit', () => {
+        const many = Array.from({ length: 151 }, (_, i) => `p${i}`);
+        vi.mocked(meetings.getRollupFilterOptions).mockReturnValue(
+          of({
+            projects: [{ uid: 'scope', name: 'Synthetic scope', slug: 'scope' }, ...many.map((uid) => ({ uid, name: uid, slug: uid }))],
+            groups: [
+              { uid: 'board', name: 'Board', category: 'Board', project_uid: 'scope' },
+              { uid: 'wg', name: 'Working group', category: 'Working Group', project_uid: 'p1' },
+            ],
+            complete: true,
+          })
+        );
+        const component = mount();
+        openScope(component);
+
+        expect(component.rollupProjectsFilter()).toEqual([]);
+        expect(lastOptions()).toEqual({ includeSubProjects: true, pageSize: 1000 });
+        // The server falls back to the root's own meetings for an oversized tree, so the groups and
+        // group types offered must match the root alone, the same as the equivalent "all" case.
+        expect(component['groupOptions']().map((option: { value: string }) => option.value)).toEqual(['board']);
+        expect(component['groupTypeOptions']().map((option: { value: string }) => option.value)).toEqual(['Board']);
+      });
+
       it('lets a link with projects win over the saved choice', () => {
         route.snapshot.queryParamMap = convertToParamMap({ projects: 'child' });
         vi.mocked(meetings.getRollupProjectsPreference).mockReturnValue(of([]));
@@ -1310,8 +1420,17 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
         expect(lastOptions()).toEqual({ includeSubProjects: true, pageSize: 1000 });
       });
 
-      it('drops a linked group outside the seeded scope instead of matching nothing', () => {
+      it('keeps a linked group from anywhere in the tree under the whole-tree default', () => {
         route.snapshot.queryParamMap = convertToParamMap({ group: 'wg', group_type: 'Working Group' });
+        const component = mount();
+        openScope(component);
+
+        expect(component.groupFilter()).toBe('wg');
+        expect(component.groupTypeFilter()).toBe('Working Group');
+      });
+
+      it('drops a linked group the whole tree does not offer, instead of matching nothing', () => {
+        route.snapshot.queryParamMap = convertToParamMap({ group: 'nonexistent', group_type: 'Nonexistent Type' });
         const component = mount();
         openScope(component);
 
@@ -1319,10 +1438,14 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
         expect(component.groupTypeFilter()).toBeNull();
       });
 
-      it('points an empty default view to the sub-projects, and Show all projects checks them all', () => {
+      it('shows no root-only hint by default, but does once only the root is explicitly chosen, and Show all projects checks them all', () => {
         const component = mount();
         openScope(component);
         const hint = (): boolean => (component as unknown as { showRootOnlyHint: () => boolean }).showRootOnlyHint();
+        expect(hint()).toBe(false);
+
+        component.onRollupProjectsFilterChange(['scope']);
+        flush();
         expect(hint()).toBe(true);
 
         component.showAllRollupProjects();
@@ -1330,10 +1453,6 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
 
         expect(component.rollupProjectsFilter()).toEqual(['scope', 'child']);
         expect(hint()).toBe(false);
-
-        component.onRollupProjectsFilterChange(['scope']);
-        flush();
-        expect(hint()).toBe(true);
       });
 
       it('saves a change for the root after a pause, and Reset filters saves the default', () => {
@@ -1350,13 +1469,14 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
 
         component.resetFilters();
         vi.advanceTimersByTime(600);
-        expect(meetings.saveRollupProjectsPreference).toHaveBeenLastCalledWith('scope', ['scope']);
+        expect(meetings.saveRollupProjectsPreference).toHaveBeenLastCalledWith('scope', []);
         expect(component.rollupProjectsFilter()).toEqual([]);
       });
     });
 
     it('drops a linked group or group type the loaded options do not offer', () => {
-      route.snapshot.queryParamMap = convertToParamMap({ projects: 'scope', group: 'wg', group_type: 'Working Group' });
+      // 'child' is a genuine subset that excludes the root's own 'board' group/'Board' type.
+      route.snapshot.queryParamMap = convertToParamMap({ projects: 'child', group: 'board', group_type: 'Board' });
       const component = mount();
       openScope(component);
 
@@ -1430,15 +1550,13 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     lens.set(nextLens);
     flush();
     expect(component.meetingView()).toBe('upcoming');
-    expect(ids(component)).toEqual(['scoped-first']);
-    expect(component.meetingsLoading()).toBe(false);
-    expect(component.hasMore()).toBe(true);
-    component.loadMore();
+    // All pages load up front (#7179), so both pages are already present after the initial flush.
     expect(ids(component)).toEqual(['scoped-first', 'scoped-second']);
+    expect(component.meetingsLoading()).toBe(false);
     expect(component.hasMore()).toBe(false);
     expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, 'next', undefined, undefined, {
       includeSubProjects: true,
-      rootOnly: true,
+      pageSize: 1000,
     });
     component.viewMode.set('calendar');
     flush();
@@ -1455,7 +1573,6 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     expect(ids(component)).toEqual(['past-other']);
     expect(meetings.getPastMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, true, {
       includeSubProjects: true,
-      rootOnly: true,
     });
     lens.set('me');
     flush();

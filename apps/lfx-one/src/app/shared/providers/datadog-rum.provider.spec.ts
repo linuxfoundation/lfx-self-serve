@@ -147,6 +147,18 @@ describe('gateReplayRecording', () => {
  * telemetry. The redactors themselves are covered in `credential-redaction.utils.spec.ts`.
  */
 describe('redactRumEvent', () => {
+  it('scrubs people-search addresses and names from resource and error resource URLs', () => {
+    const event = {
+      resource: { url: `${ORIGIN}/api/search/users?type=committee_member&tags=email%3Aada%2Btest%40example.com` },
+      error: { resource: { url: '/api/search/users?type=committee_member&name=Ada+King' } },
+    };
+
+    redactRumEvent(event, ORIGIN);
+
+    expect(event.resource.url).toBe(`${ORIGIN}/api/search/users?type=committee_member&tags=redacted`);
+    expect(event.error.resource.url).toBe('/api/search/users?type=committee_member&name=redacted');
+  });
+
   it('redacts every credential from the URL fields of a view event', () => {
     const event = {
       type: 'view',

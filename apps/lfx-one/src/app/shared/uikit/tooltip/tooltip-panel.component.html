@@ -9,7 +9,12 @@
     <span>{{ heading() }}</span>
   </span>
   <!-- shortcut: raw var() in a class, as colour utilities cannot take alpha on a CSS variable. revisit: when the library ships a background-alpha token. -->
-  <span class="font-normal text-[color:color-mix(in_srgb,var(--ui-background-100)_65%,transparent)]" data-testid="ui-tooltip-text">{{ text() }}</span>
+  <span
+    class="font-normal text-[color:color-mix(in_srgb,var(--ui-background-100)_65%,transparent)]"
+    [class.whitespace-pre-line]="!noWrap()"
+    data-testid="ui-tooltip-text"
+    >{{ text() }}</span
+  >
 } @else if (items().length) {
   <span class="inline-flex flex-wrap items-center gap-x-[8px] gap-y-[2px]" data-testid="ui-tooltip-items">
     @for (item of items(); track $index) {
@@ -26,7 +31,7 @@
     }
   </span>
 } @else {
-  <span data-testid="ui-tooltip-text">{{ text() }}</span>
+  <span [class.whitespace-pre-line]="!noWrap()" data-testid="ui-tooltip-text">{{ text() }}</span>
 }
 @if (shortcut().length) {
   <span class="inline-flex items-center gap-[4px]" data-testid="ui-tooltip-shortcut">

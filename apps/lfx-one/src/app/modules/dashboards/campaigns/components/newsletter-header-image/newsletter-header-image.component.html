@@ -1,0 +1,145 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<fieldset class="flex flex-col gap-3" data-testid="campaigns-newsletter-header">
+  <legend class="text-base font-semibold text-gray-900">Header image</legend>
+  <p class="text-sm text-gray-500">
+    The picture the issue opens with. The previous issue&apos;s is kept unless you replace it; the header&apos;s layout stays the same either way.
+  </p>
+
+  <div class="flex flex-col gap-1">
+    <lfx-radio-button
+      [form]="form"
+      control="mode"
+      name="newsletter-header-mode"
+      value="keep"
+      label="Keep the previous issue's header"
+      inputId="newsletter-header-keep"
+      data-testid="campaigns-newsletter-header-keep" />
+    @if (previous(); as prev) {
+      <div class="ml-7 flex items-center gap-3">
+        @if (previousThumbnail(); as thumbnail) {
+          <img
+            [src]="thumbnail"
+            [alt]="prev.alt || 'Previous header image'"
+            referrerpolicy="no-referrer"
+            class="h-12 max-w-[240px] rounded border border-gray-200 bg-white object-contain"
+            data-testid="campaigns-newsletter-header-thumbnail" />
+        }
+        <p class="text-xs text-gray-500" data-testid="campaigns-newsletter-header-previous">{{ previousLabel() }}</p>
+      </div>
+    } @else {
+      <p class="ml-7 text-xs text-gray-500" data-testid="campaigns-newsletter-header-previous">Whatever the previous issue opens with, as it is.</p>
+    }
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <lfx-radio-button
+      [form]="form"
+      control="mode"
+      name="newsletter-header-mode"
+      value="upload"
+      label="Upload an image"
+      inputId="newsletter-header-upload"
+      data-testid="campaigns-newsletter-header-upload" />
+    @if (mode() === 'upload') {
+      <div class="ml-7 flex flex-col gap-2">
+        @if (assetId() !== '') {
+          <div class="flex items-center gap-3" data-testid="campaigns-newsletter-header-asset">
+            @if (objectUrl(); as picked) {
+              <!-- The browser's own copy of the picked file: a `blob:` URL fetches nothing. -->
+              <img
+                [src]="picked"
+                [alt]="form.controls.alt.value || assetName()"
+                class="h-12 max-w-[240px] rounded border border-gray-200 bg-white object-contain"
+                data-testid="campaigns-newsletter-header-asset-thumbnail" />
+            } @else {
+              <i class="fa-light fa-image text-gray-500" aria-hidden="true"></i>
+            }
+            <span class="text-sm text-gray-700">{{ assetName() }}</span>
+            <lfx-button
+              label="Remove"
+              size="small"
+              severity="secondary"
+              [outlined]="true"
+              (click)="onAssetRemove()"
+              data-testid="campaigns-newsletter-header-remove" />
+          </div>
+        } @else {
+          <!-- A raw file input, as the platform pickers use: `lfx-file-upload` silently drops a file over its size limit. -->
+          <input
+            id="newsletter-header-file"
+            type="file"
+            accept="image/png,image/jpeg"
+            [disabled]="!uploadAllowed()"
+            (change)="onFilePicked($event)"
+            aria-describedby="newsletter-header-upload-hint"
+            class="text-sm text-gray-900 file:mr-3 file:rounded-md file:border file:border-gray-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:text-gray-700 hover:file:bg-gray-50"
+            data-testid="campaigns-newsletter-header-file" />
+        }
+        @if (uploadStatus() === 'uploading') {
+          <p class="text-xs text-gray-500" role="status" data-testid="campaigns-newsletter-header-uploading">Uploading {{ assetName() }}&hellip;</p>
+        }
+        @if (uploadStatus() === 'error') {
+          <p class="text-xs text-red-700" role="alert" data-testid="campaigns-newsletter-header-upload-error">{{ uploadError() }}</p>
+        }
+        <p id="newsletter-header-upload-hint" class="text-xs text-gray-500" data-testid="campaigns-newsletter-header-upload-hint">{{ uploadHint() }}</p>
+      </div>
+    }
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <lfx-radio-button
+      [form]="form"
+      control="mode"
+      name="newsletter-header-mode"
+      value="link"
+      label="Use an image link"
+      inputId="newsletter-header-link"
+      data-testid="campaigns-newsletter-header-link" />
+    @if (mode() === 'link') {
+      <div class="ml-7 flex flex-col gap-2">
+        <lfx-input-text
+          [form]="form"
+          control="url"
+          inputId="newsletter-header-url"
+          placeholder="https://… or a Google Drive share link"
+          dataTest="campaigns-newsletter-header-url" />
+        @if (linkIsDrive()) {
+          <p class="text-xs text-gray-500" data-testid="campaigns-newsletter-header-drive-note">
+            A Google Drive file: it is fetched as a download, so the file must be shared as <span class="font-medium">Anyone with the link</span>.
+          </p>
+        } @else if (linkTyped() && linkTarget() === '') {
+          <p class="text-xs text-red-700" role="alert" data-testid="campaigns-newsletter-header-url-invalid">
+            Enter a full http(s) link to a PNG or JPEG image.
+          </p>
+        } @else {
+          <p class="text-xs text-gray-500">A PNG or JPEG the whole internet can open. It is copied into HubSpot when the draft is staged.</p>
+        }
+      </div>
+    }
+  </div>
+
+  @if (mode() !== 'keep') {
+    <div class="ml-7 grid gap-3 sm:grid-cols-2" data-testid="campaigns-newsletter-header-details">
+      <div class="flex flex-col gap-1">
+        <label class="text-xs font-medium text-gray-700" for="newsletter-header-alt">Alt text</label>
+        <lfx-input-text
+          [form]="form"
+          control="alt"
+          inputId="newsletter-header-alt"
+          placeholder="What the picture shows"
+          dataTest="campaigns-newsletter-header-alt" />
+      </div>
+      <div class="flex flex-col gap-1">
+        <label class="text-xs font-medium text-gray-700" for="newsletter-header-link-url">Links to</label>
+        <lfx-input-text
+          [form]="form"
+          control="link"
+          inputId="newsletter-header-link-url"
+          placeholder="https://"
+          dataTest="campaigns-newsletter-header-link-url" />
+      </div>
+    </div>
+  }
+</fieldset>

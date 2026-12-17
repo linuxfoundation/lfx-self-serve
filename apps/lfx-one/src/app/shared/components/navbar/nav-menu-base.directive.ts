@@ -6,13 +6,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import type { IsActiveMatchOptions, Params } from '@angular/router';
 import { environment } from '@environments/environment';
-import {
-  FORMATION_CHECKLIST_PATH,
-  LENS_DEFAULT_ROUTES,
-  ORG_LENS_TIME_RANGE_QUERY_PARAM,
-  ORG_SCOPE_QUERY_PARAM,
-  ORG_TEAM_MEMBERS_QUERY_PARAM,
-} from '@lfx-one/shared/constants';
+import { LENS_DEFAULT_ROUTES, ORG_LENS_TIME_RANGE_QUERY_PARAM, ORG_SCOPE_QUERY_PARAM, ORG_TEAM_MEMBERS_QUERY_PARAM } from '@lfx-one/shared/constants';
 import { LensItem, NavLens, ProjectContext, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import {
   lensItemToProjectContext,
@@ -227,15 +221,11 @@ export abstract class NavMenuBase {
       return null;
     }
     const lensTypeChanged = currentPrefix !== targetLens;
-    const onEntityPage = segments.length === 3;
-    // The Project lens landing page is decided per project by `formationOverviewRedirectGuard`
-    // (#2754): a formation-stage project lands on its checklist, anything else on the dashboard. A
-    // same-lens switch otherwise keeps the page and only rewrites `?project=` (`Location.replaceState`,
-    // which never re-runs guards), so on the two pages that decision owns, re-enter the lens through
-    // a real navigation and let the guard choose again for the new project.
-    const currentPath = `/${segments.join('/')}`;
-    const onLandingDecisionPage = targetLens === 'project' && (currentPath === LENS_DEFAULT_ROUTES.project || currentPath === FORMATION_CHECKLIST_PATH);
-    return lensTypeChanged || onEntityPage || onLandingDecisionPage ? targetLens : null;
+    const onEntityPage = segments.length >= 3;
+    // A same-lens switch otherwise keeps the page and only rewrites `?project=` (`Location.replaceState`, which never re-runs
+    // guards), so on the Project lens landing page re-enter the lens through a real navigation and let its guards run for the new project.
+    const onLandingPage = targetLens === 'project' && `/${segments.join('/')}` === LENS_DEFAULT_ROUTES.project;
+    return lensTypeChanged || onEntityPage || onLandingPage ? targetLens : null;
   }
 
   /**
@@ -281,7 +271,11 @@ export abstract class NavMenuBase {
       if (this.isOrgLens()) return true;
       const lens = this.navLens();
       if (!lens) return true;
-      return this.navigationService.loaded(lens)();
+      // A lens the mobile drawer previews (#4208) loads nothing until its selector opens (#6981): show its card (saved
+      // context or the "Select …" placeholder) rather than a skeleton that would never resolve.
+      if (this.lensService.previewingMenuLens()) return true;
+      // A selected context renders the card and menu with no list request; only a context-less visit waits (#6981).
+      return this.navigationService.contextReady(lens)();
     });
   }
 

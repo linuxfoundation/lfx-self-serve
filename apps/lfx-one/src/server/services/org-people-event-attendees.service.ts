@@ -24,6 +24,7 @@ import type {
   OrgEventParticipationRow,
   OrgEventParticipationSummaryRow,
   OrgEventsFilters,
+  OrgPeopleSource,
 } from '@lfx-one/shared/interfaces';
 import {
   dedupeByKey,
@@ -39,6 +40,7 @@ import {
 
 import { toIsoDate } from '../helpers/date-format.helper';
 import { distinctFoundationOptions, orgEventsAttendeePredicate, orgEventsRangeWindow, orgEventsSpeakerPredicate } from '../helpers/org-events-filters.helper';
+import { orgPeopleContactColumn, orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import { SnowflakeService } from './snowflake.service';
 import { withOrgCache, withOrgCompactCache } from './valkey.service';
 
@@ -51,7 +53,8 @@ import { withOrgCache, withOrgCompactCache } from './valkey.service';
 export class OrgPeopleEventAttendeesService {
   private readonly snowflakeService: SnowflakeService;
 
-  public constructor() {
+  /** `source` picks whose People tables every read uses: an account's, or a CDP company's (lfx-self-serve#2092). */
+  public constructor(private readonly source: OrgPeopleSource = 'account') {
     this.snowflakeService = SnowflakeService.getInstance();
   }
 
@@ -115,8 +118,8 @@ export class OrgPeopleEventAttendeesService {
   ): Promise<OrgEventAttendeesSummary> {
     const sql = `
       SELECT ATTENDEES_COUNT, SPEAKERS_COUNT, EVENTS_COUNT, FOUNDATIONS_COUNT
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENT_PARTICIPATION_SUMMARY
-      WHERE ACCOUNT_ID = ?
+      FROM ${orgPeopleTable(this.source, 'ORG_EVENT_PARTICIPATION_SUMMARY')}
+      WHERE ${orgPeopleKeyColumn(this.source)} = ?
         AND TIME_RANGE = ?
         AND ATTRIBUTION = ?
         AND PARTICIPATION = ?
@@ -127,7 +130,13 @@ export class OrgPeopleEventAttendeesService {
       `people-event-attendees-summary:v3:${range}:${participation}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () =>
-        (await this.snowflakeService.execute<OrgEventParticipationSummaryRow>(sql, [accountId, range, ORG_EVENTS_COUNTED_ATTRIBUTION, participation])).rows,
+        (
+          await this.snowflakeService.execute<OrgEventParticipationSummaryRow>(
+            sql,
+            [accountId, range, ORG_EVENTS_COUNTED_ATTRIBUTION, participation],
+            orgPeopleQueryOptions(this.source, ['ORG_EVENT_PARTICIPATION_SUMMARY'])
+          )
+        ).rows,
       isObjectRowArray
     );
     const row = rows[0];
@@ -175,36 +184,40 @@ export class OrgPeopleEventAttendeesService {
     // One row set, two projections: the rows, and the dropdown options narrowed to what the rows hold. Everyone who
     // credits the organization by Employee match for the participation, ended events only, inside the range window.
     const where = `
-      WHERE p.ACCOUNT_ID = ?
+      WHERE p.${orgPeopleKeyColumn(this.source)} = ?
         AND p.${orgEventsAttendeePredicate(participation)}
         AND p.EVENT_DATE < CURRENT_DATE()
         ${orgEventsRangeWindow('p.EVENT_DATE', range)}
     `;
-    const from = 'FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENT_PARTICIPATION p';
+    const from = `FROM ${orgPeopleTable(this.source, 'ORG_EVENT_PARTICIPATION')} p`;
     const speaker = `p.${orgEventsSpeakerPredicate()}`;
     const binds = [accountId];
+    const options = orgPeopleQueryOptions(this.source, ['ORG_EVENT_PARTICIPATION']);
 
     const [detail, foundations, events] = await Promise.all([
       this.snowflakeService.execute<OrgEventParticipationRow>(
-        `SELECT p.PARTICIPANT_REF, p.PERSON_KEY, p.DISPLAY_NAME, p.JOB_TITLE, p.EVENT_ID, p.EVENT_NAME, p.EVENT_LOCATION, p.EVENT_CITY,
+        `SELECT p.PARTICIPANT_REF, p.PERSON_KEY, p.DISPLAY_NAME, ${orgPeopleContactColumn(this.source, 'JOB_TITLE', 'p.JOB_TITLE')}, p.EVENT_ID, p.EVENT_NAME, p.EVENT_LOCATION, p.EVENT_CITY,
                 p.EVENT_COUNTRY, p.EVENT_URL, p.EVENT_START_DATE, p.EVENT_END_DATE, p.FOUNDATION_ID, p.FOUNDATION_NAME,
                 CASE WHEN ${speaker} THEN TRUE ELSE FALSE END AS IS_SPEAKER
          ${from} ${where}
          ORDER BY p.PARTICIPANT_REF ASC, p.EVENT_DATE DESC NULLS LAST, p.EVENT_ID ASC`,
-        binds
+        binds,
+        options
       ),
       this.snowflakeService.execute<EventAttendeeFoundationOptionRow>(
         `SELECT DISTINCT p.FOUNDATION_ID, p.FOUNDATION_NAME ${from} ${where}
            AND p.FOUNDATION_ID IS NOT NULL AND p.FOUNDATION_NAME IS NOT NULL
          ORDER BY p.FOUNDATION_NAME ASC`,
-        binds
+        binds,
+        options
       ),
       // Most-recent-first, matching the prototype's flat list.
       this.snowflakeService.execute<EventAttendeeEventOptionRow>(
         `SELECT DISTINCT p.EVENT_ID, p.EVENT_NAME, p.EVENT_DATE ${from} ${where}
            AND p.EVENT_ID IS NOT NULL AND p.EVENT_NAME IS NOT NULL
          ORDER BY p.EVENT_DATE DESC NULLS LAST, p.EVENT_NAME ASC`,
-        binds
+        binds,
+        options
       ),
     ]);
 

@@ -107,6 +107,10 @@ allowlist is therefore a deliberate two-sided contract change, and it is asserte
 - **Anonymous full access**: only fields named in `PUBLIC_ANONYMOUS_PAST_MEETING_KEYS` (`packages/shared/src/constants/public-past-meeting.constants.ts`) are returned. A session without a captured user bearer token, such as an optional-auth refresh failure, also uses this tier.
 - **Non-full access**: the existing basic UI projection is retained. Anonymous callers still have organizer identity stripped before this projection; authenticated callers can retain `created_by` and `owner`.
 
+Authenticated full-access responses also carry `participant_count`, `attended_count` and `individual_registrants_count`, organizers included, counted on the server from the deduped participants, so neither the join page nor the ended-meeting drawer loads the participant list for its attendance stats (#6978). Organizers and the people on the participant list (the `/api/past-meetings/:uid/participants` gate) also get the host participants as `roster_hosts` for the organizer chip. A failed or partial participant read leaves all of these out rather than understating them.
+
+`GET /api/past-meetings/:uid/participants` accepts an optional `page_size` (an integer from 1 to `PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX`; anything else is a 400). With it the endpoint reads one query-service page instead of every page, for an avatar row, and checks a non-organizer caller against the index (`isUserPastMeetingParticipant`) because that page may not hold their own row.
+
 The anonymous full-access contract is an allowlist rather than a strip list: a new upstream field reaches anonymous callers only after it is named in the list. The server projection is typed by `PublicAnonymousPastMeeting`; absent upstream fields are omitted. Meeting display fields and the public meeting `password` remain available, while organizer identities, Zoom configuration, session data and platform meeting IDs are excluded. Past-meeting responses never expose the host key in any tier.
 
 ## 📁 Frontend Implementation
@@ -206,6 +210,24 @@ The API returns different data based on meeting visibility:
 - Full meeting details after validation
 - Limited project information (name, slug, logo)
 - Registration restricted based on configuration
+
+### Join-page fields (#6978)
+
+The legacy join page and the redesigned meeting page opt into `GET /public/api/meetings/:id?include=join_page` through `MeetingPageDataService` and the optional third `getPublicMeeting` argument (`PUBLIC_MEETING_INCLUDE_JOIN_PAGE`; default `null`, no opt-in). The meetings-list details drawer, when its row lacks `can_view_guests`, sends the narrower `include=guest_facts` instead, which returns only `registrant_count`, `roster_hosts` and `can_view_guests` and skips the viewer-RSVP read and the series-timeline scan; `join_page` wins when both are sent. Like other `include` queries, this accepts a comma-separated string and ignores unknown values; arrays/objects do not opt in. Calendar dialogs and other default callers do not wait for hosts, RSVPs or timeline. Without opt-in, the pre-existing count for non-organizer invitees (including fallback invitees) is preserved; organizers do not trigger a count read.
+
+On full-access tiers (public and unrestricted, invited by email or username, organizer, and signed-in email/verified-alias fallback), opted-in responses carry the fields below. The stateless `resolveFullAccessExtras` in `meeting.helper.ts` receives the controller's service instance and explicit M2M/viewer tokens, and runs its reads alongside parent-project and organizer identity enrichment. The timeline uses the request's established M2M identity. Each enrichment fails independently: its field is left unset, a warning is logged, and the client falls back to its old request. Password-only and anonymous-private responses retain their allowlists, with none of these fields. The opted-in timeline remains in the SSR/TransferState meeting payload, not a separate normal-load `/occurrences` request.
+
+| Field              | Who gets it                                                                                                                                      | Source                                                                                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `registrant_count` | Organizers and invitees                                                                                                                          | Query-service count (M2M)                                                                                                                             |
+| `roster_hosts`     | Organizers, or email/username invitees (including primary-email fallback) when `isMeetingAttendeeListShared`; never verified-alias-only invitees | `getMeetingHostCandidates`: `v1_meeting_registrant` filtered on `meeting_id` and `host:true` (M2M), projected to name, username, email and avatar     |
+| `can_view_guests`  | Every opted-in full-access response: true for organizers and for the `roster_hosts` invitees, false otherwise                                    | Computed in `resolveFullAccessExtras` (no read), the same gate as `/my-meeting-registrants`; clients offer the guest list only when it is not `false` |
+| `my_rsvps`         | `join_page` only: invitees with a session, when invite responses are on, including verified-alias-only invitees                                  | `getMeetingRsvpsForRegistrants` over the viewer's registrant rows from the invitation lookup, under the viewer's own token, as `/rsvp/me` reads them  |
+| `series_timeline`  | `join_page` only: recurring meetings on any full-access tier                                                                                     | `buildSeriesTimeline`, the same body `GET /public/api/meetings/:id/occurrences` returns                                                               |
+
+The host gate preserves `/my-meeting-registrants`' email/username invitation boundary: verified-alias-only admission still grants full meeting detail, own RSVP, count and timeline, but not host identities, and `can_view_guests: false` stops the clients offering a guest list `/my-meeting-registrants` would return empty. `buildSeriesTimeline` also lives in `meeting.helper.ts` and serves the existing `/occurrences` endpoint without changing its behavior.
+
+`GET /api/meetings/:id/rsvp/me` and the RSVP save's confirmation poll also use `getMeetingRsvpsForRegistrants`: one `v1_meeting_rsvp` query tagged with the meeting, with `filters_or` on the caller's registrant ids (batched by `QUERY_SERVICE_FILTERS_OR_BATCH_SIZE`), instead of reading every RSVP on the meeting.
 
 ## 🎯 Use Cases
 

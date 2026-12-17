@@ -4,6 +4,7 @@
 import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
 
 import { UiTooltipDirective } from '../tooltip/tooltip.directive';
+import { UiSwitchOptionRef } from './switch-option-ref';
 import { UiSwitchComponent } from './switch.component';
 
 /**
@@ -15,12 +16,13 @@ import { UiSwitchComponent } from './switch.component';
   imports: [UiTooltipDirective],
   templateUrl: './switch-option.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [{ provide: UiSwitchOptionRef, useExisting: UiSwitchOptionComponent }],
   host: {
     class: 'inline-flex',
     'data-testid': 'ui-switch-option',
   },
 })
-export class UiSwitchOptionComponent {
+export class UiSwitchOptionComponent implements UiSwitchOptionRef {
   protected readonly group = inject(UiSwitchComponent);
 
   /** What the switch's value becomes when this option is chosen. */
@@ -31,9 +33,12 @@ export class UiSwitchOptionComponent {
   public readonly icon = input<string>('');
   /** Shows only the icon. The label stays as screen-reader text and as a tooltip. Needs `icon`. */
   public readonly iconOnly = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /** Number after the label, such as `Active 3`; the collapsed select reads `Active (3)`. `null` shows none. */
+  public readonly count = input<number | null>(null);
   /** Disables this option: it keeps its place but cannot be chosen or focused. */
   public readonly disabled = input<boolean, unknown>(false, { transform: booleanAttribute });
 
+  public readonly selectLabel: Signal<string> = computed(() => (this.count() === null ? this.label() : `${this.label()} (${this.count()})`));
   protected readonly isChecked: Signal<boolean> = this.initIsChecked();
   protected readonly isDisabled: Signal<boolean> = this.initIsDisabled();
   protected readonly tooltip: Signal<string> = this.initTooltip();

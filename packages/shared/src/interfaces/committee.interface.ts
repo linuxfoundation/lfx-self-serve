@@ -4,10 +4,11 @@
 import type { CommitteeMemberVisibility } from '../enums/committee.enum';
 import type { CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import type { MailingListSyncMode } from '../enums/mailing-list.enum';
+import type { CommitteeEngagementClassification } from './committee-engagement.interface';
 import type { BadgeSeverity, TagSeverity } from './components.interface';
 import type { GroupsIOMailingList } from './mailing-list.interface';
 import type { MeetingAttachment } from './meeting-attachment.interface';
-import type { StagedCommitteeMemberRequest } from './member.interface';
+import type { CommitteeMember, StagedCommitteeMemberRequest } from './member.interface';
 import type { UserSearchResult } from './search.interface';
 import type { UiChoiceboxIconTone, UiTone } from './uikit.interface';
 
@@ -105,14 +106,18 @@ export interface GroupsPageGroup extends Committee {
   my_member_uid?: string;
 }
 
-/** One row of the redesigned Groups page table: the group plus what its cells show. */
-export interface GroupsTableRow extends Record<string, unknown> {
-  uid: string;
-  group: GroupsPageGroup;
+/** A group name split before its last word, so a badge after the name never wraps away from it. */
+export interface GroupNameParts {
   /** The name up to and including its last space. */
   nameLead: string;
   /** The name's last word. */
   nameLast: string;
+}
+
+/** One row of the redesigned Groups page table: the group plus what its cells show. */
+export interface GroupsTableRow extends Record<string, unknown>, GroupNameParts {
+  uid: string;
+  group: GroupsPageGroup;
   /** The description without surrounding whitespace; empty when it has none. */
   description: string;
   /** The group's own type, such as "Technical Advisory Committee"; the class label when it has none. */
@@ -425,6 +430,15 @@ export type DecoratedCommitteeSearchResult = UserSearchResult & {
   alreadyInvited: boolean;
   lfAccount: boolean;
 };
+
+/**
+ * Response of `POST /api/committees/:id/members/account-lookup` (#7229): the LF account that owns
+ * the exact primary or verified email a group manager typed, shaped as a typeahead row, or `null`
+ * when no account matches. The row carries only the typed email, never the account's other addresses.
+ */
+export interface CommitteeMemberAccountLookupResponse {
+  result: UserSearchResult | null;
+}
 
 /**
  * Parsed valid invite emails partitioned by what the add-member submit will do with each.
@@ -1166,7 +1180,7 @@ export type CreateCommitteeDocumentType = 'link' | 'folder';
 export type DocumentFormMode = CreateCommitteeDocumentType | 'file';
 
 /** Which resource type the shared document form dialog operates against. Drives service dispatch + copy. */
-export type DocumentFormEntityType = 'committee' | 'project';
+export type DocumentFormEntityType = 'committee' | 'project' | 'mailing_list';
 
 /** What the update dialog does to a document: change its name, or change its folder. */
 export type DocumentUpdateMode = 'rename' | 'move';
@@ -1494,6 +1508,45 @@ export interface EditChairsDialogResult {
 
 export type CommitteeTab = 'overview' | 'about' | 'members' | 'votes' | 'meetings' | 'surveys' | 'documents' | 'settings';
 
+/** Label and Font Awesome icon of a tab on the redesigned group page. */
+export interface GroupDetailTabDisplay {
+  label: string;
+  icon: string;
+}
+
+/** The group's own type as a badge in the redesigned group page header. */
+export interface GroupDetailTypeBadge {
+  label: string;
+  icon: string;
+  tone: UiTone;
+}
+
+/** One row of the Channels section in the redesigned group page's right column. */
+export interface GroupDetailChannel {
+  key: string;
+  title: string;
+  /** The address, shown under the title. */
+  handle: string;
+  /** Null when the address isn't a safe link. */
+  href: string | null;
+  icon: string;
+  /** Mailing lists only: their visibility badge. */
+  isPublic?: boolean;
+}
+
+/** One metric row of the Engagement section in the redesigned group page's right column. */
+export interface GroupDetailEngagementRow {
+  key: 'attendance' | 'active' | 'at-risk';
+  label: string;
+  icon: string;
+  /** Explains the metric in the label's tooltip. */
+  tip: string;
+  /** Null when there is no real value to show. */
+  value: string | null;
+  /** At Risk above 0 reads amber. */
+  warn: boolean;
+}
+
 /** Configuration entry for a committee view tab. Visibility and badge are closures so each consumer can wire its own signals/state. */
 export interface TabConfigEntry {
   key: CommitteeTab;
@@ -1596,4 +1649,70 @@ export interface GroupMemberRow {
   missing: string[];
   /** Missing a name or a company, which only the member form can add. */
   needsDetails: boolean;
+}
+
+/** A Group settings drawer save: the changed fields plus a typed or removed Slack webhook. */
+export interface GroupSettingsUpdate extends CommitteeUpdateData, Pick<CommitteeSettingsData, 'chat_webhook_url'> {}
+
+/** One option of the group page's list toolbar switch, such as "Active" with its count. */
+export interface GroupListToolbarView {
+  value: string;
+  label: string;
+  /** Shown after the label; omit for none. */
+  count?: number;
+}
+
+/** A filter of the redesigned group Members tab; `period` is the engagement window. */
+export type GroupMemberFilterKey = 'role' | 'votingStatus' | 'organization' | 'period';
+
+/** An applied filter shown as a removable chip under the group page's list toolbar. */
+export interface GroupListFilterChip {
+  key: string;
+  /** Filter name with its colon, e.g. "Company:". */
+  prefix: string;
+  label: string;
+}
+
+/** Row of the redesigned group Members table, precomputed for the template. */
+export interface GroupRosterRow extends Record<string, unknown> {
+  uid: string;
+  member: CommitteeMember;
+  name: string;
+  email: string;
+  company: string;
+  /** Null when the company has no website. */
+  companyUrl: string | null;
+  role: string;
+  votingStatus: string;
+  votingTone: UiTone;
+  meetings: string;
+  engagement: CommitteeEngagementClassification | null;
+  engagementTone: UiTone;
+  /** Tooltip of the engagement tag; empty for none. */
+  engagementContext: string;
+  permission: string;
+  permissionTone: UiTone;
+}
+
+/** Row of the redesigned group Members tab's Pending invitations table, precomputed for the template. */
+export interface GroupInviteRow extends Record<string, unknown> {
+  uid: string;
+  invite: CommitteeInvite;
+  email: string;
+  /** "Invited by …", or empty when the inviter isn't recorded. */
+  invitedBy: string;
+  expired: boolean;
+  /** "Expires …", "Expired …" or "No expiration". */
+  expiryText: string;
+  createdAt: string;
+}
+
+/** A confirmation the redesigned group Members tab asks for before a member, invitation, application or import action. */
+export interface GroupMemberConfirm {
+  heading: string;
+  message: string;
+  confirmLabel: string;
+  icon: string;
+  danger: boolean;
+  run: () => void;
 }

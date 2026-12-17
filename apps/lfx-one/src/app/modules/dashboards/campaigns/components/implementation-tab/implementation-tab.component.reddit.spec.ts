@@ -6,7 +6,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { REDDIT_CALL_TO_ACTIONS } from '@lfx-one/shared/constants';
-import type { CampaignBriefOutput, CampaignCreateResult } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignCreateResult, ProjectContext } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
@@ -100,6 +100,99 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     expect(canSubmit()).toBe(true);
   });
 
+  // The rule is table-tested in campaign-reddit-image.utils.spec.ts (`redditImageSizeRefusal`, `settleImageProbe`); this pins
+  // the wiring (#7304): leaving the field starts the browser's check, and its answer reaches the error line and Create's reason.
+  // jsdom never loads an image, so `Image` is a fake the test answers.
+  it('checks the pasted image on blur, holds Create while it loads, and says why while it is vertical', () => {
+    const images: { onload: (() => void) | null; naturalWidth: number; naturalHeight: number; src: string }[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        public onload: (() => void) | null = null;
+        public onerror: (() => void) | null = null;
+        public naturalWidth = 0;
+        public naturalHeight = 0;
+        public src = '';
+        public referrerPolicy = '';
+        public constructor() {
+          images.push(this);
+        }
+        public removeAttribute(): void {
+          // How the component cancels a download; nothing to record here.
+        }
+      }
+    );
+    try {
+      const c = fixture.componentInstance as unknown as {
+        redditPostUrl: { set(v: string): void };
+        redditImageUrl: { set(v: string): void };
+        createBlockedReason(): string | null;
+      };
+      fixture.componentRef.setInput('redditCreativeEnabled', true);
+      setup(500);
+      c.redditPostUrl.set('');
+      c.redditImageUrl.set('https://cdn.example.com/promo.png');
+      fixture.detectChanges();
+      const input = fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-url"]') as HTMLInputElement;
+      input.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+      expect(images.map((image) => image.src)).toEqual(['https://cdn.example.com/promo.png']);
+      // A first check still loading holds Create, with no error line and the field not marked invalid yet.
+      expect(c.createBlockedReason()).toBe('Reddit Ads: the image size is still being checked.');
+      expect(input.getAttribute('aria-invalid')).toBeNull();
+      expect(input.getAttribute('aria-describedby')).toBe('reddit-image-url-hint');
+
+      images[0].naturalWidth = 1080;
+      images[0].naturalHeight = 1920;
+      images[0].onload?.();
+      fixture.detectChanges();
+      expect(c.createBlockedReason()).toContain('a vertical image');
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby')).toBe('reddit-image-url-hint reddit-image-size-error');
+      expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-size-error"]')?.textContent).toContain('1080×1920');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('checks a Reddit image a restored draft brings back', STATE_ONLY, async () => {
+    const sources: string[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        public onload: (() => void) | null = null;
+        public onerror: (() => void) | null = null;
+        public referrerPolicy = '';
+        public set src(value: string) {
+          if (value) sources.push(value);
+        }
+        public removeAttribute(): void {
+          // How the component cancels a download; nothing to record here.
+        }
+      }
+    );
+    try {
+      const restored = TestBed.createComponent(tabComponentUnderTest());
+      // `headlines`, `descriptions` and `countryCode` because `applyDraft` reads them unguarded (see the objective suite).
+      restored.componentRef.setInput('draft', {
+        eventSlug: 'kubecon-eu-2026',
+        redditImageUrl: 'https://cdn.example.com/restored.png',
+        countryCode: 'US',
+        headlines: [''],
+        descriptions: [''],
+      });
+      restored.componentRef.setInput('briefData', {
+        eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://events.example.com/k' },
+        selectedPlatforms: ['reddit-ads'],
+      } as unknown as CampaignBriefOutput);
+      restored.detectChanges();
+      await restored.whenStable();
+      expect(sources).toEqual(['https://cdn.example.com/restored.png']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // The rule is table-tested in campaign-reddit-form.utils.spec.ts (`redditBriefBudgetSeed`); this pins the wiring (#6877).
   it('opens a Reddit-only brief with its total budget', STATE_ONLY, async () => {
     const seeded = TestBed.createComponent(tabComponentUnderTest());
@@ -127,6 +220,9 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     form.controls['endDate'].setValue('2099-08-31');
     fixture.detectChanges();
     expect(warning()?.textContent).toContain("over this 30-day flight that's $150.00");
+    // The per-day line under it, and Create's reason naming the amount (#6993).
+    expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-budget-per-day"]')?.textContent).toBe('About $1.67 a day over 30 days.');
+    expect((fixture.componentInstance as unknown as { createBlockedReason(): string | null }).createBlockedReason()).toContain('$150.00');
   });
 
   it('renders the reddit config section when reddit is selected', () => {
@@ -522,5 +618,65 @@ describe('ImplementationTabComponent reddit results notice', () => {
     atResults(1);
 
     expect(notice()).toBeNull();
+  });
+});
+
+/**
+ * The Reddit name and final-URL preview (#7303). The rules are table-tested in campaign-reddit-name.utils.spec.ts and
+ * campaign-reddit-utm.utils.spec.ts; these pin the wiring: the saved brief, token, project and Reddit values in, the
+ * preview out and on screen.
+ */
+describe('ImplementationTabComponent reddit create preview', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+
+  interface PreviewHost {
+    redditPreview(): { campaignName: string; nameKnown: boolean; finalUrls: string[] } | null;
+    redditGeoTargets: { set(v: string[]): void };
+    redditObjective: { set(v: string): void };
+    briefHsToken: { set(v: string | null): void };
+    selectedPlatforms: { set(v: string[]): void };
+  }
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    const ctx = TestBed.inject(ProjectContextService);
+    ctx.setRouteLensKind('foundation');
+    ctx.setFoundation({ uid: 'uid-cncf', slug: 'cncf', name: 'CNCF' } as ProjectContext, false);
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.componentRef.setInput('redditConversionPixelEnabled', true);
+    fixture.componentRef.setInput('briefData', {
+      eventDetails: { name: 'KubeCon | EU 2027', slug: 'kubecon-eu-2027', countryCode: 'DE', registrationUrl: 'https://events.example.com/register/' },
+      selectedPlatforms: ['reddit-ads'],
+    } as unknown as CampaignBriefOutput);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('composes the name and URLs from the saved brief, token, project and Reddit values', STATE_ONLY, () => {
+    const c = fixture.componentInstance as unknown as PreviewHost;
+    c.redditGeoTargets.set(['JP']);
+    c.redditObjective.set('traffic');
+    c.briefHsToken.set('123-Kube%20Con');
+    const preview = c.redditPreview();
+    if (preview === null) throw new Error('expected a preview while campaign-service serves the create');
+    expect(preview.nameKnown).toBe(true);
+    expect(preview.campaignName).toBe('Events | KubeCon - EU 2027 | APAC | Traffic | Intent | Social | cncf | ToFU');
+    // No image is set, so the variants do not each become an ad: one URL whatever the variant count.
+    expect(preview.finalUrls).toHaveLength(1);
+    expect(preview.finalUrls[0]).toBe(
+      'https://events.example.com/register?utm_campaign=123-Kube%20Con&utm_content=variant-1&utm_medium=paid-social&utm_source=reddit&utm_term=kubecon-%7C-eu-2027'
+    );
+  });
+
+  it('shows the preview in the Reddit section', () => {
+    (fixture.componentInstance as unknown as PreviewHost).selectedPlatforms.set(['reddit-ads']);
+    fixture.detectChanges();
+    const text = (id: string): string => (fixture.nativeElement.querySelector(`[data-testid="${id}"]`)?.textContent ?? '').trim();
+    expect(text('implementation-reddit-preview-name')).toBe('Events | KubeCon - EU 2027 | EMEA | Conversions | Intent | Social | cncf | ToFU');
+    expect(text('implementation-reddit-preview-url-0')).toContain('https://events.example.com/register?utm_campaign=kubecon-eu-2027');
+    // The legacy creator names and tags by other rules, so no preview while it serves the create.
+    fixture.componentRef.setInput('redditConversionPixelEnabled', false);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-preview"]')).toBeNull();
   });
 });

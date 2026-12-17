@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input, OnDestroy, OnInit, output, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, input, OnDestroy, OnInit, output, signal, viewChild } from '@angular/core';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Popover, PopoverModule } from 'primeng/popover';
 import { Subscription } from 'rxjs';
@@ -59,6 +59,14 @@ export class SelectChipComponent<T = string> implements OnInit, OnDestroy {
 
   // Computed: check if using form control mode
   private isFormMode = computed(() => !!this.form() && !!this.control());
+
+  // Standalone mode follows the bound value, so a parent that replaces the value (a refreshed table row) is reflected without a remount.
+  private readonly syncStandaloneValue = effect(() => {
+    const value = this.value();
+    if (!this.isFormMode()) {
+      this.currentValue.set(value);
+    }
+  });
 
   // Computed label based on current value
   public selectedLabel = computed(() => {

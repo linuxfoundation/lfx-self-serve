@@ -1,10 +1,10 @@
 ---
 title: Apply for Travel Funding
-description: Request travel funding to attend a Linux Foundation event that is accepting travel fund applications in LFX Self Serve
+description: Request travel funding to attend a Linux Foundation event that is accepting travel fund applications in LFX Self Serve, and get reimbursed after the event
 audience: [all]
 product_area: Events
-tags: [events, travel-funding, travel-fund, attendance]
-last_updated: 2026-12-08
+tags: [events, travel-funding, travel-fund, attendance, reimbursement]
+last_updated: 2026-12-14
 intercom_collection: Events
 ---
 
@@ -36,7 +36,7 @@ If no GitHub account is linked, the card says _GitHub is required — please con
 
 1. Select **Connect GitHub**.
 2. Sign in to GitHub and approve the request. You may first be asked to confirm your LFX account.
-3. You come back to the **Travel Funding** tab, and your application reopens on the **About Me** step with your answers kept, except the underrepresented-group checkboxes, which you tick again. The GitHub card now shows your account.
+3. You come back to the **Travel Funding** tab, and your application reopens on the **About Me** step with your answers kept, including the email you chose, except the underrepresented-group answers, which you give again. The GitHub card now shows your account.
 
 If you cancel the GitHub sign-in, you come back with your answers kept and no error. If connecting fails, the card says _Couldn't connect GitHub. Please try again._ If that GitHub account is already linked to a different LFX account, the card says so; connect a different GitHub account, or contact support. If your linked accounts can't be checked, the card says _Couldn't check your linked GitHub account. Please try again._ and offers **Try again**. Your application is kept for 10 minutes while you connect; after that, start a new one. If you unlink your GitHub account after the **About Me** step, **Submit Application** takes you back to **About Me** to connect it again. **Connect GitHub** and **Submit Application** are not available while you are impersonating another user.
 
@@ -47,13 +47,14 @@ To link or remove GitHub accounts outside an application, see [Identities](../..
 Fields marked `*` are required.
 
 - **First Name** \* and **Last Name** \*
-- **Email**
+- **Email** \* — choose one of your verified email addresses: your primary email (selected for you) or a verified alternate. To add one, see [Identities](../../account/identities/#add-an-email-address) or [Email settings](../../account/settings/#email-settings). If the email you chose can't be confirmed as one of your verified emails when you submit, **Submit Application** takes you back to **About Me** to choose again.
 - **What country are you a citizen of?** \*
-- **Company** \* — search for your company
+- **Company** \* — search for your company by name and choose it from the list. If it isn't listed, choose **+ Add** at the bottom of the list and enter its **Company URL** and **Company Name**; the new company is then selected. If another company already uses that website's domain, you're told which one.
 - **Can you receive funds from your organization?** \* — **No** (the default) or **Partial Assistance** <!-- company-copy-ignore -->
 - **If you checked Partial Assistance above, please explain what the company will or will not pay for** — appears only when you choose **Partial Assistance** (optional)
 - **Briefly describe your involvement in open source communities and why you'd like to attend** \*
 - **Do you belong to an underrepresented and/or marginalized group? Check all that apply:** — **LGBTQIA+**, **Woman**, **Person with Disability**, **Other**, or **Prefer not to answer** (optional)
+- **You selected Other. Specify your group** \* — appears only when you check **Other**, up to 255 characters
 - **How many nights of accommodation do you need?** \* — a whole number, up to 4 nights
 - **What country would you be travelling from?** \*
 - **Are you attending on behalf of a company?** \*
@@ -130,6 +131,36 @@ Applications are reviewed by the Linux Foundation events team. A few things to k
 ## Application status
 
 After you submit, your request appears on the **Travel Funding** tab with its current **Status**: **Submitted**, **Approved**, **Denied**, or **Expired**. Each entry also shows the event name, location, application date, and deadline. Use **Search travel funding...** or the **Status** filter to find a request. Until you submit one, the tab shows _No travel funding requests yet_.
+
+## Reimbursement
+
+If your application is approved, you pay for your travel yourself and the Linux Foundation reimburses you after the event, through Expensify.
+
+### How do I submit my expense report?
+
+1. Wait until the event is over and your receipts are final.
+2. Look for an email from Expensify adding you to the **Travel Fund Policy**. If you didn't get one, create an account at [expensify.com](https://www.expensify.com) with the email address your travel fund acceptance was sent to.
+3. In Expensify, select **Travel Fund Policy** in the upper-left corner.
+4. Create an expense report, add each expense with its receipt, and submit it.
+
+### What is the deadline?
+
+Submit your expense report and receipts within 45 days after your travel ends. If we do not receive your receipts within 45 days of the completion of the event, we will not be able to reimburse you. Reimbursement is paid within 45 business days after your final report is approved.
+
+### What receipts do I need?
+
+- An actual receipt for every expense, showing the date and the amount paid. A screenshot of a credit card statement is not accepted, and an expense without a receipt is not reimbursed.
+- For airfare: your round-trip itinerary and the ticket cost, with the form of payment.
+- For travel outside the United States: the conversion rate you used and the date you used it. You can write these on the receipt. Conversion fees and bank fees are not reimbursed.
+
+### How will I be paid?
+
+- **In the United States:** add your U.S. bank account in Expensify.
+- **Outside the United States:** you are paid by wire transfer. Download the [Wire Transfer Bank Details form](/files/travel-funding/wire-transfer-bank-details.pdf), fill it in and sign it, then add it to your expense report as a $0 expense or as a comment. Expensify may prompt you for a U.S. bank account or a global reimbursement policy; you can ignore that prompt.
+
+### Do I need to attend the whole event?
+
+Yes - Full Event Attendance is required in order to be reimbursed. If our onsite registration system does not show you as ‘checked in’, you will be asked to provide proof of attendance in order to be reimbursed. Community Event travel fund recipients must show proof of attendance (i.e.: picture of your badge or picture of you at the event with event signage).
 
 ## Start from a link
 

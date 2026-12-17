@@ -695,6 +695,8 @@ describe('MeetingComposerFormService — load retry', () => {
     service.form().patchValue({
       title: 'Composer meeting',
       meeting_type: 'Technical',
+      visibility: 'private',
+      restricted: true,
       // Create mode seeds no schedule (GH-1454), so a submittable form has to state one here.
       startDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       startTime: '10:00 AM',
@@ -852,7 +854,7 @@ describe('MeetingComposerFormService — save gate', () => {
 
     service = TestBed.inject(MeetingComposerFormService);
     service.initialize({ mode: 'create', projectUid: 'project-1' });
-    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical', visibility: 'private', restricted: true });
   });
 
   // `meeting_type` carries `Validators.required` and nothing else, and the control is never disabled,
@@ -1031,35 +1033,46 @@ describe('MeetingComposerFormService \u2014 meeting type access defaults', () =>
     expect(service.form().get('restricted')?.value).toBe(true);
   });
 
-  it('defaults a new meeting to private and restricted before any type is chosen', () => {
+  it('leaves visibility and join restriction unselected on a new meeting', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
 
-    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PRIVATE);
-    expect(service.form().get('restricted')?.value).toBe(true);
+    expect(service.form().get('visibility')?.value).toBeNull();
+    expect(service.form().get('restricted')?.value).toBeNull();
   });
 
-  it('stays private and restricted when the type moves off Board', () => {
+  it('requires visibility and join restriction before Details & access is valid', () => {
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    service.form().patchValue({ title: 'Sync', meeting_type: MeetingType.TECHNICAL });
+
+    expect(service.isSectionValid('details-access')).toBe(false);
+
+    service.form().patchValue({ visibility: MeetingVisibility.PUBLIC });
+    expect(service.isSectionValid('details-access')).toBe(false);
+
+    service.form().patchValue({ restricted: false });
+    expect(service.isSectionValid('details-access')).toBe(true);
+  });
+
+  it('clears access back to unselected when the type moves off Board', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
     service.form().get('meeting_type')?.setValue(MeetingType.BOARD);
 
     service.form().get('meeting_type')?.setValue(MeetingType.TECHNICAL);
 
-    // Private/restricted is the form's own baseline default now, not something unique to Board.
-    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PRIVATE);
-    expect(service.form().get('restricted')?.value).toBe(true);
+    expect(service.form().get('visibility')?.value).toBeNull();
+    expect(service.form().get('restricted')?.value).toBeNull();
     expect(service.form().get('show_meeting_attendees')?.enabled).toBe(true);
   });
 
-  it('resets manually-loosened access back to private and restricted on leaving Board', () => {
+  it('leaves a manual access choice alone when switching between non-Board types', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
-    service.form().get('meeting_type')?.setValue(MeetingType.BOARD);
-    // The organizer explicitly loosens access while still on Board.
+    service.form().get('meeting_type')?.setValue(MeetingType.TECHNICAL);
     service.form().patchValue({ visibility: MeetingVisibility.PUBLIC, restricted: false });
 
-    service.form().get('meeting_type')?.setValue(MeetingType.TECHNICAL);
+    service.form().get('meeting_type')?.setValue(MeetingType.MAINTAINERS);
 
-    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PRIVATE);
-    expect(service.form().get('restricted')?.value).toBe(true);
+    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PUBLIC);
+    expect(service.form().get('restricted')?.value).toBe(false);
   });
 
   it('leaves the saved access settings alone in edit mode', () => {
@@ -2541,6 +2554,17 @@ describe('MeetingComposerFormService — single-occurrence edit', () => {
   // LFXV2-3393: upstream rejects the occurrence write with 409 once the token it read at open no
   // longer matches (someone else saved this meeting first). The organizer's edits must stay on
   // screen rather than a toast they could mistake for "try Save again" -- that would just 409 again.
+  it('raises saveConflict when the occurrence save gets a 412 (stale If-Match)', () => {
+    const service = openOccurrence(SECOND.occurrence_id);
+    service.setDuration(45);
+    updateOccurrence.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+
+    service.submit().subscribe();
+
+    expect(service.saveConflict()).toBe(true);
+    expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Error' }));
+  });
+
   it('raises saveConflict instead of a toast when the occurrence save gets a 409', () => {
     const service = openOccurrence(SECOND.occurrence_id);
     service.setDuration(45);
@@ -3063,6 +3087,30 @@ describe('MeetingComposerFormService — moved occurrences (linuxfoundation/lfx-
     expect(service.movedOccurrences()).toEqual([]);
   });
 
+  it('is empty when duplicating a series that has moved occurrences', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting: vi.fn().mockReturnValue(of(SERIES as Meeting)),
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'duplicate', meetingUid: 'meeting-1' });
+
+    expect(service.meeting()).not.toBeNull();
+    expect(service.movedOccurrences()).toEqual([]);
+  });
+
   it('is empty when the series has no moved occurrences', () => {
     TestBed.configureTestingModule({
       providers: [
@@ -3281,6 +3329,65 @@ describe('MeetingComposerFormService — save payload on an untouched Start date
   });
 });
 
+describe('MeetingComposerFormService — whole-series hydration inside the host zone DST gap (lfx-self-serve-ops#2374)', () => {
+  it("hydrates Start date on the target zone's own calendar day, not the host zone's", () => {
+    // 2027-03-13T17:30Z is 2:30 AM on 2027-03-14 in Tokyo, but that wall time does not exist in
+    // America/New_York (spring forward at 2:00 AM that day). `toZonedTime`'s host-local carrier
+    // would normalize it to Mar 13 -- one calendar day off the organizer's own series -- which only
+    // ever surfaced once the organizer also changed the timezone on a whole-series edit, since the
+    // untouched-origin substitution otherwise hides this field from validation/submission entirely.
+    // Same instant/zone pair as `toZonedDateCarrier`'s own DST-gap spec.
+    const previousTz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      const getMeeting = vi.fn().mockReturnValue(
+        of({
+          id: 'meeting-1',
+          organizer: true,
+          title: 'Series meeting',
+          duration: 30,
+          start_time: '2027-01-01T17:30:00Z',
+          next_occurrence_start_time: '2027-03-13T17:30:00.000Z',
+          timezone: 'Asia/Tokyo',
+          recurrence: { type: RecurrenceType.MONTHLY, repeat_interval: 1, monthly_day: 14 },
+        } as Meeting)
+      );
+
+      TestBed.configureTestingModule({
+        providers: [
+          MeetingComposerFormService,
+          { provide: MessageService, useValue: { add: vi.fn() } },
+          { provide: CommitteeService, useValue: {} },
+          { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+          {
+            provide: MeetingService,
+            useValue: {
+              getMeeting,
+              getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+              getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+            },
+          },
+        ],
+      });
+
+      const service = TestBed.inject(MeetingComposerFormService);
+      service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+      const startDate = service.form().get('startDate')!.value as Date;
+
+      expect(startDate.getFullYear()).toBe(2027);
+      expect(startDate.getMonth()).toBe(2);
+      expect(startDate.getDate()).toBe(14);
+    } finally {
+      if (previousTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTz;
+      }
+    }
+  });
+});
+
 /**
  * Covers LFXV2-3393: upstream now rejects a meeting save with 409 once another write has landed since
  * this open read the meeting (PCC-1672/PCC-1676). The composer must surface that as something the
@@ -3307,6 +3414,18 @@ describe('MeetingComposerFormService — save conflict', () => {
     });
 
     service = TestBed.inject(MeetingComposerFormService);
+  });
+
+  it('raises saveConflict when an edit save gets a 412 (stale If-Match)', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+
+    service.submit().subscribe();
+
+    expect(service.saveConflict()).toBe(true);
+    expect(messageAdd).not.toHaveBeenCalled();
   });
 
   it('raises saveConflict instead of a toast when an edit save gets a 409', () => {

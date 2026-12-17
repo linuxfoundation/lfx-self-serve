@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { ChangelogSectionBadge, ChangelogSectionKind } from '../interfaces/changelog.interface';
+
 /**
  * Default query parameters for API requests to microservices
  * @description These parameters are automatically included in API requests and cannot be overridden by callers
@@ -28,6 +30,20 @@ export const MEETING_PASSWORD_HEADER = 'x-meeting-password';
  * Never used for authorization. Lowercase to match Express's normalized req.headers keys.
  */
 export const MEETING_REMOVAL_SOURCE_HEADER = 'x-lfx-removal-source';
+
+/**
+ * Request header carrying the route-config pattern of the page that asked for the sidebar lens list (#6981).
+ * @description Telemetry only: the BFF records it on the request span so lens-items searches can be broken down by
+ * page. Never used for authorization. Lowercase to match Express's normalized req.headers keys.
+ */
+export const NAV_LENS_ITEMS_ROUTE_HEADER = 'x-lfx-nav-route';
+
+/**
+ * Request header naming what started a sidebar lens-list request (#6981), one of `NAV_LENS_ITEMS_TRIGGERS`.
+ * @description Telemetry only: recorded beside the route header. Never used for authorization. Lowercase to match
+ * Express's normalized req.headers keys.
+ */
+export const NAV_LENS_ITEMS_TRIGGER_HEADER = 'x-lfx-nav-trigger';
 
 /** Request header that, sent as `'false'`, makes LF v1 services skip their Redis read cache for that request. */
 export const LFX_CACHE_BYPASS_HEADER = 'X-LFX-CACHE';
@@ -203,11 +219,33 @@ export const EMAIL_SEND_UNCONFIRMED = 'EMAIL_SEND_UNCONFIRMED';
  */
 export const CHANGELOG_CONFIG = {
   DEFAULT_API_URL: 'https://changelog.lfx.dev',
+  /** The changelog site, linked from the What's New drawer. */
+  SITE_URL: 'https://changelog.lfx.dev/',
+  /** Product slug of the self-serve feed. */
+  PRODUCT_SLUG: 'self-serve',
+  /** Releases the What's New drawer lists. */
+  RELEASE_LIMIT: 10,
+  /** How long the server reuses the parsed public feed: it is the same for every viewer. */
+  RELEASES_CACHE_MS: 5 * 60 * 1000,
+  /** After a failed refresh, how long the last good copy is served before the feed is asked again. */
+  RELEASES_RETRY_MS: 60 * 1000,
   ENDPOINTS: {
     UNSEEN: '/api/changelogs/views/unseen',
     MARK_VIEWED: '/api/changelogs/views/mark-viewed',
+    PUBLIC_ENTRIES: '/public/api/changelogs',
   },
 } as const;
+
+/** Badge of each What's New section kind. Bug Fixes also draws its line in the darker warning-700, set by the drawer. */
+export const CHANGELOG_SECTION_BADGES: Record<ChangelogSectionKind, ChangelogSectionBadge> = {
+  features: { tone: 'accent', icon: 'fa-light fa-box-open' },
+  fixes: { tone: 'warning', icon: 'fa-light fa-bug' },
+  improvements: { tone: 'feature', icon: 'fa-light fa-sparkles' },
+  performance: { tone: 'success', icon: 'fa-light fa-gauge-high' },
+  documentation: { tone: 'neutral', icon: 'fa-light fa-book-open' },
+  security: { tone: 'danger', icon: 'fa-light fa-shield-check' },
+  other: { tone: 'neutral', icon: 'fa-light fa-circle-info' },
+};
 
 /**
  * CDP (Community Data Platform) configuration constants

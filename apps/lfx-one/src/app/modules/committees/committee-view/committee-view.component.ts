@@ -59,8 +59,8 @@ import {
   findPendingInvitationForCommittee,
   getGroupCommands,
   getGroupEditLink,
-  hasMeetingEnded,
   invitationRequiresOrganization,
+  isMeetingStillUpcoming,
 } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { CommitteeService } from '@services/committee.service';
@@ -98,6 +98,8 @@ import {
   merge,
   Observable,
   of,
+  scan,
+  startWith,
   switchMap,
   take,
   tap,
@@ -514,40 +516,45 @@ export class CommitteeViewComponent {
     return { label: 'Not a Member', severity: 'secondary', icon: 'fa-light fa-user' };
   });
 
-  /** HTML tooltip content explaining what the current membership role allows. */
-  public membershipTooltipHtml: Signal<string> = computed(() => {
+  /** What the current membership role allows, as a title and bullets. Null while loading. */
+  public membershipTooltip: Signal<{ title: string; bullets: string[] } | null> = computed(() => {
     const status = this.membershipStatus();
-    if (!status) return '';
+    if (!status) return null;
     const { label } = status;
     switch (label) {
       case 'Manager':
-        return buildTooltipHtml('Manager', [
-          'Manage group members and their roles',
-          'Edit group settings and information',
-          'Create and manage meetings',
-          'Full access to all group content',
-        ]);
+        return {
+          title: label,
+          bullets: [
+            'Manage group members and their roles',
+            'Edit group settings and information',
+            'Create and manage meetings',
+            'Full access to all group content',
+          ],
+        };
       case 'Auditor':
-        return buildTooltipHtml('Auditor', [
-          'View all group content and discussions',
-          'Access the full member roster',
-          'Cannot modify settings or manage members',
-        ]);
+        return {
+          title: label,
+          bullets: ['View all group content and discussions', 'Access the full member roster', 'Cannot modify settings or manage members'],
+        };
       case 'Application Pending':
-        return buildTooltipHtml('Application Pending', ['Your request to join is under review', 'You will be notified when approved or declined']);
+        return { title: label, bullets: ['Your request to join is under review', 'You will be notified when approved or declined'] };
       case 'Not a Member':
-        return buildTooltipHtml('Not a Member', ['Join this group to access member-only content', 'Participate in meetings, votes, and discussions']);
+        return { title: label, bullets: ['Join this group to access member-only content', 'Participate in meetings, votes, and discussions'] };
       default: {
         const roleDesc = ROLE_DESCRIPTIONS[label];
-        const bullets = [
-          ...(roleDesc ? [roleDesc] : []),
-          'Attend meetings and view discussions',
-          'Participate in votes and surveys',
-          'Access member-only content',
-        ];
-        return buildTooltipHtml(label, bullets);
+        return {
+          title: label,
+          bullets: [...(roleDesc ? [roleDesc] : []), 'Attend meetings and view discussions', 'Participate in votes and surveys', 'Access member-only content'],
+        };
       }
     }
+  });
+
+  /** HTML tooltip content explaining what the current membership role allows. */
+  public membershipTooltipHtml: Signal<string> = computed(() => {
+    const tooltip = this.membershipTooltip();
+    return tooltip ? buildTooltipHtml(tooltip.title, tooltip.bullets) : '';
   });
 
   public hasChannels: Signal<boolean> = computed(() => {
@@ -578,14 +585,7 @@ export class CommitteeViewComponent {
   // one occurrence is non-cancelled and non-ended (for recurring), or the meeting itself hasn't
   // ended (for one-time). This is what the Meetings tab's "Upcoming" view actually shows, so the
   // badge count is guaranteed to match the tab list.
-  public upcomingMeetingsFiltered: Signal<Meeting[]> = computed(() =>
-    this.upcomingMeetings().filter((m) => {
-      if (m.occurrences?.length) {
-        return m.occurrences.some((o) => o.status !== 'cancel' && !hasMeetingEnded(m, o));
-      }
-      return !hasMeetingEnded(m);
-    })
-  );
+  public upcomingMeetingsFiltered: Signal<Meeting[]> = computed(() => this.upcomingMeetings().filter((m) => isMeetingStillUpcoming(m)));
 
   // -- Tab visibility signals --
   // Same rule the BFF roster endpoint enforces (basic_profile, writer or auditor), plus the
@@ -1912,18 +1912,33 @@ export class CommitteeViewComponent {
     // Meetings tab. `combineLatest` needs both sources before it emits, so the counter's replayed
     // value is folded into the first fetch rather than doubling it — including on a mount that comes
     // after earlier saves, where the replay is already non-zero.
+    // A meetings refresh (a delete or cancel from a meetings-home menu) reloads quietly once the group's list has loaded.
+    const refreshCount$ = this.userService.meetingsRefresh$.pipe(
+      scan((count) => count + 1, 0),
+      startWith(0)
+    );
+    let loadedUid: string | null = null;
+    let lastRefresh = 0;
     return toSignal(
-      combineLatest([committeeUid$, toObservable(this.composer.saveCount)]).pipe(
-        switchMap(([uid]) => {
-          this.meetingsLoading.set(true);
+      combineLatest([committeeUid$, toObservable(this.composer.saveCount), refreshCount$]).pipe(
+        switchMap(([uid, , refresh]) => {
+          const quiet = loadedUid === uid && refresh !== lastRefresh;
+          lastRefresh = refresh;
+          if (!quiet) {
+            loadedUid = null;
+            this.meetingsLoading.set(true);
+          }
           // Not skip_registrants: this list is now shared with the Meetings tab, which needs
           // full registrant data on each meeting (see committee-meetings.component.ts).
           return this.meetingService.getMeetingsByCommittee(uid).pipe(
+            tap(() => (loadedUid = uid)),
             catchError((err) => {
               console.error('Failed to load committee meetings:', err);
               return of([]);
             }),
-            finalize(() => this.meetingsLoading.set(false))
+            finalize(() => {
+              if (!quiet) this.meetingsLoading.set(false);
+            })
           );
         })
       ),

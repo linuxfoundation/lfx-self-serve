@@ -82,6 +82,8 @@ export class NextMeetingCardComponent {
   public readonly hostKey = input<string | null>(null);
   /** The copy folded into the centre: once its grid sits the cards side by side, a Host key button beside Join replaces the full section. */
   public readonly folded = input(false, { transform: booleanAttribute });
+  /** Leaves out the attendance block, as the group page does. */
+  public readonly hideAttendance = input(false, { transform: booleanAttribute });
 
   protected readonly link: Signal<MeetingHomeRowLink | null> = this.fromRow((row) => getMeetingHomeRowLink(row, 'upcoming'));
   // Public needs no badge on the tile, as on the list rows.
@@ -94,7 +96,10 @@ export class NextMeetingCardComponent {
   protected readonly when: Signal<string> = this.initWhen();
   protected readonly recurrenceTooltip: Signal<string | null> = this.fromRow((row) => getMeetingRecurrenceTooltip(row.meeting, row.occurrence));
   protected readonly groups: Signal<string[]> = this.fromRow((row) => getMeetingGroupNames(row.meeting), []);
-  protected readonly attendance: Signal<MeetingHomeAttendance | null> = this.fromRow((row) => getMeetingHomeAttendance(row, false), null);
+  protected readonly attendance: Signal<MeetingHomeAttendance | null> = this.fromRow(
+    (row) => (this.hideAttendance() ? null : getMeetingHomeAttendance(row, false)),
+    null
+  );
   protected readonly earlyJoinMinutes: Signal<number> = this.fromRow(
     (row) => row.meeting.early_join_time_minutes ?? DEFAULT_EARLY_JOIN_TIME,
     DEFAULT_EARLY_JOIN_TIME

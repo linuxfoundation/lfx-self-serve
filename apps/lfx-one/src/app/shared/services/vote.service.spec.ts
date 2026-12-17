@@ -37,6 +37,11 @@ function createResponse(vote: Vote, stamp: number | null = CREATE_STAMP): HttpRe
   return new HttpResponse<Vote>({ body: vote, headers });
 }
 
+/** The BFF vote detail as the cached read observes it: body plus the vote's ETag header when there is one. */
+function detailResponse(vote: Vote, etag?: string): HttpResponse<Vote> {
+  return new HttpResponse<Vote>({ body: vote, headers: etag === undefined ? new HttpHeaders() : new HttpHeaders({ ETag: etag }) });
+}
+
 describe('VoteService', () => {
   let service: VoteService;
   let http: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn>; put: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
@@ -85,6 +90,21 @@ describe('VoteService', () => {
     expect(next).toHaveBeenCalledWith(result);
   });
 
+  it.each([
+    [
+      ['Board A', ' Board B ', 'Board A'],
+      ['Board A', 'Board B'],
+    ],
+    [[' ', ''], []],
+    [' Synthetic Board ', ['Synthetic Board']],
+  ])('sends one repeated summary group param per normalized name (#6781): %j', (group, expected) => {
+    http.get.mockReturnValue(of({ active_votes: 0, closing_soon: 0, as_of: '2026-10-09T12:00:00Z', below_quorum_closing_soon: [] }));
+    service.getVotesSummaryByProject('synthetic-project', group).subscribe();
+    const [, options] = http.get.mock.calls[0];
+    expect(options.params.getAll('group') ?? []).toEqual(expected);
+    expect(options.params.get('parent')).toBe('project:synthetic-project');
+  });
+
   it.each([new HttpErrorResponse({ status: 503, error: { message: 'Synthetic private upstream detail' } }), new Error('Synthetic network failure')])(
     'logs only the summary failure status once and propagates the original error: %s',
     (failure) => {
@@ -123,6 +143,27 @@ describe('VoteService', () => {
     expect(options.params.get('group')).toBe(group || null);
     expect(options.params.get('poll_type')).toBe(pollType ?? null);
     expect(next).toHaveBeenCalledWith(result);
+  });
+
+  it('requests reconciliation metadata only for explicitly supplied close IDs and preserves it', () => {
+    const result = { all: 1, active: 1, disabled: 0, ended: 0, indexed_statuses: { 'closed-a': PollStatus.ACTIVE } };
+    http.get.mockReturnValue(of(result));
+    const next = vi.fn();
+    service.getVoteStatusCountsByProject('synthetic-project', undefined, undefined, undefined, ['closed-a', 'closed-b']).subscribe(next);
+    expect(http.get.mock.calls[0][1].params.getAll('closed_vote_uid')).toEqual(['closed-a', 'closed-b']);
+    expect(next).toHaveBeenCalledWith(result);
+  });
+
+  it.each([
+    { group: ['Synthetic Board'], expected: ['Synthetic Board'] },
+    { group: ['Synthetic Board', ' Synthetic TSC ', 'Synthetic Board', ' '], expected: ['Synthetic Board', 'Synthetic TSC'] },
+    { group: [] as string[], expected: [] },
+  ])('sends one group param per normalized status-count group (#6971): %j', ({ group, expected }) => {
+    http.get.mockReturnValue(of({ all: 0, active: 0, disabled: 0, ended: 0 }));
+    service.getVoteStatusCountsByProject('synthetic-project', undefined, group).subscribe();
+    const [, options] = http.get.mock.calls[0];
+    expect(options.params.getAll('group') ?? []).toEqual(expected);
+    expect(options.params.get('parent')).toBe('project:synthetic-project');
   });
 
   it.each([new HttpErrorResponse({ status: 503, error: { message: 'Synthetic private upstream detail' } }), new Error('Synthetic network failure')])(
@@ -172,6 +213,21 @@ describe('VoteService', () => {
     const [, options] = http.get.mock.calls[0];
     expect(options.params.get('sort')).toBe(sort ?? null);
   });
+
+  it.each([undefined, [], ['committee_name:Synthetic Board', 'committee_name:Synthetic TSC']])(
+    'appends each filters_or clause on the list and count requests only when given (#6971): %j',
+    (filtersOr) => {
+      http.get.mockReturnValue(of({ data: [], count: 0 }));
+      service.getVotesByProjectPaginated('synthetic-project', 10, undefined, undefined, ['status:active'], undefined, undefined, filtersOr).subscribe();
+      service.getVotesCountByProject('synthetic-project', undefined, ['status:active'], filtersOr).subscribe();
+      for (const [url, options] of http.get.mock.calls) {
+        expect(['/api/votes', '/api/votes/count']).toContain(url);
+        expect(options.params.getAll('filters')).toEqual(['status:active']);
+        expect(options.params.getAll('filters_or') ?? []).toEqual(filtersOr ?? []);
+      }
+      expect(http.get).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it.each([true, false])('requests the opt-in envelope and preserves personal-feed completeness: %s', (complete) => {
     const result = { votes: [buildVote()], complete };
@@ -611,6 +667,18 @@ describe('VoteService', () => {
     });
 
     it.each([
+      { group: ['Marketing Committee', 'Technical Steering Committee'], inserted: true },
+      { group: ['Marketing Committee', 'Outreach Committee'], inserted: false },
+      { group: [] as string[], inserted: true },
+    ])('inserts a carried vote only when it matches one of several Groups (#6971): %j', ({ group, inserted }) => {
+      service.markVoteCreated(buildVote({ uid: 'new-vote', committee_name: 'Technical Steering Committee' }), false);
+
+      const merged = service.mergeRecentlyCreatedVotes([buildVote({ uid: 'other' })], { group });
+
+      expect(merged.map((v) => v.uid)).toEqual(inserted ? ['new-vote', 'other'] : ['other']);
+    });
+
+    it.each([
       { carried: PollType.CONDORCET_IRV, filter: PollType.GENERIC, inserted: false },
       { carried: PollType.CONDORCET_IRV, filter: PollType.CONDORCET_IRV, inserted: true },
       { carried: undefined, filter: PollType.GENERIC, inserted: true },
@@ -684,6 +752,84 @@ describe('VoteService', () => {
     });
   });
 
+  describe('vote ETag (If-Match on edit)', () => {
+    const body = { name: 'Updated ballot' } as never;
+
+    it('sends the ETag it is handed as If-Match on the update, 0 included, and drops the remembered one once the update lands', () => {
+      http.get.mockReturnValue(of(detailResponse(buildVote(), '0')));
+      http.put.mockReturnValue(of(buildVote()));
+
+      service.getVote('vote-1').subscribe();
+      expect(service.getVoteEtag('vote-1')).toBe('0');
+      service.updateVote('vote-1', body, '0').subscribe();
+
+      expect(http.put.mock.calls[0][2].headers.get('If-Match')).toBe('0');
+      expect(service.getVoteEtag('vote-1')).toBeNull();
+    });
+
+    it('keeps the remembered ETag after a refused update, but drops the cached body', () => {
+      http.get.mockReturnValue(of(detailResponse(buildVote(), '4')));
+      http.put.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+
+      service.getVote('vote-1').subscribe();
+      service.updateVote('vote-1', body, '4').subscribe({ error: () => undefined });
+
+      expect(http.put.mock.calls[0][2].headers.get('If-Match')).toBe('4');
+      expect(service.getVoteEtag('vote-1')).toBe('4');
+      service.getVote('vote-1').subscribe();
+      expect(http.get).toHaveBeenCalledTimes(2);
+    });
+
+    it('sends no If-Match when no ETag is handed over, or a weak or blank one', () => {
+      http.put.mockReturnValue(of(buildVote()));
+
+      service.updateVote('a', body).subscribe();
+      service.updateVote('b', body, null).subscribe();
+      service.updateVote('c', body, 'W/"abc"').subscribe();
+      service.updateVote('d', body, '  ').subscribe();
+
+      for (const call of http.put.mock.calls) {
+        expect(call[2].headers).toBeUndefined();
+      }
+    });
+
+    it('does not take a weak ETag from the shared read', () => {
+      http.get.mockReturnValue(of(detailResponse(buildVote({ uid: 'weak' }), 'W/"abc"')));
+
+      service.getVote('weak').subscribe();
+
+      expect(service.getVoteEtag('weak')).toBeNull();
+    });
+
+    it('replays the ETag that belongs to the cached body even when a superseded read resolves later', () => {
+      const first = new Subject<HttpResponse<Vote>>();
+      const second = new Subject<HttpResponse<Vote>>();
+      http.get.mockReturnValueOnce(first).mockReturnValueOnce(second);
+
+      service.getVoteDetail('vote-1').subscribe();
+      service.getVoteDetail('vote-1', { skipCache: true }).subscribe();
+      second.next(detailResponse(buildVote({ name: 'newer' }), '5'));
+      first.next(detailResponse(buildVote({ name: 'older' }), '4'));
+
+      let replayed: Vote | undefined;
+      service.getVoteDetail('vote-1').subscribe((vote) => (replayed = vote));
+
+      expect(replayed?.name).toBe('newer');
+      expect(service.getVoteEtag('vote-1')).toBe('5');
+    });
+
+    it('does not take an ETag from the uncached or writer reads, so a poll cannot change what an open edit sends', () => {
+      http.get.mockReturnValue(of(detailResponse(buildVote(), '1')));
+      service.getVote('vote-1').subscribe();
+      http.get.mockReturnValue(of(buildVote()));
+
+      service.getVoteDetail('vote-1', { uncached: true }).subscribe();
+      service.getVoteDetail('vote-1', { includeWriter: true }).subscribe();
+
+      expect(service.getVoteEtag('vote-1')).toBe('1');
+    });
+  });
+
   describe('cancelVote lifecycle', () => {
     it('keeps the write and duplicate guard after the initiating observer unsubscribes', () => {
       const pending = new Subject<void>();
@@ -744,7 +890,7 @@ describe('VoteService', () => {
 
     it.each([404, 409])('invalidates cached detail before notifying hosts of definitive cancellation state (%s)', (status) => {
       const active = buildVote({ uid: 'new-vote', status: PollStatus.ACTIVE });
-      http.get.mockReturnValue(of(active));
+      http.get.mockReturnValue(of(detailResponse(active)));
       service.fetchVote('new-vote').subscribe();
       expect(http.get).toHaveBeenCalledTimes(1);
       const failure = new HttpErrorResponse({ status, error: { code: VOTE_DELETE_ENDED } });
@@ -752,7 +898,9 @@ describe('VoteService', () => {
       const next = vi.fn();
       const detailError = vi.fn();
       service.voteCancellationCompleted$.subscribe(() => {
-        http.get.mockReturnValue(status === 404 ? throwError(() => new HttpErrorResponse({ status: 404 })) : of({ ...active, status: PollStatus.ENDED }));
+        http.get.mockReturnValue(
+          status === 404 ? throwError(() => new HttpErrorResponse({ status: 404 })) : of(detailResponse({ ...active, status: PollStatus.ENDED }))
+        );
         service.fetchVote('new-vote').subscribe({ next, error: detailError });
       });
       const cancelError = vi.fn();
@@ -771,11 +919,11 @@ describe('VoteService', () => {
 
     it.each([403, 409, 500])('keeps cached detail after an unrelated cancellation failure (%s)', (status) => {
       const active = buildVote({ uid: 'new-vote', status: PollStatus.ACTIVE });
-      http.get.mockReturnValue(of(active));
+      http.get.mockReturnValue(of(detailResponse(active)));
       service.fetchVote('new-vote').subscribe();
       http.delete.mockReturnValue(throwError(() => new HttpErrorResponse({ status, error: { code: 'OTHER_ERROR' } })));
       service.cancelVote('new-vote').subscribe({ error: vi.fn() });
-      http.get.mockReturnValue(of({ ...active, status: PollStatus.ENDED }));
+      http.get.mockReturnValue(of(detailResponse({ ...active, status: PollStatus.ENDED })));
       const read = vi.fn();
       service.fetchVote('new-vote').subscribe(read);
       expect(http.get).toHaveBeenCalledTimes(1);
@@ -784,10 +932,10 @@ describe('VoteService', () => {
 
     it('invalidates cached detail when a local confirmation already knows the vote ended', () => {
       const active = buildVote({ uid: 'new-vote', status: PollStatus.ACTIVE });
-      http.get.mockReturnValue(of(active));
+      http.get.mockReturnValue(of(detailResponse(active)));
       service.fetchVote('new-vote').subscribe();
       service.markVoteEnded('new-vote');
-      http.get.mockReturnValue(of({ ...active, status: PollStatus.ENDED }));
+      http.get.mockReturnValue(of(detailResponse({ ...active, status: PollStatus.ENDED })));
       const read = vi.fn();
       service.fetchVote('new-vote').subscribe(read);
       expect(http.get).toHaveBeenCalledTimes(2);
@@ -920,13 +1068,49 @@ describe('VoteService', () => {
 
     it('getMyVoteBallot GETs the encoded my-ballot URL', () => {
       const ballot = { vote_response_uid: 'vr-1', vote_uid: 'vote/1', abstained: false, poll_answers: [], comment_responses: [] };
-      http.get.mockReturnValue(of(ballot));
+      http.get.mockReturnValue(of(new HttpResponse({ body: ballot })));
       const next = vi.fn();
 
       service.getMyVoteBallot('vote/1').subscribe(next);
 
-      expect(http.get).toHaveBeenCalledWith('/api/votes/vote%2F1/my-ballot');
+      expect(http.get).toHaveBeenCalledWith('/api/votes/vote%2F1/my-ballot', { observe: 'response' });
       expect(next).toHaveBeenCalledWith(ballot);
+    });
+
+    it('exposes the ballot ETag read for the editor, 0 included, and sends the one it is handed as If-Match on the change', () => {
+      const ballot = { vote_response_uid: 'vr-1', vote_uid: 'vote-1', abstained: false, poll_answers: [], comment_responses: [] };
+      http.get.mockReturnValue(of(new HttpResponse({ body: ballot, headers: new HttpHeaders({ ETag: '0' }) })));
+      http.put.mockReturnValue(of(undefined));
+      const body = { abstain: false, user_vote_content: answers, comment_responses: [] };
+
+      service.getMyVoteBallot('vote-1').subscribe();
+      expect(service.getBallotEtag('vote-1')).toBe('0');
+      service.updateMyResponse('vote-1', body, '0').subscribe();
+
+      expect(http.put.mock.calls[0][2].headers.get('If-Match')).toBe('0');
+    });
+
+    it('sends no If-Match on the change when no ETag, a weak one or a blank one is handed over', () => {
+      http.put.mockReturnValue(of(undefined));
+      const body = { abstain: true, comment_responses: [] };
+
+      service.updateMyResponse('vote-1', body).subscribe();
+      service.updateMyResponse('vote-1', body, null).subscribe();
+      service.updateMyResponse('vote-1', body, 'W/"abc"').subscribe();
+
+      for (const call of http.put.mock.calls) {
+        expect(call[2].headers).toBeUndefined();
+      }
+    });
+
+    it('does not remember a weak or missing ballot ETag', () => {
+      http.get.mockReturnValue(of(new HttpResponse({ body: {}, headers: new HttpHeaders({ ETag: 'W/"abc"' }) })));
+      service.getMyVoteBallot('vote-1').subscribe();
+      expect(service.getBallotEtag('vote-1')).toBeNull();
+
+      http.get.mockReturnValue(of(new HttpResponse({ body: {} })));
+      service.getMyVoteBallot('vote-1').subscribe();
+      expect(service.getBallotEtag('vote-1')).toBeNull();
     });
 
     it('returns the accepted ballot when a bounded 404 retry observes index convergence', async () => {
@@ -945,7 +1129,7 @@ describe('VoteService', () => {
             throw new HttpErrorResponse({ status: 404 });
           })
           .mockReturnValue(ballot);
-        http.get.mockReturnValue(defer(() => of(read())));
+        http.get.mockReturnValue(defer(() => of(new HttpResponse({ body: read() }))));
         const next = vi.fn();
         service.getMyVoteBallot('vote-1').subscribe(next);
 
@@ -968,7 +1152,7 @@ describe('VoteService', () => {
         const read = vi.fn(() => {
           throw new HttpErrorResponse({ status: 404 });
         });
-        http.get.mockReturnValue(defer(() => of(read())));
+        http.get.mockReturnValue(defer(() => of(new HttpResponse({ body: read() }))));
         const next = vi.fn();
         service.getMyVoteBallot('vote-1').subscribe(next);
 
@@ -988,7 +1172,7 @@ describe('VoteService', () => {
         const read = vi.fn(() => {
           throw new HttpErrorResponse({ status: 404 });
         });
-        http.get.mockReturnValue(defer(() => of(read())));
+        http.get.mockReturnValue(defer(() => of(new HttpResponse({ body: read() }))));
         const next = vi.fn();
         const subscription = service.getMyVoteBallot('vote-1').subscribe(next);
         subscription.unsubscribe();
@@ -1047,7 +1231,7 @@ describe('VoteService', () => {
 
       service.updateMyResponse('vote/1', body).subscribe();
 
-      expect(http.put).toHaveBeenCalledExactlyOnceWith('/api/votes/vote%2F1/my-response', body);
+      expect(http.put).toHaveBeenCalledExactlyOnceWith('/api/votes/vote%2F1/my-response', body, { headers: undefined });
       expect(http.post).not.toHaveBeenCalled();
     });
   });

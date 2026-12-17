@@ -1,0 +1,148 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Mask clicks and PrimeNG's own Escape are off: a draft must not vanish without asking (requestClose). Escape is
+     handled on the drawer's sections instead, and stops there so the guest list drawer underneath stays open. The
+     sections take tabindex="-1" so a click on plain text inside them keeps focus, and so Escape, in the drawer. -->
+<!-- data-dd-privacy="mask" on each section: Session Replay records with privacy "allow", and the draft, guest names and the
+     organizer's email are private. data-dd-action-name gives clicks fixed names, since RUM names actions from text. -->
+<p-drawer
+  [visible]="visible()"
+  (visibleChange)="onVisibleChange($event)"
+  (onShow)="focusHeading()"
+  position="right"
+  [modal]="true"
+  [dismissible]="false"
+  [closeOnEscape]="false"
+  [showCloseIcon]="false"
+  appendTo="body"
+  styleClass="xl:w-[45%] lg:w-[55%] md:w-[70%] sm:w-[90%] w-full"
+  data-testid="meeting-message-drawer">
+  <ng-template #header>
+    <div
+      tabindex="-1"
+      class="flex w-full items-start justify-between gap-4 outline-none"
+      data-dd-privacy="mask"
+      data-dd-action-name="Message guests header"
+      (keydown.escape)="onEscape($event)">
+      <div class="flex min-w-0 flex-1 flex-col gap-1">
+        <h2 #heading tabindex="-1" class="text-lg font-semibold text-gray-900 outline-none" [id]="'meeting-message-title-' + meeting().id">Message guests</h2>
+        <p class="break-words text-sm text-gray-500" data-testid="meeting-message-meeting-title">{{ meeting().title }}</p>
+      </div>
+      <button
+        type="button"
+        (click)="requestClose()"
+        class="flex-shrink-0 rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+        aria-label="Close panel"
+        data-testid="meeting-message-close">
+        <i class="fa-light fa-xmark text-xl" aria-hidden="true"></i>
+      </button>
+    </div>
+  </ng-template>
+
+  <ng-template #content>
+    <div
+      tabindex="-1"
+      class="flex flex-col gap-5 pb-2 outline-none"
+      data-dd-privacy="mask"
+      data-dd-action-name="Message guests draft"
+      (keydown.escape)="onEscape($event)">
+      <div class="flex flex-col gap-5" data-testid="meeting-message-edit">
+        <lfx-meeting-message-audience
+          [meeting]="meeting()"
+          [active]="visible()"
+          [selectedUids]="selectedUids()"
+          [disabled]="sending()"
+          [(occurrenceId)]="occurrenceId"
+          [(audience)]="audience"
+          [idPrefix]="'meeting-message-' + meeting().id" />
+
+        <div class="flex flex-col gap-1">
+          <label class="text-sm font-medium text-gray-900" [for]="'meeting-message-subject-' + meeting().id">Subject</label>
+          <lfx-input-text
+            [form]="form"
+            control="subject"
+            [inputId]="'meeting-message-subject-' + meeting().id"
+            [maxlength]="subjectMaxLength"
+            [required]="true"
+            [invalid]="form.controls.subject.invalid && form.controls.subject.touched"
+            [describedBy]="'meeting-message-subject-error-' + meeting().id"
+            size="small"
+            dataTest="meeting-message-subject" />
+          @if (form.controls.subject.touched && (form.controls.subject.hasError('required') || form.controls.subject.hasError('trimmedRequired'))) {
+            <p class="text-xs text-red-600" [id]="'meeting-message-subject-error-' + meeting().id">Add a subject.</p>
+          } @else if (form.controls.subject.hasError('maxlength')) {
+            <p class="text-xs text-red-600" [id]="'meeting-message-subject-error-' + meeting().id" data-testid="meeting-message-subject-too-long">
+              Keep the subject under {{ subjectMaxLength }} characters.
+            </p>
+          }
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <span class="text-sm font-medium text-gray-900" [id]="'meeting-message-body-label-' + meeting().id">Message</span>
+          <lfx-rich-editor
+            [form]="form"
+            control="body"
+            placeholder="Write your message"
+            [toolbarButtons]="toolbarButtons"
+            [readonly]="sending()"
+            [attr.inert]="sending() ? '' : null"
+            [editorStyle]="{ minHeight: '200px' }"
+            [ariaLabelledBy]="'meeting-message-body-label-' + meeting().id"
+            dataTest="meeting-message-body" />
+          @if (form.controls.body.touched && form.controls.body.hasError('required')) {
+            <p class="text-xs text-red-600" data-testid="meeting-message-body-required">Write a message.</p>
+          }
+          @if (form.controls.body.hasError('maxlength')) {
+            <p class="text-xs text-red-600" data-testid="meeting-message-body-too-long">This message is too long. Shorten it to send.</p>
+          }
+        </div>
+      </div>
+    </div>
+  </ng-template>
+
+  <ng-template #footer>
+    <div
+      tabindex="-1"
+      class="flex flex-col gap-2 outline-none"
+      data-dd-privacy="mask"
+      data-dd-action-name="Message guests footer"
+      (keydown.escape)="onEscape($event)">
+      <!-- Wraps on narrow screens: the note takes its own row above the buttons. -->
+      <div class="flex flex-wrap items-center justify-end gap-3">
+        <p class="flex min-w-0 flex-[1_1_240px] items-start gap-1.5 text-xs text-gray-500 [overflow-wrap:anywhere]" data-testid="meeting-message-note">
+          <i class="fa-light fa-circle-info mt-0.5 shrink-0" aria-hidden="true"></i>
+          <!-- The email has no Reply-To yet (#6841): it links the organizer's address instead. -->
+          <span data-testid="meeting-message-from"
+            >Sent as {{ sender().name }} via LFX{{ sender().email ? ', with a link to contact you at ' + sender().email : '' }}. Each guest receives an
+            individual email.</span
+          >
+        </p>
+        <div class="flex shrink-0 items-center gap-2">
+          <lfx-button
+            label="Cancel"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            [disabled]="sending()"
+            (onClick)="requestClose()"
+            data-testid="meeting-message-cancel" />
+          <lfx-button
+            [label]="sendLabel()"
+            icon="fa-light fa-paper-plane"
+            size="small"
+            [loading]="sending()"
+            [disabled]="!canSend()"
+            (onClick)="onSendClick()"
+            data-testid="meeting-message-send" />
+        </div>
+      </div>
+      @if (rosterReady() && recipientCount() === 0) {
+        <p aria-live="polite" class="text-right text-xs text-gray-500" data-testid="meeting-message-empty-hint">No guests match this selection</p>
+      }
+    </div>
+  </ng-template>
+</p-drawer>
+
+<!-- Only the discard question uses it now: sending goes straight out. -->
+<p-confirmDialog />

@@ -3,9 +3,9 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@lfx-one/shared/constants', () => ({ REGISTRATION_RESOLVE_TIMEOUT_MS: 50 }));
+vi.mock('@lfx-one/shared/constants', () => ({ REGISTRATION_RESOLVE_TIMEOUT_MS: 50, REGISTRATION_RESOLVE_PER_EVENT_TIMEOUT_MS: 37 }));
 vi.mock('@lfx-one/shared/utils', async () => vi.importActual('../../../../../packages/shared/src/utils/event-registration-link.utils'));
-vi.mock('./registration-mode-source.service', () => ({ SetupBackedRegistrationModeSource: class {} }));
+vi.mock('./registration-mode-source.service', () => ({ FlagBackedRegistrationModeSource: class {} }));
 
 import type { NativeRegistrationStatus } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -48,9 +48,10 @@ describe('RegistrationModeResolver', () => {
     expect(params.get('ref')).toBe('y');
     expect(params.has('utm_medium')).toBe(false);
   });
-  it('resolveMany rejects when the source is slower than the deadline', async () => {
+  it('resolveMany falls back to the legacy link when the source is slower than the per-event deadline', async () => {
     const resolver = new RegistrationModeResolver({ getNativeStatus: () => new Promise(() => undefined) });
-    await expect(resolver.resolveMany(req, [input])).rejects.toThrow('timed out');
+    const out = await resolver.resolveMany(req, [input]);
+    expect(out[0].mode).toBe('cvent');
   });
   it('none: nothing usable, or a Cvent-host event page with no registration url', async () => {
     expect(await make('off').resolver.resolve(req, { slug: null, eventUrl: null, registrationUrl: null })).toEqual({ mode: 'none', url: null });
@@ -77,5 +78,56 @@ describe('RegistrationModeResolver', () => {
     const out = await resolver.resolveMany(req, [input, input, { ...input, slug: null }]);
     expect(out.map((o) => o.mode)).toEqual(['native', 'native', 'cvent']);
     expect(getNativeStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolveMany asks for one answer per distinct slug and prefers the not_served Cvent url over the warehouse one, with tracking', async () => {
+    const getRegistrationAnswer = vi.fn(async () => ({ status: 'off' as const, cventRegistrationUrl: 'https://cvent.me/from-service' }));
+    const resolver = new RegistrationModeResolver({ getNativeStatus: vi.fn(), getRegistrationAnswer });
+    const out = await resolver.resolveMany(req, [input, input]);
+    expect(getRegistrationAnswer).toHaveBeenCalledTimes(1);
+    expect(out[0].mode).toBe('cvent');
+    expect(out[0].url).toContain('https://cvent.me/from-service');
+    expect(out[0].url).not.toContain('abc123');
+    expect(new URL(out[0].url as string).searchParams.get('utm_source')).toBeTruthy();
+  });
+
+  it('resolveMany falls back to the legacy link when the answer is off without a service url', async () => {
+    const getRegistrationAnswer = vi.fn(async () => ({ status: 'off' as const }));
+    const out = await new RegistrationModeResolver({ getNativeStatus: vi.fn(), getRegistrationAnswer }).resolveMany(req, [input]);
+    expect(out[0].mode).toBe('cvent');
+    expect(out[0].url).toContain('cvent.me/abc123');
+  });
+
+  it('resolveMany: one slow slug falls back alone, a served slug keeps its mode', async () => {
+    const getRegistrationAnswer = vi.fn(async (_req: unknown, row: { slug: string | null }) =>
+      row.slug === 'slow-event' ? new Promise<never>(() => undefined) : { status: 'native' as const }
+    );
+    const out = await new RegistrationModeResolver({ getNativeStatus: vi.fn(), getRegistrationAnswer }).resolveMany(req, [
+      input,
+      { ...input, slug: 'slow-event' },
+    ]);
+    expect(out[0]).toEqual({ mode: 'native', url: '/events/my-event-2027/register' });
+    expect(out[1].mode).toBe('cvent');
+    expect(out[1].url).toContain('cvent.me/abc123');
+  });
+
+  it('resolveMany: a source that throws falls back for that event only', async () => {
+    const getRegistrationAnswer = vi.fn(async (_req: unknown, row: { slug: string | null }) => {
+      if (row.slug === 'broken') throw new Error('boom');
+      return { status: 'native' as const };
+    });
+    const out = await new RegistrationModeResolver({ getNativeStatus: vi.fn(), getRegistrationAnswer }).resolveMany(req, [input, { ...input, slug: 'broken' }]);
+    expect(out.map((o) => o.mode)).toEqual(['native', 'cvent']);
+  });
+
+  it('resolveMany: two rows with the same slug but different link codes are asked separately', async () => {
+    const getRegistrationAnswer = vi.fn(async (_req: unknown, row: { registrationUrl: string | null }) => ({
+      status: row.registrationUrl?.endsWith('/aaa111') ? ('native' as const) : ('off' as const),
+    }));
+    const a = { ...input, registrationUrl: 'https://register.linuxfoundation.org/d/aaa111' };
+    const b = { ...input, registrationUrl: 'https://register.linuxfoundation.org/d/bbb222' };
+    const out = await new RegistrationModeResolver({ getNativeStatus: vi.fn(), getRegistrationAnswer }).resolveMany(req, [a, b, a]);
+    expect(getRegistrationAnswer).toHaveBeenCalledTimes(2);
+    expect(out.map((o) => o.mode)).toEqual(['native', 'cvent', 'native']);
   });
 });

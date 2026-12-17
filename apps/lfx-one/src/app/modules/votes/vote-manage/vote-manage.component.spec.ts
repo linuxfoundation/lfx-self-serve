@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { ApplicationRef, ChangeDetectionStrategy, Component, PLATFORM_ID, signal } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { FormArray, FormControl, FormGroup } from '@angular/forms';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, NavigationEnd, Router } from '@angular/router';
+import { VOTE_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { CommitteeMemberVotingStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
 import { CommitteeMember, Vote } from '@lfx-one/shared/interfaces';
 import { getDefaultVoteCloseDate, toZonedDateCarrier } from '@lfx-one/shared/utils';
@@ -53,6 +54,7 @@ describe('VoteManageComponent', () => {
     getVote: Mock;
     fetchVote: Mock;
     createVote: Mock;
+    getVoteEtag: Mock;
     updateVote: Mock;
     enableVote: Mock;
     beginSpeculativeCreate: Mock;
@@ -133,6 +135,7 @@ describe('VoteManageComponent', () => {
       getVote: vi.fn().mockImplementation((id: string) => fetchVote(id)),
       fetchVote,
       createVote: vi.fn().mockReturnValue(of(unenrichedVote())),
+      getVoteEtag: vi.fn().mockReturnValue(null),
       updateVote: vi.fn().mockReturnValue(of(unenrichedVote())),
       enableVote: vi.fn().mockReturnValue(of({ uid: VOTE_UID, status: 'active' })),
       beginSpeculativeCreate: vi.fn().mockReturnValue(of(unenrichedVote())),
@@ -433,7 +436,7 @@ describe('VoteManageComponent', () => {
       expect(voteServiceMock.beginSpeculativeCreate).not.toHaveBeenCalled();
       expect(voteServiceMock.confirmSpeculativeVote).not.toHaveBeenCalled();
       expect(capturedConfirmation).toBeNull(); // no confirmation dialog in edit mode
-      expect(voteServiceMock.updateVote).toHaveBeenCalledWith(VOTE_UID, expect.objectContaining({ project_uid: PROJECT_UID }));
+      expect(voteServiceMock.updateVote).toHaveBeenCalledWith(VOTE_UID, expect.objectContaining({ project_uid: PROJECT_UID }), null);
       expect(voteServiceMock.enableVote).toHaveBeenCalledWith(VOTE_UID);
       expect(voteServiceMock.markVoteOpened).toHaveBeenCalledWith(VOTE_UID);
       expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
@@ -1635,6 +1638,34 @@ describe('VoteManageComponent', () => {
       expect(voteServiceMock.beginSpeculativeCreate).not.toHaveBeenCalled();
     });
 
+    it.each(['onSaveAsDraft', 'onSubmit'] as const)('tells the user the vote changed, and saves nothing, when %s is refused as stale (412)', async (action) => {
+      setRouteMode(VOTE_UID);
+      fetchVote.mockReturnValue(of(rankedVote()));
+      getProject.mockReturnValue(of({ uid: PROJECT_UID, writer: true }));
+      voteServiceMock.updateVote.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+      const fixture = await createComponent();
+
+      fixture.componentInstance[action]();
+
+      expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: VOTE_STALE_WRITE_MESSAGE }));
+      expect(voteServiceMock.enableVote).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.submitting()).toBe(false);
+    });
+
+    it('sends the ETag the vote was loaded with as If-Match, 0 included, even if the vote is read again before saving', async () => {
+      setRouteMode(VOTE_UID);
+      fetchVote.mockReturnValue(of(rankedVote()));
+      getProject.mockReturnValue(of({ uid: PROJECT_UID, writer: true }));
+      voteServiceMock.getVoteEtag.mockReturnValue('0');
+      const fixture = await createComponent();
+      voteServiceMock.getVoteEtag.mockReturnValue('9'); // a later read of the same vote must not change what this form sends
+
+      fixture.componentInstance.onSaveAsDraft();
+
+      expect(voteServiceMock.getVoteEtag).toHaveBeenCalledWith(VOTE_UID);
+      expect(voteServiceMock.updateVote).toHaveBeenCalledWith(VOTE_UID, expect.anything(), '0');
+    });
+
     it('requires a complete roster before counting eligible voters for an existing Condorcet draft', async () => {
       setRouteMode(VOTE_UID);
       fetchVote.mockReturnValue(of(rankedVote()));
@@ -2050,7 +2081,7 @@ describe('VoteManageComponent', () => {
         ]);
       });
 
-      it.each([1, 11, 2.5, null])('blocks Next on step 1 for a seat count of %j but still saves a draft', async (seats) => {
+      it.each([1, 51, 2.5, null])('blocks Next on step 1 for a seat count of %j but still saves a draft', async (seats) => {
         const component = await createMeekStateOnly();
         expect(component.canGoNext()).toBe(true);
 
@@ -2099,7 +2130,7 @@ describe('VoteManageComponent', () => {
       });
 
       it.each([
-        ['an out-of-range seat count', { num_winners: 11 }, 'Seats to fill must be a whole number from 2 to 10.', 1],
+        ['an out-of-range seat count', { num_winners: 51 }, 'Seats to fill must be a whole number from 2 to 50.', 1],
         [
           'a question with too few options',
           { num_winners: 4 },

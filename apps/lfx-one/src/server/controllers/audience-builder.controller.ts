@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS,
   AUDIENCE_ATTACH_MAX_LIST_IDS,
   AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH,
   AUDIENCE_CUSTOM_OPERATORS,
   AUDIENCE_DESCRIBE_MAX_LIST_IDS,
+  AUDIENCE_PREVIEW_MAX_LIST_IDS,
   AUDIENCE_INCLUSION_SUMMARY_MAX_LENGTH,
   AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH,
   AUDIENCE_REGISTRANTS_EVENT_MESSAGE,
@@ -15,6 +17,7 @@ import {
   CAMPAIGN_EMAIL_STAGES,
   CAMPAIGN_NEWSLETTER_BRAND_MAX_LENGTH,
 } from '@lfx-one/shared/constants';
+import { attachExceedsCombinedCap } from '@lfx-one/shared/utils/campaign-audience.utils';
 import { NextFunction, Request, Response } from 'express';
 
 import type {
@@ -674,6 +677,13 @@ export class AudienceBuilderController {
       next(invalid(req, 'audience_preview_count', 'listIds', 'listIds must be an array of strings'));
       return;
     }
+    // preview-count has its own, narrower bound (campaign-service unions at most 50 lists), so it is
+    // checked explicitly rather than inherited from `stringArray`'s per-array cap, which is the
+    // attach and compose bound of 200.
+    if (listIds.length > AUDIENCE_PREVIEW_MAX_LIST_IDS) {
+      next(invalid(req, 'audience_preview_count', 'listIds', `at most ${AUDIENCE_PREVIEW_MAX_LIST_IDS} lists can be counted at once`));
+      return;
+    }
 
     const startTime = logger.startOperation(req, 'audience_preview_count', { lists: listIds.length });
 
@@ -897,6 +907,21 @@ export class AudienceBuilderController {
     // Same server-side gate as compose: an attach records a send, so it must carry a suppression list.
     if (suppressionListIds.length === 0) {
       next(invalid(req, 'audience_attach_existing', 'suppressionListIds', MISSING_SUPPRESSION_MESSAGE));
+      return;
+    }
+    // campaign-service also caps include_list_ids and the suppressions TOGETHER (each is read
+    // back from HubSpot with its own call), counting distinct ids on each side. It does not apply
+    // that cap to the single-master form, so neither does this. Checked here so the operator gets
+    // the reason instead of an upstream 400.
+    if (attachExceedsCombinedCap(includeListIds ? new Set(includeListIds).size : 0, new Set(suppressionListIds).size)) {
+      next(
+        invalid(
+          req,
+          'audience_attach_existing',
+          'suppressionListIds',
+          `includeListIds and suppressionListIds together cannot name more than ${AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS} lists`
+        )
+      );
       return;
     }
     if (body.inclusionSummary !== undefined && typeof body.inclusionSummary !== 'string') {

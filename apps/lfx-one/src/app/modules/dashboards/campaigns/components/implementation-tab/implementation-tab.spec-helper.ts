@@ -202,3 +202,15 @@ export function stubCreativeLibraryUpload(): void {
     });
   });
 }
+
+/**
+ * Give every Demand Gen ad group on the form an audience through the real handler, so a create is not held
+ * for having none (#7219). It sets demographics, which every creator may, on the single ad group and on each
+ * named group present now; call it after the groups are added.
+ */
+export function giveDemandGenAudience(c: Record<string, any>): void {
+  c['onDemandGenDemographicsChange'](null, { genders: ['FEMALE'] });
+  (c['campaignForm'].controls.demandGenAdGroups.controls as unknown[]).forEach((_group, index) =>
+    c['onDemandGenDemographicsChange'](index, { genders: ['FEMALE'] })
+  );
+}

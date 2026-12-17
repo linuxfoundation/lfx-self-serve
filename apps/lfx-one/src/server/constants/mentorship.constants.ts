@@ -140,8 +140,8 @@ export const MENTORSHIP_LF_PROJECT_MAX_LIMIT = 50;
 /** Page size for a program's applications: the largest `limit` upstream accepts there, which resets anything above it to 10. */
 export const MENTORSHIP_PROGRAM_APPLICATIONS_PAGE_SIZE = 50;
 
-/** Most term task reads the mentor program detail runs at once. */
-export const MENTORSHIP_MENTOR_TERM_TASK_READ_CONCURRENCY = 5;
+/** Most term task reads `listMentorshipTermTasks` runs at once, for the mentor program detail and the admin mentee export. */
+export const MENTORSHIP_TERM_TASK_READ_CONCURRENCY = 5;
 
 /** Longest search text the admin reads send upstream; anything longer is cut. */
 export const MENTORSHIP_ADMIN_SEARCH_MAX_LENGTH = 100;

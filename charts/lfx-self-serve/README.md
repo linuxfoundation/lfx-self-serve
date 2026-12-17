@@ -188,7 +188,11 @@ changing a value here rather than by shipping a revert.
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CHANNELS`                   | Offers Performance Max, Video and Display. Allows a Performance Max or Display CREATE; Video is only ever offered, never unlocked, because the Google Ads API cannot create one. Requires a campaign-service that knows those `googleAdsConfig.channel` values                                                                                                                                                                                                                                                 | No       | off      |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_BIDDING`                           | Offers the per-platform Bidding control (Automatic or Manual max CPC) for LinkedIn, Meta, Microsoft Ads and Reddit (#3299). Requires [campaign-service #332](https://github.com/linuxfoundation/lfx-v2-campaign-service/pull/332) deployed and the create pipeline on; see `values.yaml`                                                                                                                                                                                                                       | No       | off      |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_SCHEDULE`                | Applies the flight dates to Microsoft Ads, sent as `microsoftConfig.startDate` / `endDate`. Requires [campaign-service #409](https://github.com/linuxfoundation/lfx-v2-campaign-service/pull/409) deployed (v1.0.21 drops the dates silently) and the create pipeline on; see `values.yaml`                                                                                                                                                                                                                    | No       | off      |
+| `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_NEGATIVE_KEYWORDS`       | Sends the reviewed Microsoft negative keywords at create, as `microsoftConfig.negativeKeywords`. Mirrors campaign-service's `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED` (set both together) and needs the create pipeline on; see `values.yaml`                                                                                                                                                                                                                                                               | No       | off      |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE`                    | Offers X (`twitter-ads`) in the create flow, sent as `twitterConfig` (budget, flight dates, an authored promoted-only tweet, optional image). A product decision rather than a release wait: campaign-service creates X campaigns from v1.0.21. Requires the create pipeline on; see `values.yaml`                                                                                                                                                                                                             | No       | off      |
+| `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_GEO_TARGETS`               | Sends the X section's locations at create, as `twitterConfig.geoTargets`. Mirrors campaign-service's `TWITTER_CREATE_TARGETING_ENABLED` (set both together) and needs `..._TWITTER_CREATE` on; see `values.yaml`                                                                                                                                                                                                                                                                                               | No       | off      |
+| `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS`       | Defaults an events brief's X campaign to website conversions, sent as `twitterConfig.goal` with the BFF-filled web event tag. Mirrors campaign-service's `TWITTER_WEBSITE_CONVERSIONS_ENABLED` (set both together) and needs `..._TWITTER_CREATE` on and `CAMPAIGN_TWITTER_WEB_EVENT_TAG` set; see `values.yaml`                                                                                                                                                                                               | No       | off      |
+| `environment.CAMPAIGN_TWITTER_WEB_EVENT_TAG`                                 | The LF X account's web event tag id (1-32 letters or digits). The BFF fills `twitterConfig.primaryWebEventTag` from it; never sent to the browser. Empty means X event campaigns stay on website clicks                                                                                                                                                                                                                                                                                                        | No       | empty    |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_META_INSTAGRAM_DSA`                | Collects the Meta Instagram account id and EU/EEA DSA beneficiary/payor, sent as `metaConfig.instagramUserId` / `dsaBeneficiary` / `dsaPayor`, and blocks Create until they are filled in where Meta needs them. Requires [campaign-service #414](https://github.com/linuxfoundation/lfx-v2-campaign-service/pull/414) deployed and the create pipeline on; see `values.yaml`                                                                                                                                  | No       | off      |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_SEARCH`                 | Replaces the Implement tab's typed postal-code geo target id with a search of Google's geo target table. Requires [campaign-service #411](https://github.com/linuxfoundation/lfx-v2-campaign-service/pull/411) released and deployed (older releases have no suggest route) and the create pipeline on; see `values.yaml`                                                                                                                                                                                      | No       | off      |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`            | Offers Google location targeting by presence or by presence or interest, sent as `googleAdsConfig.geoTargetType`. Requires a deployed campaign-service release that includes [campaign-service #700](https://github.com/linuxfoundation/lfx-v2-campaign-service/pull/700) (the first release after v1.0.46) and the create pipeline on; see `values.yaml`                                                                                                                                                      | No       | off      |
@@ -683,7 +687,8 @@ path. Off (the default), X stays "Coming soon" in the Plan picker, and a create 
 Implement tab sends `twitterConfig` with an authored, promoted-only tweet. `twitterConfig` carries
 no location targeting, so an X campaign created here can serve everywhere X serves once it is
 enabled; it is created PAUSED. The upload route also admits the tweet image on this flag's authority.
-The Monitor tab and the pause-only treatment of adopted X rows do not change.
+The Monitor tab does not change. Adopted X rows can be paused but not resumed here; X campaigns
+created here pause and resume like any other platform's.
 
 **Video is not unlocked by this flag, or by any flag.** The Google Ads API has no call that
 creates a Video campaign, so campaign-service refuses one in the first statement of
@@ -993,31 +998,10 @@ as long as the twin route is deployed, which is why step 1 precedes it.
 
 #### CDP Companies
 
-| Parameter                                      | Description                                                                                                                                                                                                                                        | Required | Default  |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------- |
-| `environment.LFX_ORG_LENS_CDP_MEETINGS_GROUPS` | Serve the CDP company Meetings and Groups sections to LF staff (`off-by-design` for everyone while off)                                                                                                                                            | No       | `"true"` |
-| `environment.LFX_ORG_LENS_CDP_OVERVIEW`        | Serve the Company Lens Overview of a CDP company to LF staff (`off-by-design`, and its data requests refused, while off). `"auto"` renders `true` for the main dev release only (`NODE_ENV=development`, namespace `ui`) and `false` elsewhere     | No       | `"auto"` |
-| `environment.LFX_ORG_LENS_CDP_PROJECTS`        | Serve the Company Lens Projects page of a CDP company to LF staff (`off-by-design`, and its data request refused, while off). `"auto"` renders `true` for the main dev release only (`NODE_ENV=development`, namespace `ui`) and `false` elsewhere | No       | `"true"` |
-
-See [lfx-self-serve#2092](https://github.com/linuxfoundation/lfx-self-serve/issues/2092). The CDP audience is LF staff
-only: the former global org admins switch (`LFX_ORG_LENS_CDP_GLOBAL_ORG_ADMINS`) is removed, and a value left in an
-environment is ignored. The Meetings and Groups switch is on by default since its parity check passed on 2026-12-02: an LF
-staff user holds `project#auditor_guard` on every project of the served rows. Set it to `"false"` to grey both sections
-again. It is safe in a rolling-update overlap: a flag-off pod answers as if the feature were absent and writes
-nothing.
-
-The CDP Overview switch ([lfx-self-serve#6608](https://github.com/linuxfoundation/lfx-self-serve/issues/6608)) defaults to
-`"auto"`: on for the main dev release (`NODE_ENV=development` in namespace `ui`), off in staging, production and PR
-previews. Set `"true"` or `"false"` in an environment's values to override it. Dev and production can be turned on
-together: dev does not hold all the data, so the full comparison with LFX Insights can only be done in production. While
-it is off, a CDP company's Overview is greyed in place and every Overview data request made with a CDP id answers 403
-`SECTION_OFF_BY_DESIGN`; requests made with an account id never read it.
-
-The CDP Projects switch ([lfx-self-serve#6610](https://github.com/linuxfoundation/lfx-self-serve/issues/6610)) defaults to
-`"true"`, now that its warehouse tables are built in production, so every release serves the page to LF staff. It accepts
-the same `"auto"` value, and `"false"` in an environment's values turns it off. While it is off, a CDP company's Projects
-page is greyed in place and `GET /api/orgs/{CDP id}/lens/projects` answers 403 `SECTION_OFF_BY_DESIGN`; requests made
-with an account id never read it.
+CDP company pages ([lfx-self-serve#2092](https://github.com/linuxfoundation/lfx-self-serve/issues/2092)) take no
+settings: every section, the Overview and Projects included, is always served to the CDP audience, which is LF staff only.
+The former switches (`LFX_ORG_LENS_CDP_GLOBAL_ORG_ADMINS`, `LFX_ORG_LENS_CDP_OVERVIEW`, `LFX_ORG_LENS_CDP_PROJECTS` and
+`LFX_ORG_LENS_CDP_MEETINGS_GROUPS`) are removed, and a value left in an environment is ignored.
 
 #### AI Service Configuration
 

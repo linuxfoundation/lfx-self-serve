@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS } from '@lfx-one/shared/constants';
+import { GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS, GOOGLE_EVENT_CONVERSION_ACTION_NAME } from '@lfx-one/shared/constants';
 import type {
   CampaignBriefOutput,
   CampaignImplementationDraft,
@@ -516,13 +516,43 @@ describe('ImplementationTabComponent google conversion action picker', () => {
     expect(c['googleBiddingPayload']()).not.toHaveProperty('conversionActions');
   });
 
-  // #6522: an events brief bids with Maximize Conversions and picks the account's Events - Purchase action once the
+  // #6522, #7217: an events brief bids with Maximize Conversions and picks the account's Event Registrations action once the
   // list loads; a draft that answered for the box, or an operator edit before the list arrives, keeps that answer.
   const WITH_PURCHASE: GoogleAdsConversionActionsResult = {
     ...ACTIONS,
     actions: [
       ...ACTIONS.actions,
-      { id: '333', resourceName: 'customers/1234567890/conversionActions/333', name: 'Events - Purchase', category: 'PURCHASE', primaryForGoal: true },
+      {
+        id: '333',
+        resourceName: 'customers/1234567890/conversionActions/333',
+        name: GOOGLE_EVENT_CONVERSION_ACTION_NAME,
+        category: 'PURCHASE',
+        primaryForGoal: true,
+      },
+    ],
+  };
+  // #7140: with origins, so the picker can say the seed shares the PURCHASE / WEBSITE goal with another action.
+  const WITH_PURCHASE_GOAL: GoogleAdsConversionActionsResult = {
+    ...ACTIONS,
+    actions: [
+      { ...ACTIONS.actions[0], origin: 'WEBSITE' },
+      { ...ACTIONS.actions[1], origin: 'WEBSITE' },
+      {
+        id: '333',
+        resourceName: 'customers/1234567890/conversionActions/333',
+        name: GOOGLE_EVENT_CONVERSION_ACTION_NAME,
+        category: 'PURCHASE',
+        origin: 'WEBSITE',
+        primaryForGoal: true,
+      },
+      {
+        id: '444',
+        resourceName: 'customers/1234567890/conversionActions/444',
+        name: 'Shop - Purchase',
+        category: 'PURCHASE',
+        origin: 'WEBSITE',
+        primaryForGoal: true,
+      },
     ],
   };
 
@@ -534,8 +564,8 @@ describe('ImplementationTabComponent google conversion action picker', () => {
     expect(c['campaignForm'].controls.includeSearch.value).toBe(true);
   }
 
-  it('seeds an events brief with Maximize Conversions and the Events - Purchase action, also after a leave while loading', STATE_ONLY, async () => {
-    await setup(() => of(WITH_PURCHASE));
+  it('seeds an events brief with Maximize Conversions and the Event Registrations action, also after a leave while loading', STATE_ONLY, async () => {
+    await setup(() => of(WITH_PURCHASE_GOAL));
     const c = seedChannel(fixture, {});
     // The box saved empty while the list was still loading: the seed still waits.
     mountEventsBrief(c, { googleConversionActions: '', googleEventConversionSeedPending: true });
@@ -543,6 +573,9 @@ describe('ImplementationTabComponent google conversion action picker', () => {
     expect(c['campaignForm'].controls.googleBiddingStrategy.value).toBe('maximize-conversions');
     expect(c['campaignForm'].controls.googleConversionActions.value).toBe('333');
     expect(c['googleBiddingPayload']()).toEqual(expect.objectContaining({ biddingStrategy: 'maximize-conversions', conversionActions: ['333'] }));
+    // #7140: one of two PURCHASE / WEBSITE primaries, so alone it is not an account goal and the note says so.
+    expect(c['googleConversionGoalNote']()?.kind).toBe('custom-goal');
+    expect(c['googleConversionActionPickerAnnouncement']()).toBe(c['googleConversionGoalNote']()?.message);
   });
 
   it('keeps a saved draft over the events seed, an empty conversion box included', STATE_ONLY, async () => {

@@ -13,9 +13,16 @@ import {
   UpdateMyVoteResponseRequest,
   UpdateVoteRequest,
 } from '@lfx-one/shared/interfaces';
-import { VOTE_COMMENT_PROMPT_MAX_COUNT, VOTE_COMMENT_PROMPT_MAX_LENGTH, VOTE_CREATE_COMPLETED_AT_HEADER } from '@lfx-one/shared/constants';
+import {
+  HTTP_HEADERS,
+  VOTE_COMMENT_PROMPT_MAX_COUNT,
+  VOTE_COMMENT_PROMPT_MAX_LENGTH,
+  VOTE_CREATE_COMPLETED_AT_HEADER,
+  VOTE_GROUP_FILTER_MAX,
+  VOTE_STATUS_COUNT_TRACK_MAX,
+} from '@lfx-one/shared/constants';
 import { PollType } from '@lfx-one/shared/enums';
-import { codePointLength } from '@lfx-one/shared/utils';
+import { codePointLength, normalizeVoteGroupNames } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -40,20 +47,23 @@ export class VoteController {
     });
 
     try {
-      const { data: votes, page_token, total_records } = await this.voteService.getVotes(req, req.query);
+      const { data: votes, page_token, total_records, sort_as_of } = await this.voteService.getVotes(req, req.query);
 
       logger.success(req, 'get_votes', startTime, {
         vote_count: votes.length,
         has_more_pages: !!page_token,
       });
 
-      res.json({ data: votes, page_token, ...(total_records !== undefined && { total_records }) });
+      res.json({ data: votes, page_token, ...(total_records !== undefined && { total_records }), ...(sort_as_of !== undefined && { sort_as_of }) });
     } catch (error) {
       next(error);
     }
   }
 
-  /** GET /votes/summary — only project parent and optional committee name affect totals. */
+  /**
+   * GET /votes/summary — only project parent and committee names affect totals. `group` is one name or up to
+   * `VOTE_GROUP_FILTER_MAX` repeated names (#6781), validated like status-counts; the below-quorum list is per-vote writer filtered.
+   */
   public async getVotesSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_votes_summary');
     try {
@@ -64,39 +74,56 @@ export class VoteController {
       if (typeof parent !== 'string' || !/^project:[^\s:]+$/.test(parent)) {
         throw ServiceValidationError.forField('parent', 'Expected one nonempty project:<uid> parent', context);
       }
-      if (group !== undefined && (typeof group !== 'string' || !group.trim())) {
-        throw ServiceValidationError.forField('group', 'Expected one nonempty group name', context);
-      }
-      const summary = await this.voteService.getVotesSummary(req, parent, group?.trim());
-      logger.success(req, 'get_votes_summary', startTime, { active_votes: summary.active_votes, closing_soon: summary.closing_soon });
+      const groups = this.parseVoteGroupQuery(group, context);
+      const summary = await this.voteService.getVotesSummary(req, parent, groups);
+      logger.success(req, 'get_votes_summary', startTime, {
+        active_votes: summary.active_votes,
+        closing_soon: summary.closing_soon,
+        below_quorum_closing_soon: summary.below_quorum_closing_soon.length,
+      });
       res.json(summary);
     } catch (error) {
       return next(error);
     }
   }
 
-  /** GET /votes/status-counts — per-status tab totals; only project parent, name search, committee name and Voting Type affect them. */
+  /**
+   * GET /votes/status-counts — per-status tab totals; only project parent, name search, committee names and Voting Type affect them.
+   * `group` is one name or up to `VOTE_GROUP_FILTER_MAX` repeated names (#6971); 21+ repeated keys reach here as an object and are rejected.
+   */
   public async getVoteStatusCounts(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_vote_status_counts');
     try {
       const context = { operation: 'get_vote_status_counts', service: 'vote_controller' };
-      const unsupported = Object.keys(req.query).find((key) => key !== 'parent' && key !== 'name' && key !== 'group' && key !== 'poll_type');
+      const unsupported = Object.keys(req.query).find(
+        (key) => key !== 'parent' && key !== 'name' && key !== 'group' && key !== 'poll_type' && key !== 'closed_vote_uid'
+      );
       if (unsupported) throw ServiceValidationError.forField(unsupported, 'Unsupported status-counts parameter', context);
-      const { parent, name, group, poll_type: pollType } = req.query;
+      const { parent, name, group, poll_type: pollType, closed_vote_uid: closedVoteUid } = req.query;
       if (typeof parent !== 'string' || !/^project:[^\s:]+$/.test(parent)) {
         throw ServiceValidationError.forField('parent', 'Expected one nonempty project:<uid> parent', context);
       }
       if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
         throw ServiceValidationError.forField('name', 'Expected one nonempty search term', context);
       }
-      if (group !== undefined && (typeof group !== 'string' || !group.trim())) {
-        throw ServiceValidationError.forField('group', 'Expected one nonempty group name', context);
-      }
+      const groups = this.parseVoteGroupQuery(group, context);
       if (pollType !== undefined && (typeof pollType !== 'string' || !(Object.values(PollType) as string[]).includes(pollType))) {
         throw ServiceValidationError.forField('poll_type', 'Expected one known voting type', context);
       }
-      const counts = await this.voteService.getVoteStatusCounts(req, parent, name?.trim(), group?.trim(), pollType as PollType | undefined);
-      logger.success(req, 'get_vote_status_counts', startTime, { ...counts });
+      const closedValues = typeof closedVoteUid === 'string' ? [closedVoteUid] : closedVoteUid;
+      if (
+        closedValues !== undefined &&
+        (!Array.isArray(closedValues) ||
+          closedValues.length === 0 ||
+          closedValues.length > VOTE_STATUS_COUNT_TRACK_MAX ||
+          closedValues.some((value) => typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)))
+      ) {
+        throw ServiceValidationError.forField('closed_vote_uid', `Expected up to ${VOTE_STATUS_COUNT_TRACK_MAX} vote IDs`, context);
+      }
+      const closedVoteUids = closedValues === undefined ? undefined : [...new Set(closedValues as string[])];
+      const args = [req, parent, name?.trim(), groups, pollType as PollType | undefined] as const;
+      const counts = closedVoteUids ? await this.voteService.getVoteStatusCounts(...args, closedVoteUids) : await this.voteService.getVoteStatusCounts(...args);
+      logger.success(req, 'get_vote_status_counts', startTime, { all: counts.all, active: counts.active, disabled: counts.disabled, ended: counts.ended });
       res.json(counts);
     } catch (error) {
       return next(error);
@@ -165,7 +192,20 @@ export class VoteController {
         return;
       }
 
-      const vote = await this.voteService.getVoteById(req, uid, { includeProject: true, includeWriter: req.query['include_writer'] === 'true' });
+      // The ETag is the vote's revision. The client keeps it with the record an edit form is built from and sends it
+      // back as `If-Match`. It is never cached by the browser: the body carries fields that change without a write.
+      let etag: string | undefined;
+      const vote = await this.voteService.getVoteById(req, uid, {
+        includeProject: true,
+        includeWriter: req.query['include_writer'] === 'true',
+        onEtag: (value) => {
+          etag = value;
+        },
+      });
+      if (etag !== undefined) {
+        res.set(HTTP_HEADERS.ETAG, etag);
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
+      }
 
       logger.success(req, 'get_vote_by_id', startTime, {
         vote_uid: uid,
@@ -249,7 +289,7 @@ export class VoteController {
 
       const validatedCommentPrompts = this.validateCommentPrompts(voteData.poll_comment_prompts, validationContext);
 
-      const vote = await this.voteService.updateVote(req, uid, { ...voteData, poll_comment_prompts: validatedCommentPrompts });
+      const vote = await this.voteService.updateVote(req, uid, { ...voteData, poll_comment_prompts: validatedCommentPrompts }, req.get(HTTP_HEADERS.IF_MATCH));
 
       logger.success(req, 'update_vote', startTime, {
         vote_uid: uid,
@@ -550,7 +590,7 @@ export class VoteController {
             comment_responses: validatedCommentResponses,
           };
 
-      await this.voteService.updateMyVoteResponse(req, uid, upstreamPayload);
+      await this.voteService.updateMyVoteResponse(req, uid, upstreamPayload, req.get(HTTP_HEADERS.IF_MATCH));
 
       logger.success(req, 'update_my_vote_response', startTime, { vote_uid: uid, abstain: upstreamPayload.abstain, status_code: 204 });
 
@@ -575,7 +615,12 @@ export class VoteController {
         return;
       }
 
-      const ballot = await this.voteService.getMyVoteBallot(req, uid);
+      let etag: string | undefined;
+      const ballot = await this.voteService.getMyVoteBallot(req, uid, {
+        onEtag: (value) => {
+          etag = value;
+        },
+      });
 
       if (!ballot) {
         return next(
@@ -588,6 +633,10 @@ export class VoteController {
       }
 
       logger.success(req, 'get_my_vote_ballot', startTime, { vote_uid: uid, found: true });
+      if (etag !== undefined) {
+        res.set(HTTP_HEADERS.ETAG, etag);
+        res.set(HTTP_HEADERS.CACHE_CONTROL, 'no-store');
+      }
       res.json(ballot);
     } catch (error) {
       next(error);
@@ -874,6 +923,24 @@ export class VoteController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * Reads the votes `group` query (#6971, #6781): one nonempty name or 1 to `VOTE_GROUP_FILTER_MAX` repeated nonempty names, trimmed and
+   * de-duplicated; absent means no Group filter. 21+ repeated keys reach here as an object and are rejected. Throws ServiceValidationError.
+   */
+  private parseVoteGroupQuery(group: unknown, context: { operation: string; service: string }): string[] {
+    const groupValues = typeof group === 'string' ? [group] : group;
+    const groupMessage = `Expected 1 to ${VOTE_GROUP_FILTER_MAX} nonempty group names`;
+    if (
+      groupValues !== undefined &&
+      (!Array.isArray(groupValues) || groupValues.length === 0 || groupValues.some((value) => typeof value !== 'string' || !value.trim()))
+    ) {
+      throw ServiceValidationError.forField('group', groupMessage, context);
+    }
+    const groups = normalizeVoteGroupNames(groupValues as string[] | undefined);
+    if (groups.length > VOTE_GROUP_FILTER_MAX) throw ServiceValidationError.forField('group', groupMessage, context);
+    return groups;
   }
 
   /** Validates poll_comment_prompts shape and caps, then rebuilds each entry from validated fields only.

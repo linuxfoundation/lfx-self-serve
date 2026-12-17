@@ -1,10 +1,10 @@
 ---
 title: Past Meetings
-description: How to find a past meeting, read its attendance, and watch its recording or read its AI summary in LFX Self Serve.
+description: How to find a past meeting, read its attendance, watch its recording or read its AI summary, and delete them as an organizer in LFX Self Serve.
 audience: [all]
 product_area: Meetings
-tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary]
-last_updated: 2026-12-04
+tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary, delete recording]
+last_updated: 2026-12-16
 intercom_collection: Meetings
 ---
 
@@ -37,6 +37,7 @@ When the meeting has participants, the page summarizes attendance:
 - **Watch Recording** opens the recording in a new tab.
 - **AI Summary** opens the meeting's AI-generated summary. Organizers and Meeting Hosts also see an **Approved** or **Pending** badge here.
 - **Reconcile Attendance** is for organizers. It lets them review how people in the Zoom attendance record were matched to LFX users and correct the matches. See [Reconcile Attendance](../reconcile-attendance/).
+- **Duplicate meeting** is for organizers. It opens the meeting composer prefilled from this meeting. See [Duplicate a meeting](../manage-meetings/#duplicate-a-meeting).
 
 The page also shows the meeting's **Agenda** and its **Resources**, which are the files and links attached to the meeting. Organizers always see **Resources**, so they can add to it with **Manage**. Everyone else sees it only when it has something in it.
 
@@ -101,6 +102,29 @@ To review a summary, organizers and Meeting Hosts use the meeting's card on the 
 3. Select **Approve** to share it. Once approved, the window shows **Approved**.
 
 Only organizers and Meeting Hosts can edit or approve a summary. Being a Meeting Host doesn't give anyone the other organizer permissions, such as editing or deleting the meeting.
+
+### Delete a recording, transcript, or AI summary
+
+Organizers can delete a past meeting's recording, transcript, or AI summary, for example when a meeting covered something that shouldn't be kept. Each one is deleted on its own, so you can delete the recording and keep the summary.
+
+1. Find the **Recording** or **AI Summary** button on the meeting's card, its details page, or its join page. To delete the transcript, use the **Transcript** button on the meeting's join page.
+2. Select the **⋯** button next to it, then **Delete recording**, **Delete AI summary**, or **Delete transcript**. You can also select **Delete** in the summary or transcript window.
+3. Confirm in the window that opens.
+
+Deleting removes it for everyone, and from everywhere else it appears in LFX, such as **Documents**. Afterwards the button stays on the page but is greyed out, and hovering over it shows, for example, "Recording deleted by meeting organizer". A deleted AI summary can't be brought back. A recording or transcript can, for a limited time (see below).
+
+Only organizers can delete these. Meeting Hosts and guests don't see the **⋯** button.
+
+### Restore a recording or transcript
+
+Zoom keeps a deleted recording or transcript in its trash for 30 days, so an organizer can bring it back during that time.
+
+1. Find the greyed-out **Recording** or **Transcript** button on the meeting's card, its details page, its join page, or in the meetings list.
+2. Select **Restore recording** or **Restore transcript** next to it.
+
+The recording or transcript comes back for everyone, and the button works again. It can take up to a minute for the link to come back, and LFX checks again on its own. The **Recording** button stays greyed out meanwhile, wherever you restored it: the meetings list, the Last meeting card, the meeting details panel, the meeting card, and a meeting's details or join page. If it's still missing after a minute, reload the page. Restoring one doesn't restore the other. If Zoom no longer has the file because the 30 days have passed or its trash was emptied, you'll see a message saying it can't be restored. A deleted AI summary can't be restored through LFX.
+
+Only organizers see the restore button.
 
 ## Related
 

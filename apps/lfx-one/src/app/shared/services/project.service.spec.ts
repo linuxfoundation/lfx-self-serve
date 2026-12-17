@@ -1,10 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { PROJECT_ACCESS_LOOKUP, TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
 import { Project } from '@lfx-one/shared/interfaces';
-import { of, Subject, throwError } from 'rxjs';
+import { defer, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectService } from './project.service';
@@ -270,20 +271,42 @@ describe('ProjectService.getProjectStrict', () => {
     expect(params.get('auditor')).toBeNull();
   });
 
-  it('caches role-scoped lookups under separate keys from the plain entry for the same identifier', () => {
-    // A clean role-check response carries the requested fields — an absent field now evicts (FGA blip).
+  it('lets the PROJECT_ACCESS_LOOKUP entry answer plain, meeting-coordinator-only and auditor-only lookups, even in flight', () => {
+    const source = new Subject<Project>();
+    httpGet.mockReturnValueOnce(source.asObservable());
+    const results: Project[] = [];
+    service.getProjectStrict('uid-a', PROJECT_ACCESS_LOOKUP).subscribe((p) => results.push(p));
+    service.getProjectStrict('uid-a').subscribe((p) => results.push(p));
+    service.getProjectStrict('uid-a', { meetingCoordinator: true }).subscribe((p) => results.push(p));
+    service.getProjectStrict('uid-a', { auditor: true }).subscribe((p) => results.push(p));
+
+    const checked = { ...projectA, writer: false, meetingCoordinator: false, auditor: true } as Project;
+    source.next(checked);
+    source.complete();
+
+    expect(httpGet).toHaveBeenCalledTimes(1);
+    const params = httpGet.mock.calls[0][1].params as HttpParams;
+    expect(params.get('meeting_coordinator')).toBe('true');
+    expect(params.get('auditor')).toBe('true');
+    expect(results).toEqual([checked, checked, checked, checked]);
+  });
+
+  it('never lets a narrower entry answer a role check it did not make', () => {
     httpGet.mockReturnValue(of({ ...projectA, writer: false, meetingCoordinator: false, auditor: false } as Project));
     service.getProjectStrict('uid-a').subscribe();
     service.getProjectStrict('uid-a', { meetingCoordinator: true }).subscribe();
+    expect(httpGet).toHaveBeenCalledTimes(2);
+
+    // The :mc entry covers neither the auditor check nor both together.
     service.getProjectStrict('uid-a', { auditor: true }).subscribe();
-    service.getProjectStrict('uid-a', { meetingCoordinator: true, auditor: true }).subscribe();
+    service.getProjectStrict('uid-a', PROJECT_ACCESS_LOOKUP).subscribe();
     expect(httpGet).toHaveBeenCalledTimes(4);
 
-    // Repeat calls hit each variant's cache entry — no new requests.
+    // Repeat calls hit the cached variants — no new requests.
     service.getProjectStrict('uid-a').subscribe();
     service.getProjectStrict('uid-a', { meetingCoordinator: true }).subscribe();
     service.getProjectStrict('uid-a', { auditor: true }).subscribe();
-    service.getProjectStrict('uid-a', { meetingCoordinator: true, auditor: true }).subscribe();
+    service.getProjectStrict('uid-a', PROJECT_ACCESS_LOOKUP).subscribe();
     expect(httpGet).toHaveBeenCalledTimes(4);
   });
 
@@ -355,6 +378,231 @@ describe('ProjectService.getProjectStrict', () => {
     expect(httpGet).toHaveBeenCalledTimes(2);
     expect(result?.writer).toBe(true);
     expect((httpGet.mock.calls[1][1].params as HttpParams).get('strict_writer')).toBe('true');
+  });
+});
+
+describe('ProjectService unified project cache (#6980)', () => {
+  let service: ProjectService;
+  let httpGet: ReturnType<typeof vi.fn>;
+  let httpPut: ReturnType<typeof vi.fn>;
+
+  const checked = { uid: 'uid-a', slug: 'slug-a', name: 'Project A', writer: false, meetingCoordinator: false, auditor: true } as Project;
+
+  beforeEach(() => {
+    httpGet = vi.fn().mockReturnValue(of(checked));
+    httpPut = vi.fn().mockReturnValue(of(checked));
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: HttpClient,
+          useValue: { get: httpGet, post: vi.fn(), put: httpPut, patch: vi.fn(), delete: vi.fn() },
+        },
+      ],
+    });
+    service = TestBed.inject(ProjectService);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+  });
+
+  it('makes one request for a whole page load: recovery guard, context lookups and the uid-keyed auditor probe', () => {
+    service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe();
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+    let probe: Project | null | undefined;
+    service.getProject('uid-a', false, { auditor: true }).subscribe((p) => (probe = p));
+
+    expect(httpGet).toHaveBeenCalledTimes(1);
+    expect(httpGet).toHaveBeenCalledWith('/api/projects/slug-a', { params: expect.any(HttpParams) });
+    expect(probe).toEqual(checked);
+  });
+
+  it('serves a later uid lookup from a successful slug lookup (alias)', () => {
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+    service.getProject('uid-a', false, { auditor: true }).subscribe();
+    service.getProjectStrict('uid-a').subscribe();
+
+    expect(httpGet).toHaveBeenCalledTimes(1);
+  });
+
+  it('registers no alias for a failed role check, and evicts the requested key', () => {
+    // The BFF omits a requested role field (HTTP 200) when its FGA check fails.
+    httpGet.mockReturnValueOnce(of({ uid: 'uid-a', slug: 'slug-a', writer: false } as Project));
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+
+    service.getProject('uid-a', false, { auditor: true }).subscribe();
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+
+    expect(httpGet).toHaveBeenCalledTimes(3);
+  });
+
+  it('evicts an errored lookup without registering aliases; a later uid success re-aliases the slug', () => {
+    httpGet.mockReturnValueOnce(throwError(() => new Error('network-error')));
+    service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe({ error: () => undefined });
+
+    service.getProjectStrict('uid-a', PROJECT_ACCESS_LOOKUP).subscribe();
+    service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe();
+
+    // uid-a succeeded and aliased slug-a, so the slug retry rides that entry.
+    expect(httpGet).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps strictWriter lookups exact-match in both directions', () => {
+    const projectB = { uid: 'uid-b', slug: 'slug-b', name: 'Project B' } as Project;
+    httpGet
+      .mockReturnValueOnce(of(checked))
+      .mockReturnValueOnce(of({ ...checked, writer: true }))
+      .mockReturnValueOnce(of({ ...projectB, writer: true }))
+      .mockReturnValueOnce(of({ ...projectB, writer: false }));
+
+    // The access-lookup entry never answers a strictWriter lookup...
+    service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe();
+    let strict: Project | undefined;
+    service.getProjectStrict('slug-a', { strictWriter: true }).subscribe((p) => (strict = p));
+    expect(httpGet).toHaveBeenCalledTimes(2);
+    expect(strict?.writer).toBe(true);
+
+    // ...and a strictWriter entry never answers an ordinary lookup.
+    service.getProjectStrict('slug-b', { strictWriter: true }).subscribe();
+    let plain: Project | undefined;
+    service.getProjectStrict('slug-b').subscribe((p) => (plain = p));
+    expect(httpGet).toHaveBeenCalledTimes(4);
+    expect(plain?.writer).toBe(false);
+  });
+
+  it('shares one entry between getProjectStrict and getProject for the same identifier', () => {
+    service.getProjectStrict('uid-a').subscribe();
+    service.getProject('uid-a', false).subscribe();
+
+    expect(httpGet).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates the failure from getProjectStrict, maps it to null in getProject, and retries on the next call', () => {
+    httpGet.mockReturnValueOnce(throwError(() => new Error('network-error'))).mockReturnValueOnce(throwError(() => new Error('network-error')));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let strictError: unknown;
+    service.getProjectStrict('slug-a').subscribe({ error: (e) => (strictError = e) });
+    let nullable: Project | null | undefined;
+    service.getProject('slug-a', false).subscribe((p) => (nullable = p));
+    let recovered: Project | null | undefined;
+    service.getProject('slug-a', false).subscribe((p) => (recovered = p));
+
+    expect(strictError).toBeInstanceOf(Error);
+    expect(nullable).toBeNull();
+    expect(errorSpy).toHaveBeenCalledWith('Failed to fetch project:', expect.any(Error));
+    expect(recovered).toEqual(checked);
+    expect(httpGet).toHaveBeenCalledTimes(3);
+    errorSpy.mockRestore();
+  });
+
+  describe('transient recovery inside the shared entry', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('delivers a retried success to every subscriber sharing the request — the guard and the page lookup alike', async () => {
+      vi.useFakeTimers();
+      const attempt = vi
+        .fn()
+        .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+        .mockReturnValueOnce(of(checked));
+      httpGet.mockReturnValueOnce(defer(attempt));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      // projectQueryParamGuard's recovery lookup and ProjectContextService's activeProject, concurrently.
+      let guard: Project | undefined;
+      service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe((p) => (guard = p));
+      let page: Project | null | undefined;
+      service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe((p) => (page = p));
+      expect(page).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS);
+
+      expect(guard).toEqual(checked);
+      expect(page).toEqual(checked);
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(attempt).toHaveBeenCalledTimes(2);
+      // The recovered entry stays cached and aliased, so later lookups (e.g. meetingWriteAccessFor) reuse it.
+      service.getProject('uid-a', false, { meetingCoordinator: true }).subscribe();
+      expect(httpGet).toHaveBeenCalledTimes(1);
+      errorSpy.mockRestore();
+    });
+
+    it('evicts only after the retry fails too, then fails every sharing subscriber', async () => {
+      vi.useFakeTimers();
+      const attempt = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 503 })));
+      httpGet.mockReturnValueOnce(defer(attempt));
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      let guardError: unknown;
+      service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe({ error: (e) => (guardError = e) });
+      let page: Project | null | undefined;
+      service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe((p) => (page = p));
+
+      await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_DELAY_MS);
+
+      expect(guardError).toBeInstanceOf(HttpErrorResponse);
+      expect(page).toBeNull();
+      expect(attempt).toHaveBeenCalledTimes(2);
+      service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+      expect(httpGet).toHaveBeenCalledTimes(2);
+      errorSpy.mockRestore();
+    });
+
+    it('does not retry a non-transient failure', () => {
+      const attempt = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 })));
+      httpGet.mockReturnValueOnce(defer(attempt));
+
+      let error: unknown;
+      service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe({ error: (e) => (error = e) });
+
+      expect((error as HttpErrorResponse).status).toBe(404);
+      expect(attempt).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('writes the active-project state only for getProject(current = true), even when the entry came from getProjectStrict', () => {
+    service.getProjectStrict('slug-a', PROJECT_ACCESS_LOOKUP).subscribe();
+    expect(service.project()).toBeNull();
+
+    service.getProject('slug-a', true).subscribe();
+
+    expect(service.project()).toEqual(checked);
+    expect(service.project$.value).toEqual(checked);
+    expect(httpGet).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops every entry, aliases included, after a formation-record write', () => {
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+    service.updateFormationRecord('uid-a', {}).subscribe();
+
+    service.getProject('uid-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+
+    // The uid lookup refetches; its success re-aliases slug-a, so the slug lookup rides it.
+    expect(httpGet).toHaveBeenCalledTimes(2);
+    expect(httpGet.mock.calls[1][0]).toBe('/api/projects/uid-a');
+  });
+
+  it('registers no key from a lookup that was still in flight when a formation-record write cleared the cache', () => {
+    const inFlight = new Subject<Project>();
+    httpGet.mockReturnValueOnce(inFlight);
+    let stale: Project | null | undefined;
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe((p) => (stale = p));
+    service.updateFormationRecord('uid-a', {}).subscribe();
+    inFlight.next(checked);
+    inFlight.complete();
+
+    service.getProject('slug-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+    service.getProject('uid-a', false, PROJECT_ACCESS_LOOKUP).subscribe();
+
+    // The pre-write response still reaches its own subscriber, but neither restores the slug key
+    // nor aliases the uid: the slug lookup refetches, and its success aliases uid-a.
+    expect(stale).toEqual(checked);
+    expect(httpGet).toHaveBeenCalledTimes(2);
+    expect(httpGet.mock.calls[1][0]).toBe('/api/projects/slug-a');
   });
 });
 

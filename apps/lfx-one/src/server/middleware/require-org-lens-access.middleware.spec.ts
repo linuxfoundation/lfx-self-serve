@@ -13,7 +13,6 @@ const getAccessAwareOrgs = vi.fn();
 const toRollUpSet = vi.fn();
 const getStaffFamily = vi.fn();
 const checkAuditorAccess = vi.fn();
-const isFlagEnabled = vi.fn();
 const checkSingleAccessStrict = vi.fn();
 const getEffectiveUsername = vi.fn();
 
@@ -27,7 +26,6 @@ vi.mock('../services/org-role-grants.service', () => ({
     public checkAuditorAccess = checkAuditorAccess;
   },
 }));
-vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled }) } }));
 // The per-org authorizer question (`b2b_org:<uid>#auditor`) the gate asks alongside the roster.
 vi.mock('../services/access-check.service', () => ({
   AccessCheckService: class {
@@ -523,7 +521,6 @@ describe('requireOrgLensAccess — family roll-up key', () => {
       getAccessAwareOrgs.mockResolvedValue({ resolved: new Map(), upstreamFailed: false, isStaff: true, staffCheck: 'ok' });
       checkAuditorAccess.mockImplementation(auditorAnswers(() => true));
       getStaffFamily.mockResolvedValue(staffFamily());
-      isFlagEnabled.mockResolvedValue(true);
     });
 
     it('serves a family the caller holds no grant in, rebuilt from the key’s top account', async () => {
@@ -532,7 +529,6 @@ describe('requireOrgLensAccess — family roll-up key', () => {
       const { next } = await runRollUp(req);
 
       expect(statusOf(next)).toBe('allow');
-      expect(isFlagEnabled).toHaveBeenCalledWith(req, 'org-lens-rollup-enabled', false);
       expect(getStaffFamily).toHaveBeenCalledWith(req, ROOT);
       await expect(resolveOrgLensRollUp(req, ROLL_UP, 'handler')).resolves.toEqual({
         rollUpKey: ROLL_UP,
@@ -684,17 +680,6 @@ describe('requireOrgLensAccess — family roll-up key', () => {
         await expect(resolveOrgLensRollUp(req, ROLL_UP, 'handler')).resolves.toMatchObject({ members: [org(ROOT, 'Parent Co')], complete: false });
       });
 
-      it('serves the grant family alone while the roll-up flag is off', async () => {
-        isFlagEnabled.mockResolvedValue(false);
-        const req = buildRollUpReq();
-
-        const { next } = await runRollUp(req);
-
-        expect(statusOf(next)).toBe('allow');
-        expect(getStaffFamily).not.toHaveBeenCalled();
-        expect((await resolveOrgLensRollUp(req, ROLL_UP, 'handler')).members).toEqual([org(ROOT, 'Parent Co')]);
-      });
-
       it('serves the grant family alone for a caller who is not staff', async () => {
         getAccessAwareOrgs.mockResolvedValue({ ...grants([ROOT]), isStaff: false, staffCheck: 'ok' });
         const req = buildRollUpReq();
@@ -709,25 +694,6 @@ describe('requireOrgLensAccess — family roll-up key', () => {
 
     it('returns a 503, not a 403, when the staff check could not be answered', async () => {
       getAccessAwareOrgs.mockResolvedValue({ resolved: new Map(), upstreamFailed: false, isStaff: false, staffCheck: 'failed' });
-
-      const { next } = await runRollUp(buildRollUpReq());
-
-      expect(statusOf(next)).toBe(503);
-      expect(getStaffFamily).not.toHaveBeenCalled();
-    });
-
-    it('refuses a family the caller holds no grant in while the roll-up flag is off for them', async () => {
-      isFlagEnabled.mockResolvedValue(false);
-
-      const { next } = await runRollUp(buildRollUpReq());
-
-      expect(statusOf(next)).toBe(403);
-      expect(getStaffFamily).not.toHaveBeenCalled();
-    });
-
-    it('answers 503, as for any caller, for a family missing from a partial set while the flag is off', async () => {
-      isFlagEnabled.mockResolvedValue(false);
-      toRollUpSet.mockReturnValue({ families: [], degraded: true, lookupOutcome: 'partial' });
 
       const { next } = await runRollUp(buildRollUpReq());
 

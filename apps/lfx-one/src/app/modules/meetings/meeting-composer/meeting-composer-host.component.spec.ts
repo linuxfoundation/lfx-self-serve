@@ -15,6 +15,7 @@ import { FeatureFlagService } from '@services/feature-flag.service';
 import { IntercomService } from '@services/intercom.service';
 import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
+import { OverlayStateService } from '@services/overlay-state.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
@@ -78,7 +79,7 @@ describe('MeetingComposerHostComponent', () => {
 
   /** The minimum that clears `details-access`, which create mode now requires before Next moves. */
   const fillDetailsAccess = (): void => {
-    formService.form().patchValue({ title: 'Weekly sync', meeting_type: 'Technical' });
+    formService.form().patchValue({ title: 'Weekly sync', meeting_type: 'Technical', visibility: 'private', restricted: true });
   };
 
   /** The smallest set that satisfies every required control plus the group-level future-date validator. */
@@ -86,6 +87,8 @@ describe('MeetingComposerHostComponent', () => {
     formService.form().patchValue({
       title: 'Weekly sync',
       meeting_type: 'Technical',
+      visibility: 'private',
+      restricted: true,
       startDate: new Date(2030, 0, 8),
       // `combineDateTime` parses a 12-hour string only; a 24-hour one returns '' and the validator passes
       // for the wrong reason.
@@ -263,23 +266,31 @@ describe('MeetingComposerHostComponent', () => {
       expect(clearContextLens).toHaveBeenCalledTimes(1);
     });
 
-    // Intercom's launcher bubble covers the drawer footer's actions (#5416).
-    it('hides the Intercom launcher while the composer is open and restores it on close', async () => {
+    // The launcher bubble covers the composer's footer actions (#5416). AppComponent hides it from OverlayStateService (#5676),
+    // so the host registers while the composer is open (the only registration for the quick-create <p-dialog> and the inline
+    // redesign modal) and never calls IntercomService itself: a second direct caller would desync its stored state.
+    it('registers as an open overlay while the composer is open and releases it on close', async () => {
+      const overlayState = TestBed.inject(OverlayStateService);
+      const register = vi.spyOn(overlayState, 'register');
       await openCreate();
-      expect(setLauncherHidden).toHaveBeenLastCalledWith(true);
+      expect(register).toHaveBeenCalledWith('meeting-composer');
+      expect(overlayState.anyOpen()).toBe(true);
 
       component['onVisibleChange'](false);
       await flush();
 
-      expect(setLauncherHidden).toHaveBeenLastCalledWith(false);
+      expect(overlayState.anyOpen()).toBe(false);
+      expect(setLauncherHidden).not.toHaveBeenCalled();
     });
 
-    it('restores the Intercom launcher when the host is destroyed with the composer open', async () => {
+    it('releases the overlay when the host is destroyed with the composer open', async () => {
+      const overlayState = TestBed.inject(OverlayStateService);
       await openCreate();
 
       fixture.destroy();
 
-      expect(setLauncherHidden).toHaveBeenLastCalledWith(false);
+      expect(overlayState.anyOpen()).toBe(false);
+      expect(setLauncherHidden).not.toHaveBeenCalled();
     });
 
     it('leaves the override alone while the composer is still open', async () => {

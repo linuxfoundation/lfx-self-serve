@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
 import { inject, Injectable, signal, WritableSignal } from '@angular/core';
 import {
+  HTTP_HEADERS,
   INVITATION_NOT_FOUND,
   RECENTLY_OPENED_VOTE_TTL_MS,
   VOTE_BALLOT_READ_RETRY_COUNT,
@@ -44,12 +45,18 @@ import {
   VoteReminderRecipient,
   VoteResultsResponse,
   VoteListResponse,
-  VoteStatusCounts,
+  VoteStatusCountsResponse,
   VoteSummary,
   VoteSummaryPreviewResponse,
   VoteVoter,
 } from '@lfx-one/shared/interfaces';
-import { computeVoteRowParticipation, isVoteClosingSoon, matchesVotePollTypeFilter } from '@lfx-one/shared/utils';
+import {
+  computeVoteRowParticipation,
+  isVoteClosingSoon,
+  matchesVoteGroupFilter,
+  matchesVotePollTypeFilter,
+  normalizeVoteGroupNames,
+} from '@lfx-one/shared/utils';
 import { catchError, defer, EMPTY, finalize, map, Observable, of, retry, shareReplay, Subject, switchMap, take, tap, throwError, timer } from 'rxjs';
 
 @Injectable({
@@ -60,6 +67,15 @@ export class VoteService {
 
   private readonly http = inject(HttpClient);
   private readonly voteDetailCache = new Map<string, { observable: Observable<Vote>; cachedAt: number }>();
+  /**
+   * A vote's ETag (its revision) as read by the shared detail request, kept beside the cached body so the two never
+   * disagree. An editor takes it with `getVoteEtag` when it builds its form and sends that value back as `If-Match`, so
+   * a later read of the same vote cannot change what a form already open will send. A successful write drops it, since
+   * the PUT returns no new ETag and the next edit reads the vote again.
+   */
+  private readonly voteEtags = new Map<string, string>();
+  /** The caller's own ballot ETag as last read for a vote, keyed by vote uid; an editor takes it with `getBallotEtag`. */
+  private readonly ballotEtags = new Map<string, string>();
   private readonly recentlyOpenedVotes: WritableSignal<Map<string, number>> = signal(new Map());
   // Status a fetched row already confirmed past Draft for a just-opened vote still awaiting its invitation count
   // (GH-4078), so a later stale Draft row is overlaid with it (e.g. Ended) instead of being reopened as Active.
@@ -100,6 +116,7 @@ export class VoteService {
     );
   }
 
+  /** `filtersOr` (#6971) narrows to any of its clauses, e.g. one `committee_name:<name>` per selected group. */
   public getVotesByProjectPaginated(
     projectUid: string,
     pageSize?: number,
@@ -107,7 +124,8 @@ export class VoteService {
     searchName?: string,
     filters?: string[],
     closingOnly?: boolean,
-    sort?: VoteSort
+    sort?: VoteSort,
+    filtersOr?: readonly string[]
   ): Observable<VoteListResponse> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
 
@@ -131,16 +149,20 @@ export class VoteService {
 
     if (closingOnly !== undefined) params = params.set('closing_soon', String(closingOnly));
     if (sort) params = params.set('sort', sort);
+    for (const clause of filtersOr ?? []) params = params.append('filters_or', clause);
 
     // Deliberately carries no catchError fallback: the votes dashboard's cursor walk must distinguish a
     // failed request from cursor exhaustion (empty result with no token), so HTTP errors propagate to the caller.
     return this.http.get<VoteListResponse>('/api/votes', { params });
   }
 
-  /** Summary failures propagate: unavailable totals must never appear as confirmed zeros. */
-  public getVotesSummaryByProject(projectUid: string, group?: string): Observable<VoteSummary> {
+  /**
+   * Summary failures propagate: unavailable totals must never appear as confirmed zeros.
+   * @param group - One Group name or several (#6781), sent as one repeated `group` param each, trimmed and de-duplicated
+   */
+  public getVotesSummaryByProject(projectUid: string, group?: string | readonly string[]): Observable<VoteSummary> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
-    if (group) params = params.set('group', group);
+    for (const groupName of normalizeVoteGroupNames(group)) params = params.append('group', groupName);
     return this.http.get<VoteSummary>('/api/votes/summary', { params }).pipe(
       catchError((error: unknown) => {
         console.error('Failed to load vote summary', {
@@ -151,15 +173,24 @@ export class VoteService {
     );
   }
 
-  /** Status-tab count failures propagate: unavailable counts must never appear as confirmed zeros. */
-  public getVoteStatusCountsByProject(projectUid: string, searchName?: string, group?: string, pollType?: PollType | null): Observable<VoteStatusCounts> {
+  /**
+   * Status-tab count failures propagate: unavailable counts must never appear as confirmed zeros.
+   * `group` is one committee name or several (#6971, at most `VOTE_GROUP_FILTER_MAX`); each sends its own `group` param.
+   */
+  public getVoteStatusCountsByProject(
+    projectUid: string,
+    searchName?: string,
+    group?: string | readonly string[],
+    pollType?: PollType | null,
+    closedVoteUids: readonly string[] = []
+  ): Observable<VoteStatusCountsResponse> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
     const name = searchName?.trim();
     if (name) params = params.set('name', name);
-    const groupName = group?.trim();
-    if (groupName) params = params.set('group', groupName);
+    for (const groupName of normalizeVoteGroupNames(group)) params = params.append('group', groupName);
     if (pollType) params = params.set('poll_type', pollType);
-    return this.http.get<VoteStatusCounts>('/api/votes/status-counts', { params }).pipe(
+    for (const uid of closedVoteUids) params = params.append('closed_vote_uid', uid);
+    return this.http.get<VoteStatusCountsResponse>('/api/votes/status-counts', { params }).pipe(
       catchError((error: unknown) => {
         console.error('Failed to load vote status counts', {
           status: error instanceof HttpErrorResponse ? error.status : undefined,
@@ -169,7 +200,8 @@ export class VoteService {
     );
   }
 
-  public getVotesCountByProject(projectUid: string, searchName?: string, filters?: string[]): Observable<number> {
+  /** `filtersOr` (#6971) narrows to any of its clauses, matching `getVotesByProjectPaginated`. */
+  public getVotesCountByProject(projectUid: string, searchName?: string, filters?: string[], filtersOr?: readonly string[]): Observable<number> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
 
     if (searchName) {
@@ -181,6 +213,8 @@ export class VoteService {
         params = params.append('filters', filter);
       }
     }
+
+    for (const clause of filtersOr ?? []) params = params.append('filters_or', clause);
 
     // Errors propagate (GH-4078): the dashboard decides whether a failure reads as zero (foreground) or
     // keeps the last confirmed total (silent invitation-count poll).
@@ -226,9 +260,16 @@ export class VoteService {
     if (cached) {
       this.voteDetailCache.delete(voteUid);
     }
-    const request$ = this.http
-      .get<Vote>(`/api/votes/${encodeURIComponent(voteUid)}`)
-      .pipe(tap({ error: () => this.voteDetailCache.delete(voteUid) }), shareReplay(1));
+    // The ETag travels with the cached response and is remembered when that response is delivered (after shareReplay), so a
+    // replay of the cached body always restores its own validator and a superseded request that resolves late cannot swap it.
+    const request$ = this.http.get<Vote>(`/api/votes/${encodeURIComponent(voteUid)}`, { observe: 'response' }).pipe(
+      tap({ error: () => this.voteDetailCache.delete(voteUid) }),
+      shareReplay(1),
+      map((response) => {
+        this.rememberEtag(this.voteEtags, voteUid, response?.headers?.get(HTTP_HEADERS.ETAG));
+        return response?.body as Vote;
+      })
+    );
     this.pruneExpiredVoteDetailCache();
     this.voteDetailCache.set(voteUid, { observable: request$, cachedAt: Date.now() });
     return request$;
@@ -316,10 +357,28 @@ export class VoteService {
     return this.speculativeVote?.state === 'pending';
   }
 
-  public updateVote(voteUid: string, voteData: UpdateVoteRequest): Observable<Vote> {
-    return this.http.put<Vote>(`/api/votes/${encodeURIComponent(voteUid)}`, voteData).pipe(
+  /** The vote's ETag as last read, or null when upstream sent none (the write is then unconditional). Read it when the form is built. */
+  public getVoteEtag(voteUid: string): string | null {
+    return this.voteEtags.get(voteUid) ?? null;
+  }
+
+  /** The caller's own ballot ETag as last read, or null when upstream sent none. Read it when the editor loads the ballot. */
+  public getBallotEtag(voteUid: string): string | null {
+    return this.ballotEtags.get(voteUid) ?? null;
+  }
+
+  /**
+   * Updates a vote. `ifMatch` is the ETag the edit form was built from (`getVoteEtag` at that moment); upstream refuses the
+   * write with 412 if the vote changed since. A refused write leaves the caller's ETag alone, so a retry of the same stale
+   * form is refused again; only the cached body goes, so the next read sees what changed.
+   */
+  public updateVote(voteUid: string, voteData: UpdateVoteRequest, ifMatch: string | null = null): Observable<Vote> {
+    return this.http.put<Vote>(`/api/votes/${encodeURIComponent(voteUid)}`, voteData, { headers: this.ifMatchHeaders(ifMatch) }).pipe(
       take(1),
-      tap(() => this.voteDetailCache.delete(voteUid))
+      tap({
+        next: () => this.evictVoteDetail(voteUid),
+        error: () => this.voteDetailCache.delete(voteUid),
+      })
     );
   }
 
@@ -327,7 +386,7 @@ export class VoteService {
     return this.http.delete<void>(`/api/votes/${encodeURIComponent(voteUid)}`).pipe(
       take(1),
       tap(() => {
-        this.voteDetailCache.delete(voteUid);
+        this.evictVoteDetail(voteUid);
         this.confirmedEndedVotes.delete(voteUid);
         // Otherwise a deleted synthesized draft (GH-4007) keeps reappearing in the list until its TTL expires.
         this.evictRecentlyCreatedVote(voteUid);
@@ -337,7 +396,7 @@ export class VoteService {
 
   /** Records confirmed ended state until the index agrees, independently of the optimistic carriers' TTLs. */
   public markVoteEnded(voteUid: string): void {
-    this.voteDetailCache.delete(voteUid);
+    this.evictVoteDetail(voteUid);
     this.confirmedEndedVotes.add(voteUid);
     this.updateRecentlyCreatedVoteStatus(voteUid, PollStatus.ENDED);
     // An ENDED carrier inserted into an empty page is still local, not evidence that the index has caught up.
@@ -359,7 +418,7 @@ export class VoteService {
             if (!(error instanceof HttpErrorResponse)) return;
             const code = (error.error as { code?: unknown } | null)?.code;
             if (error.status === 404) {
-              this.voteDetailCache.delete(voteUid);
+              this.evictVoteDetail(voteUid);
               this.confirmedEndedVotes.delete(voteUid);
               this.evictRecentlyCreatedVote(voteUid);
               this.evictRecentlyOpenedVote(voteUid);
@@ -391,7 +450,7 @@ export class VoteService {
   public extendVote(voteUid: string, data: ExtendVoteRequest): Observable<Vote> {
     return this.http.post<Vote>(`/api/votes/${encodeURIComponent(voteUid)}/extend`, data).pipe(
       take(1),
-      tap(() => this.voteDetailCache.delete(voteUid))
+      tap(() => this.evictVoteDetail(voteUid))
     );
   }
 
@@ -399,7 +458,7 @@ export class VoteService {
   public endVote(voteUid: string): Observable<Vote> {
     return this.http.post<Vote>(`/api/votes/${encodeURIComponent(voteUid)}/end`, {}).pipe(
       take(1),
-      tap(() => this.voteDetailCache.delete(voteUid))
+      tap(() => this.evictVoteDetail(voteUid))
     );
   }
 
@@ -418,7 +477,7 @@ export class VoteService {
     }
     return this.http.put<EnableVoteResponse>(`/api/votes/${encodeURIComponent(voteUid)}/enable`, body).pipe(
       take(1),
-      tap(() => this.voteDetailCache.delete(voteUid))
+      tap(() => this.evictVoteDetail(voteUid))
     );
   }
 
@@ -639,6 +698,7 @@ export class VoteService {
    * - `searchName`/`group` mirror the same free-text search and Group dropdown the fetch itself is
    *   scoped to (dealako, GH-4007 round 2) — without these a carried vote would insert into a page
    *   the user has filtered to a different search term or committee, one the fetched rows all honor.
+   *   `group` may list several committees (#6971); a carried vote then inserts when it belongs to any of them.
    * - `pollType` mirrors the Voting Type dropdown (#6361): a carried vote of another method stays out,
    *   and a carried vote with no `poll_type` matches Plurality, the same normalization the BFF applies.
    * - `isFirstPage` (default `true`) limits insertion to the first page of a paginated fetch so the
@@ -662,7 +722,7 @@ export class VoteService {
       closingOnly?: boolean;
       nowMs?: number;
       searchName?: string;
-      group?: string;
+      group?: string | readonly string[] | null;
       pollType?: PollType | null;
       isFirstPage?: boolean;
     } = {}
@@ -704,7 +764,7 @@ export class VoteService {
       if (statusFilter != null && vote.status !== statusFilter) continue;
       if (closingOnly && !isVoteClosingSoon(vote, nowMs)) continue;
       if (searchName && !vote.name.toLowerCase().includes(searchName.toLowerCase())) continue;
-      if (group && vote.committee_name !== group) continue;
+      if (!matchesVoteGroupFilter(vote, group)) continue;
       if (!matchesVotePollTypeFilter(vote, pollType)) continue;
       missing.push(vote);
     }
@@ -717,8 +777,8 @@ export class VoteService {
   }
 
   /** Changes the caller's own submitted ballot (#4723); the BFF resolves which ballot from the caller's identity. */
-  public updateMyResponse(voteUid: string, body: UpdateMyVoteResponseRequest): Observable<void> {
-    return this.http.put<void>(`/api/votes/${encodeURIComponent(voteUid)}/my-response`, body).pipe(take(1));
+  public updateMyResponse(voteUid: string, body: UpdateMyVoteResponseRequest, ifMatch: string | null = null): Observable<void> {
+    return this.http.put<void>(`/api/votes/${encodeURIComponent(voteUid)}/my-response`, body, { headers: this.ifMatchHeaders(ifMatch) }).pipe(take(1));
   }
 
   /**
@@ -775,7 +835,11 @@ export class VoteService {
 
   /** The caller's submitted ballot (#4331); retry index-lag 404s briefly, then return null. Other errors are rethrown. */
   public getMyVoteBallot(voteUid: string): Observable<MyVoteBallot | null> {
-    return this.http.get<MyVoteBallot>(`/api/votes/${encodeURIComponent(voteUid)}/my-ballot`).pipe(
+    return this.http.get<MyVoteBallot>(`/api/votes/${encodeURIComponent(voteUid)}/my-ballot`, { observe: 'response' }).pipe(
+      map((response) => {
+        this.rememberEtag(this.ballotEtags, voteUid, response?.headers?.get(HTTP_HEADERS.ETAG));
+        return response?.body as MyVoteBallot;
+      }),
       retry({
         count: VOTE_BALLOT_READ_RETRY_COUNT,
         delay: (err: HttpErrorResponse) => (err?.status === 404 ? timer(VOTE_BALLOT_READ_RETRY_DELAY_MS) : throwError(() => err)),
@@ -932,5 +996,26 @@ export class VoteService {
       if (!entry || entry.vote.status === status) return created;
       return new Map(created).set(voteUid, { ...entry, vote: { ...entry.vote, status } });
     });
+  }
+
+  /** Keeps the ETag a read returned, or forgets the old one when upstream sent none (the write is then unconditional). */
+  private rememberEtag(store: Map<string, string>, voteUid: string, etag: string | null | undefined): void {
+    // A weak `W/"…"` value is Express's body hash, not a revision, so it can never guard a write.
+    if (etag && !etag.startsWith('W/')) {
+      store.set(voteUid, etag);
+    } else {
+      store.delete(voteUid);
+    }
+  }
+
+  /** `If-Match` for a write guarded by an ETag read earlier; `0` is a real revision, so only a missing one omits the header. */
+  private ifMatchHeaders(etag: string | null): HttpHeaders | undefined {
+    const value = etag?.trim();
+    return value && !value.startsWith('W/') ? new HttpHeaders({ [HTTP_HEADERS.IF_MATCH]: value }) : undefined;
+  }
+
+  private evictVoteDetail(voteUid: string): void {
+    this.voteDetailCache.delete(voteUid);
+    this.voteEtags.delete(voteUid);
   }
 }

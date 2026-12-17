@@ -550,6 +550,24 @@ describe('RsvpButtonGroupComponent — confirmed occurrence responses', () => {
     expect(status.textContent).toContain('All dates');
   });
 
+  it('answers from the page-supplied responses without reading /rsvp/me, and a save still wins (#6978)', async () => {
+    const single = { ...MEETING, recurrence: null, occurrences: [] } as Meeting;
+    const fixture = await mount(single, { knownRsvps: [response('declined', 'all')] });
+    http.expectNone((request) => request.url === `/api/meetings/${MEETING.id}/rsvp/me`);
+    expect(fixture.componentInstance.selectedResponse()).toBe('declined');
+
+    fixture.componentInstance.handleRsvpClick('accepted');
+    http.expectOne(`/api/meetings/${MEETING.id}/rsvp`).flush({ ...response('accepted', 'all'), created_at: '2026-10-10T10:00:01Z' });
+
+    expect(fixture.componentInstance.selectedResponse()).toBe('accepted');
+  });
+
+  it('ignores supplied single-date responses when no upcoming date resolves, so only all-dates answers count (#6978)', async () => {
+    const fixture = await mount({ ...MEETING, occurrences: [] } as Meeting, { knownRsvps: [response('declined', 'single', FIRST_DATE)] });
+    http.expectNone((request) => request.url === `/api/meetings/${MEETING.id}/rsvp/me`);
+    expect(fixture.componentInstance.selectedResponse()).toBeNull();
+  });
+
   it('does not send an undefined occurrence ID for a scoped save when no upcoming date can be resolved', async () => {
     const fixture = await mount({ ...MEETING, occurrences: [] });
     http.expectOne((request) => request.url === `/api/meetings/${MEETING.id}/rsvp/me` && !request.params.has('occurrenceId')).flush(null);

@@ -38,8 +38,11 @@ export class PermissionsMatrixComponent {
     {
       scope: 'Project',
       level: 'Meeting Coordinator',
-      description: 'Manage meetings for the project',
-      capabilities: ['Create, update and delete meetings and past meetings, including registrants, attachments and recordings'],
+      description: 'Manage meetings and groups for the project',
+      capabilities: [
+        'Create, update and delete meetings and past meetings, including registrants, attachments and recordings',
+        "Manage all of the project's groups, so any of them can be attached to a meeting",
+      ],
       badge: {
         // Important modifiers: the accent tag's own violet classes would otherwise win over these.
         color: '!text-purple-700',

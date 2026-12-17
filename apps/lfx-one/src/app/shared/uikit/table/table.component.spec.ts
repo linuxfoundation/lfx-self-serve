@@ -94,6 +94,13 @@ describe('UiTableComponent', () => {
     expect(cells[0].className).toContain('text-ui-neutral-900');
   });
 
+  it('sets a column width and min width only when the column asks for one', async () => {
+    await setInputs({ columns: [{ ...columns[0], minWidth: '150px' }, { ...columns[1], width: '120px' }, columns[2]] });
+    expect([headers()[0].style.minWidth, headers()[0].style.width]).toEqual(['150px', '']);
+    expect([headers()[1].style.width, headers()[1].style.minWidth]).toEqual(['120px', '']);
+    expect(headers()[2].getAttribute('style')).toBeNull();
+  });
+
   it('draws a divider under every body row except the last', () => {
     const lastCell = bodyRows()[2].querySelector('td') as HTMLElement;
     const firstCell = bodyRows()[0].querySelector('td') as HTMLElement;

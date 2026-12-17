@@ -11,6 +11,7 @@ import { TagComponent } from '@components/tag/tag.component';
 import { OrgLensFoundationsService } from '@services/org-lens-foundations.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
+import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { PlausibleService } from '@services/plausible.service';
 import { catchError, combineLatest, distinctUntilChanged, map, of, skip, startWith, switchMap, tap } from 'rxjs';
@@ -43,6 +44,7 @@ import { FoundationsStatStripComponent } from './components/foundations-stat-str
 })
 export class OrgOverviewFoundationsAndProjectsComponent {
   private readonly overviewCompany = inject(OrgOverviewCompanyService);
+  private readonly rollUp = inject(OrgOverviewRollUpService);
   private readonly foundationsService = inject(OrgLensFoundationsService);
   private readonly orgLens = inject(OrgLensNavigationService);
   private readonly viewMode = inject(OrgLensViewModeService);
@@ -109,6 +111,7 @@ export class OrgOverviewFoundationsAndProjectsComponent {
             if (s.status === 'ready' || s.status === 'empty') {
               this.emitOverviewViewOnce(orgUid);
             }
+            this.reportToRollUp(s);
           })
         );
       })
@@ -212,6 +215,14 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   private companyLink(page: string, ...rest: string[]): string[] {
     const company = this.company();
     return company ? this.orgLens.companyLink(company.key, page, ...rest) : this.orgLens.orgLensLink(page, ...rest);
+  }
+
+  /** In a roll-up, tells the page what this company's section showed, so the sections can be ordered by foundations and projects. */
+  private reportToRollUp(state: OrgLensFoundationsSectionState): void {
+    const company = this.company();
+    if (!company || state.status === 'loading') return;
+    const strip = state.data?.statStrip;
+    this.rollUp.reportSection(company.key, strip ? { foundations: strip.foundations.total ?? 0, projects: strip.projects.total } : null);
   }
 
   private emitOverviewViewOnce(orgUid: string): void {

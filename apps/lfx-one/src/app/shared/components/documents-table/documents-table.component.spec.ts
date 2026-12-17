@@ -119,6 +119,50 @@ describe('DocumentsTableComponent actions', () => {
       expect(fixture.debugElement.query(By.css('[data-testid="documents-source-link-doc-1"]')).injector.get(RouterLink).state).toBeUndefined();
     });
   });
+
+  describe('the origin columns (Group / Meeting / List and Source)', () => {
+    const headers = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('th')).map((th) => th.textContent?.trim() ?? '');
+    const mailingListDoc = () => doc({ source: 'mailing_list', groupOrMeetingName: 'Maintainers', groupOrMeetingUid: 'list-1', mailingListUid: 'list-1' });
+
+    it('names the column for groups, meetings and mailing lists, and shows it with the Source column by default', async () => {
+      const el = await render(mailingListDoc());
+
+      expect(headers(el)).toContain('Group / Meeting / List');
+      expect(headers(el)).toContain('Source');
+      expect(el.querySelector('[data-testid="documents-source-link-doc-1"]')).toBeTruthy();
+      expect(el.querySelector('[data-testid="documents-source-tag-doc-1"]')).toBeTruthy();
+    });
+
+    it('hides both columns, header and cells, when the page says where every row comes from', async () => {
+      fixture.componentRef.setInput('showOrigin', false);
+      const el = await render(mailingListDoc());
+
+      expect(headers(el)).not.toContain('Group / Meeting / List');
+      expect(headers(el)).not.toContain('Source');
+      expect(headers(el)).toEqual(expect.arrayContaining(['Name', 'Shared By', 'Date']));
+      expect(el.querySelector('[data-testid="documents-source-link-doc-1"]')).toBeNull();
+      expect(el.querySelector('[data-testid="documents-source-tag-doc-1"]')).toBeNull();
+    });
+
+    it('gives the freed width to Name', async () => {
+      fixture.componentRef.setInput('showOrigin', false);
+      const el = await render(mailingListDoc());
+
+      expect(el.querySelector('th')?.className).toContain('w-[70%]');
+    });
+
+    it('spans the empty message across the columns that remain', async () => {
+      fixture.componentRef.setInput('showOrigin', false);
+      fixture.componentRef.setInput('documents', []);
+      fixture.componentRef.setInput('showFoundation', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const el: HTMLElement = fixture.nativeElement;
+
+      // Name, Shared By, Date and Actions.
+      expect(el.querySelector('td[colspan]')?.getAttribute('colspan')).toBe('4');
+    });
+  });
 });
 
 describe('DocumentsTableComponent row actions menu', () => {
@@ -268,6 +312,30 @@ describe('DocumentsTableComponent row actions menu', () => {
 
     expect(menuLabels().some((label) => label.includes('Move to'))).toBe(false);
     expect(menuLabels().some((label) => label.includes('Rename'))).toBe(true);
+  });
+
+  it('shows a mailing list row its actions even when the page cannot manage, since they follow the viewer’s access to that list', async () => {
+    await render(doc({ source: 'mailing_list', manageableType: 'file', mailingListUid: 'list-1', mailingListWritable: true }), false);
+
+    expect(actionsButton()).toBeTruthy();
+  });
+
+  it('shows no actions on a mailing list row the page marked unmanageable, such as one the viewer cannot write to', async () => {
+    await render(doc({ source: 'mailing_list', mailingListUid: 'list-1', mailingListWritable: false }), false);
+
+    expect(fixture.nativeElement.querySelector('[data-testid="documents-actions-doc-1"]')).toBeNull();
+  });
+
+  it('offers a mailing list document Rename and Delete but no Move to, even when there is a folder', async () => {
+    fixture.componentRef.setInput('folders', [{ label: 'Reports', value: 'f-1' }]);
+    await render(doc({ source: 'mailing_list', manageableType: 'link', mailingListUid: 'list-1', mailingListWritable: true }));
+    actionsButton()?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(menuLabels().some((label) => label.includes('Move to'))).toBe(false);
+    expect(menuLabels().some((label) => label.includes('Rename'))).toBe(true);
+    expect(menuLabels().some((label) => label.includes('Delete'))).toBe(true);
   });
 
   it('offers a folder Rename and Delete but no Move to', async () => {
