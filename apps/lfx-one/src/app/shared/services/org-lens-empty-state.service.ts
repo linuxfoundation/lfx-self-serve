@@ -149,6 +149,20 @@ export class OrgLensEmptyStateService {
    * So this walks the same rules in the same order `pageState` does, and the two must stay in step:
    * a rule that starts answering before rule 6 belongs here too.
    */
+  /**
+   * Rule 1 — the page itself renders for this caller, so no empty state is owed whatever the employer
+   * answer turns out to be: they hold the selected company, reach it as its CLA Manager (M3), or open
+   * it read-only through the all employee view or as a full-access reader (#5845, redacted server-side).
+   *
+   * One signal rather than the same four-way test written out at each site. Cursor (PR #4319) found
+   * the employee-view and full-access arms present in `pageState` and missing from
+   * `employerAnswerOwed`, which held such a reader on the skeleton waiting for a probe the page
+   * decision never reads. Sharing it is what keeps them from drifting apart again.
+   */
+  private readonly pageRendersForCaller: Signal<boolean> = computed(
+    () => this.selectedHeld() || this.selectedClaOnly() || this.viewMode.isEmployeeView() || this.viewMode.isFullAccessReader()
+  );
+
   private readonly employerAnswerOwed: Signal<boolean> = computed(() => {
     // #4225's verdict is being re-asked after a work-history edit, so the one in hand answers for the
     // employer the caller has just replaced. Rules 6 and 7 both read it, so the page waits for the
@@ -159,7 +173,7 @@ export class OrgLensEmptyStateService {
       return false;
     }
     // Rule 1 — the page renders.
-    if (this.selectedHeld() || this.selectedClaOnly()) {
+    if (this.pageRendersForCaller()) {
       return false;
     }
     const holdsAnything = this.accountContext.hasOrgSelectorAccess();
@@ -278,7 +292,7 @@ export class OrgLensEmptyStateService {
   public readonly listIncomplete: Signal<boolean> = computed(
     () =>
       this.settled() &&
-      (this.selectedHeld() || this.selectedClaOnly() || this.viewMode.isEmployeeView() || this.viewMode.isFullAccessReader()) &&
+      this.pageRendersForCaller() &&
       (this.roleGrants.lookupOutcome() === 'partial' ||
         this.claOnlyAccess.lookupFailed() ||
         (!this.roleGrants.isStaff() && this.orgNavigation.upstreamFailed()))
@@ -290,7 +304,7 @@ export class OrgLensEmptyStateService {
       return null;
     }
     // Epic #5845 — the all employee view opens the selected company read-only, so the page renders (redacted by the server).
-    if (this.selectedHeld() || this.selectedClaOnly() || this.viewMode.isEmployeeView() || this.viewMode.isFullAccessReader()) {
+    if (this.pageRendersForCaller()) {
       return null;
     }
     const holdsAnything = this.accountContext.hasOrgSelectorAccess();

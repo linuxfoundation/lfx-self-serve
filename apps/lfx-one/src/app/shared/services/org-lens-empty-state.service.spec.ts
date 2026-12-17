@@ -1297,6 +1297,33 @@ describe('OrgLensEmptyStateService — all employee view and full-access readers
     expect(h.service.listIncomplete()).toBe(false);
   });
 
+  // Cursor (PR #4319): rule 1 renders the page for these readers whatever the employer answer is, so
+  // neither the probe nor the post-edit member-verdict re-ask may hold them on the skeleton. The
+  // four-way rule-1 test is shared (`pageRendersForCaller`) precisely so the two cannot drift.
+  it.each([
+    ['an employee-view company', 'employee'],
+    ['a full-access company', 'full'],
+  ])('settles for %s without waiting on the employer probe', (_label, kind) => {
+    if (kind === 'employee') h.employeeViewOrgUids.set(new Set([OTHER]));
+    else h.fullAccessOrgUids.set(new Set([OTHER]));
+    h.affiliationPending.set(true);
+
+    expect(h.service.settled()).toBe(true);
+    expect(h.service.pageState()).toBeNull();
+  });
+
+  it.each([
+    ['an employee-view company', 'employee'],
+    ['a full-access company', 'full'],
+  ])('settles for %s while the member verdict is being re-asked', (_label, kind) => {
+    if (kind === 'employee') h.employeeViewOrgUids.set(new Set([OTHER]));
+    else h.fullAccessOrgUids.set(new Set([OTHER]));
+    h.memberVerdictRefreshing.set(true);
+
+    expect(h.service.settled()).toBe(true);
+    expect(h.service.pageState()).toBeNull();
+  });
+
   it('does not let the signals for another company open this one', () => {
     h.fullAccessOrgUids.set(new Set([HELD]));
     h.employeeViewOrgUids.set(new Set([HELD]));
