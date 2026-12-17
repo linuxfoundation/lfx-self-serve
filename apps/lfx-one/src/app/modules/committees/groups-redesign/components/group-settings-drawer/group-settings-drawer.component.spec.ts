@@ -15,7 +15,7 @@ import { GroupSettingsDrawerComponent } from './group-settings-drawer.component'
 @Component({
   selector: 'lfx-test-group-settings-host',
   imports: [GroupSettingsDrawerComponent],
-  template: '<lfx-group-settings-drawer [group]="group" (saved)="saved()" (deleteRequested)="deleteRequested()" />',
+  template: '<lfx-group-settings-drawer [group]="group" (saved)="saved($event)" (deleteRequested)="deleteRequested()" />',
 })
 class HostComponent {
   public readonly group = { uid: 'g1', name: 'Docs WG' } as GroupsPageGroup;
@@ -110,7 +110,7 @@ describe('GroupSettingsDrawerComponent', () => {
 
     expect(updateCommittee).toHaveBeenCalledWith('g1', { name: 'Docs Working Group', enable_voting: true });
     expect(show).toHaveBeenCalledWith({ variant: 'dark', message: 'Settings saved' });
-    expect(host.saved).toHaveBeenCalled();
+    expect(host.saved).toHaveBeenCalledWith({ name: 'Docs Working Group', enable_voting: true });
   });
 
   it('closes without a request when nothing changed', async () => {
@@ -148,13 +148,16 @@ describe('GroupSettingsDrawerComponent', () => {
   });
 
   it('offers a retry when the group cannot be loaded', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { query, open, click, getCommitteeDetail } = await render(() => throwError(() => new Error('boom')));
     await open();
+    expect(logged).toHaveBeenCalled();
 
     expect(query('group-settings-load-failed')).not.toBeNull();
     getCommitteeDetail.mockReturnValue(of(committee));
     await click('group-settings-retry');
     expect(query('group-settings-name')).not.toBeNull();
+    logged.mockRestore();
   });
 
   it('hands Delete Group back to the opener', async () => {

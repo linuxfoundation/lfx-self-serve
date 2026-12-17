@@ -9,7 +9,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { environment } from '@environments/environment';
 import { BEHAVIORAL_CLASS_CONFIG, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
-import { GroupLinkState, GroupsPageGroup, MeetingHomeRowProject } from '@lfx-one/shared/interfaces';
+import { CommitteeUpdateData, GroupLinkState, GroupsPageGroup, MeetingHomeRowProject } from '@lfx-one/shared/interfaces';
 import { committeeRequiresOrganization, getGroupCommands, getMeetingHomeRowProject } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -172,8 +172,8 @@ export class GroupActionsComponent {
     this.settingsDrawer()?.open();
   }
 
-  protected refresh(): void {
-    this.store.refresh();
+  protected onSettingsSaved(changes: CommitteeUpdateData): void {
+    this.store.updateGroup(this.group().uid, changes as Partial<GroupsPageGroup>);
   }
 
   protected addMember(): void {

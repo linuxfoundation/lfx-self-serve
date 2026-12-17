@@ -312,6 +312,9 @@ export const GROUP_SETTINGS_TABS: UiTabItem[] = [
   { value: 'features', label: 'Features', icon: 'fa-light fa-toggle-on' },
 ];
 
+/** General fields of the Group settings drawer; the feature toggles follow `COMMITTEE_SETTINGS_FEATURES`. */
+export const GROUP_SETTINGS_GENERAL_KEYS = ['name', 'description', 'category', 'parent_uid', 'member_visibility', 'join_mode'];
+
 /** Upstream limit on a group's chat channel URL. */
 export const GROUP_CHAT_CHANNEL_MAX_LENGTH = 500;
 
@@ -360,7 +363,7 @@ export const GROUP_MEMBER_VISIBILITY_CHOICES: GroupComposerChoice<CommitteeMembe
   },
 ];
 
-/** Tile colour of each group feature toggle in the composer, keyed by `COMMITTEE_SETTINGS_FEATURES` key. */
+/** Tile colour of each group feature toggle in the composer and settings drawer, keyed by `COMMITTEE_SETTINGS_FEATURES` key. */
 export const GROUP_FEATURE_TONES: Record<string, UiTone> = {
   business_email_required: 'accent',
   enable_voting: 'success',

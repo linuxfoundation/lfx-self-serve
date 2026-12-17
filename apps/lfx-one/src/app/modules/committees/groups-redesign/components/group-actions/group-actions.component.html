@@ -15,7 +15,7 @@
     data-testid="group-actions-trigger" />
 }
 @if (canManage()) {
-  <lfx-group-settings-drawer [group]="group()" (saved)="refresh()" (deleteRequested)="confirmDelete()" />
+  <lfx-group-settings-drawer [group]="group()" (saved)="onSettingsSaved($event)" (deleteRequested)="confirmDelete()" />
 }
 
 <ng-template #actionsMenu>

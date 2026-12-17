@@ -14,7 +14,7 @@ import {
   GROUP_SETTINGS_TABS,
 } from '@lfx-one/shared/constants';
 import { Committee, CommitteeUpdateData, ParentCommitteeOption } from '@lfx-one/shared/interfaces';
-import { buildParentCommitteeOptions, canGroupGrantSocialListening, getEditableCommitteeCategories } from '@lfx-one/shared/utils';
+import { buildGroupSettingsChanges, buildParentCommitteeOptions, getEditableCommitteeCategories, seedGroupSettings } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { PersonaService } from '@services/persona.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -37,9 +37,6 @@ import { controlValueSignal, touchedInvalidSignal } from '@shared/utils/form-con
 import { catchError, finalize, map, of, Subscription, switchMap, take, tap } from 'rxjs';
 
 import { GroupFeatureTogglesComponent } from '../../../components/group-feature-toggles/group-feature-toggles.component';
-
-/** Fields the drawer edits; the feature toggles are keyed by `COMMITTEE_SETTINGS_FEATURES`. */
-const GENERAL_KEYS = ['name', 'description', 'category', 'parent_uid', 'member_visibility', 'join_mode'] as const;
 
 /**
  * The 720px Group settings drawer of the groups redesign: General and Features tabs over the group's saved settings, saved together.
@@ -83,7 +80,8 @@ export class GroupSettingsDrawerComponent {
 
   // Inputs and outputs
   public readonly group = input.required<Committee>();
-  public readonly saved = output<void>();
+  /** The saved fields, once the update succeeds. */
+  public readonly saved = output<CommitteeUpdateData>();
   /** Delete Group was pressed; the drawer has closed and the opener confirms the delete. */
   public readonly deleteRequested = output<void>();
 
@@ -157,7 +155,10 @@ export class GroupSettingsDrawerComponent {
       )
       .subscribe({
         next: (options) => this.parentOptions.set(options),
-        error: () => this.loadFailed.set(true),
+        error: (error: unknown) => {
+          console.error('Failed to load the group for the group settings drawer', error);
+          this.loadFailed.set(true);
+        },
       });
   }
 
@@ -202,7 +203,7 @@ export class GroupSettingsDrawerComponent {
         next: () => {
           this.toast.show({ variant: 'dark', message: 'Settings saved' });
           this.drawerRef?.close();
-          this.saved.emit();
+          this.saved.emit(changes);
         },
         // The drawer stays open so the edits can be saved again.
         error: (error: HttpErrorResponse) => {
@@ -216,17 +217,8 @@ export class GroupSettingsDrawerComponent {
   }
 
   private seed(committee: Committee): void {
-    const values: Record<string, unknown> = {
-      name: committee.name ?? '',
-      description: committee.description ?? '',
-      category: committee.category ?? '',
-      parent_uid: committee.parent_uid ?? '',
-      member_visibility: committee.member_visibility || 'hidden',
-      join_mode: committee.join_mode || 'invite_only',
-      ...Object.fromEntries(COMMITTEE_SETTINGS_FEATURES.map((feature) => [feature.key, committee[feature.key as keyof Committee] === true])),
-    };
-    this.seeded = values;
-    this.form.reset(values);
+    this.seeded = seedGroupSettings(committee);
+    this.form.reset(this.seeded);
     this.committee.set(committee);
   }
 
@@ -236,7 +228,8 @@ export class GroupSettingsDrawerComponent {
     if (!committee.project_uid) return of([none]);
     return this.committeeService.getCommitteesByProjectOrThrow(committee.project_uid).pipe(
       map((list) => [none, ...buildParentCommitteeOptions(list, committee.uid, 'group').filter((option) => option.value !== null)]),
-      catchError(() => {
+      catchError((error: unknown) => {
+        console.error('Failed to load parent groups for the group settings drawer', error);
         this.parentLoadFailed.set(true);
         return of([none]);
       })
@@ -245,18 +238,6 @@ export class GroupSettingsDrawerComponent {
 
   /** The edited fields that differ from what the drawer loaded. */
   private changes(): CommitteeUpdateData {
-    const values = this.form.getRawValue() as Record<string, unknown>;
-    values['name'] = String(values['name'] ?? '').trim();
-    values['description'] = String(values['description'] ?? '').trim();
-    // Social listening applies to Board groups only, so another type turns it off.
-    if (!canGroupGrantSocialListening(String(values['category'] || this.committee()?.category || ''))) {
-      values['members_can_view_social_listening'] = false;
-    }
-    const keys = [...GENERAL_KEYS, ...COMMITTEE_SETTINGS_FEATURES.map((feature) => feature.key)];
-    const changes = Object.fromEntries(keys.filter((key) => values[key] !== this.seeded[key]).map((key) => [key, values[key]]));
-    // An empty type is never sent, and an empty parent detaches the group.
-    if (!changes['category']) delete changes['category'];
-    if ('parent_uid' in changes) changes['parent_uid'] = changes['parent_uid'] || null;
-    return changes as CommitteeUpdateData;
+    return buildGroupSettingsChanges(this.form.getRawValue(), this.seeded);
   }
 }

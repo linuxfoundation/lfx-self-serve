@@ -20,6 +20,7 @@ import { CommitteeMemberRole } from '../enums/committee-member.enum';
 import {
   buildCommitteeCreateQueryParams,
   buildEngagementStatCards,
+  buildGroupSettingsChanges,
   buildParentCommitteeOptions,
   buildSelfMemberRequest,
   buildStagedMemberBatches,
@@ -36,6 +37,7 @@ import {
   getGroupCreatedToast,
   getGroupEditLink,
   getGroupRoleLabel,
+  seedGroupSettings,
   splitGroupName,
   getMissingCommitteeMemberRequirements,
   getSelectableMeetingCommittees,
@@ -1109,5 +1111,42 @@ describe('sortCommitteeTableRows', () => {
     expect(uids(sortCommitteeTableRows(mixed, { field: 'email', direction: 'desc' }, committee()))).toEqual(['ada', 'ben', 'invite-b', 'invite-a']);
     expect(uids(sortCommitteeTableRows(mixed, { field: 'role', direction: 'desc' }, committee()))).toEqual(['ada', 'ben', 'invite-b', 'invite-a']);
     expect(uids(sortCommitteeTableRows(mixed, { field: 'name', direction: 'asc' }, committee()))).toEqual(['ada', 'ben', 'invite-b', 'invite-a']);
+  });
+});
+
+describe('seedGroupSettings', () => {
+  it('trims the name and description, and defaults visibility, join mode and toggles', () => {
+    const seeded = seedGroupSettings({ uid: 'g1', name: ' Docs ', description: 'Notes\n', category: 'Working Group', enable_voting: true } as Committee);
+    expect(seeded).toMatchObject({
+      name: 'Docs',
+      description: 'Notes',
+      parent_uid: '',
+      member_visibility: CommitteeMemberVisibility.HIDDEN,
+      join_mode: 'invite_only',
+      enable_voting: true,
+      public: false,
+    });
+  });
+});
+
+describe('buildGroupSettingsChanges', () => {
+  const seeded = seedGroupSettings({ uid: 'g1', name: 'Docs', category: 'Working Group', parent_uid: 'p1' } as Committee);
+  const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ['nothing changed', {}, {}],
+    ['only a padded edit, trimmed', { name: '  Docs WG ' }, { name: 'Docs WG' }],
+    ['whitespace-only description edits as no change', { description: '   ' }, {}],
+    ['an empty parent detaches the group', { parent_uid: '' }, { parent_uid: null }],
+    ['an empty type is never sent', { category: '' }, {}],
+    ['a toggled feature', { enable_voting: true }, { enable_voting: true }],
+    ['social listening is off for a non-Board type', { members_can_view_social_listening: true }, {}],
+  ];
+
+  it.each(cases)('%s', (_name, edits, expected) => {
+    expect(buildGroupSettingsChanges({ ...seeded, ...edits }, seeded)).toEqual(expected);
+  });
+
+  it('keeps social listening for a Board group', () => {
+    const board = seedGroupSettings({ uid: 'g1', name: 'Board', category: 'Board' } as Committee);
+    expect(buildGroupSettingsChanges({ ...board, members_can_view_social_listening: true }, board)).toEqual({ members_can_view_social_listening: true });
   });
 });

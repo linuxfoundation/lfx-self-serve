@@ -84,6 +84,8 @@ export class GroupsHomeStore {
   private readonly leftTotalsState: WritableSignal<ReadonlyMap<string, number>> = signal(new Map());
   /** Groups deleted here; they stay hidden while the index catches up. */
   private readonly deletedUidsState: WritableSignal<ReadonlySet<string>> = signal(new Set());
+  /** Fields saved here per group; they stay over the loaded rows while the index catches up. */
+  private readonly editsState: WritableSignal<ReadonlyMap<string, Partial<GroupsPageGroup>>> = signal(new Map());
   /** The context the groups were last requested for; `null` before the first request. */
   private contextUid: string | null = null;
   private readonly visibleCountState: WritableSignal<number> = linkedSignal({
@@ -103,7 +105,11 @@ export class GroupsHomeStore {
   public readonly groups: Signal<GroupsPageGroup[]> = computed(() => {
     const left = this.leftUidsState();
     const deleted = this.deletedUidsState();
-    const loaded = deleted.size ? this.loadedGroups().filter((group) => !deleted.has(group.uid)) : this.loadedGroups();
+    const edits = this.editsState();
+    const edited = edits.size
+      ? this.loadedGroups().map((group) => (edits.has(group.uid) ? { ...group, ...edits.get(group.uid) } : group))
+      : this.loadedGroups();
+    const loaded = deleted.size ? edited.filter((group) => !deleted.has(group.uid)) : edited;
     if (!left.size) return loaded;
     // A project page keeps a group the viewer left, without their role or their member-only mailing lists.
     if (this.scope === 'project') {
@@ -179,6 +185,12 @@ export class GroupsHomeStore {
   public deleteGroup(uid: string): void {
     this.deletedUidsState.update((deleted) => new Set(deleted).add(uid));
     this.dropEmptyTabAndScope();
+  }
+
+  /** Shows the fields just saved for a group at once, then refreshes the groups. */
+  public updateGroup(uid: string, changes: Partial<GroupsPageGroup>): void {
+    this.editsState.update((edits) => new Map(edits).set(uid, { ...edits.get(uid), ...changes }));
+    this.refresh();
   }
 
   /** The membership index lags a join, so polls until the group is listed as the viewer's, then refreshes the groups in place. */
@@ -301,6 +313,7 @@ export class GroupsHomeStore {
             this.leftUidsState.set(new Set());
             this.leftTotalsState.set(new Map());
             this.deletedUidsState.set(new Set());
+            this.editsState.set(new Map());
             this.resetFilters();
             this.visibleCountState.set(GROUPS_HOME_PAGE_SIZE);
           }

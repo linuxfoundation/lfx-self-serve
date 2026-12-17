@@ -376,6 +376,16 @@ describe('GroupsHomeStore', () => {
     expect(store.tab()).toBe('all');
   });
 
+  it('keeps the fields saved for a group over a refresh that still returns the old row', () => {
+    groups$ = of([group('a', 'Board'), group('b', 'Working Group')]);
+    const store = create();
+
+    store.updateGroup('a', { name: 'Renamed', public: true });
+    TestBed.tick();
+    expect(store.groups().find((g) => g.uid === 'a')).toMatchObject({ name: 'Renamed', public: true });
+    expect(store.groups().find((g) => g.uid === 'b')?.name).toBe('Group b');
+  });
+
   it('refreshes after a join once the membership index lists the group', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     groups$ = of([group('a', 'Board')]);
