@@ -599,7 +599,10 @@ describe('CampaignsComponent brief persistence', () => {
       await fixture.whenStable();
       expect(state()).toMatchObject({ status: 'error', conflict: 'platform-exists', conflictPlatforms: ['google-ads'] });
 
-      persistBrief.mockReturnValueOnce(NEVER);
+      // Another writer added a section meanwhile: the next offer keeps the confirmed one beside it.
+      persistBrief.mockReturnValueOnce(
+        of({ enabled: true, briefId: '', etag: null, created: false, approved: false, conflict: 'platform-exists', conflictPlatforms: ['meta-ads'] })
+      );
       (fixture.componentInstance as unknown as { onSaveOverBriefPlatforms(platforms: CampaignPlatform[]): void }).onSaveOverBriefPlatforms(['google-ads']);
       await fixture.whenStable();
       expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), null, null, false, {
@@ -607,6 +610,7 @@ describe('CampaignsComponent brief persistence', () => {
         replace: ['google-ads'],
         eventFields: 'base',
       });
+      expect(state().conflictPlatforms).toEqual(['google-ads', 'meta-ads']);
     });
 
     // A merge that wrote while another Proceed for the event waited is not shown (the page holds the newer brief), but

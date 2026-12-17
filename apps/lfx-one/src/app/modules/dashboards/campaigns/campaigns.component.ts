@@ -129,6 +129,7 @@ import {
   briefAfterSave,
   briefSaveBody,
   briefSaveMergeRequest,
+  briefSaveOverPlatforms,
   campaignEmailHeroImageFileError,
   canonicalHttpUrl,
   classifyEmailTemplate,
@@ -9208,7 +9209,9 @@ export class CampaignsComponent {
               approved: false,
               conflict: result.conflict,
               // Rule 4 (#7313): the sections the Implementation tab offers to save over after a confirm.
-              ...(result.conflict === 'platform-exists' && result.conflictPlatforms?.length ? { conflictPlatforms: result.conflictPlatforms } : {}),
+              ...(result.conflict === 'platform-exists' && result.conflictPlatforms?.length
+                ? { conflictPlatforms: briefSaveOverPlatforms(confirmed, result.conflictPlatforms) }
+                : {}),
             });
             return;
           }

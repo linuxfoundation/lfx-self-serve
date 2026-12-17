@@ -331,7 +331,7 @@
           </p>
           @if (saveOverOffer(); as offer) {
             @if (confirmingSaveOver()) {
-              <div class="flex flex-col gap-2" data-testid="implementation-brief-save-over-confirm">
+              <div class="flex flex-col gap-2" aria-live="off" data-testid="implementation-brief-save-over-confirm">
                 <p>The saved brief's {{ offer.names }} copy is replaced with this brief's. Its other platforms and the event details stay as saved.</p>
                 <div class="flex flex-wrap items-center gap-2">
                   <lfx-button
@@ -344,7 +344,7 @@
                     size="small"
                     severity="secondary"
                     [text]="true"
-                    (onClick)="confirmingSaveOver.set(false)"
+                    (onClick)="cancelSaveOver()"
                     data-testid="implementation-brief-save-over-cancel-btn" />
                 </div>
               </div>
@@ -359,7 +359,7 @@
                   [label]="'Save over ' + offer.names"
                   size="small"
                   icon="fa-light fa-floppy-disk"
-                  (onClick)="confirmingSaveOver.set(true)"
+                  (onClick)="openSaveOverConfirm()"
                   data-testid="implementation-brief-save-over-btn" />
               }
             }

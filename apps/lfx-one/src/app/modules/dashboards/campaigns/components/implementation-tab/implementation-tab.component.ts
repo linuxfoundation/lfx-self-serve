@@ -6971,6 +6971,18 @@ export class ImplementationTabComponent implements OnInit {
 
   // === Protected Methods ===
 
+  /** Opens the banner's confirm (rule 4, #7313), moving focus to its confirm button: the button clicked is gone. */
+  protected openSaveOverConfirm(): void {
+    this.confirmingSaveOver.set(true);
+    this.focusBannerButton('implementation-brief-save-over-confirm-btn');
+  }
+
+  /** Closes the confirm without saving, returning focus to the Save over button it replaced. */
+  protected cancelSaveOver(): void {
+    this.confirmingSaveOver.set(false);
+    this.focusBannerButton('implementation-brief-save-over-btn');
+  }
+
   /** The banner's confirm (rule 4, #7313): asks the parent to save over the offered sections. */
   protected confirmSaveOver(): void {
     const offer = this.saveOverOffer();
@@ -17912,5 +17924,10 @@ export class ImplementationTabComponent implements OnInit {
    */
   private trimCreativeLine(line: string): string {
     return line.trim();
+  }
+
+  /** Focuses a banner button once it renders; the save banner swaps its buttons, so keyboard focus must follow. */
+  private focusBannerButton(testId: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="${testId}"] button`)?.focus(), { injector: this.injector });
   }
 }

@@ -16,6 +16,7 @@ import {
   briefSaveBody,
   briefSaveMergeRequest,
   briefSaveOverOffer,
+  briefSaveOverPlatforms,
   mergeBriefPlatforms,
   parseBriefMergeQuery,
 } from './campaign-brief-merge.utils';
@@ -569,5 +570,15 @@ describe('briefSaveOverOffer (#7313 rule 4)', () => {
     ['once the save is no longer refused', { ...refused, status: 'saved' }, false],
   ])('offers nothing %s', (_label, state, inFlight) => {
     expect(briefSaveOverOffer(state, inFlight)).toBeNull();
+  });
+});
+
+describe('briefSaveOverPlatforms (#7313 rule 4)', () => {
+  it.each<[string, CampaignPlatform[], CampaignPlatform[] | undefined, CampaignPlatform[]]>([
+    ['offers what a first refusal named', [], ['google-ads'], ['google-ads']],
+    ['keeps an earlier confirm when another writer added a section', ['google-ads'], ['reddit-ads'], ['google-ads', 'reddit-ads']],
+    ['repeats nothing', ['google-ads'], ['google-ads'], ['google-ads']],
+  ])('%s', (_label, confirmed, refused, expected) => {
+    expect(briefSaveOverPlatforms(confirmed, refused)).toEqual(expected);
   });
 });

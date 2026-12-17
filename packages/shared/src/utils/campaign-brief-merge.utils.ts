@@ -492,3 +492,12 @@ export function briefSaveOverOffer(
   const names = platforms.map((id) => CAMPAIGN_PLATFORMS.find((platform) => platform.id === id)?.label ?? id);
   return { platforms, names: names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` };
 }
+
+/**
+ * The sections a `platform-exists` refusal offers to save over (rule 4, #7313): the ones it named, plus the ones the
+ * refused save had already confirmed. The server names only the overlap it was not told to replace, so after another
+ * writer adds a section, offering just that one would drop the earlier confirm and the two refusals would alternate.
+ */
+export function briefSaveOverPlatforms(confirmed: readonly CampaignPlatform[], refused: readonly CampaignPlatform[] | undefined): CampaignPlatform[] {
+  return [...new Set([...confirmed, ...(refused ?? [])])];
+}

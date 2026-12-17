@@ -1724,13 +1724,17 @@ export interface CampaignBriefPersistenceState {
    * by a failed Replace read, which leaves the `unowned-brief-exists` refusal unresolved. Absent on
    * an ordinary save failure.
    *
-   * Read for one case: `unowned-brief-exists` is the refusal the Implementation tab offers
-   * "Replace saved brief" for (#4731). Retry cannot clear it — the same save is refused for as long
+   * Read for the refusals the Implementation tab offers a way out of: `unowned-brief-exists` and `platform-exists`
+   * offer "Replace saved brief" (#4731, #7313), and `platform-exists` with `conflictPlatforms` also offers to save over
+   * just those sections after a confirm (rule 4). Retry cannot clear it — the same save is refused for as long
    * as the page holds no id for the stored row — and Restore discards the brief on screen, so
    * without this the generated brief and its extensions have no way to be saved at all.
    */
   conflict?: CampaignBriefPersistResult['conflict'];
-  /** On `platform-exists` (#7313): the saved sections the save would write over, offered to save over after a confirm. */
+  /**
+   * On `platform-exists` (#7313): the saved sections the save would write over, offered to save over after a confirm.
+   * Includes the sections already confirmed for this brief (`briefSaveOverPlatforms`), so confirms add up.
+   */
   conflictPlatforms?: CampaignPlatform[];
 }
 
