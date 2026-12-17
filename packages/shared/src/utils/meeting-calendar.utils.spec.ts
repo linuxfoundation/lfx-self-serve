@@ -748,6 +748,15 @@ describe('expandRecurrenceDates', () => {
       const results = expandRecurrenceDates('2026-12-16T10:00:00Z', recurrence, 60, [], now);
       expect(results.map((r) => r.start_time)).toEqual(['2026-12-17T10:00:00.000Z']);
     });
+
+    it('does not undercount a monthly series older than 24 intervals', () => {
+      // Monthly series on the 15th starting Jan 2024, end_times: 30, evaluated June 2026 — 29
+      // months have already elapsed, so only the June 15 occurrence (the 30th) should remain.
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.MONTHLY, repeat_interval: 1, monthly_day: 15, end_times: 30 } as MeetingRecurrence;
+      const now = new Date('2026-06-10T09:00:00Z');
+      const results = expandRecurrenceDates('2024-01-15T10:00:00Z', recurrence, 60, [], now);
+      expect(results.map((r) => r.start_time)).toEqual(['2026-06-15T10:00:00.000Z']);
+    });
   });
 
   describe('occurrence shape', () => {

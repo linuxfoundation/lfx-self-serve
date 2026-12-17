@@ -709,20 +709,7 @@ function expandMonthlyDates(seriesStart: Date, recurrence: MeetingRecurrence, fr
 
   let monthOffset = skipMonths;
   while (monthOffset < skipMonths + 24 * interval) {
-    const totalMonths = local.month + monthOffset;
-    const year = local.year + Math.floor(totalMonths / 12);
-    const month = totalMonths % 12;
-
-    let date: Date | null = null;
-    if (recurrence.monthly_day != null) {
-      const maxDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-      const day = Math.min(recurrence.monthly_day, maxDay);
-      date = localToUtc(year, month, day, local.hour, local.minute, local.second, timezone);
-    } else if (recurrence.monthly_week != null && recurrence.monthly_week_day != null) {
-      const nthDay = getNthWeekdayDayOfMonth(year, month, recurrence.monthly_week, recurrence.monthly_week_day);
-      if (nthDay != null) date = localToUtc(year, month, nthDay, local.hour, local.minute, local.second, timezone);
-    }
-
+    const date = monthlyDateAtOffset(local, recurrence, monthOffset, timezone);
     if (date && date > to) break;
     if (date && date >= from && date >= seriesStart) dates.push(date);
     monthOffset += interval;
@@ -730,6 +717,24 @@ function expandMonthlyDates(seriesStart: Date, recurrence: MeetingRecurrence, fr
   }
 
   return dates;
+}
+
+/** Computes the occurrence date for a given monthly `monthOffset` from `local` (the series start's local parts), or `null` if that month has no matching Nth-weekday occurrence. */
+function monthlyDateAtOffset(local: LocalParts, recurrence: MeetingRecurrence, monthOffset: number, timezone: string): Date | null {
+  const totalMonths = local.month + monthOffset;
+  const year = local.year + Math.floor(totalMonths / 12);
+  const month = totalMonths % 12;
+
+  if (recurrence.monthly_day != null) {
+    const maxDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const day = Math.min(recurrence.monthly_day, maxDay);
+    return localToUtc(year, month, day, local.hour, local.minute, local.second, timezone);
+  }
+  if (recurrence.monthly_week != null && recurrence.monthly_week_day != null) {
+    const nthDay = getNthWeekdayDayOfMonth(year, month, recurrence.monthly_week, recurrence.monthly_week_day);
+    if (nthDay != null) return localToUtc(year, month, nthDay, local.hour, local.minute, local.second, timezone);
+  }
+  return null;
 }
 
 /** Zoom `weekly_days` uses 1=Sunday..7=Saturday; JS `getDay()` uses 0=Sunday..6=Saturday. */
@@ -775,8 +780,29 @@ function countOccurrencesBefore(seriesStart: Date, recurrence: MeetingRecurrence
     case RecurrenceType.WEEKLY:
       return expandWeeklyDates(seriesStart, recurrence.repeat_interval, recurrence.weekly_days, seriesStart, upTo, timezone).length;
     case RecurrenceType.MONTHLY:
-      return expandMonthlyDates(seriesStart, recurrence, seriesStart, upTo, timezone).length;
+      return countMonthlyOccurrencesBefore(seriesStart, recurrence, upTo, timezone);
     default:
       return 0;
   }
+}
+
+/**
+ * Counts monthly occurrences in `[seriesStart, upTo]` without `expandMonthlyDates`'s fixed
+ * 24-interval window, which is sized for forward expansion and undercounts a long-running
+ * monthly series when reused here (#7333).
+ */
+function countMonthlyOccurrencesBefore(seriesStart: Date, recurrence: MeetingRecurrence, upTo: Date, timezone: string): number {
+  const interval = recurrence.repeat_interval;
+  const local = getLocalParts(seriesStart, timezone);
+  const upToLocal = getLocalParts(upTo, timezone);
+  const diffMonths = (upToLocal.year - local.year) * 12 + (upToLocal.month - local.month);
+  const maxOffset = Math.max(0, diffMonths + 2 * interval);
+
+  let count = 0;
+  for (let monthOffset = 0; monthOffset <= maxOffset; monthOffset += interval) {
+    const date = monthlyDateAtOffset(local, recurrence, monthOffset, timezone);
+    if (date && date > upTo) break;
+    if (date && date >= seriesStart) count++;
+  }
+  return count;
 }
