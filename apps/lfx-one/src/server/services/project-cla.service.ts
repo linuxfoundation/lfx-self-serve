@@ -1,12 +1,26 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, SALESFORCE_ID_PATTERN } from '@lfx-one/shared/constants';
-import type { ProjectClaGroup, ProjectClaGroupDetail, ProjectClaGroupProject } from '@lfx-one/shared/interfaces';
+import { GITHUB_CONNECTION_STATUSES, PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, SALESFORCE_ID_PATTERN } from '@lfx-one/shared/constants';
+import type {
+  ProjectClaGroup,
+  ProjectClaGroupDetail,
+  ProjectClaGroupProject,
+  ProjectGithubConnectionStatus,
+  ProjectGithubOrganization,
+} from '@lfx-one/shared/interfaces';
 import { isHttpsUrl } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
-import type { EasyClaGroupProject, EasyClaGroupSummary, EasyClaGroupSummaryList, EasyClaTemplate } from '../types/cla.types';
+import type {
+  EasyClaGithubOrganization,
+  EasyClaGroupProject,
+  EasyClaGroupSummary,
+  EasyClaGroupSummaryList,
+  EasyClaProjectGithubOrganization,
+  EasyClaProjectGithubOrganizationList,
+  EasyClaTemplate,
+} from '../types/cla.types';
 import { PROJECT_CLA_RELAYED_REJECTION_STATUSES } from '../constants';
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import { claServiceBaseUrl } from '../helpers/cla-service-url.helper';
@@ -68,6 +82,22 @@ export function toProjectClaGroup(group: EasyClaGroupSummary): ProjectClaGroup {
   };
 }
 
+function toGithubConnectionStatus(status: string | undefined): ProjectGithubConnectionStatus {
+  return GITHUB_CONNECTION_STATUSES.find((known) => known === status) ?? 'no_connection';
+}
+
+export function toProjectGithubOrganization(org: EasyClaProjectGithubOrganization): ProjectGithubOrganization {
+  const connectionStatus = toGithubConnectionStatus(org.connection_status);
+  return {
+    organizationName: org.github_organization_name ?? '',
+    installed: connectionStatus !== 'no_connection',
+    connectionStatus,
+    autoEnabled: org.auto_enabled ?? false,
+    branchProtectionEnabled: org.branchProtectionEnabled ?? false,
+    repositoryCount: org.repositories?.length ?? 0,
+  };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -81,6 +111,18 @@ function isWellFormedClaGroupList(upstream: unknown): upstream is EasyClaGroupSu
     if (typeof group['cla_group_id'] !== 'string' || group['cla_group_id'] === '') return false;
     const projects = group['project_list'];
     return projects === undefined || projects === null || (Array.isArray(projects) && projects.every(isRecord));
+  });
+}
+
+function isWellFormedGithubOrganizationList(upstream: unknown): upstream is EasyClaProjectGithubOrganizationList | null {
+  if (upstream === null) return true;
+  if (!isRecord(upstream) || !Array.isArray(upstream['list'])) return false;
+
+  return upstream['list'].every((org: unknown) => {
+    if (!isRecord(org)) return false;
+    if (typeof org['github_organization_name'] !== 'string' || org['github_organization_name'] === '') return false;
+    const repositories = org['repositories'];
+    return repositories === undefined || repositories === null || Array.isArray(repositories);
   });
 }
 
@@ -144,6 +186,65 @@ export class ProjectClaService {
     }
 
     return upstream?.list ?? [];
+  }
+
+  public async listGithubOrganizations(req: Request, projectSfid: string): Promise<ProjectGithubOrganization[]> {
+    const operation = 'list_project_github_organizations';
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, this.githubOrganizationsUrl(projectSfid), {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project GitHub organizations',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+
+    if (!isWellFormedGithubOrganizationList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project GitHub organizations: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+
+    return (upstream?.list ?? []).map(toProjectGithubOrganization);
+  }
+
+  public async addGithubOrganization(req: Request, projectSfid: string, organizationName: string): Promise<ProjectGithubOrganization> {
+    const operation = 'add_project_github_organization';
+    let upstream: EasyClaGithubOrganization | null;
+    try {
+      upstream = await gatewayFetch<EasyClaGithubOrganization>(req, this.githubOrganizationsUrl(projectSfid), {
+        operation,
+        service: SERVICE,
+        method: 'POST',
+        body: { organizationName, autoEnabled: false, branchProtectionEnabled: false },
+        errorMessage: 'Failed to add project GitHub organization',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+
+    const installed = (upstream?.organizationInstallationID ?? 0) > 0;
+    return {
+      organizationName: upstream?.organizationName || organizationName,
+      installed,
+      connectionStatus: installed ? 'connected' : 'no_connection',
+      autoEnabled: upstream?.autoEnabled ?? false,
+      branchProtectionEnabled: upstream?.branchProtectionEnabled ?? false,
+      repositoryCount: 0,
+    };
+  }
+
+  private githubOrganizationsUrl(projectSfid: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/github/organizations`;
   }
 
   private async getTemplateName(req: Request, templateId: string): Promise<string> {

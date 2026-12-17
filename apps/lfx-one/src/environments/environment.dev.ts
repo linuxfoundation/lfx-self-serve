@@ -12,6 +12,7 @@ export const environment = {
     enrollment: 'https://joinnow.dev.platform.linuxfoundation.org/',
     // EasyCLA Contributor Console — sign-out target for new ICLAs/ECLAs (M1 read-only links out here).
     contributorConsole: 'https://easycla.dev.communitybridge.org/',
+    easyclaGithubApp: 'https://github.com/apps/dev-communitybridge-easycla',
   },
   segment: {
     cdnUrl: 'https://lfx-segment.dev.platform.linuxfoundation.org/latest/lfx-segment-analytics.min.js',

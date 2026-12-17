@@ -9,11 +9,13 @@ Internal note for the server routes behind EasyCLA in the Project Lens (#6709, #
 
 Mounted at `/api/projects/:projectUid/easycla`, where `:projectUid` is the v2 project id.
 
-| Route                         | Answers                                                |
-| ----------------------------- | ------------------------------------------------------ |
-| `GET /access`                 | What the caller may do in EasyCLA (`ProjectClaAccess`) |
-| `GET /cla-groups`             | The project's CLA Groups (`ProjectClaGroupList`)       |
-| `GET /cla-groups/:claGroupId` | One CLA Group of the project (`ProjectClaGroupDetail`) |
+| Route                         | Answers                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| `GET /access`                 | What the caller may do in EasyCLA (`ProjectClaAccess`)                  |
+| `GET /cla-groups`             | The project's CLA Groups (`ProjectClaGroupList`)                        |
+| `GET /cla-groups/:claGroupId` | One CLA Group of the project (`ProjectClaGroupDetail`)                  |
+| `GET /github/organizations`   | The project's GitHub organizations (`ProjectGithubOrganizationList`)    |
+| `POST /github/organizations`  | Adds a GitHub organization to the project (`ProjectGithubOrganization`) |
 
 Every request passes these steps, in this order:
 
@@ -56,3 +58,13 @@ The upstream body is dropped from every mapped error, because the gateway's 403 
 - **Template PDFs.** `iclaPdfUrl` and `cclaPdfUrl` are set only when the caller holds the ACS `lf-staff` role (the same read as `/access`), and only for an `https` address. Everyone else, and a failed staff read, gets `null`. Template PDF addresses are returned to LF staff only, because PDF downloads in the lens are LF staff only (epic #6700).
 
 The list route never carries PDF addresses.
+
+## GitHub organizations
+
+EasyCLA keeps GitHub organizations per project, not per CLA Group, so these routes hang off the project, not a CLA Group. The lens shows them on a CLA Group's Repositories tab.
+
+- **List.** `GET /github/organizations` reads EasyCLA `GET /v4/project/{projectSFID}/github/organizations`. When the project is in a CLA Group under a foundation, EasyCLA answers every organization under that foundation. `installed` is `false` when EasyCLA reports `no_connection`, which means the EasyCLA GitHub App is not installed on the organization, and when the status is missing or one the BFF does not recognize. `connection_failure` stays `installed: true`, because the app is installed but EasyCLA could not read the organization's repositories from GitHub. The lens shows that row as "Can't read repositories", without a repository count, and offers Install so an owner can reinstall the app.
+- **Add.** `POST /github/organizations` takes `{ organizationName }`, checks it against GitHub's organization name rule (`400` otherwise, before EasyCLA is asked), and sends it to EasyCLA with auto-enable and branch protection off, as PCC does. A refusal (`400` or `409`, for a name GitHub does not know or one already in a project) is relayed as `EASYCLA_REJECTED` with EasyCLA's message, which the lens maps to PCC's copy.
+- **Install.** There is no callback. The lens opens the EasyCLA GitHub App for its environment (`environment.urls.easyclaGithubApp`) in a new tab and reloads the list whenever the install dialog closes.
+
+The lens offers the list with `githubOrganizationsView` and Add and Install with `githubOrganizationsCreate`, both from `GET /access`. EasyCLA authorizes each call itself.

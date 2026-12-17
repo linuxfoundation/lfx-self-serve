@@ -7,6 +7,7 @@ import type { UiBadgeTone } from './uikit.interface';
 
 import type {
   CLA_MANAGER_REQUEST_TYPES,
+  GITHUB_CONNECTION_STATUSES,
   ORG_CLA_APPROVAL_CRITERIA,
   ORG_CLA_DESIGNEE_NOMINATION_OUTCOMES,
   ORG_CLA_DESIGNEE_REFUSALS,
@@ -1533,6 +1534,46 @@ export interface ProjectClaGroupDetail extends ProjectClaGroup {
 export interface ProjectClaGroupList {
   projectUid: string;
   claGroups: ProjectClaGroup[];
+}
+
+export type ProjectGithubConnectionStatus = (typeof GITHUB_CONNECTION_STATUSES)[number];
+
+export interface ProjectGithubOrganization {
+  organizationName: string;
+  installed: boolean;
+  connectionStatus: ProjectGithubConnectionStatus;
+  autoEnabled: boolean;
+  branchProtectionEnabled: boolean;
+  repositoryCount: number;
+}
+
+export interface ProjectGithubOrganizationList {
+  projectUid: string;
+  organizations: ProjectGithubOrganization[];
+}
+
+export interface ProjectGithubOrganizationCreate {
+  organizationName: string;
+}
+
+export type ProjectGithubOrganizationRowState = 'installed' | 'not-installed' | 'unreadable';
+
+export interface ProjectGithubOrganizationRow extends ProjectGithubOrganization {
+  rowState: ProjectGithubOrganizationRowState;
+  repositoryLabel: string;
+  installLabel: string;
+}
+
+export type ProjectGithubOrganizationsState =
+  | { kind: 'loading' }
+  | { kind: 'no-access' }
+  | { kind: 'unavailable' }
+  | { kind: 'ready'; organizations: ProjectGithubOrganization[]; canCreate: boolean };
+
+export interface ProjectGithubInstallInstructionsInput {
+  organizationName: string;
+  projectName: string;
+  appUrl: string;
 }
 
 export type ProjectClaPermissionKey =

@@ -27,11 +27,12 @@ import type { MenuItem } from 'primeng/api';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
 import { ProjectClaGroupTemplateComponent } from '../components/project-cla-group-template/project-cla-group-template.component';
+import { ProjectGithubOrganizationsComponent } from '../components/project-github-organizations/project-github-organizations.component';
 import { projectClaGroupDetailFailureState, projectNotActiveDetail } from '../project-easycla.utils';
 
 @Component({
   selector: 'lfx-project-cla-group-detail',
-  imports: [BreadcrumbComponent, EmptyStateComponent, TagComponent, ProjectClaGroupTemplateComponent],
+  imports: [BreadcrumbComponent, EmptyStateComponent, TagComponent, ProjectClaGroupTemplateComponent, ProjectGithubOrganizationsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-cla-group-detail.component.html',
 })
@@ -56,7 +57,7 @@ export class ProjectClaGroupDetailComponent {
 
   private readonly queryParams = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
 
-  private readonly project = computed((): Project | null => this.initProject());
+  protected readonly project = computed((): Project | null => this.initProject());
 
   private readonly projectLookupFailed = computed((): boolean => this.initProjectLookupFailed());
 

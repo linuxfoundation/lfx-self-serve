@@ -127,6 +127,22 @@ describe('ProjectEasyclaService', () => {
     expect(http.expectOne(`/api/projects/${PROJECT_UID}/easycla/cla-groups/group%2F1%20a`).request.method).toBe('GET');
   });
 
+  it('lists the project’s GitHub organizations (#6711)', () => {
+    const service = setUp();
+    service.listGithubOrganizations('project/1 a').subscribe();
+
+    expect(http.expectOne('/api/projects/project%2F1%20a/easycla/github/organizations').request.method).toBe('GET');
+  });
+
+  it('adds a GitHub organization to the project (#6711)', () => {
+    const service = setUp();
+    service.addGithubOrganization('project/1 a', 'synthetic-org').subscribe();
+
+    const request = http.expectOne('/api/projects/project%2F1%20a/easycla/github/organizations').request;
+    expect(request.method).toBe('POST');
+    expect(request.body).toEqual({ organizationName: 'synthetic-org' });
+  });
+
   describe('menuEntryVisible', () => {
     it('is true for an Active project when ACS allows cla_group:view', () => {
       const service = setUp();
