@@ -37,6 +37,7 @@ import {
   catchError,
   combineLatest,
   defaultIfEmpty,
+  delay,
   EMPTY,
   exhaustMap,
   filter,
@@ -47,6 +48,7 @@ import {
   merge,
   Observable,
   of,
+  Subject,
   switchMap,
   take,
   takeWhile,
@@ -101,7 +103,8 @@ export class GroupsHomeStore {
   public readonly filters: Signal<GroupsHomeFilters> = this.filtersState.asReadonly();
   public readonly view: Signal<GroupsViewMode> = this.viewState.asReadonly();
   private readonly loadedGroups: Signal<GroupsPageGroup[]> = this.initGroups();
-  private readonly loadedGroups$ = toObservable(this.loadedGroups);
+  /** Emits as each groups load lands or fails. */
+  private readonly loadsSettled = new Subject<void>();
   /** Every group on the page, A–Z, with `behavioralClass` and `classDisplay` set. */
   public readonly groups: Signal<GroupsPageGroup[]> = computed(() => {
     const left = this.leftUidsState();
@@ -185,7 +188,7 @@ export class GroupsHomeStore {
   }
 
   /**
-   * The index lags a settings save, so reloads the groups, a second apart, until the row shows the saved list fields or six loads land.
+   * The index lags a settings save, so reloads the groups, a second after each load lands or fails, until the row shows the saved list fields or six loads end.
    * A tab or scope the save emptied is dropped once the last load is in.
    */
   public refreshAfterUpdate(uid: string, changes: Partial<GroupsPageGroup>): void {
@@ -195,13 +198,13 @@ export class GroupsHomeStore {
       const group = groups.find((row) => row.uid === uid);
       return !group || watched.every(([key, value]) => (group[key as keyof GroupsPageGroup] ?? null) === (value ?? null));
     };
-    const before = this.loadedGroups();
-    this.loadedGroups$
+    // delay(0) reads the groups once the landed load has reached the signal.
+    this.loadsSettled
       .pipe(
-        filter((groups) => groups !== before),
+        delay(0),
         take(6),
-        takeWhile((groups) => !settled(groups), true),
-        switchMap((groups, index) => (settled(groups) || index === 5 ? EMPTY : timer(1000).pipe(tap(() => this.refresh())))),
+        takeWhile(() => !settled(this.loadedGroups()), true),
+        switchMap((_, index) => (settled(this.loadedGroups()) || index === 5 ? EMPTY : timer(1000).pipe(tap(() => this.refresh())))),
         finalize(() => this.dropEmptyTabAndScope()),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -352,9 +355,11 @@ export class GroupsHomeStore {
             tap((groups) => {
               this.failedState.set(false);
               this.dropChangedLeftTotals(groups);
+              this.loadsSettled.next();
             }),
             catchError((error: HttpErrorResponse) => {
               console.error('Failed to load groups:', error.status, error.message);
+              this.loadsSettled.next();
               if (silent) return EMPTY;
               this.failedState.set(true);
               return of([]);

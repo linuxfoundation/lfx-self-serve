@@ -7,7 +7,7 @@ import { Committee, GroupsPageGroup } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { PersonaService } from '@services/persona.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupSettingsDrawerComponent } from './group-settings-drawer.component';
@@ -42,7 +42,7 @@ describe('GroupSettingsDrawerComponent', () => {
   afterEach(() => document.querySelectorAll('.cdk-overlay-container').forEach((container) => (container.innerHTML = '')));
 
   async function render(detail: () => Observable<Committee> = () => of(committee)) {
-    const updateCommittee = vi.fn(() => of(committee));
+    const updateCommittee = vi.fn((): Observable<Committee> => of(committee));
     const getCommitteeDetail = vi.fn(detail);
     const show = vi.fn();
     TestBed.configureTestingModule({
@@ -171,11 +171,27 @@ describe('GroupSettingsDrawerComponent', () => {
     logged.mockRestore();
   });
 
-  it('hands Delete Group back to the opener', async () => {
-    const { host, open, click } = await render();
+  it('hands Delete Group back to the opener once the drawer has closed', async () => {
+    const { host, query, open, click } = await render();
     await open();
     await click('group-settings-delete');
+    await new Promise((resolve) => setTimeout(resolve, 300));
 
+    expect(query('group-settings-drawer')).toBeNull();
     expect(host.deleteRequested).toHaveBeenCalled();
+  });
+
+  it('locks the form while a save is in flight', async () => {
+    const { host, open, type, click, updateCommittee } = await render();
+    const pending = new Subject<Committee>();
+    updateCommittee.mockReturnValue(pending);
+    await open();
+    await type('group-settings-description', 'New purpose');
+    await click('group-settings-save');
+
+    expect(host.drawer()['form'].disabled).toBe(true);
+    pending.next(committee);
+    pending.complete();
+    expect(host.drawer()['form'].enabled).toBe(true);
   });
 });

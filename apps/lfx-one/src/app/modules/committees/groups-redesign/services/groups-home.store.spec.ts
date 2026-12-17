@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
@@ -10,7 +11,7 @@ import { Committee, MemberImportRunSummary, MemberImportSettlement, MyCommittee 
 import { CommitteeService } from '@services/committee.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { Observable, of, Subject } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupsHomeStore } from './groups-home.store';
@@ -392,11 +393,31 @@ describe('GroupsHomeStore', () => {
     groups$ = of([group('a', 'Working Group'), group('b', 'Working Group')]);
     vi.advanceTimersByTime(1000);
     TestBed.tick();
+    vi.advanceTimersByTime(0);
     expect(getGroups).toHaveBeenCalledTimes(2);
     expect(store.tab()).toBe('all');
     vi.advanceTimersByTime(5000);
     TestBed.tick();
     expect(getGroups).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps reloading after a settings save when a reload fails', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    groups$ = of([group('a', 'Board')]);
+    const store = create();
+    TestBed.tick();
+    getGroups.mockClear();
+
+    groups$ = throwError(() => new HttpErrorResponse({ status: 503 }));
+    store.refreshAfterUpdate('a', { name: 'Renamed' });
+    TestBed.tick();
+    vi.advanceTimersByTime(0);
+    groups$ = of([group('a', 'Board', { name: 'Renamed' })]);
+    vi.advanceTimersByTime(1000);
+    TestBed.tick();
+    expect(getGroups).toHaveBeenCalledTimes(2);
+    expect(store.groups()[0].name).toBe('Renamed');
   });
 
   it('reloads once after a save of settings-only fields, which list rows never carry', () => {

@@ -173,8 +173,11 @@ export class GroupSettingsDrawerComponent {
   }
 
   protected requestDelete(): void {
-    this.drawerRef?.close();
-    this.deleteRequested.emit();
+    const ref = this.drawerRef;
+    if (!ref) return;
+    // Hands off once the drawer has slid out and returned focus, so the confirmation returns focus to the menu trigger.
+    ref.closed.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.deleteRequested.emit());
+    ref.close();
   }
 
   /** Saves; a changed type is confirmed first because it re-labels the group and every member record. */
@@ -199,6 +202,8 @@ export class GroupSettingsDrawerComponent {
   private persist(changes: CommitteeUpdateData): void {
     const group = this.group();
     this.saving.set(true);
+    // Locked while saving, so no edit lands after `changes` was taken.
+    this.form.disable();
     // A rename reads the group again, so the display name rule sees another writer's latest alias.
     const update$ = changes.name
       ? this.committeeService.getCommitteeDetail(group.uid, { skipCache: true }).pipe(map((current) => withFollowedDisplayName(changes, current)))
@@ -206,7 +211,10 @@ export class GroupSettingsDrawerComponent {
     update$
       .pipe(
         switchMap((update) => this.committeeService.updateCommittee(group.uid, update).pipe(map(() => update))),
-        finalize(() => this.saving.set(false)),
+        finalize(() => {
+          this.saving.set(false);
+          this.form.enable();
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
