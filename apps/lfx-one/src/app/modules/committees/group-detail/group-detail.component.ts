@@ -346,6 +346,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     });
     this.addDialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.pageDestroyRef)).subscribe((added: number | undefined) => {
       if (typeof added !== 'number' || added <= 0) return;
+      this.refreshMembers();
       waitForMemberCount(this.groupService, committee.uid, countBefore + added)
         .pipe(takeUntilDestroyed(this.pageDestroyRef))
         .subscribe(() => {

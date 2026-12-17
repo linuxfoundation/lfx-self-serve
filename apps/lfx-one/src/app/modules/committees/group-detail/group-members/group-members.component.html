@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<!-- shortcut: PrimeNG confirm for the inherited remove flow. revisit: when member dialogs move to the uikit modal. -->
 <p-confirmDialog />
 
 @if (!showMembersSection()) {
@@ -120,9 +121,11 @@
       <ng-template lfxUiTableCell="name" let-row>
         @let item = row | groupRosterRow;
         <span class="flex min-w-0 max-w-[280px] flex-col gap-[2px]">
-          <span class="truncate font-semibold text-gray-900" data-testid="group-members-name">{{ item.name | titlecase }}</span>
+          <span class="truncate font-semibold text-gray-900" [attr.title]="item.name | titlecase" data-testid="group-members-name">{{
+            item.name | titlecase
+          }}</span>
           @if (!isVisitor() && item.email) {
-            <span class="truncate text-[12px] text-gray-500" data-testid="group-members-email">{{ item.email }}</span>
+            <span class="truncate text-[12px] text-gray-500" [attr.title]="item.email" data-testid="group-members-email">{{ item.email }}</span>
           }
         </span>
       </ng-template>
@@ -166,6 +169,8 @@
             [tone]="item.engagementTone"
             [lfxUiTooltip]="item.engagementContext"
             [attr.tabindex]="item.engagementContext ? 0 : null"
+            [attr.role]="item.engagementContext ? 'img' : null"
+            [attr.aria-label]="item.engagementContext ? 'Engagement: ' + item.engagement + '. ' + item.engagementContext : null"
             data-testid="group-members-engagement"
             >{{ item.engagement }}</lfx-ui-badge
           >

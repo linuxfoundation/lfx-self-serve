@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommitteeMember } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { catchError, exhaustMap, first, map, Observable, of, take, timer } from 'rxjs';
@@ -11,7 +12,14 @@ import { catchError, exhaustMap, first, map, Observable, of, take, timer } from 
  */
 export function waitForMemberCount(committeeService: CommitteeService, committeeUid: string, target: number): Observable<void> {
   return timer(400, 400).pipe(
-    exhaustMap(() => committeeService.getCommitteeMembers(committeeUid).pipe(catchError(() => of(null as CommitteeMember[] | null)))),
+    exhaustMap(() =>
+      committeeService.getCommitteeMembers(committeeUid).pipe(
+        catchError((error: unknown) => {
+          console.error('Failed to poll committee members', { status: error instanceof HttpErrorResponse ? error.status : 0 });
+          return of(null as CommitteeMember[] | null);
+        })
+      )
+    ),
     take(6),
     first((members) => Array.isArray(members) && members.length >= target, null),
     map(() => undefined)

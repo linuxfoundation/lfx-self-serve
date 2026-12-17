@@ -1215,7 +1215,12 @@ describe('toGroupRosterRow', () => {
   it('blanks the None role, falls back for missing data and drops the tag when engagement is degraded', () => {
     const row = toGroupRosterRow(
       committee(),
-      member({ first_name: '', last_name: '', role: { name: CommitteeMemberRole.NONE } } as Partial<CommitteeMember>),
+      member({
+        first_name: '',
+        last_name: '',
+        organization: { name: '', website: 'javascript:alert(1)' },
+        role: { name: CommitteeMemberRole.NONE },
+      } as Partial<CommitteeMember>),
       engagement,
       false
     );

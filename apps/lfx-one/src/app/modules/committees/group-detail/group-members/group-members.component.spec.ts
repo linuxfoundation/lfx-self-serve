@@ -3,7 +3,7 @@
 
 // Redesigned group Members tab: the v1 roster logic behind the list toolbar and a uikit table. Synthetic data only.
 
-import { signal } from '@angular/core';
+import { Component, signal, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { CommitteeEngagementResponse, CommitteeEngagementWindow, CommitteeMember, Committee, MemberImportRunSummary } from '@lfx-one/shared/interfaces';
@@ -37,6 +37,10 @@ const ENGAGEMENT = {
   members: [{ uid: 'member-1', attended: 1, invited: 4, rate: 0.25, classification: 'Low', role: 'Chair', voting_status: 'Voting Rep', committee_meetings: 4 }],
 } as unknown as CommitteeEngagementResponse;
 
+/** Same logic with no template, for tests that only read signals. */
+@Component({ selector: 'lfx-group-members-state', template: '' })
+class GroupMembersStateComponent extends GroupMembersComponent {}
+
 /** Reaches the protected view state the template binds to. */
 type MembersState = GroupMembersComponent & {
   views: () => { value: string; label: string; count?: number }[];
@@ -54,11 +58,16 @@ type MembersState = GroupMembersComponent & {
 
 describe('GroupMembersComponent', () => {
   let fixture: ComponentFixture<GroupMembersComponent>;
+  const STATE_ONLY = GroupMembersStateComponent;
   let windows: CommitteeEngagementWindow[];
 
-  async function setup(committee: Committee, inputs: Record<string, unknown> = {}): Promise<MembersState> {
+  async function setup(
+    committee: Committee,
+    inputs: Record<string, unknown> = {},
+    type: Type<GroupMembersComponent> = GroupMembersComponent
+  ): Promise<MembersState> {
     TestBed.configureTestingModule({
-      imports: [GroupMembersComponent],
+      imports: [type],
       providers: [
         provideNoopAnimations(),
         MessageService,
@@ -74,10 +83,10 @@ describe('GroupMembersComponent', () => {
           },
         },
       ],
-    }).overrideComponent(GroupMembersComponent, {
+    }).overrideComponent(type, {
       set: { providers: [ConfirmationService, { provide: DialogService, useValue: { open: vi.fn(() => ({ onClose: new Subject() })) } }] },
     });
-    fixture = TestBed.createComponent(GroupMembersComponent);
+    fixture = TestBed.createComponent(type);
     const values: Record<string, unknown> = {
       committee,
       members: MEMBERS,
@@ -140,7 +149,7 @@ describe('GroupMembersComponent', () => {
   });
 
   it('turns filters into chips, resets the period to 30 days and starts over on page one', async () => {
-    const page = await setup(VOTING_GROUP, { engagementWindow: '90d' });
+    const page = await setup(VOTING_GROUP, { engagementWindow: '90d' }, STATE_ONLY);
     page.page.set(1);
     page.setFilter('organization', 'Acme');
     await fixture.whenStable();
@@ -157,7 +166,7 @@ describe('GroupMembersComponent', () => {
   });
 
   it('sorts only by the sortable columns and switches views through the inherited chips', async () => {
-    const page = await setup(VOTING_GROUP);
+    const page = await setup(VOTING_GROUP, {}, STATE_ONLY);
 
     page.onSort({ key: 'meetings', direction: 'asc' });
     expect(page.memberSort()).toBeNull();
@@ -166,6 +175,11 @@ describe('GroupMembersComponent', () => {
 
     page.onView('observers');
     expect(page.rosterRows().map((row) => row.uid)).toEqual(['member-2']);
+  });
+
+  it('drops the view counts while the roster loads', async () => {
+    const page = await setup(VOTING_GROUP, { membersLoading: true }, STATE_ONLY);
+    expect(page.views().every((view) => view.count === undefined)).toBe(true);
   });
 
   it('offers Reset Filters when nothing matches, and it brings the full roster back', async () => {

@@ -83,7 +83,8 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
 
   protected readonly showEngagement: Signal<boolean> = computed(() => this.engagementEnabled() && this.engagementAccessible());
   protected readonly views: Signal<GroupListToolbarView[]> = computed(() =>
-    this.chipConfig().map((chip) => ({ value: chip.key, label: chip.label, count: chip.count }))
+    // No counts while the roster loads, so the switch never reads 0.
+    this.chipConfig().map((chip) => ({ value: chip.key, label: chip.label, count: this.membersLoading() ? undefined : chip.count }))
   );
   protected readonly columns: Signal<UiTableColumn[]> = this.initColumns();
   protected readonly tableSort: Signal<UiTableSort | null> = computed(() => {
@@ -192,7 +193,7 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
       const committee = this.committee();
       const engagement = this.memberEngagementRows();
       const dataAvailable = this.engagementDataAvailable();
-      // Pending invitations live under their own tab, not between members.
+      // Invite rows stay out of the roster; pending invitations are listed apart from members.
       return this.tableRows().flatMap((row) =>
         row.rowType === 'member' ? [toGroupRosterRow(committee, row.data, engagement.get(row.data.uid), dataAvailable)] : []
       );

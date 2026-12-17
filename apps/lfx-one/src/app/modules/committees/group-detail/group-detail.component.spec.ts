@@ -332,15 +332,16 @@ describe('GroupDetailComponent', () => {
         expect.objectContaining({ header: 'Add Member', data: expect.objectContaining({ mode: 'direct-add' }) })
       );
 
-      const before = getMembers.mock.calls.length;
       closed.next(1);
+      TestBed.tick();
+      const before = getMembers.mock.calls.length;
       vi.advanceTimersByTime(400);
       expect(getMembers.mock.calls.length).toBe(before + 1);
 
       // The stubbed roster never grows, so the poll gives up after 6 tries and refreshes anyway.
       vi.advanceTimersByTime(2000);
       TestBed.tick();
-      expect(getMembers.mock.calls.length).toBeGreaterThan(before + 6);
+      expect(getMembers.mock.calls.length).toBeGreaterThan(before + 5);
     } finally {
       vi.useRealTimers();
     }

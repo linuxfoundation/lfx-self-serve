@@ -977,13 +977,15 @@ export function toGroupRosterRow(
   const role = member.role?.name ?? '';
   const status = member.voting?.status ?? '';
   const classification = dataAvailable ? (engagement?.row?.classification ?? null) : null;
+  const website = member.organization?.website ?? '';
   return {
     uid: member.uid,
     member,
     name: composeFullName(member.first_name, member.last_name) || '-',
     email: member.email ?? '',
     company: member.organization?.name ?? '',
-    companyUrl: member.organization?.website || null,
+    // Only web links: a stored javascript: or data: value never becomes an href.
+    companyUrl: /^https?:\/\//i.test(website) ? website : null,
     role: role === CommitteeMemberRole.NONE ? '' : role,
     votingStatus: status || NO_VOTING_STATUS_LABEL,
     votingTone: status === CommitteeMemberVotingStatus.VOTING_REP ? 'success' : 'neutral',
