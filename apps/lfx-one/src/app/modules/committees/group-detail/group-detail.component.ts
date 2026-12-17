@@ -8,15 +8,19 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { NavigationStart, Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
 import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUP_DETAIL_TABS, IMPERSONATION_BANNER_HEIGHT_PX } from '@lfx-one/shared/constants';
-import { CommitteeTab, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
-import { getGroupBehavioralClass } from '@lfx-one/shared/utils';
+import { Committee, CommitteeTab, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
+import { buildCommitteeCreateQueryParams, canManageCommitteeMembers, getGroupBehavioralClass } from '@lfx-one/shared/utils';
+import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
+import { DocumentFormComponent } from '@components/document-form/document-form.component';
 import { InvitationSubtextPipe } from '@pipes/invitation-subtext.pipe';
 import { JoinModeLabelPipe } from '@pipes/join-mode-label.pipe';
 import { CommitteeService } from '@services/committee.service';
+import { LensService } from '@services/lens.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
+import { UiMenuGroupComponent } from '@shared/uikit/menu/menu-group.component';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
 import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
 import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
@@ -30,9 +34,10 @@ import { RouteLoadingComponent } from '@components/loading/route-loading.compone
 import { UserService } from '@services/user.service';
 import { DialogService } from 'primeng/dynamicdialog';
 import { ToastModule } from 'primeng/toast';
-import { distinctUntilChanged, filter, skip } from 'rxjs';
+import { distinctUntilChanged, filter, finalize, skip, take } from 'rxjs';
 
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
+import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
 import { CommitteeAboutComponent } from '../components/committee-about/committee-about.component';
 import { CommitteeChannelsCardComponent } from '../components/committee-channels-card/committee-channels-card.component';
 import { CommitteeDocumentsComponent } from '../components/committee-documents/committee-documents.component';
@@ -61,6 +66,7 @@ import { CommitteeVotesComponent } from '../components/committee-votes/committee
     UiEmptyStateComponent,
     UiInputComponent,
     UiMenuComponent,
+    UiMenuGroupComponent,
     UiMenuItemComponent,
     UiMenuSeparatorComponent,
     UiModalComponent,
@@ -93,6 +99,11 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly modal = inject(UiModalService);
   private readonly uiToast = inject(UiToastService);
   private readonly viewer = inject(UserService);
+  private readonly addDialogs = inject(DialogService);
+  private readonly meetingComposer = inject(MeetingComposerService);
+  private readonly lens = inject(LensService);
+  private readonly membersTab = viewChild(CommitteeMembersComponent);
+  private readonly documentsTab = viewChild(CommitteeDocumentsComponent);
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
   private dialogRef: DialogRef | null = null;
@@ -112,6 +123,9 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly deleteMatches: Signal<boolean> = computed(() => this.deleteName().trim() === this.committee()?.name);
   protected readonly canLeave: Signal<boolean> = computed(() => this.myRole() !== null && !this.myRoleLoading());
   protected readonly hasMenu: Signal<boolean> = computed(() => this.canLeave() || this.canEdit());
+  /** Add/Create shows its progress while it re-checks access or loads folders. */
+  protected readonly preparingAdd = signal(false);
+  protected readonly canAddMember: Signal<boolean> = computed(() => canManageCommitteeMembers(this.committee()));
   protected readonly typeBadge: Signal<GroupDetailTypeBadge | null> = this.initTypeBadge();
   /** The role tooltip's bullets, one per line. */
   protected readonly roleTooltipText: Signal<string> = computed(() => (this.membershipTooltip()?.bullets ?? []).map((b) => `• ${b}`).join('\n'));
@@ -183,6 +197,82 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     });
   }
 
+  /** The open Members tab adds with its own flow, which waits for the roster to catch up. */
+  protected addMember(): void {
+    const tab = this.membersTab();
+    if (tab) {
+      tab.openAddMemberDialog();
+      return;
+    }
+    const committee = this.committee();
+    if (!committee || !this.membersReady()) return;
+    const ref = this.addDialogs.open(AddMemberDialogComponent, {
+      header: 'Add Member',
+      width: '540px',
+      modal: true,
+      closable: true,
+      data: { committee, existingMembers: this.members(), existingInvites: this.invites(), mode: 'direct-add' },
+    });
+    ref?.onClose.pipe(take(1)).subscribe((added: number | undefined) => {
+      if (typeof added === 'number' && added > 0) this.refreshMembers();
+    });
+  }
+
+  protected createMeeting(): void {
+    this.withFreshWriter('meetings', (committee, fresh) =>
+      this.meetingComposer.open({ mode: 'create', committeeUid: committee.uid, projectUid: fresh.project_uid })
+    );
+  }
+
+  protected createVote(): void {
+    this.withFreshWriter(
+      'votes',
+      (committee) => void this.navigator.navigate(['/votes', 'create'], { queryParams: buildCommitteeCreateQueryParams(committee) })
+    );
+  }
+
+  protected createSurvey(): void {
+    this.withFreshWriter(
+      'surveys',
+      (committee) => void this.navigator.navigate(['/surveys', 'create'], { queryParams: buildCommitteeCreateQueryParams(committee) })
+    );
+  }
+
+  /** The open Documents tab adds into the folder it shows; otherwise the dialog loads the folders first. */
+  protected addDocument(mode: 'file' | 'link'): void {
+    const tab = this.documentsTab();
+    if (tab) {
+      if (mode === 'file') tab.openUploadFileDialog();
+      else tab.openAddLinkDialog();
+      return;
+    }
+    const committee = this.committee();
+    if (!committee || this.preparingAdd()) return;
+    this.preparingAdd.set(true);
+    this.groupService
+      .getCommitteeDocuments(committee.uid)
+      .pipe(
+        finalize(() => this.preparingAdd.set(false)),
+        takeUntilDestroyed(this.pageDestroyRef)
+      )
+      .subscribe((documents) => {
+        if (this.committee()?.uid !== committee.uid) return;
+        const folders = documents.filter((doc) => doc.type === 'folder').map((folder) => ({ label: folder.name, value: folder.uid }));
+        // An upload can partly succeed, so only Cancel or Done close it, as on the Documents tab.
+        const ref = this.addDialogs.open(DocumentFormComponent, {
+          header: mode === 'file' ? 'Upload Files' : 'Add Link',
+          width: '560px',
+          modal: true,
+          closable: mode === 'link',
+          closeOnEscape: mode === 'link',
+          data: { mode, entityType: 'committee', entityId: committee.uid, folders, defaultParentUid: null },
+        });
+        ref?.onClose.pipe(take(1)).subscribe((saved: boolean | undefined) => {
+          if (saved) this.onDocumentsChanged();
+        });
+      });
+  }
+
   protected measure(): void {
     // The layout's mobile menu bar is `sticky top-0` (below the banner while impersonating) and hidden on desktop.
     const menuBar = document.querySelector<HTMLElement>('[data-testid="mobile-menu-button"]')?.parentElement;
@@ -213,6 +303,30 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         })
         .sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value))
     );
+  }
+
+  /** Re-checks write access before a create flow, as the v1 tabs do; a demoted manager goes to the overview notice. */
+  private withFreshWriter(notice: 'meetings' | 'votes' | 'surveys', open: (committee: Committee, fresh: Committee) => void): void {
+    const committee = this.committee();
+    if (!committee || this.preparingAdd()) return;
+    const overviewPath = this.lens.activeLens() === 'foundation' ? '/foundation/overview' : '/project/overview';
+    const queryParams: Record<string, string> = { _notice: notice };
+    if (committee.project_slug) queryParams['project'] = committee.project_slug;
+    const deny = () => void this.navigator.navigate([overviewPath], { queryParams });
+    this.preparingAdd.set(true);
+    this.groupService
+      .fetchCommittee(committee.uid)
+      .pipe(
+        finalize(() => this.preparingAdd.set(false)),
+        takeUntilDestroyed(this.pageDestroyRef)
+      )
+      .subscribe({
+        next: (fresh) => {
+          if (fresh?.writer === true) open(committee, fresh);
+          else deny();
+        },
+        error: () => deny(),
+      });
   }
 
   /** Clears the busy state first, since a running delete otherwise vetoes the close. */

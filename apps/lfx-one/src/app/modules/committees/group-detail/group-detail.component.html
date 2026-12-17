@@ -135,6 +135,28 @@
                   >
                 }
               }
+              @if (canEdit()) {
+                <lfx-ui-button
+                  class="gd-ac"
+                  variant="tertiary-accent"
+                  icon="fa-light fa-plus"
+                  [menu]="addMenu"
+                  menuAlign="end"
+                  [loading]="preparingAdd()"
+                  data-testid="group-detail-add"
+                  >Add/Create</lfx-ui-button
+                >
+                <lfx-ui-button
+                  class="gd-ac-icon"
+                  variant="secondary-accent"
+                  icon="fa-light fa-plus"
+                  iconOnly
+                  ariaLabel="Add/Create"
+                  [menu]="addMenu"
+                  menuAlign="end"
+                  [loading]="preparingAdd()"
+                  data-testid="group-detail-add-icon" />
+              }
               @if (hasMenu()) {
                 <lfx-ui-button
                   variant="secondary"
@@ -366,6 +388,34 @@
     }
   }
 </div>
+
+<ng-template #addMenu>
+  <lfx-ui-menu ariaLabel="Add or create" data-testid="group-detail-add-menu">
+    @if (canAddMember()) {
+      <lfx-ui-menu-item
+        icon="fa-light fa-user-plus"
+        [disabled]="!membersReady()"
+        disabledReason="Members are still loading"
+        (triggered)="addMember()"
+        data-testid="group-detail-add-member"
+        >Add Member</lfx-ui-menu-item
+      >
+      <lfx-ui-menu-separator />
+    }
+    <lfx-ui-menu-item icon="fa-light fa-calendar-plus" (triggered)="createMeeting()" data-testid="group-detail-add-meeting">Create Meeting</lfx-ui-menu-item>
+    @if (committee()?.enable_voting) {
+      <lfx-ui-menu-item icon="fa-light fa-check-to-slot" (triggered)="createVote()" data-testid="group-detail-add-vote">Create Vote</lfx-ui-menu-item>
+    }
+    <lfx-ui-menu-item icon="fa-light fa-clipboard-list" (triggered)="createSurvey()" data-testid="group-detail-add-survey">Create Survey</lfx-ui-menu-item>
+    <lfx-ui-menu-separator />
+    <lfx-ui-menu-group label="Documents">
+      <lfx-ui-menu-item icon="fa-light fa-arrow-up-from-line" (triggered)="addDocument('file')" data-testid="group-detail-add-upload"
+        >Upload Files</lfx-ui-menu-item
+      >
+      <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="addDocument('link')" data-testid="group-detail-add-link">Add Link</lfx-ui-menu-item>
+    </lfx-ui-menu-group>
+  </lfx-ui-menu>
+</ng-template>
 
 <ng-template #actionsMenu>
   <lfx-ui-menu ariaLabel="Group actions" data-testid="group-detail-menu">

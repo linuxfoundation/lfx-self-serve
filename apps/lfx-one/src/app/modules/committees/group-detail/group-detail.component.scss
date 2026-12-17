@@ -1,14 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// The right column folds away when the page row is 1080px or narrower.
+// The right column folds away and Add/Create turns icon-only when the page row is 1080px or narrower.
 .gd-row {
   container-type: inline-size;
   container-name: gdrow;
 }
 
 @container gdrow (max-width: 1080px) {
-  .gd-aside {
+  .gd-aside,
+  .gd-ac {
+    display: none;
+  }
+}
+
+@container gdrow (min-width: 1081px) {
+  .gd-ac-icon {
     display: none;
   }
 }
