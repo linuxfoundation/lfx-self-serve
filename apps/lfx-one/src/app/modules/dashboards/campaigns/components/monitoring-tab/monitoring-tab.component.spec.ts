@@ -322,6 +322,19 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')).toBeNull();
     });
 
+    it('offers Adopt only on a Google row created outside LFX, opening the adopt dialog for Google (#7380)', () => {
+      renderRow({ recordedProjectId: 'cncf' });
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"]')).toBeNull();
+
+      renderRow({ recordedProjectId: null });
+      (fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"] button') as HTMLButtonElement).click();
+
+      expect(TestBed.inject(DialogService).open).toHaveBeenCalledWith(
+        CampaignAdoptDialogComponent,
+        expect.objectContaining({ data: expect.objectContaining({ projectSlug: 'tlf', platform: 'google-ads', platformCampaignId: '555' }) })
+      );
+    });
+
     it('renders every figure of an unread row as a dash', () => {
       const cells = renderRow({ fetchFailed: true, pacingPct: 0, spend: 0, impressions: 0, clicks: 0, ctr: 0, avgCpc: 0, conversions: 0 });
       expect(cells.slice(2)).toEqual(['—', '—', '—', '—', '—', '—', '—', '—']);

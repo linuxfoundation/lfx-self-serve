@@ -9118,6 +9118,8 @@ export interface GoogleMonitorKpisView {
 export interface GoogleMonitorCampaignRowView {
   /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
   provenance: string | null;
+  /** Whether the row offers Adopt (#7380): an account-wide row created outside LFX, with a platform campaign id. */
+  adoptable: boolean;
   campaignId: string;
   title: string;
   /** The full campaign name, copied by the row's copy button. */

@@ -491,6 +491,34 @@ export class MonitoringTabComponent implements OnInit {
     this.openActDialog({ projectSlug, platform, platformCampaignId, campaignName, lever });
   }
 
+  /**
+   * Adopt a Google Ads campaign created outside LFX (#7380) from its Monitor row. Google rows offer no act
+   * dialog, so the adopt dialog opens directly; once adopted the read is refreshed, so the row shows the
+   * project that now records it. The project is captured here, as `openAct` captures it.
+   */
+  protected openGoogleAdopt(platformCampaignId: string, campaignName: string): void {
+    const projectSlug = this.activeFoundationSlug();
+    if (!projectSlug || !platformCampaignId) {
+      return;
+    }
+    const data: CampaignAdoptDialogData = { projectSlug, platform: 'google-ads', platformCampaignId, campaignName };
+    this.dialogService
+      .open(CampaignAdoptDialogComponent, {
+        header: `Adopt campaign: ${campaignName}`,
+        width: '36rem',
+        style: { maxWidth: '90vw' },
+        modal: true,
+        closable: true,
+        data,
+      })
+      ?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe((adopted: boolean | undefined) => {
+        if (adopted === true && this.stillOnProject(projectSlug)) {
+          this.fetchData();
+        }
+      });
+  }
+
   protected setDateRange(days: MonitorDateRangeOption): void {
     this.selectedDays.set(days);
     this.clearWindowedPanels();
@@ -1217,6 +1245,8 @@ export class MonitoringTabComponent implements OnInit {
           pacingBarWidth: pacingKnown ? Math.min(campaign.pacingPct, 100) : 0,
           pacingText,
           provenance: campaignMonitorProvenance(campaign.recordedProjectId),
+          // Only a row the account-wide read says nobody recorded (`null`, not absent) can be adopted (#7380).
+          adoptable: campaign.recordedProjectId === null && campaign.campaignId !== '',
         };
       });
     });
