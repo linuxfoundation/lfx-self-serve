@@ -50,7 +50,7 @@ describe('GroupDetailComponent', () => {
   let navigate: ReturnType<typeof vi.fn>;
   let showToast: ReturnType<typeof vi.fn>;
   let routerEvents: Subject<unknown>;
-  let fetchCommittee: ReturnType<typeof vi.fn>;
+  let probeCommittee: ReturnType<typeof vi.fn>;
   let openDialog: ReturnType<typeof vi.fn>;
   let paramMap: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 
@@ -77,7 +77,7 @@ describe('GroupDetailComponent', () => {
     navigate = vi.fn(() => Promise.resolve(true));
     showToast = vi.fn();
     routerEvents = new Subject<unknown>();
-    fetchCommittee = vi.fn(() => of({ ...current, writer: true, project_uid: 'project-1' }));
+    probeCommittee = vi.fn(() => of({ ...current, writer: true, project_uid: 'project-1' }));
     openDialog = vi.fn(() => null);
     paramMap = new BehaviorSubject(convertToParamMap({ id: 'group-1' }));
 
@@ -102,7 +102,8 @@ describe('GroupDetailComponent', () => {
           provide: CommitteeService,
           useValue: {
             getCommittee: vi.fn(() => of(current)),
-            fetchCommittee,
+            fetchCommittee: vi.fn(() => of(current)),
+            getCommitteeDetail: probeCommittee,
             getCommitteeDocuments: vi.fn(() =>
               of([
                 { uid: 'folder-1', name: 'Minutes', type: 'folder' },
@@ -249,11 +250,12 @@ describe('GroupDetailComponent', () => {
 
     page.createSurvey();
     expect(navigate).toHaveBeenLastCalledWith(['/surveys', 'create'], { queryParams: expect.objectContaining({ committee_uid: 'group-1' }) });
-    expect(fetchCommittee).toHaveBeenCalledTimes(3);
+    expect(probeCommittee).toHaveBeenCalledTimes(3);
+    expect(probeCommittee).toHaveBeenCalledWith('group-1', { strictWriter: true });
   });
 
   it('sends a demoted manager to the overview notice instead of the create form', () => {
-    fetchCommittee.mockReturnValue(of({ ...base, writer: false }));
+    probeCommittee.mockReturnValue(of({ ...base, writer: false }));
     state(create({ writer: true, project_slug: 'proj' })).createSurvey();
 
     expect(navigate).toHaveBeenCalledWith(['/project/overview'], { queryParams: { _notice: 'surveys', project: 'proj' } });
@@ -261,7 +263,7 @@ describe('GroupDetailComponent', () => {
 
   it('drops a create flow whose access check returns after the page moved to another group', () => {
     const fresh = new Subject<Committee>();
-    fetchCommittee.mockReturnValue(fresh);
+    probeCommittee.mockReturnValue(fresh);
     const page = create({ writer: true });
 
     state(page).createVote();
@@ -276,7 +278,7 @@ describe('GroupDetailComponent', () => {
 
   it('drops a failed access check that returns after the page moved to another group', () => {
     const fresh = new Subject<Committee>();
-    fetchCommittee.mockReturnValue(fresh);
+    probeCommittee.mockReturnValue(fresh);
     const page = create({ writer: true });
 
     state(page).createSurvey();
@@ -286,6 +288,24 @@ describe('GroupDetailComponent', () => {
     fresh.error(new Error('nope'));
 
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('adds members from the header when the Members tab is closed, then refreshes the roster', () => {
+    const closed = new Subject<number | undefined>();
+    openDialog.mockReturnValue({ onClose: closed, close: vi.fn() });
+    const page = create({ writer: true });
+    const getMembers = TestBed.inject(CommitteeService).getCommitteeMembers as ReturnType<typeof vi.fn>;
+    const before = getMembers.mock.calls.length;
+
+    (page as unknown as { addMember: () => void }).addMember();
+    expect(openDialog).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ header: 'Add Member', data: expect.objectContaining({ mode: 'direct-add' }) })
+    );
+
+    closed.next(1);
+    TestBed.tick();
+    expect(getMembers.mock.calls.length).toBeGreaterThan(before);
   });
 
   it("opens the document dialogs with the group's folders", () => {

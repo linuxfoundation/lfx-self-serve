@@ -5,7 +5,7 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { NavigationStart, Router } from '@angular/router';
+import { ActivatedRoute, NavigationStart, Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
 import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUP_DETAIL_TABS, IMPERSONATION_BANNER_HEIGHT_PX } from '@lfx-one/shared/constants';
 import { Committee, CommitteeTab, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
@@ -34,7 +34,7 @@ import { RouteLoadingComponent } from '@components/loading/route-loading.compone
 import { UserService } from '@services/user.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { ToastModule } from 'primeng/toast';
-import { distinctUntilChanged, filter, finalize, skip, take } from 'rxjs';
+import { distinctUntilChanged, filter, finalize, map, skip, take } from 'rxjs';
 
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
@@ -102,6 +102,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly addDialogs = inject(DialogService);
   private readonly meetingComposer = inject(MeetingComposerService);
   private readonly lens = inject(LensService);
+  private readonly pageRoute = inject(ActivatedRoute);
   private readonly membersTab = viewChild(CommitteeMembersComponent);
   private readonly documentsTab = viewChild(CommitteeDocumentsComponent);
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
@@ -111,6 +112,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private addDialogRef: DynamicDialogRef | null = null;
   /** Bumped whenever the dialog goes away, so a delete still in flight from before stops touching the page. */
   private deleteRun = 0;
+  /** Bumped when the route moves to another group, so an Add/Create request still in flight is dropped. */
+  private addRun = 0;
 
   protected readonly idPrefix = 'group-detail';
   /** Where the sticky header stops: below the mobile menu bar and impersonation banner. */
@@ -143,6 +146,15 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     toObservable(computed(() => this.committee()?.uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.pageDestroyRef))
       .subscribe(() => this.closeDialog());
+    // The loaded group lags the route on a switch, so Add/Create follows the route id itself.
+    this.pageRoute.paramMap
+      .pipe(
+        map((params) => params.get('id')),
+        distinctUntilChanged(),
+        skip(1),
+        takeUntilDestroyed(this.pageDestroyRef)
+      )
+      .subscribe(() => this.addRun++);
     // Leaving for another page mid-delete: the delete still completes, but it no longer navigates.
     this.navigator.events
       .pipe(
@@ -244,11 +256,17 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     );
   }
 
-  /** Loads the folders for the dialog unless the Documents tab is open, or opens while they load. */
+  /** The open Documents tab adds into the folder it shows; otherwise the dialog loads the folders first. */
   protected addDocument(mode: 'file' | 'link'): void {
-    if (this.delegateDocument(mode)) return;
+    const tab = this.documentsTab();
+    if (tab) {
+      if (mode === 'file') tab.openUploadFileDialog();
+      else tab.openAddLinkDialog();
+      return;
+    }
     const committee = this.committee();
     if (!committee || this.preparingAdd()) return;
+    const run = this.addRun;
     this.preparingAdd.set(true);
     this.groupService
       .getCommitteeDocuments(committee.uid)
@@ -257,7 +275,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         takeUntilDestroyed(this.pageDestroyRef)
       )
       .subscribe((documents) => {
-        if (this.committee()?.uid !== committee.uid || this.delegateDocument(mode)) return;
+        if (run !== this.addRun) return;
         const folders = documents.filter((doc) => doc.type === 'folder').map((folder) => ({ label: folder.name, value: folder.uid }));
         // An upload can partly succeed, so only Cancel or Done close it, as on the Documents tab.
         this.addDialogRef = this.addDialogs.open(DocumentFormComponent, {
@@ -314,32 +332,25 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     const queryParams: Record<string, string> = { _notice: notice };
     if (committee.project_slug) queryParams['project'] = committee.project_slug;
     const deny = () => void this.navigator.navigate([overviewPath], { queryParams });
+    const run = this.addRun;
     this.preparingAdd.set(true);
+    // An uncached probe that fails instead of reporting no access when the check can't complete.
     this.groupService
-      .fetchCommittee(committee.uid)
+      .getCommitteeDetail(committee.uid, { strictWriter: true })
       .pipe(
         finalize(() => this.preparingAdd.set(false)),
         takeUntilDestroyed(this.pageDestroyRef)
       )
       .subscribe({
         next: (fresh) => {
-          if (this.committee()?.uid !== committee.uid) return;
+          if (run !== this.addRun) return;
           if (fresh?.writer === true) open(committee, fresh);
           else deny();
         },
         error: () => {
-          if (this.committee()?.uid === committee.uid) deny();
+          if (run === this.addRun) deny();
         },
       });
-  }
-
-  /** Hands the action to the open Documents tab, which adds into the folder it shows. */
-  private delegateDocument(mode: 'file' | 'link'): boolean {
-    const tab = this.documentsTab();
-    if (!tab) return false;
-    if (mode === 'file') tab.openUploadFileDialog();
-    else tab.openAddLinkDialog();
-    return true;
   }
 
   /** Clears the busy state first, since a running delete otherwise vetoes the close. */
