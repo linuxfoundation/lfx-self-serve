@@ -89,18 +89,19 @@ function showsLegacyPage(router: Router, route: Route, id: string): boolean {
   return shown.routeConfig?.path === route.path && shown.routeConfig !== route && shown.paramMap.get('id') === id;
 }
 
-async function resolveFlag(featureFlagService: FeatureFlagService): Promise<boolean> {
-  const override = featureFlagService.getFlagOverride(MEETINGS_REDESIGN_FLAG);
+/** A redesign flag in the browser: a QA override first, else the flag service once ready, else off. */
+export async function resolveFlag(featureFlagService: FeatureFlagService, flag = MEETINGS_REDESIGN_FLAG, guard = 'meetingPageRedesignGuard'): Promise<boolean> {
+  const override = featureFlagService.getFlagOverride(flag);
   if (override !== undefined) {
     return override;
   }
   if (!featureFlagService.providerReady()) {
-    const ready = await featureFlagService.waitForReady({ guard: 'meetingPageRedesignGuard', flag: MEETINGS_REDESIGN_FLAG });
+    const ready = await featureFlagService.waitForReady({ guard, flag });
     if (!ready) {
       return false;
     }
   }
-  return featureFlagService.getBooleanFlag(MEETINGS_REDESIGN_FLAG, false)();
+  return featureFlagService.getBooleanFlag(flag, false)();
 }
 
 // The server can't read local storage, so the QA override travels as a cookie; ignored in production like the original.

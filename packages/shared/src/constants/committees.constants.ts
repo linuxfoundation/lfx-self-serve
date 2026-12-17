@@ -9,6 +9,7 @@ import type {
   CommitteeSettingsFeature,
   CommitteeTab,
   GroupBehavioralClass,
+  GroupDetailTabDisplay,
   GroupComposerChoice,
   GroupComposerStep,
   GroupsHomeFilters,
@@ -884,6 +885,18 @@ export const BEHAVIORAL_CLASS_TONE: Record<GroupBehavioralClass, UiTone> = {
   'special-interest-group': 'accent',
   'ambassador-program': 'danger',
   other: 'neutral',
+};
+
+/** The redesigned group page's label and icon per tab, in its order; About and Settings stay until the right column and drawer ship. */
+export const GROUP_DETAIL_TABS: Record<CommitteeTab, GroupDetailTabDisplay> = {
+  overview: { label: 'Activity', icon: 'fa-light fa-wave-pulse' },
+  members: { label: 'Members', icon: 'fa-light fa-users' },
+  meetings: { label: 'Meetings', icon: 'fa-light fa-calendar' },
+  votes: { label: 'Votes', icon: 'fa-light fa-check-to-slot' },
+  surveys: { label: 'Surveys', icon: 'fa-light fa-clipboard-list' },
+  documents: { label: 'Documents', icon: 'fa-light fa-folder-open' },
+  about: { label: 'About', icon: 'fa-light fa-circle-info' },
+  settings: { label: 'Settings', icon: 'fa-light fa-gear' },
 };
 
 /** Groups shown per batch on the redesigned Groups page; scrolling near the end shows the next batch. */

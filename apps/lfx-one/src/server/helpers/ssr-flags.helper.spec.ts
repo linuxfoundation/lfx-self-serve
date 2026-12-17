@@ -41,7 +41,6 @@ describe('resolveSsrFlags', () => {
     '/meetings',
     '/meetings/create',
     '/meetings/123/details',
-    '/groups/123',
     '/groups',
     '/project/groups/create',
     '/project/meetings/create',
@@ -75,6 +74,17 @@ describe('resolveSsrFlags', () => {
     expect(isFlagEnabled).toHaveBeenCalledExactlyOnceWith(req, GROUPS_REDESIGN_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
   });
 
+  it.each(['/groups/group-1', '/project/groups/group-1?project=synthetic', '/foundation/groups/group-1'])(
+    'evaluates the groups redesign flag for the group page %s',
+    async (path) => {
+      expect(await resolveSsrFlags(request(path), user)).toEqual({ groupsRedesign: true });
+    }
+  );
+
+  it.each(['/groups/create', '/project/groups/create', '/groups/group-1/edit'])('asks for no flag on %s', async (path) => {
+    expect(await resolveSsrFlags(request(path), user)).toEqual({});
+  });
+
   it.each(['/project/votes?project=synthetic', '/foundation/votes'])('evaluates the votes redesign flag for %s with the browser context', async (path) => {
     const req = request(path);
 
@@ -93,8 +103,8 @@ describe('resolveSsrFlags', () => {
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
 
-  it('leaves the groups redesign off for a signed-out render without asking', async () => {
-    expect(await resolveSsrFlags(request('/project/groups'), null)).toEqual({ groupsRedesign: false });
+  it.each(['/project/groups', '/groups/group-1'])('leaves the groups redesign off for a signed-out render of %s without asking', async (path) => {
+    expect(await resolveSsrFlags(request(path), null)).toEqual({ groupsRedesign: false });
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
 
@@ -117,7 +127,7 @@ describe('resolveSsrFlags', () => {
   });
 
   it('skips other pages for signed-out visitors', async () => {
-    expect(await resolveSsrFlags(request('/groups/123'), null)).toEqual({});
+    expect(await resolveSsrFlags(request('/votes/123'), null)).toEqual({});
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
 
