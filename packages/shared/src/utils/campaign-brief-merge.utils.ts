@@ -436,28 +436,28 @@ export function briefCombinedWithSaved(saved: CampaignBriefOutput, generated: Ca
   return { ...combined, mergeAdds: { platforms: request.take, copyKeys, inherited } };
 }
 
-/** The Implement draft keys a platform owns (#7313), by prefix; Google's are listed in `GOOGLE_DRAFT_KEYS`. */
+/**
+ * The Implement draft keys other platforms own, by prefix (#7313). Every other key that is not event-level
+ * (`EVENT_DRAFT_KEYS`) is Google's, so a Google field added to the draft later is reseeded with the rest of Google.
+ */
 const DRAFT_KEY_PREFIX_PLATFORM: ReadonlyArray<readonly [string, CampaignPlatform]> = [
   ['linkedIn', 'linkedin-ads'],
   ['meta', 'meta-ads'],
   ['reddit', 'reddit-ads'],
   ['twitter', 'twitter-ads'],
   ['microsoft', 'microsoft-ads'],
-  ['demandGen', 'google-ads'],
 ];
 
-const GOOGLE_DRAFT_KEYS: ReadonlySet<string> = new Set([
-  'headlines',
-  'descriptions',
-  'searchBudgetPct',
-  'googleChannelBudgetPcts',
-  'includeSearch',
-  'includeDemandGen',
-  'includePerformanceMax',
-  'includeVideo',
-  'includeDisplay',
-  'googleCreatives',
-  'googleTargeting',
+/** The draft keys no platform owns: the event, the flight, and the two markers handled on their own. */
+const EVENT_DRAFT_KEYS: ReadonlySet<string> = new Set([
+  'eventName',
+  'countryCode',
+  'registrationUrl',
+  'startDate',
+  'endDate',
+  'eventSlug',
+  'bidding',
+  'reseedPlatforms',
 ]);
 
 /** The draft's per-platform shares of the event's total: re-split by the seed whenever a platform joins. */
@@ -472,8 +472,8 @@ const DRAFT_BUDGET_SPLIT_KEYS: ReadonlySet<string> = new Set([
 
 /** The platform an Implement draft key belongs to, or `undefined` for an event-level one. */
 function draftKeyPlatform(key: string): CampaignPlatform | undefined {
-  if (GOOGLE_DRAFT_KEYS.has(key)) return 'google-ads';
-  return DRAFT_KEY_PREFIX_PLATFORM.find(([prefix]) => key.startsWith(prefix))?.[1];
+  if (EVENT_DRAFT_KEYS.has(key)) return undefined;
+  return DRAFT_KEY_PREFIX_PLATFORM.find(([prefix]) => key.startsWith(prefix))?.[1] ?? 'google-ads';
 }
 
 /**
@@ -520,8 +520,8 @@ export function implementationDraftForReplay(draft: CampaignImplementationDraft,
   const target = replay as unknown as Record<string, unknown>;
   const source = seeded as unknown as Record<string, unknown>;
   for (const key of new Set([...Object.keys(replay), ...Object.keys(seeded)])) {
-    const platform = draftKeyPlatform(key);
     if (key === 'bidding' || key === 'reseedPlatforms') continue;
+    const platform = draftKeyPlatform(key);
     if (!DRAFT_BUDGET_SPLIT_KEYS.has(key) && (platform === undefined || !reseed.includes(platform))) continue;
     if (source[key] === undefined) delete target[key];
     else target[key] = source[key];

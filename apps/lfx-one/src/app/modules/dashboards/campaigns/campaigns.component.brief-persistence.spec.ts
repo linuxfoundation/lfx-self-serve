@@ -599,12 +599,29 @@ describe('CampaignsComponent brief persistence', () => {
       await fixture.whenStable();
       expect(state()).toMatchObject({ status: 'error', conflict: 'platform-exists', conflictPlatforms: ['google-ads'] });
 
-      // Another writer added a section meanwhile: the next offer keeps the confirmed one beside it.
-      persistBrief.mockReturnValueOnce(
-        of({ enabled: true, briefId: '', etag: null, created: false, approved: false, conflict: 'platform-exists', conflictPlatforms: ['meta-ads'] })
-      );
-      (fixture.componentInstance as unknown as { onSaveOverBriefPlatforms(platforms: CampaignPlatform[]): void }).onSaveOverBriefPlatforms(['google-ads']);
+      // Another writer added a section meanwhile: the next offer keeps the confirmed one beside it. A second confirm while
+      // that save is in flight sends nothing.
+      const confirmedSave = new Subject<CampaignBriefPersistResult>();
+      persistBrief.mockReturnValueOnce(confirmedSave);
+      const page = fixture.componentInstance as unknown as { onSaveOverBriefPlatforms(platforms: CampaignPlatform[]): void };
+      page.onSaveOverBriefPlatforms(['google-ads']);
+      page.onSaveOverBriefPlatforms(['google-ads']);
       await fixture.whenStable();
+      expect(persistBrief).toHaveBeenCalledTimes(2);
+      confirmedSave.next({
+        enabled: true,
+        briefId: '',
+        etag: null,
+        created: false,
+        approved: false,
+        conflict: 'platform-exists',
+        conflictPlatforms: ['meta-ads'],
+      });
+      confirmedSave.complete();
+      // A queued save would run on the next turn of the save queue.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await fixture.whenStable();
+      expect(persistBrief).toHaveBeenCalledTimes(2);
       expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), null, null, false, {
         take: ['google-ads'],
         replace: ['google-ads'],

@@ -626,6 +626,23 @@ describe('implementationDraftForReplay (#7313)', () => {
     });
   });
 
+  it('reseeds every Google field, not just the listed ones, when Google joins', () => {
+    const google = {
+      ...held,
+      googleCallouts: ['Typed'],
+      displayAdGroups: [{ name: 'typed' }],
+      reseedPlatforms: ['google-ads'],
+    } as unknown as CampaignImplementationDraft;
+    const seed = { ...seeded, googleCallouts: ['Saved'] } as unknown as CampaignImplementationDraft;
+    const replay = implementationDraftForReplay(google, seed);
+    expect([replay.googleCallouts, 'displayAdGroups' in replay, replay.eventName, replay.redditImageUrl]).toEqual([
+      ['Saved'],
+      false,
+      'Typed name',
+      'https://img.example/typed.png',
+    ]);
+  });
+
   it('returns a draft with nothing to reseed as it is', () => {
     const { reseedPlatforms: _platforms, ...plain } = held;
     expect(implementationDraftForReplay(plain, seeded)).toBe(plain);
