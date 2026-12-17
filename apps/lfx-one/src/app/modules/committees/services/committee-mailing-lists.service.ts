@@ -274,7 +274,7 @@ export class CommitteeMailingListsService {
   // sync surfaces roll out together. Default false: unflagged, "Sync Now" stays hidden even for editors.
   public syncPreviewEnabled: Signal<boolean> = this.featureFlagService.getBooleanFlag(MAILING_LIST_COMMITTEE_SYNC_ENABLED_FLAG, false);
 
-  // Mirrors lastCommitteeUid above, tracked separately for associatedMlOverrides' own reset subscription.
+  // Last committee uid seen by the override-reset subscription in the constructor.
   private lastOverridesCommitteeUid: string | undefined;
 
   // Set while the Auto Sync drawer is open, so the committee-change reset below can force it closed
@@ -468,7 +468,7 @@ export class CommitteeMailingListsService {
       this.refreshMl$.next();
       // Only a reverse sync (mailing list → committee) can change committee membership —
       // committeeUpdated triggers the parent's onSettingsSaved(), which refetches the committee and
-      // repatches the Settings form. The same-committee dirty filter (constructor) now keeps any
+      // repatches the Settings form. The host's same-committee dirty filter now keeps any
       // in-flight unsaved edit intact across that repatch, but a reverse sync is still the only
       // reason to pay for the cache-bypassing refetch at all — a forward sync, a Cancel, or a
       // load/apply error didn't touch committee membership, so there's nothing new to fetch
