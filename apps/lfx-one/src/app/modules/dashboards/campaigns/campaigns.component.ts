@@ -581,6 +581,11 @@ export class CampaignsComponent {
     // The `stale-brief` message already names the consequence; this one now does too.
     'unverified-validator':
       'This brief could not be saved safely because its last saved version is unconfirmed. Proceed again to replace whatever is currently saved.',
+    // Merge saves (#7313). The Plan tab turns `platform-exists` into a confirm before it is ever shown; these are the
+    // fallback wording for a merge refusal that reaches the banner.
+    'platform-exists':
+      'The saved brief for this event already has these platforms, so the new copy was not saved over them. Confirm replacing them from the Plan tab.',
+    'merge-refused': 'This brief could not be added to the saved brief for this event, so nothing was saved. Open the saved brief from the Plan tab.',
   };
 
   /**

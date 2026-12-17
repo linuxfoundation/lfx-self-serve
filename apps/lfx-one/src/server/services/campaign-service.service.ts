@@ -60,6 +60,7 @@ import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
+import { briefMergeRefusal, briefPlatformOverlap, mergeBriefPlatforms } from '@lfx-one/shared/utils/campaign-brief-merge.utils';
 import {
   emailLinkDestinations,
   escapeHtml,
@@ -75,6 +76,7 @@ import type {
   CampaignAudience,
   CampaignBriefApproveResult,
   CampaignBriefLoadResult,
+  CampaignBriefMergeRequest,
   CampaignBriefOutput,
   CampaignBidUpdateParams,
   CampaignBriefPersistResult,
@@ -1857,7 +1859,8 @@ export class CampaignServiceClient {
     projectSlug: string,
     knownBriefId: string | null = null,
     knownEtag: string | null = null,
-    allowEtagFallback = false
+    allowEtagFallback = false,
+    merge: CampaignBriefMergeRequest | null = null
   ): Promise<CampaignBriefPersistResult> {
     const basePath = `/projects/${encodePathSegment(projectSlug)}/briefs`;
     const envelope: CampaignServiceBriefEnvelope = { brief: toBriefInput(brief, eventSlug) };
@@ -1865,6 +1868,12 @@ export class CampaignServiceClient {
     // than for whatever brief this event happens to have. Without the delivery type an email save
     // would find the paid brief, decide it already owns the event, and PUT over it.
     const existing = await this.findBrief(req, basePath, eventSlug, brief.deliveryType ?? 'paid-marketing', brief.emailStage ?? '');
+
+    // A merge save (#7313) writes its platforms' sections INTO the stored brief, so it never replaces content the caller
+    // was not shown and needs no ownership proof; see `mergeIntoBrief`. With no stored brief it is an ordinary create.
+    if (merge !== null && existing !== null) {
+      return this.mergeIntoBrief(req, basePath, brief, existing, merge, knownBriefId === existing.brief.id, eventSlug);
+    }
 
     // A row exists that the caller cannot prove it owns: REFUSE rather than replace.
     //
@@ -5035,6 +5044,69 @@ export class CampaignServiceClient {
   }
 
   /**
+   * Merge a generated brief's platform sections into the stored brief, then approve it (#7313).
+   *
+   * One paid brief per event holds every platform as a section. Adding a platform used to mean replacing the whole brief
+   * (the other platforms' copy lost) or being refused as `unowned-brief-exists`. Here the merge is computed onto THIS
+   * request's fresh read and written with that read's ETag, so a writer in between is a 412, never a lost section.
+   *
+   * Why no ownership proof: the ownership guard exists so a caller cannot write over content it never saw. A merge
+   * writes over nothing unless the caller names it: sections the stored brief already holds come back as
+   * `platform-exists` until the user confirms them in `replace`. The row's id is withheld on every refusal to an
+   * unowned caller, as `saveBrief` withholds it.
+   *
+   * What the merge KEEPS is written back as the stored bytes rather than as `fromBriefResponse`'s cleaned reading of
+   * them, so a merge never drops a variant or a key this build does not model: the base's structured copy is the raw
+   * stored copy, and every field `mergeBriefPlatforms` took from the base is replaced by its stored value.
+   */
+  private async mergeIntoBrief(
+    req: Request,
+    basePath: string,
+    incoming: CampaignBriefOutput,
+    existing: { brief: CampaignServiceBrief; etag: string | null },
+    merge: CampaignBriefMergeRequest,
+    owned: boolean,
+    eventSlug: string
+  ): Promise<CampaignBriefPersistResult> {
+    const refused = (fields: Partial<CampaignBriefPersistResult>): CampaignBriefPersistResult => ({
+      enabled: true,
+      briefId: owned ? existing.brief.id : '',
+      etag: null,
+      created: false,
+      approved: false,
+      ...fields,
+    });
+
+    const read = fromBriefResponse(existing.brief);
+    if (read === null) {
+      return refused({ conflict: 'merge-refused', mergeRefusal: 'unreadable-brief' });
+    }
+    const rawCopy = asRecord(existing.brief.copy) ?? {};
+    const base: CampaignBriefOutput = { ...read, structuredCopy: asRecord(rawCopy['structured']) };
+
+    const refusal = briefMergeRefusal(base, incoming);
+    if (refusal !== null) {
+      return refused({ conflict: 'merge-refused', mergeRefusal: refusal });
+    }
+    const unconfirmed = briefPlatformOverlap(base, incoming, merge.take).filter((platform) => !merge.replace.includes(platform));
+    if (unconfirmed.length > 0) {
+      return refused({ conflict: 'platform-exists', conflictPlatforms: unconfirmed });
+    }
+
+    const merged = mergeBriefPlatforms(base, incoming, merge);
+    const envelope: CampaignServiceBriefEnvelope = { brief: storedWhereKept(toBriefInput(merged, eventSlug), merged, base, existing.brief) };
+    logger.info(req, 'merge_campaign_brief', 'Merging generated platforms into the saved brief', {
+      take: merge.take,
+      replace: merge.replace,
+      event_fields: merge.eventFields,
+      owned,
+    });
+
+    const result = await this.replaceBrief(req, basePath, envelope, existing, existing.etag, false, eventSlug);
+    return result.conflict !== undefined && !owned ? { ...result, briefId: '' } : result;
+  }
+
+  /**
    * Replace an existing brief and approve the result.
    *
    * `update-brief` declares `PreconditionRequired` (428) for a missing `If-Match`, and the
@@ -5785,6 +5857,50 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       totalBudget: brief.totalBudget,
       hsUtm: brief.hsUtm,
     },
+  };
+}
+
+/**
+ * `input` with every field the merge kept from `base` put back as `stored` holds it (#7313).
+ *
+ * `mergeBriefPlatforms` keeps a field by passing the base's own value through, so identity with `base` is what marks
+ * one as kept. `fromBriefResponse` reads the stored row defensively (malformed variants dropped, unknown keys and
+ * planning fields it does not model left out), so writing its reading back would quietly lose those; the stored
+ * value is written instead. Unknown `copy` and `targeting` keys always survive.
+ */
+function storedWhereKept(
+  input: CampaignServiceBriefInput,
+  merged: CampaignBriefOutput,
+  base: CampaignBriefOutput,
+  stored: CampaignServiceBrief
+): CampaignServiceBriefInput {
+  const storedCopy = asRecord(stored.copy) ?? {};
+  const storedTargeting = asRecord(stored.targeting) ?? {};
+  const copy: Record<string, unknown> = { ...storedCopy, ...asRecord(input.copy) };
+  const copyFields = [
+    ['linkedInCopy', 'linkedIn'],
+    ['redditCopy', 'reddit'],
+    ['metaCopy', 'meta'],
+    ['googleCallouts', 'googleCallouts'],
+    ['googleSitelinks', 'googleSitelinks'],
+    ['googleStructuredSnippets', 'googleStructuredSnippets'],
+    ['negativeKeywords', 'negativeKeywords'],
+  ] as const;
+  for (const [field, key] of copyFields) {
+    if (merged[field] === base[field] && key in storedCopy) copy[key] = storedCopy[key];
+  }
+  const targeting: Record<string, unknown> = { ...storedTargeting };
+  for (const field of ['campaignGoal', 'totalBudget', 'hsUtm'] as const) {
+    if (merged[field] !== base[field]) targeting[field] = merged[field];
+  }
+  const keptEvent = merged.eventDetails === base.eventDetails;
+  return {
+    ...input,
+    url: keptEvent ? stored.url : input.url,
+    event_details: keptEvent ? (asRecord(stored.event_details) ?? undefined) : input.event_details,
+    keywords: merged.keywords === base.keywords ? stored.keywords : input.keywords,
+    copy,
+    targeting,
   };
 }
 

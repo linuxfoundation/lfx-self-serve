@@ -6,6 +6,7 @@
 // barrel in dies with "PlatformLocation needs to be compiled using the JIT compiler".
 // Verified by switching to the barrel and watching the suite fail.
 import { campaignListBriefScope } from '@lfx-one/shared/utils/campaign-capability-read.utils';
+import { parseBriefMergeQuery } from '@lfx-one/shared/utils/campaign-brief-merge.utils';
 import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeDisplayText, stripResourceLoadingHtml } from '@lfx-one/shared/utils/html-utils';
 import { campaignAbandonSaved } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { normalizeDriveShareLink } from '@lfx-one/shared/utils/drive-link.utils';
@@ -3391,6 +3392,18 @@ export class CampaignController {
       return;
     }
 
+    // A merge save (#7313) adds the brief's platforms to the event's saved brief instead of replacing it.
+    const merge = parseBriefMergeQuery(req.query, brief.deliveryType);
+    if (merge === 'invalid') {
+      next(
+        ServiceValidationError.forField('merge_take', 'merge_take and merge_replace must list paid platforms, merge_replace only taken ones', {
+          operation: 'campaign_persist_brief',
+          service: 'campaign_controller',
+        })
+      );
+      return;
+    }
+
     const startTime = logger.startOperation(req, 'campaign_persist_brief', { eventSlug, projectSlug });
 
     try {
@@ -3407,13 +3420,15 @@ export class CampaignController {
       // past a stale-brief warning, or restored a brief whose read carried no validator — rather
       // than "the write returned no validator", where nothing was shown and nothing was chosen.
       const allowEtagFallback = req.query['etag_fallback'] === '1';
-      const result = await this.campaignServiceClient.saveBrief(req, brief, eventSlug, projectSlug, knownBriefId, knownEtag, allowEtagFallback);
+      const result = await this.campaignServiceClient.saveBrief(req, brief, eventSlug, projectSlug, knownBriefId, knownEtag, allowEtagFallback, merge);
       logger.success(req, 'campaign_persist_brief', startTime, {
         eventSlug,
         projectSlug,
         briefId: result.briefId,
         created: result.created,
         approved: result.approved,
+        merge: merge !== null,
+        conflict: result.conflict,
       });
       res.json(result);
     } catch (error) {

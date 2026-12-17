@@ -233,6 +233,7 @@ export * from './campaign-google-shared-negative-lists.utils';
 export * from './campaign-google-create-gate.utils';
 export * from './campaign-google-brief-types.utils';
 export * from './campaign-brief-copy.utils';
+export * from './campaign-brief-merge.utils';
 export * from './campaign-meta-audience-targeting.utils';
 export * from './campaign-meta-detailed-targeting.utils';
 export * from './campaign-meta-delivery.utils';

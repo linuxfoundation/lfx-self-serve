@@ -60,6 +60,7 @@ import {
   BulkKeywordActionResponse,
   CampaignBriefApproveResult,
   CampaignBriefLoadResult,
+  CampaignBriefMergeRequest,
   CampaignBriefOutput,
   CampaignBriefPersistResult,
   CampaignBriefRefineRequest,
@@ -287,7 +288,8 @@ export class CampaignService {
     projectSlug: string,
     knownBriefId: string | null = null,
     knownEtag: string | null = null,
-    allowEtagFallback = false
+    allowEtagFallback = false,
+    merge: CampaignBriefMergeRequest | null = null
   ): Observable<CampaignBriefPersistResult> {
     // `brief_id` is sent only when this session has established ownership of that row, which on
     // this branch has TWO sources: the page loaded the brief from campaign-service, or it created
@@ -310,6 +312,11 @@ export class CampaignService {
         // precondition silently.
         params = params.set('etag_fallback', '1');
       }
+    }
+    // A merge save (#7313): the brief's platforms are added to the event's saved brief, see `mergeBriefPlatforms`.
+    if (merge !== null) {
+      params = params.set('merge_take', merge.take.join(',')).set('merge_event_fields', merge.eventFields);
+      if (merge.replace.length > 0) params = params.set('merge_replace', merge.replace.join(','));
     }
     return this.http.post<CampaignBriefPersistResult>('/api/campaigns/brief/persist', brief, { params });
   }

@@ -1544,7 +1544,31 @@ export interface CampaignBriefPersistResult {
    * and the caller's next step is a CHOICE (open the existing one, replace it explicitly — the paid
    * surface's Replace saved brief, #4731 — or file under a different event) rather than a retry.
    */
-  conflict?: 'unowned-brief-exists' | 'stale-brief' | 'superseded-after-write' | 'unverified-validator';
+  conflict?: 'unowned-brief-exists' | 'stale-brief' | 'superseded-after-write' | 'unverified-validator' | 'platform-exists' | 'merge-refused';
+  /**
+   * On `platform-exists` (a merge save, #7313): the platforms whose sections the saved brief already holds and the save
+   * would write over. Nothing was written; the caller asks the user to confirm and saves again with them in `replace`.
+   * Names only platforms, never the row's id, so an unowned caller learns no more than which sections exist.
+   */
+  conflictPlatforms?: CampaignPlatform[];
+  /** On `merge-refused`: why the generated brief cannot be merged into the saved one. Nothing was written. */
+  mergeRefusal?: CampaignBriefMergeRefusal;
+}
+
+/**
+ * Why a merge save (#7313) refused to merge: the saved brief is for another program, the generated copy could not be
+ * parsed into platform blocks, or the saved brief cannot be read back.
+ */
+export type CampaignBriefMergeRefusal = 'program-type' | 'unparsed-copy' | 'unreadable-brief';
+
+/** What a merge save (#7313) asks of `saveBrief`; see `mergeBriefPlatforms` for the rules it applies. */
+export interface CampaignBriefMergeRequest {
+  /** The platforms whose sections the generated brief writes. */
+  take: CampaignPlatform[];
+  /** The platforms the user confirmed may be written over. */
+  replace: CampaignPlatform[];
+  /** `base` keeps the saved event-level fields (adding a platform); `incoming` takes the generated ones. */
+  eventFields: 'base' | 'incoming';
 }
 
 /**

@@ -8207,3 +8207,102 @@ describe('CampaignServiceClient.abandonCampaign (#7148)', () => {
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
+
+describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
+  /** The event's saved Google brief as campaign-service stores it, with bytes this build does not model. */
+  const storedGoogle = () => ({
+    id: 'b-1',
+    version: 3,
+    status: 'approved',
+    program_type: 'events',
+    event_slug: 'e',
+    delivery_type: 'paid-marketing',
+    stage: '',
+    url: 'https://events.example/register',
+    platforms: ['google-ads'],
+    event_details: { name: 'Saved name', slug: 'e', unmodelled: 'kept' },
+    copy: { structured: { google_search: { variants: [{ unmodelled: 1 }] }, future_block: {} }, googleCallouts: ['Saved'], unmodelled: 1 },
+    keywords: [{ term: 'kubecon', matchType: 'Exact', intentLevel: 'High', notes: '' }],
+    targeting: { campaignGoal: 'conversions', totalBudget: 5000, hsUtm: 'saved', driveFolderUrl: 'kept' },
+  });
+  const generatedReddit = (): CampaignBriefOutput => ({
+    ...briefWithSlug('e'),
+    selectedPlatforms: ['reddit-ads'],
+    structuredCopy: { reddit_promoted: { variants: [{ headline: 'Register' }] } },
+    keywords: [],
+    totalBudget: 900,
+  });
+
+  beforeEach(() => proxyRequestWithResponse.mockReset());
+
+  it('adds the platform to a brief the caller never opened, keeping every stored byte it did not take', async () => {
+    proxyRequestWithResponse
+      .mockResolvedValueOnce(apiResponse(storedGoogle(), { etag: '"3"' }))
+      .mockResolvedValueOnce(apiResponse({ ...storedGoogle(), version: 4, status: 'draft' }, { etag: '"4"' }))
+      .mockResolvedValueOnce(apiResponse({ ...storedGoogle(), version: 5 }, { etag: '"5"' }));
+
+    const result = await new CampaignServiceClient().saveBrief(req, generatedReddit(), 'e', 'tlf', null, null, false, {
+      take: ['reddit-ads'],
+      replace: [],
+      eventFields: 'base',
+    });
+
+    expect(result).toMatchObject({ briefId: 'b-1', approved: true });
+    const [, , path, method, , body, headers] = proxyRequestWithResponse.mock.calls[1] ?? [];
+    expect([path, method, headers]).toEqual(['/projects/tlf/briefs/b-1', 'PUT', { 'If-Match': '"3"' }]);
+    const stored = storedGoogle();
+    expect(body.brief).toMatchObject({
+      platforms: ['google-ads', 'reddit-ads'],
+      url: stored.url,
+      event_details: stored.event_details,
+      keywords: stored.keywords,
+      targeting: stored.targeting,
+    });
+    expect(body.brief.copy).toMatchObject({
+      structured: { ...stored.copy.structured, reddit_promoted: { variants: [{ headline: 'Register' }] } },
+      googleCallouts: ['Saved'],
+      unmodelled: 1,
+    });
+  });
+
+  it('refuses to write over a platform the saved brief holds until the user confirms it, naming no id', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(storedGoogle(), { etag: '"3"' }));
+    const search = { ...briefWithSlug('e'), structuredCopy: { google_search: {} } };
+
+    const result = await new CampaignServiceClient().saveBrief(req, search, 'e', 'tlf', null, null, false, {
+      take: ['google-ads'],
+      replace: [],
+      eventFields: 'base',
+    });
+
+    expect(result).toMatchObject({ conflict: 'platform-exists', conflictPlatforms: ['google-ads'], briefId: '' });
+    expect(proxyRequestWithResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a brief for another program without writing', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(storedGoogle(), { etag: '"3"' }));
+
+    const result = await new CampaignServiceClient().saveBrief(req, { ...generatedReddit(), programType: 'education' }, 'e', 'tlf', null, null, false, {
+      take: ['reddit-ads'],
+      replace: [],
+      eventFields: 'base',
+    });
+
+    expect(result).toMatchObject({ conflict: 'merge-refused', mergeRefusal: 'program-type', briefId: '' });
+    expect(proxyRequestWithResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the id when another writer moves the row between the read and the merge', async () => {
+    proxyRequestWithResponse
+      .mockResolvedValueOnce(apiResponse(storedGoogle(), { etag: '"3"' }))
+      .mockRejectedValueOnce(new MicroserviceError('precondition failed', 412, 'PRECONDITION_FAILED'));
+
+    const result = await new CampaignServiceClient().saveBrief(req, generatedReddit(), 'e', 'tlf', null, null, false, {
+      take: ['reddit-ads'],
+      replace: [],
+      eventFields: 'base',
+    });
+
+    expect(result).toMatchObject({ conflict: 'stale-brief', briefId: '' });
+  });
+});
