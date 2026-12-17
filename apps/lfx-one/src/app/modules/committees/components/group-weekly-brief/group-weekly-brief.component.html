@@ -56,7 +56,9 @@
               tone="warning"
               size="sm"
               tabindex="0"
+              role="img"
               class="cursor-default"
+              [attr.aria-label]="'May be out of date: ' + stalenessTooltip()"
               [lfxUiTooltip]="stalenessTooltip()"
               data-testid="group-weekly-brief-stale"
               ><i slot="icon" class="fa-light fa-clock-rotate-left" aria-hidden="true"></i>May be out of date</lfx-ui-badge

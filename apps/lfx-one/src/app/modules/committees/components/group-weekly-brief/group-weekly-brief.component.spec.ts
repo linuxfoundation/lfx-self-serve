@@ -99,11 +99,13 @@ describe('GroupWeeklyBriefComponent status', () => {
     expect(fixture.componentInstance.hintsForTest()).toEqual(['Weekly regeneration limit reached']);
   });
 
-  it('skips the current-activity fan-out the redesign no longer shows', async () => {
+  it('skips the current-activity fan-out even for a board, since the redesign has no tally', async () => {
     const fixture = await setup(StateOnlyBriefComponent, of({ brief: brief(), throttle: THROTTLE }));
     const service = TestBed.inject(WeeklyBriefService) as unknown as { getWeeklyBrief: ReturnType<typeof vi.fn> };
-    expect(service.getWeeklyBrief).toHaveBeenCalledWith('c-1', { includeCurrentActivity: false });
-    expect(fixture.componentInstance.isGoverningBoardCommittee()).toBe(false);
+    fixture.componentRef.setInput('committee', { ...COMMITTEE, uid: 'c-2', category: 'Board' });
+    await fixture.whenStable();
+    expect(fixture.componentInstance.isGoverningBoardCommittee()).toBe(true);
+    expect(service.getWeeklyBrief).toHaveBeenLastCalledWith('c-2', { includeCurrentActivity: false });
   });
 });
 

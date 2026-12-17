@@ -40,8 +40,8 @@ import { WeeklyBriefCardComponent } from '../weekly-brief-card/weekly-brief-card
   host: { class: 'block' },
 })
 export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
-  // The redesign drops the "This week so far" tally, so the brief load skips its server fan-out.
-  public override readonly isGoverningBoardCommittee: Signal<boolean> = computed(() => false);
+  // The redesign drops the "This week so far" tally, so brief loads skip its server fan-out.
+  protected override readonly includeCurrentActivity: Signal<boolean> = computed(() => false);
 
   /** The state shown in place of the brief, or null while loading or when there is a brief to show. */
   protected readonly status: Signal<GroupWeeklyBriefStatus | null> = this.initStatus();
