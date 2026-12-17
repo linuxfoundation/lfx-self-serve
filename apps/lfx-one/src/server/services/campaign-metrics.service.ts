@@ -15,7 +15,7 @@ import type {
   PacingLabel,
   RedditMonitorResponse,
 } from '@lfx-one/shared/interfaces';
-import { googleLegacyActionAdvice } from '@lfx-one/shared/utils/campaign-google-monitor.utils';
+import { googleCampaignChannelFromAdFormat, googleLegacyActionAdvice } from '@lfx-one/shared/utils/campaign-google-monitor.utils';
 import { googleAdsCampaignUrl } from '@lfx-one/shared/utils/campaign.utils';
 import type { Request } from 'express';
 
@@ -253,7 +253,8 @@ function generateActionItems(campaigns: CampaignMetrics[]): CampaignActionItem[]
 
   for (const c of campaigns) {
     // Keyword advice is for Search only (#7379): the limited, underspending and high-CPC rules advise others without it.
-    const isSearch = c.adFormat.toLowerCase().includes('search');
+    // The same whole-token rule the Optimize table reads channels by (#7379), so one rule decides "Search".
+    const isSearch = googleCampaignChannelFromAdFormat(c.adFormat) === 'search';
     const baseMetrics = {
       spend: c.spend,
       budget: c.budgetDay,

@@ -37,6 +37,7 @@ import {
   formatPercent,
   googleInsightsWindowNote,
   googleMonitorCsvFilename,
+  googleMonitorReadWindowDays,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
@@ -427,6 +428,8 @@ export class MonitoringTabComponent implements OnInit {
    * during a reload, and never after a failed or refused one, which keeps the previous window's
    * `keywordsData` behind the error state (#7382).
    */
+  /** The keyword Export CSV button's text, naming a truncated read's top N; its accessible name starts with it (#7382). */
+  protected readonly keywordExportLabel = computed(() => (this.keywordTotalsPartial() ? `Export CSV (top ${this.keywords().length})` : 'Export CSV'));
   protected readonly keywordExportAvailable = computed(
     () => this.hasKeywords() && !this.keywordsLoading() && this.keywordsError() === null && !this.keywordsRestricted()
   );
@@ -680,7 +683,8 @@ export class MonitoringTabComponent implements OnInit {
   /** Downloads the Google campaign table as CSV (#7382), every row, raw figures. Browser-only; a no-op on the server. */
   protected exportGoogleCampaignsCsv(): void {
     downloadCsv(
-      googleMonitorCsvFilename('campaigns', this.selectedDays()),
+      // Named by the window the read covered, not the one asked for: the legacy read clamps 60/90 days to 30.
+      googleMonitorCsvFilename('campaigns', googleMonitorReadWindowDays(this.monitorData()?.dateRange?.mode)),
       buildGoogleMonitorCampaignCsvRows(this.campaigns(), this.monitorData()?.amountsInAccountCurrency === true)
     );
   }
@@ -693,7 +697,7 @@ export class MonitoringTabComponent implements OnInit {
   protected exportKeywordsCsv(): void {
     const data = this.keywordsData();
     downloadCsv(
-      googleMonitorCsvFilename('keywords', data?.days ?? this.selectedDays(), this.keywordTotalsPartial()),
+      googleMonitorCsvFilename('keywords', data?.days ?? null, this.keywordTotalsPartial()),
       buildGoogleKeywordCsvRows(this.keywords(), data?.amountsInAccountCurrency === true, data?.truncated)
     );
   }

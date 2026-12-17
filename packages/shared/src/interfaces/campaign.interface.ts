@@ -9118,6 +9118,9 @@ export interface GoogleMonitorKpisView {
  * A rule of the legacy Google monitor (`campaign-metrics.service.ts`) whose advice differs by channel (#7379):
  * keyword advice only applies to Search, so Display, Demand Gen and the other channels get advice without it.
  */
+/** Which Google Monitor table a CSV export holds (#7382). */
+export type GoogleMonitorCsvTable = 'campaigns' | 'keywords';
+
 export type GoogleLegacyAdviceRule = 'limited' | 'underspending' | 'high_cpc';
 
 /** A legacy rule's advice for a Search campaign and for any other channel. */

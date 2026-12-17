@@ -13,7 +13,9 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import {
   CAMPAIGN_ACT_FOUNDATION_CHANGED_MESSAGE,
+  GOOGLE_KEYWORD_CSV_PARTIAL_NOTE,
   MONITOR_GOOGLE_ROLE_REFUSAL_FALLBACK_MESSAGE,
+  MONITOR_KEYWORD_PAGE_SIZE,
   MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE,
 } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
@@ -28,9 +30,13 @@ import { CampaignActDialogComponent } from '../campaign-act-dialog/campaign-act-
 import { CampaignAdoptDialogComponent } from '../campaign-adopt-dialog/campaign-adopt-dialog.component';
 import { MonitoringTabComponent } from './monitoring-tab.component';
 
-/** Captures what `downloadCsv` would download (#7382): jsdom has no object URLs, so it is stubbed for the test. */
-async function captureCsvDownload(click: () => void): Promise<string> {
+/** Captures what `downloadCsv` would download (#7382) and its file name: jsdom has no object URLs, so they are stubbed. */
+async function captureCsvDownload(click: () => void): Promise<{ csv: string; filename: string }> {
   const blobs: Blob[] = [];
+  let filename = '';
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    filename = this.download;
+  });
   const create = vi.fn((blob: Blob) => {
     blobs.push(blob);
     return 'blob:csv';
@@ -42,9 +48,10 @@ async function captureCsvDownload(click: () => void): Promise<string> {
     click();
   } finally {
     Object.assign(urls, original);
+    anchorClick.mockRestore();
   }
   expect(create).toHaveBeenCalledTimes(1);
-  return blobs[0].text();
+  return { csv: await blobs[0].text(), filename };
 }
 
 /** Account totals with no delivery in the window: an empty list with these keeps the panel's empty state (#7189). */
@@ -206,12 +213,24 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
     );
   });
 
-  it('exports every keyword as CSV from the Export CSV button (#7382)', async () => {
-    render(keywordsResponse());
-    const csv = await captureCsvDownload(() => (fixture.nativeElement.querySelector('[data-testid="keyword-export-csv"]') as HTMLButtonElement).click());
+  it('exports every keyword, not only the page on screen, as a named partial file when truncated (#7382)', async () => {
+    const base = keywordsResponse();
+    const many = Array.from({ length: MONITOR_KEYWORD_PAGE_SIZE + 2 }, (_, i) => ({ ...base.keywords[0], keyword: `kw-${i}`, criterionId: `${i}` }));
+    render(keywordsResponse({ keywords: many, truncated: true }));
+    const { csv, filename } = await captureCsvDownload(() =>
+      (fixture.nativeElement.querySelector('[data-testid="keyword-export-csv"]') as HTMLButtonElement).click()
+    );
+    const lines = csv
+      .replace(/^\ufeff/, '')
+      .trim()
+      .split(/\r?\n/);
 
-    expect(csv).toContain('Keyword,Match type,Quality score');
-    expect(csv).toContain('Spend (USD)');
+    expect(filename).toBe('google-ads-keywords-last-30-days-partial.csv');
+    expect(lines[0]).toContain('Keyword,Match type,Quality score');
+    expect(lines[0]).toContain('Spend (USD)');
+    // Header, every keyword (more than one page), then the partial note.
+    expect(lines).toHaveLength(many.length + 2);
+    expect(lines[lines.length - 1]).toContain(GOOGLE_KEYWORD_CSV_PARTIAL_NOTE.slice(0, 40));
   });
 
   it('labels a truncated keyword export partial, and withholds it after a failed reload (#7382)', () => {
@@ -348,12 +367,15 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
 
     const kpiConversions = (): string => fixture.nativeElement.querySelector('[data-testid="monitoring-kpi-conversions"]')?.textContent?.trim() ?? '';
 
-    it('exports the campaign table as CSV from the Export CSV button (#7382)', async () => {
+    it('exports the campaign table as CSV from the Export CSV button, named by the window read (#7382)', async () => {
+      // 90 days asked, 30 read (the legacy read's clamp): the file names the 30 the rows cover.
+      (fixture.componentInstance as unknown as { selectedDays: { set(v: number): void } }).selectedDays.set(90);
       renderRow({ conversionsMeasured: false });
-      const csv = await captureCsvDownload(() =>
+      const { csv, filename } = await captureCsvDownload(() =>
         (fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-export-csv"]') as HTMLButtonElement).click()
       );
 
+      expect(filename).toBe('google-ads-campaigns-last-30-days.csv');
       expect(csv).toContain('Campaign,Campaign ID,Status');
       // An unmeasured conversion count is an empty cell, never 0.
       expect(csv).toContain(',1000,40,4,0.63,,50,');

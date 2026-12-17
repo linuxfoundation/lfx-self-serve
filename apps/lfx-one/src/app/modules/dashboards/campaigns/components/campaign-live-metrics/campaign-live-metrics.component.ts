@@ -51,6 +51,7 @@ export class CampaignLiveMetricsComponent {
   /** This campaign's row in the tab's brief-wide metrics read, or `null` when there is none (yet). */
   public readonly briefRow = input<BriefMetricsRow | null>(null);
 
+  /** The conversion value counter's label, naming the account's currency rather than a symbol (#7381). */
   protected readonly conversionValueLabel = CAMPAIGN_LIVE_CONVERSION_VALUE_LABEL;
 
   /** Whether the row is addressable at all: the route refuses an empty project or brief. */

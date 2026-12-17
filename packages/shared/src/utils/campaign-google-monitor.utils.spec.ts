@@ -11,6 +11,7 @@ import {
   googleCampaignChannelFromAdFormat,
   googleLegacyActionAdvice,
   googleMonitorCsvFilename,
+  googleMonitorReadWindowDays,
   isGoogleDisplayTableCampaign,
 } from './campaign-google-monitor.utils';
 
@@ -101,6 +102,9 @@ describe('buildGoogleMonitorCampaignCsvRows (#7382)', () => {
     expect(unread.slice(5, 14)).toEqual(['', '', '', '', '', '', '', '', '']);
     expect(unpaced[13]).toBe('');
     expect(unmeasured[12]).toBe('');
+    // A rate with no denominator: CTR with no impressions, CPC with no clicks.
+    const [, noImpressions] = buildGoogleMonitorCampaignCsvRows([campaign({ impressions: 0, clicks: 0, ctr: 0, avgCpc: 0 })], false);
+    expect(noImpressions.slice(10, 12)).toEqual(['', '']);
   });
 
   it('writes conversions unrounded, so fractional credit below 0.01 survives', () => {
@@ -136,6 +140,7 @@ describe('buildGoogleKeywordCsvRows (#7382)', () => {
     expect(rows[1]).toEqual(['kubernetes conference', 'PHRASE', '', 'ENABLED', 'KubeCon Search', '24183781329', 'Core', 900, 45, 5, 1.11, 50, 2]);
     expect(rows[2][2]).toBe(7);
     expect(buildGoogleKeywordCsvRows([{ ...keyword, conversions: 0.004 }], true, false)[1][12]).toBe(0.004);
+    expect(buildGoogleKeywordCsvRows([{ ...keyword, impressions: 0, clicks: 0, ctr: 0, avgCpc: 0 }], true, false)[1].slice(9, 11)).toEqual(['', '']);
   });
 
   it.each([
@@ -147,9 +152,62 @@ describe('buildGoogleKeywordCsvRows (#7382)', () => {
 
     expect(rows.slice(2)).toEqual(note === null ? [] : [[note]]);
   });
+});
 
-  it('names the file by table and window, marking a truncated one partial', () => {
-    expect(googleMonitorCsvFilename('keywords', 30)).toBe('google-ads-keywords-last-30-days.csv');
-    expect(googleMonitorCsvFilename('keywords', 30, true)).toBe('google-ads-keywords-last-30-days-partial.csv');
+/**
+ * Every window this PR labels (#7382), checked against what the read covered, never the window the tab asked for:
+ * the campaign export's file from the response's `dateRange.mode` (the legacy read clamps 60/90 days to 30), the
+ * keyword export's from the keyword response's own `days`. The note rows name no window at all.
+ */
+describe('Google Monitor export windows (#7382)', () => {
+  it.each([
+    {
+      what: 'campaigns, 90 days read',
+      table: 'campaigns',
+      days: googleMonitorReadWindowDays('last_90_days'),
+      partial: false,
+      file: 'google-ads-campaigns-last-90-days.csv',
+    },
+    {
+      what: 'campaigns, 60 asked, legacy read 30',
+      table: 'campaigns',
+      days: googleMonitorReadWindowDays('last_30_days'),
+      partial: false,
+      file: 'google-ads-campaigns-last-30-days.csv',
+    },
+    {
+      what: 'campaigns, upper-case mode',
+      table: 'campaigns',
+      days: googleMonitorReadWindowDays('LAST_14_DAYS'),
+      partial: false,
+      file: 'google-ads-campaigns-last-14-days.csv',
+    },
+    {
+      what: 'campaigns, mode names no window',
+      table: 'campaigns',
+      days: googleMonitorReadWindowDays('custom'),
+      partial: false,
+      file: 'google-ads-campaigns.csv',
+    },
+    { what: 'campaigns, no response', table: 'campaigns', days: googleMonitorReadWindowDays(undefined), partial: false, file: 'google-ads-campaigns.csv' },
+    { what: 'keywords, 30 days read', table: 'keywords', days: 30, partial: false, file: 'google-ads-keywords-last-30-days.csv' },
+    { what: 'keywords, truncated', table: 'keywords', days: 30, partial: true, file: 'google-ads-keywords-last-30-days-partial.csv' },
+    { what: 'keywords, no response', table: 'keywords', days: null, partial: false, file: 'google-ads-keywords.csv' },
+  ] as const)('names the $what export $file', ({ table, days, partial, file }) => {
+    expect(googleMonitorCsvFilename(table, days, partial)).toBe(file);
+  });
+
+  it('labels the campaign columns that come from the read window as the window, not as the flight', () => {
+    const [header] = buildGoogleMonitorCampaignCsvRows([], false);
+
+    expect(header.slice(3, 7)).toEqual(['Window start', 'Window end', 'Daily budget (USD)', 'Daily budget × window days (USD)']);
+    expect(header).not.toContain('Start date');
+    expect(header.join(',')).not.toMatch(/Total budget/);
+  });
+
+  it('keeps every window out of the note rows, so a note never states a period', () => {
+    for (const note of [GOOGLE_KEYWORD_CSV_PARTIAL_NOTE, GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE]) {
+      expect(note).not.toMatch(/\d+\s*days?|last \d/i);
+    }
   });
 });

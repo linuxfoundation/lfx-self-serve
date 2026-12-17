@@ -249,13 +249,13 @@ function liveConversionValue(metrics: CampaignServiceCampaignMetrics, isEmail: b
   if (isEmail || metrics.conversions_status !== 'reported') {
     return { conversionValue: null, roas: null };
   }
-  const value = metrics.conversion_value;
-  const roas = metrics.roas;
-  return {
-    conversionValue:
-      typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : null,
-    roas: typeof roas === 'number' && Number.isFinite(roas) ? `${roas.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}x` : null,
-  };
+  const roas = twoDecimalText(metrics.roas);
+  return { conversionValue: twoDecimalText(metrics.conversion_value), roas: roas === null ? null : `${roas}x` };
+}
+
+/** A reported figure to two decimals (`4,820.50`), or `null` when it is absent or not a finite number, never 0. */
+function twoDecimalText(value: number | undefined): string | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : null;
 }
 
 /**

@@ -271,7 +271,7 @@
         <p class="text-sm text-gray-500" data-testid="monitoring-empty-list-note">{{ emptyListNote }}</p>
       } @else {
         <!-- Campaign Table -->
-        <!-- Withheld while a new window loads: the rows on screen are still the previous window's, and the file is named by the new one. -->
+        <!-- Withheld while a new window loads: the rows on screen are still the previous window's, and a newer read is on its way. -->
         @if (googleCampaignRows().length > 0 && !loading()) {
           <div class="flex justify-end">
             <button
@@ -1027,17 +1027,11 @@
           <button
             type="button"
             (click)="exportKeywordsCsv()"
-            [attr.aria-label]="
-              keywordTotalsPartial() ? 'Export CSV of the top ' + keywords().length + ' Google Ads keywords' : 'Export CSV of Google Ads keywords'
-            "
+            [attr.aria-label]="keywordExportLabel() + ' of Google Ads keywords'"
             class="flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
             data-testid="keyword-export-csv">
             <i class="fa-light fa-file-csv" aria-hidden="true"></i>
-            @if (keywordTotalsPartial()) {
-              Export CSV (top {{ keywords().length }})
-            } @else {
-              Export CSV
-            }
+            {{ keywordExportLabel() }}
           </button>
         }
       </div>

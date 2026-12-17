@@ -8,7 +8,7 @@ import {
   GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE,
   GOOGLE_LEGACY_ACTION_ADVICE,
 } from '../constants/campaign.constants';
-import type { CampaignMetrics, GoogleCampaignChannel, GoogleLegacyAdviceRule, KeywordMetrics } from '../interfaces/campaign.interface';
+import type { CampaignMetrics, GoogleCampaignChannel, GoogleLegacyAdviceRule, GoogleMonitorCsvTable, KeywordMetrics } from '../interfaces/campaign.interface';
 import { campaignMonitorProvenance } from './campaign-monitor-scope.utils';
 
 /**
@@ -67,10 +67,12 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
     'Campaign',
     'Campaign ID',
     'Status',
-    'Start date',
-    'End date',
+    // Google reports no flight dates or lifetime budget: these are the READ WINDOW and the daily budget over
+    // it, named so a file that leaves the app cannot pass them off as the campaign's own.
+    'Window start',
+    'Window end',
     `Daily budget (${unit})`,
-    `Total budget (${unit})`,
+    `Daily budget × window days (${unit})`,
     `Spend (${unit})`,
     'Impressions',
     'Clicks',
@@ -100,8 +102,9 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
       figure(twoDecimals(c.spend)),
       figure(c.impressions),
       figure(c.clicks),
-      figure(twoDecimals(c.ctr)),
-      figure(twoDecimals(c.avgCpc)),
+      // A rate with no denominator was never measured: CTR with no impressions, CPC with no clicks.
+      c.impressions > 0 ? figure(twoDecimals(c.ctr)) : '',
+      c.clicks > 0 ? figure(twoDecimals(c.avgCpc)) : '',
       conversions,
       unread || c.pacingUnknown === true ? '' : c.pacingPct,
       campaignMonitorProvenance(c.recordedProjectId) ?? '',
@@ -148,8 +151,8 @@ export function buildGoogleKeywordCsvRows(
     k.adGroup,
     k.impressions,
     k.clicks,
-    twoDecimals(k.ctr),
-    twoDecimals(k.avgCpc),
+    k.impressions > 0 ? twoDecimals(k.ctr) : '',
+    k.clicks > 0 ? twoDecimals(k.avgCpc) : '',
     twoDecimals(k.spend),
     k.conversions,
   ]);
@@ -163,9 +166,21 @@ export function buildGoogleKeywordCsvRows(
 }
 
 /**
- * The file name of a Google Monitor CSV export (#7382), naming the table and the window read, and
- * marked `-partial` when the rows are only the top of a truncated read.
+ * The days a Google Monitor read actually covered, from its `dateRange.mode` (`last_<n>_days`, either case), or
+ * `null` when the mode names none. Never the window the tab asked for: the legacy read clamps 60 and 90 days to
+ * 30 (#7382).
  */
-export function googleMonitorCsvFilename(table: 'campaigns' | 'keywords', days: number, partial = false): string {
-  return `google-ads-${table}-last-${days}-days${partial ? '-partial' : ''}.csv`;
+export function googleMonitorReadWindowDays(dateRangeMode: string | null | undefined): number | null {
+  const match = /^last_(\d+)_days$/i.exec(dateRangeMode ?? '');
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * The file name of a Google Monitor CSV export (#7382), naming the table and the window the read covered (no
+ * window when that is unknown, rather than a guessed one), and marked `-partial` when the rows are only the top
+ * of a truncated read.
+ */
+export function googleMonitorCsvFilename(table: GoogleMonitorCsvTable, days: number | null, partial = false): string {
+  const window = days === null ? '' : `-last-${days}-days`;
+  return `google-ads-${table}${window}${partial ? '-partial' : ''}.csv`;
 }
