@@ -140,6 +140,7 @@ describe('ImplementationTabComponent reddit budget gate', () => {
       // A first check still loading holds Create, with no error line and the field not marked invalid yet.
       expect(c.createBlockedReason()).toBe('Reddit Ads: the image size is still being checked.');
       expect(input.getAttribute('aria-invalid')).toBeNull();
+      expect(input.getAttribute('aria-describedby')).toBe('reddit-image-url-hint');
 
       images[0].naturalWidth = 1080;
       images[0].naturalHeight = 1920;
@@ -147,13 +148,14 @@ describe('ImplementationTabComponent reddit budget gate', () => {
       fixture.detectChanges();
       expect(c.createBlockedReason()).toContain('a vertical image');
       expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby')).toBe('reddit-image-url-hint reddit-image-size-error');
       expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-size-error"]')?.textContent).toContain('1080×1920');
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it('checks a Reddit image a restored draft brings back', async () => {
+  it('checks a Reddit image a restored draft brings back', STATE_ONLY, async () => {
     const sources: string[] = [];
     vi.stubGlobal(
       'Image',

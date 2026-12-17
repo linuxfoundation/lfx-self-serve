@@ -6480,7 +6480,11 @@
                     (blur)="onRedditImageUrlBlur()"
                     placeholder="https://example.org/promo.png"
                     [attr.aria-invalid]="redditImageProbe()?.state === 'loaded' && redditImageSizeError() ? 'true' : null"
-                    aria-describedby="reddit-image-url-hint"
+                    [attr.aria-describedby]="
+                      redditImageProbe()?.state === 'loaded' && redditImageSizeError()
+                        ? 'reddit-image-url-hint reddit-image-size-error'
+                        : 'reddit-image-url-hint'
+                    "
                     class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     data-testid="implementation-reddit-image-url" />
                   <p id="reddit-image-url-hint" class="text-xs text-gray-500" data-testid="implementation-reddit-image-size-hint">
@@ -6489,7 +6493,9 @@
                   <!-- The size the browser read (#7304): a wrong shape holds Create; an image it could not load is only noted,
                        since campaign-service may still fetch it. A first check still loading holds Create with its reason only. -->
                   @if (redditImageProbe()?.state === 'loaded' && redditImageSizeError(); as error) {
-                    <p role="alert" class="text-xs text-red-600" data-testid="implementation-reddit-image-size-error">{{ error }}</p>
+                    <p id="reddit-image-size-error" role="alert" class="text-xs text-red-600" data-testid="implementation-reddit-image-size-error">
+                      {{ error }}
+                    </p>
                   } @else if (redditImageProbe()?.state === 'failed') {
                     <p class="text-xs text-gray-600" data-testid="implementation-reddit-image-size-unchecked">
                       This image could not be loaded here, so its size is not checked. Make sure it is one of the sizes above.
