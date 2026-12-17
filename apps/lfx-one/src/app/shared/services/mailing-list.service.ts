@@ -15,6 +15,7 @@ import {
   MailingListMember,
   MyDocumentItem,
   MyMailingList,
+  PendingSelfMembership,
   QueryServiceCountResponse,
   SyncApplyJobStatus,
   SyncApplyRequest,
@@ -28,6 +29,7 @@ import {
   MAILING_LIST_DETAIL_CACHE_TTL_MS,
   MY_MAILING_LISTS_CACHE_TTL_MS,
   MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER,
+  MY_MAILING_LISTS_PENDING_WRITE_MAX_AGE_MS,
   MY_MAILING_LISTS_WRITE_SETTLE_MS,
 } from '@lfx-one/shared/constants';
 import { MailingListMemberDeliveryMode, MailingListMemberModStatus, MailingListSyncDirection } from '@lfx-one/shared/enums';
@@ -44,8 +46,8 @@ export class MailingListService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = '/api/mailing-lists';
   private readonly mailingListDetailCache = new Map<string, { observable: Observable<GroupsIOMailingList>; cachedAt: number }>();
-  // Per list: the row for a confirmed Join, or the exact member UID removed by Leave.
-  private readonly pendingSelfMemberships = signal<ReadonlyMap<string, MyMailingList | string>>(new Map());
+  // Per list: the row for a confirmed Join, or the exact member UID removed by Leave, with the time it was recorded.
+  private readonly pendingSelfMemberships = signal<ReadonlyMap<string, PendingSelfMembership>>(new Map());
   private myMailingListsCache: { observable: Observable<MyMailingList[]>; cachedAt: number } | null = null;
   private myMailingListsLastWriteAt = Number.NEGATIVE_INFINITY;
 
@@ -110,7 +112,8 @@ export class MailingListService {
 
   /** A removed record may still hide another subscription in the index. */
   public isSelfLeavePending(listUid: string): boolean {
-    return typeof this.pendingSelfMemberships().get(listUid) === 'string';
+    const pending = this.pendingSelfMemberships().get(listUid);
+    return !!pending && !this.isPendingWriteExpired(pending) && typeof pending.change === 'string';
   }
 
   /** Apply confirmed local writes while the query-service index catches up. */
@@ -119,7 +122,9 @@ export class MailingListService {
     if (pending.size === 0) return lists;
 
     const rows = new Map(lists.map((list) => [list.uid, list]));
-    for (const [uid, change] of pending) {
+    for (const [uid, entry] of pending) {
+      if (this.isPendingWriteExpired(entry)) continue;
+      const { change } = entry;
       const indexed = rows.get(uid);
       if (typeof change === 'string') {
         if (indexed?.my_member_uid === change) rows.delete(uid);
@@ -309,7 +314,7 @@ export class MailingListService {
       take(1),
       tap(() => {
         this.evictMailingListCaches(mailingListId);
-        const pending = this.pendingSelfMemberships().get(mailingListId);
+        const pending = this.pendingSelfMemberships().get(mailingListId)?.change;
         if (typeof pending === 'object' && pending.my_member_uid === memberId) {
           this.recordSelfMembership(mailingListId, memberId);
         }
@@ -318,7 +323,15 @@ export class MailingListService {
   }
 
   private recordSelfMembership(uid: string, change: MyMailingList | string): void {
-    this.pendingSelfMemberships.update((pending) => new Map(pending).set(uid, change));
+    this.pendingSelfMemberships.update((pending) => new Map(pending).set(uid, { change, at: Date.now() }));
+  }
+
+  /**
+   * An unconfirmable Join would otherwise keep the cache evicted and a phantom row visible for the
+   * lifetime of the service instance, so a pending write stops applying once it is this old.
+   */
+  private isPendingWriteExpired(pending: PendingSelfMembership): boolean {
+    return Date.now() - pending.at >= MY_MAILING_LISTS_PENDING_WRITE_MAX_AGE_MS;
   }
 
   private reconcileSelfMemberships(lists: MyMailingList[]): boolean {
@@ -327,11 +340,12 @@ export class MailingListService {
 
     const indexed = new Map(lists.map((list) => [list.uid, list]));
     const unsettled = new Map(pending);
-    for (const [uid, change] of pending) {
+    for (const [uid, entry] of pending) {
+      const { change } = entry;
       const row = indexed.get(uid);
       // A different member record can still represent a subscription after we leave the selected one.
       const confirmed = typeof change === 'string' ? row?.my_member_uid !== change : row?.my_member_uid === change.my_member_uid;
-      if (confirmed) unsettled.delete(uid);
+      if (confirmed || this.isPendingWriteExpired(entry)) unsettled.delete(uid);
     }
     if (unsettled.size !== pending.size) this.pendingSelfMemberships.set(unsettled);
     return unsettled.size === 0;

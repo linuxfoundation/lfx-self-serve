@@ -131,6 +131,15 @@ export const MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER = 'X-LFX-Mailing-List-Enr
 export const MY_MAILING_LISTS_WRITE_SETTLE_MS = 10 * 1000;
 
 /**
+ * How long a confirmed self-service Join or Leave keeps overriding the indexed My Mailing Lists
+ * result. A Leave settles on any response that no longer carries the removed member UID, but a Join
+ * only settles on a positive match, so a membership the index never returns would otherwise pin the
+ * cache off and a phantom row on for the rest of the session. After this window the write degrades
+ * back to the indexed truth (#6982).
+ */
+export const MY_MAILING_LISTS_PENDING_WRITE_MAX_AGE_MS = 3 * MY_MAILING_LISTS_WRITE_SETTLE_MS;
+
+/**
  * Delay before re-fetching membership after a self-service join, giving the query-service index
  * time to catch up with the write (PR #3211 review).
  */

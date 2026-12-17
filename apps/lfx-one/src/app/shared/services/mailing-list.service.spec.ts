@@ -4,7 +4,11 @@
 import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import type { GroupsIOMailingList, MailingListMember, MyMailingList } from '@lfx-one/shared/interfaces';
-import { MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER, MY_MAILING_LISTS_WRITE_SETTLE_MS } from '@lfx-one/shared/constants';
+import {
+  MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER,
+  MY_MAILING_LISTS_PENDING_WRITE_MAX_AGE_MS,
+  MY_MAILING_LISTS_WRITE_SETTLE_MS,
+} from '@lfx-one/shared/constants';
 import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -424,6 +428,35 @@ describe('MailingListService my mailing lists cache', () => {
     http.get.mockReturnValueOnce(of(new HttpResponse({ body: [] })));
     service.getMyMailingLists().subscribe();
     expect(service.isSelfLeavePending(list.uid)).toBe(false);
+  });
+
+  it('stops applying a Join the index never confirms, so the cache works again', () => {
+    vi.useFakeTimers();
+    const list = MY_LISTS[0];
+    http.post.mockReturnValue(of({ id: 'joined-member' }));
+    service.joinMailingList(list, { email: 'member@example.com' }).subscribe();
+    // The membership never comes back from the index.
+    http.get.mockReturnValue(of(new HttpResponse({ body: [] })));
+
+    vi.setSystemTime(Date.now() + MY_MAILING_LISTS_PENDING_WRITE_MAX_AGE_MS);
+    // No phantom row whose Leave could never work.
+    expect(service.withPendingSelfMemberships([])).toEqual([]);
+
+    service.getMyMailingLists().subscribe();
+    service.getMyMailingLists().subscribe();
+    expect(http.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops hiding Join once an unconfirmed Leave has expired', () => {
+    vi.useFakeTimers();
+    const old = { ...MY_LISTS[0], my_member_uid: 'removed-member' };
+    http.delete.mockReturnValue(of(undefined));
+    service.leaveMailingList(old.uid, old.my_member_uid as string).subscribe();
+    expect(service.isSelfLeavePending(old.uid)).toBe(true);
+
+    vi.setSystemTime(Date.now() + MY_MAILING_LISTS_PENDING_WRITE_MAX_AGE_MS);
+    expect(service.isSelfLeavePending(old.uid)).toBe(false);
+    expect(service.withPendingSelfMemberships([old])).toEqual([old]);
   });
 
   it('hides the member removed by Leave and caches only after a fresh read confirms removal', () => {
