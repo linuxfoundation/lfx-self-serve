@@ -1897,6 +1897,13 @@ export interface CampaignImplementationDraft {
    */
   eventSlug: string;
   /**
+   * Platforms the brief gained since this draft was taken (#7313): a save over one section of a saved brief that holds
+   * others, or a platform someone saved in between. Set by `implementationDraftForAdoption` and read once by
+   * `implementationDraftForReplay`: those platforms' fields and the budget split come from the brief's seed, and the
+   * rest of the draft is replayed as usual. Absent on every draft the Implementation tab emits.
+   */
+  reseedPlatforms?: CampaignPlatform[];
+  /**
    * Meta settings as edited, and the reason this snapshot is not "the form fields only".
    *
    * These live in component SIGNALS rather than in `campaignForm`, so the

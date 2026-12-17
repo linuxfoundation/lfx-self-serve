@@ -558,6 +558,7 @@ import {
   googleImageAdHeadlineSource,
   googleDisplayLongHeadlineFallbacks,
   googlePerformanceMaxLongHeadlineSource,
+  implementationDraftForReplay,
   isGoogleAdsGeoTargetType,
   isGoogleLogoSlot,
   googleObservedDemographicsRefusal,
@@ -6988,6 +6989,11 @@ export class ImplementationTabComponent implements OnInit {
     const offer = this.saveOverOffer();
     this.confirmingSaveOver.set(false);
     if (offer !== null) this.saveOverBriefPlatformsRequested.emit(offer.platforms);
+    // The banner and its buttons go with the save; the save status stays, so focus lands there and the next Tab reaches
+    // whatever the save leaves, a new offer included.
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[data-testid="implementation-brief-persistence"]')?.focus(), {
+      injector: this.injector,
+    });
   }
 
   /**
@@ -11612,8 +11618,10 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   private applyDraft(): void {
-    const draft = this.draft();
+    const held = this.draft();
     const currentSlug = this.campaignForm.controls.eventSlug.value ?? '';
+    // Platforms the brief gained since the draft was taken, and the budget split, keep what the seed just wrote (#7313).
+    const draft = held && implementationDraftForReplay(held, this.currentDraft());
     if (!draft) {
       // No full draft — a fresh proceed — but possibly the X fields of a same-event refine.
       const carried = this.twitterDraft();
@@ -12466,8 +12474,13 @@ export class ImplementationTabComponent implements OnInit {
 
   /** Snapshot the user-editable fields for the parent to hold across this component's teardown. */
   private emitDraft(): void {
+    this.draftChange.emit(this.currentDraft());
+  }
+
+  /** The form and platform signals as a draft: what `emitDraft` sends, and the seed `applyDraft` reseeds from (#7313). */
+  private currentDraft(): CampaignImplementationDraft {
     const form = this.campaignForm.getRawValue();
-    this.draftChange.emit({
+    return {
       eventName: form.eventName,
       countryCode: form.countryCode,
       registrationUrl: form.registrationUrl,
@@ -12754,7 +12767,7 @@ export class ImplementationTabComponent implements OnInit {
       microsoftImageUploadPendingBriefId: this.microsoftImageUploadPendingBriefId(),
       microsoftImageUploadFailedMessage: this.microsoftImageUploadFailedBriefId() ? this.microsoftImageUploadError() : '',
       microsoftImageUploadFailedBriefId: this.microsoftImageUploadFailedBriefId(),
-    });
+    };
   }
 
   private populateFromBrief(brief: CampaignBriefOutput): void {

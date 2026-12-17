@@ -3,9 +3,15 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { CampaignBriefOutput, CampaignEventDetails, CampaignKeyword, CampaignPlatform, RedditBriefCopy } from '../interfaces/campaign.interface';
+import type {
+  CampaignBriefOutput,
+  CampaignEventDetails,
+  CampaignImplementationDraft,
+  CampaignKeyword,
+  CampaignPlatform,
+  RedditBriefCopy,
+} from '../interfaces/campaign.interface';
 import {
-  briefAdoptionResetsDraft,
   briefAfterSave,
   briefCombinedWithSaved,
   briefCoversPlatform,
@@ -13,6 +19,8 @@ import {
   briefPlatformOverlap,
   briefRefusalOffersReplace,
   flatBriefCopy,
+  implementationDraftForAdoption,
+  implementationDraftForReplay,
   briefSaveBody,
   briefSaveMergeRequest,
   briefSaveOverOffer,
@@ -207,15 +215,36 @@ describe('mergeBriefPlatforms', () => {
 
   it.each<[string, CampaignBriefOutput, CampaignPlatform[], CampaignPlatform[], string]>([
     ['keeps saved keywords when a search platform is added unconfirmed', savedSearch(), ['microsoft-ads'], [], 'kubecon'],
-    ['takes keywords once a search platform is confirmed', savedSearch(), ['google-ads'], ['google-ads'], 'cloud native'],
+    [
+      'takes keywords once every saved search platform is confirmed',
+      savedSearch(),
+      ['google-ads', 'microsoft-ads'],
+      ['google-ads', 'microsoft-ads'],
+      'cloud native',
+    ],
+    ['keeps keywords the other saved search platform reads when one is confirmed', savedSearch(), ['google-ads'], ['google-ads'], 'kubecon'],
     ['takes keywords when the saved brief has none', brief({}), ['microsoft-ads'], [], 'cloud native'],
-    ['keeps saved keywords over an empty generated list, even confirmed', savedSearch(), ['google-ads'], ['google-ads'], 'kubecon'],
+    [
+      'keeps saved keywords over an empty generated list, even confirmed',
+      savedSearch(),
+      ['google-ads', 'microsoft-ads'],
+      ['google-ads', 'microsoft-ads'],
+      'kubecon',
+    ],
     ['ignores keywords when no search platform is taken', brief({}), ['reddit-ads'], [], ''],
   ])('%s', (label, base, take, replace, expected) => {
     const keywords = label.includes('empty generated') ? [] : [keyword('cloud native')];
     const incoming = brief({ keywords, negativeKeywords: ['jobs'] });
     const merged = mergeBriefPlatforms(base, incoming, { take, replace, eventFields: 'base' });
     expect(merged.keywords.map((k) => k.term).join()).toBe(expected);
+  });
+
+  it("takes an owner's keywords and negatives when it saves only one of two saved search platforms", () => {
+    const incoming = brief({ keywords: [keyword('cloud native')], negativeKeywords: ['jobs'] });
+    const scoped = mergeBriefPlatforms(savedSearch(), incoming, { take: ['google-ads'], replace: ['google-ads'], eventFields: 'base' });
+    expect([scoped.keywords.map((k) => k.term), scoped.negativeKeywords]).toEqual([['kubecon'], ['free']]);
+    const owner = mergeBriefPlatforms(savedSearch(), incoming, { take: ['google-ads'], replace: ['google-ads'], eventFields: 'incoming' });
+    expect([owner.keywords.map((k) => k.term), owner.negativeKeywords]).toEqual([['cloud native'], ['jobs']]);
   });
 
   it('replaces the Demand Gen section under either key and writes nothing for a block that is not an object', () => {
@@ -531,16 +560,75 @@ describe('briefSaveBody (#7313)', () => {
   });
 });
 
-describe('briefAdoptionResetsDraft (#7313)', () => {
-  const shown = brief({ selectedPlatforms: ['reddit-ads'], structuredCopy: { reddit_promoted: { variants: [] } } });
+describe('implementationDraftForAdoption (#7313)', () => {
+  const shown = brief({ selectedPlatforms: ['reddit-ads', 'google-ads'], structuredCopy: { reddit_promoted: {}, google_search: {} } });
+  const draft = { eventSlug: 'kubecon-eu', redditImageUrl: 'https://img.example/typed.png' } as CampaignImplementationDraft;
 
-  it.each<[string, CampaignBriefOutput, boolean]>([
-    ['the brief on screen itself', shown, false],
-    ['the same platforms and copy blocks', { ...shown, totalBudget: 1 }, false],
-    ['a platform saved in between', { ...shown, selectedPlatforms: ['google-ads', 'reddit-ads'] }, true],
-    ['a copy block saved in between', { ...shown, structuredCopy: { reddit_promoted: { variants: [] }, google_search: {} } }, true],
-  ])('%s: %s', (_label, adopted, expected) => {
-    expect(briefAdoptionResetsDraft(shown, adopted)).toBe(expected);
+  it.each<[string, CampaignBriefOutput, CampaignImplementationDraft | null]>([
+    ['the brief on screen itself', shown, draft],
+    ['the same platforms and copy blocks', { ...shown, totalBudget: 1 }, draft],
+    [
+      "the saved brief's other platform, after a save-over",
+      {
+        ...shown,
+        selectedPlatforms: ['reddit-ads', 'google-ads', 'linkedin-ads'],
+        structuredCopy: { reddit_promoted: {}, google_search: {}, linkedin_sponsored: {} },
+      },
+      { ...draft, reseedPlatforms: ['linkedin-ads'] },
+    ],
+    [
+      'a copy block saved in between for a platform on screen',
+      { ...shown, structuredCopy: { reddit_promoted: {}, google_search: {}, google_display: {} } },
+      null,
+    ],
+  ])('%s', (_label, adopted, expected) => {
+    expect(implementationDraftForAdoption(draft, shown, adopted)).toEqual(expected);
+  });
+
+  it('keeps no draft when there is none', () => {
+    expect(implementationDraftForAdoption(null, shown, { ...shown, selectedPlatforms: ['meta-ads'] })).toBeNull();
+  });
+});
+
+describe('implementationDraftForReplay (#7313)', () => {
+  const held = {
+    eventSlug: 'kubecon-eu',
+    eventName: 'Typed name',
+    budgetUsd: 900,
+    redditBudgetUsd: 900,
+    redditImageUrl: 'https://img.example/typed.png',
+    linkedInGeoTargets: [],
+    linkedInVariants: [],
+    bidding: { 'reddit-ads': { strategy: 'typed' } },
+    reseedPlatforms: ['linkedin-ads'],
+  } as unknown as CampaignImplementationDraft;
+  const seeded = {
+    eventSlug: 'kubecon-eu',
+    eventName: 'Generated name',
+    budgetUsd: 450,
+    redditBudgetUsd: 450,
+    linkedInBudgetUsd: 450,
+    redditImageUrl: '',
+    linkedInGeoTargets: [{ urn: 'urn:li:geo:1' }],
+    bidding: { 'reddit-ads': { strategy: 'seed' }, 'linkedin-ads': { strategy: 'seed' } },
+  } as unknown as CampaignImplementationDraft;
+
+  it('replays edits, but takes the reseeded platforms and the budget split from the seed', () => {
+    expect(implementationDraftForReplay(held, seeded)).toEqual({
+      eventSlug: 'kubecon-eu',
+      eventName: 'Typed name',
+      budgetUsd: 450,
+      redditBudgetUsd: 450,
+      linkedInBudgetUsd: 450,
+      redditImageUrl: 'https://img.example/typed.png',
+      linkedInGeoTargets: [{ urn: 'urn:li:geo:1' }],
+      bidding: { 'reddit-ads': { strategy: 'typed' }, 'linkedin-ads': { strategy: 'seed' } },
+    });
+  });
+
+  it('returns a draft with nothing to reseed as it is', () => {
+    const { reseedPlatforms: _platforms, ...plain } = held;
+    expect(implementationDraftForReplay(plain, seeded)).toBe(plain);
   });
 });
 

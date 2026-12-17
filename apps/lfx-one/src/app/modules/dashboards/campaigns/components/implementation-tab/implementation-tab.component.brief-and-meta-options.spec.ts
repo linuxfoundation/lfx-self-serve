@@ -522,7 +522,7 @@ describe('ImplementationTabComponent replace saved brief', () => {
   });
 
   /** #7313 rule 4: a `platform-exists` refusal offers to save over just the named sections, after a confirm. */
-  it('saves over the named platforms only after the confirm', () => {
+  it('saves over the named platforms only after the confirm, then moves focus to the save status', async () => {
     setPersistence({ ...refused, conflict: 'platform-exists', conflictPlatforms: ['reddit-ads'] });
     const emitted = vi.fn();
     fixture.componentInstance.saveOverBriefPlatformsRequested.subscribe(emitted);
@@ -532,9 +532,13 @@ describe('ImplementationTabComponent replace saved brief', () => {
     find('implementation-brief-save-over-btn')?.click();
     fixture.detectChanges();
     expect(emitted).not.toHaveBeenCalled();
+    expect(find('implementation-brief-save-over-confirm-btn')?.getAttribute('aria-describedby')).toBe('implementation-brief-save-over-explanation');
     find('implementation-brief-save-over-confirm-btn')?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(emitted).toHaveBeenCalledWith(['reddit-ads']);
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('implementation-brief-persistence');
   });
 
   /** #4983: the other way out of the same refusal — keep the saved brief and edit it. */
@@ -797,6 +801,14 @@ describe('ImplementationTabComponent meta audience targeting', () => {
 
     const remounted = await mount(true, true, { ...savedUnderA });
     expect(c(remounted.f)['metaAudienceTargeting']()).toEqual(DEFAULT_META_AUDIENCE_TARGETING);
+  });
+
+  // #7313: a platform the brief gained after a save-over keeps its seed; the draft's copy of it is not replayed.
+  it('takes a reseeded platform from the brief, not the draft', STATE_ONLY, async () => {
+    const { f, latest } = await mount(true, true, { ...held({ genders: ['male'] }), reseedPlatforms: ['meta-ads'] });
+
+    expect(c(f)['metaAudienceTargeting']()).toEqual(DEFAULT_META_AUDIENCE_TARGETING);
+    expect(latest()?.reseedPlatforms).toBeUndefined();
   });
 
   it('saves the targeting to the draft, restores it, and clears it on a brief switch', STATE_ONLY, async () => {

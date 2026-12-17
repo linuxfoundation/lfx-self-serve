@@ -125,7 +125,6 @@ import type {
   NewsletterProgressStep,
 } from '@lfx-one/shared/interfaces';
 import {
-  briefAdoptionResetsDraft,
   briefAfterSave,
   briefSaveBody,
   briefSaveMergeRequest,
@@ -139,6 +138,7 @@ import {
   escapeHtml,
   extractHttpLinks,
   hasVisibleHtmlText,
+  implementationDraftForAdoption,
   isSentEmailTemplate,
   isAppStagedEmailDraft,
   isStageableEmailCopy,
@@ -6644,7 +6644,8 @@ export class CampaignsComponent {
    */
   protected onSaveOverBriefPlatforms(platforms: CampaignPlatform[]): void {
     const brief = this.briefOutput();
-    if (brief === null || platforms.length === 0) return;
+    // A second confirm before the banner goes would queue another save that picks up the first one's id and runs as owner.
+    if (brief === null || platforms.length === 0 || this.briefSaveInFlight()) return;
     this.persistBrief(brief, 'merge', platforms);
   }
 
@@ -9090,12 +9091,10 @@ export class CampaignsComponent {
 
           if (generation !== this.briefPersistenceGeneration) return;
           if (adopted !== brief && adoptable) {
-            // Implement reseeds from it and re-applies its draft over it, so the operator's edits stay (#7313). When
-            // someone saved a platform or copy block in between, that draft would put the old budget split and empty
-            // fields back over it, so it goes: the draft only holds edits made since this Proceed.
-            if (briefAdoptionResetsDraft(brief, adopted)) {
-              this.implementationDraft.set(null);
-            }
+            // Implement reseeds from it and re-applies its draft over it, so the operator's edits stay (#7313). Platforms
+            // the merged brief adds (the saved brief's other sections after a save-over) and the budget split are taken
+            // from the reseed instead; a copy block someone saved in between for a platform on screen drops the draft.
+            this.implementationDraft.update((draft) => implementationDraftForAdoption(draft, brief, adopted));
             this.briefOutput.set(adopted);
           }
           // The row now holds exactly the bytes on Implement (Replace saved brief included), so the
