@@ -7,7 +7,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { PollStatus, VoteResponseStatus } from '@lfx-one/shared';
-import { VoteSort } from '@lfx-one/shared/enums';
+import { PollType, VoteSort } from '@lfx-one/shared/enums';
 import { Vote, VoteFilterState } from '@lfx-one/shared/interfaces';
 import { getTimezoneAbbreviation, getUserTimezone } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
@@ -442,6 +442,71 @@ describe('VotesTableComponent — rows chrome', () => {
       await render(meLens({ listTab: 'needs-vote' }));
 
       expect(fixture.nativeElement.querySelector('[data-testid="ui-pagination"]')).toBeNull();
+    });
+
+    describe('quorum progress (#6781)', () => {
+      // 9 of 14 at a 67% quorum: one more response reaches it.
+      const majority = (uid: string, endOffsetMs: number, overrides: Partial<Vote> = {}): Vote =>
+        groupedVote(uid, endOffsetMs, {
+          poll_type: PollType.MAJORITY,
+          quorum_percentage: 67,
+          num_response_received: 9,
+          total_voting_request_invitations: 14,
+          writer: true,
+          response_status: undefined,
+          ...overrides,
+        });
+      const managers = (votes: Vote[]): Record<string, unknown> => ({
+        chrome: 'rows',
+        lazy: true,
+        totalRecords: votes.length,
+        votes,
+        listTab: 'active',
+        listNowMs: NOW,
+        externalFilters: filters({ sort: VoteSort.CLOSING_SOONEST }),
+      });
+      const quorumLabel = (uid: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="votes-quorum-label-${uid}"]`);
+
+      it('shows quorum progress on a Majority row the viewer manages, and not on one they cannot', async () => {
+        await render(managers([majority('managed', 5 * DAY), majority('viewer', 5 * DAY, { writer: false })]));
+
+        expect(quorumLabel('managed')?.textContent?.trim()).toBe('1 more for quorum');
+        expect(has('votes-quorum-marker-managed')).toBe(true);
+        expect(quorumLabel('viewer')).toBeNull();
+        expect(has('votes-quorum-marker-viewer')).toBe(false);
+        expect(has('votes-participation-bar-viewer')).toBe(true);
+      });
+
+      it('never shows quorum progress in the Me lens', async () => {
+        await render({
+          chrome: 'rows',
+          isMeLens: true,
+          votes: [
+            majority('mine', 2 * DAY, { response_status: VoteResponseStatus.RESPONDED }),
+            majority('waiting', 2 * DAY, { response_status: VoteResponseStatus.AWAITING_RESPONSE }),
+          ],
+          listTab: 'active',
+          listNowMs: NOW,
+          externalFilters: filters({ sort: VoteSort.CLOSING_SOONEST }),
+        });
+
+        expect(rows().sort()).toEqual(['mine', 'waiting']);
+        expect(fixture.nativeElement.querySelector('[data-testid^="votes-quorum-"]')).toBeNull();
+      });
+
+      it('turns the label amber when a clock tick brings the deadline under three days', async () => {
+        await render(managers([majority('edge', 3 * DAY + MINUTE)]));
+        expect(quorumLabel('edge')!.classList).not.toContain('text-amber-700');
+
+        fixture.componentRef.setInput('listNowMs', NOW + 2 * MINUTE);
+        fixture.detectChanges();
+        await fixture.whenStable();
+
+        expect(quorumLabel('edge')!.classList).toContain('text-amber-700');
+        expect((fixture.nativeElement.querySelector('[data-testid="votes-participation-bar-edge"]').firstElementChild as HTMLElement).classList).toContain(
+          'bg-amber-500'
+        );
+      });
     });
 
     it("keeps today's ⋮ menu on each row, with Send reminder for the vote's writers", async () => {

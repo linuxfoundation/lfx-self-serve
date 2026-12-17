@@ -106,7 +106,7 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
         { provide: CommitteeService, useValue: { getCommitteesByProject: vi.fn(() => of([])) } },
         { provide: LensService, useValue: { activeLens } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(true), hasProjectRole: signal(true) } },
-        { provide: ProjectContextService, useValue: { activeContext, canWrite } },
+        { provide: ProjectContextService, useValue: { activeContext, activeProject: activeContext, canWrite } },
         { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }), impersonating: signal(false) } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: MailingListService, useValue: {} },
@@ -171,6 +171,34 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
 
       activeLens.set('me');
       expect(read<boolean>('canManageVotes')).toBe(false);
+    });
+
+    it("resets Lowest turnout to the new tab's default sort on a tab change", async () => {
+      const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+      canWrite.set(true);
+      await management();
+      call('onRedesignFiltersChange', { sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      expect(list.mock.lastCall?.[6]).toBe(VoteSort.LOWEST_TURNOUT);
+
+      call('onRedesignTabChange', 'ended');
+      await settle();
+
+      expect(read<{ sort: VoteSort }>('filters').sort).toBe(VoteSort.RECENTLY_CLOSED);
+      expect(list.mock.lastCall?.[6]).toBe(VoteSort.RECENTLY_CLOSED);
+    });
+
+    it('never carries Lowest turnout into the Me lens, whose Needs your vote tab keeps the Active status', async () => {
+      canWrite.set(true);
+      await management();
+      call('onRedesignFiltersChange', { sort: VoteSort.LOWEST_TURNOUT });
+      await settle();
+      expect(read<{ sort: VoteSort }>('filters').sort).toBe(VoteSort.LOWEST_TURNOUT);
+
+      activeLens.set('me');
+      await settle();
+
+      expect(read('filters')).toMatchObject({ status: PollStatus.ACTIVE, sort: VoteSort.CLOSING_SOONEST });
     });
 
     it('resets Drafts and the list filter when management access disappears', async () => {

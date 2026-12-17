@@ -10,11 +10,12 @@ import {
   VOTE_DEADLINE_GROUP,
   VOTE_DEADLINE_TONE,
   VOTE_LIST_OPEN_VOTED_LABEL,
+  VOTE_LIST_QUORUM_TONE,
   VOTE_LIST_ROW_ACTION,
   VOTE_LIST_ROW_MIDDLE_KIND,
   VOTE_STATUS_GROUP,
 } from '../constants/vote.constants';
-import { PollStatus, VoteResponseStatus, VoteSort } from '../enums/poll.enum';
+import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '../enums/poll.enum';
 import type {
   Vote,
   VoteListGroupingContext,
@@ -301,7 +302,7 @@ describe('getVoteListRowMiddle (#7101)', () => {
   const counted = { num_response_received: 3, total_voting_request_invitations: 9 };
   const middle = (row: Vote, meLens: boolean, timeZone = 'UTC'): VoteListRowMiddle =>
     getVoteListRowMiddle(row, computeVoteRowParticipation(row), meLens, timeZone);
-  const plain = { percent: null, ariaLabel: null };
+  const plain = { percent: null, ariaLabel: null, quorum: null };
 
   it.each([
     ['Me lens', true],
@@ -369,6 +370,7 @@ describe('getVoteListRowMiddle (#7101)', () => {
       secondary: null,
       percent: 33,
       ariaLabel: 'Turnout: 3 of 9 voted, 33%',
+      quorum: null,
     });
   });
 
@@ -403,6 +405,71 @@ describe('getVoteListRowMiddle (#7101)', () => {
       primary: 'Counting invitations…',
       secondary: null,
     });
+  });
+});
+
+describe('getVoteListRowMiddle quorum progress (#6781)', () => {
+  // The design's rows: 9 of 14 at a 67% quorum, closing within three days.
+  const managed = (overrides: Partial<Vote> = {}): Vote =>
+    vote({
+      poll_type: PollType.MAJORITY,
+      quorum_percentage: 67,
+      num_response_received: 9,
+      total_voting_request_invitations: 14,
+      writer: true,
+      ...overrides,
+    });
+  // null stands for "no nowMs": a default parameter would replace an explicit undefined with NOW.
+  const middle = (row: Vote, meLens = false, nowMs: number | null = NOW): VoteListRowMiddle =>
+    getVoteListRowMiddle(row, computeVoteRowParticipation(row), meLens, 'UTC', false, nowMs ?? undefined);
+
+  it('shows an amber "more for quorum" label for a managed vote below quorum that closes within three days', () => {
+    expect(middle(managed())).toEqual({
+      kind: VOTE_LIST_ROW_MIDDLE_KIND.TURNOUT,
+      primary: '9 of 14 voted',
+      secondary: null,
+      percent: (9 / 14) * 100,
+      ariaLabel: '9 of 14 voted. Quorum 67%: 1 more for quorum',
+      quorum: { label: '1 more for quorum', tone: VOTE_LIST_QUORUM_TONE.LOW, markerPercent: 67, markerTitle: 'Quorum 67%' },
+    });
+  });
+
+  it('keeps the fill below a quorum that rounded turnout would reach', () => {
+    const view = middle(managed({ num_response_received: 2, total_voting_request_invitations: 3 }));
+    expect(view.percent).toBeCloseTo(66.67);
+    expect(view.quorum).toMatchObject({ label: '1 more for quorum', markerPercent: 67 });
+    expect(view.ariaLabel).toBe('2 of 3 voted. Quorum 67%: 1 more for quorum');
+  });
+
+  it('keeps the default tone below quorum when the vote closes in three days or more', () => {
+    const row = managed({ end_time: iso(NOW + 3 * DAY) });
+    expect(middle(row).quorum).toEqual({ label: '1 more for quorum', tone: VOTE_LIST_QUORUM_TONE.DEFAULT, markerPercent: 67, markerTitle: 'Quorum 67%' });
+  });
+
+  it('turns green with "Quorum met" once turnout reaches the quorum', () => {
+    const row = managed({ num_response_received: 17, total_voting_request_invitations: 22, quorum_percentage: 50 });
+    expect(middle(row)).toMatchObject({
+      ariaLabel: '17 of 22 voted. Quorum 50%: Quorum met',
+      quorum: { label: 'Quorum met', tone: VOTE_LIST_QUORUM_TONE.MET, markerPercent: 50, markerTitle: 'Quorum 50%' },
+    });
+  });
+
+  it.each([
+    ['the Me lens', managed({ response_status: VoteResponseStatus.AWAITING_RESPONSE }), true, NOW],
+    ['a Me lens row with an unknown response', managed(), true, NOW],
+    ['a vote the viewer cannot manage', managed({ writer: false }), false, NOW],
+    ['a vote with no writer decoration', managed({ writer: undefined }), false, NOW],
+    ['a call without nowMs', managed(), false, null],
+    ['a Majority vote without a quorum', managed({ quorum_percentage: undefined }), false, NOW],
+    ['a Majority vote with an unusable quorum', managed({ quorum_percentage: 0 }), false, NOW],
+    ['a Plurality vote', managed({ poll_type: PollType.GENERIC }), false, NOW],
+    ['a closed vote', managed({ status: PollStatus.ENDED }), false, NOW],
+  ])('never shows quorum for %s', (_case, row, meLens, nowMs) => {
+    expect(middle(row, meLens, nowMs).quorum).toBeNull();
+  });
+
+  it('keeps the plain turnout label when the vote has no quorum', () => {
+    expect(middle(managed({ quorum_percentage: undefined })).ariaLabel).toBe('Turnout: 9 of 14 voted, 64%');
   });
 });
 

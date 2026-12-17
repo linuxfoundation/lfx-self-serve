@@ -94,29 +94,52 @@
     class="col-start-1 row-start-2 flex min-w-0 flex-col gap-[6px] @[861px]:col-start-2 @[861px]:row-start-1"
     [attr.data-testid]="'votes-participation-' + row.uid">
     @if (middle.primary) {
-      <span
-        class="inline-flex items-center gap-[6px] text-[12px] tabular-nums"
-        [class]="middleToneClass()"
-        [attr.data-testid]="'votes-participation-label-' + row.uid">
-        @if (middle.kind === middleKind.VOTED) {
-          <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+      <!-- Design .lbl: turnout on the left, the quorum label (#6781) on the right; wraps rather than overlaps on narrow rows. -->
+      <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-[8px] gap-y-[2px]">
+        <span
+          class="inline-flex items-center gap-[6px] text-[12px] tabular-nums"
+          [class]="middleToneClass()"
+          [attr.data-testid]="'votes-participation-label-' + row.uid">
+          @if (middle.kind === middleKind.VOTED) {
+            <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+          }
+          {{ middle.primary }}
+        </span>
+        @if (middle.quorum; as quorum) {
+          <span class="text-[12px] tabular-nums" [class]="quorumLabelClass()" [attr.data-testid]="'votes-quorum-label-' + row.uid">{{ quorum.label }}</span>
         }
-        {{ middle.primary }}
-      </span>
+      </div>
     }
     @if (middle.secondary) {
       <span class="text-[11px] text-gray-500" [attr.data-testid]="'votes-participation-secondary-' + row.uid">{{ middle.secondary }}</span>
     }
     @if (middle.percent !== null) {
+      <!-- No overflow-hidden: the quorum marker reaches past the track (design .bar). The quorum tooltip (#6781) sits on the bar,
+           focusable only when it has one, so keyboard users can read it as well as mouse users. A tap opens the vote, like the row's other
+           tooltip notes; the visible quorum label carries the count. -->
       <div
-        class="h-[6px] w-full overflow-hidden rounded-full bg-gray-100"
+        class="relative h-[6px] w-full rounded-full bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
         role="progressbar"
         [attr.aria-valuenow]="middle.percent"
         aria-valuemin="0"
         aria-valuemax="100"
-        [attr.aria-label]="middle.ariaLabel"
+        [attr.aria-label]="middle.quorum ? 'Turnout' : middle.ariaLabel"
+        [attr.aria-valuetext]="middle.quorum ? middle.ariaLabel : null"
+        [pTooltip]="middle.quorum?.markerTitle"
+        [tooltipDisabled]="!middle.quorum"
+        tooltipPosition="top"
+        tooltipEvent="both"
+        [attr.tabindex]="middle.quorum ? 0 : null"
         [attr.data-testid]="'votes-participation-bar-' + row.uid">
-        <div class="h-full rounded-full bg-blue-500" [style.width.%]="middle.percent"></div>
+        <div class="h-full rounded-full" [class]="barFillClass()" [style.width.%]="middle.percent"></div>
+        @if (middle.quorum; as quorum) {
+          <!-- The marker is decorative; the progressbar's accessible value and tooltip describe the quorum. -->
+          <span
+            class="absolute -bottom-[3px] -top-[3px] w-[2px] rounded-[1px] bg-gray-700"
+            aria-hidden="true"
+            [style.left]="'calc(' + quorum.markerPercent + '% - 1px)'"
+            [attr.data-testid]="'votes-quorum-marker-' + row.uid"></span>
+        }
       </div>
     }
   </div>

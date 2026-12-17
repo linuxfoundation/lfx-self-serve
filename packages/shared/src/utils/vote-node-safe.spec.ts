@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { PollStatus } from '../enums/poll.enum';
+import { PollStatus, PollType } from '../enums/poll.enum';
 import type { Vote } from '../interfaces/poll.interface';
 
 // Plain Node, no Angular setup: loading either module must never reach Angular or date-fns. Both are mocked to throw on import.
@@ -17,12 +17,13 @@ vi.mock('date-fns', () => {
   throw new Error('date-fns must not be imported by the Node-safe vote utils');
 });
 
-const NODE_SAFE_FILES = ['vote-participation.utils.ts', 'vote-results.utils.ts', 'majority-results.utils.ts'];
+const NODE_SAFE_FILES = ['vote-participation.utils.ts', 'vote-results.utils.ts', 'majority-results.utils.ts', 'vote-quorum.utils.ts'];
 
 describe('Node-safe vote utils', () => {
   it('load without @angular/forms or date-fns', async () => {
     const participation = await import('./vote-participation.utils');
     const results = await import('./vote-results.utils');
+    const quorum = await import('./vote-quorum.utils');
 
     const vote: Vote = {
       uid: 'vote-uid',
@@ -36,6 +37,7 @@ describe('Node-safe vote utils', () => {
 
     expect(participation.computeVoteRowParticipation(vote).percent).toBe(50);
     expect(results.votePermalinkPath('abc')).toBe('/votes/abc');
+    expect(quorum.getVoteQuorumProgress({ ...vote, poll_type: PollType.MAJORITY, quorum_percentage: 50 }, Date.parse('2026-05-01T00:00:00Z'))?.met).toBe(true);
   });
 
   it.each(NODE_SAFE_FILES)('%s has no @angular or date-fns import', (file) => {

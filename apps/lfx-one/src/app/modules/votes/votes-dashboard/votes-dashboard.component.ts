@@ -14,6 +14,7 @@ import { PollStatus, VOTE_LABEL, VOTES_PAGE_WALK_LIMIT } from '@lfx-one/shared';
 import {
   MY_VOTES_STATS_WINDOW_DAYS,
   VOTE_INVITATION_COUNT_REFRESH_MS,
+  VOTE_MANAGER_SORT_OPTIONS,
   VOTE_SORT_DEFAULT_BY_TAB,
   VOTE_STATUS_COUNT_TRACK_MAX,
   VOTES_MANAGEMENT_LIST_TABS,
@@ -187,19 +188,35 @@ export class VotesDashboardComponent {
 
   // === Lens ===
   protected readonly isMeLens: Signal<boolean> = computed(() => this.lensService.activeLens() === 'me');
+  protected readonly project: Signal<ProjectContext | null> = this.initProject();
+  private readonly managementCommittees: Signal<Committee[]> = this.initManagementCommittees();
   /** Drafts and Create vote: project and foundation lenses only, for writers (same gate as the existing header). */
   protected readonly canManageVotes: Signal<boolean> = computed(() => !this.isMeLens() && this.canWrite());
+  /** Scoped group writer flags are independent of the current list page and do not grant Create or Draft access. */
+  protected readonly canSortByLowestTurnout = computed(() => {
+    const tab = this.redesignTab();
+    if (this.isMeLens() || (tab !== 'active' && tab !== 'all')) return false;
+    const uid = this.project()?.uid;
+    // canWrite still reflects the previous project while the destination is loading.
+    const scopedProjectWriter = !!uid && this.canManageVotes() && this.projectContextService.activeProject()?.uid === uid;
+    return scopedProjectWriter || this.managementCommittees().some((committee) => committee.writer === true);
+  });
   protected readonly personaLoaded = this.personaService.personaLoaded;
   public showFoundationFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasBoardRole() && this.foundationOptions().length > 1);
   public showProjectFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasProjectRole() && this.projectOptions().length > 1);
 
   // === Filter State ===
   // Starts on Active, and on Active's default sort, so the first management list/count requests match the selected tab.
-  protected readonly filters = linkedSignal<{ redesign: boolean; tab: VotesListTab }, VoteFilterState>({
-    source: () => ({ redesign: this.redesign(), tab: this.redesignTab() }),
-    computation: ({ redesign, tab }, previous) => {
+  protected readonly filters = linkedSignal<{ redesign: boolean; tab: VotesListTab; lowestTurnout: boolean }, VoteFilterState>({
+    source: () => ({ redesign: this.redesign(), tab: this.redesignTab(), lowestTurnout: this.canSortByLowestTurnout() }),
+    computation: ({ redesign, tab, lowestTurnout }, previous) => {
       const state = previous?.value ?? { search: '', status: PollStatus.ACTIVE, group: null, pollType: null, sort: VoteSort.CLOSING_SOONEST };
-      return redesign ? this.withStatusTab(state, tab === 'needs-vote' ? PollStatus.ACTIVE : tab) : state;
+      if (!redesign) return state;
+      const statusTab = tab === 'needs-vote' ? PollStatus.ACTIVE : tab;
+      const next = this.withStatusTab(state, statusTab);
+      // Open → Needs your vote keeps Active status, so reset Lowest turnout explicitly when it is no longer offered.
+      if (!lowestTurnout && next.sort === VoteSort.LOWEST_TURNOUT) return { ...next, sort: VOTE_SORT_DEFAULT_BY_TAB[statusTab] ?? VoteSort.CLOSING_SOONEST };
+      return next;
     },
     equal: (a, b) =>
       a.search === b.search &&
@@ -215,7 +232,6 @@ export class VotesDashboardComponent {
   private pageTokens: string[] = [];
 
   // === Computed Signals ===
-  protected readonly project: Signal<ProjectContext | null> = this.initProject();
   protected readonly searchQuery: Signal<string> = this.initSearchQuery();
   protected readonly groupOptions: Signal<{ label: string; value: string | null }[]> = this.initGroupOptions();
   protected readonly isManagementVotesLens = computed(() => ['project', 'foundation'].includes(this.lensService.activeLens()) && !!this.project()?.uid);
@@ -509,6 +525,7 @@ export class VotesDashboardComponent {
 
   /** The redesign toolbar's search, Group, Voting Type and Sort; the dashboard owns the filter state in the redesign. */
   protected onRedesignFiltersChange(patch: Partial<Pick<VoteFilterState, 'search' | 'groups' | 'pollType' | 'sort'>>): void {
+    if (patch.sort === VoteSort.LOWEST_TURNOUT && !this.canSortByLowestTurnout()) return;
     this.pageTokens = [];
     this.currentFirst.set(0);
     this.filters.update((state) => ({ ...state, ...patch, search: (patch.search ?? state.search).trim() }));
@@ -711,31 +728,34 @@ export class VotesDashboardComponent {
     return computed(() => this.filters().search.trim());
   }
 
-  private initGroupOptions(): Signal<{ label: string; value: string | null }[]> {
-    const project$ = toObservable(this.project);
-    const lens$ = toObservable(this.lensService.activeLens);
-
-    const managementOptions = toSignal(
-      combineLatest([project$, lens$]).pipe(
-        switchMap(([project, lens]) => {
-          if (lens === 'me' || !project?.uid) {
-            return of([]);
-          }
-          return this.committeeService.getCommitteesByProject(project.uid).pipe(catchError(() => of([])));
-        }),
-        map((committees: Committee[]) => {
-          const options: { label: string; value: string | null }[] = [{ label: 'All Groups', value: null }];
-          const sorted = [...committees].sort((a, b) => a.name.localeCompare(b.name));
-          for (const committee of sorted) {
-            options.push({ label: committee.name, value: committee.name });
-          }
-          return options;
+  private initManagementCommittees(): Signal<Committee[]> {
+    const projectUid = computed(() => (this.isMeLens() ? null : (this.project()?.uid ?? null)));
+    const result = toSignal(
+      toObservable(projectUid).pipe(
+        switchMap((uid) => {
+          if (!uid) return of(null);
+          return this.committeeService.getCommitteesByProject(uid).pipe(
+            map((committees) => ({ uid, committees })),
+            catchError(() => of(null)),
+            startWith(null)
+          );
         })
       ),
-      { initialValue: [{ label: 'All Groups', value: null }] }
+      { initialValue: null }
     );
+    // Don't use a previous scope's writer flags before the replacement request starts or completes.
     return computed(() => {
-      if (!this.isMeLens()) return managementOptions();
+      const snapshot = result();
+      return snapshot?.uid === projectUid() ? snapshot.committees : [];
+    });
+  }
+
+  private initGroupOptions(): Signal<{ label: string; value: string | null }[]> {
+    return computed(() => {
+      if (!this.isMeLens()) {
+        const sorted = [...this.managementCommittees()].sort((a, b) => a.name.localeCompare(b.name));
+        return [{ label: 'All Groups', value: null }, ...sorted.map(({ name }) => ({ label: name, value: name }))];
+      }
       const names = new Set<string>();
       for (const vote of this.filteredMyVotes()) {
         if (vote.committee_name?.trim()) names.add(vote.committee_name);
@@ -836,7 +856,7 @@ export class VotesDashboardComponent {
     // in-flight first fetch and re-issued it; observed in the network log as duplicate aborted
     // GET /api/votes requests on arrival, GH-2826).
     let previousScope: string | undefined;
-    let previousStatus: PollStatus | null | undefined;
+    let previousFilters: VoteFilterState | undefined;
 
     return toSignal(
       combineLatest([scope$, this.fetch$]).pipe(
@@ -855,15 +875,15 @@ export class VotesDashboardComponent {
             this.currentFirst.set(0);
           }
         }),
-        // A status change with no click behind it (e.g. Drafts falling back to Open when management
-        // access disappears) must not reuse the previous status's cursor or page offset. Kept apart
-        // from the scope reset above so it never clears the closing-only shortcut that sets the status.
+        // A tab or sort reset without a click (e.g. after access changes) must not reuse
+        // the old order's cursor or offset. Keep this apart from the scope reset above
+        // so it does not clear the closing-only shortcut that sets the status.
         tap(([{ filters: filterState }]) => {
-          if (previousStatus !== undefined && filterState.status !== previousStatus) {
+          if (previousFilters && (filterState.status !== previousFilters.status || filterState.sort !== previousFilters.sort)) {
             this.pageTokens = [];
             this.currentFirst.set(0);
           }
-          previousStatus = filterState.status;
+          previousFilters = filterState;
         }),
         switchMap(([{ project, filters: filterState, lens }]) => {
           const silent = this.backgroundRefresh;
@@ -955,18 +975,22 @@ export class VotesDashboardComponent {
               if (selectedTab !== (filterState.status ?? 'all') || this.filters().sort !== filterState.sort) return EMPTY;
               // Project and lens switches likewise land before toObservable cancels this request.
               if (this.project()?.uid !== project.uid || this.lensService.activeLens() !== lens) return EMPTY;
-              // Mixed-version rollouts can route a new browser to a server without this sort.
-              // Change the visible selection too; never label a deadline-sorted page Recently closed.
+              // Mixed-version rollouts can route a new browser to a server without this sort (Recently closed, #6939;
+              // Lowest turnout, #6781). Change the visible selection too; never label a page by a sort it was not given.
+              const fallbackSort = this.rolloutFallbackSort(filterState.sort);
               if (
-                filterState.sort === VoteSort.RECENTLY_CLOSED &&
+                fallbackSort &&
                 error instanceof HttpErrorResponse &&
                 error.status === 400 &&
                 error.error?.code === 'VALIDATION_ERROR' &&
                 Array.isArray(error.error.errors) &&
                 error.error.errors.some((validation: ValidationError) => validation.field === 'sort' && validation.code === 'FIELD_VALIDATION_ERROR')
               ) {
-                this.onFiltersChange({ ...this.filters(), sort: VoteSort.CLOSING_LATEST });
-                void this.liveAnnouncer.announce('Recently closed is unavailable. Votes sorted by Closing latest.', 'polite');
+                this.onFiltersChange({ ...this.filters(), sort: fallbackSort });
+                void this.liveAnnouncer.announce(
+                  `${this.sortLabel(filterState.sort)} is unavailable. Votes sorted by ${this.sortLabel(fallbackSort)}.`,
+                  'polite'
+                );
                 return EMPTY;
               }
               this.loading.set(false);
@@ -980,6 +1004,18 @@ export class VotesDashboardComponent {
       ),
       { initialValue: [] }
     );
+  }
+
+  /** The sort an older server falls back to when it rejects a newer sort key: Closing latest for Recently closed, Closing soonest for Lowest turnout. */
+  private rolloutFallbackSort(sort: VoteSort | undefined): VoteSort | null {
+    if (sort === VoteSort.RECENTLY_CLOSED) return VoteSort.CLOSING_LATEST;
+    if (sort === VoteSort.LOWEST_TURNOUT) return VoteSort.CLOSING_SOONEST;
+    return null;
+  }
+
+  /** A sort's Sort menu label, e.g. "Lowest turnout". */
+  private sortLabel(sort: VoteSort | undefined): string {
+    return VOTE_MANAGER_SORT_OPTIONS.find((option) => option.value === sort)?.label ?? '';
   }
 
   /**

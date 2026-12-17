@@ -7,6 +7,7 @@ import type {
   VOTE_DEADLINE_TONE,
   VOTE_DETAIL_SUMMARY_CARD_ACTIONS,
   VOTE_LIST_ROW_ACTION,
+  VOTE_LIST_QUORUM_TONE,
   VOTE_LIST_ROW_MIDDLE_KIND,
   VOTE_STATUS_GROUP,
 } from '../constants/vote.constants';
@@ -32,6 +33,25 @@ export interface VoteSummary {
   closing_soon: number;
   /** RFC3339 snapshot used to evaluate the closing window. */
   as_of: string;
+  /**
+   * Open votes below their quorum that close within `VOTE_DEADLINE_SOON_DAYS` of `as_of` (#6781), closing soonest first.
+   * @description Only votes the caller can manage (per-vote writer access) are listed, so the next-step banner (#6223) can name them.
+   */
+  below_quorum_closing_soon: VoteBelowQuorumSummary[];
+}
+
+/** One open vote below its quorum that closes soon (#6781), as listed by `GET /api/votes/summary`. */
+export interface VoteBelowQuorumSummary {
+  uid: string;
+  name: string;
+  /** The vote's deadline as indexed (RFC3339) */
+  end_time: string;
+  /** The vote's quorum, a percentage of invited voters */
+  quorum_percentage: number;
+  /** More responses needed to reach the quorum, as the vote detail page counts them */
+  votes_needed: number;
+  /** Invited voters who have not responded yet */
+  not_responded: number;
 }
 
 /**
@@ -425,6 +445,23 @@ export interface VoteListRowMiddle {
   percent: number | null;
   /** Screen-reader label of the turnout bar, or null */
   ariaLabel: string | null;
+  /** Quorum progress on the turnout bar (#6781), set only for an open Majority vote with a quorum that the viewer manages */
+  quorum: VoteListRowQuorum | null;
+}
+
+/** Colour tone of a votes-list row's quorum label and turnout bar (#6781), derived from `VOTE_LIST_QUORUM_TONE`. */
+export type VoteListQuorumTone = (typeof VOTE_LIST_QUORUM_TONE)[keyof typeof VOTE_LIST_QUORUM_TONE];
+
+/** Quorum progress shown on a redesigned votes-list row's turnout bar (#6781). */
+export interface VoteListRowQuorum {
+  /** "N more for quorum" or "Quorum met" */
+  label: string;
+  /** Amber (low) when below quorum and closing soon, green (met) once reached, otherwise default */
+  tone: VoteListQuorumTone;
+  /** Where the quorum marker sits on the bar (0-100) */
+  markerPercent: number;
+  /** Marker tooltip, e.g. "Quorum 67%" */
+  markerTitle: string;
 }
 
 /** Primary action of a redesigned votes-list row (#7201), derived from `VOTE_LIST_ROW_ACTION`. */
@@ -1278,6 +1315,31 @@ export interface VoteMajorityRules {
   quorumPercentage: number | null;
   /** Share of option votes the leader needs, or `null` for plurality */
   winningThresholdPercentage: number | null;
+}
+
+/**
+ * Live quorum progress of an open Majority vote (#6781), from its indexed counts.
+ * @description `votersNeeded` is the vote detail page's `computeMajorityQuorumStatus` count for the same responses and invited total.
+ */
+export interface VoteQuorumProgress {
+  /** Required turnout percentage */
+  required: number;
+  /** Display turnout percentage, capped like other participation figures */
+  turnoutPercent: number;
+  /** Turnout has reached the quorum */
+  met: boolean;
+  /** More responses needed to reach the quorum; 0 once met */
+  votersNeeded: number;
+  /** Responses received, abstentions included */
+  responses: number;
+  /** Invited electorate */
+  invited: number;
+  /** Invited voters who have not responded yet */
+  notResponded: number;
+  /** The deadline is less than `VOTE_DEADLINE_SOON_DAYS` away (an overdue but still open vote included) */
+  closingSoon: boolean;
+  /** Below quorum and closing soon */
+  atRisk: boolean;
 }
 
 /** Turnout against a Majority vote's quorum (#6392). */

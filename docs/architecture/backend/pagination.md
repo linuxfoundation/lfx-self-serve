@@ -78,14 +78,20 @@ public async getVotesUpstreamPage(
 
 The `page_token` from the query service passes through unchanged.
 
-> **Exception (GH-1558, #6568, #6939):** the route-mounted `VoteService.getVotes` (`GET /api/votes`) is _not_ a
+> **Exception (GH-1558, #6568, #6939, #6781):** the route-mounted `VoteService.getVotes` (`GET /api/votes`) is _not_ a
 > passthrough. It drains the full filtered set with `fetchAllQueryResources`, normalizes and filters
 > it, sorts **before** slicing the requested page, and emits its own opaque `offset:<n>` page_token.
 > The optional BFF-only `sort` accepts exactly one of `closing_soonest`, `closing_latest`,
-> `recently_closed`, `created_newest`, or `created_oldest`; invalid values are rejected before
+> `recently_closed`, `created_newest`, `created_oldest`, or `lowest_turnout`; invalid values are rejected before
 > upstream work and the key is never forwarded to the query service. A supplied key uses shared
 > `compareVotesBySort`; `recently_closed` prefers `early_end_time` and trusts a past `end_time`
 > against one `now` per request, so all comparisons within that request use the same cutoff.
+> `lowest_turnout` (#6781) puts active votes with known counts against a positive electorate first, by exact response
+> rate ascending (ties closing soonest), then every other vote in `closing_soonest` order. The BFF accepts it from any
+> caller, since it only orders rows the caller can already see. In the redesigned Project and Foundation lists, Active and All offer
+> it to project writers and writers of a group in the active scope. The previous project's writer grant does not carry over
+> while the new project loads. This does not grant Create or Draft access.
+> An older server's `400` on this key falls back to Closing soonest with an announcement, as `recently_closed` falls back to Closing latest.
 > The response carries that cutoff as `sort_as_of` (epoch milliseconds). Dashboard and table
 > overlays reuse it and preserve server order on untouched pages; a legacy response without
 > a cutoff is not locally re-sorted under `recently_closed`. Closure fields must contain complete
@@ -104,11 +110,24 @@ The `page_token` from the query service passes through unchanged.
 ### Management vote summaries, status-tab counts, and closing-only lists
 
 `GET /api/votes/summary` accepts exactly one nonempty `parent=project:<uid>` and an optional
-nonempty `group` committee name. Other keys and repeated values are rejected. Accepted Group
-names are trimmed before the caller-authorized indexed scan uses `committee_name:<group>`.
-The endpoint returns `{ active_votes, closing_soon, as_of }`. No invitation lookup or project enrichment
-is needed. Search, status, Voting Type, and pagination never affect these totals; foundation scope is the
-selected foundation's project UID, not an expansion into descendants.
+`group` committee name, repeated for up to `VOTE_GROUP_FILTER_MAX` names (#6781) with the same validation as
+status-counts. Other keys and a repeated `parent` are rejected. Accepted Group names are trimmed and de-duplicated,
+then `buildVoteGroupFilterClauses` scopes the caller-authorized indexed scan: one name sends `filters`
+(`committee_name:<group>`), several send `filters_or`, the same clauses as a multi-group list.
+The endpoint returns `{ active_votes, closing_soon, as_of, below_quorum_closing_soon }`. No invitation lookup or
+project enrichment is needed. Search, status, Voting Type, and pagination never affect these totals; foundation
+scope is the selected foundation's project UID, not an expansion into descendants.
+
+`below_quorum_closing_soon` (#6781) lists the open Majority votes with a quorum whose indexed turnout is below it and
+whose `end_time` is less than `VOTE_DEADLINE_SOON_DAYS` (a rolling 72 hours) after `as_of`, overdue-but-open votes
+included. Each entry is `{ uid, name, end_time, quorum_percentage, votes_needed, not_responded }`, closing soonest first.
+The rule is the shared `isVoteBelowQuorumClosingSoon`, which the redesigned list also uses to turn rows amber, and
+`votes_needed` is the detail page's `computeMajorityQuorumStatus` count. Only votes the caller can manage are listed:
+one batched `addAccessToResources(req, candidates, 'vote')` writer check runs on those candidates alone (none when
+there are no candidates), and a failed check counts as no access. Votes whose index rows lack a valid whole-number
+`quorum_percentage` from 1 to 100 never appear; the redesigned row falls back to plain turnout. Index rows can lack
+the field before voting-service v0.4.0 or until they are reindexed. The next-step banner (#6223) will consume this list;
+the redesigned page does not request the summary yet.
 
 `GET /api/votes?closing_soon=true` applies the shared active/deadline predicate to the complete
 normalized set **before** sorting and slicing. This BFF-only flag accepts a single `true` or

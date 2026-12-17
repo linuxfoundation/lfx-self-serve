@@ -98,7 +98,7 @@ describe('VotesDashboardComponent personal summary', () => {
         { provide: CommitteeService, useValue: { getCommitteesByProject: vi.fn(() => of([])) } },
         { provide: LensService, useValue: { activeLens } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true), hasBoardRole: signal(true), hasProjectRole: signal(true) } },
-        { provide: ProjectContextService, useValue: { activeContext, canWrite } },
+        { provide: ProjectContextService, useValue: { activeContext, activeProject: activeContext, canWrite } },
         { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: MailingListService, useValue: {} },
@@ -559,7 +559,9 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(rows()).toEqual(['first-page']);
     vi.mocked(service.getVotesByProjectPaginated).mockClear();
     vi.mocked(service.getVotesCountByProject).mockClear();
-    vi.mocked(service.getVotesSummaryByProject).mockReturnValueOnce(of({ active_votes: 0, closing_soon: 0, as_of: new Date(NOW).toISOString() }));
+    vi.mocked(service.getVotesSummaryByProject).mockReturnValueOnce(
+      of({ active_votes: 0, closing_soon: 0, as_of: new Date(NOW).toISOString(), below_quorum_closing_soon: [] })
+    );
     element('votes-management-summary-retry')!.querySelector('button')!.click();
     await settle();
     expect(dashboard['managementVoteStatCards']().map((card) => card.value)).toEqual([0, 0]);
@@ -577,7 +579,7 @@ describe('VotesDashboardComponent personal summary', () => {
     activeContext.set({ uid: 'project-b', name: 'Synthetic B', slug: 'synthetic-b' });
     await settle();
     expect(old.observers).toHaveLength(0);
-    old.next({ active_votes: 99, closing_soon: 99, as_of: new Date(NOW).toISOString() });
+    old.next({ active_votes: 99, closing_soon: 99, as_of: new Date(NOW).toISOString(), below_quorum_closing_soon: [] });
     expect(dashboard['managementSummary']()?.active_votes).toBe(20);
     await selectSummary('closing-soon');
     dashboard['onPageChange']({ first: 10, rows: 10 });

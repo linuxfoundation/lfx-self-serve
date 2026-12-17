@@ -27,6 +27,7 @@
           [groupOptions]="groupOptions()"
           [pollType]="filters().pollType ?? null"
           [sort]="filters().sort ?? defaultSort"
+          [offerLowestTurnout]="canSortByLowestTurnout()"
           (searchChange)="onRedesignFiltersChange({ search: $event })"
           (groupsChange)="onRedesignFiltersChange({ groups: $event })"
           (pollTypeChange)="onRedesignFiltersChange({ pollType: $event })"

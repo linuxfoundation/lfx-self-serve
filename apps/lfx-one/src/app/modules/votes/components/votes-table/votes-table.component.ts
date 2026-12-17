@@ -961,7 +961,7 @@ export class VotesTableComponent {
         return {
           row,
           isNew: isVoteNew(row, nowMs),
-          middle: getVoteListRowMiddle(row, row.participation, meLens, timeZone, ballotReadOnly),
+          middle: getVoteListRowMiddle(row, row.participation, meLens, timeZone, ballotReadOnly, nowMs),
           deadline: getVoteDeadlineLabel(row, nowMs, timeZone),
           deadlineDate: formatVoteListDeadlineDate(deadlineMs, timeZone),
           deadlineAt: deadlineMs === null ? null : new Date(deadlineMs).toISOString(),

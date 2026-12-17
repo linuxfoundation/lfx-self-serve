@@ -6,9 +6,9 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { PollStatus } from '@lfx-one/shared';
-import { VOTE_DEADLINE_TONE, VOTE_LIST_ROW_ACTION, VOTE_LIST_ROW_MIDDLE_KIND } from '@lfx-one/shared/constants';
+import { VOTE_DEADLINE_TONE, VOTE_LIST_QUORUM_TONE, VOTE_LIST_ROW_ACTION, VOTE_LIST_ROW_MIDDLE_KIND } from '@lfx-one/shared/constants';
 import { PollType, VoteRowParticipationState } from '@lfx-one/shared/enums';
-import { GroupLinkState, VoteDeadlineTone, VoteListRowMiddle, VoteListRowView, VoteTableRow } from '@lfx-one/shared/interfaces';
+import { GroupLinkState, VoteDeadlineTone, VoteListQuorumTone, VoteListRowMiddle, VoteListRowView, VoteTableRow } from '@lfx-one/shared/interfaces';
 import { Tooltip } from 'primeng/tooltip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,6 +46,7 @@ const middle = (overrides: Partial<VoteListRowMiddle> = {}): VoteListRowMiddle =
   secondary: null,
   percent: null,
   ariaLabel: null,
+  quorum: null,
   ...overrides,
 });
 
@@ -208,6 +209,79 @@ describe('VoteListRowComponent', () => {
     expect(bar.getAttribute('aria-label')).toBe('Turnout: 3 of 9 voted, 33%');
     expect((bar.firstElementChild as HTMLElement).style.width).toBe('33%');
     expect(el('votes-participation-secondary-v1')).toBeNull();
+  });
+
+  describe('quorum progress (#6781)', () => {
+    const quorumMiddle = (tone: VoteListQuorumTone, label = '1 more for quorum'): VoteListRowMiddle =>
+      middle({
+        primary: '9 of 14 voted',
+        percent: 64,
+        ariaLabel: `9 of 14 voted. Quorum 67%: ${label}`,
+        quorum: { label, tone, markerPercent: 67, markerTitle: 'Quorum 67%' },
+      });
+
+    it('puts the quorum label beside the turnout and a marker at the quorum on the bar', async () => {
+      await render(rowView({ middle: quorumMiddle(VOTE_LIST_QUORUM_TONE.DEFAULT) }));
+
+      const label = el('votes-quorum-label-v1')!;
+      expect(label.textContent?.trim()).toBe('1 more for quorum');
+      expect(label.parentElement).toBe(el('votes-participation-label-v1')!.parentElement);
+      expect(label.parentElement!.classList).toContain('justify-between');
+
+      const bar = el('votes-participation-bar-v1')!;
+      const marker = el('votes-quorum-marker-v1')!;
+      expect(marker.parentElement).toBe(bar);
+      expect(marker.style.left).toBe('calc(67% - 1px)');
+      expect(marker.getAttribute('aria-hidden')).toBe('true');
+      // The 2px marker is decorative: the focusable bar carries the quorum tooltip instead.
+      expect(marker.hasAttribute('title')).toBe(false);
+      // The marker reaches past the 6px track, so the track must not clip it.
+      expect(bar.classList).toContain('relative');
+      expect(bar.classList).not.toContain('overflow-hidden');
+      expect(bar.getAttribute('aria-label')).toBe('Turnout');
+      expect(bar.getAttribute('aria-valuetext')).toBe('9 of 14 voted. Quorum 67%: 1 more for quorum');
+    });
+
+    it('shows the quorum tooltip on keyboard focus of the bar, not only on mouse hover', async () => {
+      await render(rowView({ middle: quorumMiddle(VOTE_LIST_QUORUM_TONE.DEFAULT) }));
+
+      const bar = el('votes-participation-bar-v1')!;
+      const directive = fixture.debugElement.query(By.css('[data-testid="votes-participation-bar-v1"]')).injector.get(Tooltip);
+      expect(bar.getAttribute('tabindex')).toBe('0');
+      expect(tooltip('votes-participation-bar-v1')).toBe('Quorum 67%');
+      expect(directive.disabled).toBe(false);
+      expect(directive.tooltipEvent).toBe('both');
+      bar.focus();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(bar);
+      expect(document.querySelector('[role="tooltip"]')?.textContent?.trim()).toBe('Quorum 67%');
+      bar.blur();
+      await fixture.whenStable();
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    });
+
+    it.each([
+      [VOTE_LIST_QUORUM_TONE.DEFAULT, '1 more for quorum', ['text-gray-500'], 'bg-blue-500'],
+      [VOTE_LIST_QUORUM_TONE.LOW, '1 more for quorum', ['font-medium', 'text-amber-700'], 'bg-amber-500'],
+      [VOTE_LIST_QUORUM_TONE.MET, 'Quorum met', ['text-gray-500'], 'bg-emerald-500'],
+    ])('colours a %s quorum label and bar fill', async (tone: VoteListQuorumTone, label, labelClasses, fillClass) => {
+      await render(rowView({ middle: quorumMiddle(tone, label) }));
+
+      expect(text('votes-quorum-label-v1')).toBe(label);
+      labelClasses.forEach((cls) => expect(el('votes-quorum-label-v1')!.classList).toContain(cls));
+      expect((el('votes-participation-bar-v1')!.firstElementChild as HTMLElement).classList).toContain(fillClass);
+    });
+
+    it('shows plain turnout with a blue fill and no quorum label or marker without quorum progress', async () => {
+      await render(rowView({ middle: middle({ percent: 33, ariaLabel: 'Turnout: 3 of 9 voted, 33%' }) }));
+
+      expect(el('votes-quorum-label-v1')).toBeNull();
+      expect(el('votes-quorum-marker-v1')).toBeNull();
+      expect((el('votes-participation-bar-v1')!.firstElementChild as HTMLElement).classList).toContain('bg-blue-500');
+      // Without a quorum the bar has nothing to reveal, so it stays out of the tab order.
+      expect(el('votes-participation-bar-v1')!.hasAttribute('tabindex')).toBe(false);
+      expect(fixture.debugElement.query(By.css('[data-testid="votes-participation-bar-v1"]')).injector.get(Tooltip).disabled).toBe(true);
+    });
   });
 
   it.each([

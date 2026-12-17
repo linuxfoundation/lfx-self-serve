@@ -4,8 +4,9 @@
 import { DOCUMENT } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, inject, input, linkedSignal, output, Signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { VOTE_GROUP_FILTER_MAX, VOTE_LABEL, VOTE_POLL_TYPE_FILTER_OPTIONS, VOTE_SORT_OPTIONS } from '@lfx-one/shared/constants';
+import { VOTE_GROUP_FILTER_MAX, VOTE_LABEL, VOTE_MANAGER_SORT_OPTIONS, VOTE_POLL_TYPE_FILTER_OPTIONS, VOTE_SORT_OPTIONS } from '@lfx-one/shared/constants';
 import { PollType, VoteSort } from '@lfx-one/shared/enums';
+import { VoteSortOption } from '@lfx-one/shared/interfaces';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiChipGroupComponent } from '@shared/uikit/chip/chip-group.component';
 import { UiChipComponent } from '@shared/uikit/chip/chip.component';
@@ -37,6 +38,8 @@ export class VotesToolbarComponent {
   public readonly groupOptions = input<{ label: string; value: string | null }[]>([]);
   public readonly pollType = input<PollType | null>(null);
   public readonly sort = input<VoteSort>(VoteSort.CLOSING_SOONEST);
+  /** The host decides whether Lowest turnout is available in this scope and tab (#6781). */
+  public readonly offerLowestTurnout = input(false);
 
   /** The typed search, 300ms after typing stops. */
   public readonly searchChange = output<string>();
@@ -49,7 +52,7 @@ export class VotesToolbarComponent {
   /** Select value standing for All Voting Types, which the filter keeps as null. */
   protected readonly allTypes = 'all';
   protected readonly pollTypeOptions = VOTE_POLL_TYPE_FILTER_OPTIONS;
-  protected readonly sortOptions = VOTE_SORT_OPTIONS;
+  protected readonly sortOptions: Signal<VoteSortOption[]> = computed(() => (this.offerLowestTurnout() ? VOTE_MANAGER_SORT_OPTIONS : VOTE_SORT_OPTIONS));
   protected readonly filterLabel = `Filter ${VOTE_LABEL.plural.toLowerCase()}`;
   protected readonly searchLabel = `Search ${VOTE_LABEL.plural.toLowerCase()}`;
   protected readonly sortLabel = `Sort ${VOTE_LABEL.plural.toLowerCase()}`;
