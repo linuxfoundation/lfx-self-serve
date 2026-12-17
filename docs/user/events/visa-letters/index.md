@@ -4,7 +4,7 @@ description: Request a visa support letter to help international attendees obtai
 audience: [all]
 product_area: Events
 tags: [events, visa-letters, visa, travel, attendance]
-last_updated: 2026-12-14
+last_updated: 2026-12-17
 intercom_collection: Events
 ---
 
@@ -56,9 +56,9 @@ Some letters are prepared by hand. If yours is one of them, **Download Letter** 
 
 A link to `/events?tab=visa-letters&event=<event id>` opens the Visa Letters tab and starts a request for that event. If you aren't eligible to request a letter for that event, the dialog stays on **Choose an Event** and a notification says **Event not found** — _We couldn't find that event among your eligible registered events — please choose it below._
 
-## Can't start a request?
+## Can't submit a request?
 
-If **New Letter Application** is disabled and a message says _Your account is missing the required Salesforce ID. Please contact support._, select **Contact Support** in the message. LFX support needs to fix your account before you can request a letter.
+**New Letter Application** is always available. If submitting your request shows _Your account is missing the required Salesforce ID. Please contact support._, select **Contact Support** in the message. LFX support needs to fix your account before your request can go through.
 
 ## Questions
 
