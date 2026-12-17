@@ -293,7 +293,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       googleAdsUrl: '',
     };
 
-    function renderRow(overrides: Record<string, unknown>, totals: Record<string, unknown> = {}): string[] {
+    function renderRow(overrides: Record<string, unknown>, totals: Record<string, unknown> = {}, response: Record<string, unknown> = {}): string[] {
       fixture.detectChanges();
       const instance = fixture.componentInstance as unknown as { monitorData: { set(v: unknown): void } };
       instance.monitorData.set({
@@ -302,6 +302,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
         campaigns: [{ ...base, ...overrides }],
         accountTotals: { budgetDay: 100, impressions: 1000, clicks: 40, spend: 25, conversions: 12.5, ...totals },
         actionItems: [],
+        ...response,
       });
       fixture.detectChanges();
       const row: HTMLElement = fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-row-0"]');
@@ -320,6 +321,34 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')?.textContent?.trim()).toBe('LFX: cncf');
       renderRow({});
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')).toBeNull();
+    });
+
+    it("offers Adopt only on a Google row created outside LFX on the project's own account, opening the adopt dialog (#7380)", () => {
+      const adopt = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"]');
+      const ownAccount = { accountId: '1234567890', ownConnectionAccountId: '123-456-7890' };
+      // Recorded by a project, or a project-scoped read (no provenance at all): nothing to adopt.
+      renderRow({ recordedProjectId: 'cncf' }, {}, ownAccount);
+      expect(adopt()).toBeNull();
+      renderRow({}, {}, ownAccount);
+      expect(adopt()).toBeNull();
+      // Another account than the project's own connected one, or no connected one: adoption would read elsewhere.
+      renderRow({ recordedProjectId: null }, {}, { accountId: '1234567890', ownConnectionAccountId: '9876543210' });
+      expect(adopt()).toBeNull();
+      renderRow({ recordedProjectId: null }, {}, { accountId: '1234567890' });
+      expect(adopt()).toBeNull();
+
+      renderRow({ recordedProjectId: null }, {}, ownAccount);
+      vi.mocked(TestBed.inject(DialogService).open).mockReturnValue({ onClose: of(true) } as never);
+      const getMonitorData = vi.mocked(TestBed.inject(CampaignService).getMonitorData);
+      getMonitorData.mockClear();
+      (fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"] button') as HTMLButtonElement).click();
+
+      expect(TestBed.inject(DialogService).open).toHaveBeenCalledWith(
+        CampaignAdoptDialogComponent,
+        expect.objectContaining({ data: expect.objectContaining({ projectSlug: 'tlf', platform: 'google-ads', platformCampaignId: '555' }) })
+      );
+      // Adopted: the read is refreshed so the row shows the project that now records it.
+      expect(getMonitorData).toHaveBeenCalled();
     });
 
     it('renders every figure of an unread row as a dash', () => {
@@ -2258,6 +2287,32 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(kw).toContain('$0.63');
       expect(el('keyword-row-0')?.querySelector('.bg-blue-100')?.textContent?.trim()).toBe('EXACT');
       expect(text('keyword-totals')).toContain('$25.00');
+    });
+
+    it('offers 60 and 90 days and says when Google keywords cover fewer (#7384)', async () => {
+      await setup({ viaCampaignService: false, platforms: {} });
+      service['getMonitorData'].mockReturnValue(of(googleMonitor));
+      service['getKeywords'].mockReturnValue(of(keywords));
+      (el('monitoring-range-90') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(el('monitoring-range-60')).not.toBeNull();
+      expect(service['getKeywords']).toHaveBeenLastCalledWith('cncf', 90);
+      expect(text('keyword-window-note')).toContain('last 30 days');
+    });
+
+    it('drops the keyword window note when the read for a new range fails (#7384)', async () => {
+      await setup({ viaCampaignService: false, platforms: {} });
+      service['getMonitorData'].mockReturnValue(of(googleMonitor));
+      service['getKeywords'].mockReturnValue(of({ ...keywords, days: 7 }));
+      (el('monitoring-range-7') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      service['getKeywords'].mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500, error: { error: 'boom' } })));
+      (el('monitoring-range-90') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      // The 7-day keywords still held are not the new pick's window, so no note claims they are.
+      expect(el('keyword-window-note')).toBeNull();
     });
 
     /**

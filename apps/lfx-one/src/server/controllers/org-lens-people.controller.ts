@@ -30,6 +30,7 @@ import { parseOrgEventsFilters } from '../helpers/org-events-filters.helper';
 import {
   assertPersonKey,
   parseContributorsEmployment,
+  parseContributorsMaintainers,
   parsePeopleTimeRange,
   readEventAttendeesTotal,
   withEventAttendeesTotal,
@@ -637,7 +638,7 @@ export class OrgLensPeopleController {
     }
   }
 
-  /** GET /api/orgs/:orgUid/lens/people/contributors?timeRange=30d|90d|365d|730d|all[&projectScope][&commitScope][&metric][&employment=current|former|all][&teamMembers=include|exclude][&orgScope=insights|all] — bundled rows + projects + stats + dropdown options for the Contributors tab (LFXV2-1874); `employment` omitted ⇒ everyone (lfx-self-serve#4627); `teamMembers` omitted ⇒ CDP team members excluded, the default (lfx-self-serve#4685); `orgScope` omitted ⇒ the Insights organization only (lfx-self-serve-ops#1219). */
+  /** GET /api/orgs/:orgUid/lens/people/contributors?timeRange=30d|90d|365d|730d|all[&projectScope][&commitScope][&metric][&employment=current|former|all][&teamMembers=include|exclude][&orgScope=insights|all][&maintainers=only] — bundled rows + projects + stats + dropdown options for the Contributors tab (LFXV2-1874); `employment` omitted ⇒ everyone (lfx-self-serve#4627); `teamMembers` omitted ⇒ CDP team members excluded, the default (lfx-self-serve#4685); `orgScope` omitted ⇒ the Insights organization only (lfx-self-serve-ops#1219); `maintainers=only` keeps people holding a maintainer role, omitted ⇒ everyone (lfx-self-serve#7359). */
   public async getContributors(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];
     const operation = 'get_org_lens_people_contributors';
@@ -649,6 +650,7 @@ export class OrgLensPeopleController {
       const employment = parseContributorsEmployment(getStringQueryParam(req, 'employment'), operation);
       const teamMembers = parseOrgTeamMembers(req, operation);
       const orgScope = parseOrgScope(req, operation);
+      const maintainers = parseContributorsMaintainers(getStringQueryParam(req, 'maintainers'), operation);
       const startTime = logger.startOperation(req, operation, {
         org_uid: orgUid,
         time_range: timeRange,
@@ -656,11 +658,12 @@ export class OrgLensPeopleController {
         commit_scope: filters.commitScope,
         metric: filters.metric,
         employment,
+        maintainers,
         team_members: teamMembers,
         org_scope: orgScope,
       });
 
-      const response = await this.contributorsService.getContributors(orgUid, timeRange, filters, employment, teamMembers, orgScope);
+      const response = await this.contributorsService.getContributors(orgUid, timeRange, filters, employment, teamMembers, orgScope, maintainers);
 
       logger.success(req, operation, startTime, {
         org_uid: orgUid,

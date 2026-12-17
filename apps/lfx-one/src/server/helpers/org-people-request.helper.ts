@@ -3,13 +3,15 @@
 
 import {
   DEFAULT_ORG_EMPLOYMENT,
+  DEFAULT_ORG_MAINTAINERS,
   DEFAULT_ORG_EVENTS_PARTICIPATION,
   ORG_EMPLOYMENT_OPTIONS,
+  ORG_MAINTAINERS_OPTIONS,
   ORG_LENS_TIME_RANGES,
   PERSON_KEY_PATTERN,
 } from '@lfx-one/shared/constants';
-import type { OrgAllEmployeesResponse, OrgEmploymentFilter, OrgLensTimeRange, OrgProjectScope } from '@lfx-one/shared/interfaces';
-import { isOrgLensTimeRange, normalizeLegacyOrgLensTimeRange, parseOrgEmploymentFilter } from '@lfx-one/shared/utils';
+import type { OrgAllEmployeesResponse, OrgEmploymentFilter, OrgLensTimeRange, OrgMaintainersFilter, OrgProjectScope } from '@lfx-one/shared/interfaces';
+import { isOrgLensTimeRange, normalizeLegacyOrgLensTimeRange, parseOrgEmploymentFilter, parseOrgMaintainersFilter } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
 import { ServiceValidationError } from '../errors';
@@ -47,6 +49,22 @@ export function parseContributorsEmployment(raw: string | undefined, operation: 
     );
   }
   return employment;
+}
+
+/** Validate the Contributors `maintainers` query param (lfx-self-serve#7359): missing → all contributors; `only` → maintainers only; an unknown value → 400. */
+export function parseContributorsMaintainers(raw: string | undefined, operation: string): OrgMaintainersFilter {
+  if (!raw) {
+    return DEFAULT_ORG_MAINTAINERS;
+  }
+  const maintainers = parseOrgMaintainersFilter(raw);
+  if (maintainers === null) {
+    throw ServiceValidationError.forField(
+      'maintainers',
+      `Invalid maintainers value. Allowed: ${ORG_MAINTAINERS_OPTIONS.map((option) => option.value).join(', ')}`,
+      { operation }
+    );
+  }
+  return maintainers;
 }
 
 export function assertPersonKey(personKey: string | undefined, operation: string): asserts personKey is string {

@@ -32,6 +32,8 @@ import {
   campaignMonitorProvenance,
   campaignMonitorSystemAccountNote,
   formatPercent,
+  googleInsightsWindowNote,
+  googleMonitorReadsOwnConnection,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
@@ -349,6 +351,11 @@ export class MonitoringTabComponent implements OnInit {
   );
   /** True when the keyword amounts on screen are in the connected account's own, unnamed currency. */
   protected readonly keywordCurrencyNote = computed(() => this.keywordsData()?.amountsInAccountCurrency === true);
+  // Google's keyword read stops at 30 days: a longer pick says which window the table covers (#7384). Nothing while a read
+  // is in flight or after it failed, since the keywords then still held are an earlier window's.
+  protected readonly keywordWindowNote = computed(() =>
+    this.keywordsLoading() || this.keywordsError() ? null : googleInsightsWindowNote('Keywords', this.selectedDays(), this.keywordsData()?.days)
+  );
   /** True when the Google amounts on screen are in the read account's own, unnamed currency. */
   protected readonly googleCurrencyNote = computed(() => this.monitorData()?.amountsInAccountCurrency === true);
   /**
@@ -489,6 +496,19 @@ export class MonitoringTabComponent implements OnInit {
       return;
     }
     this.openActDialog({ projectSlug, platform, platformCampaignId, campaignName, lever });
+  }
+
+  /**
+   * Adopt a Google Ads campaign created outside LFX (#7380) from its Monitor row. Google rows offer no act
+   * dialog, so the adopt dialog opens directly; once adopted the read is refreshed, so the row shows the
+   * project that now records it. The project is captured here, as `openAct` captures it.
+   */
+  protected openGoogleAdopt(platformCampaignId: string, campaignName: string): void {
+    const projectSlug = this.activeFoundationSlug();
+    if (!projectSlug || !platformCampaignId) {
+      return;
+    }
+    this.openAdoptDialog({ projectSlug, platform: 'google-ads', platformCampaignId, campaignName }, () => this.fetchData());
   }
 
   protected setDateRange(days: MonitorDateRangeOption): void {
@@ -1184,6 +1204,10 @@ export class MonitoringTabComponent implements OnInit {
   private initGoogleCampaignRows(): Signal<GoogleMonitorCampaignRowView[]> {
     return computed(() => {
       const amount = this.googleAmount();
+      // Adoption reads the campaign under the project's own connected account (#7380): rows of any other account,
+      // or of a read that cannot say which account it covered, are never offered Adopt.
+      const data = this.monitorData();
+      const readsOwnAccount = googleMonitorReadsOwnConnection(data?.accountId, data?.ownConnectionAccountId);
       return this.campaigns().map((campaign) => {
         const unread = campaign.fetchFailed === true;
         const pacingKnown = !unread && campaign.pacingUnknown !== true;
@@ -1217,6 +1241,9 @@ export class MonitoringTabComponent implements OnInit {
           pacingBarWidth: pacingKnown ? Math.min(campaign.pacingPct, 100) : 0,
           pacingText,
           provenance: campaignMonitorProvenance(campaign.recordedProjectId),
+          // Only a row the account-wide read says nobody recorded (`null`, not absent), on the project's own connected
+          // account, can be adopted (#7380).
+          adoptable: readsOwnAccount && campaign.recordedProjectId === null && campaign.campaignId !== '',
         };
       });
     });
@@ -2299,9 +2326,18 @@ export class MonitoringTabComponent implements OnInit {
       platformCampaignId: act.platformCampaignId,
       campaignName: act.campaignName,
     };
+    // Reopened against the CAPTURED project, never the live selection.
+    this.openAdoptDialog(data, () => this.openActDialog(act));
+  }
+
+  /**
+   * Opens the adopt dialog, and runs `onAdopted` once it closes adopted while the foundation it was opened
+   * for is still selected. Shared by the act flow and the Google rows' Adopt (#7380), so both open it alike.
+   */
+  private openAdoptDialog(data: CampaignAdoptDialogData, onAdopted: () => void): void {
     this.dialogService
       .open(CampaignAdoptDialogComponent, {
-        header: `Adopt campaign: ${act.campaignName}`,
+        header: `Adopt campaign: ${data.campaignName}`,
         width: '36rem',
         // The dialog preset caps nothing, so a fixed width alone runs off a phone: capped to the viewport,
         // as the org EasyCLA dialogs do.
@@ -2312,9 +2348,8 @@ export class MonitoringTabComponent implements OnInit {
       })
       ?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe((adopted: boolean | undefined) => {
-        if (adopted === true && this.stillOnProject(act.projectSlug)) {
-          // Reopened against the CAPTURED project, never the live selection.
-          this.openActDialog(act);
+        if (adopted === true && this.stillOnProject(data.projectSlug)) {
+          onAdopted();
         }
       });
   }
