@@ -239,6 +239,23 @@ describe('mergeBriefPlatforms', () => {
     expect(merged.keywords.map((k) => k.term).join()).toBe(expected);
   });
 
+  it.each<[string, CampaignBriefOutput, string]>([
+    [
+      'a Demand Gen-only Google section reads no keywords',
+      brief({ selectedPlatforms: ['google-ads', 'microsoft-ads'], structuredCopy: { google_display: {} }, keywords: [keyword('kubecon')] }),
+      'cloud native',
+    ],
+    [
+      'a Reddit section with no keywords of its own reads the shared list',
+      brief({ selectedPlatforms: ['microsoft-ads', 'reddit-ads'], keywords: [keyword('kubecon')] }),
+      'kubecon',
+    ],
+  ])('confirming Microsoft alone: %s', (_label, base, expected) => {
+    const incoming = brief({ keywords: [keyword('cloud native')] });
+    const merged = mergeBriefPlatforms(base, incoming, { take: ['microsoft-ads'], replace: ['microsoft-ads'], eventFields: 'base' });
+    expect(merged.keywords.map((k) => k.term).join()).toBe(expected);
+  });
+
   it("takes an owner's keywords and negatives when it saves only one of two saved search platforms", () => {
     const incoming = brief({ keywords: [keyword('cloud native')], negativeKeywords: ['jobs'] });
     const scoped = mergeBriefPlatforms(savedSearch(), incoming, { take: ['google-ads'], replace: ['google-ads'], eventFields: 'base' });
@@ -560,13 +577,36 @@ describe('briefSaveBody (#7313)', () => {
   });
 });
 
+/** A complete Implement draft, as the form emits one. */
+const implDraft = (over: Partial<CampaignImplementationDraft> = {}): CampaignImplementationDraft => ({
+  eventName: 'Typed name',
+  countryCode: 'GB',
+  registrationUrl: 'https://events.example/typed',
+  headlines: ['Typed headline'],
+  descriptions: ['Typed description'],
+  budgetUsd: 20,
+  searchBudgetPct: 60,
+  startDate: '2026-12-17',
+  endDate: '2027-01-16',
+  includeSearch: true,
+  includeDemandGen: false,
+  includePerformanceMax: false,
+  includeVideo: false,
+  includeDisplay: false,
+  linkedInAccountId: '',
+  linkedInGeoTargets: [],
+  linkedInTargetingProfile: 'cloud-native',
+  eventSlug: 'kubecon-eu',
+  ...over,
+});
+
 describe('implementationDraftForAdoption (#7313)', () => {
   const shown = brief({ selectedPlatforms: ['reddit-ads', 'google-ads'], structuredCopy: { reddit_promoted: {}, google_search: {} } });
-  const draft = { eventSlug: 'kubecon-eu', redditImageUrl: 'https://img.example/typed.png' } as CampaignImplementationDraft;
+  const draft = implDraft({ redditImageUrl: 'https://img.example/typed.png' });
 
   it.each<[string, CampaignBriefOutput, CampaignImplementationDraft | null]>([
     ['the brief on screen itself', shown, draft],
-    ['the same platforms and copy blocks', { ...shown, totalBudget: 1 }, draft],
+    ['the same platforms, copy blocks and event', { ...shown, totalBudget: 1 }, draft],
     [
       "the saved brief's other platform, after a save-over",
       {
@@ -576,6 +616,7 @@ describe('implementationDraftForAdoption (#7313)', () => {
       },
       { ...draft, reseedPlatforms: ['linkedin-ads'] },
     ],
+    ['the saved event details, kept by a scoped save', { ...shown, eventDetails: details('Saved name') }, { ...draft, reseedEventFields: true }],
     [
       'a copy block saved in between for a platform on screen',
       { ...shown, structuredCopy: { reddit_promoted: {}, google_search: {}, google_display: {} } },
@@ -591,61 +632,66 @@ describe('implementationDraftForAdoption (#7313)', () => {
 });
 
 describe('implementationDraftForReplay (#7313)', () => {
-  const held = {
-    eventSlug: 'kubecon-eu',
-    eventName: 'Typed name',
-    budgetUsd: 900,
-    redditBudgetUsd: 900,
+  const held = implDraft({
+    redditBudgetUsd: 300,
+    redditBudgetType: 'daily',
     redditImageUrl: 'https://img.example/typed.png',
-    linkedInGeoTargets: [],
-    linkedInVariants: [],
-    bidding: { 'reddit-ads': { strategy: 'typed' } },
-    reseedPlatforms: ['linkedin-ads'],
-  } as unknown as CampaignImplementationDraft;
-  const seeded = {
-    eventSlug: 'kubecon-eu',
-    eventName: 'Generated name',
-    budgetUsd: 450,
-    redditBudgetUsd: 450,
-    linkedInBudgetUsd: 450,
+    microsoftBudgetUsd: 15,
+    googleCallouts: ['Typed'],
+    bidding: { 'reddit-ads': { strategy: 'manual', bidAmount: 2 } },
+  });
+  const seeded = implDraft({
+    eventName: 'Saved name',
+    registrationUrl: 'https://events.example/saved',
+    budgetUsd: 10,
+    startDate: '2026-12-18',
+    endDate: '2027-03-15',
+    redditBudgetUsd: 150,
+    redditBudgetType: 'lifetime',
     redditImageUrl: '',
-    linkedInGeoTargets: [{ urn: 'urn:li:geo:1' }],
-    bidding: { 'reddit-ads': { strategy: 'seed' }, 'linkedin-ads': { strategy: 'seed' } },
-  } as unknown as CampaignImplementationDraft;
+    microsoftBudgetUsd: 50,
+    googleCallouts: ['Saved'],
+    linkedInBudgetUsd: 150,
+    linkedInGeoTargets: [{ label: 'Europe', urn: 'urn:li:geo:1' }],
+    bidding: { 'reddit-ads': { strategy: 'automatic', bidAmount: null }, 'linkedin-ads': { strategy: 'automatic', bidAmount: null } },
+  });
 
-  it('replays edits, but takes the reseeded platforms and the budget split from the seed', () => {
-    expect(implementationDraftForReplay(held, seeded)).toEqual({
-      eventSlug: 'kubecon-eu',
+  it('keeps edits but takes an added split platform, the split with its modes and flight, and its bidding from the seed', () => {
+    const replay = implementationDraftForReplay({ ...held, reseedPlatforms: ['linkedin-ads'] }, seeded);
+    expect(replay).toMatchObject({
       eventName: 'Typed name',
-      budgetUsd: 450,
-      redditBudgetUsd: 450,
-      linkedInBudgetUsd: 450,
       redditImageUrl: 'https://img.example/typed.png',
-      linkedInGeoTargets: [{ urn: 'urn:li:geo:1' }],
-      bidding: { 'reddit-ads': { strategy: 'typed' }, 'linkedin-ads': { strategy: 'seed' } },
+      googleCallouts: ['Typed'],
+      microsoftBudgetUsd: 15,
+      budgetUsd: 10,
+      redditBudgetUsd: 150,
+      redditBudgetType: 'lifetime',
+      startDate: '2026-12-18',
+      endDate: '2027-03-15',
+      linkedInBudgetUsd: 150,
+      linkedInGeoTargets: [{ label: 'Europe', urn: 'urn:li:geo:1' }],
+      bidding: { 'reddit-ads': { strategy: 'manual', bidAmount: 2 }, 'linkedin-ads': { strategy: 'automatic', bidAmount: null } },
+    });
+    expect('reseedPlatforms' in replay).toBe(false);
+  });
+
+  it('reseeds every Google field when Google joins, and leaves the split alone for a platform outside it', () => {
+    expect(implementationDraftForReplay({ ...held, reseedPlatforms: ['google-ads'] }, seeded)).toMatchObject({
+      googleCallouts: ['Saved'],
+      redditBudgetUsd: 150,
+    });
+    expect(implementationDraftForReplay({ ...held, reseedPlatforms: ['microsoft-ads'] }, seeded)).toMatchObject({
+      microsoftBudgetUsd: 50,
+      redditBudgetUsd: 300,
+      endDate: '2027-01-16',
     });
   });
 
-  it('reseeds every Google field, not just the listed ones, when Google joins', () => {
-    const google = {
-      ...held,
-      googleCallouts: ['Typed'],
-      displayAdGroups: [{ name: 'typed' }],
-      reseedPlatforms: ['google-ads'],
-    } as unknown as CampaignImplementationDraft;
-    const seed = { ...seeded, googleCallouts: ['Saved'] } as unknown as CampaignImplementationDraft;
-    const replay = implementationDraftForReplay(google, seed);
-    expect([replay.googleCallouts, 'displayAdGroups' in replay, replay.eventName, replay.redditImageUrl]).toEqual([
-      ['Saved'],
-      false,
-      'Typed name',
-      'https://img.example/typed.png',
-    ]);
-  });
-
-  it('returns a draft with nothing to reseed as it is', () => {
-    const { reseedPlatforms: _platforms, ...plain } = held;
-    expect(implementationDraftForReplay(plain, seeded)).toBe(plain);
+  it('takes the saved event identity when marked, and returns an unmarked draft as it is', () => {
+    const replay = implementationDraftForReplay({ ...held, reseedEventFields: true }, seeded);
+    expect(replay).toMatchObject({ eventName: 'Saved name', registrationUrl: 'https://events.example/saved', redditBudgetUsd: 300 });
+    expect('reseedEventFields' in replay).toBe(false);
+    expect(implementationDraftForReplay(held, seeded)).toBe(held);
   });
 });
 

@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CAMPAIGN_BIDDING_PLATFORMS, CAMPAIGN_BRIEF_COPY_KEY_PLATFORM, CAMPAIGN_BRIEF_TYPED_COPY, CAMPAIGN_PLATFORMS } from '../constants/campaign.constants';
+import {
+  CAMPAIGN_BIDDING_PLATFORMS,
+  CAMPAIGN_BRIEF_BUDGET_PLATFORMS,
+  CAMPAIGN_BRIEF_COPY_KEY_PLATFORM,
+  CAMPAIGN_BRIEF_TYPED_COPY,
+  CAMPAIGN_PLATFORMS,
+} from '../constants/campaign.constants';
 import type {
   CampaignBiddingDrafts,
   CampaignBriefMergeAdds,
@@ -13,6 +19,7 @@ import type {
   CampaignImplementationDraft,
   CampaignPlatform,
 } from '../interfaces/campaign.interface';
+import { googleBriefChannelSeed } from './campaign-google-create-gate.utils';
 
 /**
  * One paid brief per event, with platforms as sections inside it (#7313).
@@ -208,9 +215,10 @@ export function briefMergeRefusal(
  *   Absent and empty stay distinct.
  * - Search keywords: shared by Google and Microsoft, so from `incoming` only when a search platform is taken, `incoming`
  *   has keywords, and `base` has none or a search platform is confirmed in `replace`. Without `eventFields: 'incoming'`
- *   (an owner's save), the confirm must cover every search platform `base` plans, so confirming Google does not change
- *   the keywords a saved Microsoft section still reads. Negative keywords decide on their own by the same rule, so saved
- *   negatives with no keywords beside them are not written over unconfirmed.
+ *   (an owner's save), the confirm must cover every saved section that reads the list (`sharedKeywordReaders`), so
+ *   confirming Google does not change the keywords a saved Microsoft or Reddit section still reads. Negative keywords
+ *   decide on their own by the same rule, so saved negatives with no keywords beside them are not written over
+ *   unconfirmed.
  * - `saved`: the saved brief's optional fields that hold a value (see `definedFields`), deciding what counts as "none".
  * - Platforms: `base`'s, then the taken ones. Never fewer: a platform is never removed by a merge. Every taken platform
  *   is one of `incoming`'s (`parseBriefMergeQuery` refuses the rest).
@@ -244,14 +252,16 @@ export function mergeBriefPlatforms(
   const from = (platform: CampaignPlatform, key: keyof CampaignBriefOutput): CampaignBriefOutput =>
     taken.has(platform) && (!saved.has(key) || confirmed.has(platform)) ? incoming : base;
   const searchTaken = options.take.some((platform) => SEARCH_PLATFORMS.includes(platform));
-  // The keyword lists are shared, so a scoped save-over (rule 4) takes them only when it confirms every saved search
-  // platform that reads them; an owner's save takes its own edits.
-  const savedSearch = (base.selectedPlatforms ?? []).filter((platform) => SEARCH_PLATFORMS.includes(platform));
+  // The keyword lists are shared, so a scoped save-over (rule 4) takes them only when it confirms every saved section
+  // that reads them (`sharedKeywordReaders`); an owner's save takes its own edits.
   const searchConfirmed =
     options.replace.some((platform) => SEARCH_PLATFORMS.includes(platform)) &&
-    (options.eventFields === 'incoming' || savedSearch.every((platform) => confirmed.has(platform)));
+    (options.eventFields === 'incoming' || sharedKeywordReaders(base, 'keywords').every((platform) => confirmed.has(platform)));
+  const negativesConfirmed =
+    options.replace.some((platform) => SEARCH_PLATFORMS.includes(platform)) &&
+    (options.eventFields === 'incoming' || sharedKeywordReaders(base, 'negativeKeywords').every((platform) => confirmed.has(platform)));
   const searchFromIncoming = searchTaken && incoming.keywords.length > 0 && (!saved.has('keywords') || searchConfirmed);
-  const negativesFromIncoming = searchTaken && incoming.negativeKeywords !== undefined && (!saved.has('negativeKeywords') || searchConfirmed);
+  const negativesFromIncoming = searchTaken && incoming.negativeKeywords !== undefined && (!saved.has('negativeKeywords') || negativesConfirmed);
   // An event field: the generated one for an owner's edit (falling back to the saved one when it has none); otherwise the
   // saved one, and the generated one only where nothing is saved, even if the reader could not make sense of what is.
   const eventField = <K extends 'eventDetails' | 'hsUtm' | 'totalBudget' | 'campaignGoal'>(key: K): CampaignBriefOutput[K] => {
@@ -290,6 +300,21 @@ export function mergeBriefPlatforms(
     withField(merged, key, incoming[key] === undefined ? base : from('google-ads', key));
   }
   return merged;
+}
+
+/**
+ * The saved brief's sections that read its shared `keywords` or `negativeKeywords` (#7313): Microsoft; Google when it
+ * plans Search (`googleBriefChannelSeed`, so an older brief with no Google block counts); and, for the positive list
+ * only, Reddit when its own copy recommends no keywords, since Implement then targets the shared list.
+ */
+function sharedKeywordReaders(base: CampaignBriefOutput, list: 'keywords' | 'negativeKeywords'): CampaignPlatform[] {
+  const planned = base.selectedPlatforms ?? [];
+  return planned.filter((platform) => {
+    if (platform === 'microsoft-ads') return true;
+    if (platform === 'google-ads') return googleBriefChannelSeed(base.structuredCopy).includeSearch;
+    if (platform === 'reddit-ads') return list === 'keywords' && (base.redditCopy?.recommendedKeywords ?? []).length === 0;
+    return false;
+  });
 }
 
 /**
@@ -448,7 +473,7 @@ const DRAFT_KEY_PREFIX_PLATFORM: ReadonlyArray<readonly [string, CampaignPlatfor
   ['microsoft', 'microsoft-ads'],
 ];
 
-/** The draft keys no platform owns: the event, the flight, and the two markers handled on their own. */
+/** The draft keys no platform owns: the event, the flight, bidding (keyed by platform) and the reseed markers. */
 const EVENT_DRAFT_KEYS: ReadonlySet<string> = new Set([
   'eventName',
   'countryCode',
@@ -458,16 +483,28 @@ const EVENT_DRAFT_KEYS: ReadonlySet<string> = new Set([
   'eventSlug',
   'bidding',
   'reseedPlatforms',
+  'reseedEventFields',
 ]);
 
-/** The draft's per-platform shares of the event's total: re-split by the seed whenever a platform joins. */
+/** The event identity the brief's event details seed. */
+const DRAFT_EVENT_KEYS: ReadonlySet<string> = new Set(['eventName', 'countryCode', 'registrationUrl']);
+
+/**
+ * The event-total split across Google, LinkedIn, Meta and Reddit (`campaignBriefBudgetSplit`): each share with its
+ * budget mode, and the flight the daily amounts are worked out over. Re-seeded together whenever one of those platforms
+ * joins, so no amount is paired with another mode or flight.
+ */
 const DRAFT_BUDGET_SPLIT_KEYS: ReadonlySet<string> = new Set([
   'budgetUsd',
   'metaBudgetUsd',
+  'metaLifetimeBudget',
   'linkedInBudgetUsd',
+  'linkedInLifetimeBudget',
+  'linkedInDailyCapUsd',
   'redditBudgetUsd',
-  'microsoftBudgetUsd',
-  'twitterBudget',
+  'redditBudgetType',
+  'startDate',
+  'endDate',
 ]);
 
 /** The platform an Implement draft key belongs to, or `undefined` for an event-level one. */
@@ -479,12 +516,13 @@ function draftKeyPlatform(key: string): CampaignPlatform | undefined {
 /**
  * The Implement draft to keep when the Implement tab adopts a merge's result (#7313), or `null` to drop it.
  *
- * - Unchanged when the merged brief adds nothing Implement shows.
+ * - Unchanged when the merged brief changes nothing Implement seeds from the parts compared here.
  * - `null` when it holds a copy block for a platform already on screen, because someone saved that block in between:
  *   the draft's copy for that platform predates it.
- * - Otherwise, when it adds platforms (a save over one section of a brief that holds others, or a platform saved in
- *   between), the draft is kept with those platforms in `reseedPlatforms`: the edits made on Implement stay, and the
- *   added platforms and the budget split come from the merged brief (`implementationDraftForReplay`).
+ * - Otherwise the draft is kept and marked for `implementationDraftForReplay`: platforms the merged brief adds (a save
+ *   over one section of a brief that holds others, or a platform saved in between) in `reseedPlatforms`, and
+ *   `reseedEventFields` when it carries other event details (a scoped save keeps the saved ones). The edits made on
+ *   Implement stay; what is marked comes from the merged brief.
  */
 export function implementationDraftForAdoption(
   draft: CampaignImplementationDraft | null,
@@ -495,34 +533,45 @@ export function implementationDraftForAdoption(
   const onScreen = new Set(shown.selectedPlatforms ?? []);
   const blocks = new Set(Object.keys(flatBriefCopy(shown.structuredCopy) ?? {}));
   const newBlocks = Object.keys(flatBriefCopy(adopted.structuredCopy) ?? {}).filter((key) => !blocks.has(key));
-  if (
-    newBlocks.some((key) => {
-      const platform = copyKeyPlatform(key);
-      return platform !== undefined && onScreen.has(platform);
-    })
-  )
-    return null;
+  const staleCopy = newBlocks.some((key) => {
+    const platform = copyKeyPlatform(key);
+    return platform !== undefined && onScreen.has(platform);
+  });
+  if (staleCopy) return null;
   const added = (adopted.selectedPlatforms ?? []).filter((platform) => !onScreen.has(platform));
-  if (added.length === 0) return draft;
-  return { ...draft, reseedPlatforms: [...new Set([...(draft.reseedPlatforms ?? []), ...added])] };
+  const eventChanged = JSON.stringify(adopted.eventDetails) !== JSON.stringify(shown.eventDetails);
+  if (added.length === 0 && !eventChanged) return draft;
+  return {
+    ...draft,
+    ...(added.length > 0 ? { reseedPlatforms: [...new Set([...(draft.reseedPlatforms ?? []), ...added])] } : {}),
+    ...(eventChanged || draft.reseedEventFields ? { reseedEventFields: true } : {}),
+  };
 }
 
 /**
- * What the Implement tab replays over the brief it just seeded (#7313): `draft`, except that for each platform in
- * `draft.reseedPlatforms` its keys, and the budget split, come from `seeded` (the form as the seed left it). Without
- * `reseedPlatforms`, `draft` as it is. The result never carries `reseedPlatforms`, so the next emit drops it.
+ * What the Implement tab replays over the brief it just seeded (#7313): `draft`, except that these come from `seeded`
+ * (the form as the seed left it): each `reseedPlatforms` platform's keys and bidding; the budget split, when one of them
+ * is a split platform (`DRAFT_BUDGET_SPLIT_KEYS`); and the event identity when `reseedEventFields` is set. Unmarked,
+ * `draft` as it is. The result never carries the markers, so the next emit drops them.
  */
 export function implementationDraftForReplay(draft: CampaignImplementationDraft, seeded: CampaignImplementationDraft): CampaignImplementationDraft {
-  const reseed = draft.reseedPlatforms;
-  if (reseed === undefined) return draft;
+  const reseed = draft.reseedPlatforms ?? [];
+  if (reseed.length === 0 && !draft.reseedEventFields) return draft;
+  const resplit = reseed.some((platform) => (CAMPAIGN_BRIEF_BUDGET_PLATFORMS as readonly string[]).includes(platform));
   const replay: CampaignImplementationDraft = { ...draft };
   delete replay.reseedPlatforms;
+  delete replay.reseedEventFields;
   const target = replay as unknown as Record<string, unknown>;
   const source = seeded as unknown as Record<string, unknown>;
-  for (const key of new Set([...Object.keys(replay), ...Object.keys(seeded)])) {
-    if (key === 'bidding' || key === 'reseedPlatforms') continue;
+  const fromSeed = (key: string): boolean => {
+    if (key === 'bidding' || key === 'reseedPlatforms' || key === 'reseedEventFields') return false;
+    if (resplit && DRAFT_BUDGET_SPLIT_KEYS.has(key)) return true;
+    if (draft.reseedEventFields && DRAFT_EVENT_KEYS.has(key)) return true;
     const platform = draftKeyPlatform(key);
-    if (!DRAFT_BUDGET_SPLIT_KEYS.has(key) && (platform === undefined || !reseed.includes(platform))) continue;
+    return platform !== undefined && reseed.includes(platform);
+  };
+  for (const key of new Set([...Object.keys(replay), ...Object.keys(seeded)])) {
+    if (!fromSeed(key)) continue;
     if (source[key] === undefined) delete target[key];
     else target[key] = source[key];
   }

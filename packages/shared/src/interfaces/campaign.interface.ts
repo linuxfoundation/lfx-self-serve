@@ -1904,6 +1904,12 @@ export interface CampaignImplementationDraft {
    */
   reseedPlatforms?: CampaignPlatform[];
   /**
+   * Set by `implementationDraftForAdoption` when the adopted brief carries other event details than the one the draft
+   * was taken on (a scoped save keeps the saved ones, #7313): the event name, country and registration URL then come
+   * from the brief's seed. Absent on every draft the Implementation tab emits.
+   */
+  reseedEventFields?: boolean;
+  /**
    * Meta settings as edited, and the reason this snapshot is not "the form fields only".
    *
    * These live in component SIGNALS rather than in `campaignForm`, so the
