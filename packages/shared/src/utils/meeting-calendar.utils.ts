@@ -6,6 +6,7 @@ import { RecurrenceType } from '../enums';
 import {
   Meeting,
   MeetingCalendarGridEntry,
+  MeetingOccurrence,
   MeetingOccurrenceRoute,
   MeetingOccurrenceSummary,
   MeetingRecurrence,
@@ -50,8 +51,9 @@ import { getPastMeetingResourceId, getPastMeetingStartTimeMs, isPastMeetingCalen
  */
 export function meetingToCalendarEvents(meeting: Meeting | PastMeeting, contextProjectUid?: string): MeetingCalendarEventInput[] {
   const projectPrefix = getCalendarProjectPrefix(meeting, contextProjectUid);
-  if (meeting.occurrences && meeting.occurrences.length > 0) {
-    const events = meeting.occurrences.map((occ) => {
+  const occurrences = resolveMeetingOccurrences(meeting);
+  if (occurrences.length > 0) {
+    const events = occurrences.map((occ) => {
       const occurrenceDuration = occ.duration ?? meeting.duration;
       const isCancelled = isMeetingOccurrenceCancelled(occ, meeting.cancelled_occurrences);
       const isPast = !isCancelled && hasMeetingEnded(meeting, { ...occ, duration: occurrenceDuration });
@@ -118,6 +120,21 @@ export function meetingToCalendarEvents(meeting: Meeting | PastMeeting, contextP
       },
     },
   ];
+}
+
+/**
+ * Returns the occurrences to render for an internal/authenticated calendar row: the server-provided list
+ * when available, or dates expanded from the recurrence rule when the query service omitted them
+ * (LFXV2-2054) — the same fallback {@link resolvePublicMeetingOccurrences} applies on the public calendar.
+ * Without it, a recurring series with an empty `occurrences` array falls through to the single-event
+ * branch below and silently drops every occurrence but one. Past-meeting rows are never expanded — they
+ * represent a single archived date.
+ */
+function resolveMeetingOccurrences(meeting: Meeting | PastMeeting): MeetingOccurrence[] {
+  if (meeting.occurrences?.length) return meeting.occurrences;
+  if (isPastMeetingCalendarRow(meeting)) return [];
+  if (!meeting.recurrence) return [];
+  return expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, new Date(), meeting.timezone);
 }
 
 /**
