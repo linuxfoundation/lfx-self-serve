@@ -4,6 +4,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn() } }));
+// The utils barrel also exports Angular-side helpers; the service needs only the link checks.
+vi.mock('@lfx-one/shared/utils', async () => vi.importActual('../../../../../packages/shared/src/utils/event-registration-link.utils'));
 
 import { EventServiceRegistrationService } from './event-service-registration.service';
 
@@ -138,12 +140,21 @@ describe('EventServiceRegistrationService', () => {
     expect(forgetPasses).not.toHaveBeenCalled();
   });
 
+  it('eventSiteUrl skips an http registration page for an https event page, and gives nothing when neither is https', async () => {
+    expect(
+      await make({}, undefined, { registrationUrl: 'http://cvent.example/r', eventUrl: 'https://e.example/summit' } as never).service.eventSiteUrl(req, 's')
+    ).toBe('https://e.example/summit');
+    expect(
+      await make({}, undefined, { registrationUrl: 'http://cvent.example/r', eventUrl: 'javascript:alert(1)' } as never).service.eventSiteUrl(req, 's')
+    ).toBeUndefined();
+  });
+
   it('eventSiteUrl is the registration page, else the event page, else undefined (also when the read fails)', async () => {
     expect(
       await make({}, undefined, { registrationUrl: 'https://cvent.example/r', eventUrl: 'https://e.example' } as never).service.eventSiteUrl(req, 's')
     ).toBe('https://cvent.example/r');
     expect(await make({}, undefined, { registrationUrl: null, eventUrl: 'https://e.example' } as never).service.eventSiteUrl(req, 's')).toBe(
-      'https://e.example'
+      'https://e.example/'
     );
     expect(await make({}, undefined, null).service.eventSiteUrl(req, 's')).toBeUndefined();
     expect(await make({}, undefined, new Error('warehouse down') as never).service.eventSiteUrl(req, 's')).toBeUndefined();
