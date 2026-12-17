@@ -306,14 +306,21 @@ export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
 /** Upstream limit on a group's name (and the display name derived from it). */
 export const GROUP_NAME_MAX_LENGTH = 100;
 
-/** Tabs of the Group settings drawer; Channels joins them once its tab is built. */
+/** Tabs of the Group settings drawer. */
 export const GROUP_SETTINGS_TABS: UiTabItem[] = [
   { value: 'general', label: 'General', icon: 'fa-light fa-sliders' },
+  { value: 'channels', label: 'Channels', icon: 'fa-light fa-comments' },
   { value: 'features', label: 'Features', icon: 'fa-light fa-toggle-on' },
 ];
 
 /** General fields of the Group settings drawer; the feature toggles follow `COMMITTEE_SETTINGS_FEATURES`. */
 export const GROUP_SETTINGS_GENERAL_KEYS = ['name', 'description', 'category', 'parent_uid', 'member_visibility', 'join_mode'];
+
+/** Link fields of the Group settings drawer's Channels tab. */
+export const GROUP_SETTINGS_LINK_KEYS = ['chat_channel', 'repository', 'website'];
+
+/** Update error codes raised by a Slack webhook in the save, which reject the whole save before any write. */
+export const GROUP_WEBHOOK_SAVE_REJECT_CODES = ['FEATURE_DISABLED', 'IMPERSONATION_READ_ONLY', 'NOT_PROJECT_WRITER'];
 
 /** Group fields stored on the committee settings resource, which list rows never carry. */
 export const GROUP_SETTINGS_ONLY_KEYS = [
@@ -322,6 +329,7 @@ export const GROUP_SETTINGS_ONLY_KEYS = [
   'show_meeting_attendees',
   'member_visibility',
   'members_can_view_social_listening',
+  'chat_webhook_url',
 ];
 
 /** Upstream limit on a group's chat channel URL. */

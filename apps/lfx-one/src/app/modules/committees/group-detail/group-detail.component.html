@@ -430,6 +430,10 @@
   </lfx-ui-menu>
 </ng-template>
 
+@if (committee(); as group) {
+  <lfx-group-settings-drawer [group]="group" (saved)="onSettingsSaved()" (deleteRequested)="confirmDelete()" (committeeUpdated)="onSettingsSaved()" />
+}
+
 <ng-template #actionsMenu>
   <lfx-ui-menu ariaLabel="Group actions" data-testid="group-detail-menu">
     @if (editLink()) {

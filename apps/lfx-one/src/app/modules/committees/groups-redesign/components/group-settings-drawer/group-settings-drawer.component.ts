@@ -8,12 +8,16 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
   COMMITTEE_SETTINGS_FEATURES,
+  GROUP_CHAT_CHANNEL_MAX_LENGTH,
   GROUP_JOIN_MODE_CHOICES,
   GROUP_MEMBER_VISIBILITY_CHOICES,
   GROUP_NAME_MAX_LENGTH,
   GROUP_SETTINGS_TABS,
+  GROUP_WEBHOOK_SAVE_REJECT_CODES,
+  SLACK_INCOMING_WEBHOOK_URL_PATTERN,
+  WG_WEEKLY_BRIEF_SLACK_FLAG,
 } from '@lfx-one/shared/constants';
-import { Committee, CommitteeUpdateData, ParentCommitteeOption } from '@lfx-one/shared/interfaces';
+import { Committee, CommitteeUpdateData, GroupSettingsUpdate, ParentCommitteeOption } from '@lfx-one/shared/interfaces';
 import {
   buildGroupSettingsChanges,
   buildParentCommitteeOptions,
@@ -21,8 +25,12 @@ import {
   seedGroupSettings,
   withFollowedDisplayName,
 } from '@lfx-one/shared/utils';
+import { groupLinkUrl } from '@lfx-one/shared/validators';
 import { CommitteeService } from '@services/committee.service';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { PersonaService } from '@services/persona.service';
+import { UserService } from '@services/user.service';
+import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiChoiceboxGroupComponent } from '@shared/uikit/choicebox/choicebox-group.component';
 import { UiChoiceboxComponent } from '@shared/uikit/choicebox/choicebox.component';
@@ -43,9 +51,10 @@ import { controlValueSignal, touchedInvalidSignal } from '@shared/utils/form-con
 import { catchError, finalize, map, of, Subscription, switchMap, take, tap } from 'rxjs';
 
 import { GroupFeatureTogglesComponent } from '../../../components/group-feature-toggles/group-feature-toggles.component';
+import { GroupMailingListsComponent } from '../group-mailing-lists/group-mailing-lists.component';
 
 /**
- * The 720px Group settings drawer of the groups redesign: General and Features tabs over the group's saved settings, saved together.
+ * The 720px Group settings drawer of the groups redesign: General, Channels and Features tabs over the group's saved settings, saved together.
  * Only the fields that changed are sent, so a stale drawer never reverts another writer's edit. Delete hands back to the opener.
  */
 @Component({
@@ -53,6 +62,8 @@ import { GroupFeatureTogglesComponent } from '../../../components/group-feature-
   imports: [
     ReactiveFormsModule,
     GroupFeatureTogglesComponent,
+    GroupMailingListsComponent,
+    UiBadgeComponent,
     UiButtonComponent,
     UiChoiceboxComponent,
     UiChoiceboxGroupComponent,
@@ -73,6 +84,8 @@ export class GroupSettingsDrawerComponent {
   // Private injections
   private readonly committeeService = inject(CommitteeService);
   private readonly personaService = inject(PersonaService);
+  private readonly featureFlagService = inject(FeatureFlagService);
+  private readonly userService = inject(UserService);
   private readonly drawerService = inject(UiDrawerService);
   private readonly modal = inject(UiModalService);
   private readonly toast = inject(UiToastService);
@@ -90,6 +103,8 @@ export class GroupSettingsDrawerComponent {
   public readonly saved = output<CommitteeUpdateData>();
   /** Delete Group was pressed; the drawer has closed and the opener confirms the delete. */
   public readonly deleteRequested = output<void>();
+  /** A sync from a mailing list changed the group's members. */
+  public readonly committeeUpdated = output<void>();
 
   // Form
   protected readonly form = new FormGroup<Record<string, FormControl>>({
@@ -100,6 +115,11 @@ export class GroupSettingsDrawerComponent {
     parent_uid: new FormControl(''),
     member_visibility: new FormControl(''),
     join_mode: new FormControl(''),
+    chat_channel: new FormControl('', [groupLinkUrl(), Validators.maxLength(GROUP_CHAT_CHANNEL_MAX_LENGTH)]),
+    repository: new FormControl('', groupLinkUrl()),
+    website: new FormControl('', groupLinkUrl()),
+    // Write-only: never seeded, since reads only say whether a webhook is set.
+    chat_webhook_url: new FormControl<string | null>(null, Validators.pattern(SLACK_INCOMING_WEBHOOK_URL_PATTERN)),
     ...Object.fromEntries(COMMITTEE_SETTINGS_FEATURES.map((feature) => [feature.key, new FormControl(false)])),
   });
 
@@ -107,6 +127,9 @@ export class GroupSettingsDrawerComponent {
   protected readonly joinModes = GROUP_JOIN_MODE_CHOICES;
   protected readonly visibilities = GROUP_MEMBER_VISIBILITY_CHOICES;
   protected readonly nameMaxLength = GROUP_NAME_MAX_LENGTH;
+  protected readonly chatMaxLength = GROUP_CHAT_CHANNEL_MAX_LENGTH;
+  protected readonly webhookEnabled: Signal<boolean> = this.featureFlagService.getBooleanFlag(WG_WEEKLY_BRIEF_SLACK_FLAG, false);
+  protected readonly impersonating = this.userService.impersonating;
 
   // Simple WritableSignals
   protected readonly activeTab = signal('general');
@@ -116,26 +139,46 @@ export class GroupSettingsDrawerComponent {
   protected readonly parentLoadFailed = signal(false);
   protected readonly parentOptions = signal<ParentCommitteeOption[]>([]);
   protected readonly saving = signal(false);
+  /** The mailing lists load once Channels is first shown, then stay for the drawer's life. */
+  protected readonly channelsShown = signal(false);
+  /** Replace was pressed on a configured webhook, showing the input for a new URL. */
+  protected readonly webhookEditing = signal(false);
+  /** Remove was pressed; only this, not an emptied input, deletes the webhook on save. */
+  protected readonly webhookRemovalStaged = signal(false);
 
   // Complex computed signals
   private readonly formSignal = signal(this.form);
   private readonly nameInvalid = touchedInvalidSignal(this.formSignal, 'name');
+  private readonly webhookInvalid = touchedInvalidSignal(this.formSignal, 'chat_webhook_url');
   private readonly description = controlValueSignal<string>(this.formSignal, 'description');
   protected readonly category = controlValueSignal<string>(this.formSignal, 'category');
   protected readonly nameError: Signal<string> = computed(() => (this.nameInvalid() ? 'Group name is required' : ''));
   protected readonly descriptionCount: Signal<number> = computed(() => (this.description() ?? '').length);
+  protected readonly chatError: Signal<string> = this.linkError('chat_channel');
+  protected readonly repositoryError: Signal<string> = this.linkError('repository');
+  protected readonly websiteError: Signal<string> = this.linkError('website');
+  protected readonly webhookError: Signal<string> = computed(() =>
+    this.webhookInvalid() ? 'Must be a Slack Incoming Webhook URL (https://hooks.slack.com/services/...)' : ''
+  );
+  protected readonly webhookConfigured: Signal<boolean> = computed(() => !!this.committee()?.has_slack_webhook);
+  protected readonly webhookInputVisible: Signal<boolean> = computed(() => this.webhookEditing() || !this.webhookConfigured());
   protected readonly categoryOptions: Signal<{ label: string; value: string }[]> = computed(() =>
     getEditableCommitteeCategories(this.personaService.currentPersona(), this.committee()?.category)
   );
 
   public constructor() {
     this.destroyRef.onDestroy(() => this.drawerRef?.close());
+    // A typed URL replaces the staged removal.
+    this.form.controls['chat_webhook_url'].valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => {
+      if (value) this.webhookRemovalStaged.set(false);
+    });
   }
 
   /** Opens the drawer on the General tab and loads the group's current settings. */
   public open(): void {
     if (this.drawerRef) return;
     this.activeTab.set('general');
+    this.channelsShown.set(false);
     this.load();
     const ref = this.drawerService.open(this.content(), { width: 720, describedBy: true, canClose: () => !this.saving() });
     this.drawerRef = ref;
@@ -172,6 +215,32 @@ export class GroupSettingsDrawerComponent {
     this.drawerRef?.close();
   }
 
+  protected onTabChange(tab: string): void {
+    this.activeTab.set(tab);
+    if (tab === 'channels') this.channelsShown.set(true);
+  }
+
+  protected removeWebhook(): void {
+    const control = this.form.controls['chat_webhook_url'];
+    control.setValue(null);
+    control.markAsDirty();
+    this.webhookRemovalStaged.set(true);
+    this.webhookEditing.set(true);
+  }
+
+  protected cancelWebhookEdit(): void {
+    this.form.controls['chat_webhook_url'].reset(null);
+    this.webhookEditing.set(false);
+    this.webhookRemovalStaged.set(false);
+  }
+
+  /** Stores a link without the spaces a paste can bring along. */
+  protected trimLink(name: string): void {
+    const control = this.form.controls[name];
+    const value = control.value ?? '';
+    if (value !== value.trim()) control.setValue(value.trim());
+  }
+
   protected requestDelete(): void {
     const ref = this.drawerRef;
     if (!ref) return;
@@ -199,7 +268,7 @@ export class GroupSettingsDrawerComponent {
     });
   }
 
-  private persist(changes: CommitteeUpdateData): void {
+  private persist(changes: GroupSettingsUpdate): void {
     const group = this.group();
     this.saving.set(true);
     // Locked while saving, so no edit lands after `changes` was taken.
@@ -213,7 +282,7 @@ export class GroupSettingsDrawerComponent {
         switchMap((update) => this.committeeService.updateCommittee(group.uid, update).pipe(map(() => update))),
         finalize(() => {
           this.saving.set(false);
-          this.form.enable();
+          this.enableForm();
         }),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -225,10 +294,12 @@ export class GroupSettingsDrawerComponent {
         },
         // The drawer stays open so the edits can be saved again.
         error: (error: HttpErrorResponse) => {
+          const detail = getHttpErrorDetail(error, 'Failed to save settings. Please try again.');
+          const rejected = GROUP_WEBHOOK_SAVE_REJECT_CODES.includes(error.error?.code);
           this.toast.show({
             variant: 'error',
             message: 'Unable to Save',
-            description: getHttpErrorDetail(error, 'Failed to save settings. Please try again.'),
+            description: rejected ? `${detail.replace(/\.$/, '')}. No changes were saved.` : detail,
           });
         },
       });
@@ -237,7 +308,21 @@ export class GroupSettingsDrawerComponent {
   private seed(committee: Committee): void {
     this.seeded = seedGroupSettings(committee);
     this.form.reset(this.seeded);
+    this.webhookEditing.set(false);
+    this.webhookRemovalStaged.set(false);
+    this.enableForm();
     this.committee.set(committee);
+  }
+
+  // The server rejects a whole save that carries a webhook while impersonating, so its input stays locked.
+  private enableForm(): void {
+    this.form.enable();
+    if (this.impersonating()) this.form.controls['chat_webhook_url'].disable();
+  }
+
+  private linkError(name: string): Signal<string> {
+    const invalid = touchedInvalidSignal(this.formSignal, name);
+    return computed(() => (invalid() ? 'Please enter a valid URL' : ''));
   }
 
   // Parent options are the project's top-level groups; a failure keeps the select with only "No parent group".
@@ -254,8 +339,12 @@ export class GroupSettingsDrawerComponent {
     );
   }
 
-  /** The edited fields that differ from what the drawer loaded. */
-  private changes(): CommitteeUpdateData {
-    return buildGroupSettingsChanges(this.form.getRawValue(), this.seeded);
+  /** The edited fields that differ from what the drawer loaded, plus a typed or removed webhook. */
+  private changes(): GroupSettingsUpdate {
+    const changes: GroupSettingsUpdate = buildGroupSettingsChanges(this.form.getRawValue(), this.seeded);
+    const webhook = this.form.controls['chat_webhook_url'];
+    const url = (webhook.value ?? '').trim();
+    if (webhook.enabled && webhook.dirty && (url || this.webhookRemovalStaged())) changes.chat_webhook_url = url || null;
+    return changes;
   }
 }

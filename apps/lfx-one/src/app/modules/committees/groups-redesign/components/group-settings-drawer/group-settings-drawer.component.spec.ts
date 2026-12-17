@@ -1,16 +1,25 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, signal, viewChild } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, input, signal, viewChild } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Committee, GroupsPageGroup } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { PersonaService } from '@services/persona.service';
+import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { GroupMailingListsComponent } from '../group-mailing-lists/group-mailing-lists.component';
 import { GroupSettingsDrawerComponent } from './group-settings-drawer.component';
+
+@Component({ selector: 'lfx-group-mailing-lists', template: '<p data-testid="stub-mailing-lists">{{ group().uid }}</p>' })
+class MailingListsStubComponent {
+  public readonly group = input.required<Committee>();
+}
 
 @Component({
   selector: 'lfx-test-group-settings-host',
@@ -34,6 +43,8 @@ const committee: Committee = {
   join_mode: 'open',
   enable_voting: false,
   public: true,
+  chat_channel: 'https://chat.example.org/docs',
+  website: 'https://docs.example.org',
 } as Committee;
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -41,7 +52,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe('GroupSettingsDrawerComponent', () => {
   afterEach(() => document.querySelectorAll('.cdk-overlay-container').forEach((container) => (container.innerHTML = '')));
 
-  async function render(detail: () => Observable<Committee> = () => of(committee)) {
+  async function render(detail: () => Observable<Committee> = () => of(committee), { webhook = false, impersonating = false } = {}) {
     const updateCommittee = vi.fn((): Observable<Committee> => of(committee));
     const getCommitteeDetail = vi.fn(detail);
     const show = vi.fn();
@@ -56,8 +67,14 @@ describe('GroupSettingsDrawerComponent', () => {
           },
         },
         { provide: PersonaService, useValue: { currentPersona: signal('contributor') } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(webhook) } },
+        { provide: UserService, useValue: { impersonating: signal(impersonating) } },
         { provide: UiToastService, useValue: { show } },
       ],
+    });
+    TestBed.overrideComponent(GroupSettingsDrawerComponent, {
+      remove: { imports: [GroupMailingListsComponent] },
+      add: { imports: [MailingListsStubComponent] },
     });
     const fixture = TestBed.createComponent(HostComponent);
     await fixture.whenStable();
@@ -86,7 +103,7 @@ describe('GroupSettingsDrawerComponent', () => {
     return { fixture, host, query, flush, open, type, click, updateCommittee, getCommitteeDetail, show };
   }
 
-  it('loads the group fresh and opens on General, with only the General and Features tabs', async () => {
+  it('loads the group fresh and opens on General, with the General, Channels and Features tabs', async () => {
     const { query, open, getCommitteeDetail } = await render();
     await open();
 
@@ -94,7 +111,8 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(query('group-settings-drawer')?.textContent).toContain('Group Settings');
     expect(query('ui-tab-general')).not.toBeNull();
     expect(query('ui-tab-features')).not.toBeNull();
-    expect(query('ui-tab-channels')).toBeNull();
+    expect(query('ui-tab-channels')).not.toBeNull();
+    expect(query('group-settings-channels-panel')).toBeNull();
     expect(query('group-settings-name')?.querySelector('input')?.value).toBe('Docs WG');
     expect(query('group-settings-description')?.querySelector('textarea')?.value).toBe('Writes the docs');
     expect(query('group-settings-join-mode-open')?.querySelector('input')?.checked).toBe(true);
@@ -193,5 +211,70 @@ describe('GroupSettingsDrawerComponent', () => {
     pending.next(committee);
     pending.complete();
     expect(host.drawer()['form'].enabled).toBe(true);
+  });
+
+  it('shows the mailing lists and links on Channels and saves a changed link', async () => {
+    const { query, open, type, click, updateCommittee } = await render();
+    await open();
+    await click('ui-tab-channels');
+
+    expect(query('stub-mailing-lists')?.textContent).toBe('g1');
+    expect(query('group-settings-chat')?.querySelector('input')?.value).toBe('https://chat.example.org/docs');
+    expect(query('group-settings-website')?.querySelector('input')?.value).toBe('https://docs.example.org');
+    expect(query('group-settings-webhook')).toBeNull();
+    await type('group-settings-repository', 'HTTPS://code.example.org/docs');
+    await type('group-settings-website', '');
+    await click('ui-tab-general');
+    expect(query('group-settings-channels-panel')?.hidden).toBe(true);
+    await click('group-settings-save');
+
+    expect(updateCommittee).toHaveBeenCalledWith('g1', { repository: 'https://code.example.org/docs', website: null });
+  });
+
+  it('removes a configured Slack webhook only through Remove', async () => {
+    const { query, open, click, updateCommittee } = await render(() => of({ ...committee, has_slack_webhook: true }), { webhook: true });
+    await open();
+    await click('ui-tab-channels');
+
+    expect(query('group-settings-webhook-configured')).not.toBeNull();
+    await click('group-settings-webhook-remove');
+    expect(query('group-settings-webhook-removal')).not.toBeNull();
+    await click('group-settings-save');
+
+    expect(updateCommittee).toHaveBeenCalledWith('g1', { chat_webhook_url: null });
+  });
+
+  it('saves a typed Slack webhook, and locks it while impersonating', async () => {
+    const url = 'https://hooks.slack.com/services/T000/B000/abc123';
+    const first = await render(undefined, { webhook: true });
+    await first.open();
+    await first.click('ui-tab-channels');
+    await first.type('group-settings-webhook-input', url);
+    await first.click('group-settings-save');
+    expect(first.updateCommittee).toHaveBeenCalledWith('g1', { chat_webhook_url: url });
+
+    TestBed.resetTestingModule();
+    const second = await render(undefined, { webhook: true, impersonating: true });
+    await second.open();
+    await second.click('ui-tab-channels');
+    expect(second.query('group-settings-webhook-input')?.querySelector('input')?.disabled).toBe(true);
+    expect(second.query('group-settings-webhook-impersonating')).not.toBeNull();
+  });
+
+  it('says nothing was saved when the webhook rejects the save', async () => {
+    const { open, type, click, updateCommittee, show } = await render(undefined, { webhook: true });
+    updateCommittee.mockReturnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 403, error: { error: 'Only project writers can configure the Slack webhook', code: 'NOT_PROJECT_WRITER' } })
+      )
+    );
+    await open();
+    await click('ui-tab-channels');
+    await type('group-settings-webhook-input', 'https://hooks.slack.com/services/T000/B000/abc123');
+    await click('group-settings-save');
+
+    expect(show).toHaveBeenCalledWith(
+      expect.objectContaining({ variant: 'error', description: 'Only project writers can configure the Slack webhook. No changes were saved.' })
+    );
   });
 });

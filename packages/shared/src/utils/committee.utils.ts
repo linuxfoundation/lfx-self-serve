@@ -40,6 +40,7 @@ import {
   FILTERED_COMMITTEE_CATEGORIES,
   FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL,
   GROUP_SETTINGS_GENERAL_KEYS,
+  GROUP_SETTINGS_LINK_KEYS,
   GROUPS_ENGAGEMENT_ICON_CLASS,
   MEMBER_FORM_VOTING_STATUSES,
   OTHER_GROUPS_LABEL,
@@ -918,7 +919,7 @@ export function getSelectableMeetingCommittees<T extends Pick<Committee, 'uid' |
   return options.filter((committee) => committee.writer === true || kept.has(committee.uid));
 }
 
-/** The Group settings drawer's form values for a saved group: General fields trimmed, then every feature toggle. */
+/** The Group settings drawer's form values for a saved group: General and link fields trimmed, then every feature toggle. */
 export function seedGroupSettings(committee: Committee): Record<string, unknown> {
   return {
     name: (committee.name ?? '').trim(),
@@ -927,6 +928,7 @@ export function seedGroupSettings(committee: Committee): Record<string, unknown>
     parent_uid: committee.parent_uid ?? '',
     member_visibility: committee.member_visibility || CommitteeMemberVisibility.HIDDEN,
     join_mode: committee.join_mode || 'invite_only',
+    ...Object.fromEntries(GROUP_SETTINGS_LINK_KEYS.map((key) => [key, String(committee[key as keyof Committee] ?? '').trim()])),
     ...Object.fromEntries(COMMITTEE_SETTINGS_FEATURES.map((feature) => [feature.key, committee[feature.key as keyof Committee] === true])),
   };
 }
@@ -934,14 +936,19 @@ export function seedGroupSettings(committee: Committee): Record<string, unknown>
 /**
  * The Group settings drawer's values that differ from `seeded`, so a stale drawer never reverts another writer's edit.
  * Names are trimmed, an empty type is never sent, an empty parent detaches the group, and a non-Board type turns social listening off.
+ * A link goes up trimmed with a lowercase scheme, which upstream matches case-sensitively; an empty one clears it.
  */
 export function buildGroupSettingsChanges(values: Record<string, unknown>, seeded: Record<string, unknown>): CommitteeUpdateData {
   const next: Record<string, unknown> = { ...values, name: String(values['name'] ?? '').trim(), description: String(values['description'] ?? '').trim() };
+  GROUP_SETTINGS_LINK_KEYS.forEach((key) => (next[key] = String(values[key] ?? '').trim()));
   if (!canGroupGrantSocialListening(String(next['category'] || seeded['category'] || ''))) next['members_can_view_social_listening'] = false;
-  const keys = [...GROUP_SETTINGS_GENERAL_KEYS, ...COMMITTEE_SETTINGS_FEATURES.map((feature) => feature.key)];
+  const keys = [...GROUP_SETTINGS_GENERAL_KEYS, ...GROUP_SETTINGS_LINK_KEYS, ...COMMITTEE_SETTINGS_FEATURES.map((feature) => feature.key)];
   const changes: Record<string, unknown> = Object.fromEntries(keys.filter((key) => next[key] !== seeded[key]).map((key) => [key, next[key]]));
   if (!changes['category']) delete changes['category'];
   if ('parent_uid' in changes) changes['parent_uid'] = changes['parent_uid'] || null;
+  GROUP_SETTINGS_LINK_KEYS.filter((key) => key in changes).forEach(
+    (key) => (changes[key] = String(changes[key]).replace(/^https?:/i, (scheme) => scheme.toLowerCase()) || null)
+  );
   return changes as CommitteeUpdateData;
 }
 

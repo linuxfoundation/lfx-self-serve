@@ -1,0 +1,159 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
+<div class="flex flex-col gap-[8px]" data-testid="group-mailing-lists">
+  @if (mailingLists.mlRefreshFailed()) {
+    <lfx-ui-note variant="error" announce data-testid="group-mailing-lists-refresh-failed">
+      @if (mailingLists.associatedMailingLists().length > 0) {
+        Couldn’t refresh this group’s mailing lists. What you see below may be out of date.
+      } @else {
+        Couldn’t load this group’s mailing lists.
+      }
+      <lfx-ui-button note-action variant="secondary" (click)="mailingLists.retryMlRefresh()" data-testid="group-mailing-lists-retry">Retry</lfx-ui-button>
+    </lfx-ui-note>
+  }
+
+  <div class="flex flex-col overflow-hidden rounded-[8px] border border-gray-200">
+    <div class="flex items-center justify-between gap-[8px] border-b border-gray-200 bg-gray-50 py-[10px] pl-[16px] pr-[12px]">
+      <span class="text-[13px] font-medium leading-[20px] text-gray-700">Associated mailing lists</span>
+      <span class="flex items-center gap-[6px]">
+        @if (mailingLists.showAutoSyncButton()) {
+          <lfx-ui-button
+            variant="secondary"
+            size="small"
+            icon="fa-light fa-arrows-rotate"
+            [disabled]="mailingLists.autoSyncButtonDisabled()"
+            (click)="openAutoSyncDrawer()"
+            data-testid="group-mailing-lists-auto-sync"
+            >Auto Sync</lfx-ui-button
+          >
+        }
+        @if (canEdit()) {
+          <lfx-ui-button
+            variant="secondary-accent"
+            size="small"
+            icon="fa-light fa-plus"
+            [disabled]="mailingLists.mailingListLinkBlocked()"
+            [lfxUiTooltip]="mailingLists.mailingListLinkBlocked() ? 'You need Manage access to a mailing list to link it to this group.' : ''"
+            (click)="mailingLists.openMailingListPicker()"
+            data-testid="group-mailing-lists-add"
+            >Add List</lfx-ui-button
+          >
+        }
+      </span>
+    </div>
+
+    @if (mailingLists.mlLoading()) {
+      <div class="flex flex-col gap-[8px] p-[16px]" role="status" aria-label="Loading mailing lists" data-testid="group-mailing-lists-loading">
+        <lfx-ui-skeleton height="32px" />
+      </div>
+    } @else if (mailingLists.associatedMailingListRows().length === 0) {
+      @if (!mailingLists.mlRefreshFailed()) {
+        <div class="py-[20px]" data-testid="group-mailing-lists-empty">
+          <lfx-ui-empty-state
+            size="small"
+            icon="fa-light fa-envelope"
+            heading="No mailing lists yet"
+            [headingLevel]="4"
+            description="Add a list so group members are subscribed automatically." />
+        </div>
+      }
+    } @else {
+      <ul class="m-0 flex list-none flex-col p-0">
+        @for (ml of mailingLists.associatedMailingListRows(); track ml.uid) {
+          @let mlEmail = ml | mailingListEmail;
+          <li
+            class="flex items-center gap-[12px] py-[12px] pl-[16px] pr-[12px] [&:not(:last-child)]:border-b [&:not(:last-child)]:border-gray-200"
+            [attr.data-testid]="'group-mailing-lists-row-' + ml.uid">
+            <span class="flex size-[32px] shrink-0 items-center justify-center rounded-[8px] border border-gray-200 text-gray-600" aria-hidden="true">
+              <i class="fa-light fa-envelope"></i>
+            </span>
+            <span class="flex min-w-0 flex-1 flex-col">
+              <span class="flex min-w-0 items-center gap-[6px]">
+                <span class="truncate text-[14px] font-medium leading-[20px] text-gray-900">{{ ml.group_name }}</span>
+                <lfx-ui-badge size="sm" [tone]="ml.public ? 'success' : 'neutral'">{{ ml.public ? 'Public' : 'Private' }}</lfx-ui-badge>
+              </span>
+              <span class="truncate text-[12px] leading-[16px] text-gray-500">
+                {{ ml.type | mailingListType }} ·
+                @if (mlEmail) {
+                  {{ mlEmail }} ·
+                }
+                {{ ml.subscriber_count }} subscribers
+              </span>
+            </span>
+            @if (canEdit()) {
+              @if (mailingLists.syncPreviewEnabled()) {
+                <lfx-ui-button
+                  variant="secondary"
+                  size="small"
+                  icon="fa-light fa-arrows-rotate"
+                  [disabled]="!ml.removable"
+                  [ariaLabel]="'Sync mailing list ' + ml.group_name"
+                  [lfxUiTooltip]="ml.syncTooltip"
+                  (click)="mailingLists.openSyncPreviewDialog(ml)"
+                  [attr.data-testid]="'group-mailing-lists-sync-' + ml.uid"
+                  >Sync Now</lfx-ui-button
+                >
+              }
+              <lfx-ui-button
+                variant="tertiary"
+                size="small"
+                iconOnly
+                icon="fa-light fa-link-slash"
+                [loading]="mailingLists.removingMlUid() === ml.uid"
+                [disabled]="!!mailingLists.removingMlUid() || !ml.removable"
+                [ariaLabel]="'Remove mailing list ' + ml.group_name"
+                [lfxUiTooltip]="ml.removeTooltip"
+                (click)="mailingLists.removeMailingList(ml)"
+                [attr.data-testid]="'group-mailing-lists-remove-' + ml.uid" />
+            }
+          </li>
+        }
+      </ul>
+    }
+  </div>
+  <p class="m-0 text-[12px] leading-[16px] text-gray-500">Members removed from this group also leave its private mailing lists.</p>
+</div>
+
+<ng-template #autoSyncDrawer let-ref="dialogRef">
+  <lfx-ui-drawer heading="Auto Sync" [subtitle]="group().name" data-testid="group-mailing-lists-auto-sync-drawer">
+    <div class="flex flex-col gap-[16px]">
+      @if (mailingLists.mlRefreshFailed()) {
+        <lfx-ui-note variant="error" announce>
+          Couldn’t refresh the latest sync settings. What you see here may be out of date.
+          <lfx-ui-button note-action variant="secondary" (click)="mailingLists.retryMlRefresh()">Retry</lfx-ui-button>
+        </lfx-ui-note>
+      }
+      @for (ml of mailingLists.associatedMailingLists(); track ml.uid) {
+        @let mlEmail = ml | mailingListEmail;
+        <div class="flex flex-col gap-[8px]" [attr.data-testid]="'group-mailing-lists-auto-sync-' + ml.uid">
+          <span class="text-[14px] font-semibold text-gray-900">
+            {{ ml.group_name }}
+            @if (mlEmail) {
+              ({{ mlEmail }})
+            }
+          </span>
+          @if (ml.writer === true) {
+            <lfx-mailing-list-sync-settings
+              [mailingList]="ml"
+              [committeeUid]="group().uid"
+              [siblingCandidates]="mailingLists.associatedMailingLists()"
+              [lockedBySibling]="mailingLists.refreshingMl() || (mailingLists.drawerSavingCount() > 0 && !mailingLists.savingMlUids().has(ml.uid))"
+              (updated)="mailingLists.onSyncSettingsUpdated($event)"
+              (savingChange)="mailingLists.onSyncSettingsSavingChange(ml.uid, $event)"
+              (syncApplied)="mailingLists.onSyncApplied($event)" />
+          } @else {
+            <span class="text-[12px] text-gray-500">You don’t have permission to manage this list’s sync settings.</span>
+          }
+        </div>
+      }
+    </div>
+    <ng-container drawerFooter>
+      <!-- ref.close() skips the drawer's canClose, so Done stays disabled while a card saves. -->
+      <lfx-ui-button variant="primary" [disabled]="mailingLists.drawerSavingCount() > 0" (click)="ref.close()" data-testid="group-mailing-lists-auto-sync-done"
+        >Done</lfx-ui-button
+      >
+    </ng-container>
+  </lfx-ui-drawer>
+</ng-template>

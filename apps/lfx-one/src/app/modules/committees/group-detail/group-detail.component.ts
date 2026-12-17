@@ -56,6 +56,7 @@ import { CommitteeOverviewComponent } from '../components/committee-overview/com
 import { CommitteeSettingsTabComponent } from '../components/committee-settings-tab/committee-settings-tab.component';
 import { CommitteeSurveysComponent } from '../components/committee-surveys/committee-surveys.component';
 import { CommitteeVotesComponent } from '../components/committee-votes/committee-votes.component';
+import { GroupSettingsDrawerComponent } from '../groups-redesign/components/group-settings-drawer/group-settings-drawer.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
 import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
 import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-chairs.util';
@@ -96,6 +97,7 @@ import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-ch
     CommitteeVotesComponent,
     GroupMeetingSpotlightComponent,
     GroupDetailInfoComponent,
+    GroupSettingsDrawerComponent,
   ],
   providers: [DialogService],
   templateUrl: './group-detail.component.html',
@@ -124,6 +126,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
   private readonly infoDrawer = viewChild.required<TemplateRef<unknown>>('infoDrawer');
   private readonly infoButton = viewChild<string, ElementRef<HTMLElement>>('infoButton', { read: ElementRef });
+  private readonly settingsDrawer = viewChild(GroupSettingsDrawerComponent);
   private dialogRef: DialogRef | null = null;
   /** The Add/Create dialog, closed with the page or on a group switch. */
   private addDialogRef: DynamicDialogRef | null = null;
@@ -210,8 +213,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   }
 
   protected openGroupSettings(): void {
-    const edit = this.editLink();
-    if (edit) void this.navigator.navigate(edit.commands, { queryParams: edit.queryParams });
+    this.settingsDrawer()?.open();
   }
 
   /** At 1080px and below the right column is hidden; the info button shows it in a drawer. */
