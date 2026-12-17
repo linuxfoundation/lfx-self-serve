@@ -174,7 +174,13 @@ describe('GroupMembersComponent', () => {
   });
 
   it('gives members a per-row Send Message link and hides emails and actions from visitors', async () => {
-    await setup({ ...VOTING_GROUP, writer: false }, { engagementAccessible: false });
+    await setup({ ...VOTING_GROUP, writer: false, join_mode: 'application' } as Committee, {
+      engagementAccessible: false,
+      invites: INVITES,
+      applications: APPLICATIONS,
+    });
+    expect(q('group-members-tabs')).toHaveLength(0);
+    expect(q('group-members-applications')).toHaveLength(0);
     expect(q('group-members-message')[0].querySelector('a')?.getAttribute('href')).toBe('mailto:ada@example.com');
     expect(q('group-members-import')).toHaveLength(0);
     expect(q('group-members-row-menu')).toHaveLength(0);

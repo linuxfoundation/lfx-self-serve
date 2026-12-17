@@ -127,12 +127,6 @@
             <lfx-ui-skeleton height="40px" />
           }
         </div>
-      } @else if (!inviteRows().length) {
-        <lfx-ui-empty-state
-          icon="fa-light fa-envelope"
-          heading="No pending invitations"
-          description="Invitations waiting for a response appear here."
-          data-testid="group-members-invites-empty" />
       } @else {
         <lfx-ui-table
           class="[&_table]:min-w-[560px]"
@@ -146,7 +140,7 @@
             <span class="flex min-w-0 max-w-[320px] flex-col gap-[2px]">
               <span class="truncate font-semibold text-gray-900" [attr.title]="item.email" data-testid="group-members-invite-email">{{ item.email }}</span>
               @if (item.invitedBy) {
-                <span class="truncate text-[12px] text-gray-500">{{ item.invitedBy }}</span>
+                <span class="truncate text-[12px] text-gray-500" [attr.title]="item.invitedBy">{{ item.invitedBy }}</span>
               }
             </span>
           </ng-template>
@@ -410,6 +404,7 @@
                 <lfx-ui-button
                   variant="secondary"
                   size="small"
+                  [loading]="processingApplicationUid() === application.uid"
                   [disabled]="!!processingApplicationUid()"
                   [ariaLabel]="'Reject ' + application.applicant_email"
                   (click)="rejectApplication(application)"
