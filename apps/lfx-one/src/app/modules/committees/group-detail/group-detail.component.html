@@ -143,7 +143,8 @@
               <h1 class="font-display text-[24px] font-light leading-[1.2] text-gray-900" data-testid="group-detail-name">{{ group.name }}</h1>
               @if (group.description) {
                 <p class="flex items-center gap-[4px] text-[12px] leading-[1.55] text-gray-500" data-testid="group-detail-description">
-                  <span>{{ group.description }}</span>
+                  <!-- Two lines keep the sticky header short; About shows the full text. -->
+                  <span class="line-clamp-2">{{ group.description }}</span>
                   @if (canEdit()) {
                     <lfx-ui-button
                       size="tiny"
