@@ -5,7 +5,7 @@ import PDFDocument from 'pdfkit';
 import { join } from 'node:path';
 import { Request } from 'express';
 
-import { VISA_LETTER_MANUAL_ERROR_CODE, VISA_LETTER_NOT_ISSUED_ERROR_CODE } from '@lfx-one/shared/constants';
+import { SALESFORCE_ID_NOT_FOUND_ERROR, VISA_LETTER_MANUAL_ERROR_CODE, VISA_LETTER_NOT_ISSUED_ERROR_CODE } from '@lfx-one/shared/constants';
 import {
   VISA_LETTER_CHINA_COUNTRY,
   VISA_LETTER_COUNTRY_ENTITIES,
@@ -95,7 +95,7 @@ export class VisaLetterService {
     const profile = await this.userService.getApiGatewayProfile(req, targetToken);
 
     if (!profile.ID) {
-      throw new MicroserviceError('Salesforce ID not found in API Gateway profile', 422, 'SALESFORCE_ID_NOT_FOUND', {
+      throw new MicroserviceError('Salesforce ID not found in API Gateway profile', 422, SALESFORCE_ID_NOT_FOUND_ERROR, {
         operation: OPERATION,
         service: SERVICE,
       });

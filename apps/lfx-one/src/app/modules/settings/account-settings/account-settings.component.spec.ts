@@ -819,9 +819,8 @@ describe('AccountSettingsComponent — resend escalation (#4695)', () => {
  * instead of claiming a new address was added, while keeping its reset/refresh sequence.
  */
 describe('AccountSettingsComponent — verify and link outcome (#4253)', () => {
-  // Browser by default, so the email list loads and refreshes (the server renders only its loading state, #6983). The 403
-  // case runs on the server, where the authorization redirect is a no-op and nothing loads to refresh.
-  async function setup(verify: () => Observable<VerifyAndLinkEmailResponse>, platformId: 'browser' | 'server' = 'browser') {
+  // Browser, so the email list loads and every refresh is counted (the server renders only its loading state, #6983).
+  async function setup(verify: () => Observable<VerifyAndLinkEmailResponse>) {
     const add = vi.fn();
     const userServiceMock = {
       impersonating: signal(true), // skips the developer-token fetch — irrelevant to this suite
@@ -834,7 +833,7 @@ describe('AccountSettingsComponent — verify and link outcome (#4253)', () => {
     TestBed.configureTestingModule({
       imports: [AccountSettingsComponent],
       providers: [
-        { provide: PLATFORM_ID, useValue: platformId },
+        { provide: PLATFORM_ID, useValue: 'browser' },
         { provide: ActivatedRoute, useValue: { snapshot: { data: {} }, fragment: of(null) } },
         { provide: UserService, useValue: userServiceMock },
         { provide: ConfirmationService, useValue: {} },
@@ -887,22 +886,26 @@ describe('AccountSettingsComponent — verify and link outcome (#4253)', () => {
     expect(userServiceMock.getUserEmails.mock.calls.length).toBe(loadsBefore + 1);
   });
 
-  it('hands off to authorization without a toast or reset when the management token is missing', async () => {
-    const { component, add, userServiceMock } = await setup(
-      () =>
-        throwError(
-          () =>
-            new HttpErrorResponse({
-              status: 403,
-              error: { success: false, error: 'management_token_required', authorize_url: '/api/profile/auth/start?returnTo=%2Fprofile%2Femails' },
-            })
-        ),
-      'server'
+  it('hands off to authorization without a toast, reset or refresh when the management token is missing', async () => {
+    const authorizeUrl = '/api/profile/auth/start?returnTo=%2Fprofile%2Femails';
+    const { component, add, userServiceMock } = await setup(() =>
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 403,
+            error: { success: false, error: 'management_token_required', authorize_url: authorizeUrl },
+          })
+      )
     );
+    // jsdom cannot navigate, so record the hand-off instead of following it.
+    const redirect = vi
+      .spyOn(component as unknown as { redirectToProfileAuth: (url: string) => void }, 'redirectToProfileAuth')
+      .mockImplementation(() => undefined);
     const loadsBefore = userServiceMock.getUserEmails.mock.calls.length;
 
     component.verifyAndLink();
 
+    expect(redirect).toHaveBeenCalledExactlyOnceWith(authorizeUrl);
     expect(add).not.toHaveBeenCalled();
     expect(component.otpStep()).toBe(true);
     expect(component.pendingEmail()).toBe('owned@example.test');
