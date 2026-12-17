@@ -1706,3 +1706,13 @@ export interface GroupInviteRow extends Record<string, unknown> {
   expiryText: string;
   createdAt: string;
 }
+
+/** A confirmation the redesigned group Members tab asks for before a member, invitation, application or import action. */
+export interface GroupMemberConfirm {
+  heading: string;
+  message: string;
+  confirmLabel: string;
+  icon: string;
+  danger: boolean;
+  run: () => void;
+}
