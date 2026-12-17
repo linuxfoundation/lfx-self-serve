@@ -1,0 +1,269 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { DOCUMENT } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { GITHUB_REPOSITORY_ENFORCE_MAX, PROJECT_CLA_ERROR_CODES, PROJECT_GITHUB_REPO_COPY, PROJECT_GITHUB_REPOS_PAGE_SIZE } from '@lfx-one/shared/constants';
+import type {
+  ProjectGithubEnforceAllPlan,
+  ProjectGithubOrganization,
+  ProjectGithubOrganizationConfig,
+  ProjectGithubRepositoryRow,
+} from '@lfx-one/shared/interfaces';
+import { githubOrgDisassociateBlock, githubOrgEnforceAllPlan, githubRepoLockReason, githubRepoRowState, isSameClaGroup } from '@lfx-one/shared/utils';
+import { ButtonComponent } from '@components/button/button.component';
+import { TableComponent } from '@components/table/table.component';
+import { TagComponent } from '@components/tag/tag.component';
+import { ToggleComponent } from '@components/toggle/toggle.component';
+import { ProjectEasyclaService } from '@services/project-easycla.service';
+import { ConfirmationService, MessageService } from 'primeng/api';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { TooltipModule } from 'primeng/tooltip';
+import { concatMap, filter, from, Observable, take } from 'rxjs';
+
+import {
+  ProjectGithubOrgSettingsDialogComponent,
+  projectGithubOrgSettingsDialogConfig,
+} from '../project-github-org-settings-dialog/project-github-org-settings-dialog.component';
+
+@Component({
+  selector: 'lfx-project-github-repositories',
+  imports: [ButtonComponent, ConfirmDialogModule, TableComponent, TagComponent, ToggleComponent, TooltipModule],
+  providers: [ConfirmationService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './project-github-repositories.component.html',
+})
+export class ProjectGithubRepositoriesComponent {
+  private readonly projectEasycla = inject(ProjectEasyclaService);
+  private readonly confirmationService = inject(ConfirmationService);
+  private readonly messageService = inject(MessageService);
+  private readonly dialogService = inject(DialogService);
+  private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
+
+  public readonly projectUid = input.required<string>();
+  public readonly projectName = input.required<string>();
+  public readonly claGroupId = input.required<string>();
+  public readonly organization = input.required<ProjectGithubOrganization>();
+  public readonly canEnforce = input<boolean>(false);
+  public readonly canManage = input<boolean>(false);
+  public readonly canDisassociate = input<boolean>(false);
+  public readonly changed = output<void>();
+
+  protected readonly copy = PROJECT_GITHUB_REPO_COPY;
+  protected readonly pageSize = PROJECT_GITHUB_REPOS_PAGE_SIZE;
+  protected readonly busy = signal(false);
+  /** Bumped to rebuild the rows, so a switch the user flipped and then cancelled shows its real state again. */
+  private readonly revision = signal(0);
+
+  protected readonly rows = computed((): ProjectGithubRepositoryRow[] => this.initRows());
+  protected readonly enforceAll = computed((): ProjectGithubEnforceAllPlan => githubOrgEnforceAllPlan(this.organization().repositories, this.claGroupId()));
+  protected readonly autoEnableLabel = computed((): string => this.initAutoEnableLabel());
+  protected readonly branchProtectionLabel = computed(
+    (): string => `${this.copy.branchProtectionChip}: ${this.organization().branchProtectionEnabled ? this.copy.on : this.copy.off}`
+  );
+
+  protected onToggle(row: ProjectGithubRepositoryRow, checked: boolean): void {
+    if (!this.canEnforce() || this.busy()) {
+      this.resetSwitches();
+      return;
+    }
+    this.confirmationService.confirm({
+      header: checked ? this.copy.enforceTitle : this.copy.unenforceTitle,
+      message: `${checked ? this.copy.enforcePrompt : this.copy.unenforcePrompt} ${row.name}?`,
+      acceptLabel: checked ? this.copy.enforceTitle : this.copy.unenforceTitle,
+      rejectLabel: this.copy.cancel,
+      acceptButtonStyleClass: 'p-button-sm',
+      rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
+      accept: () => (checked ? this.enforce([row.githubId]) : this.unenforce([row.repositoryId])),
+      reject: () => this.resetSwitches(),
+    });
+  }
+
+  protected onToggleAll(checked: boolean): void {
+    const plan = this.enforceAll();
+    if (!this.canEnforce() || this.busy() || plan.disabled) {
+      this.resetSwitches();
+      return;
+    }
+    this.confirmationService.confirm({
+      header: checked ? this.copy.enforceAllTitle : this.copy.unenforceAllTitle,
+      message: `${this.copy.allPromptPrefix} github.com/${this.organization().organizationName} ${this.copy.allPromptSuffix}`,
+      acceptLabel: checked ? this.copy.enforceTitle : this.copy.unenforceTitle,
+      rejectLabel: this.copy.cancel,
+      acceptButtonStyleClass: 'p-button-sm',
+      rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
+      accept: () => (checked ? this.enforce(plan.enforceGithubIds) : this.unenforce(plan.unenforceRepositoryIds)),
+      reject: () => this.resetSwitches(),
+    });
+  }
+
+  protected openSettings(): void {
+    if (!this.canManage()) return;
+    const organization = this.organization();
+    const ref = this.dialogService.open(
+      ProjectGithubOrgSettingsDialogComponent,
+      projectGithubOrgSettingsDialogConfig({
+        organizationName: organization.organizationName,
+        config: { autoEnabled: organization.autoEnabled, branchProtectionEnabled: organization.branchProtectionEnabled },
+        save: (config: ProjectGithubOrganizationConfig) =>
+          this.projectEasycla.updateGithubOrganizationConfig(this.projectUid(), this.claGroupId(), organization.organizationName, config),
+      })
+    ) as DynamicDialogRef | null;
+    ref?.onClose
+      .pipe(
+        take(1),
+        filter((saved: unknown) => saved === true),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => {
+        this.messageService.add({ severity: 'success', summary: this.copy.settingsTitle, detail: this.copy.saved });
+        this.changed.emit();
+      });
+  }
+
+  protected configureApp(): void {
+    const url = this.organization().configureUrl;
+    if (!this.canManage() || !url) return;
+    this.confirmationService.confirm({
+      header: this.copy.configureTitle,
+      message: `${this.copy.configurePrompt} ${this.copy.configureOwnerNote}`,
+      acceptLabel: this.copy.configureContinue,
+      rejectLabel: this.copy.cancel,
+      acceptButtonStyleClass: 'p-button-sm',
+      rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
+      accept: () => this.document.defaultView?.open(url, '_blank', 'noopener,noreferrer'),
+    });
+  }
+
+  protected disassociate(): void {
+    if (!this.canDisassociate() || this.busy()) return;
+    const organization = this.organization();
+    const block = githubOrgDisassociateBlock(organization.repositories);
+    if (block) {
+      this.confirmationService.confirm({
+        header: this.copy.disassociateTitle,
+        message: block,
+        acceptLabel: this.copy.disassociateOk,
+        acceptButtonStyleClass: 'p-button-sm',
+        rejectVisible: false,
+      });
+      return;
+    }
+    this.confirmationService.confirm({
+      header: this.copy.disassociateTitle,
+      message: `${this.copy.disassociatePrompt} github.com/${organization.organizationName} ${this.copy.disassociateFrom} ${this.projectName()}? ${this.copy.disassociateConsequence}`,
+      acceptLabel: this.copy.disassociateTitle,
+      rejectLabel: this.copy.cancel,
+      acceptButtonStyleClass: 'p-button-danger p-button-sm',
+      rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
+      accept: () => this.runDisassociate(organization.organizationName),
+    });
+  }
+
+  private enforce(githubIds: string[]): void {
+    const chunks: string[][] = [];
+    for (let start = 0; start < githubIds.length; start += GITHUB_REPOSITORY_ENFORCE_MAX) {
+      chunks.push(githubIds.slice(start, start + GITHUB_REPOSITORY_ENFORCE_MAX));
+    }
+    const organizationName = this.organization().organizationName;
+    this.runWrites(
+      chunks.map((chunk) => () => this.projectEasycla.enforceGithubRepositories(this.projectUid(), this.claGroupId(), { organizationName, githubIds: chunk })),
+      this.copy.enforced,
+      () => this.copy.enforceFailed
+    );
+  }
+
+  private unenforce(repositoryIds: string[]): void {
+    const total = repositoryIds.length;
+    this.runWrites(
+      repositoryIds.map((repositoryId) => () => this.projectEasycla.unenforceGithubRepository(this.projectUid(), repositoryId)),
+      this.copy.unenforced,
+      (done: number) =>
+        total > 1 && done > 0
+          ? `${this.copy.unenforcedPartPrefix} ${done} ${this.copy.unenforcedPartOf} ${total} ${this.copy.unenforcedPartSuffix}`
+          : this.copy.unenforceFailed
+    );
+  }
+
+  /** Runs the writes one at a time and stops at the first failure, then asks the list to reload either way. */
+  private runWrites(writes: (() => Observable<void>)[], success: string, failure: (done: number) => string): void {
+    if (writes.length === 0) {
+      this.resetSwitches();
+      return;
+    }
+    this.busy.set(true);
+    let done = 0;
+    from(writes)
+      .pipe(
+        concatMap((write) => write()),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => done++,
+        error: () => {
+          this.busy.set(false);
+          this.resetSwitches();
+          this.messageService.add({ severity: 'error', summary: this.copy.enforceColumn, detail: failure(done) });
+          this.changed.emit();
+        },
+        complete: () => {
+          this.busy.set(false);
+          this.messageService.add({ severity: 'success', summary: this.copy.enforceColumn, detail: success });
+          this.changed.emit();
+        },
+      });
+  }
+
+  private runDisassociate(organizationName: string): void {
+    this.busy.set(true);
+    this.projectEasycla
+      .disassociateGithubOrganization(this.projectUid(), organizationName)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.busy.set(false);
+          this.messageService.add({ severity: 'success', summary: this.copy.disassociateTitle, detail: this.copy.disassociated });
+          this.changed.emit();
+        },
+        error: (failure: unknown) => {
+          this.busy.set(false);
+          const blocked = failure instanceof HttpErrorResponse && failure.error?.code === PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories;
+          this.messageService.add({
+            severity: 'error',
+            summary: this.copy.disassociateTitle,
+            detail: blocked ? this.copy.disassociateBlocked : this.copy.disassociateFailed,
+          });
+          this.changed.emit();
+        },
+      });
+  }
+
+  private resetSwitches(): void {
+    this.revision.update((count) => count + 1);
+  }
+
+  private initRows(): ProjectGithubRepositoryRow[] {
+    this.revision();
+    const claGroupId = this.claGroupId();
+    return this.organization().repositories.map((repository) => ({
+      ...repository,
+      rowState: githubRepoRowState(repository, claGroupId),
+      lockReason: githubRepoLockReason(repository, claGroupId),
+      url: `https://github.com/${repository.name}`,
+      switchLabel: `${this.copy.enforceFor} ${repository.name}`,
+    }));
+  }
+
+  private initAutoEnableLabel(): string {
+    const { autoEnabled, autoEnabledClaGroupId, autoEnabledClaGroupName } = this.organization();
+    if (!autoEnabled) return `${this.copy.autoEnableChip}: ${this.copy.off}`;
+    const otherGroup = autoEnabledClaGroupId !== '' && !isSameClaGroup(autoEnabledClaGroupId, this.claGroupId());
+    return otherGroup && autoEnabledClaGroupName
+      ? `${this.copy.autoEnableChip}: ${this.copy.onForGroup} ${autoEnabledClaGroupName}`
+      : `${this.copy.autoEnableChip}: ${this.copy.on}`;
+  }
+}

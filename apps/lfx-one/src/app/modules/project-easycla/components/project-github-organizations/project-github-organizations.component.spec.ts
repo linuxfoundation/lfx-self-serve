@@ -9,6 +9,7 @@ import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_GITHUB_
 import type { ProjectClaAccess, ProjectClaPermissions, ProjectGithubOrganization } from '@lfx-one/shared/interfaces';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
+import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,7 @@ import { ProjectGithubInstallDialogComponent } from '../project-github-install-d
 import { ProjectGithubOrganizationsComponent } from './project-github-organizations.component';
 
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
+const CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c1';
 
 @Component({ selector: 'lfx-project-github-organizations-state', template: '' })
 class GithubOrganizationsStateComponent extends ProjectGithubOrganizationsComponent {}
@@ -32,8 +34,12 @@ function organization(overrides: Partial<ProjectGithubOrganization> = {}): Proje
     installed: true,
     connectionStatus: 'connected',
     autoEnabled: false,
+    autoEnabledClaGroupId: '',
+    autoEnabledClaGroupName: '',
     branchProtectionEnabled: false,
     repositoryCount: 3,
+    configureUrl: null,
+    repositories: [],
     ...overrides,
   };
 }
@@ -66,6 +72,7 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
         { provide: ProjectEasyclaService, useValue: { getAccess, listGithubOrganizations, addGithubOrganization } },
         { provide: UserService, useValue: { impersonating } },
         { provide: DialogService, useValue: { open } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
       ],
     });
   });
@@ -75,6 +82,7 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       const fixture = TestBed.createComponent(GithubOrganizationsStateComponent);
       fixture.componentRef.setInput('projectUid', PROJECT_UID);
       fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
       fixture.detectChanges();
       return fixture.componentInstance;
     };
@@ -243,11 +251,72 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
     });
   });
 
+  describe('selected organization and repository permissions', () => {
+    const mount = (): GithubOrganizationsStateComponent => {
+      const fixture = TestBed.createComponent(GithubOrganizationsStateComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
+      fixture.detectChanges();
+      return fixture.componentInstance;
+    };
+
+    it('selects the first organization, then the one picked, and keeps it across a reload', () => {
+      const component = mount();
+      expect(component['selected']()?.organizationName).toBe('synthetic-org');
+
+      component['select']('PENDING-ORG');
+      expect(component['selected']()?.organizationName).toBe('pending-org');
+
+      component['retry']();
+      TestBed.tick();
+      expect(component['selected']()?.organizationName).toBe('pending-org');
+    });
+
+    it('falls back to the first organization when the picked one is gone', () => {
+      const component = mount();
+      component['select']('pending-org');
+      listGithubOrganizations.mockReturnValue(of({ projectUid: PROJECT_UID, organizations: [organization()] }));
+
+      component['retry']();
+      TestBed.tick();
+
+      expect(component['selected']()?.organizationName).toBe('synthetic-org');
+    });
+
+    it.each([
+      [{ githubRepositoriesCreate: true, githubRepositoryRemove: true }, true, false],
+      [{ githubRepositoriesCreate: true }, false, false],
+      [{ githubRepositoryRemove: true }, false, false],
+      [{ githubOrganizationRemove: true }, false, true],
+    ])('reads repository permissions %j as enforce %s, disassociate %s', (permissions, canEnforce, canDisassociate) => {
+      getAccess.mockReturnValue(of(access({ githubOrganizationsView: true, ...permissions })));
+
+      const component = mount();
+
+      expect(component['canEnforce']()).toBe(canEnforce);
+      expect(component['canDisassociate']()).toBe(canDisassociate);
+    });
+
+    it('allows no repository write while impersonating', () => {
+      impersonating.set(true);
+      getAccess.mockReturnValue(
+        of(access({ githubOrganizationsView: true, githubRepositoriesCreate: true, githubRepositoryRemove: true, githubOrganizationRemove: true }))
+      );
+
+      const component = mount();
+
+      expect(component['canEnforce']()).toBe(false);
+      expect(component['canDisassociate']()).toBe(false);
+    });
+  });
+
   describe('render', () => {
     const render = async () => {
       const fixture = TestBed.createComponent(ProjectGithubOrganizationsComponent);
       fixture.componentRef.setInput('projectUid', PROJECT_UID);
       fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
@@ -344,6 +413,19 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       expect(query('project-github-orgs-add-error')?.textContent?.trim()).toBe(PROJECT_GITHUB_ORG_COPY.invalidName);
       expect(input.getAttribute('aria-invalid')).toBe('true');
       expect(input.getAttribute('aria-describedby')).toBe('project-github-orgs-name-error');
+    });
+
+    it('shows the selected organization’s panel and switches it when another organization is picked', async () => {
+      const { fixture, query } = await render();
+
+      expect(query('project-github-org-name-synthetic-org')?.getAttribute('aria-pressed')).toBe('true');
+      expect(query('project-github-repos')?.getAttribute('aria-label')).toBe('github.com/synthetic-org');
+
+      (query('project-github-org-name-pending-org') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(query('project-github-org-name-pending-org')?.getAttribute('aria-pressed')).toBe('true');
+      expect(query('project-github-repos-not-installed')).not.toBeNull();
     });
 
     it('opens the install step from an organization without the app', async () => {

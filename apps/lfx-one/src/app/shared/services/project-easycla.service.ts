@@ -14,7 +14,9 @@ import type {
   ProjectClaGroupList,
   ProjectGithubOrganization,
   ProjectGithubOrganizationCreate,
+  ProjectGithubOrganizationConfig,
   ProjectGithubOrganizationList,
+  ProjectGithubRepositoriesEnforce,
 } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
 
@@ -76,6 +78,33 @@ export class ProjectEasyclaService {
   public addGithubOrganization(projectUid: string, organizationName: string): Observable<ProjectGithubOrganization> {
     const body: ProjectGithubOrganizationCreate = { organizationName };
     return this.http.post<ProjectGithubOrganization>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/organizations`, body);
+  }
+
+  public enforceGithubRepositories(projectUid: string, claGroupId: string, body: ProjectGithubRepositoriesEnforce): Observable<void> {
+    return this.http.post<void>(
+      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/github/repositories`,
+      body
+    );
+  }
+
+  public unenforceGithubRepository(projectUid: string, repositoryId: string): Observable<void> {
+    return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/repositories/${encodeURIComponent(repositoryId)}`);
+  }
+
+  public updateGithubOrganizationConfig(
+    projectUid: string,
+    claGroupId: string,
+    organizationName: string,
+    config: ProjectGithubOrganizationConfig
+  ): Observable<void> {
+    return this.http.put<void>(
+      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/github/organizations/${encodeURIComponent(organizationName)}/config`,
+      config
+    );
+  }
+
+  public disassociateGithubOrganization(projectUid: string, organizationName: string): Observable<void> {
+    return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/organizations/${encodeURIComponent(organizationName)}`);
   }
 
   private initMenuEntryVisible(): Signal<boolean> {

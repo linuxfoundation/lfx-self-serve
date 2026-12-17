@@ -1284,6 +1284,7 @@ export const PROJECT_GITHUB_REPO_COPY = {
   enforceColumn: 'Enforce CLA',
   enforceAllLabel: 'Enforce CLA on all repositories',
   enforceFor: 'Enforce CLA on',
+  opensInNewTab: '(opens in a new tab)',
   connected: 'Connected',
   unreachable: "Can't reach",
   unreachableDetail: 'The EasyCLA GitHub App can no longer reach this repository. It may have been moved, deleted, or removed from the app.',
