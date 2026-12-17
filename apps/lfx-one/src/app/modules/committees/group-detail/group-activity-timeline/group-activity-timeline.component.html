@@ -1,5 +1,6 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 
 <ul class="flex flex-col" data-testid="group-activity-timeline">
   @for (row of rows(); track row.item.key + row.item.timestamp) {
@@ -7,6 +8,7 @@
       <button
         type="button"
         class="grid w-full grid-cols-[26px_minmax(0,1fr)_auto] items-start gap-[12px] rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+        [lfxUiTooltip]="row.exact"
         (click)="itemSelected.emit(row.item)"
         [attr.data-testid]="'group-activity-item-' + row.item.key">
         <span class="relative flex justify-center self-stretch">
@@ -22,9 +24,7 @@
             <span class="text-[12px] text-gray-500 [text-wrap:pretty]">{{ row.meta }}</span>
           }
         </span>
-        <span class="whitespace-nowrap pt-[4px] text-[12px] text-gray-400" [lfxUiTooltip]="row.exact">
-          {{ row.relative }}<span class="sr-only">, {{ row.exact }}</span>
-        </span>
+        <span class="whitespace-nowrap pt-[4px] text-[12px] text-gray-400">{{ row.relative }}</span>
       </button>
     </li>
   }

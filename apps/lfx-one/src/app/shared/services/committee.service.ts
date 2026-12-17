@@ -439,7 +439,12 @@ export class CommitteeService {
     if (pageToken) {
       params = params.set('page_token', pageToken);
     }
-    return this.http.get<PaginatedResponse<ActivityEvent>>(`/api/committees/${encodeURIComponent(committeeId)}/activity`, { params });
+    return this.http.get<PaginatedResponse<ActivityEvent>>(`/api/committees/${encodeURIComponent(committeeId)}/activity`, { params }).pipe(
+      catchError((error: HttpErrorResponse) => {
+        console.error('Failed to load committee activity page:', { status: error.status, message: error.message });
+        return throwError(() => error);
+      })
+    );
   }
 
   // ── Committee Documents ─────────────────────────────────────────────────

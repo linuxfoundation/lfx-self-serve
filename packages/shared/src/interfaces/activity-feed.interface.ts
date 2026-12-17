@@ -116,6 +116,8 @@ export interface GroupActivityRow {
 /** The group page's Recent activity section: its first feed page and whether more exists. */
 export interface GroupRecentActivityState {
   loading: boolean;
+  /** The first page failed to load; shown instead of the empty state */
+  failed: boolean;
   items: ActivityFeedItem[];
   hasMore: boolean;
 }

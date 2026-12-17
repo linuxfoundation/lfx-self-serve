@@ -16,7 +16,7 @@ import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
 import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
-import { catchError, distinctUntilChanged, EMPTY, filter, map, of, skip, startWith, switchMap } from 'rxjs';
+import { catchError, distinctUntilChanged, EMPTY, filter, map, of, skip, startWith, switchMap, take } from 'rxjs';
 
 import { toGroupActivityRows, toVisibleActivityItems } from '../../utils/group-activity.util';
 import { GroupActivityTimelineComponent } from '../group-activity-timeline/group-activity-timeline.component';
@@ -72,7 +72,7 @@ export class GroupRecentActivityComponent {
     if (this.drawerRef) return;
     const ref = this.drawer.open(this.allActivityDrawer());
     this.drawerRef = ref;
-    ref.closed.subscribe(() => {
+    ref.closed.pipe(take(1)).subscribe(() => {
       if (this.drawerRef === ref) this.drawerRef = null;
     });
   }
@@ -110,7 +110,7 @@ export class GroupRecentActivityComponent {
   }
 
   private initState(): Signal<GroupRecentActivityState> {
-    const loading: GroupRecentActivityState = { loading: true, items: [], hasMore: false };
+    const loading: GroupRecentActivityState = { loading: true, failed: false, items: [], hasMore: false };
     return toSignal(
       toObservable(computed(() => ({ committee: this.committee(), roleLoading: this.roleLoading(), visitor: this.visitor() }))).pipe(
         distinctUntilChanged((a, b) => a.committee.uid === b.committee.uid && a.roleLoading === b.roleLoading && a.visitor === b.visitor),
@@ -122,11 +122,12 @@ export class GroupRecentActivityComponent {
                 map(
                   (page): GroupRecentActivityState => ({
                     loading: false,
+                    failed: false,
                     items: toVisibleActivityItems(page.data, committee, visitor),
                     hasMore: !!page.page_token,
                   })
                 ),
-                catchError(() => of<GroupRecentActivityState>({ loading: false, items: [], hasMore: false })),
+                catchError(() => of<GroupRecentActivityState>({ loading: false, failed: true, items: [], hasMore: false })),
                 startWith(loading)
               )
         )
@@ -143,16 +144,17 @@ export class GroupRecentActivityComponent {
     });
   }
 
+  // shortcut: the v1 overview on this tab fetches the same list. revisit: when the Activity tab drops the v1 overview.
   private initPastMeetingsById(): Signal<ReadonlyMap<string, PastMeeting>> {
     return toSignal(
       toObservable(computed(() => this.committee().uid)).pipe(
         distinctUntilChanged(),
         filter(Boolean),
         switchMap((uid) =>
-          this.meetingService.getPastMeetingsByCommittee(uid, PAST_MEETING_SORT.NAME_DESC).pipe(
-            map((meetings) => new Map(meetings.map((meeting) => [meeting.id, meeting]))),
-            catchError(() => of(new Map<string, PastMeeting>()))
-          )
+          // MeetingService already logs a failure and returns an empty list.
+          this.meetingService
+            .getPastMeetingsByCommittee(uid, PAST_MEETING_SORT.NAME_DESC)
+            .pipe(map((meetings): ReadonlyMap<string, PastMeeting> => new Map(meetings.map((meeting) => [meeting.id, meeting]))))
         )
       ),
       { initialValue: new Map<string, PastMeeting>() }

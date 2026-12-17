@@ -94,6 +94,14 @@ describe('GroupRecentActivityComponent', () => {
     expect(query(fixture, 'group-recent-activity-empty')?.textContent).toContain('Recent documents will appear here.');
   });
 
+  it('says the feed failed instead of showing an empty feed', async () => {
+    const fixture = await render();
+    page$.error(new Error('boom'));
+    await fixture.whenStable();
+    expect(query(fixture, 'group-recent-activity-error')).not.toBeNull();
+    expect(query(fixture, 'group-recent-activity-empty')).toBeNull();
+  });
+
   it('opens a past meeting, and sends a folder to the Documents tab', async () => {
     const fixture = await render();
     const tabs: string[] = [];

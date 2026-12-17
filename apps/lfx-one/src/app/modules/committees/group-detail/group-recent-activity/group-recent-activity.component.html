@@ -1,5 +1,6 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 
 <section class="flex flex-col gap-[14px]" aria-labelledby="group-recent-activity-title" data-testid="group-recent-activity">
   <h2 id="group-recent-activity-title" class="flex min-h-[28px] items-center text-[11px] font-semibold uppercase leading-[16px] tracking-[.08em] text-gray-600">
@@ -22,6 +23,14 @@
         <lfx-ui-button variant="secondary" size="small" (click)="openAll()" data-testid="group-recent-activity-all">All activity</lfx-ui-button>
       </div>
     }
+  } @else if (state().failed) {
+    <lfx-ui-empty-state
+      size="small"
+      icon="fa-light fa-triangle-exclamation"
+      heading="Recent activity couldn't be loaded"
+      [headingLevel]="3"
+      description="Try again later."
+      data-testid="group-recent-activity-error" />
   } @else {
     <lfx-ui-empty-state
       size="small"
@@ -39,4 +48,10 @@
   </lfx-ui-drawer>
 </ng-template>
 
-<lfx-survey-results-drawer [(visible)]="surveyDrawerVisible" [surveyId]="selectedSurveyId()" [hasPMOAccess]="canEdit()" />
+<!-- Duplicate and Close aren't implemented upstream yet; like v1, they close the drawer. -->
+<lfx-survey-results-drawer
+  [(visible)]="surveyDrawerVisible"
+  [surveyId]="selectedSurveyId()"
+  [hasPMOAccess]="canEdit()"
+  (duplicate)="surveyDrawerVisible.set(false)"
+  (closeSurvey)="surveyDrawerVisible.set(false)" />

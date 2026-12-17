@@ -1,5 +1,6 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 
 <div class="flex flex-col" data-testid="group-all-activity">
   <lfx-group-activity-timeline [rows]="rows()" (itemSelected)="itemSelected.emit($event)" />
