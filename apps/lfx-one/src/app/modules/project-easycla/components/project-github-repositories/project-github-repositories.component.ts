@@ -56,6 +56,7 @@ export class ProjectGithubRepositoriesComponent {
   protected readonly pageSize = PROJECT_GITHUB_REPOS_PAGE_SIZE;
   protected readonly busy = signal(false);
   private readonly revision = signal(0);
+  private destroyed = false;
   protected readonly switchVersion = this.revision.asReadonly();
 
   protected readonly rows = computed((): ProjectGithubRepositoryRow[] => this.initRows());
@@ -65,8 +66,12 @@ export class ProjectGithubRepositoriesComponent {
     (): string => `${this.copy.branchProtectionChip}: ${this.githubOrg().branchProtectionEnabled ? this.copy.on : this.copy.off}`
   );
 
+  public constructor() {
+    this.destroyRef.onDestroy(() => (this.destroyed = true));
+  }
+
   protected onToggle(row: ProjectGithubRepositoryRow, checked: boolean): void {
-    if (!this.canEnforce() || this.busy()) {
+    if (!this.canEnforce() || this.busy() || (row.rowState === 'unreachable' && (checked || !row.enforced))) {
       this.resetSwitches();
       return;
     }
@@ -170,10 +175,14 @@ export class ProjectGithubRepositoriesComponent {
       chunks.push(githubIds.slice(start, start + GITHUB_REPOSITORY_ENFORCE_MAX));
     }
     const organizationName = this.githubOrg().organizationName;
+    const total = githubIds.length;
     this.runWrites(
       chunks.map((chunk) => () => this.projectEasycla.enforceGithubRepositories(this.projectUid(), this.claGroupId(), { organizationName, githubIds: chunk })),
       this.copy.enforced,
-      () => this.copy.enforceFailed
+      (done: number) =>
+        done > 0
+          ? `${this.copy.enforcedPartPrefix} ${Math.min(done * GITHUB_REPOSITORY_ENFORCE_MAX, total)} ${this.copy.partOf} ${total} ${this.copy.partSuffix}`
+          : this.copy.enforceFailed
     );
   }
 
@@ -183,9 +192,7 @@ export class ProjectGithubRepositoriesComponent {
       repositoryIds.map((repositoryId) => () => this.projectEasycla.unenforceGithubRepository(this.projectUid(), repositoryId)),
       this.copy.unenforced,
       (done: number) =>
-        total > 1 && done > 0
-          ? `${this.copy.unenforcedPartPrefix} ${done} ${this.copy.unenforcedPartOf} ${total} ${this.copy.unenforcedPartSuffix}`
-          : this.copy.unenforceFailed
+        total > 1 && done > 0 ? `${this.copy.unenforcedPartPrefix} ${done} ${this.copy.partOf} ${total} ${this.copy.partSuffix}` : this.copy.unenforceFailed
     );
   }
 
@@ -197,48 +204,46 @@ export class ProjectGithubRepositoriesComponent {
     this.busy.set(true);
     let done = 0;
     from(writes)
-      .pipe(
-        concatMap((write) => write()),
-        takeUntilDestroyed(this.destroyRef)
-      )
+      .pipe(concatMap((write) => write()))
       .subscribe({
         next: () => done++,
         error: () => {
           this.busy.set(false);
           this.resetSwitches();
           this.messageService.add({ severity: 'error', summary: this.copy.enforceColumn, detail: failure(done) });
-          this.changed.emit();
+          this.emitChanged();
         },
         complete: () => {
           this.busy.set(false);
           this.messageService.add({ severity: 'success', summary: this.copy.enforceColumn, detail: success });
-          this.changed.emit();
+          this.emitChanged();
         },
       });
   }
 
   private runDisassociate(organizationName: string): void {
     this.busy.set(true);
-    this.projectEasycla
-      .disassociateGithubOrganization(this.projectUid(), organizationName)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: () => {
-          this.busy.set(false);
-          this.messageService.add({ severity: 'success', summary: this.copy.disassociateTitle, detail: this.copy.disassociated });
-          this.changed.emit();
-        },
-        error: (failure: unknown) => {
-          this.busy.set(false);
-          const blocked = failure instanceof HttpErrorResponse && failure.error?.code === PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories;
-          this.messageService.add({
-            severity: 'error',
-            summary: this.copy.disassociateTitle,
-            detail: blocked ? this.copy.disassociateBlocked : this.copy.disassociateFailed,
-          });
-          this.changed.emit();
-        },
-      });
+    this.projectEasycla.disassociateGithubOrganization(this.projectUid(), organizationName).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.messageService.add({ severity: 'success', summary: this.copy.disassociateTitle, detail: this.copy.disassociated });
+        this.emitChanged();
+      },
+      error: (failure: unknown) => {
+        this.busy.set(false);
+        const blocked = failure instanceof HttpErrorResponse && failure.error?.code === PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories;
+        this.messageService.add({
+          severity: 'error',
+          summary: this.copy.disassociateTitle,
+          detail: blocked ? this.copy.disassociateBlocked : this.copy.disassociateFailed,
+        });
+        this.emitChanged();
+      },
+    });
+  }
+
+  private emitChanged(): void {
+    if (!this.destroyed) this.changed.emit();
   }
 
   private resetSwitches(): void {

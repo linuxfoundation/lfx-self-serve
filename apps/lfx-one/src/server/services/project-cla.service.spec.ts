@@ -384,6 +384,7 @@ describe('ProjectClaService', () => {
       ['an organization that is not an object', { list: ['synthetic-org'] }],
       ['repositories that are not an array', { list: [{ github_organization_name: 'synthetic-org', repositories: {} }] }],
       ['a repository that is not an object', { list: [{ github_organization_name: 'synthetic-org', repositories: ['synthetic-org/one'] }] }],
+      ['a repository with no name', { list: [{ github_organization_name: 'synthetic-org', repositories: [{ repository_id: 'r-nameless', enabled: true }] }] }],
     ])('answers 502 EASYCLA_UNAVAILABLE for %s', async (_case, answer) => {
       gatewayFetch.mockResolvedValue(answer);
       await expect(service.listGithubOrganizations(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
@@ -487,7 +488,6 @@ describe('ProjectClaService', () => {
                 project_id: PROJECT_SFID,
                 connection_status: 'connection_failure',
               },
-              { repository_id: 'r-nameless', enabled: false },
             ],
           },
         ],
@@ -564,16 +564,44 @@ describe('ProjectClaService', () => {
       expect(gatewayFetch.mock.calls[0][2].method).toBe('DELETE');
     });
 
-    it('saves organization settings with the CLA Group as the auto-enable group, accepting an empty answer', async () => {
-      gatewayFetch.mockResolvedValue(null);
+    describe('updateGithubOrganizationConfig', () => {
+      const OTHER_GROUP = 'another-group';
 
-      await service.updateGithubOrganizationConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 'synthetic-org', { autoEnabled: true, branchProtectionEnabled: false });
+      function listWith(organization: Record<string, unknown>): unknown {
+        return { list: [{ github_organization_name: 'Synthetic-Org', connection_status: 'connected', ...organization }] };
+      }
 
-      const [, url, options] = gatewayFetch.mock.calls[0];
-      expect(url).toBe(`${ORG_URL}/synthetic-org/config`);
-      expect(options.method).toBe('PUT');
-      expect(options.body).toEqual({ autoEnabled: true, autoEnabledClaGroupID: CLA_GROUP_ID, branchProtectionEnabled: false });
-      expect(options.acceptEmptyBody).toBe(true);
+      it('points auto-enable at the CLA Group when it is turned on, accepting an empty answer', async () => {
+        gatewayFetch.mockResolvedValueOnce(listWith({ auto_enabled: false, autoEnableCLAGroupID: OTHER_GROUP })).mockResolvedValueOnce(null);
+
+        await service.updateGithubOrganizationConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 'synthetic-org', { autoEnabled: true, branchProtectionEnabled: false });
+
+        const [, url, options] = gatewayFetch.mock.calls[1];
+        expect(url).toBe(`${ORG_URL}/Synthetic-Org/config`);
+        expect(options.method).toBe('PUT');
+        expect(options.body).toEqual({ autoEnabled: true, autoEnabledClaGroupID: CLA_GROUP_ID, branchProtectionEnabled: false });
+        expect(options.acceptEmptyBody).toBe(true);
+      });
+
+      it.each([
+        ['auto-enable stays on', true],
+        ['auto-enable is turned off', false],
+      ])('keeps the existing auto-enable group when %s', async (_case, autoEnabled) => {
+        gatewayFetch.mockResolvedValueOnce(listWith({ auto_enabled: true, autoEnableCLAGroupID: OTHER_GROUP })).mockResolvedValueOnce(null);
+
+        await service.updateGithubOrganizationConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 'synthetic-org', { autoEnabled, branchProtectionEnabled: true });
+
+        expect(gatewayFetch.mock.calls[1][2].body).toEqual({ autoEnabled, autoEnabledClaGroupID: OTHER_GROUP, branchProtectionEnabled: true });
+      });
+
+      it('answers 404 without writing for an organization the project does not have', async () => {
+        gatewayFetch.mockResolvedValueOnce({ list: [] });
+
+        await expect(
+          service.updateGithubOrganizationConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 'unknown-org', { autoEnabled: true, branchProtectionEnabled: false })
+        ).rejects.toMatchObject({ statusCode: 404 });
+        expect(gatewayFetch).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('relays EasyCLA’s message when it rejects an enforce', async () => {

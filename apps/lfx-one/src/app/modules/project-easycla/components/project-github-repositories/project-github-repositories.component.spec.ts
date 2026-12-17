@@ -5,7 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { PROJECT_CLA_ERROR_CODES, PROJECT_GITHUB_REPO_COPY } from '@lfx-one/shared/constants';
+import { GITHUB_REPOSITORY_ENFORCE_MAX, PROJECT_CLA_ERROR_CODES, PROJECT_GITHUB_REPO_COPY } from '@lfx-one/shared/constants';
 import type { ProjectGithubOrganization, ProjectGithubRepository } from '@lfx-one/shared/interfaces';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
@@ -111,7 +111,7 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       const changed = vi.fn();
       fixture.componentInstance.changed.subscribe(changed);
       fixture.detectChanges();
-      return { component: fixture.componentInstance, changed };
+      return { component: fixture.componentInstance, changed, fixture };
     };
 
     it('builds each row with its state, lock reason, GitHub link and switch label', () => {
@@ -201,11 +201,75 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       expect(add).toHaveBeenCalledWith(
         expect.objectContaining({
           severity: 'error',
-          detail: `${PROJECT_GITHUB_REPO_COPY.unenforcedPartPrefix} 1 ${PROJECT_GITHUB_REPO_COPY.unenforcedPartOf} 2 ${PROJECT_GITHUB_REPO_COPY.unenforcedPartSuffix}`,
+          detail: `${PROJECT_GITHUB_REPO_COPY.unenforcedPartPrefix} 1 ${PROJECT_GITHUB_REPO_COPY.partOf} 2 ${PROJECT_GITHUB_REPO_COPY.partSuffix}`,
         })
       );
       expect(changed).toHaveBeenCalledTimes(1);
       expect(component['busy']()).toBe(false);
+    });
+
+    it('finishes every confirmed write after the page is left, and reports it without asking for a reload', () => {
+      const second = repo({
+        repositoryId: 'r-second',
+        githubId: '105',
+        name: 'synthetic-org/second',
+        enforced: true,
+        ownership: 'this-project',
+        claGroupId: CLA_GROUP_ID,
+      });
+      const pending = new Subject<void>();
+      unenforceGithubRepository.mockReturnValueOnce(pending).mockReturnValueOnce(of(undefined));
+      const { component, changed, fixture } = mount(organization({ repositories: [HERE, second, ELSEWHERE] }));
+
+      component['onToggleAll'](false);
+      lastConfirmation().accept?.();
+      fixture.destroy();
+      pending.next();
+      pending.complete();
+
+      expect(unenforceGithubRepository.mock.calls.map((call) => call[1])).toEqual(['r-here', 'r-second']);
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GITHUB_REPO_COPY.unenforced }));
+      expect(changed).not.toHaveBeenCalled();
+    });
+
+    it('lets a repository this CLA Group enforces be unenforced when the app can no longer reach it, but not enforced again', () => {
+      const gone = repo({
+        repositoryId: 'r-gone',
+        githubId: '106',
+        name: 'synthetic-org/gone',
+        enforced: true,
+        reachable: false,
+        ownership: 'this-project',
+        claGroupId: CLA_GROUP_ID,
+      });
+      const { component } = mount(organization({ repositories: [gone] }));
+      const row = component['rows']()[0];
+
+      component['onToggle'](row, true);
+      expect(confirm).not.toHaveBeenCalled();
+
+      component['onToggle'](row, false);
+      lastConfirmation().accept?.();
+      expect(unenforceGithubRepository).toHaveBeenCalledWith(PROJECT_UID, 'r-gone');
+    });
+
+    it('reports how many repositories were enforced when a later batch of Enforce all fails', () => {
+      const many = Array.from({ length: GITHUB_REPOSITORY_ENFORCE_MAX + 1 }, (_, index) =>
+        repo({ githubId: String(1000 + index), name: `synthetic-org/repo-${index}` })
+      );
+      enforceGithubRepositories.mockReturnValueOnce(of(undefined)).mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502 })));
+      const { component } = mount(organization({ repositories: many }));
+
+      component['onToggleAll'](true);
+      lastConfirmation().accept?.();
+
+      expect(enforceGithubRepositories).toHaveBeenCalledTimes(2);
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'error',
+          detail: `${PROJECT_GITHUB_REPO_COPY.enforcedPartPrefix} ${GITHUB_REPOSITORY_ENFORCE_MAX} ${PROJECT_GITHUB_REPO_COPY.partOf} ${GITHUB_REPOSITORY_ENFORCE_MAX + 1} ${PROJECT_GITHUB_REPO_COPY.partSuffix}`,
+        })
+      );
     });
 
     it('explains why an organization with an enforced repository cannot be disassociated, and sends nothing', () => {

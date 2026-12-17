@@ -31,7 +31,14 @@
   }
 
   <div class="flex flex-wrap justify-end gap-2">
-    <lfx-button [label]="copy.cancel" severity="secondary" [text]="true" size="small" (onClick)="cancel()" data-testid="project-github-org-settings-cancel" />
+    <lfx-button
+      [label]="copy.cancel"
+      severity="secondary"
+      [text]="true"
+      size="small"
+      [disabled]="saving()"
+      (onClick)="cancel()"
+      data-testid="project-github-org-settings-cancel" />
     <lfx-button
       type="submit"
       [label]="copy.save"

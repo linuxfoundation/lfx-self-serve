@@ -6,8 +6,8 @@ import { TestBed } from '@angular/core/testing';
 import { PROJECT_GITHUB_REPO_COPY } from '@lfx-one/shared/constants';
 import type { ProjectGithubOrgSettingsDialogData } from '@lfx-one/shared/interfaces';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { of, Subject, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { ProjectGithubOrgSettingsDialogComponent, projectGithubOrgSettingsDialogConfig } from './project-github-org-settings-dialog.component';
 
@@ -15,7 +15,7 @@ import { ProjectGithubOrgSettingsDialogComponent, projectGithubOrgSettingsDialog
 class OrgSettingsDialogStateComponent extends ProjectGithubOrgSettingsDialogComponent {}
 
 describe('ProjectGithubOrgSettingsDialogComponent (#6711)', () => {
-  let save: ReturnType<typeof vi.fn>;
+  let save: Mock<ProjectGithubOrgSettingsDialogData['save']>;
   let close: ReturnType<typeof vi.fn>;
 
   const mount = (): OrgSettingsDialogStateComponent => {
@@ -74,6 +74,21 @@ describe('ProjectGithubOrgSettingsDialogComponent (#6711)', () => {
     expect(close).not.toHaveBeenCalled();
     expect(component['error']()).toBe(PROJECT_GITHUB_REPO_COPY.saveFailed);
     expect(component['saving']()).toBe(false);
+    expect(TestBed.inject(DynamicDialogConfig).closable).toBe(true);
+  });
+
+  it('cannot be cancelled or dismissed while a save is running', () => {
+    save.mockReturnValue(new Subject<void>());
+    const component = mount();
+    component['form'].controls.autoEnabled.setValue(false);
+
+    component['save']();
+    component['cancel']();
+
+    const config = TestBed.inject(DynamicDialogConfig);
+    expect(close).not.toHaveBeenCalled();
+    expect(config.closable).toBe(false);
+    expect(config.closeOnEscape).toBe(false);
   });
 
   it('closes as not saved on Cancel', () => {

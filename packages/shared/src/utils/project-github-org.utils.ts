@@ -67,10 +67,14 @@ export function githubOrgEnforceAllPlan(repositories: ProjectGithubRepository[],
   for (const repository of repositories) {
     const state = githubRepoRowState(repository, claGroupId);
     if (state === 'enforceable' && repository.githubId) enforceGithubIds.push(repository.githubId);
-    if (state === 'enforced' && repository.repositoryId) unenforceRepositoryIds.push(repository.repositoryId);
+    if (canUnenforce(state, repository.enforced) && repository.repositoryId) unenforceRepositoryIds.push(repository.repositoryId);
   }
   const eligible = enforceGithubIds.length + unenforceRepositoryIds.length;
   return { enforceGithubIds, unenforceRepositoryIds, allEnforced: eligible > 0 && enforceGithubIds.length === 0, disabled: eligible === 0 };
+}
+
+function canUnenforce(state: ProjectGithubRepositoryRowState, enforced: boolean): boolean {
+  return state === 'enforced' || (state === 'unreachable' && enforced);
 }
 
 export function githubOrgDisassociateBlock(repositories: ProjectGithubRepository[]): string {

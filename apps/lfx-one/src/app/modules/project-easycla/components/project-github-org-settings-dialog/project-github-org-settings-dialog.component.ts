@@ -62,20 +62,27 @@ export class ProjectGithubOrgSettingsDialogComponent {
   protected save(): void {
     const save = this.dialogConfig.data?.save;
     if (!save || !this.changed() || this.saving()) return;
-    this.saving.set(true);
+    this.setSaving(true);
     this.error.set('');
     save(this.form.getRawValue())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => this.dialogRef.close(true),
         error: () => {
-          this.saving.set(false);
+          this.setSaving(false);
           this.error.set(this.copy.saveFailed);
         },
       });
   }
 
   protected cancel(): void {
+    if (this.saving()) return;
     this.dialogRef.close(false);
+  }
+
+  private setSaving(saving: boolean): void {
+    this.saving.set(saving);
+    this.dialogConfig.closable = !saving;
+    this.dialogConfig.closeOnEscape = !saving;
   }
 }

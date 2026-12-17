@@ -103,7 +103,7 @@
               <div class="flex items-center gap-2">
                 <lfx-toggle
                   [checked]="row.enforced"
-                  [disabled]="!canEnforce() || busy() || row.rowState === 'locked' || row.rowState === 'unreachable'"
+                  [disabled]="!canEnforce() || busy() || row.rowState === 'locked' || (row.rowState === 'unreachable' && !row.enforced)"
                   [ariaLabel]="row.switchLabel"
                   (checkedChange)="onToggle(row, $event)"
                   [dataTest]="'project-github-repo-enforce-' + row.name" />

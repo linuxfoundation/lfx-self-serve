@@ -142,6 +142,12 @@ describe('githubOrgEnforceAllPlan', () => {
     expect(plan).toEqual({ enforceGithubIds: ['1'], unenforceRepositoryIds: ['r2'], allEnforced: false, disabled: false });
   });
 
+  it('unenforces a repository this CLA Group enforces even when the app can no longer reach it', () => {
+    const plan = githubOrgEnforceAllPlan([repo({ repositoryId: 'r1', enforced: true, reachable: false, ownership: 'this-project', claGroupId: GROUP })], GROUP);
+    expect(plan.unenforceRepositoryIds).toEqual(['r1']);
+    expect(plan.disabled).toBe(false);
+  });
+
   it('is all enforced when nothing is left to enforce', () => {
     const plan = githubOrgEnforceAllPlan([repo({ repositoryId: 'r1', enforced: true, ownership: 'this-project', claGroupId: GROUP })], GROUP);
     expect(plan.allEnforced).toBe(true);

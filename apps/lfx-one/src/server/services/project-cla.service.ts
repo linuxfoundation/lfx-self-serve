@@ -117,9 +117,7 @@ export function toGithubConfigureUrl(url: string | null | undefined): string | n
 
 export function toProjectGithubOrganization(org: EasyClaProjectGithubOrganization, projectSfid: string): ProjectGithubOrganization {
   const connectionStatus = toGithubConnectionStatus(org.connection_status);
-  const repositories = (org.repositories ?? [])
-    .map((repository) => toProjectGithubRepository(repository, projectSfid))
-    .filter((repository) => repository.name !== '');
+  const repositories = (org.repositories ?? []).map((repository) => toProjectGithubRepository(repository, projectSfid));
   return {
     organizationName: org.github_organization_name ?? '',
     installed: connectionStatus !== 'no_connection',
@@ -158,8 +156,12 @@ function isWellFormedGithubOrganizationList(upstream: unknown): upstream is Easy
     if (!isRecord(org)) return false;
     if (typeof org['github_organization_name'] !== 'string' || org['github_organization_name'] === '') return false;
     const repositories = org['repositories'];
-    return repositories === undefined || repositories === null || (Array.isArray(repositories) && repositories.every(isRecord));
+    return repositories === undefined || repositories === null || (Array.isArray(repositories) && repositories.every(isWellFormedGithubRepository));
   });
+}
+
+function isWellFormedGithubRepository(repository: unknown): boolean {
+  return isRecord(repository) && typeof repository['repository_name'] === 'string' && repository['repository_name'] !== '';
 }
 
 export class ProjectClaService {
@@ -314,29 +316,25 @@ export class ProjectClaService {
     organizationName: string,
     config: ProjectGithubOrganizationConfig
   ): Promise<void> {
+    const operation = 'update_project_github_organization_config';
+    const organization = await this.findGithubOrganization(req, projectSfid, organizationName, operation);
+    // Turning auto-enable on is what points it at this CLA Group. Saving other settings keeps the group it already has.
+    const autoEnabledClaGroupId = config.autoEnabled && !organization.autoEnabled ? claGroupId : organization.autoEnabledClaGroupId || claGroupId;
     await this.writeGithub(
       req,
-      'update_project_github_organization_config',
+      operation,
       'Failed to update GitHub organization settings',
-      `${this.githubOrganizationsUrl(projectSfid)}/${encodeURIComponent(organizationName)}/config`,
+      `${this.githubOrganizationsUrl(projectSfid)}/${encodeURIComponent(organization.organizationName)}/config`,
       {
         method: 'PUT',
-        body: { autoEnabled: config.autoEnabled, autoEnabledClaGroupID: claGroupId, branchProtectionEnabled: config.branchProtectionEnabled },
+        body: { autoEnabled: config.autoEnabled, autoEnabledClaGroupID: autoEnabledClaGroupId, branchProtectionEnabled: config.branchProtectionEnabled },
       }
     );
   }
 
   public async disassociateGithubOrganization(req: Request, projectSfid: string, organizationName: string): Promise<void> {
     const operation = 'disassociate_project_github_organization';
-    const lower = organizationName.toLowerCase();
-    const organization = (await this.listGithubOrganizations(req, projectSfid)).find((candidate) => candidate.organizationName.toLowerCase() === lower);
-    if (!organization) {
-      throw new ResourceNotFoundError('GitHub organization in this project', organizationName, {
-        operation,
-        service: SERVICE,
-        code: PROJECT_CLA_ERROR_CODES.notFound,
-      });
-    }
+    const organization = await this.findGithubOrganization(req, projectSfid, organizationName, operation);
     const block = githubOrgDisassociateBlock(organization.repositories);
     if (block) {
       throw new MicroserviceError('GitHub organization still has enforced repositories', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories, {
@@ -353,6 +351,19 @@ export class ProjectClaService {
       `${this.githubOrganizationsUrl(projectSfid)}/${encodeURIComponent(organization.organizationName)}`,
       { method: 'DELETE' }
     );
+  }
+
+  private async findGithubOrganization(req: Request, projectSfid: string, organizationName: string, operation: string): Promise<ProjectGithubOrganization> {
+    const lower = organizationName.toLowerCase();
+    const organization = (await this.listGithubOrganizations(req, projectSfid)).find((candidate) => candidate.organizationName.toLowerCase() === lower);
+    if (!organization) {
+      throw new ResourceNotFoundError('GitHub organization in this project', organizationName, {
+        operation,
+        service: SERVICE,
+        code: PROJECT_CLA_ERROR_CODES.notFound,
+      });
+    }
+    return organization;
   }
 
   private async writeGithub(
