@@ -151,7 +151,8 @@ export const VOTE_LIST_OUTCOME_STATE = {
 /**
  * Outcome tag of a closed votes-list row (#6221): Passed or Did not pass for a single-question Majority vote, Decided for
  * every other method and for multi-question votes, and Results pending while results are held. `GET /api/votes/outcomes`
- * sends only the first three, on `final` entries; the row derives Results pending from a `held` entry.
+ * sends only the first three, on `final` entries; the votes-list rows that consume it (#7338) derive Results pending from a
+ * `held` entry.
  */
 export const VOTE_LIST_OUTCOME_TAG = {
   PASSED: 'passed',

@@ -61,8 +61,8 @@ const {
   computeIsFoundation,
   addAccessToResources,
   checkSingleAccessStrict,
-  checkAccessStrict,
   assertVoteWrite,
+  getVoteWriteAccess,
   sendEmail,
 } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
@@ -80,8 +80,8 @@ const {
   computeIsFoundation: vi.fn(() => false),
   addAccessToResources: vi.fn(async (_req: unknown, resources: unknown[]) => resources),
   checkSingleAccessStrict: vi.fn(async () => false),
-  checkAccessStrict: vi.fn<(...args: unknown[]) => Promise<Map<string, boolean>>>(async () => new Map()),
   assertVoteWrite: vi.fn(),
+  getVoteWriteAccess: vi.fn<(...args: unknown[]) => Promise<Map<string, boolean>>>(async () => new Map()),
   sendEmail: vi.fn(),
 }));
 
@@ -151,7 +151,6 @@ vi.mock('./access-check.service', () => ({
   AccessCheckService: class {
     public addAccessToResources = addAccessToResources;
     public checkSingleAccessStrict = checkSingleAccessStrict;
-    public checkAccessStrict = checkAccessStrict;
   },
 }));
 vi.mock('./email.service', () => ({
@@ -159,7 +158,7 @@ vi.mock('./email.service', () => ({
     public sendEmail = sendEmail;
   },
 }));
-vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite }));
+vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite, getVoteWriteAccess }));
 vi.mock('../helpers/entity-project-enrichment.helper', () => ({
   fetchEntityProject,
   toEntityProjectFields,
@@ -1391,14 +1390,14 @@ describe('VoteService', () => {
         if (value instanceof Error) throw value;
         return value;
       });
-    const writers = (...uids: string[]) => new Map([WRITER_UID, VOTER_UID, OTHER_UID].map((uid) => [`${uid}#writer`, uids.includes(uid)]));
+    const writers = (...uids: string[]) => new Map([WRITER_UID, VOTER_UID, OTHER_UID].map((uid) => [uid, uids.includes(uid)]));
 
     beforeEach(() => {
       vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(invitedRow as never);
     });
 
     it('checks writer access once for every uid and returns compact outcomes in request order', async () => {
-      checkAccessStrict.mockResolvedValue(writers(WRITER_UID));
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
       mockVotes({
         [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() },
         [VOTER_UID]: { vote: endedVote(VOTER_UID), results: countResults() },
@@ -1406,11 +1405,8 @@ describe('VoteService', () => {
 
       const response = await service.getVoteOutcomes(req, [VOTER_UID, WRITER_UID]);
 
-      expect(checkAccessStrict).toHaveBeenCalledTimes(1);
-      expect(checkAccessStrict).toHaveBeenCalledWith(req, [
-        { resource: 'vote', id: VOTER_UID, access: 'writer' },
-        { resource: 'vote', id: WRITER_UID, access: 'writer' },
-      ]);
+      expect(getVoteWriteAccess).toHaveBeenCalledTimes(1);
+      expect(getVoteWriteAccess).toHaveBeenCalledWith(req, [VOTER_UID, WRITER_UID], 'get_vote_outcomes');
       expect(response).toEqual({ outcomes: [finalEntry(VOTER_UID), finalEntry(WRITER_UID)] });
       expect(JSON.stringify(response)).not.toContain('Synthetic comment');
       // Only the non-writer goes through the invitation gate.
@@ -1419,7 +1415,7 @@ describe('VoteService', () => {
     });
 
     it('reads held pseudo-anonymous results as held', async () => {
-      checkAccessStrict.mockResolvedValue(writers(WRITER_UID));
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
       mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID, { pseudo_anonymity: true }), results: countResults({ results_held: true }) } });
 
       expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [{ uid: WRITER_UID, state: 'held', tag: null, tally: null }] });
@@ -1436,7 +1432,7 @@ describe('VoteService', () => {
     });
 
     it('reads an ended named vote with no per-question results like one with no votes cast', async () => {
-      checkAccessStrict.mockResolvedValue(writers(WRITER_UID));
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
       mockVotes({
         [WRITER_UID]: { vote: endedVote(WRITER_UID, { poll_type: PollType.MAJORITY }), results: countResults({ poll_results: [], num_votes_cast: 0 }) },
       });
@@ -1447,7 +1443,7 @@ describe('VoteService', () => {
     });
 
     it("marks a writer's vote that has not ended as unavailable", async () => {
-      checkAccessStrict.mockResolvedValue(writers(WRITER_UID));
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
       mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID, { status: 'active' }), results: countResults() } });
 
       expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [unavailable(WRITER_UID)] });
@@ -1455,7 +1451,7 @@ describe('VoteService', () => {
 
     it('keeps the rest of the batch when one vote fails, logging that vote at WARN', async () => {
       const upstream = new MicroserviceError('Upstream failed', 500, 'UPSTREAM_ERROR', { operation: 'get_vote_results' });
-      checkAccessStrict.mockResolvedValue(writers(WRITER_UID, OTHER_UID));
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID, OTHER_UID));
       mockVotes({
         [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() },
         [OTHER_UID]: { vote: endedVote(OTHER_UID), results: upstream },
@@ -1466,7 +1462,7 @@ describe('VoteService', () => {
     });
 
     it('fails the whole request with a 503 when writer access cannot be verified', async () => {
-      checkAccessStrict.mockRejectedValue(new Error('access-check down'));
+      getVoteWriteAccess.mockRejectedValue(new MicroserviceError('Access unavailable', 503, 'ACCESS_CHECK_UNAVAILABLE'));
 
       await expect(service.getVoteOutcomes(req, [WRITER_UID])).rejects.toMatchObject({ statusCode: 503, code: 'ACCESS_CHECK_UNAVAILABLE' });
       expect(proxyRequest).not.toHaveBeenCalled();

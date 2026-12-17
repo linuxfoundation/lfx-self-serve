@@ -155,7 +155,7 @@ unrecognized after normalization; those rows fall into no per-status bucket. Sta
 filters, and pagination never affect these counts.
 
 `GET /api/votes/outcomes` returns `{ outcomes: [{ uid, state, tag, tally }] }` for the closed rows
-the redesigned votes list renders (#6221). It accepts only `uid`, once or repeated, with 1 to
+of the redesigned votes list (#6221; the rows that render these outcomes land in #7338). It accepts only `uid`, once or repeated, with 1 to
 `VOTE_LIST_OUTCOMES_MAX` (50, the largest rows-per-page option) ids matching
 `/^[A-Za-z0-9_-]{1,128}$/`; duplicates collapse, every other key is a 400, and the response is
 `Cache-Control: private, no-store`. One strict `vote#writer` access check covers every id; a failed

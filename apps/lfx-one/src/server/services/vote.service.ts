@@ -91,7 +91,7 @@ import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { settleInBatches } from '../helpers/settle-in-batches.helper';
 import { fetchCurrentUserVoteResponses, getParentVoteId } from '../helpers/vote-response.helper';
 import { renderVoteSummaryEmail } from '../helpers/vote-summary-email.helper';
-import { assertVoteWrite } from '../helpers/vote-write-access.helper';
+import { assertVoteWrite, getVoteWriteAccess } from '../helpers/vote-write-access.helper';
 import { isImpersonating } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
 import { EmailService } from './email.service';
@@ -703,24 +703,10 @@ export class VoteService {
    * @param voteUids - Unique, validated vote uids
    */
   public async getVoteOutcomes(req: Request, voteUids: readonly string[]): Promise<VoteListOutcomesResponse> {
-    let writerAccess: Map<string, boolean>;
-    try {
-      writerAccess = await this.accessCheckService.checkAccessStrict(
-        req,
-        voteUids.map((id) => ({ resource: 'vote', id, access: 'writer' }))
-      );
-    } catch (error) {
-      logger.warning(req, 'get_vote_outcomes', 'Access-check lookup failed; cannot verify vote write access', { vote_count: voteUids.length, err: error });
-      throw new MicroserviceError("Couldn't verify your access to these votes right now. Please try again.", 503, 'ACCESS_CHECK_UNAVAILABLE', {
-        operation: 'get_vote_outcomes',
-        service: 'LFX_V2_SERVICE',
-        path: '/access-check',
-        originalError: error instanceof Error ? error : undefined,
-      });
-    }
+    const writerAccess = await getVoteWriteAccess(req, voteUids, 'get_vote_outcomes');
 
     const settled = await settleInBatches(voteUids, VOTE_LIST_OUTCOMES_CONCURRENCY, async (uid): Promise<VoteListOutcomeEntry> => {
-      const { vote, results } = await this.readVoteResults(req, uid, { canWrite: writerAccess.get(`${uid}#writer`) === true });
+      const { vote, results } = await this.readVoteResults(req, uid, { canWrite: writerAccess.get(uid) === true });
       if (normalizePollStatus(vote.status) !== PollStatus.ENDED) return { uid, state: VOTE_LIST_OUTCOME_STATE.UNAVAILABLE, tag: null, tally: null };
       return { uid, ...buildVoteListOutcome(vote, results) };
     });
