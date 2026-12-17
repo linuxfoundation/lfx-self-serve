@@ -103,11 +103,9 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
         })
       );
 
-      expect(
-        mount()
-          ['rows']()
-          .map((row) => [row.organizationName, row.rowState])
-      ).toEqual([
+      const rows = mount()['rows']();
+
+      expect(rows.map((row) => [row.organizationName, row.rowState])).toEqual([
         ['connected-org', 'installed'],
         ['partial-org', 'installed'],
         ['unreadable-org', 'unreadable'],
