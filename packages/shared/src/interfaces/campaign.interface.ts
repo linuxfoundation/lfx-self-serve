@@ -1351,6 +1351,20 @@ export interface CampaignKeyword {
   notes: string;
 }
 
+/** The sections a combined brief adds to the event's saved brief (`CampaignBriefOutput.mergeAdds`, #7313). */
+export interface CampaignBriefMergeAdds {
+  /** The platforms the generated brief brought. */
+  platforms: CampaignPlatform[];
+  /** Its structured-copy keys, top level after `flatBriefCopy`. */
+  copyKeys: string[];
+  /**
+   * The fields several platforms share (search keywords, negatives, Google extensions) that the combined brief took from
+   * the saved one, as they were then. A save leaves one out while it still holds that value, so a reading the loader
+   * trimmed, or one a newer save has since changed, is never written back; a generated, carried or edited value goes.
+   */
+  inherited: Partial<Pick<CampaignBriefOutput, 'keywords' | 'negativeKeywords' | 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'>>;
+}
+
 export interface CampaignBriefOutput {
   eventDetails: CampaignEventDetails;
   structuredCopy: Record<string, unknown> | null;
@@ -1423,6 +1437,13 @@ export interface CampaignBriefOutput {
    */
   emailStage?: CampaignSendStage;
   selectedPlatforms?: CampaignPlatform[];
+  /**
+   * Client-only, never stored: what this brief adds to the event's saved brief, set when the Plan tab combined a
+   * generated brief with it (`briefCombinedWithSaved`, #7313). This brief is what Implement shows, the saved sections
+   * included; a save that does not own the saved brief sends only these sections of it (`briefSaveBody`), with the
+   * operator's edits, so the saved ones are never offered back as new.
+   */
+  mergeAdds?: CampaignBriefMergeAdds;
   linkedInCopy?: LinkedInBriefCopy;
   redditCopy?: RedditBriefCopy;
   metaCopy?: MetaBriefCopy;
@@ -1559,7 +1580,8 @@ export interface CampaignBriefPersistResult {
   conflict?: 'unowned-brief-exists' | 'stale-brief' | 'superseded-after-write' | 'unverified-validator' | 'platform-exists' | 'merge-refused';
   /**
    * On `platform-exists` (a merge save, #7313): the platforms whose sections the saved brief already holds and the save
-   * would write over. Nothing was written; the caller asks the user to confirm and saves again with them in `replace`.
+   * would write over. Nothing was written. Not read by the client yet: the confirm that saves again with them in
+   * `replace` is #7313's next step, and until then the user opens the saved brief or replaces it whole.
    * Names only platforms, never the row's id, so an unowned caller learns no more than which sections exist.
    */
   conflictPlatforms?: CampaignPlatform[];
