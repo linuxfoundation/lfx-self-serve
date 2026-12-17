@@ -49,9 +49,11 @@ export const PROFILE_VISIBILITY_DEFAULTS: Readonly<Record<(typeof PROFILE_VISIBI
  * the drawer indents it under `basic`. Labels follow the PublicProfile redesign "Sections" tab.
  *
  * Descriptions follow what the user-service generator actually gates (`events/preference.go`): every
- * `basic.*` field (name, photo, job title, company, Bio, GitHub) on `personalInfo`, and the legacy
- * top-level `About` on `aboutMe`. The generator does not read `basic`, which only switches its two
- * children here. Revisit this copy if https://github.com/linuxfoundation/user-service/issues/1481 changes that gating.
+ * upstream `basic.*` field (name, previous-profile photo `LogoURL`, job title, company, Bio, GitHub, LinkedIn) on
+ * `personalInfo`, and the legacy top-level `About` on `aboutMe`. The generator does not read `basic`, which only
+ * switches its two children here. The LFX-uploaded photo (`basic.avatarUrl`) is derived by `projectPublicProfile`
+ * from the username, not read from the artifact, so no switch hides it. Revisit this copy if
+ * https://github.com/linuxfoundation/user-service/issues/1481 changes that gating.
  */
 export const PROFILE_VISIBILITY_SECTIONS: readonly {
   key: (typeof PROFILE_VISIBILITY_KEYS)[number];
@@ -69,7 +71,8 @@ export const PROFILE_VISIBILITY_SECTIONS: readonly {
   {
     key: 'personalInfo',
     name: 'Personal information',
-    description: 'Your name, photo, job title, company, About me and GitHub link at the top of your public profile.',
+    description:
+      'Your name, job title, company, About me, and GitHub and LinkedIn links at the top of your public profile. A photo you uploaded in LFX shows even when this is off.',
     parent: 'basic',
   },
   { key: 'technical_contribution', name: 'Project contributions', description: 'Commits, pull requests, and issues across projects.' },

@@ -35,9 +35,10 @@ export interface PublicProfilePageState {
 }
 
 /**
- * The owner's identity block, from v1 Salesforce data. The user-service generator includes every field only when the
- * owner's Personal information switch (`personalInfo`) is on; it does not read the General profile information
- * switch (`basic`).
+ * The owner's identity block, from v1 Salesforce data. The user-service generator includes every upstream field only when
+ * the owner's Personal information switch (`personalInfo`) is on; it does not read the General profile information
+ * switch (`basic`). The generator always writes `basic` (empty when the switch is off), and the proxy adds `avatarUrl`
+ * to it regardless of the switch, so an LFX-uploaded photo shows even with Personal information off.
  */
 export interface PublicProfileBasic {
   Name?: string;
