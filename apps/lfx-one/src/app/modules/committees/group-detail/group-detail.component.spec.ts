@@ -322,6 +322,18 @@ describe('GroupDetailComponent', () => {
     expect(getMembers.mock.calls.length).toBeGreaterThan(before);
   });
 
+  it('drops a folder load that returns after the route moved to another group', () => {
+    const documents = new Subject<unknown[]>();
+    (TestBed.inject(CommitteeService) as unknown as { getCommitteeDocuments: ReturnType<typeof vi.fn> }).getCommitteeDocuments.mockReturnValue(documents);
+    const page = state(create({ writer: true }));
+
+    page.addDocument('file');
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    documents.next([]);
+
+    expect(openDialog).not.toHaveBeenCalled();
+  });
+
   it("opens the document dialogs with the group's folders", () => {
     const page = state(create({ writer: true }));
 

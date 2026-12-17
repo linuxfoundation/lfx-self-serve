@@ -7,15 +7,18 @@
   container-name: gdrow;
 }
 
+// One query toggles both buttons, so no fractional width shows both.
+.gd-ac-icon {
+  display: none;
+}
+
 @container gdrow (max-width: 1080px) {
   .gd-aside,
   .gd-ac {
     display: none;
   }
-}
 
-@container gdrow (min-width: 1081px) {
   .gd-ac-icon {
-    display: none;
+    display: inline-block;
   }
 }
