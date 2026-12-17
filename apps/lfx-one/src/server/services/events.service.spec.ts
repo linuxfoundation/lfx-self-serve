@@ -1166,14 +1166,20 @@ describe('EventsService visa letters exclude virtual registrations (#7318)', () 
   const call = (index: number): [string, string[], unknown] => snowflakeMocks.execute.mock.calls[index] as [string, string[], unknown];
 
   describe('visa picker', () => {
-    it('drops virtual rows in user_reg, before its dedupe, and nowhere else', async () => {
+    it("drops the user's virtual rows in registered_events and user_reg, and nowhere else", async () => {
       await pickVisaEvents();
 
       expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
       const [sql, , options] = call(0);
-      // The filter sits on user_reg's Accepted line, just above its one-row-per-event QUALIFY.
+      // registered_events: a virtual row on one platform event must not win the visa dedupe over an in-person row on a
+      // sibling platform event that shares its Salesforce ID.
+      expect(sql).toMatch(
+        /AND REGISTRATION_STATUS = 'Accepted' AND COALESCE\(IS_VIRTUAL_REGISTRATION, FALSE\) = FALSE\s*QUALIFY ROW_NUMBER\(\) OVER \(PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE\) = 1\s*\),\s*user_reg AS/
+      );
+      // user_reg: on its Accepted line, just above its one-row-per-event QUALIFY.
       expect(sql).toMatch(/AND REGISTRATION_STATUS = 'Accepted' AND COALESCE\(IS_VIRTUAL_REGISTRATION, FALSE\) = FALSE\s*-- Matching on ID/);
-      expect(sql.match(/IS_VIRTUAL_REGISTRATION/g)).toHaveLength(1);
+      // Not affiliated_upcoming, whose rows stand for the event, not the user.
+      expect(sql.match(/IS_VIRTUAL_REGISTRATION/g)).toHaveLength(2);
       // A virtual-only user then has no user_reg row, which the visa filter removes.
       expect(sql).toContain('AND r.IS_VISA_REQUEST_ACCEPTED = TRUE');
       expect(options).toEqual(EXPECT_MISSING_COLUMN);
@@ -1203,7 +1209,7 @@ describe('EventsService visa letters exclude virtual registrations (#7318)', () 
       const [withoutFilter, withoutFilterBinds, fallbackOptions] = call(1);
       expect(withoutFilter).not.toContain('IS_VIRTUAL_REGISTRATION');
       // Only the filter differs: the fallback is the same read as before #7318.
-      expect(withoutFilter).toBe(withFilter.replace(` ${IN_PERSON_FILTER}`, ''));
+      expect(withoutFilter).toBe(withFilter.replaceAll(` ${IN_PERSON_FILTER}`, ''));
       expect(withoutFilterBinds).toEqual(withFilterBinds);
       expect(fallbackOptions).toBeUndefined();
       expect(result.data[0]).toMatchObject({ id: 'sf-1', platformEventId: 'platform-1' });

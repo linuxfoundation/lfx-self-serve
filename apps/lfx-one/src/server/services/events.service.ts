@@ -282,7 +282,7 @@ export class EventsService {
       const hasAffiliatedSlugs = slugs.length > 0;
       const affiliatedFilter = hasAffiliatedSlugs ? `AND LOWER(PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')})` : 'AND 1=0';
 
-      const buildUpcomingSql = (userRegInPersonFilter: string): string => `
+      const buildUpcomingSql = (inPersonFilter: string): string => `
         WITH affiliated_upcoming AS (
           SELECT
             EVENT_ID,
@@ -328,7 +328,7 @@ export class EventsService {
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
-            AND REGISTRATION_STATUS = 'Accepted'
+            AND REGISTRATION_STATUS = 'Accepted'${inPersonFilter}
             ${eventIdFilter.filter}
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE) = 1
         ),
@@ -348,7 +348,7 @@ export class EventsService {
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
-            AND REGISTRATION_STATUS = 'Accepted'${userRegInPersonFilter}
+            AND REGISTRATION_STATUS = 'Accepted'${inPersonFilter}
           -- Matching on ID or case-folded email can return several rows per event; keep one, preferring Accepted then attended.
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1), USER_ATTENDED DESC NULLS LAST) = 1
         ),
@@ -408,9 +408,12 @@ export class EventsService {
         ORDER BY ${sortField} ${normalizedSortOrder}
         LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
       `;
-      // Visa letters are for in-person registrations only (#7318). Virtual rows leave user_reg before its dedupe, so an
-      // in-person row still wins for a user registered both ways, and a virtual-only user has no user_reg row, which
-      // visaRequestAcceptedFilter then drops. The other upcoming reads never touch the column.
+      // Visa letters are for in-person registrations only (#7318), so virtual rows leave both of the user's CTEs. In
+      // registered_events that keeps a virtual registration from winning combined's visa dedupe over an in-person one on a
+      // sibling platform event with the same Salesforce ID; in user_reg it runs before the dedupe, so an in-person row still
+      // wins for a user registered both ways. A virtual-only user then has no user_reg row, which visaRequestAcceptedFilter
+      // drops. affiliated_upcoming is left alone: its rows stand for the event, not the user. Other upcoming reads never
+      // touch the column.
       sql = buildUpcomingSql(visaMode ? ` ${this.inPersonRegistrationSql()}` : '');
       inPersonFallbackSql = visaMode ? buildUpcomingSql('') : null;
 
