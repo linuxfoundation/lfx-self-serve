@@ -452,7 +452,6 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     return committee && committeeRouteIdMatches(this.routeId(), committee) ? committee : null;
   }
 
-  /** Clears the busy state first, since a running delete otherwise vetoes the close. */
   /** Not tied to the page: a cancelled save could leave the old chairs removed and none assigned. */
   private saveChairs(groupId: string, members: CommitteeMember[], result: EditChairsDialogResult): void {
     saveCommitteeChairs(this.groupService, groupId, members, result)?.subscribe({
@@ -466,6 +465,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     });
   }
 
+  /** Clears the busy state first, since a running delete otherwise vetoes the close. */
   private closeDialog(): void {
     this.pendingChairs?.unsubscribe();
     this.pendingChairs = null;
