@@ -303,7 +303,7 @@ describe('AppComponent', () => {
       const fixture = await mount({ realIntercom: true });
       const overlayState = TestBed.inject(OverlayStateService);
 
-      // An error inside the effect is rethrown by the TestBed and would reject whenStable().
+      // An error inside the subscription is rethrown by the TestBed and would reject whenStable().
       overlayState.register('drawer-a');
       await fixture.whenStable();
       overlayState.unregister('drawer-a');
