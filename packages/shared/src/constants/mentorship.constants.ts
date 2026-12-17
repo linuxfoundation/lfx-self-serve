@@ -269,7 +269,8 @@ export const MENTORSHIP_ADMIN_MENTEES_EXPORT_COLUMNS = ['Name', 'Email', 'Status
 export const MENTORSHIP_ADMIN_MENTEES_EXPORT_UNNAMED_TASK_COLUMN = 'Prerequisite';
 /**
  * The page a mentee export's file link opens, with the task id after it: it sends a signed-out reader to sign in, then
- * downloads the file through the access check that View and Download use (lfx-mentorship#530).
+ * reads the file through the access check that View and Download use, and like View shows a PDF or text file in the
+ * tab and downloads any other type (lfx-mentorship#530).
  */
 export const MENTORSHIP_TASK_FILE_PAGE_PATH = '/mentorship/files';
 /** The menu entry that downloads every status. */
