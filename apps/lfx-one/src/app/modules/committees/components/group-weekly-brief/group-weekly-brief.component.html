@@ -231,7 +231,7 @@
     <lfx-ui-menu-item
       icon="fa-light fa-paper-plane"
       [disabled]="emailBlocked() || sharing()"
-      [disabledReason]="emailHint()"
+      [disabledReason]="emailReason()"
       (triggered)="onShareToMailingList()"
       data-testid="group-weekly-brief-menu-email"
       >Email Group Members</lfx-ui-menu-item

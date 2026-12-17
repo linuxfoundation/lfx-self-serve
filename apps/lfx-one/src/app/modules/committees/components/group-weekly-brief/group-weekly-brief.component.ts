@@ -3,7 +3,7 @@
 
 import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, DestroyRef, effect, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { GroupWeeklyBriefShareRequest, GroupWeeklyBriefStatus } from '@lfx-one/shared/interfaces';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -20,7 +20,7 @@ import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
-import { distinctUntilChanged, skip, take } from 'rxjs';
+import { distinctUntilChanged, filter, skip, take } from 'rxjs';
 
 import { GroupPastBriefsComponent } from '../group-past-briefs/group-past-briefs.component';
 import { SourceChipContextDirective } from '../weekly-brief-card/source-chip-context.directive';
@@ -79,6 +79,10 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
   protected readonly emailBlocked: Signal<boolean> = computed(() => !this.committee().has_mailing_list || this.shareBlockedByAccess());
   protected readonly slackBlocked: Signal<boolean> = computed(() => !this.committee().has_slack_webhook || this.impersonating());
   protected readonly emailHint: Signal<string> = this.initEmailHint();
+  /** The Email item's disabled reason, which also covers a failed access check. */
+  protected readonly emailReason: Signal<string> = computed(
+    () => this.emailHint() || (this.shareAccessFailed() ? 'Unable to verify sharing access. Please retry.' : '')
+  );
   protected readonly slackHint: Signal<string> = this.initSlackHint();
   /** Why menu items are disabled, listed under the brief for managers. */
   protected readonly menuHints: Signal<string[]> = computed(() =>
@@ -88,9 +92,14 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
   public constructor() {
     super();
     // A save (or a 409 reload) ends edit mode, which closes the edit modal.
-    effect(() => {
-      if (!this.editMode() && this.dialogKind === 'edit') this.closeDialog();
-    });
+    toObservable(this.editMode)
+      .pipe(
+        filter((editing) => !editing),
+        takeUntilDestroyed(this.briefDestroyRef)
+      )
+      .subscribe(() => {
+        if (this.dialogKind === 'edit') this.closeDialog();
+      });
     // The card is reused across groups, so a modal or drawer opened for one group closes when another loads.
     toObservable(computed(() => this.committee().uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.briefDestroyRef))
@@ -127,6 +136,7 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
   }
 
   protected saveDraft(): void {
+    if (this.saving()) return;
     const text = this.draft().trim();
     if (!text) {
       this.draftError.set('Brief text cannot be empty.');
@@ -161,7 +171,8 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
     this.closeDialog();
     // While a save runs, Escape and the backdrop can't drop the edit modal, so a late reply can't close a reopened one.
     const guard = kind === 'edit' ? { closePredicate: () => this.forcingClose || !this.saving() } : {};
-    this.track(this.modal.open(content, { role, describedBy: true }, guard), kind);
+    const autoFocus = kind === 'edit' ? '[data-autofocus] textarea' : '[data-autofocus] button';
+    this.track(this.modal.open(content, { role, describedBy: true, autoFocus }, guard), kind);
   }
 
   private track(ref: DialogRef, kind: 'edit' | 'share' | 'drawer'): void {
