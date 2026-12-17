@@ -37,7 +37,8 @@
       </div>
     }
     @default {
-      @if (reportingCount(); as reporting) {
+      @let reporting = reportingCount();
+      @if (reporting !== null) {
         <p class="text-xs text-gray-600" data-testid="governance-panel-reporting-note">
           The tile shows the reporting count ({{ reporting | number }}). This list counts the seats whose holder has a name.
         </p>
@@ -68,7 +69,7 @@
       } @else if (filtered().length === 0) {
         <lfx-ui-empty-state heading="No governance roles match" description="Try a different search." size="small" />
       } @else if (groupByPerson()) {
-        <ul class="flex flex-col divide-y divide-gray-100" data-testid="governance-panel-groups">
+        <ul class="flex flex-col divide-y divide-gray-100" data-dd-privacy="mask" data-testid="governance-panel-groups">
           @for (group of groups(); track group.personKey) {
             <li class="py-3">
               <div class="text-sm font-medium text-gray-900">
@@ -86,7 +87,7 @@
           }
         </ul>
       } @else {
-        <ul class="flex flex-col divide-y divide-gray-100" data-testid="governance-panel-list">
+        <ul class="flex flex-col divide-y divide-gray-100" data-dd-privacy="mask" data-testid="governance-panel-list">
           @for (seat of filtered(); track seat.key) {
             <li class="flex items-start gap-3 py-3">
               <div class="flex min-w-0 flex-1 flex-col">

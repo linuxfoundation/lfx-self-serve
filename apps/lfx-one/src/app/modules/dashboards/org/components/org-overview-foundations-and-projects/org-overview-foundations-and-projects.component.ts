@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, input, signal, Signal } from '@angular/core';
+import { DecimalPipe, isPlatformBrowser } from '@angular/common';
+import { Component, computed, inject, input, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ComponentType } from '@angular/cdk/overlay';
 import { Router, RouterLink } from '@angular/router';
@@ -63,6 +63,7 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   private readonly plausibleService = inject(PlausibleService);
   private readonly router = inject(Router);
   private readonly drawer = inject(UiDrawerService);
+  private readonly platformId = inject(PLATFORM_ID);
   private readonly boardService = inject(BoardMembersService);
   private readonly committeeService = inject(CommitteeMembersService);
 
@@ -316,6 +317,8 @@ export class OrgOverviewFoundationsAndProjectsComponent {
       combineLatest([key$, toObservable(this.governanceRetry)]).pipe(
         switchMap(([key]) => {
           if (!key) return of<OrgLensGovernanceSeatsState>({ status: 'off', seats: [] });
+          // Server render reads nothing (like the People tabs); the browser reads after hydration, so the tile holds its dash until then.
+          if (!isPlatformBrowser(this.platformId)) return of<OrgLensGovernanceSeatsState>({ status: 'loading', seats: [] });
           return forkJoin([this.boardService.getBoardMembers(key), this.committeeService.getCommitteeMembers(key)]).pipe(
             map(
               ([board, committee]): OrgLensGovernanceSeatsState => ({
