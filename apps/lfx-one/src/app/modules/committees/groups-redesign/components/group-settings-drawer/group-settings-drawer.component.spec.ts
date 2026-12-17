@@ -123,6 +123,7 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(query('group-settings-name')?.querySelector('input')?.value).toBe('Docs WG');
     expect(query('group-settings-description')?.querySelector('textarea')?.value).toBe('Writes the docs');
     expect(query('group-settings-join-mode-open')?.querySelector('input')?.checked).toBe(true);
+    expect(query('group-settings-visibility-hidden')?.querySelector('input')?.checked).toBe(true);
   });
 
   it('saves only the changed fields, then closes and reports the save', async () => {
@@ -168,19 +169,29 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(query('group-settings-name')?.textContent).toContain('Group name is required');
   });
 
-  it('confirms a type change before saving it', async () => {
-    const { fixture, host, query, open, click, flush, updateCommittee } = await render();
+  it('saves a type change without a confirmation', async () => {
+    const { fixture, host, open, click, updateCommittee } = await render();
     await open();
-    const drawer = host.drawer();
-    drawer['form'].controls['category'].setValue('Special Interest Group');
+    host.drawer()['form'].controls['category'].setValue('Special Interest Group');
     fixture.detectChanges();
     await click('group-settings-save');
 
-    expect(updateCommittee).not.toHaveBeenCalled();
-    expect(query('group-settings-type-dialog')?.textContent?.replace(/\s+/g, ' ')).toContain('from Working Group to Special Interest Group');
-    query('group-settings-type-confirm')?.click();
-    await flush();
     expect(updateCommittee).toHaveBeenCalledWith('g1', { category: 'Special Interest Group' });
+  });
+
+  it('asks before Cancel discards unsaved edits', async () => {
+    const { query, open, type, click } = await render();
+    await open();
+    await type('group-settings-description', 'New purpose');
+    await click('group-settings-cancel');
+
+    expect(query('group-settings-discard')).not.toBeNull();
+    await click('group-settings-discard-cancel');
+    expect(query('group-settings-drawer')).not.toBeNull();
+
+    await click('group-settings-cancel');
+    await click('group-settings-discard-confirm');
+    expect(query('group-settings-drawer')).toBeNull();
   });
 
   it('offers a retry when the group cannot be loaded', async () => {

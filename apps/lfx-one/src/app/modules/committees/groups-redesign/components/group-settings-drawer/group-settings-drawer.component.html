@@ -51,12 +51,7 @@
                 formControlName="description"
                 data-testid="group-settings-description" />
               <div class="grid grid-cols-1 gap-[16px] min-[560px]:grid-cols-2">
-                <lfx-ui-select
-                  label="Group type"
-                  hint="Changing the type updates how this group is labeled and governed, including on its members' records."
-                  placeholder="Select type"
-                  formControlName="category"
-                  data-testid="group-settings-type">
+                <lfx-ui-select label="Group type" placeholder="Select type" formControlName="category" data-testid="group-settings-type">
                   @for (option of categoryOptions(); track option.value) {
                     <lfx-ui-option [value]="option.value" [label]="option.label" />
                   }
@@ -82,11 +77,23 @@
                 <h3 id="group-settings-visibility-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">Member visibility</h3>
                 <p class="m-0 text-[12px] leading-[16px] text-gray-500">Controls what members can see about each other. Managers always see the full roster.</p>
               </div>
-              <lfx-ui-select label="Member profile visibility" formControlName="member_visibility" data-testid="group-settings-visibility">
+              <lfx-ui-choicebox-group
+                ariaLabel="Member profile visibility"
+                [columns]="2"
+                formControlName="member_visibility"
+                data-testid="group-settings-visibility">
                 @for (choice of visibilities; track choice.value) {
-                  <lfx-ui-option [value]="choice.value" [label]="choice.label" [icon]="choice.icon" />
+                  <lfx-ui-choicebox
+                    controlPosition="end"
+                    [value]="choice.value"
+                    [label]="choice.label"
+                    [description]="choice.description"
+                    [icon]="choice.icon"
+                    [checkedIcon]="choice.checkedIcon"
+                    [iconTone]="choice.tone"
+                    [attr.data-testid]="'group-settings-visibility-' + choice.value" />
                 }
-              </lfx-ui-select>
+              </lfx-ui-choicebox-group>
             </section>
 
             <section class="flex flex-col gap-[20px] border-t border-gray-200 pt-[24px]" aria-labelledby="group-settings-join-title">
@@ -269,7 +276,7 @@
     }
 
     <ng-container drawerFooter>
-      <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="close()" data-testid="group-settings-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="cancel()" data-testid="group-settings-cancel">Cancel</lfx-ui-button>
       <lfx-ui-button variant="primary" [disabled]="loading() || loadFailed()" [loading]="saving()" (click)="save()" data-testid="group-settings-save"
         >Save Changes</lfx-ui-button
       >
@@ -277,18 +284,11 @@
   </lfx-ui-drawer>
 </ng-template>
 
-<ng-template #typeDialog let-ref="dialogRef">
-  <lfx-ui-modal heading="Change Group Type" closable data-testid="group-settings-type-dialog">
-    <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700">
-      Change the type of <strong class="font-semibold text-gray-900">{{ committee()?.name }}</strong>
-      @if (committee()?.category) {
-        from {{ committee()?.category }}
-      }
-      to {{ category() }}? This updates how the group is labeled and governed, including on its members' records.
-    </p>
+<ng-template #discardDialog let-ref="dialogRef">
+  <lfx-ui-modal size="sm" heading="Discard your changes?" subtitle="Your unsaved settings will be lost." data-testid="group-settings-discard">
     <ng-container modalActions>
-      <lfx-ui-button variant="secondary" (click)="ref.close(false)" data-testid="group-settings-type-cancel">Cancel</lfx-ui-button>
-      <lfx-ui-button variant="primary" (click)="ref.close(true)" data-testid="group-settings-type-confirm">Change Type</lfx-ui-button>
+      <lfx-ui-button variant="secondary" (click)="ref.close(false)" data-testid="group-settings-discard-cancel">Keep Editing</lfx-ui-button>
+      <lfx-ui-button variant="danger" (click)="ref.close(true)" data-testid="group-settings-discard-confirm">Discard</lfx-ui-button>
     </ng-container>
   </lfx-ui-modal>
 </ng-template>

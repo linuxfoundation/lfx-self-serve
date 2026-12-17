@@ -49,7 +49,7 @@ import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { controlValueSignal, touchedInvalidSignal } from '@shared/utils/form-control-signals.util';
-import { catchError, finalize, map, of, Subscription, switchMap, take, tap } from 'rxjs';
+import { catchError, finalize, firstValueFrom, map, of, Subscription, switchMap, take, tap } from 'rxjs';
 
 import { GroupFeatureTogglesComponent } from '../../../components/group-feature-toggles/group-feature-toggles.component';
 import { GroupMailingListsComponent } from '../group-mailing-lists/group-mailing-lists.component';
@@ -92,9 +92,11 @@ export class GroupSettingsDrawerComponent {
   private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly content = viewChild.required<TemplateRef<unknown>>('content');
-  private readonly typeDialog = viewChild.required<TemplateRef<unknown>>('typeDialog');
+  private readonly discardDialog = viewChild.required<TemplateRef<unknown>>('discardDialog');
   private readonly mailingListsPanel = viewChild(GroupMailingListsComponent);
   private drawerRef: DialogRef | null = null;
+  /** The open discard prompt's answer, so a second close request waits on it instead of stacking another. */
+  private discardAnswer: Promise<boolean> | null = null;
   private loadSubscription: Subscription | null = null;
   /** The values the form was seeded with, which a save compares against. */
   private seeded: Record<string, unknown> = {};
@@ -185,7 +187,7 @@ export class GroupSettingsDrawerComponent {
     const ref = this.drawerService.open(this.content(), {
       width: 720,
       describedBy: true,
-      canClose: () => !this.saving() && !this.mailingListsPanel()?.dialogOpen(),
+      canClose: () => this.canClose(),
     });
     this.drawerRef = ref;
     ref.closed.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
@@ -220,6 +222,11 @@ export class GroupSettingsDrawerComponent {
 
   protected close(): void {
     this.drawerRef?.close();
+  }
+
+  /** Cancel in the footer: the same as Escape or the close button, so unsaved edits ask first. */
+  protected async cancel(): Promise<void> {
+    if (await this.canClose()) this.drawerRef?.close();
   }
 
   protected onTabChange(tab: string): void {
@@ -258,7 +265,6 @@ export class GroupSettingsDrawerComponent {
     ref.close();
   }
 
-  /** Saves; a changed type is confirmed first because it re-labels the group and every member record. */
   protected save(): void {
     this.form.markAllAsTouched();
     if (this.saving()) return;
@@ -271,14 +277,22 @@ export class GroupSettingsDrawerComponent {
       this.close();
       return;
     }
-    if (!changes.category) {
-      this.persist(changes);
-      return;
-    }
-    const ref = this.modal.open(this.typeDialog(), { role: 'alertdialog', describedBy: true });
-    ref.closed.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((confirmed) => {
-      if (confirmed === true) this.persist(changes);
+    this.persist(changes);
+  }
+
+  // Refused while saving or under a mailing-list dialog; unsaved edits are only dropped once the user agrees.
+  private canClose(): boolean | Promise<boolean> {
+    if (this.saving() || this.mailingListsPanel()?.dialogOpen()) return false;
+    if (!this.committee() || !Object.keys(this.changes()).length) return true;
+    if (this.discardAnswer) return this.discardAnswer;
+    const ref = this.modal.open<boolean>(this.discardDialog(), { role: 'alertdialog', describedBy: true });
+    // The prompt goes with the drawer, which then keeps nothing to discard.
+    const closePrompt = this.destroyRef.onDestroy(() => ref.close(false));
+    this.discardAnswer = firstValueFrom(ref.closed.pipe(map((discard) => discard === true))).finally(() => {
+      closePrompt();
+      this.discardAnswer = null;
     });
+    return this.discardAnswer;
   }
 
   private persist(changes: GroupSettingsUpdate): void {
