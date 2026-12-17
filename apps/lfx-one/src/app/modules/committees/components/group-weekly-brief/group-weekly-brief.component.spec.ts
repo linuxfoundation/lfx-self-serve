@@ -83,6 +83,17 @@ describe('GroupWeeklyBriefComponent status', () => {
     expect(fixture.componentInstance.statusForTest()?.key ?? null).toBe(key);
   });
 
+  it('shows the generating state, and offers Refresh once the poll gives up', async () => {
+    const fixture = await setup(StateOnlyBriefComponent, of({ brief: brief({ state: 'generating' }), throttle: THROTTLE }));
+    const component = fixture.componentInstance;
+    expect(component.statusForTest()).toEqual(expect.objectContaining({ key: 'generating', actionLabel: '' }));
+    component.pollTimedOut.set(true);
+    expect(component.statusForTest()).toEqual(
+      expect.objectContaining({ key: 'generating', actionLabel: 'Refresh', action: 'retry', text: 'This is taking longer than expected.' })
+    );
+    fixture.destroy();
+  });
+
   it('keeps the generates-used line on the empty state for managers only', async () => {
     const fixture = await setup(StateOnlyBriefComponent, of({ brief: null, throttle: THROTTLE }));
     expect(fixture.componentInstance.statusForTest()).toEqual(
