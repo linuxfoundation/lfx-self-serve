@@ -7101,7 +7101,7 @@ export interface RedditCreatePreview {
   campaignName: string;
   /** Whether the name is longer than campaign-service sends, so the create would be refused. */
   campaignNameTooLong: boolean;
-  /** One final URL per ad, in variant order: one per variant when each becomes its own ad, else one. */
+  /** One final URL per ad, in variant order: one per variant when each becomes its own ad, else one; none without a registration URL. */
   finalUrls: string[];
 }
 

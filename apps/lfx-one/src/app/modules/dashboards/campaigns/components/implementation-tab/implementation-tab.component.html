@@ -6786,6 +6786,9 @@
               </div>
               <div class="flex flex-col gap-1">
                 <span class="text-xs font-medium text-gray-500">{{ preview.finalUrls.length > 1 ? 'Final URL for each ad' : 'Final URL' }}</span>
+                @if (preview.finalUrls.length === 0) {
+                  <span class="text-xs text-gray-600" data-testid="implementation-reddit-preview-url-missing">The saved brief has no registration URL.</span>
+                }
                 @for (url of preview.finalUrls; track $index; let i = $index) {
                   <span class="font-mono text-xs break-all text-gray-700" [attr.data-testid]="'implementation-reddit-preview-url-' + i">
                     @if (preview.finalUrls.length > 1) {

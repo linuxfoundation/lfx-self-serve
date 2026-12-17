@@ -123,6 +123,10 @@ describe('redditCreatePreview', () => {
     ]);
   });
 
+  it('gives no final URL while the saved brief has no registration URL', () => {
+    expect(redditCreatePreview({ ...BASE, registrationUrl: '  ' }).finalUrls).toEqual([]);
+  });
+
   it.each<[number, boolean]>([
     [200, false],
     [201, true],

@@ -92,7 +92,8 @@ export function redditCreatePreview(input: RedditCreatePreviewInput): RedditCrea
   const campaignName = redditCampaignName(input);
   const ads = input.adPerVariant ? Math.max(1, Math.floor(input.variantCount)) : 1;
   const hsToken = goTrimSpace(input.hsToken);
-  const finalUrls = Array.from({ length: ads }, (_, i) =>
+  // No registration URL, no final URL: the builder would print the bare query string, and the create is held anyway.
+  const finalUrls = Array.from({ length: goTrimSpace(input.registrationUrl) === '' ? 0 : ads }, (_, i) =>
     redditUtmUrl(input.registrationUrl, redditUtmParams({ eventName: input.eventName, eventSlug: input.eventSlug, hsToken }, i), hsToken)
   );
   return { campaignName, campaignNameTooLong: [...campaignName].length > REDDIT_CAMPAIGN_NAME_MAX_LENGTH, finalUrls };
