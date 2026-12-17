@@ -311,6 +311,17 @@
                             {{ row.provenance }}
                           </span>
                         }
+                        @if (row.adoptable) {
+                          <!-- #7380: records the campaign under a brief so LFX One can pause it; nothing changes in Google Ads. -->
+                          <lfx-button
+                            label="Adopt"
+                            size="small"
+                            [text]="true"
+                            ariaHaspopup="dialog"
+                            [ariaLabel]="'Adopt ' + row.name"
+                            (onClick)="openGoogleAdopt(row.campaignId, row.name)"
+                            [attr.data-testid]="'monitoring-campaign-adopt-' + row.campaignId" />
+                        }
                       </div>
                       <p class="text-xs text-gray-400">{{ row.shortName }}</p>
                     </td>

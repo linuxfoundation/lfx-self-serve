@@ -448,8 +448,16 @@ describe('CampaignOptimizeController.adoptCampaign', () => {
     expect(res.status).toHaveBeenCalledWith(201);
   });
 
+  it('accepts Google Ads, which campaign-service adopts (#7380)', async () => {
+    adoptCampaign.mockResolvedValue({ id: CAMPAIGN });
+
+    await controller.adoptCampaign(buildReq({ body: { ...body, platform: 'google-ads', platformCampaignId: '24183781329' } }), res, next);
+
+    expect(adoptCampaign).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'google-ads', platformCampaignId: '24183781329' }));
+    expect(res.status).toHaveBeenCalledWith(201);
+  });
+
   it.each([
-    ['platform', { ...body, platform: 'google-ads' }],
     ['platform', { ...body, platform: 'hubspot' }],
     ['platformCampaignId', { ...body, platformCampaignId: ' 123' }],
     ['platformCampaignId', { ...body, platformCampaignId: 'x'.repeat(65) }],
