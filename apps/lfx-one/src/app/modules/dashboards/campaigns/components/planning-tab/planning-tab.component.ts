@@ -1105,11 +1105,11 @@ export class PlanningTabComponent implements OnInit {
     const saved = this.savedBrief();
     if (saved === null) return this.savedBriefWarningBlocksSave() ? (this.savedBriefWarning() ?? '') : '';
     // Not offered (#7313, rule 1): the banner only says what Proceed does with it (`notOfferedSavedBriefMerges`).
-    // A ticked platform it already has is left out of the merge (`briefCombinedWithSaved`), so the save asks first.
+    // A ticked platform or Google campaign type it already has is left out of the merge (`briefCombinedWithSaved`), so the save asks first unless the brief is known (saved, restored or opened here).
     if (this.offeredBrief() === null) {
       const name = saved.eventDetails.name || saved.eventDetails.slug;
       const notice = this.notOfferedSavedBriefMerges()
-        ? `A saved brief was found for ${name}. Proceeding adds this brief's platforms to it. A ticked platform it already has is saved over only after you confirm on Implement, unless you saved the brief in this session.`
+        ? `A saved brief was found for ${name}. Proceeding adds this brief's platforms to it. Where it already has a ticked platform or Google campaign type, Implement asks before saving over it, unless you saved, restored or opened that brief here.`
         : `A saved brief was found for ${name}, under another event address. Proceeding saves this brief separately.`;
       // Its warnings speak of restoring it, which is not offered, so they are left out as in the banner.
       return notice;
