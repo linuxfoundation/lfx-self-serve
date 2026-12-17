@@ -7,7 +7,7 @@
       <i [class]="icon()" aria-hidden="true"></i>
     </span>
     <div class="flex items-baseline gap-2">
-      <span class="text-3xl font-semibold leading-none text-gray-900" data-testid="tile-panel-total">{{ total() | number }}</span>
+      <span class="text-3xl font-semibold leading-none text-gray-900" data-testid="tile-panel-total">{{ total() === null ? '—' : (total() | number) }}</span>
       @if (totalLabel()) {
         <span class="text-sm text-gray-600">{{ totalLabel() }}</span>
       }

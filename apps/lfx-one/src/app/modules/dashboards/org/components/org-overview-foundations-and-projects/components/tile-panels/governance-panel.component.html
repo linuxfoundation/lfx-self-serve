@@ -6,28 +6,15 @@
   [subtitle]="data.companyName + ' seats on Boards and Committees'"
   icon="fa-light fa-users"
   iconClass="bg-emerald-100 text-emerald-700"
-  [total]="total"
+  [total]="total()"
   totalLabel="roles"
   [definition]="definition"
-  [chips]="chips"
+  [chips]="chips()"
   footerLabel="View all on People › Board"
   [footerLink]="data.footerLink"
   [footerQueryParams]="{ tab: 'board' }">
-  @let rec = reconciliation();
-  @if (rec) {
-    @if (rec.matches) {
-      <p class="text-sm text-gray-600" data-testid="governance-panel-people">{{ rec.tileTotal | number }} roles held by {{ rec.listPeople | number }} people</p>
-    } @else {
-      <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="note" data-testid="governance-panel-mismatch-note">
-        <p class="font-medium">The list below does not add up to {{ rec.tileTotal | number }}.</p>
-        <p class="mt-1">
-          The number above counts {{ rec.tileTotal | number }} roles ({{ rec.tileBoard | number }} Board, {{ rec.tileCommittee | number }} Committee) from the
-          reporting data. The list shows the {{ rec.listTotal | number }} seats ({{ rec.listBoard | number }} Board, {{ rec.listCommittee | number }} Committee)
-          held by {{ rec.listPeople | number }} people in the live committee records, the same ones People › Board and Committee show. The two sources are being
-          reconciled.
-        </p>
-      </div>
-    }
+  @if (total() !== null) {
+    <p class="text-sm text-gray-600" data-testid="governance-panel-people">{{ total() | number }} roles held by {{ people() | number }} people</p>
   }
   @switch (state().status) {
     @case ('loading') {

@@ -5,9 +5,7 @@ import type {
   CommitteeMemberAssignment,
   OrgLensFoundationPanelRow,
   OrgLensFoundationRow,
-  OrgLensFoundationsStatStrip,
   OrgLensGovernancePanelRow,
-  OrgLensGovernanceReconciliation,
   OrgLensProjectPanelRow,
 } from '@lfx-one/shared/interfaces';
 
@@ -55,35 +53,42 @@ export function toProjectPanelRows(rows: OrgLensFoundationRow[]): OrgLensProject
   return result;
 }
 
-/** One panel row per seat; `kind` is the endpoint the seat came from (Board tab or Committee tab). */
-export function toGovernancePanelRows(assignments: CommitteeMemberAssignment[], kind: 'Board' | 'Committee'): OrgLensGovernancePanelRow[] {
-  return assignments.map((a) => ({
-    key: `${kind}:${a.seatId}`,
-    personKey: (a.person.email ?? '').trim().toLowerCase() || a.person.personKey || a.memberUid,
-    personName: a.person.fullName || a.person.email,
-    foundationName: a.foundationName || a.foundationSlug,
-    committeeName: a.committeeName,
-    role: a.role,
-    votingStatus: a.votingStatus,
-    kind,
-  }));
+/** Names that stand in for a missing one; a seat holder with only one of these has no real name. */
+const PLACEHOLDER_NAME = /^(unknown|unknown member|n\/a|none|null|-|—)$/i;
+
+/** True when the seat holder has a real name: a first or last name, or a full name that is not their email or a placeholder. */
+export function hasRealName(person: CommitteeMemberAssignment['person']): boolean {
+  const first = (person.firstName ?? '').trim();
+  const last = (person.lastName ?? '').trim();
+  if (first || last) return !PLACEHOLDER_NAME.test(`${first} ${last}`.trim());
+  const full = (person.fullName ?? '').trim();
+  return full !== '' && full.toLowerCase() !== (person.email ?? '').trim().toLowerCase() && !PLACEHOLDER_NAME.test(full);
 }
 
-/** Sets the seat list against the Governance Roles tile; the list can only stand in for the tile when every figure agrees. */
-export function reconcileGovernanceSeats(strip: OrgLensFoundationsStatStrip, seats: OrgLensGovernancePanelRow[]): OrgLensGovernanceReconciliation {
-  const g = strip.governanceRoles;
-  const listBoard = seats.filter((s) => s.kind === 'Board').length;
-  const listCommittee = seats.length - listBoard;
-  return {
-    tileTotal: g.total,
-    tileBoard: g.boardMembers,
-    tileCommittee: g.committeeMembers,
-    listTotal: seats.length,
-    listBoard,
-    listCommittee,
-    listPeople: new Set(seats.map((s) => s.personKey)).size,
-    matches: seats.length === g.total && listBoard === g.boardMembers && listCommittee === g.committeeMembers,
-  };
+/** One panel row per seat whose holder has a real name; a seat with no name is dropped, not shown as a placeholder. `kind` is the endpoint the seat came from. */
+export function toGovernancePanelRows(assignments: CommitteeMemberAssignment[], kind: 'Board' | 'Committee'): OrgLensGovernancePanelRow[] {
+  return assignments
+    .filter((a) => hasRealName(a.person))
+    .map((a) => ({
+      key: `${kind}:${a.seatId}`,
+      personKey: (a.person.email ?? '').trim().toLowerCase() || a.person.personKey || a.memberUid,
+      personName: a.person.fullName.trim() || `${a.person.firstName} ${a.person.lastName}`.trim(),
+      foundationName: a.foundationName || a.foundationSlug,
+      committeeName: a.committeeName,
+      role: a.role,
+      votingStatus: a.votingStatus,
+      kind,
+    }));
+}
+
+/** The seats of one kind in a named seat list. */
+export function countSeatKind(seats: OrgLensGovernancePanelRow[], kind: 'Board' | 'Committee'): number {
+  return seats.filter((s) => s.kind === kind).length;
+}
+
+/** The distinct people a seat list holds. */
+export function countPeople(seats: OrgLensGovernancePanelRow[]): number {
+  return new Set(seats.map((s) => s.personKey)).size;
 }
 
 /** A page of `items`, 0-based. */

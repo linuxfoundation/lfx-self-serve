@@ -2,9 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, it } from 'vitest';
-import type { CommitteeMemberAssignment, OrgLensFoundationRow, OrgLensFoundationsStatStrip } from '@lfx-one/shared/interfaces';
+import type { CommitteeMemberAssignment, OrgLensFoundationRow } from '@lfx-one/shared/interfaces';
 
-import { matchesSearch, pageOf, reconcileGovernanceSeats, toFoundationPanelRows, toGovernancePanelRows, toProjectPanelRows } from './tile-panels.helper';
+import {
+  matchesSearch,
+  pageOf,
+  countPeople,
+  countSeatKind,
+  hasRealName,
+  toFoundationPanelRows,
+  toGovernancePanelRows,
+  toProjectPanelRows,
+} from './tile-panels.helper';
 
 function foundation(overrides: Partial<OrgLensFoundationRow>): OrgLensFoundationRow {
   return {
@@ -32,12 +41,9 @@ function seat(uid: string, email: string): CommitteeMemberAssignment {
     foundationSlug: 'f',
     role: 'Member',
     votingStatus: 'Voting Rep',
-    person: { email, fullName: email, personKey: null },
+    person: { email, firstName: 'Test', lastName: 'Person', fullName: 'Test Person', personKey: null },
   } as CommitteeMemberAssignment;
 }
-
-const strip = (board: number, committee: number): OrgLensFoundationsStatStrip =>
-  ({ governanceRoles: { total: board + committee, boardMembers: board, committeeMembers: committee } }) as OrgLensFoundationsStatStrip;
 
 describe('tile panel row mapping', () => {
   it('lists only member foundations, the rows the Foundations tile counts', () => {
@@ -74,23 +80,29 @@ describe('tile panel row mapping', () => {
   });
 });
 
-describe('reconcileGovernanceSeats', () => {
-  const board = toGovernancePanelRows([seat('1', 'a@x.com')], 'Board');
-  const committee = toGovernancePanelRows([seat('2', 'a@x.com'), seat('3', 'b@x.com')], 'Committee');
+describe('named governance seats', () => {
+  const named = (email: string, first: string, last: string, full: string) =>
+    ({ ...seat(email, email), person: { email, firstName: first, lastName: last, fullName: full, personKey: null } }) as CommitteeMemberAssignment;
 
-  it('matches only when the total and both kinds agree', () => {
-    const result = reconcileGovernanceSeats(strip(1, 2), [...board, ...committee]);
-    expect(result).toMatchObject({ matches: true, listTotal: 3, listBoard: 1, listCommittee: 2, listPeople: 2 });
+  it('keeps a seat whose holder has a first or last name', () => {
+    expect(hasRealName(named('a@x.com', 'Ada', '', 'Ada').person)).toBe(true);
+    expect(hasRealName(named('a@x.com', '', 'Lovelace', 'Lovelace').person)).toBe(true);
   });
 
-  it('reports the gap instead of matching when the seat list is larger than the tile', () => {
-    const result = reconcileGovernanceSeats(strip(1, 1), [...board, ...committee]);
-    expect(result.matches).toBe(false);
-    expect(result).toMatchObject({ tileTotal: 2, listTotal: 3 });
+  it('drops a seat whose holder has no name, or only their email or a placeholder', () => {
+    expect(hasRealName(named('a@x.com', '', '', 'a@x.com').person)).toBe(false);
+    expect(hasRealName(named('a@x.com', '', '', '').person)).toBe(false);
+    expect(hasRealName(named('a@x.com', 'Unknown', '', 'Unknown').person)).toBe(false);
   });
 
-  it('does not match when the totals agree but the kinds do not', () => {
-    expect(reconcileGovernanceSeats(strip(2, 1), [...board, ...committee]).matches).toBe(false);
+  it('lists only named seats and counts kinds and people from that list', () => {
+    const board = toGovernancePanelRows([named('a@x.com', 'Ada', 'L', 'Ada L'), named('b@x.com', '', '', 'b@x.com')], 'Board');
+    const committee = toGovernancePanelRows([named('a@x.com', 'Ada', 'L', 'Ada L'), named('c@x.com', 'Cy', 'D', 'Cy D')], 'Committee');
+    const all = [...board, ...committee];
+    expect(board).toHaveLength(1);
+    expect(countSeatKind(all, 'Board')).toBe(1);
+    expect(countSeatKind(all, 'Committee')).toBe(2);
+    expect(countPeople(all)).toBe(2);
   });
 });
 

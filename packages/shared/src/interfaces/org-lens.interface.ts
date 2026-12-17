@@ -216,16 +216,3 @@ export interface OrgLensGovernancePanelRow {
   votingStatus: string;
   kind: 'Board' | 'Committee';
 }
-
-/** The seat list set against the Governance Roles tile. `matches` is true only when the total and both kinds agree. */
-export interface OrgLensGovernanceReconciliation {
-  tileTotal: number;
-  tileBoard: number;
-  tileCommittee: number;
-  listTotal: number;
-  listBoard: number;
-  listCommittee: number;
-  /** The distinct people the seat list holds. */
-  listPeople: number;
-  matches: boolean;
-}

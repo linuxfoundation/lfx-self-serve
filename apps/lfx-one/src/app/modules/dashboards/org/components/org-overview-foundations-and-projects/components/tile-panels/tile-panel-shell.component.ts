@@ -32,8 +32,8 @@ export class TilePanelShellComponent {
   public readonly subtitle = input<string>('');
   public readonly icon = input<string>('');
   public readonly iconClass = input<string>('bg-gray-100 text-gray-600');
-  /** The same number as the tile. */
-  public readonly total = input.required<number>();
+  /** The panel's number, the tile's own for every panel but Governance Roles; `null` while it loads. */
+  public readonly total = input.required<number | null>();
   public readonly totalLabel = input<string>('');
   public readonly definition = input<string>('');
   public readonly chips = input<TilePanelChip[]>([]);

@@ -7,10 +7,7 @@ import type { OrgLensTilePanelData } from '@lfx-one/shared/interfaces';
 
 import { TilePanelChip, TilePanelShellComponent } from './tile-panel-shell.component';
 
-/**
- * The Meetings This Week tile's panel. The warehouse holds this week's meeting counts by type only, and no source yet lists the
- * company's meetings in a way that totals the tile, so the panel shows the tile's type breakdown and says why there is no list.
- */
+/** The Meetings This Week tile's panel: the tile's number and its meeting types, which sum to it. */
 @Component({
   selector: 'lfx-meetings-panel',
   imports: [TilePanelShellComponent],
