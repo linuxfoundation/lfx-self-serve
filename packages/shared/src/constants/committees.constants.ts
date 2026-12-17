@@ -6,17 +6,22 @@ import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingS
 import type {
   BehavioralClassDisplayConfig,
   CommitteeCategoryInfo,
+  CommitteeMemberFilterChip,
+  CommitteePermissionLevel,
   CommitteeSettingsFeature,
   CommitteeTab,
   GroupBehavioralClass,
+  GroupDetailEngagementRow,
   GroupDetailTabDisplay,
   GroupComposerChoice,
   GroupComposerStep,
+  GroupMemberFilterKey,
   GroupsHomeFilters,
   GroupTypeOption,
   JoinMode,
 } from '../interfaces/committee.interface';
 import type { MeetingAllowedVotingStatus } from '../interfaces/meeting.interface';
+import type { CommitteeMemberSortField } from '../interfaces/member.interface';
 import type { UiChoiceboxIconTone, UiTabItem, UiTone } from '../interfaces/uikit.interface';
 import { lfxColors } from './colors.constants';
 import { SOCIAL_LISTENING_GROUP_CATEGORIES } from './social-listening.constants';
@@ -306,14 +311,21 @@ export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
 /** Upstream limit on a group's name (and the display name derived from it). */
 export const GROUP_NAME_MAX_LENGTH = 100;
 
-/** Tabs of the Group settings drawer; Channels joins them once its tab is built. */
+/** Tabs of the Group settings drawer. */
 export const GROUP_SETTINGS_TABS: UiTabItem[] = [
   { value: 'general', label: 'General', icon: 'fa-light fa-sliders' },
+  { value: 'channels', label: 'Channels', icon: 'fa-light fa-comments' },
   { value: 'features', label: 'Features', icon: 'fa-light fa-toggle-on' },
 ];
 
 /** General fields of the Group settings drawer; the feature toggles follow `COMMITTEE_SETTINGS_FEATURES`. */
 export const GROUP_SETTINGS_GENERAL_KEYS = ['name', 'description', 'category', 'parent_uid', 'member_visibility', 'join_mode'];
+
+/** Link fields of the Group settings drawer's Channels tab. */
+export const GROUP_SETTINGS_LINK_KEYS = ['chat_channel', 'repository', 'website'];
+
+/** Update error codes raised by a Slack webhook in the save, which reject the whole save before any write. */
+export const GROUP_WEBHOOK_SAVE_REJECT_CODES = ['FEATURE_DISABLED', 'IMPERSONATION_READ_ONLY', 'NOT_PROJECT_WRITER'];
 
 /** Group fields stored on the committee settings resource, which list rows never carry. */
 export const GROUP_SETTINGS_ONLY_KEYS = [
@@ -322,6 +334,7 @@ export const GROUP_SETTINGS_ONLY_KEYS = [
   'show_meeting_attendees',
   'member_visibility',
   'members_can_view_social_listening',
+  'chat_webhook_url',
 ];
 
 /** Upstream limit on a group's chat channel URL. */
@@ -925,6 +938,28 @@ export const GROUP_LEADERSHIP_ROLES: CommitteeMemberRole[] = [
   CommitteeMemberRole.SECRETARY,
 ];
 
+/** Engagement rows in the group page's right column, in order; the component fills in the values. */
+export const GROUP_ENGAGEMENT_ROWS: Pick<GroupDetailEngagementRow, 'key' | 'label' | 'icon' | 'tip'>[] = [
+  {
+    key: 'attendance',
+    label: 'Attendance Rate',
+    icon: 'fa-light fa-chart-line',
+    tip: 'Share of invited meetings attended by roster members in the selected period. Includes Emeritus seats; excludes non-voting LF Staff seats.',
+  },
+  {
+    key: 'active',
+    label: 'Active Members',
+    icon: 'fa-light fa-user-check',
+    tip: 'Members who attended at least one meeting in the selected period, out of all members who count toward it. Excludes Emeritus and non-voting LF Staff seats.',
+  },
+  {
+    key: 'at-risk',
+    label: 'At Risk',
+    icon: 'fa-light fa-triangle-exclamation',
+    tip: 'Members with low attendance, or none despite being invited, in the selected period.',
+  },
+];
+
 /** Width of the group page's info drawer, in px. */
 export const GROUP_DETAIL_INFO_DRAWER_WIDTH = 400;
 
@@ -939,6 +974,26 @@ export const GROUPS_JOIN_MODE_FILTER_ORDER: JoinMode[] = ['open', 'application',
 
 /** Width of the redesigned Groups page Filters popover above phone width, in px. */
 export const GROUPS_HOME_FILTERS_PANEL_WIDTH = 344;
+
+/** Rows per page of the redesigned group Members table. */
+export const GROUP_MEMBERS_PAGE_SIZE = 10;
+
+/** Badge tone per permission on the redesigned group Members table. */
+export const GROUP_PERMISSION_TONE: Record<CommitteePermissionLevel, UiTone> = { manage: 'success', review: 'accent', member: 'neutral' };
+
+/** Switch options of the redesigned group Members table; At Risk shows only with engagement data. */
+export const GROUP_MEMBER_VIEWS: CommitteeMemberFilterChip[] = ['all', 'voting', 'observers', 'chairs', 'atRisk'];
+
+/** Columns the redesigned group Members table sorts by; Meetings and Engagement don't sort. */
+export const GROUP_MEMBER_SORT_FIELDS: CommitteeMemberSortField[] = ['name', 'organization', 'role', 'votingStatus', 'permission'];
+
+/** Chip prefix per Members filter. */
+export const GROUP_MEMBER_FILTER_PREFIX: Record<GroupMemberFilterKey, string> = {
+  role: 'Role:',
+  votingStatus: 'Voting Status:',
+  organization: 'Company:',
+  period: 'Period:',
+};
 
 /** Navigation state for links from the redesigned Groups page, so the group page shows "Groups" as its back link. */
 export const GROUPS_HOME_LINK_STATE = { backLabel: 'Groups', fromMeLens: true } as const;

@@ -180,6 +180,12 @@ describe('describeContributionsCaption', () => {
 });
 
 describe('describeContributorsTooltip', () => {
+  it('says only maintainers are counted under the Maintainers filter (lfx-self-serve#7359)', () => {
+    const text = describeContributorsTooltip('lf', 'Acme', 'across all recorded history', 'all', 'insights', 'only');
+    expect(text).toContain('Only people who hold a maintainer role are counted.');
+    expect(text).not.toContain('Maintainers with code are counted here too.');
+  });
+
   it('names the scope and window and credits the employer at the time, people who left included under All employees', () => {
     expect(describeContributorsTooltip('lf', 'Acme', 'across all recorded history', 'all', 'insights')).toBe(
       'People with at least one code contribution (commit, pull request, review or comment) credited to Acme in LF projects, across all recorded history. ' +

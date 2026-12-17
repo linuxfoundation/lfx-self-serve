@@ -282,6 +282,7 @@
                 [membersLoading]="membersLoading()"
                 [canEdit]="canEdit()"
                 [redesignBrief]="true"
+                [hideActivityFeed]="true"
                 [canShareWeeklyBriefByEmail]="canShareWeeklyBriefByEmail()"
                 [shareAccessLoading]="shareAccessLoading()"
                 [shareAccessError]="shareAccessError()"
@@ -293,15 +294,17 @@
                 [hasPendingApplication]="hasPendingApplication()"
                 [meetings]="upcomingMeetings()"
                 [upcomingMeetingsLoading]="meetingsLoading()"
-                [engagementEnabled]="engagementMetricsEnabled()"
-                [engagement]="engagement()"
-                [engagementLoading]="engagementLoading()"
-                [engagementWindow]="engagementWindow()"
                 [engagementAccessible]="canAccessEngagement()"
-                (engagementWindowChange)="onEngagementWindowChange($event)"
                 (joinRequested)="handleJoinRequest()"
                 (tabNavigated)="handleTabNavigation($event)"
                 (committeeUpdated)="refreshMembers()" />
+              <lfx-group-recent-activity
+                class="mt-[24px] block"
+                [committee]="group"
+                [visitor]="isVisitor() && !canEdit()"
+                [roleLoading]="myRoleLoading()"
+                [canEdit]="canEdit()"
+                (tabNavigated)="handleTabNavigation($event)" />
             }
             @case ('about') {
               <lfx-committee-about
@@ -326,7 +329,7 @@
             }
             @case ('members') {
               @if (isMembersTabVisible()) {
-                <lfx-committee-members
+                <lfx-group-members
                   [committee]="group"
                   [members]="members()"
                   [membersLoading]="membersLoading()"
@@ -430,6 +433,11 @@
   </lfx-ui-menu>
 </ng-template>
 
+<!-- Keyed by group, so a group switch destroys the drawer and its form instead of saving them to the new group. -->
+@for (group of settingsGroup(); track group.uid) {
+  <lfx-group-settings-drawer [group]="group" (saved)="onSettingsSaved()" (deleteRequested)="confirmDelete()" (committeeUpdated)="onSettingsSaved()" />
+}
+
 <ng-template #actionsMenu>
   <lfx-ui-menu ariaLabel="Group actions" data-testid="group-detail-menu">
     @if (editLink()) {
@@ -465,6 +473,11 @@
     [subGroupsLoading]="subGroupsLoading()"
     [meetings]="upcomingMeetings()"
     [meetingsLoading]="meetingsLoading()"
+    [showEngagement]="engagementMetricsEnabled() && canAccessEngagement()"
+    [engagement]="engagement()"
+    [engagementLoading]="engagementLoading()"
+    [engagementWindow]="engagementWindow()"
+    (engagementWindowChange)="onEngagementWindowChange($event)"
     (editChairsRequested)="editChairs()"
     (addChannelRequested)="addChannel()"
     (projectNavigationRequested)="navigateToParentProject()"

@@ -8,5 +8,7 @@ export abstract class UiSwitchOptionRef {
   public abstract readonly value: Signal<string>;
   public abstract readonly label: Signal<string>;
   public abstract readonly icon: Signal<string>;
+  /** The label the collapsed select shows, with the count in brackets. */
+  public abstract readonly selectLabel: Signal<string>;
   public abstract readonly disabled: Signal<boolean>;
 }

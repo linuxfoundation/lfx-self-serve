@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentor, programs, request, withdraw, status]
 last_generated: 2026-10-26
-last_updated: 2026-10-30
+last_updated: 2026-12-16
 intercom_collection: Mentorship
 ---
 
@@ -31,6 +31,10 @@ Only approved programs appear here. A request still waiting on a Program Admin d
 **Selecting the program sends the request immediately.** It does not wait for you to save, and closing the panel with **Cancel** does not take it back — **Save** only persists edits to the profile fields. If you picked the wrong program, withdraw the request from its row.
 
 A program you have already requested, already mentor, or were declined for is not offered in the list. Withdrawing a request puts the program back in the list, and you can ask again.
+
+The list shows only the programs that accept mentor requests now: their Program Admin has turned on **Accept mentor requests**, and the program has a term that has not ended. If the program you want is not listed, ask one of its Program Admins to invite you. If requests close between opening the list and picking the program, you see **This program is no longer accepting mentor requests.**, and the program shows as unavailable.
+
+Requests and invitations you already have stay in the table even when the program stops accepting requests. A Program Admin can still approve or decline a request that is waiting.
 
 ## Withdraw a request
 

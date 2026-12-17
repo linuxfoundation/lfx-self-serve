@@ -319,22 +319,32 @@ describe('GroupDetailComponent', () => {
     expect(navigate).toHaveBeenCalledWith(['/votes', 'create'], expect.anything());
   });
 
-  it('adds members from the header when the Members tab is closed, then refreshes the roster', () => {
+  it('adds members from the header when the Members tab is closed, then refreshes once the index catches up', () => {
     const closed = new Subject<number | undefined>();
     openDialog.mockReturnValue({ onClose: closed, close: vi.fn() });
     const page = create({ writer: true });
     const getMembers = TestBed.inject(CommitteeService).getCommitteeMembers as ReturnType<typeof vi.fn>;
-    const before = getMembers.mock.calls.length;
+    vi.useFakeTimers();
+    try {
+      (page as unknown as { addMember: () => void }).addMember();
+      expect(openDialog).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ header: 'Add Member', data: expect.objectContaining({ mode: 'direct-add' }) })
+      );
 
-    (page as unknown as { addMember: () => void }).addMember();
-    expect(openDialog).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ header: 'Add Member', data: expect.objectContaining({ mode: 'direct-add' }) })
-    );
+      closed.next(1);
+      TestBed.tick();
+      const before = getMembers.mock.calls.length;
+      vi.advanceTimersByTime(400);
+      expect(getMembers.mock.calls.length).toBe(before + 1);
 
-    closed.next(1);
-    TestBed.tick();
-    expect(getMembers.mock.calls.length).toBeGreaterThan(before);
+      // The stubbed roster never grows, so the poll gives up after 6 tries and refreshes anyway.
+      vi.advanceTimersByTime(2000);
+      TestBed.tick();
+      expect(getMembers.mock.calls.length).toBeGreaterThan(before + 5);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('drops a folder load that returns after the route moved to another group', () => {

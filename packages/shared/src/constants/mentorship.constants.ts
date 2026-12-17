@@ -460,6 +460,20 @@ export const MENTORSHIP_PROGRAM_HIDE_BLOCKED_MESSAGE =
 export const MENTORSHIP_PROGRAM_UNHIDE_BLOCKED_MESSAGE = "This program can't be made visible: its status has changed. The page has been refreshed.";
 export const MENTORSHIP_PROGRAM_VISIBILITY_FAILED_MESSAGE = "The program's visibility couldn't be changed. Please try again.";
 
+/** The "Accept mentor requests" setting, on the Mentors tab and the enroll wizard's Program Setup step. */
+export const MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL = 'Accept mentor requests';
+/** The info button's name beside the setting's switch. */
+export const MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL = 'About Accept mentor requests';
+/** The info tooltip beside the setting's switch: everything the setting does and does not change. */
+export const MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP =
+  "When on, mentors can ask to join this program from their mentor profile, and you approve or decline each request on the program's Mentors tab. Requests are open only while the program is approved and visible and has a term that has not ended, so they stop by themselves after the last term ends and start again when you add the next term. Turning it off stops new requests; requests already waiting can still be approved or declined. Invitations work either way.";
+/** Added to the tooltip when the setting is on but upstream says requests are not open: unpublished, or no term left. */
+export const MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE =
+  "Right now mentors can't ask to join: the program must be approved and visible, with a term that has not ended.";
+export const MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE = 'Mentor requests turned on.';
+export const MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE = 'Mentor requests turned off.';
+export const MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE = "The mentor requests setting couldn't be saved. Please try again.";
+
 /**
  * Underline tabs on `/mentorship/admin/:programId`. Order matches the admin screenshot;
  * `countKey` names the `MentorshipAdminProgramTabCounts` field each tab's badge reads; Activity has no count. It is shown

@@ -20,6 +20,7 @@ import type {
   OrgTrainingGroupEmployeesResponse,
   OrgTrainingGroupsParams,
   OrgTrainingGroupsResponse,
+  OrgTrainingMonthly,
   OrgTrainingStats,
   OrgTrainingStatsQuery,
 } from '@lfx-one/shared/interfaces';
@@ -42,6 +43,11 @@ export class OrgLensTrainingService {
     return this.http.get<OrgTrainingStats>(`${this.baseUrl(orgUid)}/stats`, {
       params: peopleView ? params.set(ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM, ORG_TRAINING_PEOPLE_VIEW) : params,
     });
+  }
+
+  /** The Overview Education charts' monthly trend (24 months to date) over the same pairs as `getTrainingStats`. */
+  public getTrainingMonthly(orgUid: string, query: OrgTrainingStatsQuery, company = ''): Observable<OrgTrainingMonthly> {
+    return this.http.get<OrgTrainingMonthly>(`${this.baseUrl(orgUid)}/monthly`, { params: this.queryParams(query, company) });
   }
 
   public getFilterOptions(orgUid: string, range: OrgLensTimeRange): Observable<OrgTrainingFilterOptions> {

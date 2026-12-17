@@ -113,6 +113,33 @@ export const MAILING_LIST_TOTAL_STEPS = MAILING_LIST_STEP_TITLES.length;
 export const MAILING_LIST_DETAIL_CACHE_TTL_MS = 10 * 1000;
 
 /**
+ * TTL of the client's My Mailing Lists cache, shared by every lens so switching lenses does not
+ * repeat the lookups. Member writes (join, leave, subscription changes) evict it, and the dashboard's
+ * refreshes after Join and Leave bypass it (#6982).
+ */
+export const MY_MAILING_LISTS_CACHE_TTL_MS = 60 * 1000;
+
+/** Present when a My Mailing Lists enrichment batch failed. */
+export const MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER = 'X-LFX-Mailing-List-Enrichment-Failed';
+
+/**
+ * How long after a successful member write a fetched My Mailing Lists result is not reused from the
+ * cache. Join and subscription changes return before the query-service index reflects them, so a
+ * fetch in this window can still return the old memberships. The window is longer than the server's
+ * default index-poll budget (about 8 s) (#6982).
+ */
+export const MY_MAILING_LISTS_WRITE_SETTLE_MS = 10 * 1000;
+
+/**
+ * How long a confirmed self-service Join or Leave keeps overriding the indexed My Mailing Lists
+ * result. A Leave settles on any response that no longer carries the removed member UID, but a Join
+ * only settles on a positive match, so a membership the index never returns would otherwise pin the
+ * cache off and a phantom row on for the rest of the session. After this window the write degrades
+ * back to the indexed truth (#6982).
+ */
+export const MY_MAILING_LISTS_PENDING_WRITE_MAX_AGE_MS = 3 * MY_MAILING_LISTS_WRITE_SETTLE_MS;
+
+/**
  * Delay before re-fetching membership after a self-service join, giving the query-service index
  * time to catch up with the write (PR #3211 review).
  */

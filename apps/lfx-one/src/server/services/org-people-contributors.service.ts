@@ -4,6 +4,7 @@
 import {
   DEFAULT_ORG_EMPLOYMENT,
   DEFAULT_ORG_SCOPE,
+  DEFAULT_ORG_MAINTAINERS,
   DEFAULT_ORG_TEAM_MEMBERS,
   EMPTY_ORG_CONTRIBUTORS_RESPONSE,
   ORG_CONTRIBUTOR_PROJECT_COLUMNS,
@@ -27,6 +28,7 @@ import type {
   OrgLensTimeRange,
   OrgPeopleSource,
   OrgProjectScope,
+  OrgMaintainersFilter,
   OrgScopeFilter,
   OrgTeamMembersFilter,
 } from '@lfx-one/shared/interfaces';
@@ -85,7 +87,9 @@ export class OrgPeopleContributorsService {
    * a flag is not in the warehouse, team members stay in, the response says so (`teamMembersUnavailable`) and the
    * roles are not stored. `orgScope` (lfx-self-serve-ops#1219) picks whose code the rows count: under `insights` (when
    * the account has an Insights organization) only that organization's code in repositories LFX Insights counts, so
-   * someone with none drops out. The roles are not scoped.
+   * someone with none drops out. The roles are not scoped. `maintainers: 'only'` (lfx-self-serve#7359) keeps the people
+   * holding at least one of those same roles (so the list, the badges and the Maintainer roles tile read one source); the
+   * roles tile still counts every role, with or without code. With the roles table missing nobody qualifies.
    */
   public async getContributors(
     accountId: string,
@@ -93,7 +97,8 @@ export class OrgPeopleContributorsService {
     filters: OrgCommitFilters,
     employment: OrgEmploymentFilter = DEFAULT_ORG_EMPLOYMENT,
     teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS,
-    orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE
+    orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE,
+    maintainers: OrgMaintainersFilter = DEFAULT_ORG_MAINTAINERS
   ): Promise<OrgContributorsResponse> {
     if (!accountId) {
       return { ...EMPTY_ORG_CONTRIBUTORS_RESPONSE, timeRange };
@@ -125,8 +130,12 @@ export class OrgPeopleContributorsService {
       readOrgTeamMemberPersonKeys(this.snowflakeService, accountId, teamMembers, this.source),
     ]);
     const excluded = teamMemberKeys.excluded;
+    const maintainerKeys = maintainers === 'only' ? new Set((roles ?? []).map((role) => role.PERSON_KEY)) : null;
     const keptRows = rows.filter(
-      (row) => (employmentKeys === null || employmentKeys.has(row.PERSON_KEY)) && (excluded === null || !excluded.has(row.PERSON_KEY))
+      (row) =>
+        (employmentKeys === null || employmentKeys.has(row.PERSON_KEY)) &&
+        (excluded === null || !excluded.has(row.PERSON_KEY)) &&
+        (maintainerKeys === null || maintainerKeys.has(row.PERSON_KEY))
     );
     const response = buildResponse(accountId, timeRange, filters, keptRows, roles, this.source);
     return teamMemberKeys.unavailable || rolesTeamMembersUnavailable ? { ...response, teamMembersUnavailable: true } : response;

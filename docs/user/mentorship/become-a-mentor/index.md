@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentor, register, profile, skills, request, compliance]
 last_generated: 2026-10-26
-last_updated: 2026-11-23
+last_updated: 2026-12-16
 intercom_collection: Mentorship
 ---
 
@@ -29,11 +29,13 @@ Registering creates your mentor profile. Program Admins and applicants both read
 
 The program list is optional. Your picks are only sent once your profile is saved; each one then goes to that program's administrator as a request.
 
+The list shows only the programs that accept mentor requests now: their Program Admin has turned on **Accept mentor requests**, and the program has a term that has not ended. If the program you want is not listed, ask one of its Program Admins to invite you.
+
 ## After completing
 
 You see **Profile created** and land on **My Programs**. The Mentor area has two tabs: **My Programs** and **Mentor Profile**.
 
-A program you requested does not appear on **My Programs** until a Program Admin approves the request. If a request cannot be sent, you see **Could not send the request** for that program.
+A program you requested does not appear on **My Programs** until a Program Admin approves the request. If a request cannot be sent, you see **Could not send the request** for that program, with the reason — for example, **This program is no longer accepting mentor requests.** when requests closed while you were filling in the form.
 
 If you already have a mentor profile, returning to [app.lfx.dev/mentorship/mentor](https://app.lfx.dev/mentorship/mentor) takes you straight to **My Programs** rather than showing the form again.
 

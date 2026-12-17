@@ -118,7 +118,8 @@ describe('toPlatformAudienceView', () => {
     });
 
     expect(view.sections.map((s) => s.title)).toEqual(['Job function', 'Country']);
-    expect(view.sections[0].rows[0].label).toBe('urn:li:function:8');
+    expect(view.sections[0].rows[0].label).toBe('Engineering');
+    expect(view.sections[1].rows[0].label).toBe('United States');
     expect(view.currency).toBe('USD');
     expect(view.approximate).toBe(true);
   });

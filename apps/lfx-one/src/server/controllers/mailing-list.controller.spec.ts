@@ -1,11 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH } from '@lfx-one/shared/constants';
+import { MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH, MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  getMyMailingLists: vi.fn(),
   updateArtifactName: vi.fn(),
   deleteArtifact: vi.fn(),
   getMailingListById: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('@lfx-one/shared/utils', async () => ({
 }));
 vi.mock('../services/mailing-list.service', () => ({
   MailingListService: class {
+    public getMyMailingLists = mocks.getMyMailingLists;
     public updateArtifactName = mocks.updateArtifactName;
     public deleteArtifact = mocks.deleteArtifact;
     public getMailingListById = mocks.getMailingListById;
@@ -57,10 +59,29 @@ function buildReq(params: Record<string, string>, body: unknown = {}): Request {
 }
 
 function buildRes(): Response {
-  const res = { status: vi.fn(), json: vi.fn(), send: vi.fn() };
+  const res = { status: vi.fn(), json: vi.fn(), send: vi.fn(), setHeader: vi.fn() };
   res.status.mockReturnValue(res);
   return res as unknown as Response;
 }
+
+describe('MailingListController My Mailing Lists', () => {
+  it.each([false, true])('preserves the array response and marks failed enrichment (%s)', async (enrichmentFailed) => {
+    const mailingLists = [{ uid: LIST_ID }];
+    const res = buildRes();
+    const next = vi.fn();
+    mocks.getMyMailingLists.mockResolvedValue({ mailingLists, enrichmentFailed });
+
+    await new MailingListController().getMyMailingLists(buildReq({}), res, next);
+
+    expect(res.json).toHaveBeenCalledWith(mailingLists);
+    expect(next).not.toHaveBeenCalled();
+    if (enrichmentFailed) {
+      expect(res.setHeader).toHaveBeenCalledWith(MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER, 'true');
+    } else {
+      expect(res.setHeader).not.toHaveBeenCalled();
+    }
+  });
+});
 
 describe('MailingListController artifact routes', () => {
   const controller = new MailingListController();

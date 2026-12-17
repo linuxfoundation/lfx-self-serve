@@ -441,6 +441,7 @@ export function createEmptyMentorshipEnrollForm(): MentorshipEnrollForm {
     terms: [],
     prerequisites: clonePrerequisites(),
     termsAccepted: false,
+    acceptMentorRequests: false,
   };
 }
 

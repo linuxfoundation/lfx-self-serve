@@ -15,7 +15,11 @@ import {
   MENTORSHIP_ADMIN_MENTOR_INVITED_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_STATUS_LABELS,
   MENTORSHIP_ADMIN_MENTOR_STATUSES,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP,
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
+  MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE,
 } from '@lfx-one/shared/constants';
 import {
   MentorshipAdminMentorAction,
@@ -192,6 +196,71 @@ describe('MentorsTabComponent', () => {
 
     expect(element().querySelector('[data-testid="mentorship-admin-mentors-load-error"]')).toBeNull();
     expect(fixture.componentInstance['rows']().length).toBe(2);
+  });
+
+  describe('accept mentor requests switch', () => {
+    const switchInput = (): HTMLInputElement | null => element().querySelector<HTMLInputElement>('[data-test="mentorship-mentors-requests-toggle"] input');
+    const showSetting = async (setting: { accept?: boolean; open?: boolean; busy?: boolean }): Promise<void> => {
+      fixture.componentRef.setInput('acceptMentorRequests', setting.accept ?? false);
+      fixture.componentRef.setInput('mentorRequestsOpen', setting.open);
+      fixture.componentRef.setInput('mentorRequestsBusy', setting.busy ?? false);
+      fixture.detectChanges();
+      // `ngModel` writes the value after a microtask; render once more so the switch shows it.
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('sits between the status filter and Invite mentor, labelled, with a named info button', async () => {
+      await showSetting({ accept: true, open: true });
+      const toolbar = Array.from(element().querySelector('[data-testid="mentorship-mentors-tab"] > div')?.children ?? []);
+      const position = (selector: string): number => toolbar.findIndex((child) => child.matches(selector) || child.querySelector(selector) !== null);
+      const section = element().querySelector('[data-testid="mentorship-mentors-requests"]');
+
+      expect(position('[data-testid="mentorship-mentors-requests"]')).toBe(position('[data-test="mentorship-mentors-status"]') + 1);
+      expect(position('[data-testid="mentorship-mentors-invite"]')).toBe(position('[data-testid="mentorship-mentors-requests"]') + 1);
+      expect(section?.textContent).toContain(MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL);
+      expect(section?.querySelector('[data-testid="mentorship-mentors-requests-info"]')?.getAttribute('aria-label')).toBe(
+        MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL
+      );
+      expect(switchInput()?.checked).toBe(true);
+    });
+
+    it('puts the id on the switch input alone, so the label names and toggles it', async () => {
+      await showSetting({});
+      const matches = element().querySelectorAll('#mentorship-mentors-requests-toggle');
+
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toBe(switchInput());
+    });
+
+    it('emits the new value when the admin flips the switch', async () => {
+      await showSetting({});
+      const changes: boolean[] = [];
+      fixture.componentInstance.mentorRequestsChange.subscribe((accept) => changes.push(accept));
+
+      switchInput()?.click();
+
+      expect(changes).toEqual([true]);
+    });
+
+    it('disables the switch while the setting is saving', async () => {
+      await showSetting({ busy: true });
+
+      expect(switchInput()?.disabled).toBe(true);
+    });
+
+    it.each([
+      ['on but closed', { accept: true, open: false }, true],
+      ['on and open', { accept: true, open: true }, false],
+      ['on while saving, open unknown', { accept: true }, false],
+      ['off', { accept: false, open: false }, false],
+    ])('adds why requests are closed to the tooltip only when the setting is %s', async (_label, setting, closed) => {
+      await showSetting(setting);
+
+      expect(fixture.componentInstance['mentorRequestsTooltip']()).toBe(
+        closed ? `${MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP} ${MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE}` : MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP
+      );
+    });
   });
 
   describe('invite mentor', () => {

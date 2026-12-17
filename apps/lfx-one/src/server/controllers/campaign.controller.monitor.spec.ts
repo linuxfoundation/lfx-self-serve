@@ -543,6 +543,8 @@ describe('CampaignController.getMonitorData (Google Ads, #4526)', () => {
     const body = vi.mocked(res.json).mock.calls[0][0] as Record<string, unknown>;
     expect(body['accountId']).toBe(GOOGLE_ACCOUNT);
     expect(body['googleAccountOrigin']).toBe('connection');
+    // The account an adoption reads under (#7380), so Monitor offers Adopt on its rows only.
+    expect(body['ownConnectionAccountId']).toBe(GOOGLE_ACCOUNT);
   });
 
   it('says there is no account to read when the project has no campaigns recorded (empty account_id)', async () => {
@@ -1908,6 +1910,19 @@ describe('account-wide monitor scope', () => {
     const body = vi.mocked(res.json).mock.calls[0][0] as Record<string, unknown>;
     expect(body).toMatchObject({ accountId: '1234567890' });
     expect(body).not.toHaveProperty('googleAccountOrigin');
+    // No connection of its own: nothing on this account can be adopted from Monitor (#7380).
+    expect(body).not.toHaveProperty('ownConnectionAccountId');
+  });
+
+  it("names the project's own connected Google account on a picked-account read, for Adopt (#7380)", async () => {
+    flags(true);
+    svcConnection.mockResolvedValueOnce({ account_id: '9876543210', label: 'Own Google Ads' });
+    svcGoogle.mockResolvedValueOnce(labeledPayload());
+    const res = buildRes();
+
+    await new CampaignController().getMonitorData(buildReq({ project: 'tlf', accountWide: 'true', accountKey: '1234567890' }), res, vi.fn());
+
+    expect(vi.mocked(res.json).mock.calls[0][0]).toMatchObject({ accountId: '1234567890', ownConnectionAccountId: '9876543210' });
   });
 
   it('refuses a picked Google Ads account on a pod with the cutover off, instead of reading the shared account', async () => {

@@ -10,6 +10,7 @@ import {
   orgEventsScopeUrlParam,
   parseOrgEventsParticipation,
   parseOrgEventsScope,
+  parseOrgEventsStatus,
 } from './org-events-filters.utils';
 
 // lfx-self-serve#4598 — one set of Events filters on every Events surface.
@@ -47,5 +48,15 @@ describe('effectiveOrgEventsParticipation', () => {
     expect(effectiveOrgEventsParticipation('all', true)).toBe('all');
     expect(effectiveOrgEventsParticipation('attended', true)).toBe('attended');
     expect(effectiveOrgEventsParticipation('registered', true)).toBe('registered');
+  });
+});
+
+describe('parseOrgEventsStatus', () => {
+  it.each(['registered', 'speaker-submitted', 'speaker-accepted', 'event-sponsor'])('keeps the offered status %s', (status) => {
+    expect(parseOrgEventsStatus(status)).toBe(status);
+  });
+
+  it.each([null, undefined, '', 'bogus', 'Registered'])('reads %s as All Statuses', (value) => {
+    expect(parseOrgEventsStatus(value)).toBeNull();
   });
 });

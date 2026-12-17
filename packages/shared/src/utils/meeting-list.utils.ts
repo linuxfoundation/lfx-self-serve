@@ -34,7 +34,7 @@ import type {
   PastMeeting,
 } from '../interfaces';
 import { getEntityCommands } from './entity-route.utils';
-import { expandRecurrenceDates } from './meeting-calendar.utils';
+import { expandRecurrenceDates, resolveRecurrenceExpansionStart } from './meeting-calendar.utils';
 import {
   buildMeetingOccurrenceRoute,
   buildRecurrenceSummary,
@@ -95,7 +95,14 @@ export function expandMeetingOccurrences(meetings: readonly Meeting[], now: Date
     // When the query service returns a recurring meeting without future occurrences, expand the
     // recurrence rule so the calendar shows all upcoming dates instead of only the next one.
     if (listed.length === 0 && meeting.recurrence) {
-      const expanded = expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, now, meeting.timezone);
+      const expanded = expandRecurrenceDates(
+        resolveRecurrenceExpansionStart(meeting),
+        meeting.recurrence,
+        meeting.duration,
+        meeting.cancelled_occurrences,
+        now,
+        meeting.timezone
+      );
       listed = expanded.filter((occ) => isOccurrenceOpen(meeting, occ, nowMs));
     }
 

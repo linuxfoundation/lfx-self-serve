@@ -181,4 +181,8 @@ export interface EventServiceRegistrationResponse {
   venue?: string;
   venue_city?: string;
   venue_address?: string;
+  /** The person's own confirmed registration made in LFX: what `DELETE /registrations/{uid}` cancels. Absent for one made on Cvent's site. */
+  registration_uid?: string;
+  /** Whether to offer cancelling it in LFX; sent with `registration_uid`. */
+  can_cancel?: boolean;
 }

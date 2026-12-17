@@ -180,6 +180,18 @@ export interface MyMailingList extends GroupsIOMailingList {
 }
 
 /**
+ * A self-service Join or Leave the client applies while the query-service index catches up.
+ * @description `change` is the joined row, or the exact member UID a Leave removed; `at` is when
+ * the write was confirmed, so an unconfirmable write can stop applying instead of lasting the session.
+ */
+export interface PendingSelfMembership {
+  /** The row for a confirmed Join, or the exact member UID removed by Leave */
+  change: MyMailingList | string;
+  /** Epoch milliseconds when the write was recorded */
+  at: number;
+}
+
+/**
  * Request payload for creating a new mailing list
  * @description Maps to Groups.io API create endpoint
  */
@@ -313,7 +325,7 @@ export interface MailingListMember {
 }
 
 /**
- * Upstream single-member GET response (`GroupsioMember`)
+ * Upstream single-member response (`GroupsioMember`), returned by GET and by create (POST)
  * @description Carries `id` instead of the index document's `uid`, and no `mailing_list_uid` —
  * list membership must be verified against the query-service index instead
  */

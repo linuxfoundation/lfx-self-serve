@@ -442,6 +442,20 @@ export class CommitteeService {
     );
   }
 
+  /** One page of the activity feed; errors reach the caller so a drawer can offer a retry. */
+  public getCommitteeActivityPage(committeeId: string, pageSize: number, pageToken?: string): Observable<PaginatedResponse<ActivityEvent>> {
+    let params = new HttpParams().set('page_size', pageSize);
+    if (pageToken) {
+      params = params.set('page_token', pageToken);
+    }
+    return this.http.get<PaginatedResponse<ActivityEvent>>(`/api/committees/${encodeURIComponent(committeeId)}/activity`, { params }).pipe(
+      catchError((error: HttpErrorResponse) => {
+        console.error('Failed to load committee activity page:', { status: error.status, message: error.message });
+        return throwError(() => error);
+      })
+    );
+  }
+
   // ── Committee Documents ─────────────────────────────────────────────────
 
   public getCommitteeDocuments(committeeId: string): Observable<CommitteeDocument[]> {

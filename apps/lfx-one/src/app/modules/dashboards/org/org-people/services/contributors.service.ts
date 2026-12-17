@@ -8,12 +8,13 @@ import type {
   OrgContributorsResponse,
   OrgEmploymentFilter,
   OrgLensTimeRange,
+  OrgMaintainersFilter,
   OrgScopeFilter,
   OrgTeamMembersFilter,
 } from '@lfx-one/shared/interfaces';
 import { Observable } from 'rxjs';
 
-/** HTTP client for the Org Lens → People → Contributors tab GET. Re-fetches per time window, commit filters, employment, team members and organization scope (A1 architecture per Item 2 lock); search/foundation/project are client-side. */
+/** HTTP client for the Org Lens → People → Contributors tab GET. Re-fetches per time window, commit filters, employment, team members, organization scope and maintainers (A1 architecture per Item 2 lock); search/foundation/project are client-side. */
 @Injectable({ providedIn: 'root' })
 export class ContributorsService {
   private readonly http = inject(HttpClient);
@@ -24,9 +25,10 @@ export class ContributorsService {
     filters: OrgCommitFilters,
     employment: OrgEmploymentFilter,
     teamMembers: OrgTeamMembersFilter,
-    orgScope: OrgScopeFilter
+    orgScope: OrgScopeFilter,
+    maintainers: OrgMaintainersFilter
   ): Observable<OrgContributorsResponse> {
-    const params = new HttpParams({ fromObject: { timeRange, ...filters, employment, teamMembers, orgScope } });
+    const params = new HttpParams({ fromObject: { timeRange, ...filters, employment, teamMembers, orgScope, maintainers } });
     return this.http.get<OrgContributorsResponse>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/people/contributors`, { params });
   }
 }

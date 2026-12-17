@@ -15,6 +15,9 @@ import {
   MENTORSHIP_ADMIN_PROGRAM_NO_ACCESS_MESSAGE,
   MENTORSHIP_ADMIN_PROGRAM_NO_ACCESS_TITLE,
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
+  MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE,
+  MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE,
+  MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE,
   MENTORSHIP_PROGRAM_HIDDEN_MESSAGE,
   MENTORSHIP_PROGRAM_HIDE_BLOCKED_MESSAGE,
   MENTORSHIP_PROGRAM_PUBLISHED_STATUSES,
@@ -25,6 +28,7 @@ import {
 import {
   Lens,
   MentorshipAdminProgramPage,
+  MentorshipProgram,
   MentorshipProgramDetailTab,
   MentorshipProgramDetailTabSource,
   MentorshipProgramVisibilityAction,
@@ -82,6 +86,7 @@ export class ProgramDetailComponent {
   protected readonly page = signal<MentorshipAdminProgramPage | null>(null);
   protected readonly pageError = signal<ProgramPageError | null>(null);
   protected readonly visibilityBusy = signal(false);
+  protected readonly mentorRequestsBusy = signal(false);
   protected readonly noAccessTitle = MENTORSHIP_ADMIN_PROGRAM_NO_ACCESS_TITLE;
   protected readonly noAccessMessage = MENTORSHIP_ADMIN_PROGRAM_NO_ACCESS_MESSAGE;
   protected readonly loadErrorMessage = MENTORSHIP_ADMIN_PROGRAM_LOAD_ERROR_MESSAGE;
@@ -165,6 +170,39 @@ export class ProgramDetailComponent {
     });
   }
 
+  /**
+   * Saves the "Accept mentor requests" setting. The toggle shows the new value at once, with whether requests are open
+   * unknown until upstream says, and goes back to the old values when the save fails. Either way the header is read again,
+   * for upstream's `mentorRequestsOpen` or for anything a dropped read missed. An impersonation 403 shows the server's text,
+   * anything else a generic failure. Like the other header writes, it is not tied to this page.
+   */
+  protected onMentorRequestsChange(accept: boolean): void {
+    const programId = this.programId();
+    const program = this.page()?.program;
+    if (!programId || !program || this.mentorRequestsBusy()) return;
+    const previous = { acceptMentorRequests: program.acceptMentorRequests, mentorRequestsOpen: program.mentorRequestsOpen };
+    this.mentorRequestsBusy.set(true);
+    this.patchProgram({ acceptMentorRequests: accept, mentorRequestsOpen: undefined });
+    this.mentorshipAdminService.setMentorRequests(programId, accept).subscribe({
+      next: () => {
+        this.mentorRequestsBusy.set(false);
+        this.showToast('success', 'Success', accept ? MENTORSHIP_MENTOR_REQUESTS_ON_MESSAGE : MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE);
+        this.refreshCounts();
+      },
+      error: (err: unknown) => {
+        this.mentorRequestsBusy.set(false);
+        if (programId === this.programId()) this.patchProgram(previous);
+        this.refreshCounts();
+        const isImpersonation = err instanceof HttpErrorResponse && err.status === 403 && err.error?.code === MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE;
+        this.showToast(
+          'error',
+          'Error',
+          isImpersonation ? serverAuthoredMessage(err, MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE) : MENTORSHIP_MENTOR_REQUESTS_SAVE_FAILED_MESSAGE
+        );
+      },
+    });
+  }
+
   /** Reads the page again, keeping the tab the admin is on. */
   protected onRetry(): void {
     this.reloadCount.update((count) => count + 1);
@@ -244,6 +282,15 @@ export class ProgramDetailComponent {
       'Error',
       isImpersonation ? serverAuthoredMessage(err, MENTORSHIP_PROGRAM_VISIBILITY_FAILED_MESSAGE) : MENTORSHIP_PROGRAM_VISIBILITY_FAILED_MESSAGE
     );
+  }
+
+  /**
+   * Shows the mentor requests values on the loaded program, ahead of the header re-read. A page read already on its way is
+   * dropped, since it may carry the old values; the caller reads the header again.
+   */
+  private patchProgram(values: Pick<MentorshipProgram, 'acceptMentorRequests' | 'mentorRequestsOpen'>): void {
+    this.pageRequest++;
+    this.page.update((page) => (page ? { ...page, program: { ...page.program, ...values } } : page));
   }
 
   private showToast(severity: 'success' | 'error', summary: string, detail: string): void {

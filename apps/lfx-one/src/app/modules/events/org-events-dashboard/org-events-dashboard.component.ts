@@ -39,6 +39,7 @@ import {
   ORG_EVENTS_SCOPE_LABEL,
   ORG_EVENTS_SCOPE_OPTIONS,
   ORG_EVENTS_SCOPE_QUERY_PARAM,
+  ORG_EVENTS_STATUS_QUERY_PARAM,
   ORG_EVENTS_STATUS_OPTIONS,
   ORG_EVENTS_TABS,
   ORG_LENS_DEFAULT_TIME_RANGE,
@@ -73,10 +74,12 @@ import {
   readOrgEventsFoundation,
   readOrgEventsParticipation,
   readOrgEventsScope,
+  readOrgEventsStatus,
   syncOrgEventsCompanyWithUrl,
   syncOrgEventsFoundationWithUrl,
   syncOrgEventsParticipationWithUrl,
   syncOrgEventsScopeWithUrl,
+  syncOrgEventsStatusWithUrl,
 } from '@shared/utils/org-events-filters-url.util';
 import { readOrgLensTimeRange, syncOrgLensTimeRangeWithUrl } from '@shared/utils/org-lens-time-range-url.util';
 
@@ -140,7 +143,7 @@ export class OrgEventsDashboardComponent {
   public readonly speakersDrawerVisible = signal(false);
   public readonly activeDrawerEvent = signal<OrgEvent | null>(null);
   public readonly searchTerm = signal('');
-  public readonly selectedStatus = signal<string | null>(null);
+  public readonly selectedStatus = signal<string | null>(readOrgEventsStatus(this.route));
   public readonly upcomingEventsLoading = signal(true);
   public readonly upcomingEventsPage = signal<PageChangeEvent>({ offset: 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE });
   public readonly upcomingSortField = signal('EVENT_START_DATE');
@@ -289,6 +292,7 @@ export class OrgEventsDashboardComponent {
     syncOrgEventsParticipationWithUrl(this.filterForm.controls.participation, this.route, this.router);
     syncOrgEventsScopeWithUrl(this.filterForm.controls.scope, this.route, this.router);
     syncOrgEventsCompanyWithUrl(this.filterForm.controls.company, this.route, this.router);
+    syncOrgEventsStatusWithUrl(this.selectedStatus, this.route, this.router);
 
     // Count is disabled on the Upcoming tab (it always counts registrations); the picked value is kept for the Past tab.
     toObservable(this.isPastTab)
@@ -335,7 +339,7 @@ export class OrgEventsDashboardComponent {
   /** Every filter back to its default; the URL-backed ones reset through one URL write and the pickers follow it, `tab` is kept. */
   public clearFilters(): void {
     this.searchTerm.set('');
-    this.selectedStatus.set(null);
+    // The navigation below drops ?status=, and the address subscription then clears the picker, so no status-only navigation races it.
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {
@@ -344,6 +348,7 @@ export class OrgEventsDashboardComponent {
         [ORG_EVENTS_PARTICIPATION_QUERY_PARAM]: null,
         [ORG_EVENTS_SCOPE_QUERY_PARAM]: null,
         [ORG_EVENTS_COMPANY_QUERY_PARAM]: null,
+        [ORG_EVENTS_STATUS_QUERY_PARAM]: null,
       },
       queryParamsHandling: 'merge',
       replaceUrl: true,

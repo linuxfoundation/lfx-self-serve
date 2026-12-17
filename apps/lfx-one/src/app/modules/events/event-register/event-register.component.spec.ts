@@ -48,6 +48,14 @@ interface Page {
   locked: () => boolean;
   submit: () => Promise<void>;
   clearChoice: (index: number) => void;
+  canCancel: () => boolean;
+  confirmingCancel: () => boolean;
+  cancelNotice: () => string | null;
+  confirmationNumber: () => string | null;
+  askToCancel: () => void;
+  keepRegistration: () => void;
+  cancelRegistration: () => Promise<void>;
+  registerAgain: () => void;
 }
 
 async function settle(): Promise<void> {
@@ -113,6 +121,11 @@ describe('EventRegisterComponent', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    // A confirmation asks the setup once more, whether cancelling is offered (offerCancel); the tests in "cancelling a registration" assert
+    // that read, the others end on it.
+    for (const request of http?.match((r) => r.method === 'GET' && r.url.endsWith('/register/setup')) ?? []) {
+      request.flush({ kind: 'unavailable' });
+    }
     http?.verify();
   });
 
@@ -597,6 +610,169 @@ describe('EventRegisterComponent', () => {
 
       http.expectNone('/api/events/summit/register/status/r1');
       expect(page.view()).toBe('form');
+    });
+  });
+
+  describe('cancelling a registration', () => {
+    const CANCEL = '/api/events/summit/register/reg-1';
+
+    async function registered(state: Record<string, unknown> = { registrationUid: 'reg-1', canCancel: true }): Promise<Page> {
+      const page = create();
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', ticketName: 'Attendee', confirmationNumber: 'CONF-1', ...state });
+      await settle();
+      return page;
+    }
+
+    it('offers cancelling right after a registration confirms, when the service says it can be cancelled', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
+      await submit;
+      expect(page.view()).toBe('confirmed');
+
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-1', registrationUid: 'reg-1', canCancel: true });
+      await settle();
+      expect(page.view()).toBe('registered');
+      expect(page.canCancel()).toBe(true);
+      expect(page.confirmationNumber()).toBe('CONF-1');
+    });
+
+    it('also offers cancelling when polling ends on a confirmation without its number', async () => {
+      const page = await open(baseForm());
+      vi.useFakeTimers();
+      const submit = page.submit();
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none' });
+      // The status keeps saying confirmed without a number until the five-minute schedule runs out.
+      for (let elapsed = 0; elapsed <= 300_000; ) {
+        const step = elapsed < 30_000 ? 2000 : 10_000;
+        await vi.advanceTimersByTimeAsync(step);
+        elapsed += step;
+        for (const poll of http.match('/api/events/summit/register/status/reg-1')) {
+          poll.flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none' });
+        }
+      }
+      await submit;
+      expect(page.view()).toBe('confirmed');
+
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-1', registrationUid: 'reg-1', canCancel: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(page.view()).toBe('registered');
+      expect(page.canCancel()).toBe(true);
+    });
+
+    it('keeps the confirmation as it is when the service does not offer cancelling', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
+      await submit;
+
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-1', registrationUid: 'reg-1', canCancel: false });
+      await settle();
+      expect(page.view()).toBe('confirmed');
+      expect(page.canCancel()).toBe(false);
+    });
+
+    it('asks first, then cancels and shows the cancelled view; "Register again" reloads the page', async () => {
+      const page = await registered();
+      expect(page.canCancel()).toBe(true);
+
+      await page.cancelRegistration();
+      http.expectNone(CANCEL); // not before the person confirms
+
+      page.askToCancel();
+      expect(page.confirmingCancel()).toBe(true);
+      const pending = page.cancelRegistration();
+      const request = http.expectOne(CANCEL);
+      expect(request.request.method).toBe('DELETE');
+      request.flush({ registration_uid: 'reg-1', status: 'cancelled', next_action: 'none' });
+      await pending;
+
+      expect(page.view()).toBe('cancelled');
+      expect(page.confirmationNumber()).toBeNull();
+      expect(page.canCancel()).toBe(false);
+
+      page.registerAgain();
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm() });
+      await settle();
+      expect(page.view()).toBe('form');
+    });
+
+    it('"Keep registration" closes the question without cancelling', async () => {
+      const page = await registered();
+      page.askToCancel();
+      page.keepRegistration();
+      expect(page.confirmingCancel()).toBe(false);
+      await page.cancelRegistration();
+      http.expectNone(CANCEL);
+      expect(page.view()).toBe('registered');
+    });
+
+    it('keeps the registration on screen while Cvent has not shown the cancellation (202), and does not offer it again', async () => {
+      const page = await registered();
+      page.askToCancel();
+      const pending = page.cancelRegistration();
+      http.expectOne(CANCEL).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'check_status' }, { status: 202, statusText: 'Accepted' });
+      await pending;
+
+      expect(page.view()).toBe('registered');
+      expect(page.canCancel()).toBe(false);
+      expect(page.cancelNotice()).toContain('being confirmed');
+    });
+
+    it('says to cancel on the event site when the service refuses (cancel_in_cvent), with its link', async () => {
+      const page = await registered();
+      page.askToCancel();
+      const pending = page.cancelRegistration();
+      http
+        .expectOne(CANCEL)
+        .flush(
+          { error: 'This registration cannot be completed as submitted.', code: 'cancel_in_cvent', fallback_url: 'https://cvent.example/e' },
+          { status: 409, statusText: 'Conflict' }
+        );
+      await pending;
+
+      expect(page.view()).toBe('registered');
+      expect(page.canCancel()).toBe(false);
+      expect(page.cancelNotice()).toBe('This registration can only be cancelled on the event site.');
+      expect(new URL(page.fallbackUrl() as string).origin).toBe('https://cvent.example');
+    });
+
+    it('drops an event-site link that is not https', async () => {
+      const page = await registered();
+      page.askToCancel();
+      const pending = page.cancelRegistration();
+      http
+        .expectOne(CANCEL)
+        .flush({ error: 'Conflict', code: 'cancel_in_cvent', fallback_url: 'javascript:alert(1)' }, { status: 409, statusText: 'Conflict' });
+      await pending;
+
+      expect(page.cancelNotice()).toBe('This registration can only be cancelled on the event site.');
+      expect(page.fallbackUrl()).toBeNull();
+    });
+
+    it('offers cancelling again after a passing failure', async () => {
+      const page = await registered();
+      page.askToCancel();
+      const pending = page.cancelRegistration();
+      http.expectOne(CANCEL).flush({ error: 'Registration is temporarily unavailable. Please try again.' }, { status: 503, statusText: 'Unavailable' });
+      await pending;
+
+      expect(page.canCancel()).toBe(true);
+      expect(page.cancelNotice()).toBe('Registration is temporarily unavailable. Please try again.');
+    });
+
+    it('offers no cancel for a registration without a uid or that the service does not let LFX cancel', async () => {
+      for (const state of [{ canCancel: true }, { registrationUid: 'reg-1', canCancel: false }, {}]) {
+        TestBed.resetTestingModule();
+        const page = await registered(state);
+        expect(page.canCancel()).toBe(false);
+        page.askToCancel();
+        await page.cancelRegistration();
+        http.expectNone(CANCEL);
+      }
     });
   });
 });

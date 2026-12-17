@@ -23,7 +23,7 @@ import {
   MentorshipMentorTaskReviewUpdate,
 } from '@lfx-one/shared/interfaces';
 import { strictHttpParams } from '@shared/utils/http-params.utils';
-import { catchError, Observable, of, shareReplay, take, tap, throwError } from 'rxjs';
+import { catchError, defer, Observable, of, shareReplay, take, tap, throwError } from 'rxjs';
 
 /**
  * Talks to the LFX One BFF's `/api/mentorship/mentor/*` endpoints. The page reads rethrow so each
@@ -46,8 +46,15 @@ export class MentorshipMentorService {
   public readonly mentorRequestsRevision = this.mentorRequestsRevisionSignal.asReadonly();
 
   private readonly unavailableProgramIdsSignal = signal<string[]>([]);
+  /** Counts the marks made this session; each marked program keeps the count at its mark, so a read can tell older marks apart. */
+  private markCount = 0;
+  private readonly markedAt = new Map<string, number>();
 
-  /** Programs a request found gone (404) this session. The picker lists them disabled, since a page it already read still holds them. */
+  /**
+   * Programs a request found gone (404) or no longer taking mentor requests (422) this session. The picker lists them disabled,
+   * since a page it already read still holds them. A program an open-programs read lists again is open again, so that read
+   * clears its mark, provided the read started after the mark: an older read may still list a program refused since.
+   */
   public readonly unavailableProgramIds = this.unavailableProgramIdsSignal.asReadonly();
 
   /**
@@ -89,21 +96,33 @@ export class MentorshipMentorService {
   }
 
   public markProgramUnavailable(programId: string): void {
+    this.markedAt.set(programId, ++this.markCount);
     this.unavailableProgramIdsSignal.update((programIds) => (programIds.includes(programId) ? programIds : [...programIds, programId]));
   }
 
   /**
-   * One page of published programs for the request picker, optionally narrowed by name. Rethrows; the
+   * One page of published programs taking mentor requests for the request picker, optionally narrowed by name. Rethrows; the
    * picker shows the failure. The search is typed text, so it goes through `strictHttpParams`: the
-   * default codec leaves `+` bare and Express would read `C++` as `C  `.
+   * default codec leaves `+` bare and Express would read `C++` as `C  `. Upstream lists only programs whose requests are
+   * open, so a program on the page loses any unavailable mark, as after its Program Admin turns requests back on.
    */
   public getOpenPrograms(query: MentorshipMentorOpenProgramsQuery = {}): Observable<MentorshipMentorOpenProgramsResponse> {
     let params = strictHttpParams();
     if (query.search) params = params.set('search', query.search);
     if (query.offset) params = params.set('offset', String(query.offset));
-    return this.http
-      .get<MentorshipMentorOpenProgramsResponse>('/api/mentorship/mentor/open-programs', { params })
-      .pipe(catchError(this.rethrowError('getOpenPrograms')));
+    return defer(() => {
+      // The marks made before this read is sent; one made while it is in flight stays, whatever the read lists.
+      const marksBefore = this.markCount;
+      return this.http.get<MentorshipMentorOpenProgramsResponse>('/api/mentorship/mentor/open-programs', { params }).pipe(
+        tap((response) =>
+          this.clearUnavailablePrograms(
+            response.data.map((program) => program.id),
+            marksBefore
+          )
+        ),
+        catchError(this.rethrowError('getOpenPrograms'))
+      );
+    });
   }
 
   /** The signed-in mentor's program requests, cached for the session. Rethrows so the profile drawer can show a failed state with Retry. */
@@ -204,6 +223,17 @@ export class MentorshipMentorService {
   public reviewMenteeTask(taskId: string, status: MentorshipMentorTaskReviewDecision, reason?: string): Observable<void> {
     const body: MentorshipMentorTaskReviewUpdate = reason ? { status, reason } : { status };
     return this.http.patch<void>(`/api/mentorship/mentor/tasks/${encodeURIComponent(taskId)}/review`, body).pipe(take(1));
+  }
+
+  /**
+   * Drops the unavailable mark of each listed program marked before the read was sent (`marksBefore`); leaves the signal as
+   * it is when none of them qualifies.
+   */
+  private clearUnavailablePrograms(programIds: readonly string[], marksBefore: number): void {
+    const cleared = programIds.filter((programId) => (this.markedAt.get(programId) ?? Infinity) <= marksBefore);
+    if (!cleared.length) return;
+    for (const programId of cleared) this.markedAt.delete(programId);
+    this.unavailableProgramIdsSignal.update((marked) => marked.filter((programId) => !cleared.includes(programId)));
   }
 
   private rethrowError(label: string) {

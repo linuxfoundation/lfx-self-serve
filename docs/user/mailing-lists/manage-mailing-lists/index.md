@@ -19,6 +19,10 @@ Use this article to find the mailing lists for a project, join or leave a list, 
 
 If a project has no lists, you see "No mailing lists yet. This project has no mailing lists set up yet." In your own view, an empty page says "Mailing lists you're subscribed to will appear here." If the project has no mailing list service at all, see [Create a Mailing List](../create-mailing-list/).
 
+If you see "Unable to load your mailing list subscriptions" in your own view, select **Retry**. A failed load doesn't mean you have no subscriptions.
+
+On a project or foundation page, a failed load of your subscriptions shows "Unable to check your subscriptions, so Join is hidden." above the list. Select **Retry** to load them again.
+
 ## What the page shows
 
 The summary cards at the top change with the view:
@@ -56,14 +60,14 @@ The list shows 10 mailing lists per page, and you can switch to 25 or 50. Lists 
 1. Find the list on the project or foundation page.
 2. Select **Join** at the end of the row.
 
-You are subscribed with the email address on your account, and you receive messages individually. You see "Joined mailing list" and "You have joined" followed by the list's name. It can take a moment for the page to show your new subscription.
+You are subscribed with the email address on your account, and you receive messages individually. You see "Joined mailing list" and "You have joined" followed by the list's name. The list shows that you are a member after joining. If you switch to **Me** before the subscription has finished loading, **Leave** may briefly be unavailable. Reopen **Mailing Lists** if you need to check again.
 
 **Join** only appears when:
 
 - The list's **Audience & Access** is **Public**. For **Approval Required** and **Invite Only** lists, someone who manages the list adds you. See [Mailing List Settings and Visibility](../mailing-list-settings/).
-- You are not already subscribed.
+- You are not already subscribed. After leaving, **Join** stays hidden until the page can confirm whether you have another subscription to that list. If it stays hidden after about 30 seconds, reopen **Mailing Lists** to check again.
 - You don't manage mailing lists for this project. The view for people who manage lists has no **Join** button. To add yourself, use **Add Subscriber** on the list's page. See [Manage Subscribers](../manage-subscribers/).
-- Your subscriptions have finished loading. If they couldn't be loaded, **Join** is hidden so you aren't offered a list you already belong to.
+- Your subscriptions have finished loading. If they couldn't be loaded, **Join** is hidden so you aren't offered a list you already belong to, and a notice with **Retry** explains why.
 
 If joining fails, you see "Failed to join" followed by the list's name. Try again.
 

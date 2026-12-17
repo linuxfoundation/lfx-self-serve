@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { RegistrationLookup, WalletPassRegistration } from '@lfx-one/shared/interfaces';
+import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
 import { EventServiceRegistrationLookup } from './event-service-registration-lookup.service';
@@ -66,4 +67,9 @@ export function getRegistrationLookup(env: NodeJS.ProcessEnv = process.env): Reg
     return eventServiceInstance;
   }
   return new UnconfiguredRegistrationLookup();
+}
+
+/** After a cancellation: drops the person's cached event-service registrations, so no pass is served for it from the cache. No-op for the other lookups. */
+export function forgetRegistrationLookups(req: Request): void {
+  eventServiceInstance?.forget(req);
 }
