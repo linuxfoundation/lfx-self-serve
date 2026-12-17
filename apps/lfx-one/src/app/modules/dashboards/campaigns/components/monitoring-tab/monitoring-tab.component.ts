@@ -35,6 +35,7 @@ import {
   campaignMonitorSystemAccountNote,
   downloadCsv,
   formatPercent,
+  googleInsightsWindowNote,
   googleMonitorCsvFilename,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
@@ -353,6 +354,11 @@ export class MonitoringTabComponent implements OnInit {
   );
   /** True when the keyword amounts on screen are in the connected account's own, unnamed currency. */
   protected readonly keywordCurrencyNote = computed(() => this.keywordsData()?.amountsInAccountCurrency === true);
+  // Google's keyword read stops at 30 days: a longer pick says which window the table covers (#7384). Nothing while a read
+  // is in flight or after it failed, since the keywords then still held are an earlier window's.
+  protected readonly keywordWindowNote = computed(() =>
+    this.keywordsLoading() || this.keywordsError() ? null : googleInsightsWindowNote('Keywords', this.selectedDays(), this.keywordsData()?.days)
+  );
   /** True when the Google amounts on screen are in the read account's own, unnamed currency. */
   protected readonly googleCurrencyNote = computed(() => this.monitorData()?.amountsInAccountCurrency === true);
   /**

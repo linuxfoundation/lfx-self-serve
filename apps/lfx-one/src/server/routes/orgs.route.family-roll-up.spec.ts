@@ -93,6 +93,7 @@ const FAMILY_READ_ROUTES = new Set([
   '/:orgUid/lens/contributions',
   '/:orgUid/lens/org-scope',
   '/:orgUid/lens/training/stats',
+  '/:orgUid/lens/training/monthly',
   '/:orgUid/lens/training/filter-options',
   '/:orgUid/lens/training/groups',
   '/:orgUid/lens/training/groups/employees',

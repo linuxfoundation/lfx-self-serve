@@ -103,4 +103,14 @@ export const lfxColors = {
     900: '#4D179A',
     950: '#160C22',
   },
+
+  /** Teal (500): the Overview's Certified people chart, distinct from the emerald attendee chart. */
+  teal: {
+    500: '#00B8A9',
+  },
+
+  /** Orange (500): the Overview's Courses taken chart, distinct from the amber speaker chart. */
+  orange: {
+    500: '#FF6900',
+  },
 };

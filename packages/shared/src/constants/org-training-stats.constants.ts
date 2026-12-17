@@ -128,3 +128,7 @@ export const CDP_OVERVIEW_TRAINING_TOOLTIPS: Readonly<Record<'peopleWithTraining
   coursesTaken:
     'Distinct person-and-course pairs with an enrollment or a certificate dated in the past 2 years, for people credited to this company by their work email domain. A course retaken counts once. Courses taken = certifications + trainings completed + courses in progress. This company has no people list.',
 };
+
+/** Why an Overview Education headline can be lower than the sum of its chart's monthly points (company wording, never "organization"). */
+export const ORG_OVERVIEW_TRAINING_MONTHLY_NOTE =
+  'The chart plots each month on its own, so its points do not add up to the headline: someone (or a person-course pair) active in several months is counted once in the headline and once in each of those months.';
