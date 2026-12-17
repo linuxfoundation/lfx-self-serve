@@ -8,6 +8,7 @@ import type { Subscription } from 'rxjs';
 import { CampaignService } from '@services/campaign.service';
 
 import { MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE } from '@lfx-one/shared/constants';
+import { googleInsightsWindowNote } from '@lfx-one/shared/utils';
 import type { AudienceBucket, AudienceDemographics } from '@lfx-one/shared/interfaces';
 
 @Component({
@@ -45,6 +46,8 @@ export class AudienceDemographicsComponent {
   protected readonly genderBuckets = computed(() => this.data()?.gender ?? []);
   protected readonly deviceBuckets = computed(() => this.data()?.device ?? []);
   protected readonly pulledAt = computed(() => this.data()?.pulledAt ?? '');
+  // Google's audience read stops at 30 days: a longer pick says which window the panel covers (#7384).
+  protected readonly windowNote = computed(() => googleInsightsWindowNote('Audience figures', this.days(), this.data()?.days));
 
   private readonly refreshInputs = computed(() => ({ days: this.days(), projectSlug: this.projectSlug() }));
 

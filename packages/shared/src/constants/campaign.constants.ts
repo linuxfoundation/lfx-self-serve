@@ -2262,8 +2262,13 @@ export const REDDIT_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
  */
 export const ACCOUNT_MONITOR_CURRENCY_PATTERN = /^[A-Z]{3}$/;
 
-/** The Monitor tab's date-range buttons, in trailing days. */
-export const MONITOR_DATE_RANGE_OPTIONS = [7, 14, 30] as const;
+/**
+ * The Monitor tab's date-range buttons, in trailing days (#7384). Every platform's monitor read takes 7 to 90 days, at the
+ * BFF (`ACCOUNT_MONITOR_MIN_DAYS`/`ACCOUNT_MONITOR_MAX_DAYS`) and in campaign-service (`monitorDaysMin`/`monitorDaysMax`).
+ * Google's keyword and audience reads stop at 30 days, so past that they say which window they cover
+ * (`googleInsightsWindowNote`).
+ */
+export const MONITOR_DATE_RANGE_OPTIONS = [7, 14, 30, 60, 90] as const;
 
 /** Rows per page in the Monitor tab's Google Ads keyword table. */
 export const MONITOR_KEYWORD_PAGE_SIZE = 10;

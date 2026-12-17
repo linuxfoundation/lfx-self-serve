@@ -2260,6 +2260,18 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('keyword-totals')).toContain('$25.00');
     });
 
+    it('offers 60 and 90 days and says when Google keywords cover fewer (#7384)', async () => {
+      await setup({ viaCampaignService: false, platforms: {} });
+      service['getMonitorData'].mockReturnValue(of(googleMonitor));
+      service['getKeywords'].mockReturnValue(of(keywords));
+      (el('monitoring-range-90') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(el('monitoring-range-60')).not.toBeNull();
+      expect(service['getKeywords']).toHaveBeenLastCalledWith('cncf', 90);
+      expect(text('keyword-window-note')).toContain('last 30 days');
+    });
+
     /**
      * Each LinkedIn row's heading, subtitle and creative count come from that row's OWN campaign.
      * The rows are built from the campaigns in one pass, so a reordered list (here a fetch-failed
