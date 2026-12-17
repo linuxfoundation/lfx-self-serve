@@ -3013,8 +3013,7 @@ export class PlanningTabComponent implements OnInit {
     const saved = this.savedBrief();
     const slug = built.eventDetails.slug ?? '';
     if (saved === null || slug === '' || this.savedBriefSlug() !== slug) return built;
-    const briefId = this.savedBriefIdSignal();
-    return briefCombinedWithSaved(saved, built, briefId !== null && this.ownedBriefIds().has(briefId));
+    return briefCombinedWithSaved(saved, built);
   }
 
   /** `applySavedBrief` without the edition match. */

@@ -1423,6 +1423,12 @@ export interface CampaignBriefOutput {
    */
   emailStage?: CampaignSendStage;
   selectedPlatforms?: CampaignPlatform[];
+  /**
+   * Client-only, never stored (`toBriefInput` does not send it): the platforms this brief brings to the event's saved
+   * brief, set when the Plan tab combined a generated brief with it (`briefCombinedWithSaved`, #7313). The save takes
+   * only these; the rest of `selectedPlatforms` are the saved brief's own, which the merge keeps.
+   */
+  mergeTake?: CampaignPlatform[];
   linkedInCopy?: LinkedInBriefCopy;
   redditCopy?: RedditBriefCopy;
   metaCopy?: MetaBriefCopy;
@@ -1559,7 +1565,8 @@ export interface CampaignBriefPersistResult {
   conflict?: 'unowned-brief-exists' | 'stale-brief' | 'superseded-after-write' | 'unverified-validator' | 'platform-exists' | 'merge-refused';
   /**
    * On `platform-exists` (a merge save, #7313): the platforms whose sections the saved brief already holds and the save
-   * would write over. Nothing was written; the caller asks the user to confirm and saves again with them in `replace`.
+   * would write over. Nothing was written. Not read by the client yet: the confirm that saves again with them in
+   * `replace` is #7313's next step, and until then the user opens the saved brief or replaces it whole.
    * Names only platforms, never the row's id, so an unowned caller learns no more than which sections exist.
    */
   conflictPlatforms?: CampaignPlatform[];

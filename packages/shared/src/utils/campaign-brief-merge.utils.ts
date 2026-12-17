@@ -346,40 +346,48 @@ export function parseBriefMergeQuery(
  *
  * - The caller's own current brief (`known` names it with a validator): its platforms are the ones it was shown and
  *   edited, so they replace their saved sections, and its event fields are taken.
- * - Anyone else: its platforms are added, a platform the saved brief already covers comes back as `platform-exists`
- *   for the user to confirm, and the saved event fields are kept. With no stored brief the BFF creates one.
+ * - Anyone else: the platforms it brings are added (`mergeTake` for a brief the Plan tab combined with the saved one,
+ *   else all of its platforms), and the saved event fields are kept. A platform the saved brief already covers comes
+ *   back as `platform-exists`, and the user opens the saved brief or replaces it whole. With no stored brief the BFF
+ *   creates one.
  * - `null` for a brief that is not paid (email briefs have no platform sections), one with no platforms, and a save the
  *   user already allowed to replace whatever is stored (`absence: 'overwrite'`): that save keeps its replace.
  */
 export function briefSaveMergeRequest(
-  brief: Pick<CampaignBriefOutput, 'deliveryType' | 'selectedPlatforms'>,
+  brief: Pick<CampaignBriefOutput, 'deliveryType' | 'selectedPlatforms' | 'mergeTake'>,
   known: { id: string; etag: string | null; absence?: 'overwrite' | 'unknown' } | null
 ): CampaignBriefMergeRequest | null {
   if (known?.absence === 'overwrite') return null;
-  return mergeRequestFor(brief, known !== null && known.id !== '' && known.etag !== null);
+  const owned = known !== null && known.id !== '' && known.etag !== null;
+  return mergeRequestFor(brief, owned ? brief.selectedPlatforms : (brief.mergeTake ?? brief.selectedPlatforms), owned);
 }
 
 /**
  * The brief the Plan tab hands to Implement at Proceed (#7313): `generated` combined with the event's saved brief by
- * the same merge the save will ask for (`briefSaveMergeRequest`), so Implement opens on every platform the brief holds
- * and splits the event's total across all of them. `owned` is whether this session saved `saved` itself.
+ * the merge a save that does not own it asks for, so Implement opens on every platform the brief holds and splits the
+ * event's total across all of them. The saved sections and event fields are kept, and `mergeTake` records the
+ * platforms `generated` brings, the ones the save takes (`briefSaveMergeRequest`).
  *
  * `generated` as it is when there is nothing to combine: not a paid brief, no platforms, a merge the BFF would refuse
- * (`briefMergeRefusal`), or, for a brief this session does not own, a platform the saved brief already covers. That
- * save comes back as `platform-exists` for the user to confirm, and Implement keeps showing what was generated.
+ * (`briefMergeRefusal`), or a platform the saved brief already covers. That save comes back as `platform-exists`
+ * (unless this session owns the brief), and Implement keeps showing what was generated.
  */
-export function briefCombinedWithSaved(saved: CampaignBriefOutput, generated: CampaignBriefOutput, owned: boolean): CampaignBriefOutput {
+export function briefCombinedWithSaved(saved: CampaignBriefOutput, generated: CampaignBriefOutput): CampaignBriefOutput {
   if ((saved.deliveryType ?? 'paid-marketing') !== 'paid-marketing') return generated;
-  const request = mergeRequestFor(generated, owned);
-  if (request === null || briefMergeRefusal(saved, generated, request, owned) !== null) return generated;
-  if (!owned && briefPlatformOverlap(saved, generated, request.take).length > 0) return generated;
-  return mergeBriefPlatforms(saved, generated, request);
+  const request = mergeRequestFor(generated, generated.selectedPlatforms, false);
+  if (request === null || briefMergeRefusal(saved, generated, request, false) !== null) return generated;
+  if (briefPlatformOverlap(saved, generated, request.take).length > 0) return generated;
+  return { ...mergeBriefPlatforms(saved, generated, request), mergeTake: request.take };
 }
 
-/** The merge for a paid brief's platforms: an owner's replaces its own sections and takes its event fields; anyone else's adds. */
-function mergeRequestFor(brief: Pick<CampaignBriefOutput, 'deliveryType' | 'selectedPlatforms'>, owned: boolean): CampaignBriefMergeRequest | null {
+/** The merge taking `platforms`: an owner's replaces its own sections and takes its event fields; anyone else's adds. */
+function mergeRequestFor(
+  brief: Pick<CampaignBriefOutput, 'deliveryType'>,
+  platforms: readonly CampaignPlatform[] | undefined,
+  owned: boolean
+): CampaignBriefMergeRequest | null {
   if ((brief.deliveryType ?? 'paid-marketing') !== 'paid-marketing') return null;
-  const take = [...new Set(brief.selectedPlatforms ?? [])].filter((id) => CAMPAIGN_PLATFORMS.some((platform) => platform.id === id));
+  const take = [...new Set(platforms ?? [])].filter((id) => CAMPAIGN_PLATFORMS.some((platform) => platform.id === id));
   if (take.length === 0) return null;
   return owned ? { take, replace: [...take], eventFields: 'incoming' } : { take, replace: [], eventFields: 'base' };
 }

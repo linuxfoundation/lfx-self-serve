@@ -1920,7 +1920,7 @@ describe('CampaignsComponent brief persistence', () => {
         replace();
         await fixture.whenStable();
 
-        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', null, true, ANY_MERGE);
+        expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', null, true, null);
       });
     });
 
@@ -4188,7 +4188,7 @@ describe('CampaignsComponent brief persistence', () => {
       proceed();
       await fixture.whenStable();
 
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', null, true, ANY_MERGE);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', null, true, null);
     });
 
     it('keeps a newer validator this session holds for the same content (an approval moved only the ETag)', STATE_ONLY, async () => {

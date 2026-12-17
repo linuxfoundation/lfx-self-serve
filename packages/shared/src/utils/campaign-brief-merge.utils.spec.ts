@@ -385,22 +385,31 @@ describe('briefAfterSave (#7313)', () => {
 
 describe('briefCombinedWithSaved (#7313)', () => {
   it('opens Implement on the saved platforms and the added one, keeping the saved event fields', () => {
-    const combined = briefCombinedWithSaved(savedSearch(), generatedReddit(), false);
+    const combined = briefCombinedWithSaved(savedSearch(), generatedReddit());
     expect(combined.selectedPlatforms).toEqual(['google-ads', 'microsoft-ads', 'reddit-ads']);
+    expect(combined.mergeTake).toEqual(['reddit-ads']);
     expect(combined.totalBudget).toBe(5000);
     expect(combined.structuredCopy).toHaveProperty('google_search');
     expect(combined.structuredCopy).toHaveProperty('reddit_promoted');
   });
 
-  it('takes an owner’s event fields and sections', () => {
-    const combined = briefCombinedWithSaved(savedSearch(), generatedReddit(), true);
-    expect([combined.totalBudget, combined.hsUtm]).toEqual([900, 'new-token']);
-    expect(combined.selectedPlatforms).toEqual(['google-ads', 'microsoft-ads', 'reddit-ads']);
+  // The contract between the two halves: the save a combined brief makes takes only what was generated, so the BFF
+  // finds no saved platform to refuse.
+  it('is saved by a merge that takes only the generated platforms', () => {
+    const combined = briefCombinedWithSaved(savedSearch(), generatedReddit());
+    const request = briefSaveMergeRequest(combined, null);
+    expect(request).toEqual({ take: ['reddit-ads'], replace: [], eventFields: 'base' });
+    expect(briefPlatformOverlap(savedSearch(), combined, request?.take ?? [])).toEqual([]);
+  });
+
+  it('is saved as the owner’s whole brief once this session holds the saved one', () => {
+    const combined = briefCombinedWithSaved(savedSearch(), generatedReddit());
+    expect(briefSaveMergeRequest(combined, { id: 'b1', etag: '"3"' })?.take).toEqual(['google-ads', 'microsoft-ads', 'reddit-ads']);
   });
 
   it.each<[string, CampaignBriefOutput, CampaignBriefOutput]>([
     [
-      'a platform the saved brief already covers, for the user to confirm',
+      'a platform the saved brief already covers, which the save refuses as platform-exists',
       savedSearch(),
       brief({ selectedPlatforms: ['google-ads'], structuredCopy: { google_search: { headlines: ['new'] } } }),
     ],
@@ -408,7 +417,7 @@ describe('briefCombinedWithSaved (#7313)', () => {
     ['a generated brief with no platforms', savedSearch(), brief({})],
     ['an email brief', { ...savedSearch(), deliveryType: 'email' }, { ...generatedReddit(), deliveryType: 'email' }],
   ])('hands over the generated brief as it is for %s', (_label, saved, generated) => {
-    expect(briefCombinedWithSaved(saved, generated, false)).toBe(generated);
+    expect(briefCombinedWithSaved(saved, generated)).toBe(generated);
   });
 });
 
