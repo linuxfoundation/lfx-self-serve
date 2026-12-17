@@ -9,13 +9,14 @@ import { TagComponent } from '@components/tag/tag.component';
 import { formatPercent, splitByPriority, type MarketingSplitByPriority } from '@lfx-one/shared/utils';
 import { DRAWER_NO_ACTIVITY_BODY, DRAWER_LOADING_HEADING, DRAWER_UNAVAILABLE_BODY, DRAWER_UNAVAILABLE_HEADING } from '@lfx-one/shared/constants';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 
 import type { MarketingKeyInsight, MarketingRecommendedAction, MemberRetentionResponse } from '@lfx-one/shared/interfaces';
 
 @Component({
   selector: 'lfx-member-retention-drawer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, DecimalPipe, DrawerModule, TagComponent],
+  imports: [ButtonComponent, CardComponent, DecimalPipe, DrawerModule, DrawerOverlayDirective, TagComponent],
   templateUrl: './member-retention-drawer.component.html',
   styleUrl: './member-retention-drawer.component.scss',
 })

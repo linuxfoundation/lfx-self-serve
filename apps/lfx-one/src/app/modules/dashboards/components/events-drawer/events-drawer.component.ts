@@ -12,6 +12,7 @@ import { computePeriodDelta } from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { TooltipModule } from 'primeng/tooltip';
 import { catchError, combineLatest, map, of, skip, switchMap, tap } from 'rxjs';
 
@@ -20,7 +21,7 @@ import type { FoundationEventsAttendanceDistributionResponse, FoundationEventsQu
 
 @Component({
   selector: 'lfx-events-drawer',
-  imports: [DrawerModule, ChartComponent, SelectComponent, ReactiveFormsModule, TooltipModule, MetricDeltaComponent],
+  imports: [DrawerModule, DrawerOverlayDirective, ChartComponent, SelectComponent, ReactiveFormsModule, TooltipModule, MetricDeltaComponent],
   templateUrl: './events-drawer.component.html',
 })
 export class EventsDrawerComponent {

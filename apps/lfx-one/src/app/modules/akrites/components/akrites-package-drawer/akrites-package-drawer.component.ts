@@ -5,6 +5,7 @@ import { Component, computed, DestroyRef, inject, input, model, output, Signal, 
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, distinctUntilChanged, finalize, of, switchMap, take, tap } from 'rxjs';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { MessageService } from 'primeng/api';
 
 import {
@@ -43,6 +44,7 @@ type DrawerTab = 'overview' | 'assessment' | 'security' | 'provenance' | 'histor
   selector: 'lfx-akrites-package-drawer',
   imports: [
     DrawerModule,
+    DrawerOverlayDirective,
     AkritesEcosystemBadgeComponent,
     ButtonComponent,
     EmptyStateComponent,

@@ -10,6 +10,7 @@ import { AccountContextService } from '@services/account-context.service';
 import { DataDogRumService } from '@services/datadog-rum.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { IntercomService } from '@services/intercom.service';
+import { OverlayStateService } from '@services/overlay-state.service';
 import { PersonaService } from '@services/persona.service';
 import { PlausibleService } from '@services/plausible.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -44,6 +45,7 @@ describe('AppComponent', () => {
   let dataDogSetUser: ReturnType<typeof vi.fn>;
   let intercomBoot: ReturnType<typeof vi.fn>;
   let intercomSetIdentity: ReturnType<typeof vi.fn>;
+  let intercomSetLauncherHidden: ReturnType<typeof vi.fn>;
 
   const authedUser: User = {
     sid: 'sid',
@@ -70,7 +72,7 @@ describe('AppComponent', () => {
   const prefetches = (fixture: ComponentFixture<AppComponent>): boolean =>
     (fixture.componentInstance as unknown as { canPrefetchComposer: () => boolean }).canPrefetchComposer();
 
-  async function mount(options?: { auth?: AuthContext; framed?: boolean }): Promise<ComponentFixture<AppComponent>> {
+  async function mount(options?: { auth?: AuthContext; framed?: boolean; realIntercom?: boolean }): Promise<ComponentFixture<AppComponent>> {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -93,7 +95,9 @@ describe('AppComponent', () => {
         { provide: PlausibleService, useValue: { initialize: plausibleInitialize, setImpersonating: plausibleSetImpersonating } },
         { provide: DataDogRumService, useValue: { setImpersonating: vi.fn(), setUser: dataDogSetUser } },
         { provide: AccountContextService, useValue: { initializeUserOrganizations: vi.fn() } },
-        { provide: IntercomService, useValue: { boot: intercomBoot, setIdentity: intercomSetIdentity } },
+        ...(options?.realIntercom
+          ? []
+          : [{ provide: IntercomService, useValue: { boot: intercomBoot, setIdentity: intercomSetIdentity, setLauncherHidden: intercomSetLauncherHidden } }]),
         { provide: MessageService, useValue: { add: vi.fn() } },
         ...(options?.auth ? [{ provide: REQUEST_CONTEXT, useValue: { auth: options.auth } }] : []),
         // A frame whose airgap.js suppresses Transcend's UI (lfx-self-serve-ops#1438).
@@ -127,6 +131,7 @@ describe('AppComponent', () => {
     dataDogSetUser = vi.fn();
     intercomBoot = vi.fn();
     intercomSetIdentity = vi.fn();
+    intercomSetLauncherHidden = vi.fn();
   });
 
   it('prefetches the composer chunk for a writer', async () => {
@@ -255,5 +260,56 @@ describe('AppComponent', () => {
     expect(intercomBoot).toHaveBeenCalled();
     expect(intercomSetIdentity).toHaveBeenCalled();
     expect(dataDogSetUser).toHaveBeenCalledWith(authedUser);
+  });
+
+  describe('support launcher (#5676)', () => {
+    const lastHidden = (): unknown => intercomSetLauncherHidden.mock.calls.at(-1)?.[0];
+
+    it('keeps the launcher hidden until the last of two stacked overlays closes', async () => {
+      const fixture = await mount();
+      const overlayState = TestBed.inject(OverlayStateService);
+      expect(lastHidden()).toBe(false);
+
+      overlayState.register('drawer-a');
+      await fixture.whenStable();
+      overlayState.register('drawer-b');
+      await fixture.whenStable();
+      expect(lastHidden()).toBe(true);
+
+      overlayState.unregister('drawer-b');
+      await fixture.whenStable();
+      expect(lastHidden()).toBe(true);
+
+      overlayState.unregister('drawer-a');
+      await fixture.whenStable();
+      expect(lastHidden()).toBe(false);
+    });
+
+    it('hides the launcher while a sticky bottom bar shows and restores it after', async () => {
+      const fixture = await mount();
+      const overlayState = TestBed.inject(OverlayStateService);
+
+      overlayState.stickyBarVisible.set(true);
+      await fixture.whenStable();
+      expect(lastHidden()).toBe(true);
+
+      overlayState.stickyBarVisible.set(false);
+      await fixture.whenStable();
+      expect(lastHidden()).toBe(false);
+    });
+
+    it('does not throw when Intercom never booted, as with an ad blocker or while impersonating', async () => {
+      // The real service with no widget on the page: no boot, no window.Intercom.
+      const fixture = await mount({ realIntercom: true });
+      const overlayState = TestBed.inject(OverlayStateService);
+
+      // An error inside the subscription is rethrown by the TestBed and would reject whenStable().
+      overlayState.register('drawer-a');
+      await fixture.whenStable();
+      overlayState.unregister('drawer-a');
+      await fixture.whenStable();
+      expect(TestBed.inject(IntercomService).isBootRequested).toBe(false);
+      expect(window.Intercom).toBeUndefined();
+    });
   });
 });

@@ -32,6 +32,7 @@ import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { filter, map, startWith } from 'rxjs';
 
 import { MeetingMessageAudienceComponent } from '../meeting-message-audience/meeting-message-audience.component';
@@ -44,7 +45,15 @@ import { MeetingMessageAudienceComponent } from '../meeting-message-audience/mee
  */
 @Component({
   selector: 'lfx-meeting-message-drawer',
-  imports: [ButtonComponent, ConfirmDialogModule, DrawerModule, InputTextComponent, MeetingMessageAudienceComponent, RichEditorComponent],
+  imports: [
+    ButtonComponent,
+    ConfirmDialogModule,
+    DrawerModule,
+    DrawerOverlayDirective,
+    InputTextComponent,
+    MeetingMessageAudienceComponent,
+    RichEditorComponent,
+  ],
   providers: [ConfirmationService],
   templateUrl: './meeting-message-drawer.component.html',
 })

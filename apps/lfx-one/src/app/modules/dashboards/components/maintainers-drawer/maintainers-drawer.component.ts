@@ -18,6 +18,7 @@ import { buildLensAwareInsightsUrl, computePeriodDelta, hexToRgba } from '@lfx-o
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { TooltipModule } from 'primeng/tooltip';
 import { catchError, combineLatest, map, of, skip, switchMap, tap } from 'rxjs';
 
@@ -30,7 +31,16 @@ import type {
 
 @Component({
   selector: 'lfx-maintainers-drawer',
-  imports: [DrawerModule, ChartComponent, SelectComponent, ReactiveFormsModule, InsightsHandoffSectionComponent, TooltipModule, MetricDeltaComponent],
+  imports: [
+    DrawerModule,
+    DrawerOverlayDirective,
+    ChartComponent,
+    SelectComponent,
+    ReactiveFormsModule,
+    InsightsHandoffSectionComponent,
+    TooltipModule,
+    MetricDeltaComponent,
+  ],
   templateUrl: './maintainers-drawer.component.html',
 })
 export class MaintainersDrawerComponent {

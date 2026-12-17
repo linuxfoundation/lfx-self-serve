@@ -39,6 +39,7 @@ import {
   isMentorshipMenteeProfileUpdateEmpty,
 } from '@lfx-one/shared/utils';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { filter, merge, startWith } from 'rxjs';
 
 import { SkillsPickerComponent } from '../../../../components/skills-picker/skills-picker.component';
@@ -77,7 +78,7 @@ function mentorshipCountry(): ValidatorFn {
  */
 @Component({
   selector: 'lfx-mentorship-mentee-profile-edit-drawer',
-  imports: [DrawerModule, ButtonComponent, RichEditorComponent, SelectComponent, TextareaComponent, SkillsPickerComponent],
+  imports: [DrawerModule, DrawerOverlayDirective, ButtonComponent, RichEditorComponent, SelectComponent, TextareaComponent, SkillsPickerComponent],
   templateUrl: './mentee-profile-edit-drawer.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

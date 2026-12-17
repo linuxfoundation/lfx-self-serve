@@ -121,6 +121,7 @@ import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { openProjectIcalSubscribeDialog } from '@app/modules/committees/utils/ical-subscribe.util';
 import { DialogService, DynamicDialogModule, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -180,6 +181,7 @@ import { MeetingPageDataService } from '../services/meeting-page-data.service';
     TooltipModule,
     ConfirmDialogModule,
     DrawerModule,
+    DrawerOverlayDirective,
     SkeletonModule,
     MeetingTimePipe,
     RecurrenceSummaryPipe,

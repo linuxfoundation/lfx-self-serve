@@ -31,6 +31,7 @@ import { MentorInvitationRespondService } from '../../../../services/mentor-invi
 import { MentorRequestWithdrawService } from '../../../../services/mentor-request-withdraw.service';
 import { MentorProgramsSectionComponent } from '../../../mentor-register/components/mentor-programs-section/mentor-programs-section.component';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { MentorProfileEditDrawerComponent } from './mentor-profile-edit-drawer.component';
 import { MentorProfileEditDrawerService } from './mentor-profile-edit-drawer.service';
 
@@ -185,7 +186,15 @@ describe('MentorProfileEditDrawerComponent', () => {
     })
       .overrideComponent(MentorProfileEditDrawerComponent, {
         remove: {
-          imports: [ConfirmDialogModule, DrawerModule, ButtonComponent, RichEditorComponent, MentorProgramsSectionComponent, SkillsPickerComponent],
+          imports: [
+            ConfirmDialogModule,
+            DrawerModule,
+            DrawerOverlayDirective,
+            ButtonComponent,
+            RichEditorComponent,
+            MentorProgramsSectionComponent,
+            SkillsPickerComponent,
+          ],
         },
         add: {
           imports: [

@@ -16,6 +16,7 @@ import { OrgLensTrainingService } from '@shared/services/org-lens-training.servi
 import { PersonDetailDrawerService } from '@shared/services/person-detail-drawer.service';
 import { computePersonInitials } from '@shared/utils/person-avatar.util';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { catchError, finalize, map, of, switchMap } from 'rxjs';
 
 /**
@@ -24,7 +25,7 @@ import { catchError, finalize, map, of, switchMap } from 'rxjs';
  */
 @Component({
   selector: 'lfx-org-training-group-employees-drawer',
-  imports: [ReactiveFormsModule, DrawerModule, DecimalPipe, ButtonComponent, InputTextComponent],
+  imports: [ReactiveFormsModule, DrawerModule, DrawerOverlayDirective, DecimalPipe, ButtonComponent, InputTextComponent],
   templateUrl: './org-training-group-employees-drawer.component.html',
 })
 export class OrgTrainingGroupEmployeesDrawerComponent {

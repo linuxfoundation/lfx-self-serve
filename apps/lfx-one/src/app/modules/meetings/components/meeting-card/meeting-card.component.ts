@@ -113,6 +113,7 @@ import { AnimateOnScrollModule } from 'primeng/animateonscroll';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
 import {
@@ -156,6 +157,7 @@ import { RecurringMeetingEditOptionsComponent } from '../../components/recurring
     AnimateOnScrollModule,
     ConfirmDialogModule,
     DrawerModule,
+    DrawerOverlayDirective,
     ExpandableTextComponent,
     LinkifyPipe,
     ClipboardModule,

@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [faq, mentorship, mentee, mentor, program-admin, applications, tasks]
 last_generated: 2026-10-26
-last_updated: 2026-12-05
+last_updated: 2026-12-16
 intercom_collection: Mentorship
 ---
 
@@ -125,7 +125,7 @@ Open the program and select **Hide Program** from the **⋯** menu. Only an appr
 
 ### How do I contact support?
 
-Use the support chat button at the bottom right of any LFX Self Serve page.
+Use the support chat button at the bottom right of LFX Self Serve pages. It steps aside while a side panel is open and comes back when you close it.
 
 ### How do I report a problem with someone's behavior?
 

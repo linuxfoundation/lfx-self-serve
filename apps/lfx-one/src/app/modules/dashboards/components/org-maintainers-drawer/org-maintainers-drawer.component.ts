@@ -10,6 +10,7 @@ import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { TooltipModule } from 'primeng/tooltip';
 import { catchError, forkJoin, of, skip, switchMap, tap } from 'rxjs';
 
@@ -22,7 +23,7 @@ const DEFAULT_KEY_MEMBERS: OrgMaintainersKeyMembersResponse = { members: [] };
 
 @Component({
   selector: 'lfx-org-maintainers-drawer',
-  imports: [DrawerModule, ChartComponent, TooltipModule],
+  imports: [DrawerModule, DrawerOverlayDirective, ChartComponent, TooltipModule],
   templateUrl: './org-maintainers-drawer.component.html',
 })
 export class OrgMaintainersDrawerComponent {
