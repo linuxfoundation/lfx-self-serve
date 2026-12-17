@@ -17,7 +17,7 @@ import type {
   JoinMode,
 } from '../interfaces/committee.interface';
 import type { MeetingAllowedVotingStatus } from '../interfaces/meeting.interface';
-import type { UiChoiceboxIconTone, UiTone } from '../interfaces/uikit.interface';
+import type { UiChoiceboxIconTone, UiTabItem, UiTone } from '../interfaces/uikit.interface';
 import { lfxColors } from './colors.constants';
 import { SOCIAL_LISTENING_GROUP_CATEGORIES } from './social-listening.constants';
 
@@ -306,6 +306,24 @@ export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
 /** Upstream limit on a group's name (and the display name derived from it). */
 export const GROUP_NAME_MAX_LENGTH = 100;
 
+/** Tabs of the Group settings drawer; Channels joins them once its tab is built. */
+export const GROUP_SETTINGS_TABS: UiTabItem[] = [
+  { value: 'general', label: 'General', icon: 'fa-light fa-sliders' },
+  { value: 'features', label: 'Features', icon: 'fa-light fa-toggle-on' },
+];
+
+/** General fields of the Group settings drawer; the feature toggles follow `COMMITTEE_SETTINGS_FEATURES`. */
+export const GROUP_SETTINGS_GENERAL_KEYS = ['name', 'description', 'category', 'parent_uid', 'member_visibility', 'join_mode'];
+
+/** Group fields stored on the committee settings resource, which list rows never carry. */
+export const GROUP_SETTINGS_ONLY_KEYS = [
+  'business_email_required',
+  'is_audit_enabled',
+  'show_meeting_attendees',
+  'member_visibility',
+  'members_can_view_social_listening',
+];
+
 /** Upstream limit on a group's chat channel URL. */
 export const GROUP_CHAT_CHANNEL_MAX_LENGTH = 500;
 
@@ -354,7 +372,7 @@ export const GROUP_MEMBER_VISIBILITY_CHOICES: GroupComposerChoice<CommitteeMembe
   },
 ];
 
-/** Tile colour of each group feature toggle in the composer, keyed by `COMMITTEE_SETTINGS_FEATURES` key. */
+/** Tile colour of each group feature toggle in the composer and settings drawer, keyed by `COMMITTEE_SETTINGS_FEATURES` key. */
 export const GROUP_FEATURE_TONES: Record<string, UiTone> = {
   business_email_required: 'accent',
   enable_voting: 'success',

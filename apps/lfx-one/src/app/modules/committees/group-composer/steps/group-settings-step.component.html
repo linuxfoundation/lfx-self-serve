@@ -149,37 +149,7 @@
       <p class="m-0 text-[12px] leading-[16px] text-gray-500">You can change these later in the group's settings.</p>
     </div>
 
-    <div class="flex flex-col rounded-ui-md ring-1 ring-gray-200" data-testid="group-composer-features">
-      @for (row of features(); track row.feature.key) {
-        <div
-          class="flex flex-col border-t border-gray-200 px-[16px] py-[12px] first:border-t-0"
-          [attr.data-testid]="'group-composer-feature-' + row.feature.key">
-          <div class="flex items-center gap-[12px]">
-            <span class="grid size-[32px] shrink-0 place-items-center rounded-[8px] text-[13px]" [class]="row.tileClass" aria-hidden="true">
-              <i [class]="row.icon"></i>
-            </span>
-            <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
-              <span class="flex items-center gap-[8px] text-[14px] font-medium leading-[20px]" [class]="row.on ? 'text-gray-900' : 'text-gray-500'">
-                {{ row.feature.title }}
-                @if (row.feature.recommended) {
-                  <lfx-ui-badge size="sm" tone="accent">Recommended</lfx-ui-badge>
-                }
-              </span>
-              <span class="text-[12px] leading-[16px] text-gray-500">{{ row.feature.description }}</span>
-            </span>
-            <lfx-ui-toggle size="medium" [ariaLabel]="row.feature.title" [formControlName]="row.feature.key" />
-          </div>
-          @if (row.on && row.feature.note) {
-            <span
-              class="ml-[44px] mt-[12px] flex items-start gap-[6px] border-t border-gray-100 pt-[12px] text-[12px] leading-[16px] text-blue-600"
-              [attr.data-testid]="'group-composer-feature-note-' + row.feature.key">
-              <i class="fa-light fa-circle-info mt-[2px]" aria-hidden="true"></i>
-              {{ row.feature.note }}
-            </span>
-          }
-        </div>
-      }
-    </div>
+    <lfx-group-feature-toggles [form]="form()" [category]="category()" testIdPrefix="group-composer" />
   </section>
 </div>
 

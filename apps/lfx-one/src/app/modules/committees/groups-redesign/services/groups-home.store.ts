@@ -11,6 +11,7 @@ import {
   GROUPS_HOME_DEFAULT_FILTERS,
   GROUPS_HOME_PAGE_SIZE,
   GROUPS_JOIN_MODE_FILTER_ORDER,
+  GROUP_SETTINGS_ONLY_KEYS,
   GROUPS_VIEW_MODE_STORAGE_KEY,
   JOIN_MODE_LABELS,
   MEMBER_IMPORT_RECONCILE_INTERVAL_MS,
@@ -36,6 +37,7 @@ import {
   catchError,
   combineLatest,
   defaultIfEmpty,
+  delay,
   EMPTY,
   exhaustMap,
   filter,
@@ -46,8 +48,10 @@ import {
   merge,
   Observable,
   of,
+  Subject,
   switchMap,
   take,
+  takeWhile,
   tap,
   timer,
 } from 'rxjs';
@@ -99,6 +103,8 @@ export class GroupsHomeStore {
   public readonly filters: Signal<GroupsHomeFilters> = this.filtersState.asReadonly();
   public readonly view: Signal<GroupsViewMode> = this.viewState.asReadonly();
   private readonly loadedGroups: Signal<GroupsPageGroup[]> = this.initGroups();
+  /** Emits as each groups load lands or fails. */
+  private readonly loadsSettled = new Subject<void>();
   /** Every group on the page, A–Z, with `behavioralClass` and `classDisplay` set. */
   public readonly groups: Signal<GroupsPageGroup[]> = computed(() => {
     const left = this.leftUidsState();
@@ -179,6 +185,31 @@ export class GroupsHomeStore {
   public deleteGroup(uid: string): void {
     this.deletedUidsState.update((deleted) => new Set(deleted).add(uid));
     this.dropEmptyTabAndScope();
+  }
+
+  /**
+   * The index lags a settings save, so reloads the groups, a second after each load lands or fails, until the row shows the saved list fields or six loads end.
+   * A tab or scope the save emptied is dropped once the last load is in.
+   */
+  public refreshAfterUpdate(uid: string, changes: Partial<GroupsPageGroup>): void {
+    // Settings-only fields never reach list rows, so only the indexed ones can show the save.
+    const watched = Object.entries(changes).filter(([key]) => !GROUP_SETTINGS_ONLY_KEYS.includes(key));
+    const settled = (groups: GroupsPageGroup[]) => {
+      const group = groups.find((row) => row.uid === uid);
+      return !group || watched.every(([key, value]) => (group[key as keyof GroupsPageGroup] ?? null) === (value ?? null));
+    };
+    // delay(0) reads the groups once the landed load has reached the signal.
+    this.loadsSettled
+      .pipe(
+        delay(0),
+        take(6),
+        takeWhile(() => !settled(this.loadedGroups()), true),
+        switchMap((_, index) => (settled(this.loadedGroups()) || index === 5 ? EMPTY : timer(1000).pipe(tap(() => this.refresh())))),
+        finalize(() => this.dropEmptyTabAndScope()),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
+    this.refresh();
   }
 
   /** The membership index lags a join, so polls until the group is listed as the viewer's, then refreshes the groups in place. */
@@ -324,9 +355,11 @@ export class GroupsHomeStore {
             tap((groups) => {
               this.failedState.set(false);
               this.dropChangedLeftTotals(groups);
+              this.loadsSettled.next();
             }),
             catchError((error: HttpErrorResponse) => {
               console.error('Failed to load groups:', error.status, error.message);
+              this.loadsSettled.next();
               if (silent) return EMPTY;
               this.failedState.set(true);
               return of([]);

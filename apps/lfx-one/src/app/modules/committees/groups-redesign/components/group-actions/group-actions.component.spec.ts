@@ -9,7 +9,7 @@ import { Router } from '@angular/router';
 import { environment } from '@environments/environment';
 import { Committee, GroupsPageGroup, MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
-import { ProjectContextService } from '@services/project-context.service';
+import { PersonaService } from '@services/persona.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
@@ -37,7 +37,6 @@ describe('GroupActionsComponent', () => {
   let added$: Subject<number | undefined>;
   let removeGroup: ReturnType<typeof vi.fn>;
   let store: Record<string, unknown>;
-  let canWrite: ReturnType<typeof signal<boolean>>;
   let navigate: ReturnType<typeof vi.fn>;
   let openDialog: ReturnType<typeof vi.fn>;
   let show: ReturnType<typeof vi.fn>;
@@ -67,8 +66,7 @@ describe('GroupActionsComponent', () => {
     delete$ = new Subject();
     added$ = new Subject();
     removeGroup = vi.fn();
-    store = { scope: 'project', removeGroup, deleteGroup: vi.fn(), refreshAfterJoin: vi.fn(), refreshAfterAdd: vi.fn() };
-    canWrite = signal(true);
+    store = { scope: 'project', removeGroup, deleteGroup: vi.fn(), refreshAfterJoin: vi.fn(), refreshAfterAdd: vi.fn(), refreshAfterUpdate: vi.fn() };
     navigate = vi.fn(() => Promise.resolve(true));
     openDialog = vi.fn(() => ({ onClose: added$ }));
     show = vi.fn();
@@ -84,12 +82,13 @@ describe('GroupActionsComponent', () => {
             getCommitteeMembers: vi.fn(() => of([{ email: 'member@example.org' }])),
             getCommitteeInvites: vi.fn(() => of([])),
             getCommitteeDetail: vi.fn(() => of({ uid: 'g1', name: 'Docs WG' })),
+            updateCommittee: vi.fn(() => of({ uid: 'g1', name: 'Docs WG' })),
           },
         },
         { provide: GroupsHomeStore, useValue: store },
         { provide: Router, useValue: { navigate } },
         { provide: DialogService, useValue: { open: openDialog } },
-        { provide: ProjectContextService, useValue: { canWrite } },
+        { provide: PersonaService, useValue: { currentPersona: signal('contributor') } },
         { provide: UiToastService, useValue: { show } },
         { provide: Clipboard, useValue: { copy } },
       ],
@@ -192,20 +191,11 @@ describe('GroupActionsComponent', () => {
     expect(byTestId('group-actions-edit')?.textContent?.trim()).toBe('Group settings');
   });
 
-  it('hides Edit from a group writer who cannot write to the project, where the edit route would deny them', async () => {
-    canWrite.set(false);
-    const fixture = await render(group({ writer: true }));
-    await openMenu(fixture);
-    expect(byTestId('group-actions-edit')).toBeNull();
-    expect(byTestId('group-actions-add-member')).not.toBeNull();
-    expect(byTestId('group-actions-delete')).not.toBeNull();
-  });
-
-  it('hides Edit on the Me lens', async () => {
+  it('offers Group settings to a group writer on the Me lens too', async () => {
     store['scope'] = 'me';
     const fixture = await render(group({ writer: true }));
     await openMenu(fixture);
-    expect(byTestId('group-actions-edit')).toBeNull();
+    expect(byTestId('group-actions-edit')).not.toBeNull();
   });
 
   it('offers Join on an open group to a non-member, and a divider before Delete for a manager who is not a member', async () => {
@@ -256,11 +246,29 @@ describe('GroupActionsComponent', () => {
     expect(TestBed.inject(CommitteeService).joinCommittee).not.toHaveBeenCalled();
   });
 
-  it('opens the edit route, and the add-member dialog, then refreshes until the count includes the new members', async () => {
+  it('reloads the groups until they show a save from the settings drawer', async () => {
     const fixture = await render(group({ writer: true }));
     await openMenu(fixture);
     byTestId('group-actions-edit')?.click();
-    expect(navigate).toHaveBeenCalledWith(['/groups', 'g1', 'edit'], { queryParams: {}, state: { backLabel: 'Groups', fromMeLens: true } });
+    await fixture.whenStable();
+    const name = byTestId('group-settings-name')?.querySelector('input') as HTMLInputElement;
+    name.value = 'Docs';
+    name.dispatchEvent(new Event('input'));
+    byTestId('group-settings-save')?.click();
+    await fixture.whenStable();
+
+    expect(store['refreshAfterUpdate']).toHaveBeenCalledWith('g1', { name: 'Docs', display_name: 'Docs' });
+  });
+
+  it('opens the settings drawer, and the add-member dialog, then refreshes until the count includes the new members', async () => {
+    const fixture = await render(group({ writer: true }));
+    await openMenu(fixture);
+    byTestId('group-actions-edit')?.click();
+    await fixture.whenStable();
+    expect(byTestId('group-settings-drawer')).not.toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+    byTestId('group-settings-cancel')?.click();
+    await fixture.whenStable();
 
     await openMenu(fixture);
     byTestId('group-actions-add-member')?.click();

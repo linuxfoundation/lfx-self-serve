@@ -6,6 +6,7 @@ import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/commi
 import type {
   Committee,
   CommitteeFoundationGroup,
+  CommitteeUpdateData,
   CommitteeMailingListLink,
   CommitteeMemberPermissionInfo,
   CommitteePermissionLevel,
@@ -35,8 +36,10 @@ import type { StatCardItem } from '../interfaces/stat-card.interface';
 import {
   CATEGORY_BEHAVIORAL_CLASS,
   COMMITTEE_CATEGORIES,
+  COMMITTEE_SETTINGS_FEATURES,
   FILTERED_COMMITTEE_CATEGORIES,
   FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL,
+  GROUP_SETTINGS_GENERAL_KEYS,
   GROUPS_ENGAGEMENT_ICON_CLASS,
   MEMBER_FORM_VOTING_STATUSES,
   OTHER_GROUPS_LABEL,
@@ -913,4 +916,37 @@ export function splitGroupName(name: string): GroupNameParts {
 export function getSelectableMeetingCommittees<T extends Pick<Committee, 'uid' | 'writer'>>(options: readonly T[], keptUids: Iterable<string>): T[] {
   const kept = new Set(keptUids);
   return options.filter((committee) => committee.writer === true || kept.has(committee.uid));
+}
+
+/** The Group settings drawer's form values for a saved group: General fields trimmed, then every feature toggle. */
+export function seedGroupSettings(committee: Committee): Record<string, unknown> {
+  return {
+    name: (committee.name ?? '').trim(),
+    description: (committee.description ?? '').trim(),
+    category: committee.category ?? '',
+    parent_uid: committee.parent_uid ?? '',
+    member_visibility: committee.member_visibility || CommitteeMemberVisibility.HIDDEN,
+    join_mode: committee.join_mode || 'invite_only',
+    ...Object.fromEntries(COMMITTEE_SETTINGS_FEATURES.map((feature) => [feature.key, committee[feature.key as keyof Committee] === true])),
+  };
+}
+
+/**
+ * The Group settings drawer's values that differ from `seeded`, so a stale drawer never reverts another writer's edit.
+ * Names are trimmed, an empty type is never sent, an empty parent detaches the group, and a non-Board type turns social listening off.
+ */
+export function buildGroupSettingsChanges(values: Record<string, unknown>, seeded: Record<string, unknown>): CommitteeUpdateData {
+  const next: Record<string, unknown> = { ...values, name: String(values['name'] ?? '').trim(), description: String(values['description'] ?? '').trim() };
+  if (!canGroupGrantSocialListening(String(next['category'] || seeded['category'] || ''))) next['members_can_view_social_listening'] = false;
+  const keys = [...GROUP_SETTINGS_GENERAL_KEYS, ...COMMITTEE_SETTINGS_FEATURES.map((feature) => feature.key)];
+  const changes: Record<string, unknown> = Object.fromEntries(keys.filter((key) => next[key] !== seeded[key]).map((key) => [key, next[key]]));
+  if (!changes['category']) delete changes['category'];
+  if ('parent_uid' in changes) changes['parent_uid'] = changes['parent_uid'] || null;
+  return changes as CommitteeUpdateData;
+}
+
+/** Adds `display_name` to a rename when the group's current display name is empty or mirrors its name, as the edit page does. */
+export function withFollowedDisplayName(changes: CommitteeUpdateData, current: Committee): CommitteeUpdateData {
+  if (!changes.name || (current.display_name && current.display_name !== current.name)) return changes;
+  return { ...changes, display_name: changes.name };
 }
