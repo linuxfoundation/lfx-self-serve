@@ -98,6 +98,7 @@ import {
   merge,
   Observable,
   of,
+  startWith,
   switchMap,
   take,
   tap,
@@ -1911,7 +1912,8 @@ export class CommitteeViewComponent {
     // value is folded into the first fetch rather than doubling it — including on a mount that comes
     // after earlier saves, where the replay is already non-zero.
     return toSignal(
-      combineLatest([committeeUid$, toObservable(this.composer.saveCount)]).pipe(
+      // Also reload when a meeting is deleted or a date cancelled from a meetings-home menu on this page.
+      combineLatest([committeeUid$, toObservable(this.composer.saveCount), this.userService.meetingsRefresh$.pipe(startWith(undefined))]).pipe(
         switchMap(([uid]) => {
           this.meetingsLoading.set(true);
           // Not skip_registrants: this list is now shared with the Meetings tab, which needs

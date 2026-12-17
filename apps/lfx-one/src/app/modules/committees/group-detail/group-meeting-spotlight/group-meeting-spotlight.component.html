@@ -48,8 +48,10 @@
         @if (noUpcoming()) {
           <ng-container *ngTemplateOutlet="upcomingEmpty" />
         } @else {
+          <!-- Folded: once side by side, a compact Host key button keeps Join level with Recording. -->
           <lfx-next-meeting-card
             hideAttendance
+            folded
             [row]="store.nextCardRow()"
             [loading]="store.upcomingLoading()"
             [now]="store.now()"

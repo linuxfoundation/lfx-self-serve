@@ -136,7 +136,15 @@ describe('GroupDetailComponent', () => {
         { provide: DocumentService, useValue: { getCommitteeDocumentCount: vi.fn(() => of(3)) } },
         { provide: MessageService, useValue: { add: vi.fn(), clear: vi.fn() } },
         { provide: DialogService, useValue: { open: openDialog } },
-        { provide: UserService, useValue: { user: signal(null), viewerUsername: signal<string | null>('viewer'), impersonating: signal(false) } },
+        {
+          provide: UserService,
+          useValue: {
+            user: signal(null),
+            viewerUsername: signal<string | null>('viewer'),
+            meetingsRefresh$: new Subject<void>(),
+            impersonating: signal(false),
+          },
+        },
         { provide: LensService, useValue: { activeLens: signal('project'), setLens: vi.fn() } },
         { provide: ProjectContextService, useValue: { setProject: vi.fn(), setFoundation: vi.fn(), activeContext: signal(null) } },
         { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
