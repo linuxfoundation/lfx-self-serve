@@ -3,9 +3,9 @@ title: Review Applications and Decide
 description: How a Program Admin accepts, declines, withdraws or graduates an LFX Mentorship application, ends a mentorship without graduating, and walks back a graduation, an ended mentorship, a decline or a withdrawal.
 audience: [all]
 product_area: Mentorship
-tags: [mentorship, program-admin, applications, accept, decline, graduate, end-without-graduating, undo-graduation, re-open, withdraw, mentees]
+tags: [mentorship, program-admin, applications, accept, decline, graduate, end-without-graduating, undo-graduation, re-open, withdraw, mentees, contact]
 last_generated: 2026-10-26
-last_updated: 2026-12-02
+last_updated: 2026-12-17
 intercom_collection: Mentorship
 ---
 
@@ -105,6 +105,14 @@ A mentee can hold only one accepted mentorship at a time, so the undo is refused
 If an application was declined or withdrawn by mistake, pick **Re-open** on its row and confirm. The application goes back to review, as **Applied** or **Tasks Completed**, and you can decide on it again. No email is sent.
 
 A re-opened application is checked like a new one: it can't be re-opened while the program is hidden, once the term is closed, or while the mentee already has three applications under review. Its existing tasks stay as they were, and if the program added a prerequisite while it was closed, a task for it is added.
+
+## Messages from mentees
+
+An accepted or graduated mentee can message the program from their mentee overview (see [Contact your mentors or Program Admin](../mentee-overview/#contact-your-mentors-or-program-admin)). When they choose **Program Admin**, every Program Admin on the program gets the email; the mentee sees only "Program Admin", not your name or email address, until you reply. The email is titled "Message from _mentee_ about the _program_ mentorship program" and shows the mentee's name and email address, the program, the term, their application status, their message, and who else it went to, including the other Program Admins and any mentors they chose.
+
+- The email can't be replied to. To answer, email the mentee at the address it shows, or use the **Email _mentee_** button in it. You reply from your own email address, so the mentee sees it once you answer.
+- Every Program Admin gets the same message, so use **Also Sent To** to agree who answers.
+- The message is not saved in LFX, so the email is the only copy.
 
 ## Troubleshooting
 

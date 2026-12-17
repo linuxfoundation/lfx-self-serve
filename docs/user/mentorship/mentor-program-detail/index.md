@@ -3,9 +3,9 @@ title: Review Applicants and Tasks
 description: How a mentor reviews applicants, manages tasks and records notes on a program they mentor.
 audience: [all]
 product_area: Mentorship
-tags: [mentorship, mentor, applicants, tasks, review, notes]
+tags: [mentorship, mentor, applicants, tasks, review, notes, contact, mentee messages]
 last_generated: 2026-10-26
-last_updated: 2026-11-10
+last_updated: 2026-12-17
 intercom_collection: Mentorship
 ---
 
@@ -40,6 +40,14 @@ Select an applicant's name to open their public mentee page in a new tab. The ro
 ## Contact a mentee
 
 Select the envelope icon on a row, on **Applicants** or **Mentees**, to open an email to that mentee in your mail app. It is offered whatever the mentee's status.
+
+## Messages from mentees
+
+An accepted or graduated mentee can message their mentors from their mentee overview (see [Contact your mentors or Program Admin](../mentee-overview/#contact-your-mentors-or-program-admin)). If they choose you, you get an email from LFX titled "Message from _mentee_ about the _program_ mentorship program". It shows the mentee's name and email address, the program, the term, their application status, their message, and who else it went to.
+
+- The email can't be replied to. To answer, email the mentee at the address it shows, or use the **Email _mentee_** button in it. You reply from your own email address, so the mentee sees it once you answer.
+- The mentee doesn't see your email address until then; they choose you by name.
+- The message is not saved in LFX, so the email is the only copy.
 
 ## Create a task
 
