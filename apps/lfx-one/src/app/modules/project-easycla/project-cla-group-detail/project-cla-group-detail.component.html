@@ -126,6 +126,16 @@
               <p class="text-sm text-gray-500" data-testid="project-cla-group-detail-no-projects">{{ copy.noProjects }}</p>
             }
           </div>
+        } @else if (activeTab() === 'repositories') {
+          <div
+            id="project-cla-group-detail-panel-repositories"
+            role="tabpanel"
+            aria-labelledby="project-cla-group-detail-tab-repositories"
+            data-testid="project-cla-group-detail-panel-repositories">
+            @if (project(); as activeProject) {
+              <lfx-project-github-organizations [projectUid]="activeProject.uid" [projectName]="activeProject.name" [claGroupId]="view.group.claGroupId" />
+            }
+          </div>
         } @else {
           <div
             id="project-cla-group-detail-panel-template"

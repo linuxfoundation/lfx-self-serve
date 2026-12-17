@@ -1,0 +1,144 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@let org = githubOrg();
+<section class="flex min-w-0 flex-col gap-4" [attr.aria-label]="'github.com/' + org.organizationName" data-testid="project-github-repos">
+  @if (!org.installed) {
+    <div
+      class="flex flex-col items-center gap-2 rounded-xl border border-gray-200 bg-white px-6 py-8 text-center"
+      data-testid="project-github-repos-not-installed">
+      <i class="fa-brands fa-github text-2xl text-gray-500" aria-hidden="true"></i>
+      <p class="text-sm font-semibold text-gray-900">{{ copy.notInstalledTitle }}</p>
+      <p class="max-w-md text-sm text-gray-500">{{ copy.notInstalledDetail }}</p>
+    </div>
+  } @else {
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-sm font-semibold text-gray-900">github.com/{{ org.organizationName }}</span>
+        <lfx-tag
+          [value]="autoEnableLabel()"
+          [severity]="org.autoEnabled ? 'success' : 'secondary'"
+          [rounded]="true"
+          data-testid="project-github-repos-auto-enable" />
+        <lfx-tag
+          [value]="branchProtectionLabel()"
+          [severity]="org.branchProtectionEnabled ? 'success' : 'secondary'"
+          [rounded]="true"
+          data-testid="project-github-repos-branch-protection" />
+      </div>
+      @if (canManage()) {
+        <div class="flex flex-wrap items-center gap-2">
+          <lfx-button
+            [label]="copy.additionalSettings"
+            icon="fa-light fa-gear"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="openSettings()"
+            data-testid="project-github-repos-settings" />
+          @if (org.configureUrl) {
+            <lfx-button
+              [label]="copy.configure"
+              icon="fa-brands fa-github"
+              size="small"
+              severity="secondary"
+              [outlined]="true"
+              (onClick)="configureApp()"
+              data-testid="project-github-repos-configure" />
+          }
+        </div>
+      }
+    </div>
+
+    <p class="text-sm text-gray-500">{{ copy.enforceHint }}</p>
+
+    @if (rows().length > 0) {
+      <lfx-table [value]="rows()" [paginator]="rows().length > pageSize" [rows]="pageSize" data-testid="project-github-repos-table">
+        <ng-template #header>
+          <tr>
+            <th scope="col">{{ copy.repositoryColumn }}</th>
+            <th scope="col">{{ copy.statusColumn }}</th>
+            <th scope="col">
+              <div class="flex items-center gap-2">
+                <span>{{ copy.enforceColumn }}</span>
+                @for (version of [switchVersion()]; track version) {
+                  <lfx-toggle
+                    [checked]="enforceAll().allEnforced"
+                    [disabled]="!canEnforce() || busy() || enforceAll().disabled"
+                    [ariaLabel]="copy.enforceAllLabel"
+                    (checkedChange)="onToggleAll($event)"
+                    dataTest="project-github-repos-enforce-all" />
+                }
+              </div>
+            </th>
+          </tr>
+        </ng-template>
+        <ng-template #body let-row>
+          <tr [attr.data-testid]="'project-github-repo-row-' + row.name">
+            <td>
+              <a
+                [href]="row.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-sm text-blue-600 hover:underline"
+                [attr.data-testid]="'project-github-repo-link-' + row.name">
+                {{ row.name }}
+                <i class="fa-light fa-arrow-up-right-from-square text-xs" aria-hidden="true"></i>
+                <span class="sr-only">{{ copy.opensInNewTab }}</span>
+              </a>
+            </td>
+            <td>
+              @if (row.reachable) {
+                <lfx-tag [value]="copy.connected" severity="success" [rounded]="true" [attr.data-testid]="'project-github-repo-status-' + row.name" />
+              } @else {
+                <lfx-tag
+                  [value]="copy.unreachable"
+                  severity="warn"
+                  [rounded]="true"
+                  [tooltip]="copy.unreachableDetail"
+                  [attr.data-testid]="'project-github-repo-status-' + row.name" />
+              }
+            </td>
+            <td>
+              <div class="flex items-center gap-2">
+                <lfx-toggle
+                  [checked]="row.enforced"
+                  [disabled]="!canEnforce() || busy() || row.rowState === 'locked' || (row.rowState === 'unreachable' && !row.enforced)"
+                  [ariaLabel]="row.switchLabel"
+                  (checkedChange)="onToggle(row, $event)"
+                  [dataTest]="'project-github-repo-enforce-' + row.name" />
+                @if (row.lockReason) {
+                  <lfx-tag
+                    [value]="copy.locked"
+                    icon="fa-light fa-lock"
+                    severity="secondary"
+                    [rounded]="true"
+                    [tooltip]="row.lockReason"
+                    [attr.data-testid]="'project-github-repo-locked-' + row.name" />
+                }
+              </div>
+            </td>
+          </tr>
+        </ng-template>
+      </lfx-table>
+    } @else {
+      <p class="text-sm text-gray-500" data-testid="project-github-repos-empty">{{ copy.noRepositories }}</p>
+    }
+  }
+
+  @if (canDisassociate()) {
+    <div>
+      <lfx-button
+        [label]="copy.disassociate"
+        icon="fa-light fa-link-slash"
+        size="small"
+        severity="danger"
+        [text]="true"
+        [disabled]="busy()"
+        (onClick)="disassociate()"
+        data-testid="project-github-repos-disassociate" />
+    </div>
+  }
+</section>
+
+<p-confirmDialog />

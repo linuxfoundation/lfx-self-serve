@@ -20,6 +20,7 @@ import {
 import { formatCurrency, formatNumber, formatPercent, hexToRgba, splitByPriority, type MarketingSplitByPriority } from '@lfx-one/shared/utils';
 import { FormatMoneyPipe } from '@pipes/format-money.pipe';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 
 import type { ChartData, ChartOptions } from 'chart.js';
 import type {
@@ -33,7 +34,7 @@ import type {
 @Component({
   selector: 'lfx-member-acquisition-drawer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, DecimalPipe, DrawerModule, ChartComponent, TagComponent, FormatMoneyPipe],
+  imports: [ButtonComponent, CardComponent, DecimalPipe, DrawerModule, DrawerOverlayDirective, ChartComponent, TagComponent, FormatMoneyPipe],
   templateUrl: './member-acquisition-drawer.component.html',
   styleUrl: './member-acquisition-drawer.component.scss',
 })

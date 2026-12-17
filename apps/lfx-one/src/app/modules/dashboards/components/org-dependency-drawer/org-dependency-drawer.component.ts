@@ -8,13 +8,14 @@ import { lfxColors } from '@lfx-one/shared/constants';
 import { buildLensAwareInsightsUrl } from '@lfx-one/shared/utils';
 import { ProjectContextService } from '@services/project-context.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 
 import type { ChartData, ChartOptions } from 'chart.js';
 import type { FoundationCompanyBusFactorResponse } from '@lfx-one/shared/interfaces';
 
 @Component({
   selector: 'lfx-org-dependency-drawer',
-  imports: [DrawerModule, ChartComponent, InsightsHandoffSectionComponent],
+  imports: [DrawerModule, DrawerOverlayDirective, ChartComponent, InsightsHandoffSectionComponent],
   templateUrl: './org-dependency-drawer.component.html',
 })
 export class OrgDependencyDrawerComponent {

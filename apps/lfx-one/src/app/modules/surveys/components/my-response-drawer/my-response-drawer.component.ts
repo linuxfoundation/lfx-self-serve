@@ -9,12 +9,13 @@ import { MySurveyResponse, Survey } from '@lfx-one/shared/interfaces';
 import { getSurveyDisplayStatus } from '@lfx-one/shared/utils';
 import { SurveyService } from '@services/survey.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { SkeletonModule } from 'primeng/skeleton';
 import { finalize, of, switchMap } from 'rxjs';
 
 @Component({
   selector: 'lfx-my-response-drawer',
-  imports: [DrawerModule, DatePipe, SkeletonModule],
+  imports: [DrawerModule, DrawerOverlayDirective, DatePipe, SkeletonModule],
   templateUrl: './my-response-drawer.component.html',
   styleUrl: './my-response-drawer.component.scss',
 })

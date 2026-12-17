@@ -166,8 +166,9 @@ export class MentorshipMenteeService {
   /**
    * Emails the signed-in user a new issue of the completion letter for one of their graduated mentee
    * applications. The request has no body and upstream answers 204 once its email service has taken the
-   * letter. Its 404 (not the caller's mentee application), 409 (not graduated) and 503 (the send failed)
-   * propagate so the page can say why. Nothing on the page changes, so nothing is re-read.
+   * letter. Its 404 (not the caller's mentee application), 409 (not graduated), 429 (sent within the
+   * cooldown, with a message saying when to try again) and 5xx (the send failed) propagate so the page
+   * can say why. Nothing on the page changes, so nothing is re-read.
    */
   public async sendMenteeCompletionLetter(req: Request, applicationId: string): Promise<void> {
     logger.debug(req, 'mentorship_send_mentee_completion_letter', 'Sending mentee completion letter', { applicationId });

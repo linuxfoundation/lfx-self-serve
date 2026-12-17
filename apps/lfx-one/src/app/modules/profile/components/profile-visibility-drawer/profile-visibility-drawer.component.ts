@@ -19,6 +19,7 @@ import { ProfileVisibility, ProfileVisibilitySaveState, ProfileVisibilitySection
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { catchError, concatMap, debounceTime, filter, finalize, map, merge, of, Subject, switchMap } from 'rxjs';
 
 import { ProfileVisibilityDrawerService } from './profile-visibility-drawer.service';
@@ -29,7 +30,7 @@ import { ProfileVisibilityDrawerService } from './profile-visibility-drawer.serv
  */
 @Component({
   selector: 'lfx-profile-visibility-drawer',
-  imports: [DrawerModule, ReactiveFormsModule, ToggleComponent, SelectButtonComponent],
+  imports: [DrawerModule, DrawerOverlayDirective, ReactiveFormsModule, ToggleComponent, SelectButtonComponent],
   templateUrl: './profile-visibility-drawer.component.html',
   styleUrl: './profile-visibility-drawer.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

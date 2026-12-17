@@ -135,6 +135,41 @@
                   >
                 }
               }
+              @if (canEdit()) {
+                <lfx-ui-button
+                  class="gd-ac"
+                  variant="tertiary-accent"
+                  icon="fa-light fa-plus"
+                  [menu]="addMenu"
+                  menuAlign="end"
+                  [loading]="preparingAdd()"
+                  data-testid="group-detail-add"
+                  >Add/Create</lfx-ui-button
+                >
+                <lfx-ui-button
+                  class="gd-ac-icon"
+                  variant="secondary-accent"
+                  icon="fa-light fa-plus"
+                  iconOnly
+                  ariaLabel="Add/Create"
+                  [menu]="addMenu"
+                  menuAlign="end"
+                  [loading]="preparingAdd()"
+                  data-testid="group-detail-add-icon" />
+              }
+              @if (activeTab() !== 'about') {
+                <lfx-ui-button
+                  #infoButton
+                  class="gd-info-btn"
+                  variant="secondary"
+                  icon="fa-light fa-info"
+                  iconOnly
+                  ariaLabel="Group info"
+                  ariaHaspopup="dialog"
+                  [ariaExpanded]="infoOpen()"
+                  (click)="openInfo()"
+                  data-testid="group-detail-info-button" />
+              }
               @if (hasMenu()) {
                 <lfx-ui-button
                   variant="secondary"
@@ -238,11 +273,15 @@
           data-testid="group-detail-panel">
           @switch (activeTab()) {
             @case ('overview') {
+              @if (showMeetingSpotlight()) {
+                <lfx-group-meeting-spotlight class="mb-[18px] mt-[12px]" [committee]="group" data-testid="group-detail-meeting-spotlight" />
+              }
               <lfx-committee-overview
                 [committee]="group"
                 [members]="members()"
                 [membersLoading]="membersLoading()"
                 [canEdit]="canEdit()"
+                [redesignBrief]="true"
                 [canShareWeeklyBriefByEmail]="canShareWeeklyBriefByEmail()"
                 [shareAccessLoading]="shareAccessLoading()"
                 [shareAccessError]="shareAccessError()"
@@ -350,22 +389,46 @@
     </div>
   </div>
 
-  <!-- Right column; hidden at 1080px and below, while access finalizes, and on About, which shows the same channels. -->
-  @if (!accessFinalizing() && !error() && !loading() && hasChannels() && activeTab() !== 'about') {
+  <!-- Right column; at 1080px and below it moves into the info drawer. About shows the same channels and details itself. -->
+  @if (!accessFinalizing() && !error() && !loading() && activeTab() !== 'about') {
     @if (committee(); as group) {
       <aside
-        class="gd-aside flex w-[360px] flex-[0_0_360px] flex-col p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
+        class="gd-aside w-[360px] flex-[0_0_360px] p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
         aria-label="Group info"
         data-testid="group-detail-aside">
-        <lfx-committee-channels-card
-          [committee]="group"
-          [associatedMailingLists]="associatedMailingLists()"
-          [isVisitor]="isVisitorForPrivacy()"
-          testIdPrefix="group-detail" />
+        <ng-container [ngTemplateOutlet]="info" [ngTemplateOutletContext]="{ $implicit: group }" />
       </aside>
     }
   }
 </div>
+
+<ng-template #addMenu>
+  <lfx-ui-menu ariaLabel="Add or create" data-testid="group-detail-add-menu">
+    @if (canAddMember()) {
+      <lfx-ui-menu-item
+        icon="fa-light fa-user-plus"
+        [disabled]="!membersReady()"
+        [disabledReason]="addMemberBlockedReason()"
+        (triggered)="addMember()"
+        data-testid="group-detail-add-member"
+        >Add Member</lfx-ui-menu-item
+      >
+      <lfx-ui-menu-separator />
+    }
+    <lfx-ui-menu-item icon="fa-light fa-calendar-plus" (triggered)="createMeeting()" data-testid="group-detail-add-meeting">Create Meeting</lfx-ui-menu-item>
+    @if (committee()?.enable_voting) {
+      <lfx-ui-menu-item icon="fa-light fa-check-to-slot" (triggered)="createVote()" data-testid="group-detail-add-vote">Create Vote</lfx-ui-menu-item>
+    }
+    <lfx-ui-menu-item icon="fa-light fa-clipboard-list" (triggered)="createSurvey()" data-testid="group-detail-add-survey">Create Survey</lfx-ui-menu-item>
+    <lfx-ui-menu-separator />
+    <lfx-ui-menu-group label="Documents">
+      <lfx-ui-menu-item icon="fa-light fa-arrow-up-from-line" (triggered)="addDocument('file')" data-testid="group-detail-add-upload"
+        >Upload Files</lfx-ui-menu-item
+      >
+      <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="addDocument('link')" data-testid="group-detail-add-link">Add Link</lfx-ui-menu-item>
+    </lfx-ui-menu-group>
+  </lfx-ui-menu>
+</ng-template>
 
 <ng-template #actionsMenu>
   <lfx-ui-menu ariaLabel="Group actions" data-testid="group-detail-menu">
@@ -386,6 +449,41 @@
       >
     }
   </lfx-ui-menu>
+</ng-template>
+
+<ng-template #info let-group>
+  <lfx-group-detail-info
+    [group]="group"
+    [members]="members()"
+    [membersLoading]="membersLoading()"
+    [membersError]="membersError()"
+    [mailingLists]="associatedMailingLists()"
+    [isVisitor]="isVisitorForPrivacy()"
+    [canEdit]="canEdit()"
+    [parentGroup]="parentGroup()"
+    [subGroups]="subGroups()"
+    [subGroupsLoading]="subGroupsLoading()"
+    [meetings]="upcomingMeetings()"
+    [meetingsLoading]="meetingsLoading()"
+    (editChairsRequested)="editChairs()"
+    (addChannelRequested)="addChannel()"
+    (projectNavigationRequested)="navigateToParentProject()"
+    (parentGroupNavigationRequested)="navigateToParentGroup()"
+    (subGroupNavigationRequested)="navigateToSubGroup($event)" />
+</ng-template>
+
+<ng-template #infoDrawer>
+  <lfx-ui-drawer bare heading="Group info" data-testid="group-detail-info-drawer">
+    <!-- Only a close button; the fade under it shows once the body scrolls. -->
+    <div class="gd-drawer-hd sticky top-0 z-[2] flex justify-end bg-white px-[16px] pb-[4px] pt-[12px]">
+      <lfx-ui-button variant="tertiary" icon="fa-light fa-xmark" iconOnly ariaLabel="Close" (click)="closeInfo()" data-testid="group-detail-info-close" />
+    </div>
+    @if (committee(); as group) {
+      <div class="px-[24px] pb-[24px] pt-[2px]">
+        <ng-container [ngTemplateOutlet]="info" [ngTemplateOutletContext]="{ $implicit: group }" />
+      </div>
+    }
+  </lfx-ui-drawer>
 </ng-template>
 
 <ng-template #errorState>

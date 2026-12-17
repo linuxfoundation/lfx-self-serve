@@ -25,6 +25,7 @@ import { votingStatusPillClass, votingStatusRank } from '@lfx-one/shared/constan
 import type { CommitteeMemberAssignment, CommitteeMemberSeatHolderVm } from '@lfx-one/shared/interfaces';
 import { agreedUsername } from '@lfx-one/shared/utils';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { catchError, EMPTY, map, of, shareReplay, switchMap, tap, throwError, type Observable } from 'rxjs';
 
 import { PersonAvatarComponent } from '@components/person-avatar/person-avatar.component';
@@ -33,7 +34,7 @@ import { PersonDetailDrawerService } from '@services/person-detail-drawer.servic
 /** Org Lens — Groups list drill-down (GH-1780). Shows the org's seat holders for one committee, without leaving the roster. */
 @Component({
   selector: 'lfx-group-seat-holders-drawer',
-  imports: [DrawerModule, PersonAvatarComponent, RouterLink],
+  imports: [DrawerModule, DrawerOverlayDirective, PersonAvatarComponent, RouterLink],
   templateUrl: './group-seat-holders-drawer.component.html',
 })
 export class GroupSeatHoldersDrawerComponent {

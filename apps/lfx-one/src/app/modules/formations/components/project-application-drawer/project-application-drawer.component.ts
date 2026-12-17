@@ -36,6 +36,7 @@ import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { DialogService } from 'primeng/dynamicdialog';
 import type { DrawerPassThroughOptions } from 'primeng/types/drawer';
 import { combineLatest, distinctUntilChanged, filter, finalize, map, Observable, of, pairwise, switchMap, take } from 'rxjs';
@@ -60,7 +61,17 @@ import { ProjectApplicationFormComponent } from '../project-application-form/pro
  */
 @Component({
   selector: 'lfx-project-application-drawer',
-  imports: [ButtonComponent, ConfirmDialogModule, DatePipe, DrawerModule, MenuComponent, MessageComponent, ProjectApplicationFormComponent, TagComponent],
+  imports: [
+    ButtonComponent,
+    ConfirmDialogModule,
+    DatePipe,
+    DrawerModule,
+    DrawerOverlayDirective,
+    MenuComponent,
+    MessageComponent,
+    ProjectApplicationFormComponent,
+    TagComponent,
+  ],
   templateUrl: './project-application-drawer.component.html',
 })
 export class ProjectApplicationDrawerComponent {

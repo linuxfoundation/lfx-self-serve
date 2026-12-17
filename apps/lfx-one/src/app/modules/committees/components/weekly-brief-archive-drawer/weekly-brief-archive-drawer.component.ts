@@ -10,12 +10,13 @@ import { WeeklyBrief } from '@lfx-one/shared/interfaces';
 import { formatUtcDateRangeLabel } from '@lfx-one/shared/utils';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { SkeletonModule } from 'primeng/skeleton';
 import { finalize } from 'rxjs';
 
 @Component({
   selector: 'lfx-weekly-brief-archive-drawer',
-  imports: [DrawerModule, ButtonComponent, TagComponent, SkeletonModule],
+  imports: [DrawerModule, DrawerOverlayDirective, ButtonComponent, TagComponent, SkeletonModule],
   templateUrl: './weekly-brief-archive-drawer.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

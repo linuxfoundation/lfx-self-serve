@@ -17,6 +17,7 @@ import type {
   CampaignDeliveryType,
   CampaignIndexDoc,
   CampaignListResult,
+  CampaignPlatform,
   CampaignSavedBriefOffer,
   CampaignTab,
   ProjectContext,
@@ -586,6 +587,47 @@ describe('CampaignsComponent brief persistence', () => {
         replace: ['linkedin-ads', 'google-ads'],
         eventFields: 'incoming',
       });
+    });
+
+    // Rule 4: a refusal naming saved sections is kept for the banner's offer, and the confirmed save goes again with just
+    // those platforms in `replace`, keeping the saved event fields.
+    it('saves over the platforms a platform-exists refusal named, once confirmed', async () => {
+      persistBrief.mockReturnValueOnce(
+        of({ enabled: true, briefId: '', etag: null, created: false, approved: false, conflict: 'platform-exists', conflictPlatforms: ['google-ads'] })
+      );
+      proceed();
+      await fixture.whenStable();
+      expect(state()).toMatchObject({ status: 'error', conflict: 'platform-exists', conflictPlatforms: ['google-ads'] });
+
+      // Another writer added a section meanwhile: the next offer keeps the confirmed one beside it. A second confirm while
+      // that save is in flight sends nothing.
+      const confirmedSave = new Subject<CampaignBriefPersistResult>();
+      persistBrief.mockReturnValueOnce(confirmedSave);
+      const page = fixture.componentInstance as unknown as { onSaveOverBriefPlatforms(platforms: CampaignPlatform[]): void };
+      page.onSaveOverBriefPlatforms(['google-ads']);
+      page.onSaveOverBriefPlatforms(['google-ads']);
+      await fixture.whenStable();
+      expect(persistBrief).toHaveBeenCalledTimes(2);
+      confirmedSave.next({
+        enabled: true,
+        briefId: '',
+        etag: null,
+        created: false,
+        approved: false,
+        conflict: 'platform-exists',
+        conflictPlatforms: ['meta-ads'],
+      });
+      confirmedSave.complete();
+      // A queued save would run on the next turn of the save queue.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await fixture.whenStable();
+      expect(persistBrief).toHaveBeenCalledTimes(2);
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), null, null, false, {
+        take: ['google-ads'],
+        replace: ['google-ads'],
+        eventFields: 'base',
+      });
+      expect(state().conflictPlatforms).toEqual(['google-ads', 'meta-ads']);
     });
 
     // A merge that wrote while another Proceed for the event waited is not shown (the page holds the newer brief), but

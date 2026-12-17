@@ -27,6 +27,7 @@ import { MentorshipMentorService } from '@services/mentorship-mentor.service';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { catchError, filter, finalize, map, of, startWith, switchMap } from 'rxjs';
 
 import { SkillsPickerComponent } from '../../../../components/skills-picker/skills-picker.component';
@@ -57,7 +58,15 @@ import { MentorProfileEditDrawerService } from './mentor-profile-edit-drawer.ser
  */
 @Component({
   selector: 'lfx-mentorship-mentor-profile-edit-drawer',
-  imports: [ConfirmDialogModule, DrawerModule, ButtonComponent, RichEditorComponent, MentorProgramsSectionComponent, SkillsPickerComponent],
+  imports: [
+    ConfirmDialogModule,
+    DrawerModule,
+    DrawerOverlayDirective,
+    ButtonComponent,
+    RichEditorComponent,
+    MentorProgramsSectionComponent,
+    SkillsPickerComponent,
+  ],
   providers: [ConfirmationService, MentorRequestWithdrawService, MentorInvitationRespondService],
   templateUrl: './mentor-profile-edit-drawer.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,

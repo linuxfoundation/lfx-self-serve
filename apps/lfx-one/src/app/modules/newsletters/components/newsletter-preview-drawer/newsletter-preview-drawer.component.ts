@@ -6,13 +6,14 @@ import { ButtonComponent } from '@components/button/button.component';
 import { NewsletterShareEvent, NewsletterShareTarget } from '@lfx-one/shared/interfaces';
 import { ShareDialogService } from '@services/share-dialog.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 
 import { NewsletterPreviewComponent } from '../newsletter-preview/newsletter-preview.component';
 import { ShareButtonComponent } from '../share-button/share-button.component';
 
 @Component({
   selector: 'lfx-newsletter-preview-drawer',
-  imports: [DrawerModule, ButtonComponent, NewsletterPreviewComponent, ShareButtonComponent],
+  imports: [DrawerModule, DrawerOverlayDirective, ButtonComponent, NewsletterPreviewComponent, ShareButtonComponent],
   templateUrl: './newsletter-preview-drawer.component.html',
 })
 export class NewsletterPreviewDrawerComponent {

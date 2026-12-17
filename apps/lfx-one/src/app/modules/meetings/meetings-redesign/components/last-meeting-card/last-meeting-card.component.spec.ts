@@ -182,6 +182,9 @@ describe('LastMeetingCardComponent', () => {
     expect(organized.nativeElement.querySelector('[data-testid="meetings-home-attendance-label"]')?.textContent?.trim()).toBe('6 of 8 attended · 75%');
     expect(organized.nativeElement.querySelector('[data-testid="meetings-home-attendance-poor"]')).toBeNull();
     expect(query(other, 'meetings-home-last-card-attendance')).toBeNull();
+
+    const hidden = await render({ row: rowOf(buildMeeting({ attendance_summary: { invited: 8, attended: 6 } })), summary: null, hideAttendance: true });
+    expect(query(hidden, 'meetings-home-last-card-attendance')).toBeNull();
   });
 
   it('opens the details drawer on a card or title click, keeping the title a link to the meeting page', async () => {

@@ -26,6 +26,7 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { ORG_LF_MAINTAINER_ROLES_LABEL, ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION } from '@lfx-one/shared/constants';
 import type { OrgMembershipProject } from '@lfx-one/shared/interfaces';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { TooltipModule } from 'primeng/tooltip';
 import { catchError, finalize, of, switchMap } from 'rxjs';
 
@@ -39,7 +40,7 @@ type OrgMembershipProjectVm = OrgMembershipProject & { link: string[] };
  */
 @Component({
   selector: 'lfx-membership-projects-drawer',
-  imports: [ReactiveFormsModule, RouterLink, DrawerModule, InputTextComponent, DecimalPipe, TooltipModule],
+  imports: [ReactiveFormsModule, RouterLink, DrawerModule, DrawerOverlayDirective, InputTextComponent, DecimalPipe, TooltipModule],
   templateUrl: './membership-projects-drawer.component.html',
 })
 export class MembershipProjectsDrawerComponent {

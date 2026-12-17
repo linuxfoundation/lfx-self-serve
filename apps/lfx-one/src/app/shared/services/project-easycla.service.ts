@@ -7,7 +7,17 @@ import { computed, inject, Injectable, PLATFORM_ID, Signal, signal } from '@angu
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_ACCESS_CACHE_MS, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { ProjectClaAccess, ProjectClaCachedAccess, ProjectClaGroupDetail, ProjectClaGroupList } from '@lfx-one/shared/interfaces';
+import type {
+  ProjectClaAccess,
+  ProjectClaCachedAccess,
+  ProjectClaGroupDetail,
+  ProjectClaGroupList,
+  ProjectGithubOrganization,
+  ProjectGithubOrganizationCreate,
+  ProjectGithubOrganizationConfig,
+  ProjectGithubOrganizationList,
+  ProjectGithubRepositoriesEnforce,
+} from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
 
 import { FeatureFlagService } from './feature-flag.service';
@@ -59,6 +69,42 @@ export class ProjectEasyclaService {
 
   public getClaGroup(projectUid: string, claGroupId: string): Observable<ProjectClaGroupDetail> {
     return this.http.get<ProjectClaGroupDetail>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}`);
+  }
+
+  public listGithubOrganizations(projectUid: string): Observable<ProjectGithubOrganizationList> {
+    return this.http.get<ProjectGithubOrganizationList>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/organizations`);
+  }
+
+  public addGithubOrganization(projectUid: string, organizationName: string): Observable<ProjectGithubOrganization> {
+    const body: ProjectGithubOrganizationCreate = { organizationName };
+    return this.http.post<ProjectGithubOrganization>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/organizations`, body);
+  }
+
+  public enforceGithubRepositories(projectUid: string, claGroupId: string, body: ProjectGithubRepositoriesEnforce): Observable<void> {
+    return this.http.post<void>(
+      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/github/repositories`,
+      body
+    );
+  }
+
+  public unenforceGithubRepository(projectUid: string, repositoryId: string): Observable<void> {
+    return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/repositories/${encodeURIComponent(repositoryId)}`);
+  }
+
+  public updateGithubOrganizationConfig(
+    projectUid: string,
+    claGroupId: string,
+    organizationName: string,
+    config: ProjectGithubOrganizationConfig
+  ): Observable<void> {
+    return this.http.put<void>(
+      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/github/organizations/${encodeURIComponent(organizationName)}/config`,
+      config
+    );
+  }
+
+  public disassociateGithubOrganization(projectUid: string, organizationName: string): Observable<void> {
+    return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/organizations/${encodeURIComponent(organizationName)}`);
   }
 
   private initMenuEntryVisible(): Signal<boolean> {

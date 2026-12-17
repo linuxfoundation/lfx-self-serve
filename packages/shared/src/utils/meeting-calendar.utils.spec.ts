@@ -704,6 +704,24 @@ describe('expandRecurrenceDates', () => {
     });
   });
 
+  describe('in-progress occurrence lower bound', () => {
+    it('keeps an occurrence that started recently but has not ended yet', () => {
+      // Daily at 11:45 UTC; NOW is 12:00, duration is 30 minutes, so today's occurrence
+      // (started 15 minutes ago) is still running and must not be dropped.
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1 } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-09-01T11:45:00Z', recurrence, 30, [], NOW);
+      expect(results.some((r) => r.start_time === '2026-10-01T11:45:00.000Z')).toBe(true);
+    });
+
+    it('drops an occurrence once it has fully ended', () => {
+      // Same series, but a 10-minute duration means today's 11:45 occurrence ended at 11:55,
+      // before NOW (12:00) — it should not appear.
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1 } as MeetingRecurrence;
+      const results = expandRecurrenceDates('2026-09-01T11:45:00Z', recurrence, 10, [], NOW);
+      expect(results.some((r) => r.start_time === '2026-10-01T11:45:00.000Z')).toBe(false);
+    });
+  });
+
   describe('cancelled occurrences', () => {
     it('filters out cancelled occurrence ids', () => {
       const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1, end_date_time: '2026-10-05T10:00:00Z' } as MeetingRecurrence;
@@ -720,6 +738,24 @@ describe('expandRecurrenceDates', () => {
       const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1, end_times: 5 } as MeetingRecurrence;
       const results = expandRecurrenceDates('2026-10-01T10:00:00Z', recurrence, 60, [], NOW);
       expect(results.length).toBeLessThanOrEqual(5);
+    });
+
+    it('does not admit an extra trailing date once a past occurrence is accounted for', () => {
+      // Daily series starting Dec 16 10:00 UTC, end_times: 2, evaluated Dec 17 09:00 UTC.
+      // The Dec 16 occurrence already happened, so only Dec 17 should remain — not Dec 17 AND Dec 18.
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.DAILY, repeat_interval: 1, end_times: 2 } as MeetingRecurrence;
+      const now = new Date('2026-12-17T09:00:00Z');
+      const results = expandRecurrenceDates('2026-12-16T10:00:00Z', recurrence, 60, [], now);
+      expect(results.map((r) => r.start_time)).toEqual(['2026-12-17T10:00:00.000Z']);
+    });
+
+    it('does not undercount a monthly series older than 24 intervals', () => {
+      // Monthly series on the 15th starting Jan 2024, end_times: 30, evaluated June 2026 — 29
+      // months have already elapsed, so only the June 15 occurrence (the 30th) should remain.
+      const recurrence: MeetingRecurrence = { type: RecurrenceType.MONTHLY, repeat_interval: 1, monthly_day: 15, end_times: 30 } as MeetingRecurrence;
+      const now = new Date('2026-06-10T09:00:00Z');
+      const results = expandRecurrenceDates('2024-01-15T10:00:00Z', recurrence, 60, [], now);
+      expect(results.map((r) => r.start_time)).toEqual(['2026-06-15T10:00:00.000Z']);
     });
   });
 

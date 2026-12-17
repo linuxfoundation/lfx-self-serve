@@ -98,6 +98,8 @@ import {
   merge,
   Observable,
   of,
+  scan,
+  startWith,
   switchMap,
   take,
   tap,
@@ -1910,18 +1912,33 @@ export class CommitteeViewComponent {
     // Meetings tab. `combineLatest` needs both sources before it emits, so the counter's replayed
     // value is folded into the first fetch rather than doubling it — including on a mount that comes
     // after earlier saves, where the replay is already non-zero.
+    // A meetings refresh (a delete or cancel from a meetings-home menu) reloads quietly once the group's list has loaded.
+    const refreshCount$ = this.userService.meetingsRefresh$.pipe(
+      scan((count) => count + 1, 0),
+      startWith(0)
+    );
+    let loadedUid: string | null = null;
+    let lastRefresh = 0;
     return toSignal(
-      combineLatest([committeeUid$, toObservable(this.composer.saveCount)]).pipe(
-        switchMap(([uid]) => {
-          this.meetingsLoading.set(true);
+      combineLatest([committeeUid$, toObservable(this.composer.saveCount), refreshCount$]).pipe(
+        switchMap(([uid, , refresh]) => {
+          const quiet = loadedUid === uid && refresh !== lastRefresh;
+          lastRefresh = refresh;
+          if (!quiet) {
+            loadedUid = null;
+            this.meetingsLoading.set(true);
+          }
           // Not skip_registrants: this list is now shared with the Meetings tab, which needs
           // full registrant data on each meeting (see committee-meetings.component.ts).
           return this.meetingService.getMeetingsByCommittee(uid).pipe(
+            tap(() => (loadedUid = uid)),
             catchError((err) => {
               console.error('Failed to load committee meetings:', err);
               return of([]);
             }),
-            finalize(() => this.meetingsLoading.set(false))
+            finalize(() => {
+              if (!quiet) this.meetingsLoading.set(false);
+            })
           );
         })
       ),

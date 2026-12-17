@@ -296,6 +296,361 @@ describe('ProjectClaService', () => {
     });
   });
 
+  describe('listGithubOrganizations (#6711)', () => {
+    it('asks EasyCLA for the project’s organizations with the user token and maps them', async () => {
+      gatewayFetch.mockResolvedValue({
+        list: [
+          {
+            github_organization_name: 'synthetic-org',
+            connection_status: 'connected',
+            auto_enabled: true,
+            branchProtectionEnabled: true,
+            installationURL: 'https://github.com/organizations/synthetic-org/settings/installations/1',
+            repositories: [{ repository_name: 'synthetic-org/one' }, { repository_name: 'synthetic-org/two' }],
+          },
+          { github_organization_name: 'pending-org', connection_status: 'no_connection' },
+        ],
+      });
+
+      const organizations = await service.listGithubOrganizations(req(), PROJECT_SFID);
+
+      const [, url, options] = gatewayFetch.mock.calls[0];
+      expect(url).toBe(`https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/github/organizations`);
+      expect(options.method).toBeUndefined();
+      expect(options.bearerToken).toBeUndefined();
+      expect(options.bypassCache).toBe(true);
+      expect(organizations).toEqual([
+        {
+          organizationName: 'synthetic-org',
+          installed: true,
+          connectionStatus: 'connected',
+          autoEnabled: true,
+          autoEnabledClaGroupId: '',
+          autoEnabledClaGroupName: '',
+          branchProtectionEnabled: true,
+          repositoryCount: 2,
+          configureUrl: 'https://github.com/organizations/synthetic-org/settings/installations/1',
+          repositories: [
+            expect.objectContaining({ name: 'synthetic-org/one', ownership: 'available' }),
+            expect.objectContaining({ name: 'synthetic-org/two', ownership: 'available' }),
+          ],
+        },
+        {
+          organizationName: 'pending-org',
+          installed: false,
+          connectionStatus: 'no_connection',
+          autoEnabled: false,
+          autoEnabledClaGroupId: '',
+          autoEnabledClaGroupName: '',
+          branchProtectionEnabled: false,
+          repositoryCount: 0,
+          configureUrl: null,
+          repositories: [],
+        },
+      ]);
+    });
+
+    it.each([
+      ['connection_failure', true],
+      ['partial_connection', true],
+      ['no_connection', false],
+      [undefined, false],
+      ['unexpected', false],
+    ])('reads connection status %j as installed: %s', async (status, installed) => {
+      gatewayFetch.mockResolvedValue({ list: [{ github_organization_name: 'synthetic-org', connection_status: status }] });
+
+      const [organization] = await service.listGithubOrganizations(req(), PROJECT_SFID);
+
+      expect(organization.installed).toBe(installed);
+    });
+
+    it('reads as the impersonated user while impersonating', async () => {
+      isImpersonating.mockReturnValue(true);
+      gatewayFetch.mockResolvedValue({ list: [] });
+
+      await service.listGithubOrganizations(req(), PROJECT_SFID);
+
+      expect(gatewayFetch.mock.calls[0][2].bearerToken).toBe('v2-token');
+    });
+
+    it('treats an empty answer as no organizations', async () => {
+      gatewayFetch.mockResolvedValue(null);
+      await expect(service.listGithubOrganizations(req(), PROJECT_SFID)).resolves.toEqual([]);
+    });
+
+    it.each([
+      ['an envelope with no list', {}],
+      ['an organization with no name', { list: [{ connection_status: 'connected' }] }],
+      ['an organization that is not an object', { list: ['synthetic-org'] }],
+      ['repositories that are not an array', { list: [{ github_organization_name: 'synthetic-org', repositories: {} }] }],
+      ['a repository that is not an object', { list: [{ github_organization_name: 'synthetic-org', repositories: ['synthetic-org/one'] }] }],
+      ['a repository with no name', { list: [{ github_organization_name: 'synthetic-org', repositories: [{ repository_id: 'r-nameless', enabled: true }] }] }],
+    ])('answers 502 EASYCLA_UNAVAILABLE for %s', async (_case, answer) => {
+      gatewayFetch.mockResolvedValue(answer);
+      await expect(service.listGithubOrganizations(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+    });
+
+    it('maps an EasyCLA 403 to EASYCLA_FORBIDDEN', async () => {
+      gatewayFetch.mockRejectedValue(upstreamError(403));
+      await expect(service.listGithubOrganizations(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+    });
+  });
+
+  describe('addGithubOrganization (#6711)', () => {
+    it('posts the organization with auto-enable and branch protection off, as PCC does, with the user’s own token', async () => {
+      gatewayFetch.mockResolvedValue({ organizationName: 'synthetic-org', organizationInstallationID: 0, autoEnabled: false });
+
+      const organization = await service.addGithubOrganization(req(), PROJECT_SFID, 'synthetic-org');
+
+      const [, url, options] = gatewayFetch.mock.calls[0];
+      expect(url).toBe(`https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/github/organizations`);
+      expect(options.method).toBe('POST');
+      expect(options.body).toEqual({ organizationName: 'synthetic-org', autoEnabled: false, branchProtectionEnabled: false });
+      expect(options.bearerToken).toBeUndefined();
+      expect(organization).toEqual({
+        organizationName: 'synthetic-org',
+        installed: false,
+        connectionStatus: 'no_connection',
+        autoEnabled: false,
+        autoEnabledClaGroupId: '',
+        autoEnabledClaGroupName: '',
+        branchProtectionEnabled: false,
+        repositoryCount: 0,
+        configureUrl: null,
+        repositories: [],
+      });
+    });
+
+    it('reads an organization the app is already installed on as installed', async () => {
+      gatewayFetch.mockResolvedValue({ organizationName: 'synthetic-org', organizationInstallationID: 42 });
+
+      await expect(service.addGithubOrganization(req(), PROJECT_SFID, 'synthetic-org')).resolves.toMatchObject({
+        installed: true,
+        connectionStatus: 'connected',
+      });
+    });
+
+    it('relays EasyCLA’s message when it rejects the name', async () => {
+      gatewayFetch.mockRejectedValue(upstreamError(400, '{"code":"400","message":"github organization name not found"}'));
+
+      await expect(service.addGithubOrganization(req(), PROJECT_SFID, 'synthetic-org')).rejects.toMatchObject({
+        statusCode: 400,
+        code: PROJECT_CLA_ERROR_CODES.rejected,
+        clientMessage: 'github organization name not found',
+      });
+    });
+
+    it('relays a 409 conflict as a rejection', async () => {
+      gatewayFetch.mockRejectedValue(upstreamError(409, '{"code":"409","message":"github organization already exists"}'));
+
+      await expect(service.addGithubOrganization(req(), PROJECT_SFID, 'synthetic-org')).rejects.toMatchObject({
+        statusCode: 409,
+        code: PROJECT_CLA_ERROR_CODES.rejected,
+      });
+    });
+  });
+
+  describe('GitHub repositories in the organization list (#6711)', () => {
+    const OTHER_SFID = 'a0900000000OtherAA';
+
+    it('maps each repository and never sends another project’s id', async () => {
+      gatewayFetch.mockResolvedValue({
+        list: [
+          {
+            github_organization_name: 'synthetic-org',
+            connection_status: 'partial_connection',
+            autoEnableCLAGroupID: CLA_GROUP_ID,
+            autoEnabledCLAGroupName: 'Synthetic CLA Group',
+            repositories: [
+              { repository_id: '', repository_github_id: 101, repository_name: 'synthetic-org/free', enabled: false, connection_status: 'connected' },
+              {
+                repository_id: 'r-here',
+                repository_github_id: 102,
+                repository_name: 'synthetic-org/here',
+                enabled: true,
+                cla_group_id: CLA_GROUP_ID,
+                project_id: PROJECT_SFID,
+                connection_status: 'connected',
+              },
+              {
+                repository_id: 'r-elsewhere',
+                repository_github_id: 103,
+                repository_name: 'synthetic-org/elsewhere',
+                enabled: true,
+                cla_group_id: 'another-group',
+                project_id: OTHER_SFID,
+                connection_status: 'connected',
+              },
+              {
+                repository_id: 'r-gone',
+                repository_name: 'synthetic-org/gone',
+                enabled: true,
+                project_id: PROJECT_SFID,
+                connection_status: 'connection_failure',
+              },
+            ],
+          },
+        ],
+      });
+
+      const [organization] = await service.listGithubOrganizations(req(), PROJECT_SFID);
+
+      expect(organization.autoEnabledClaGroupId).toBe(CLA_GROUP_ID);
+      expect(organization.autoEnabledClaGroupName).toBe('Synthetic CLA Group');
+      expect(organization.repositoryCount).toBe(4);
+      expect(organization.repositories).toEqual([
+        { repositoryId: '', githubId: '101', name: 'synthetic-org/free', enforced: false, reachable: true, ownership: 'available', claGroupId: null },
+        {
+          repositoryId: 'r-here',
+          githubId: '102',
+          name: 'synthetic-org/here',
+          enforced: true,
+          reachable: true,
+          ownership: 'this-project',
+          claGroupId: CLA_GROUP_ID,
+        },
+        {
+          repositoryId: 'r-elsewhere',
+          githubId: '103',
+          name: 'synthetic-org/elsewhere',
+          enforced: true,
+          reachable: true,
+          ownership: 'other-project',
+          claGroupId: null,
+        },
+        { repositoryId: 'r-gone', githubId: '', name: 'synthetic-org/gone', enforced: true, reachable: false, ownership: 'this-project', claGroupId: null },
+      ]);
+      expect(JSON.stringify(organization)).not.toContain(OTHER_SFID);
+    });
+
+    it.each([
+      ['https://github.com/organizations/synthetic-org/settings/installations/7', 'https://github.com/organizations/synthetic-org/settings/installations/7'],
+      ['http://github.com/organizations/synthetic-org/settings/installations/7', null],
+      ['https://github.com.example.org/settings', null],
+      ['javascript:alert(1)', null],
+      ['not a url', null],
+      [null, null],
+    ])('keeps the configure address %j only as a github.com https address', async (installationURL, expected) => {
+      gatewayFetch.mockResolvedValue({ list: [{ github_organization_name: 'synthetic-org', connection_status: 'connected', installationURL }] });
+
+      const [organization] = await service.listGithubOrganizations(req(), PROJECT_SFID);
+
+      expect(organization.configureUrl).toBe(expected);
+    });
+  });
+
+  describe('GitHub writes (#6711)', () => {
+    const ORG_URL = `https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/github/organizations`;
+    const REPO_URL = `https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/github/repositories`;
+
+    it('enforces repositories for the CLA Group in one request', async () => {
+      gatewayFetch.mockResolvedValue({ list: [] });
+
+      await service.enforceGithubRepositories(req(), PROJECT_SFID, CLA_GROUP_ID, 'synthetic-org', ['101', '102']);
+
+      const [, url, options] = gatewayFetch.mock.calls[0];
+      expect(url).toBe(REPO_URL);
+      expect(options.method).toBe('POST');
+      expect(options.body).toEqual({ github_organization_name: 'synthetic-org', cla_group_id: CLA_GROUP_ID, repository_github_ids: ['101', '102'] });
+      expect(options.bearerToken).toBeUndefined();
+    });
+
+    it('unenforces one repository by its EasyCLA id', async () => {
+      gatewayFetch.mockResolvedValue(null);
+
+      await service.unenforceGithubRepository(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+      expect(gatewayFetch.mock.calls[0][1]).toBe(`${REPO_URL}/${CLA_GROUP_ID}`);
+      expect(gatewayFetch.mock.calls[0][2].method).toBe('DELETE');
+    });
+
+    describe('updateGithubOrganizationConfig', () => {
+      const OTHER_GROUP = 'another-group';
+
+      function listWith(organization: Record<string, unknown>): unknown {
+        return { list: [{ github_organization_name: 'Synthetic-Org', connection_status: 'connected', ...organization }] };
+      }
+
+      it('points auto-enable at the CLA Group when it is turned on, accepting an empty answer', async () => {
+        gatewayFetch.mockResolvedValueOnce(listWith({ auto_enabled: false, autoEnableCLAGroupID: OTHER_GROUP })).mockResolvedValueOnce(null);
+
+        await service.updateGithubOrganizationConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 'synthetic-org', { autoEnabled: true, branchProtectionEnabled: false });
+
+        const [, url, options] = gatewayFetch.mock.calls[1];
+        expect(url).toBe(`${ORG_URL}/Synthetic-Org/config`);
+        expect(options.method).toBe('PUT');
+        expect(options.body).toEqual({ autoEnabled: true, autoEnabledClaGroupID: CLA_GROUP_ID, branchProtectionEnabled: false });
+        expect(options.acceptEmptyBody).toBe(true);
+      });
+
+      it.each([
+        ['auto-enable stays on', true],
+        ['auto-enable is turned off', false],
+      ])('keeps the existing auto-enable group when %s', async (_case, autoEnabled) => {
+        gatewayFetch.mockResolvedValueOnce(listWith({ auto_enabled: true, autoEnableCLAGroupID: OTHER_GROUP })).mockResolvedValueOnce(null);
+
+        await service.updateGithubOrganizationConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 'synthetic-org', { autoEnabled, branchProtectionEnabled: true });
+
+        expect(gatewayFetch.mock.calls[1][2].body).toEqual({ autoEnabled, autoEnabledClaGroupID: OTHER_GROUP, branchProtectionEnabled: true });
+      });
+
+      it('answers 404 without writing for an organization the project does not have', async () => {
+        gatewayFetch.mockResolvedValueOnce({ list: [] });
+
+        await expect(
+          service.updateGithubOrganizationConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 'unknown-org', { autoEnabled: true, branchProtectionEnabled: false })
+        ).rejects.toMatchObject({ statusCode: 404 });
+        expect(gatewayFetch).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('relays EasyCLA’s message when it rejects an enforce', async () => {
+      gatewayFetch.mockRejectedValue(upstreamError(400, '{"code":"400","message":"repository not enrolled"}'));
+
+      await expect(service.enforceGithubRepositories(req(), PROJECT_SFID, CLA_GROUP_ID, 'synthetic-org', ['101'])).rejects.toMatchObject({
+        statusCode: 400,
+        code: PROJECT_CLA_ERROR_CODES.rejected,
+        clientMessage: 'repository not enrolled',
+      });
+    });
+
+    describe('disassociateGithubOrganization', () => {
+      function listWith(repositories: unknown[]): unknown {
+        return { list: [{ github_organization_name: 'Synthetic-Org', connection_status: 'connected', repositories }] };
+      }
+
+      it('deletes an organization with no enforced repository, by its listed name', async () => {
+        gatewayFetch.mockResolvedValueOnce(listWith([{ repository_name: 'Synthetic-Org/one', enabled: false }])).mockResolvedValueOnce(null);
+
+        await service.disassociateGithubOrganization(req(), PROJECT_SFID, 'synthetic-org');
+
+        expect(gatewayFetch.mock.calls[0][2].bypassCache).toBe(true);
+        expect(gatewayFetch.mock.calls[1][1]).toBe(`${ORG_URL}/Synthetic-Org`);
+        expect(gatewayFetch.mock.calls[1][2].method).toBe('DELETE');
+      });
+
+      it.each([
+        ['this project', PROJECT_SFID],
+        ['another project', 'a0900000000OtherAA'],
+      ])('answers 409 without deleting while a repository is enforced by %s', async (_case, projectId) => {
+        gatewayFetch.mockResolvedValueOnce(listWith([{ repository_name: 'Synthetic-Org/one', enabled: true, project_id: projectId }]));
+
+        await expect(service.disassociateGithubOrganization(req(), PROJECT_SFID, 'synthetic-org')).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories,
+        });
+        expect(gatewayFetch).toHaveBeenCalledTimes(1);
+      });
+
+      it('answers 404 for an organization the project does not have', async () => {
+        gatewayFetch.mockResolvedValueOnce(listWith([]));
+
+        await expect(service.disassociateGithubOrganization(req(), PROJECT_SFID, 'unknown-org')).rejects.toMatchObject({ statusCode: 404 });
+        expect(gatewayFetch).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
   describe('toProjectClaError', () => {
     it.each([
       [401, 403, PROJECT_CLA_ERROR_CODES.forbidden],

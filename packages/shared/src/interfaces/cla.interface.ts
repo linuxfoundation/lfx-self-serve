@@ -7,6 +7,7 @@ import type { UiBadgeTone } from './uikit.interface';
 
 import type {
   CLA_MANAGER_REQUEST_TYPES,
+  GITHUB_CONNECTION_STATUSES,
   ORG_CLA_APPROVAL_CRITERIA,
   ORG_CLA_DESIGNEE_NOMINATION_OUTCOMES,
   ORG_CLA_DESIGNEE_REFUSALS,
@@ -1533,6 +1534,98 @@ export interface ProjectClaGroupDetail extends ProjectClaGroup {
 export interface ProjectClaGroupList {
   projectUid: string;
   claGroups: ProjectClaGroup[];
+}
+
+export type ProjectGithubConnectionStatus = (typeof GITHUB_CONNECTION_STATUSES)[number];
+
+export type ProjectGithubRepositoryOwnership = 'available' | 'this-project' | 'other-project';
+
+export interface ProjectGithubRepository {
+  repositoryId: string;
+  githubId: string;
+  name: string;
+  enforced: boolean;
+  reachable: boolean;
+  ownership: ProjectGithubRepositoryOwnership;
+  claGroupId: string | null;
+}
+
+export interface ProjectGithubOrganization {
+  organizationName: string;
+  installed: boolean;
+  connectionStatus: ProjectGithubConnectionStatus;
+  autoEnabled: boolean;
+  autoEnabledClaGroupId: string;
+  autoEnabledClaGroupName: string;
+  branchProtectionEnabled: boolean;
+  repositoryCount: number;
+  configureUrl: string | null;
+  repositories: ProjectGithubRepository[];
+}
+
+export interface ProjectGithubOrganizationList {
+  projectUid: string;
+  organizations: ProjectGithubOrganization[];
+}
+
+export interface ProjectGithubOrganizationCreate {
+  organizationName: string;
+}
+
+export type ProjectGithubOrganizationRowState = 'installed' | 'not-installed' | 'unreadable';
+
+export interface ProjectGithubOrganizationRow extends ProjectGithubOrganization {
+  rowState: ProjectGithubOrganizationRowState;
+  repositoryLabel: string;
+  installLabel: string;
+}
+
+export interface ProjectGithubOrganizationsReadyState {
+  kind: 'ready';
+  organizations: ProjectGithubOrganization[];
+  canCreate: boolean;
+  canEnforce: boolean;
+  canDisassociate: boolean;
+}
+
+export type ProjectGithubOrganizationsState = { kind: 'loading' } | { kind: 'no-access' } | { kind: 'unavailable' } | ProjectGithubOrganizationsReadyState;
+
+export interface ProjectGithubRepositoriesEnforce {
+  organizationName: string;
+  githubIds: string[];
+}
+
+export interface ProjectGithubOrganizationConfig {
+  autoEnabled: boolean;
+  branchProtectionEnabled: boolean;
+}
+
+export type ProjectGithubRepositoryRowState = 'enforceable' | 'enforced' | 'locked' | 'unreachable';
+
+export interface ProjectGithubRepositoryRow extends ProjectGithubRepository {
+  rowState: ProjectGithubRepositoryRowState;
+  lockReason: string;
+  url: string;
+  switchLabel: string;
+}
+
+export interface ProjectGithubEnforceAllPlan {
+  enforceGithubIds: string[];
+  unenforceRepositoryIds: string[];
+  allEnforced: boolean;
+  disabled: boolean;
+}
+
+export interface ProjectGithubOrgSettingsDialogData {
+  organizationName: string;
+  config: ProjectGithubOrganizationConfig;
+  save: (config: ProjectGithubOrganizationConfig) => Observable<void>;
+}
+
+export interface ProjectGithubInstallInstructionsInput {
+  organizationName: string;
+  projectName: string;
+  appUrl: string;
 }
 
 export type ProjectClaPermissionKey =

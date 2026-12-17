@@ -16,6 +16,7 @@ import type {
 import { isMailtoSafeEmail, orgKeyContactRolePillClass, orgPersonCodeCount } from '@lfx-one/shared/utils';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { TooltipModule } from 'primeng/tooltip';
 
 const compareLabels = (a: string, b: string): number => a.localeCompare(b, undefined, { sensitivity: 'base' });
@@ -23,7 +24,7 @@ const compareLabels = (a: string, b: string): number => a.localeCompare(b, undef
 /** Shared Org Lens person-detail drawer — opened via PersonDetailDrawerService (LFXV2-2195). */
 @Component({
   selector: 'lfx-person-detail-drawer',
-  imports: [DatePipe, DecimalPipe, DrawerModule, TooltipModule],
+  imports: [DatePipe, DecimalPipe, DrawerModule, DrawerOverlayDirective, TooltipModule],
   templateUrl: './person-detail-drawer.component.html',
 })
 export class PersonDetailDrawerComponent implements OnDestroy {

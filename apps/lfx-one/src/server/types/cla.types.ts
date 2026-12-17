@@ -772,3 +772,35 @@ export interface EasyClaTemplate {
   ID?: string;
   Name?: string;
 }
+
+export interface EasyClaProjectGithubRepository {
+  repository_id?: string;
+  repository_github_id?: number;
+  repository_name?: string;
+  cla_group_id?: string;
+  project_id?: string;
+  enabled?: boolean;
+  connection_status?: string;
+}
+
+export interface EasyClaProjectGithubOrganization {
+  github_organization_name?: string;
+  connection_status?: string;
+  auto_enabled?: boolean;
+  autoEnableCLAGroupID?: string;
+  autoEnabledCLAGroupName?: string;
+  branchProtectionEnabled?: boolean;
+  installationURL?: string | null;
+  repositories?: EasyClaProjectGithubRepository[] | null;
+}
+
+export interface EasyClaProjectGithubOrganizationList {
+  list?: EasyClaProjectGithubOrganization[];
+}
+
+export interface EasyClaGithubOrganization {
+  organizationName?: string;
+  organizationInstallationID?: number;
+  autoEnabled?: boolean;
+  branchProtectionEnabled?: boolean;
+}

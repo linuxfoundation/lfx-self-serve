@@ -34,13 +34,26 @@ async function openFilePage(page: Page, answer?: TaskFileAnswer): Promise<void> 
 
 test.describe('Task file page — structure', () => {
   test('announces the downloaded state as a polite status with a Download again button', async ({ page }) => {
-    await openFilePage(page);
+    // A file browsers cannot show, so the page downloads it rather than replacing itself with it.
+    await openFilePage(page, { contentType: 'application/msword', fileName: 'resume.doc' });
 
     const state = page.getByTestId('mentorship-task-file-downloaded');
     await expect(state).toBeVisible({ timeout: MENTOR_PAGE_LOAD_TIMEOUT });
     await expect(state).toHaveAttribute('role', 'status');
     await expect(state).toHaveAttribute('aria-live', 'polite');
     await expect(state.getByRole('button')).toBeVisible();
+  });
+
+  test('announces the opened fallback as a polite status with a Download button', async ({ page }) => {
+    // The e2e browsers save a PDF rather than show it, so the page stays on its Download fallback.
+    await openFilePage(page);
+
+    const state = page.getByTestId('mentorship-task-file-opened');
+    await expect(state).toBeVisible({ timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    await expect(state).toHaveAttribute('role', 'status');
+    await expect(state).toHaveAttribute('aria-live', 'polite');
+    await expect(state.getByRole('button')).toBeVisible();
+    await expect(state.getByTestId('mentorship-task-file-opened-message')).toHaveAttribute('data-dd-privacy', 'mask');
   });
 
   for (const [status, testId] of [

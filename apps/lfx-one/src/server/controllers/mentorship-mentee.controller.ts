@@ -102,7 +102,8 @@ export class MentorshipMenteeController {
 
   // POST /api/mentorship/mentee/applications/:applicationId/completion-letter  (no body) -> 204
   // Auth: logged-in user required (401 otherwise). Upstream sends the letter only for the caller's own
-  // graduated mentee application (404 / 409 otherwise) and answers 503 when the send fails; all pass through.
+  // graduated mentee application (404 / 409 otherwise), refuses a repeat within its cooldown (429) and
+  // answers 5xx when the send fails; all pass through with upstream's message.
   public async sendMenteeCompletionLetter(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'send_mentorship_mentee_completion_letter');
 

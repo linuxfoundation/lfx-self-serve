@@ -11,6 +11,8 @@ import { ProjectStage } from '@lfx-one/shared/enums';
 import type { ProjectClaAccess, ProjectClaGroupDetail, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
+import { UserService } from '@services/user.service';
+import { DialogService } from 'primeng/dynamicdialog';
 import { NEVER, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -96,6 +98,8 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
           useValue: { activeProject, activeContextUid, activeProjectStageResolved, activeProjectStage, refreshActiveProject },
         },
         { provide: ProjectEasyclaService, useValue: { getAccess, getClaGroup, refreshAccess } },
+        { provide: UserService, useValue: { impersonating: signal(false) } },
+        { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: PLATFORM_ID, useValue: 'browser' },
       ],
     }).compileComponents();
@@ -194,8 +198,8 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     await harness.fixture.whenStable();
     harness.detectChanges();
 
-    expect(query('project-cla-group-detail-tab-projects')?.getAttribute('aria-selected')).toBe('true');
-    expect(TestBed.inject(Router).url).toBe(`${DETAIL_URL}?tab=projects&project=synthetic-project`);
+    expect(query('project-cla-group-detail-tab-repositories')?.getAttribute('aria-selected')).toBe('true');
+    expect(TestBed.inject(Router).url).toBe(`${DETAIL_URL}?tab=repositories&project=synthetic-project`);
   });
 
   it('opens on the Template tab from the address', async () => {
@@ -223,7 +227,20 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     await render();
 
     const labels = Array.from(harness.routeNativeElement?.querySelectorAll('button') ?? []).map((button) => button.textContent?.replace(/\s+/g, ' ').trim());
-    expect(labels).toEqual(['Projects 2', 'Template']);
+    expect(labels).toEqual(['Projects 2', 'Template', 'Repositories']);
+  });
+
+  it('opens the Repositories tab with the project’s GitHub organizations, and keeps it in the address (#6711)', async () => {
+    await render();
+
+    query('project-cla-group-detail-tab-repositories')?.click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(TestBed.inject(Router).url).toBe(`${DETAIL_URL}?tab=repositories&project=synthetic-project`);
+    expect(query('project-cla-group-detail-panel-repositories')).not.toBeNull();
+    expect(query('project-github-orgs')).not.toBeNull();
+    expect(query('project-cla-group-detail-panel-template')).toBeNull();
   });
 
   it.each([

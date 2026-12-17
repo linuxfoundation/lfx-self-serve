@@ -3,9 +3,9 @@ title: Mentorship FAQ
 description: Common questions about LFX Mentorship for mentees, mentors and Program Admins in LFX Self Serve.
 audience: [all]
 product_area: Mentorship
-tags: [faq, mentorship, mentee, mentor, program-admin, applications, tasks]
+tags: [faq, mentorship, mentee, mentor, program-admin, applications, tasks, contact]
 last_generated: 2026-10-26
-last_updated: 2026-12-05
+last_updated: 2026-12-17
 intercom_collection: Mentorship
 ---
 
@@ -50,6 +50,10 @@ Not yourself. Ask a Program Admin of the program: they can re-open the applicati
 
 Find the program at [mentorship.linuxfoundation.org](https://mentorship.linuxfoundation.org) and select **Apply to This Program**. That brings you back into LFX Self Serve with the program and term already set.
 
+### How do I contact my mentors or Program Admin?
+
+Once you are accepted, and after you graduate, choose **Contact Mentors/Admin** on the program's card in your mentee overview. Pick **Program Admin**, your mentors, or both, and send your message. They get it by email and reply to your email address directly; no email address is shown to you. See [Contact your mentors or Program Admin](../mentee-overview/#contact-your-mentors-or-program-admin).
+
 ## For mentors
 
 ### How do I join a program?
@@ -72,6 +76,10 @@ No, mentors cannot accept or decline applications. Mentors review applicants, se
 ### How do I contact my mentees?
 
 Select the envelope icon on the mentee's row, on **Applicants** or **Mentees**, to open an email to them in your mail app (see [Contact a mentee](../mentor-program-detail/#contact-a-mentee)). Program Admins use **Contact Mentee** in the row's actions menu, or **Download By Status** for many mentees' email addresses at once (see [Export Mentees](../export-mentees/)).
+
+### How do I answer a message from a mentee?
+
+An accepted or graduated mentee can message their mentors and Program Admin from LFX Self Serve, and you get it by email. That email can't be replied to: email the mentee at the address it shows. See [Messages from mentees](../mentor-program-detail/#messages-from-mentees) for mentors, and the same section of [Review Applications and Decide](../review-applications/#messages-from-mentees) for Program Admins.
 
 ### Who can see my reviewer note?
 
@@ -125,7 +133,7 @@ Open the program and select **Hide Program** from the **⋯** menu. Only an appr
 
 ### How do I contact support?
 
-Use the support chat button at the bottom right of any LFX Self Serve page.
+Use the support chat button at the bottom right of LFX Self Serve pages. It steps aside while a side panel is open and comes back when you close it.
 
 ### How do I report a problem with someone's behavior?
 

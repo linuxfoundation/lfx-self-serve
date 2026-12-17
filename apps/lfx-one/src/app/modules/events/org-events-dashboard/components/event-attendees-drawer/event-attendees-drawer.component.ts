@@ -7,6 +7,7 @@ import { Component, computed, inject, input, model, signal } from '@angular/core
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 import { InputTextModule } from 'primeng/inputtext';
 import { catchError, finalize, of, skip, switchMap } from 'rxjs';
 
@@ -19,7 +20,7 @@ import { computePersonInitials } from '@shared/utils/person-avatar.util';
 
 @Component({
   selector: 'lfx-event-attendees-drawer',
-  imports: [FormsModule, DrawerModule, InputTextModule],
+  imports: [FormsModule, DrawerModule, DrawerOverlayDirective, InputTextModule],
   templateUrl: './event-attendees-drawer.component.html',
 })
 export class EventAttendeesDrawerComponent {

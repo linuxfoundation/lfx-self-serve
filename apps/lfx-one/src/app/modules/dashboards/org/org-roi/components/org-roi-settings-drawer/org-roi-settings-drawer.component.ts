@@ -5,10 +5,11 @@ import { Component, model } from '@angular/core';
 import { ORG_LENS_ROI_DEFAULT_METHOD, ORG_LENS_ROI_METHOD_DESCRIPTIONS, ORG_LENS_ROI_METHOD_LABELS, ORG_LENS_ROI_METHODS } from '@lfx-one/shared/constants';
 import type { OrgLensRoiMethod } from '@lfx-one/shared/interfaces';
 import { DrawerModule } from 'primeng/drawer';
+import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
 
 @Component({
   selector: 'lfx-org-roi-settings-drawer',
-  imports: [DrawerModule],
+  imports: [DrawerModule, DrawerOverlayDirective],
   templateUrl: './org-roi-settings-drawer.component.html',
 })
 export class OrgRoiSettingsDrawerComponent {
