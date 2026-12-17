@@ -20,6 +20,7 @@
     [disabled]="isDisabled()"
     [value]="value()"
     (valueChange)="onSelectChange($event)"
+    (focusout)="onSelectFocusOut($event)"
     data-testid="ui-switch-select">
     @for (option of options(); track option.value()) {
       <lfx-ui-option [value]="option.value()" [label]="option.label()" [icon]="option.icon()" [disabled]="option.disabled()" />

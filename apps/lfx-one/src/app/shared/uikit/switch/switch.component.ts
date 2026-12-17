@@ -131,6 +131,12 @@ export class UiSwitchComponent implements ControlValueAccessor {
     if (value !== null) this.select(value);
   }
 
+  /** Marks the control touched when focus leaves the collapsed select, not when it moves into the select's list. */
+  protected onSelectFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget as Element | null;
+    if (!next || !((event.currentTarget as Node).contains(next) || next.closest('.cdk-overlay-container'))) this.onTouchedFn?.();
+  }
+
   /** Marks the control touched only when focus leaves the whole group, not when arrow keys move between options. */
   protected onFocusOut(event: FocusEvent): void {
     const next = event.relatedTarget as Node | null;

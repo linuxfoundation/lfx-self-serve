@@ -305,6 +305,18 @@ describe('UiSwitchComponent and UiSwitchOptionComponent', () => {
       expect((el('ui-switch-track')?.querySelectorAll('input')[1] as HTMLInputElement).checked).toBe(true);
     });
 
+    it('marks the form control touched when focus leaves the select, not when it moves into its list', () => {
+      const select = el('ui-switch-select') as HTMLElement;
+      const overlay = document.createElement('div');
+      overlay.className = 'cdk-overlay-container';
+      document.body.appendChild(overlay);
+      select.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: overlay }));
+      expect(fixture.componentInstance.control.touched).toBe(false);
+      select.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      expect(fixture.componentInstance.control.touched).toBe(true);
+      overlay.remove();
+    });
+
     it('brings the options back when the host widens, handing focus to the checked radio', async () => {
       trigger().focus();
       hostWidth = 300;
