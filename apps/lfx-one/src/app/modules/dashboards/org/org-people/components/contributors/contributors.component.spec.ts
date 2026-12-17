@@ -1047,7 +1047,7 @@ describe('ContributorsComponent — organization scope (lfx-self-serve-ops#1219)
     await mount('/?tab=contributors&orgScope=all');
 
     expect(form().controls['orgScope'].value).toBe('all');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'all');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'all', 'all');
     expect(clear()?.textContent?.trim()).toBe('Clear filters');
   });
 
@@ -1057,7 +1057,7 @@ describe('ContributorsComponent — organization scope (lfx-self-serve-ops#1219)
     form().controls['orgScope'].setValue('all');
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'all');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'all', 'all');
     expect(router().url).toBe('/?tab=contributors&orgScope=all');
 
     form().controls['orgScope'].setValue('insights');
