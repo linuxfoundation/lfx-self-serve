@@ -12,7 +12,7 @@ import {
   UpdateGroupsIOServiceRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
-import { HTTP_HEADERS, MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH } from '@lfx-one/shared/constants';
+import { HTTP_HEADERS, MAILING_LIST_ARTIFACT_NAME_MAX_LENGTH, MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER } from '@lfx-one/shared/constants';
 import { isMailingListId, isUuid } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
@@ -281,13 +281,16 @@ export class MailingListController {
     const startTime = logger.startOperation(req, 'get_my_mailing_lists');
 
     try {
-      const myMailingLists = await this.mailingListService.getMyMailingLists(req);
+      const { mailingLists, enrichmentFailed } = await this.mailingListService.getMyMailingLists(req);
 
       logger.success(req, 'get_my_mailing_lists', startTime, {
-        mailing_list_count: myMailingLists.length,
+        mailing_list_count: mailingLists.length,
       });
 
-      res.json(myMailingLists);
+      if (enrichmentFailed) {
+        res.setHeader(MY_MAILING_LISTS_ENRICHMENT_FAILED_HEADER, 'true');
+      }
+      res.json(mailingLists);
     } catch (error) {
       next(error);
     }
@@ -808,7 +811,7 @@ export class MailingListController {
 
       logger.success(req, 'create_mailing_list_member', startTime, {
         mailing_list_id: id,
-        member_id: newMember.uid,
+        member_id: newMember.id,
       });
 
       res.status(201).json(newMember);

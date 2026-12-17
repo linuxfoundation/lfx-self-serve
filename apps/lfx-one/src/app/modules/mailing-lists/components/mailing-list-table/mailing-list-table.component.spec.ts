@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
@@ -38,22 +39,24 @@ const baseList: GroupsIOMailingList = {
 
 describe('MailingListTableComponent — join/leave UI (PR #3211 review)', () => {
   let fixture: ComponentFixture<MailingListTableComponent>;
-  let createMember: ReturnType<typeof vi.fn>;
-  let deleteMember: ReturnType<typeof vi.fn>;
+  let joinMailingList: ReturnType<typeof vi.fn>;
+  let leaveMailingList: ReturnType<typeof vi.fn>;
+  const isSelfLeavePending = signal(false);
   let messageAdd: ReturnType<typeof vi.fn>;
   let confirm: MockInstance<(confirmation: Confirmation) => ConfirmationService>;
 
   const render = async (mailingLists: GroupsIOMailingList[], userEmail: string | null = 'me@example.com'): Promise<void> => {
     TestBed.resetTestingModule();
-    createMember = vi.fn(() => of({}));
-    deleteMember = vi.fn(() => of(undefined));
+    joinMailingList = vi.fn(() => of({}));
+    leaveMailingList = vi.fn(() => of(undefined));
+    isSelfLeavePending.set(false);
     messageAdd = vi.fn();
 
     await TestBed.configureTestingModule({
       imports: [MailingListTableComponent],
       providers: [
         provideRouter([]),
-        { provide: MailingListService, useValue: { createMember, deleteMember } },
+        { provide: MailingListService, useValue: { joinMailingList, leaveMailingList, isSelfLeavePending } },
         { provide: UserService, useValue: { user: () => (userEmail ? { email: userEmail } : null) } },
         { provide: PersonaService, useValue: { currentPersona: () => 'contributor' } },
         ConfirmationService,
@@ -122,6 +125,14 @@ describe('MailingListTableComponent — join/leave UI (PR #3211 review)', () => 
       await fixture.whenStable();
 
       expect(fixture.componentInstance['tableRows']()[0].canJoin).toBe(false);
+    });
+
+    it('does not offer Join until the index confirms a pending Leave', async () => {
+      await render([baseList]);
+      isSelfLeavePending.set(true);
+      expect(fixture.componentInstance['tableRows']()[0].canJoin).toBe(false);
+      isSelfLeavePending.set(false);
+      expect(fixture.componentInstance['tableRows']()[0].canJoin).toBe(true);
     });
 
     it('does not mark a non-public list as joinable', async () => {
@@ -193,7 +204,7 @@ describe('MailingListTableComponent — join/leave UI (PR #3211 review)', () => 
   });
 
   describe('onJoin', () => {
-    it('calls createMember with the caller own email and emits refresh on success', async () => {
+    it('calls joinMailingList with the caller own email and emits refresh on success', async () => {
       await render([baseList]);
       const refreshSpy = vi.fn();
       fixture.componentInstance.refresh.subscribe(refreshSpy);
@@ -202,7 +213,7 @@ describe('MailingListTableComponent — join/leave UI (PR #3211 review)', () => 
       try {
         fixture.componentInstance['onJoin'](new Event('click'), fixture.componentInstance['tableRows']()[0]);
 
-        expect(createMember).toHaveBeenCalledWith('list-1', expect.objectContaining({ email: 'me@example.com' }));
+        expect(joinMailingList).toHaveBeenCalledWith(expect.objectContaining({ uid: 'list-1' }), expect.objectContaining({ email: 'me@example.com' }));
         expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
         expect(refreshSpy).not.toHaveBeenCalled();
 
@@ -213,18 +224,18 @@ describe('MailingListTableComponent — join/leave UI (PR #3211 review)', () => 
       }
     });
 
-    it('shows an error toast and does not call createMember when the caller has no email', async () => {
+    it('shows an error toast and does not call joinMailingList when the caller has no email', async () => {
       await render([baseList], null);
 
       fixture.componentInstance['onJoin'](new Event('click'), fixture.componentInstance['tableRows']()[0]);
 
-      expect(createMember).not.toHaveBeenCalled();
+      expect(joinMailingList).not.toHaveBeenCalled();
       expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
     });
 
-    it('shows an error toast when createMember fails', async () => {
+    it('shows an error toast when joinMailingList fails', async () => {
       await render([baseList]);
-      createMember.mockReturnValue(throwError(() => new Error('boom')));
+      joinMailingList.mockReturnValue(throwError(() => new Error('boom')));
 
       fixture.componentInstance['onJoin'](new Event('click'), fixture.componentInstance['tableRows']()[0]);
 
@@ -233,7 +244,7 @@ describe('MailingListTableComponent — join/leave UI (PR #3211 review)', () => 
   });
 
   describe('onLeave', () => {
-    it('opens a confirmation dialog and calls deleteMember on accept', async () => {
+    it('opens a confirmation dialog and calls leaveMailingList on accept', async () => {
       await render([{ ...baseList, my_member_uid: 'member-1' } as GroupsIOMailingList]);
 
       fixture.componentInstance['onLeave'](new Event('click'), fixture.componentInstance['tableRows']()[0]);
@@ -242,7 +253,7 @@ describe('MailingListTableComponent — join/leave UI (PR #3211 review)', () => 
       const confirmArgs = confirm.mock.calls[0][0];
       confirmArgs.accept?.();
 
-      expect(deleteMember).toHaveBeenCalledWith('list-1', 'member-1');
+      expect(leaveMailingList).toHaveBeenCalledWith('list-1', 'member-1');
       expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
     });
 

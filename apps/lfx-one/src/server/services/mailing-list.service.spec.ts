@@ -3,7 +3,7 @@
 
 import { QUERY_SERVICE_MAX_PAGE_SIZE, QUERY_SERVICE_MAX_PAGES } from '@lfx-one/shared/constants';
 import { MailingListAudienceAccess, MailingListMemberDeliveryMode, MailingListMemberModStatus, MailingListMemberType } from '@lfx-one/shared/enums';
-import type { GroupsIOMemberResponse, MailingListMember } from '@lfx-one/shared/interfaces';
+import type { GroupsIOMailingList, GroupsIOMemberResponse, GroupsIOService, MailingListMember } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,7 +14,9 @@ const {
   proxyRequest,
   proxyRequestWithResponse,
   getEffectiveEmail,
+  getUsernameFromAuth,
   getProjectById,
+  enrichWithProjectData,
   generateM2MToken,
 } = vi.hoisted(() => ({
   checkSingleAccessStrict: vi.fn(),
@@ -23,7 +25,12 @@ const {
   proxyRequest: vi.fn(),
   proxyRequestWithResponse: vi.fn(),
   getEffectiveEmail: vi.fn(),
+  // A bare test request has no session, so the real helper answers null too.
+  getUsernameFromAuth: vi.fn(async () => null as string | null),
   getProjectById: vi.fn(),
+  enrichWithProjectData: vi.fn<(req: unknown, items: unknown, options?: unknown, onBatchFailure?: () => void) => Promise<unknown>>(
+    async (_req, items) => items
+  ),
   generateM2MToken: vi.fn(),
 }));
 
@@ -43,12 +50,13 @@ vi.mock('./microservice-proxy.service', () => ({
 vi.mock('./project.service', () => ({
   ProjectService: class {
     public getProjectById = getProjectById;
+    public enrichWithProjectData = enrichWithProjectData;
   },
 }));
 vi.mock('../utils/m2m-token.util', () => ({ generateM2MToken }));
 vi.mock('../utils/auth-helper', async () => {
   const actual = await vi.importActual<typeof import('../utils/auth-helper')>('../utils/auth-helper');
-  return { ...actual, getEffectiveEmail };
+  return { ...actual, getEffectiveEmail, getUsernameFromAuth };
 });
 
 import { MailingListService } from './mailing-list.service';
@@ -254,7 +262,7 @@ describe('MailingListService member authorization', () => {
     });
 
     it('returns the created member after a single list-level writer check', async () => {
-      const created = { ...existingMember, uid: 'new-member', email: 'other@example.com' };
+      const created = { ...existingMember, id: 'new-member', email: 'other@example.com' };
       getEffectiveEmail.mockReturnValue('writer@example.com');
       checkSingleAccessStrict.mockResolvedValue(true);
       proxyRequest.mockResolvedValue(created);
@@ -706,5 +714,294 @@ describe('MailingListService.getInheritedServices', () => {
 
     await expect(new MailingListService().getInheritedServices(req, 'project-child')).rejects.toThrow('fga unavailable');
     expect(generateM2MToken).not.toHaveBeenCalled();
+  });
+});
+
+describe('MailingListService.getMyMailingLists batching (#6982)', () => {
+  const memberFor = (i: number, overrides: Partial<MailingListMember> = {}): MailingListMember => ({
+    ...indexedMember,
+    uid: `member-${i}`,
+    mailing_list_uid: `list-${i}`,
+    ...overrides,
+  });
+  const listFor = (i: number): GroupsIOMailingList =>
+    ({
+      uid: `list-${i}`,
+      group_name: `group-${i}`,
+      public: true,
+      project_uid: 'project-1',
+      service_uid: `svc-${i % 2}`,
+      committees: [{ uid: 'committee-1' }],
+    }) as unknown as GroupsIOMailingList;
+  const serviceFor = (uid: string): GroupsIOService => ({ uid, url: `https://lists.example.com/g/${uid}` }) as unknown as GroupsIOService;
+  const resourcesOf = (items: unknown[]) => ({ resources: items.map((data) => ({ data })) });
+  const tagsOf = (params?: Record<string, unknown>): string[] => (params?.['tags'] as string[]) ?? [];
+
+  /**
+   * Routes `/query/resources` by `type`, answering each batched tag query with the matching
+   * documents, so the tests see exactly what the service asks for.
+   */
+  function routeQueries({
+    members,
+    missingLists = new Set<string>(),
+    listError,
+    serviceError,
+    committeeError,
+  }: {
+    members: MailingListMember[];
+    missingLists?: Set<string>;
+    listError?: Error;
+    serviceError?: Error;
+    committeeError?: Error;
+  }): void {
+    proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: string, _method: string, params?: Record<string, unknown>) => {
+      switch (params?.['type']) {
+        case 'groupsio_member':
+          return resourcesOf(members);
+        case 'groupsio_mailing_list': {
+          if (listError) throw listError;
+          const uids = tagsOf(params).map((tag) => tag.replace('groupsio_mailing_list_uid:', ''));
+          return resourcesOf(uids.filter((uid) => !missingLists.has(uid)).map((uid) => listFor(Number(uid.replace('list-', '')))));
+        }
+        case 'groupsio_service':
+          if (serviceError) throw serviceError;
+          return resourcesOf(tagsOf(params).map((tag) => serviceFor(tag.replace('service_uid:', ''))));
+        case 'committee':
+          if (committeeError) throw committeeError;
+          return resourcesOf([{ uid: 'committee-1', name: 'Technical Steering Committee' }]);
+        default:
+          return resourcesOf([]);
+      }
+    });
+  }
+
+  const callsOfType = (type: string) => proxyRequest.mock.calls.filter((call) => (call[4] as Record<string, unknown> | undefined)?.['type'] === type);
+
+  let service: MailingListService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    generateM2MToken.mockClear();
+    getEffectiveEmail.mockReset().mockReturnValue('self@example.com');
+    getUsernameFromAuth.mockReset().mockResolvedValue('auth0|self');
+    enrichWithProjectData
+      .mockReset()
+      .mockImplementation(async (_req: unknown, items: unknown) => (items as GroupsIOMailingList[]).map((item) => ({ ...item, project_name: 'Project One' })));
+    addAccessToResources.mockReset().mockImplementation(async (_req: unknown, resources: unknown) => resources);
+    vi.mocked(req.log.warn).mockClear();
+    service = new MailingListService();
+  });
+
+  afterEach(() => {
+    getUsernameFromAuth.mockReset().mockResolvedValue(null);
+    enrichWithProjectData.mockReset().mockImplementation(async (_req: unknown, items: unknown) => items);
+  });
+
+  it('loads 100 memberships with one member, list, service and committee search each (AC-1)', async () => {
+    routeQueries({ members: Array.from({ length: 100 }, (_, i) => memberFor(i)) });
+
+    const { mailingLists: result, enrichmentFailed } = await service.getMyMailingLists(req);
+
+    expect(enrichmentFailed).toBe(false);
+    expect(result).toHaveLength(100);
+    expect(proxyRequest).toHaveBeenCalledTimes(4);
+    expect(generateM2MToken).not.toHaveBeenCalled();
+    for (const call of proxyRequest.mock.calls) {
+      expect(call[0]).toBe(req);
+      expect(call[7]).toBeUndefined();
+    }
+    expect(callsOfType('groupsio_member')).toHaveLength(1);
+    expect(callsOfType('groupsio_member')[0][4]).toEqual({
+      type: 'groupsio_member',
+      tags: ['email:self@example.com', 'username:self'],
+      page_size: String(QUERY_SERVICE_MAX_PAGE_SIZE),
+    });
+    expect(callsOfType('groupsio_mailing_list')).toHaveLength(1);
+    expect(tagsOf(callsOfType('groupsio_mailing_list')[0][4])).toHaveLength(100);
+    expect(callsOfType('groupsio_mailing_list')[0][4]).toMatchObject({ page_size: '101' });
+    expect(callsOfType('groupsio_service')).toHaveLength(1);
+    expect(callsOfType('groupsio_service')[0][4]).toEqual({ type: 'groupsio_service', tags: ['service_uid:svc-0', 'service_uid:svc-1'], page_size: '3' });
+    expect(callsOfType('committee')).toHaveLength(1);
+    expect(enrichWithProjectData).toHaveBeenCalledTimes(1);
+  });
+
+  it('splits 150 lists into batches of 100 and 50', async () => {
+    routeQueries({ members: Array.from({ length: 150 }, (_, i) => memberFor(i)) });
+
+    const { mailingLists: result } = await service.getMyMailingLists(req);
+
+    const listCalls = callsOfType('groupsio_mailing_list');
+    expect(result).toHaveLength(150);
+    expect(listCalls.map((call) => tagsOf(call[4]).length)).toEqual([100, 50]);
+    expect(listCalls.map((call) => (call[4] as Record<string, unknown>)['page_size'])).toEqual(['101', '51']);
+    expect(tagsOf(listCalls[1][4])[0]).toBe('groupsio_mailing_list_uid:list-100');
+  });
+
+  it('maps membership fields, service, committee names and project name onto each row (AC-2)', async () => {
+    routeQueries({
+      members: [
+        memberFor(0, { delivery_mode: undefined, mod_status: undefined } as unknown as Partial<MailingListMember>),
+        memberFor(1, { delivery_mode: MailingListMemberDeliveryMode.DIGEST, mod_status: MailingListMemberModStatus.MODERATOR }),
+      ],
+    });
+
+    const {
+      mailingLists: [first, second],
+    } = await service.getMyMailingLists(req);
+
+    expect(first).toMatchObject({
+      uid: 'list-0',
+      group_name: 'group-0',
+      my_delivery_mode: MailingListMemberDeliveryMode.NORMAL,
+      my_mod_status: MailingListMemberModStatus.NONE,
+      my_member_uid: 'member-0',
+      service: { uid: 'svc-0', url: 'https://lists.example.com/g/svc-0' },
+      committees: [{ uid: 'committee-1', name: 'Technical Steering Committee' }],
+      project_name: 'Project One',
+    });
+    expect(second).toMatchObject({
+      uid: 'list-1',
+      my_delivery_mode: MailingListMemberDeliveryMode.DIGEST,
+      my_mod_status: MailingListMemberModStatus.MODERATOR,
+      my_member_uid: 'member-1',
+      service: { uid: 'svc-1' },
+    });
+  });
+
+  it('returns a membership document repeated in the search results once', async () => {
+    routeQueries({ members: [memberFor(0), memberFor(0)] });
+
+    const { mailingLists: result } = await service.getMyMailingLists(req);
+
+    expect(result.map((row) => row.uid)).toEqual(['list-0']);
+    expect(tagsOf(callsOfType('groupsio_mailing_list')[0][4])).toEqual(['groupsio_mailing_list_uid:list-0']);
+  });
+
+  it.each([false, true])('prefers the username membership regardless of email-match order (email first: %s)', async (emailFirst) => {
+    const emailMatch = memberFor(0, { username: undefined, delivery_mode: MailingListMemberDeliveryMode.NORMAL });
+    const usernameMatch = memberFor(1, {
+      email: 'alias@example.com',
+      username: 'self',
+      mailing_list_uid: emailMatch.mailing_list_uid,
+      delivery_mode: MailingListMemberDeliveryMode.DIGEST,
+    });
+    routeQueries({ members: emailFirst ? [emailMatch, usernameMatch] : [usernameMatch, emailMatch] });
+
+    const { mailingLists } = await service.getMyMailingLists(req);
+
+    expect(mailingLists).toHaveLength(1);
+    expect(mailingLists[0]).toMatchObject({ my_member_uid: usernameMatch.uid, my_delivery_mode: MailingListMemberDeliveryMode.DIGEST });
+    expect(callsOfType('groupsio_member')).toHaveLength(1);
+  });
+
+  it('makes no search for a user with no email or username', async () => {
+    getEffectiveEmail.mockReturnValue(null);
+    getUsernameFromAuth.mockResolvedValue(null);
+
+    await expect(service.getMyMailingLists(req)).resolves.toEqual({ mailingLists: [], enrichmentFailed: false });
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('searches by email alone when the user has no username', async () => {
+    getUsernameFromAuth.mockResolvedValue(null);
+    routeQueries({ members: [] });
+
+    await expect(service.getMyMailingLists(req)).resolves.toEqual({ mailingLists: [], enrichmentFailed: false });
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(tagsOf(callsOfType('groupsio_member')[0][4])).toEqual(['email:self@example.com']);
+  });
+
+  it('fails the request when a list batch fails, instead of hiding lists', async () => {
+    routeQueries({ members: [memberFor(0), memberFor(1)], listError: new Error('query service down') });
+
+    await expect(service.getMyMailingLists(req)).rejects.toThrow('query service down');
+    expect(callsOfType('groupsio_service')).toHaveLength(0);
+  });
+
+  it('still returns the lists, without service details, when the service batch fails', async () => {
+    routeQueries({ members: [memberFor(0), memberFor(1)], serviceError: new Error('query service down') });
+
+    const { mailingLists: result, enrichmentFailed } = await service.getMyMailingLists(req);
+    expect(enrichmentFailed).toBe(true);
+
+    expect(result.map((row) => row.uid)).toEqual(['list-0', 'list-1']);
+    expect(result.every((row) => row.service === undefined)).toBe(true);
+    expect(req.log.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'enrich_mailing_list_services',
+        err: expect.objectContaining({ message: 'query service down' }),
+        data: { batch_size: 2 },
+      }),
+      expect.any(String)
+    );
+  });
+
+  it('fails the request when a later page of the member search fails, instead of returning partial memberships', async () => {
+    proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: string, _method: string, params?: Record<string, unknown>) => {
+      if (params?.['type'] === 'groupsio_member') {
+        if (params['page_token']) throw new Error('member page 2 down');
+        return { ...resourcesOf([memberFor(0)]), page_token: 'page-2' };
+      }
+      return resourcesOf([]);
+    });
+
+    await expect(service.getMyMailingLists(req)).rejects.toThrow('member page 2 down');
+    expect(callsOfType('groupsio_member')).toHaveLength(2);
+    expect(callsOfType('groupsio_mailing_list')).toHaveLength(0);
+  });
+
+  it('still returns the lists, without committee names, when the committee batch fails', async () => {
+    routeQueries({ members: [memberFor(0)], committeeError: new Error('committee lookup down') });
+
+    const { mailingLists: result, enrichmentFailed } = await service.getMyMailingLists(req);
+
+    expect(result.map((row) => row.uid)).toEqual(['list-0']);
+    expect(enrichmentFailed).toBe(true);
+    expect(req.log.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'enrich_committee_names',
+        err: expect.objectContaining({ message: 'committee lookup down' }),
+        data: { batch_size: 1 },
+      }),
+      expect.any(String)
+    );
+  });
+
+  it('still returns subscriptions but marks the result degraded when a project batch fails', async () => {
+    routeQueries({ members: [memberFor(0)] });
+    enrichWithProjectData.mockImplementationOnce(async (_req, items, _options, onBatchFailure) => {
+      onBatchFailure?.();
+      return items;
+    });
+
+    const { mailingLists, enrichmentFailed } = await service.getMyMailingLists(req);
+    expect(mailingLists.map((row) => row.uid)).toEqual(['list-0']);
+    expect(enrichmentFailed).toBe(true);
+  });
+
+  it('skips a membership whose list is not returned', async () => {
+    routeQueries({ members: [memberFor(0), memberFor(1), memberFor(2)], missingLists: new Set(['list-1']) });
+
+    const { mailingLists: result } = await service.getMyMailingLists(req);
+
+    expect(result.map((row) => row.uid)).toEqual(['list-0', 'list-2']);
+  });
+
+  it('getMailingLists looks up a service shared by two lists once and attaches it to both', async () => {
+    proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: string, _method: string, params?: Record<string, unknown>) => {
+      if (params?.['type'] === 'groupsio_mailing_list') {
+        return resourcesOf([listFor(0), listFor(2)]);
+      }
+      if (params?.['type'] === 'groupsio_service') {
+        return resourcesOf(tagsOf(params).map((tag) => serviceFor(tag.replace('service_uid:', ''))));
+      }
+      return resourcesOf([]);
+    });
+
+    const result = await service.getMailingLists(req, { tags: 'project_uid:project-1' });
+
+    expect(callsOfType('groupsio_service')).toHaveLength(1);
+    expect(callsOfType('groupsio_service')[0][4]).toEqual({ type: 'groupsio_service', tags: ['service_uid:svc-0'], page_size: '2' });
+    expect(result.map((list) => list.service?.uid)).toEqual(['svc-0', 'svc-0']);
   });
 });

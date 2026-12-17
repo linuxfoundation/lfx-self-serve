@@ -2786,7 +2786,7 @@ describe('ProjectService — enrichWithProjectData', () => {
     await service.enrichWithProjectData(req, [{ project_uid: 'a' }, { project_uid: 'a' }, { project_uid: 'b' }]);
 
     expect(getProjectsByIds).toHaveBeenCalledTimes(1);
-    expect(getProjectsByIds).toHaveBeenCalledWith(req, ['a', 'b'], undefined);
+    expect(getProjectsByIds).toHaveBeenCalledWith(req, ['a', 'b'], undefined, undefined);
   });
 
   it('forwards request options (e.g. a deadline) to the batched lookup', async () => {
@@ -2795,7 +2795,7 @@ describe('ProjectService — enrichWithProjectData', () => {
 
     await service.enrichWithProjectData(req, [{ project_uid: 'a' }], options);
 
-    expect(getProjectsByIds).toHaveBeenCalledWith(req, ['a'], options);
+    expect(getProjectsByIds).toHaveBeenCalledWith(req, ['a'], options, undefined);
   });
 
   it('prefers freshly fetched project fields over the item payload and computes is_foundation from the fresh project', async () => {
@@ -2866,6 +2866,26 @@ describe('ProjectService — enrichWithProjectData', () => {
     expect(result[0]).toMatchObject({ project_name: 'Resolved', project_slug: 'resolved', is_foundation: false, parent_project_uid: 'fdn' });
     expect(result[1]).toMatchObject({ project_name: 'Kept', project_slug: 'kept', parent_project_uid: 'kept-parent' });
     expect(result[1].is_foundation).toBeUndefined();
+  });
+
+  it('reports a failed batch but keeps the fields for successful and missing project lookups', async () => {
+    const ids = Array.from({ length: 101 }, (_, index) => `p-${index}`);
+    proxyRequest
+      .mockResolvedValueOnce({ resources: [{ data: childProject(ids[0], 'fdn', { name: 'Resolved' }) }] })
+      .mockRejectedValueOnce(new Error('project query unavailable'));
+    const onBatchFailure = vi.fn();
+    const rows = await service.enrichWithProjectData(
+      req,
+      ids.map((projectUid) => ({ project_uid: projectUid, project_name: 'Fallback' })),
+      undefined,
+      onBatchFailure
+    );
+
+    expect(onBatchFailure).toHaveBeenCalledTimes(1);
+    expect(rows).toHaveLength(101);
+    expect(rows[0].project_name).toBe('Resolved');
+    expect(rows[1].project_name).toBe('Fallback');
+    expect(rows[100].project_name).toBe('Fallback');
   });
 
   it('keeps item-level fields untouched when every batch fails', async () => {

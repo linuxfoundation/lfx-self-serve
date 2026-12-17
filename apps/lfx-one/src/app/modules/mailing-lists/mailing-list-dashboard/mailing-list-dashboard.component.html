@@ -68,14 +68,34 @@
     }
 
     <!-- Summary Stat Cards (Me lens only) -->
-    @if (isMeLens()) {
+    @if (isMeLens() && !myMailingListsError()) {
       <div class="mb-6">
         <lfx-stat-card-grid [cards]="myStatCards()" [loading]="myMailingListsLoading()" data-testid="mailing-lists-me-stats" />
       </div>
     }
 
     <!-- Content Area -->
-    <div class="min-h-[400px]">
+    <div
+      #membershipContent
+      class="min-h-[400px]"
+      tabindex="-1"
+      role="region"
+      [attr.aria-label]="isMeLens() ? 'Mailing list subscriptions' : mailingListLabelPlural">
+      @if (showMembershipNotice()) {
+        <div
+          class="mb-4 flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3"
+          data-testid="mailing-list-membership-notice">
+          <p class="text-sm text-gray-600" role="alert">Unable to check your subscriptions, so Join is hidden.</p>
+          <lfx-button
+            #membershipRetry
+            label="Retry"
+            icon="fa-light fa-arrow-rotate-right"
+            severity="secondary"
+            size="small"
+            (onClick)="retryMyMailingLists()"
+            data-testid="mailing-list-membership-notice-retry" />
+        </div>
+      }
       @if (!isMeLens() && mailingLists().length === 0 && project()?.uid) {
         <lfx-empty-state
           icon="fa-light fa-envelope"
@@ -83,6 +103,18 @@
           subtitle="This project has no mailing lists set up yet."
           data-testid="mailing-list-project-empty-state">
         </lfx-empty-state>
+      } @else if (isMeLens() && myMailingListsError()) {
+        <div class="flex flex-col items-center gap-3 py-8" data-testid="mailing-list-me-error-state">
+          <p class="text-sm text-gray-600" role="alert">Unable to load your mailing list subscriptions.</p>
+          <lfx-button
+            #membershipRetry
+            label="Retry"
+            icon="fa-light fa-arrow-rotate-right"
+            severity="secondary"
+            size="small"
+            (onClick)="retryMyMailingLists()"
+            data-testid="mailing-list-me-retry" />
+        </div>
       } @else if (isMeLens() && !myMailingListsLoading() && filteredMailingLists().length === 0 && !isFiltered()) {
         <lfx-empty-state
           icon="fa-light fa-envelope"

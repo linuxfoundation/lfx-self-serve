@@ -316,6 +316,12 @@ For a paginated source that also performs authorization and enrichment, a timeou
 
 This is containment, not writer-scoped discovery. The query service filters returned applications by viewer access, but its status-only candidate search can still walk unrelated pending records upstream. Its direct-grant filter and access-check's `/my-grants` do not enumerate effective inherited writers, so using them as a no-manager short-circuit would exclude legitimate managers. Fully scoped discovery requires an upstream contract that preserves effective writer access.
 
+`GET /api/mailing-lists/my-mailing-lists` keeps its array response when a linked-group, Groups.io service, or project enrichment batch fails. It sets
+`X-LFX-Mailing-List-Enrichment-Failed: true` only for an unsuccessful lookup, not for successfully queried but missing
+or inaccessible records. The Angular client preserves the flag through hydration and displays the returned lists without
+reusing that response on the next visit. It also displays confirmed self-service Join and Leave changes while waiting
+for the index, and does not cache a response that still disagrees with a confirmed membership change.
+
 ## Frontend: Service Layer
 
 Frontend services pass pagination parameters through to the backend:
