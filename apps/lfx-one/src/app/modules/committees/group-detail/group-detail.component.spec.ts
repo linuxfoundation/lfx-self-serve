@@ -52,6 +52,7 @@ describe('GroupDetailComponent', () => {
   let routerEvents: Subject<unknown>;
   let fetchCommittee: ReturnType<typeof vi.fn>;
   let openDialog: ReturnType<typeof vi.fn>;
+  let paramMap: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 
   const base = {
     uid: 'group-1',
@@ -78,13 +79,14 @@ describe('GroupDetailComponent', () => {
     routerEvents = new Subject<unknown>();
     fetchCommittee = vi.fn(() => of({ ...current, writer: true, project_uid: 'project-1' }));
     openDialog = vi.fn(() => null);
+    paramMap = new BehaviorSubject(convertToParamMap({ id: 'group-1' }));
 
     TestBed.configureTestingModule({
       providers: [
         MeetingComposerService,
         {
           provide: ActivatedRoute,
-          useValue: { paramMap: new BehaviorSubject(convertToParamMap({ id: 'group-1' })), queryParamMap: of(convertToParamMap({})) },
+          useValue: { paramMap, queryParamMap: of(convertToParamMap({})) },
         },
         {
           provide: Router,
@@ -255,6 +257,21 @@ describe('GroupDetailComponent', () => {
     state(create({ writer: true, project_slug: 'proj' })).createSurvey();
 
     expect(navigate).toHaveBeenCalledWith(['/project/overview'], { queryParams: { _notice: 'surveys', project: 'proj' } });
+  });
+
+  it('drops a create flow whose access check returns after the page moved to another group', () => {
+    const fresh = new Subject<Committee>();
+    fetchCommittee.mockReturnValue(fresh);
+    const page = create({ writer: true });
+
+    state(page).createVote();
+    current = { ...base, uid: 'group-2', writer: true } as Committee;
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    TestBed.tick();
+    expect(page.committee()?.uid).toBe('group-2');
+    fresh.next({ ...base, writer: true });
+
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("opens the document dialogs with the group's folders", () => {

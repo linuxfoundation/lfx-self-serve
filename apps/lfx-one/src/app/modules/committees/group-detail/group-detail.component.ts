@@ -214,6 +214,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       data: { committee, existingMembers: this.members(), existingInvites: this.invites(), mode: 'direct-add' },
     });
     ref?.onClose.pipe(take(1)).subscribe((added: number | undefined) => {
+      // shortcut: no index-lag poll here, unlike the Members tab. revisit: when T2 replaces the Members tab.
       if (typeof added === 'number' && added > 0) this.refreshMembers();
     });
   }
@@ -322,6 +323,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       )
       .subscribe({
         next: (fresh) => {
+          if (this.committee()?.uid !== committee.uid) return;
           if (fresh?.writer === true) open(committee, fresh);
           else deny();
         },
