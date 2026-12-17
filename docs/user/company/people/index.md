@@ -21,7 +21,7 @@ tags:
     team-members,
     company-family,
   ]
-last_updated: 2026-12-10
+last_updated: 2026-12-17
 intercom_collection: Company
 ---
 
