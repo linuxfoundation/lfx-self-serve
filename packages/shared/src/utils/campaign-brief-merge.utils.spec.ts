@@ -409,20 +409,20 @@ describe('briefCombinedWithSaved (#7313)', () => {
     expect(briefPlatformOverlap(savedSearch(), body, request?.take ?? [])).toEqual([]);
   });
 
-  // An owner writes the row as Implement shows it: every platform, and the saved event fields on screen, not the
-  // generated ones.
-  it('is saved by its owner whole, with the event fields on screen', () => {
+  // An owner writes only the added sections too, never the saved ones from the loader's reading, but with the event
+  // fields on screen, not the generated ones.
+  it('is saved by its owner as the added sections, with the event fields on screen', () => {
     const combined = briefCombinedWithSaved(savedSearch(), generatedReddit());
     const request = briefSaveMergeRequest(combined, { id: 'b1', etag: '"3"' });
-    expect(request).toEqual({
-      take: ['google-ads', 'microsoft-ads', 'reddit-ads'],
-      replace: ['google-ads', 'microsoft-ads', 'reddit-ads'],
-      eventFields: 'incoming',
-    });
+    expect(request).toEqual({ take: ['reddit-ads'], replace: ['reddit-ads'], eventFields: 'incoming' });
     const body = briefSaveBody(combined, request);
-    expect(body).not.toHaveProperty('mergeAdds');
+    expect(body.selectedPlatforms).toEqual(['reddit-ads']);
+    expect(body.structuredCopy).not.toHaveProperty('google_search');
     expect(body.totalBudget).toBe(5000);
-    expect(mergeBriefPlatforms(savedSearch(), body, request!).totalBudget).toBe(5000);
+    const saved = { ...savedSearch(), structuredCopy: { google_search: { headlines: ['saved v2'] } } };
+    const merged = mergeBriefPlatforms(saved, body, request!);
+    expect(merged.totalBudget).toBe(5000);
+    expect(merged.structuredCopy).toHaveProperty('google_search', { headlines: ['saved v2'] });
   });
 
   // A Demand Gen block added to a saved Search brief shares google-ads: sending the saved Search block too would be

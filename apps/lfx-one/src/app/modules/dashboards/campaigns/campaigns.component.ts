@@ -8988,8 +8988,8 @@ export class CampaignsComponent {
       // "unknown", and the server refuses rather than substituting one it read itself.
       // Every Proceed merges into the event's one paid brief (#7313): its platforms are added, a saved one is never
       // removed, and only Replace saved brief writes over the whole row (`briefSaveMergeRequest`). A brief the Plan tab
-      // combined with the saved one sends, unless this session owns it, only the sections it adds, with their edits, so
-      // the saved sections are never offered back as new (`briefSaveBody`).
+      // combined with the saved one sends only the sections it adds, with their edits, whoever owns the row, so the saved
+      // sections are never offered back as new nor written back from the loader's reading (`briefSaveBody`).
       const merge = mode === 'merge' ? briefSaveMergeRequest(brief, known) : null;
       const body = briefSaveBody(brief, merge);
       return firstValueFrom(
