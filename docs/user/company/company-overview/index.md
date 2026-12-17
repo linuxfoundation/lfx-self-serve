@@ -4,7 +4,7 @@ description: What each card on the Company lens Dashboard (the Company Overview)
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, dashboard, overview, involvement, foundations, projects, governance, meetings, roll-up, company-family]
-last_updated: 2026-12-09
+last_updated: 2026-12-17
 intercom_collection: Company
 ---
 
@@ -24,7 +24,7 @@ The page has three parts, from top to bottom:
 
 The Involvement cards count the selected company's active contributors, maintainer roles, event attendees and speakers, and its people's training: people with training activity, certified people and courses taken. The section heading names the company, such as **Acme's Involvement**, followed by **across N LF foundations**, or **No engagement yet** when the company is involved in no foundation or that count did not load.
 
-Use the buttons above the cards to show only one group: **All**, **Contribution**, **Event** or **Education**. Use the arrow buttons at the right of the heading to scroll through the cards. Select one of the three **Education** cards to open [Training & Certification](../training/); the other cards are for reading only. If a card's figures did not load, it shows 0, except **Maintainer roles** and the **Education** cards, which show a dash (**—**).
+Use the buttons above the cards to show only one group: **All**, **Contribution**, **Event** or **Education**. Use the arrow buttons at the right of the heading to scroll through the cards. Select an Involvement card to open the page and tab behind its number, already filtered: **Active Contributors** and **Maintainer roles** open [People](../people/) on the Contributors tab, **Event Attendees** and **Event Speakers** open [Events](../company-events/) on the Past tab with **Registered** or **Speaker Accepted** selected, and the **Education** cards open [Training & Certification](../training/) (**Certified people** on Certifications, **Courses taken** on Trainings). The cards open with the page's default time range, so the page shows the same figure. If a card's figures did not load, it shows 0, except **Maintainer roles** and the **Education** cards, which show a dash (**—**).
 
 | Card                              | What it counts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -89,12 +89,12 @@ When you pick a company family in the company selector, listed as **All**, the f
 
 ## Where do the links on the Company Overview go?
 
-The Company Overview links to the **Memberships**, **Projects** and **Training & Certification** pages of the same company. The other Involvement cards and the summary tiles do not link anywhere.
+The Company Overview links to the **Memberships**, **Projects** and **Training & Certification** pages of the same company. Every Involvement card links to the page behind it, except **Active Contributors** and **Maintainer roles** in the all employee view and in a roll-up, where People does not open or has no Contributors tab. The summary tiles do not link anywhere.
 
 1. **View all on Memberships page ›**, at the right of the Foundations and Projects heading, opens the **Memberships** page.
 2. Selecting a foundation's row opens the **Memberships** page. The **Outside LF** row does not open anything.
 3. Selecting a project inside an expanded foundation opens that project's page under **Projects**. Only LF projects open a page; other projects are listed for reference. See [What is a project detail page?](../projects/#what-is-a-project-detail-page).
-4. Selecting one of the three **Education** cards, **People with training activity**, **Certified people** or **Courses taken**, opens **Training & Certification** with its defaults.
+4. Selecting one of the three **Education** cards, **People with training activity**, **Certified people** or **Courses taken**, opens **Training & Certification**: the first with its defaults, the others on the Certifications and Trainings tabs.
 
 On a keyboard, move to a foundation or project row and press Enter or Space to open it.
 
