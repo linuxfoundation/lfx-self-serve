@@ -9172,3 +9172,32 @@ export const GOOGLE_COPY_NEAR_CAP_SHARE: Readonly<Record<'headline' | 'descripti
   description: 80 / 90,
   path: 0.8,
 };
+
+/** The platform each structured-copy block of a brief belongs to (#7313, `campaign-brief-merge.utils`). Microsoft has no block: its content is the shared search keywords. */
+export const CAMPAIGN_BRIEF_COPY_KEY_PLATFORM: Readonly<Record<string, CampaignPlatform>> = {
+  google_search: 'google-ads',
+  google_display: 'google-ads',
+  demand_gen: 'google-ads',
+  linkedin_sponsored: 'linkedin-ads',
+  reddit_promoted: 'reddit-ads',
+  meta_ads: 'meta-ads',
+  x_promoted: 'twitter-ads',
+};
+
+/** Each platform with typed copy on a brief, and the field holding it: a merge replaces the two together (#7313). */
+export const CAMPAIGN_BRIEF_TYPED_COPY = [
+  ['linkedin-ads', 'linkedInCopy'],
+  ['reddit-ads', 'redditCopy'],
+  ['meta-ads', 'metaCopy'],
+] as const;
+
+/** Each brief field the BFF stores under the stored brief's `copy`, with its key there (#7313, `toBriefInput`). */
+export const CAMPAIGN_BRIEF_STORED_COPY_FIELDS = [
+  ['linkedInCopy', 'linkedIn'],
+  ['redditCopy', 'reddit'],
+  ['metaCopy', 'meta'],
+  ['googleCallouts', 'googleCallouts'],
+  ['googleSitelinks', 'googleSitelinks'],
+  ['googleStructuredSnippets', 'googleStructuredSnippets'],
+  ['negativeKeywords', 'negativeKeywords'],
+] as const;

@@ -322,6 +322,16 @@ describe('CampaignController.persistBrief', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it('forwards a merge save and refuses one taking a platform the brief does not plan (#7313)', async () => {
+    const mergeable = { ...briefWithSlug('kubecon-eu-2026'), keywords: [], structuredCopy: null };
+    await controller.persistBrief(buildReq(mergeable, { project: 'tlf', merge_take: 'google-ads' }), res, next);
+    expect(saveBrief.mock.calls[0][7]).toEqual({ take: ['google-ads'], replace: [], eventFields: 'base' });
+
+    await controller.persistBrief(buildReq(mergeable, { project: 'tlf', merge_take: 'reddit-ads' }), res, next);
+    expect(saveBrief).toHaveBeenCalledTimes(1);
+    expect((vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError).statusCode).toBe(400);
+  });
+
   // The page is reachable by an ED of any foundation, and campaign-service files briefs per
   // project. Defaulting an unresolved context to a constant would silently write one foundation's
   // work into another's table, so an absent slug is refused rather than guessed at.
