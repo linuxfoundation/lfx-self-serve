@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, input, signal, viewChild } from '@angular/core';
+import { Component, inject, input, signal, viewChild } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Committee, GroupsPageGroup } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
@@ -16,9 +16,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { GroupMailingListsComponent } from '../group-mailing-lists/group-mailing-lists.component';
 import { GroupSettingsDrawerComponent } from './group-settings-drawer.component';
 
-@Component({ selector: 'lfx-group-mailing-lists', template: '<p data-testid="stub-mailing-lists">{{ group().uid }}</p>' })
+// Registered under the real class, so the drawer's view query finds it.
+@Component({
+  selector: 'lfx-group-mailing-lists',
+  template: '<p data-testid="stub-mailing-lists">{{ group().uid }}</p>',
+  providers: [{ provide: GroupMailingListsComponent, useFactory: () => inject(MailingListsStubComponent) }],
+})
 class MailingListsStubComponent {
+  public static readonly dialogOpen = signal(false);
   public readonly group = input.required<Committee>();
+  public readonly dialogOpen = MailingListsStubComponent.dialogOpen;
 }
 
 @Component({
@@ -309,5 +316,18 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(updateCommittee).not.toHaveBeenCalled();
     expect(query('group-settings-channels-panel')?.classList).not.toContain('hidden');
     expect(query('group-settings-chat')?.textContent).toContain('Please enter a valid URL');
+  });
+
+  it('stays open while a mailing-list dialog is up', async () => {
+    const { query, open, type, click } = await render();
+    await open();
+    await click('ui-tab-channels');
+    await type('group-settings-chat', 'https://chat.example.org/other');
+    MailingListsStubComponent.dialogOpen.set(true);
+    await click('group-settings-cancel');
+
+    expect(query('group-settings-discard')).toBeNull();
+    expect(query('group-settings-drawer')).not.toBeNull();
+    MailingListsStubComponent.dialogOpen.set(false);
   });
 });
