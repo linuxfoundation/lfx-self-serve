@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser, Location } from '@angular/common';
-import { Component, computed, DestroyRef, effect, inject, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, TransferState } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, computed, DestroyRef, inject, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, TransferState } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { MAILING_LIST_ACCESS_DENIED_MESSAGE } from '@lfx-one/shared/constants';
 import { AuthContext, User } from '@lfx-one/shared/interfaces';
@@ -156,7 +156,9 @@ export class AppComponent {
     // DrawerOverlayDirective, every uikit modal or drawer through UiModalService, and other surfaces (the meeting composer,
     // meeting join) register themselves; PrimeNG dialogs do not. SupportLauncherComponent applies the same rule to the phone
     // launcher. setLauncherHidden is a no-op during SSR; before Intercom boots it records the request and boot() applies it.
-    effect(() => this.intercomService.setLauncherHidden(this.overlayState.anyOpen() || this.overlayState.stickyBarVisible()));
+    toObservable(computed(() => this.overlayState.anyOpen() || this.overlayState.stickyBarVisible()))
+      .pipe(takeUntilDestroyed())
+      .subscribe((hidden) => this.intercomService.setLauncherHidden(hidden));
   }
 
   // Fails closed: missing JWT or App ID stages no identity and skips the boot.
