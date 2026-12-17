@@ -23,6 +23,7 @@ import {
   resolveMeetingCalendarClickRoute,
   resolvePublicCalendarLegend,
   expandRecurrenceDates,
+  resolveRecurrenceExpansionStart,
 } from './meeting-calendar.utils';
 
 import { MeetingVisibility, RecurrenceType } from '../enums';
@@ -930,6 +931,78 @@ describe('expandRecurrenceDates', () => {
       const recurrence: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '4' } as MeetingRecurrence;
       const results = expandRecurrenceDates('2026-01-07T17:00:00Z', recurrence, 60, [], NOW, '');
       expect(results.length).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe('recurrence expansion anchored on next_occurrence_start_time', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Series start is 10:00 America/New_York; an "all following" edit moved it to 10:30, which only the next occurrence reflects.
+  const movedMondays = (over: Partial<PublicCalendarMeeting> = {}): PublicCalendarMeeting => ({
+    id: 'meeting-1',
+    title: 'Office Hours',
+    start_time: '2026-05-04T14:00:00Z',
+    next_occurrence_start_time: '2027-01-04T15:30:00Z',
+    duration: 30,
+    timezone: 'America/New_York',
+    meeting_type: null,
+    restricted: false,
+    recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2' },
+    occurrences: [],
+    cancelled_occurrences: ['1797867000', '1798471800'],
+    ...over,
+  });
+
+  it('expands public dates at the moved time, with cancelled dates left cancelled', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
+
+    const events = publicMeetingToCalendarEvents(movedMondays());
+    const live = events.filter((e) => !e.extendedProps?.cancelled).map((e) => e.start);
+
+    expect(live.slice(0, 3)).toEqual(['2027-01-04T15:30:00.000Z', '2027-01-11T15:30:00.000Z', '2027-01-18T15:30:00.000Z']);
+    expect(events.filter((e) => e.extendedProps?.cancelled).map((e) => e.start)).toEqual(['2026-12-21T15:30:00.000Z', '2026-12-28T15:30:00.000Z']);
+  });
+
+  it('keeps the moved wall-clock time across the daylight saving change', () => {
+    vi.useFakeTimers({ now: new Date('2027-03-01T00:00:00Z'), toFake: ['Date'] });
+
+    const events = publicMeetingToCalendarEvents(movedMondays({ next_occurrence_start_time: '2027-03-08T15:30:00Z', cancelled_occurrences: [] }));
+
+    // Mon Mar 8 2027 is before the US change on Mar 14 (10:30 EST = 15:30Z); Mar 15 is after it (10:30 EDT = 14:30Z).
+    expect(events.slice(0, 2).map((e) => e.start)).toEqual(['2027-03-08T15:30:00.000Z', '2027-03-15T14:30:00.000Z']);
+  });
+
+  it('expands signed-in calendar dates at the moved time too', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
+
+    const events = meetingToCalendarEvents({ ...movedMondays(), project_uid: 'p-1', project_name: 'Podman' } as never);
+
+    expect(events.filter((e) => !e.extendedProps?.cancelled)[0].start).toBe('2027-01-04T15:30:00.000Z');
+  });
+
+  describe('resolveRecurrenceExpansionStart', () => {
+    const base = { start_time: '2026-05-04T14:00:00Z', recurrence: { end_times: undefined } };
+
+    it('uses the next occurrence when it is a valid later time', () => {
+      expect(resolveRecurrenceExpansionStart({ ...base, next_occurrence_start_time: '2027-01-04T15:30:00Z' })).toBe('2027-01-04T15:30:00Z');
+    });
+
+    it.each([
+      ['absent', undefined],
+      ['empty', ''],
+      ['unparseable', 'not-a-date'],
+      ['before the series start', '2026-01-01T00:00:00Z'],
+    ])('keeps the series start when the next occurrence is %s', (_label, next) => {
+      expect(resolveRecurrenceExpansionStart({ ...base, next_occurrence_start_time: next })).toBe('2026-05-04T14:00:00Z');
+    });
+
+    it('keeps the series start for a series that stops after a set number of meetings', () => {
+      expect(
+        resolveRecurrenceExpansionStart({ start_time: base.start_time, recurrence: { end_times: 10 }, next_occurrence_start_time: '2027-01-04T15:30:00Z' })
+      ).toBe('2026-05-04T14:00:00Z');
     });
   });
 });

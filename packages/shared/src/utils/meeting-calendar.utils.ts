@@ -123,6 +123,28 @@ export function meetingToCalendarEvents(meeting: Meeting | PastMeeting, contextP
 }
 
 /**
+ * The instant recurrence expansion starts from. A series' `start_time` is its original start, so it keeps the old time of
+ * day after an "all following" edit moves the series; the meeting service's `next_occurrence_start_time` already has such
+ * edits applied, so expansion anchors on it when present. Only the time of day and weekday come from the anchor: the rule
+ * is still the series' own.
+ *
+ * Series that stop after a set number of meetings keep `start_time`, because the remaining count is measured from the
+ * original start. Known limit: if the next occurrence alone was rescheduled (not "all following"), its time is carried to
+ * the dates after it, since `updated_occurrences` is not available here to tell the two apart.
+ */
+export function resolveRecurrenceExpansionStart(meeting: {
+  start_time: string;
+  next_occurrence_start_time?: string | null;
+  recurrence?: Pick<MeetingRecurrence, 'end_times'> | null;
+}): string {
+  const next = meeting.next_occurrence_start_time;
+  if (!next || meeting.recurrence?.end_times != null) return meeting.start_time;
+  const nextMs = Date.parse(next);
+  if (isNaN(nextMs) || nextMs < Date.parse(meeting.start_time)) return meeting.start_time;
+  return next;
+}
+
+/**
  * Returns the occurrences to render for an internal/authenticated calendar row: the server-provided list
  * when available, or dates expanded from the recurrence rule when the query service omitted them
  * (LFXV2-2054) — the same fallback {@link resolvePublicMeetingOccurrences} applies on the public calendar.
@@ -134,7 +156,14 @@ function resolveMeetingOccurrences(meeting: Meeting | PastMeeting): MeetingOccur
   if (meeting.occurrences?.length) return meeting.occurrences;
   if (isPastMeetingCalendarRow(meeting)) return [];
   if (!meeting.recurrence) return [];
-  return expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, new Date(), meeting.timezone);
+  return expandRecurrenceDates(
+    resolveRecurrenceExpansionStart(meeting),
+    meeting.recurrence,
+    meeting.duration,
+    meeting.cancelled_occurrences,
+    new Date(),
+    meeting.timezone
+  );
 }
 
 /**
@@ -540,7 +569,14 @@ function resolvePublicMeetingOccurrences(meeting: PublicCalendarMeeting, now = n
   if (meeting.meeting_and_occurrence_id) return [];
   if (!meeting.recurrence) return [];
 
-  const expanded = expandRecurrenceDates(meeting.start_time, meeting.recurrence, meeting.duration, meeting.cancelled_occurrences, now, meeting.timezone);
+  const expanded = expandRecurrenceDates(
+    resolveRecurrenceExpansionStart(meeting),
+    meeting.recurrence,
+    meeting.duration,
+    meeting.cancelled_occurrences,
+    now,
+    meeting.timezone
+  );
   const cancelledDates = parseCancelledOccurrenceDates(meeting.cancelled_occurrences);
   if (!cancelledDates.length) return expanded;
 
