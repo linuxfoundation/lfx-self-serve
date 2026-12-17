@@ -31,6 +31,7 @@ import type {
   StoredCreativeAsset,
 } from '../interfaces/campaign.interface';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
+import { goParseUuid } from './go-uuid.utils';
 import { codePointLength } from './string.utils';
 
 /**
@@ -313,6 +314,9 @@ export function googleCreativeTextRepeatIndex(lines: readonly string[]): number 
   return -1;
 }
 
+/** Go's `validUserinfo`: only these ASCII characters (`%` escapes are judged by {@link googleAdsUrlParseFlaw}). */
+const GO_URL_USERINFO_PATTERN = /^[A-Za-z0-9\-._:~!$&'()*+,;=%@]*$/;
+
 /** `https://` followed by an authority: the scheme case-insensitively, then everything up to the path, query or fragment. */
 const HTTPS_AUTHORITY_PATTERN = /^https:\/\/([^/?#]*)/i;
 
@@ -325,14 +329,44 @@ const HTTPS_AUTHORITY_PATTERN = /^https:\/\/([^/?#]*)/i;
  * control character, a byte Go refuses in the host or userinfo). The pattern reads the other two: the
  * scheme, and the authority with any `user@` part removed (Go's `Host` excludes the userinfo). A
  * scheme-relative, opaque (`https:host`) or host-less (`https:///x`, `https://user@/x`) entry is refused,
- * as upstream refuses it. The caller trims.
+ * as upstream refuses it, and so is userinfo holding a character Go's `validUserinfo` refuses. The
+ * caller trims.
  */
 export function googleCreativeImageUrlUsable(url: string): boolean {
   if (googleAdsUrlParseFlaw(url)) return false;
   const match = HTTPS_AUTHORITY_PATTERN.exec(url);
   if (match === null) return false;
   const authority = match[1];
-  return authority.slice(authority.lastIndexOf('@') + 1) !== '';
+  const atAt = authority.lastIndexOf('@');
+  // Go's `validUserinfo` takes only its ASCII set (escapes are checked by the parse mirror), so a raw
+  // non-ASCII byte in the userinfo, such as `https://é@host/`, is refused by `url.Parse` (#7377).
+  if (atAt !== -1 && !GO_URL_USERINFO_PATTERN.test(authority.slice(0, atAt))) return false;
+  return authority.slice(atAt + 1) !== '';
+}
+
+/**
+ * One list field's entries as upstream reads them: strings decoded as Go's JSON decoder decodes them (a
+ * lone surrogate becomes U+FFFD) and trimmed with Go's rules ({@link googleAdsDecodedText}), blanks
+ * under that trim (including a lone U+0085) and other shapes dropped, stored-asset ids canonicalised.
+ * The one normalisation the Implement tab's lines and the BFF's raw body both go through.
+ */
+function googleCreativeRawEntries(value: unknown): GoogleCreativeImageRef[] {
+  if (!Array.isArray(value)) return [];
+  const entries: GoogleCreativeImageRef[] = [];
+  for (const entry of value) {
+    if (typeof entry === 'string') {
+      const text = googleAdsDecodedText(entry);
+      if (text !== '') entries.push(text);
+      continue;
+    }
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const id = (entry as Record<string, unknown>)['imageAssetId'];
+    const trimmed = typeof id === 'string' ? googleAdsTrimSpace(id) : '';
+    // Canonicalised as campaign-service's `uuid.Parse` does, so the plain, braced, `urn:uuid:` and
+    // hyphenless spellings of one asset are one image; an id upstream cannot parse keeps its spelling.
+    if (trimmed !== '') entries.push({ imageAssetId: goParseUuid(trimmed) ?? trimmed });
+  }
+  return entries;
 }
 
 /**
@@ -348,20 +382,21 @@ export function googleCreativeImageUrlUsable(url: string): boolean {
  *   strings; a stored image (`{ imageAssetId }`) repeated in one slot is refused too, because upstream
  *   resolves both to the same stored-asset entry.
  *
- * The caller drops blanks; each entry is trimmed with Go's rules before it is judged. An entry
+ * The entries are taken as the caller has them (the tab's split lines, or the request's raw list) and
+ * normalised here ({@link googleCreativeRawEntries}), so both callers judge the same strings. An entry
  * is named by its position from 1, never echoed: a pasted link can carry credentials in its userinfo
  * or query, which the BFF's refusal would otherwise put into the logged validation error.
  */
-export function googleCreativeListEntriesProblem(field: GoogleCreativeFieldSpec, entries: readonly GoogleCreativeImageRef[]): string | null {
+export function googleCreativeListEntriesProblem(field: GoogleCreativeFieldSpec, raw: readonly unknown[]): string | null {
+  const entries = googleCreativeRawEntries(raw);
   if (field.image !== undefined) {
     const seen = new Set<string>();
     for (const [index, entry] of entries.entries()) {
       const which = `Entry ${index + 1} in ${field.label}`;
       let key: string;
       if (typeof entry === 'string') {
-        const url = googleAdsTrimSpace(entry);
-        if (!googleCreativeImageUrlUsable(url)) return `${which} is not a well-formed https URL with a host.`;
-        key = `url:${url}`;
+        if (!googleCreativeImageUrlUsable(entry)) return `${which} is not a well-formed https URL with a host.`;
+        key = `url:${entry}`;
       } else {
         key = `asset:${entry.imageAssetId}`;
       }
@@ -377,24 +412,6 @@ export function googleCreativeListEntriesProblem(field: GoogleCreativeFieldSpec,
   return `${label} ${index + 1} repeats an earlier one; Google Ads compares them ignoring case.`;
 }
 
-/** One list field of a raw creative as upstream reads it: strings decoded and trimmed as Go does, blanks and other shapes dropped. */
-function googleCreativeRawEntries(value: unknown): GoogleCreativeImageRef[] {
-  if (!Array.isArray(value)) return [];
-  const entries: GoogleCreativeImageRef[] = [];
-  for (const entry of value) {
-    if (typeof entry === 'string') {
-      const text = googleAdsDecodedText(entry);
-      if (text !== '') entries.push(text);
-      continue;
-    }
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
-    const id = (entry as Record<string, unknown>)['imageAssetId'];
-    const trimmed = typeof id === 'string' ? googleAdsTrimSpace(id) : '';
-    if (trimmed !== '') entries.push({ imageAssetId: trimmed });
-  }
-  return entries;
-}
-
 /** The first list field of one raw creative {@link googleCreativeListEntriesProblem} refuses, named, or `null`. */
 function googleCreativeEntriesRefusalIn(
   fields: readonly GoogleCreativeFieldSpec[],
@@ -406,7 +423,7 @@ function googleCreativeEntriesRefusalIn(
   const raw = creative as Record<string, unknown>;
   for (const field of fields) {
     if (field.kind !== 'list') continue;
-    const problem = googleCreativeListEntriesProblem(field, googleCreativeRawEntries(raw[field.control]));
+    const problem = googleCreativeListEntriesProblem(field, Array.isArray(raw[field.control]) ? (raw[field.control] as unknown[]) : []);
     if (problem !== null) return { field: `${path}.${field.control}`, message: `${owner}: ${problem} Correct it and create again.` };
   }
   return null;

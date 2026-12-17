@@ -318,6 +318,9 @@ describe('googleCreativeImageUrlUsable', () => {
     ['an https URL', 'https://cdn.example.org/a.png', true],
     ['an upper-case scheme', 'HTTPS://cdn.example.org/a.png', true],
     ['userinfo before the host', 'https://u:p@cdn.example.org/a.png', true],
+    ['percent-escaped non-ASCII userinfo', 'https://%C3%A9@cdn.example.org/a.png', true],
+    // Go's validUserinfo refuses a raw non-ASCII character (#7387).
+    ['raw non-ASCII userinfo', 'https://é@cdn.example.org/a.png', false],
     ['http', 'http://cdn.example.org/a.png', false],
     ['no scheme', 'cdn.example.org/a.png', false],
     ['scheme-relative', '//cdn.example.org/a.png', false],
@@ -357,6 +360,24 @@ describe('googleCreativeListEntriesProblem', () => {
     ['a repeated stored image', [{ imageAssetId: 'a1' }, { imageAssetId: 'a1' }], 'Entry 2 in Marketing images (1.91:1) repeats an earlier image'],
   ])('refuses %s in an image slot', (_name, entries, want) => {
     expect(googleCreativeListEntriesProblem(field('marketingImages'), entries)).toContain(want);
+  });
+
+  // Review round (#7387): the Implement tab passes its split lines, the BFF the raw list; both are
+  // normalised here as Go decodes and trims them, so the two cannot disagree.
+  it('drops a line that is blank only under Go trim (U+0085), as the BFF does', () => {
+    expect(googleCreativeListEntriesProblem(field('marketingImages'), ['https://cdn.example.org/a.png', '\u0085'])).toBeNull();
+    expect(googleCreativeListEntriesProblem(field('headlines'), ['A', '\u0085', '\u0085'])).toBeNull();
+  });
+
+  it('decodes lone surrogates before comparing, as upstream decodes the JSON', () => {
+    expect(googleCreativeListEntriesProblem(field('headlines'), ['Join\ud800', 'join\udfff'])).toContain('Headline 2 repeats an earlier one');
+  });
+
+  it('counts the plain and braced spellings of one stored image as a repeat', () => {
+    const id = '123e4567-e89b-12d3-a456-426614174000';
+    expect(googleCreativeListEntriesProblem(field('marketingImages'), [{ imageAssetId: id }, { imageAssetId: `{${id.toUpperCase()}}` }])).toContain(
+      'Entry 2 in Marketing images (1.91:1) repeats an earlier image'
+    );
   });
 
   it('compares URLs exactly, as upstream compares the entry strings', () => {
