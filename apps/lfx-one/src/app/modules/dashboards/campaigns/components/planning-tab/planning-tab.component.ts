@@ -701,8 +701,9 @@ export class PlanningTabComponent implements OnInit {
   private hsUtmAutoMatched = false;
   /**
    * Whether the operator clicked a platform tile for this event (#7313, rule 8). Until then a found saved brief starts
-   * the tiles on its platforms (`savedBriefTileSeed`). Only a reset (New Brief) clears it: tiles ticked before the event
-   * url is typed are the operator's choice too.
+   * the tiles on its platforms (`savedBriefTileSeed`). Tiles ticked before the event url is typed are the operator's choice
+   * too, so a lookup does not clear it, and the foundation and stage switches carry it across their `reset()`. Only the
+   * parent's `reset()` (New Brief, Cancel) clears it.
    */
   private platformsChosenByOperator = false;
   protected readonly hsSearching = signal(false);
@@ -1060,8 +1061,9 @@ export class PlanningTabComponent implements OnInit {
    * The review step's announcement: what its banner says, no more and no less, and nothing before
    * the review step (#5551). With a brief to offer, the banner shows the offer, says the generated
    * brief can't be saved over it when that blocks the save (`savedBriefBlocksSave`), and shows any
-   * warning. With none, it shows the warning only when the unreadable brief blocks the save
-   * (`savedBriefWarningBlocksSave`), so one stored under another edition is not announced either.
+   * warning. With a brief found but not offered, because it lacks a ticked platform (#7313, rule 1), it says Proceed
+   * adds this brief's platforms to it, with any warning. With none, it shows the warning only when the unreadable brief
+   * blocks the save (`savedBriefWarningBlocksSave`), so one stored under another edition is not announced either.
    */
   protected readonly reviewSavedBriefAnnouncement = computed(() => {
     // Silent off the review step, where its region stays mounted (see the template), and while editing a saved brief.
@@ -1558,7 +1560,10 @@ export class PlanningTabComponent implements OnInit {
       // drops the subscription, advances `generateGeneration`, and returns the panel to `input`,
       // exactly what a foundation switch needs since (unlike the stage switch) the url itself is
       // still valid but the portal answering it is not.
+      // The tiles survive `reset()`, so whether the operator chose them (#7313) does too.
+      const platformsChosenByOperator = this.platformsChosenByOperator;
       this.reset();
+      this.platformsChosenByOperator = platformsChosenByOperator;
       this.savedBrief.set(null);
       this.generatedSlugOffer.set(null);
       this.savedBriefSlug.set(null);
@@ -1658,10 +1663,13 @@ export class PlanningTabComponent implements OnInit {
         const hsUtm = this.hsUtm();
         const hsUtmChosenByOperator = this.hsUtmChosenByOperator;
         const hsUtmAutoMatched = this.hsUtmAutoMatched;
+        // The tiles survive `reset()`, so whether the operator chose them (#7313) does too.
+        const platformsChosenByOperator = this.platformsChosenByOperator;
         this.reset();
         this.hsUtm.set(hsUtm);
         this.hsUtmChosenByOperator = hsUtmChosenByOperator;
         this.hsUtmAutoMatched = hsUtmAutoMatched;
+        this.platformsChosenByOperator = platformsChosenByOperator;
 
         // The offer, however, IS stage-specific: it names one stored row, and under the widened
         // key that row belongs to the stage that was selected when it was looked up. So it is

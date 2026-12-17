@@ -967,7 +967,8 @@
       The saved-brief offer on the review step (#5492). Either the input step's offer, which survives
       generation, or a brief `lookUpGeneratedSlug` found under the generator's slug, which is the one the
       save is keyed on. The input step's banner is gone with that step, so its actions are offered here
-      too. Only when the offer is stored under the generated slug and is not this session's own
+      too, while the brief covers every ticked platform (`offeredBrief`, #7313 rule 1). A brief that lacks
+      one offers no actions: the banner only says Proceed adds this brief's platforms to it. Only when the offer is stored under the generated slug and is not this session's own
       (`savedBriefBlocksSave`) does it say the generated brief can't be saved over it; no other offer stops
       the save. Its live region sits above this step's @if: see there.
     -->

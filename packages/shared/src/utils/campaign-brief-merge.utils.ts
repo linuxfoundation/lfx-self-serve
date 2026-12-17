@@ -170,11 +170,12 @@ export function savedBriefCoversSelection(saved: CampaignBriefOutput, selected: 
 
 /**
  * The tiles the Plan tab starts on when it finds a saved brief and nobody has touched them (#7313, rule 8): the saved
- * brief's platforms that can still be picked (`selectable`, so a platform that lost its capability is not ticked with no
- * way to pick it), or `null` to leave the tiles alone when none is left.
+ * brief's platforms that it holds a section for (`briefCoversPlatform`, so the seed never withholds its own offer under
+ * rule 1) and that can still be picked (`selectable`, so a platform that lost its capability is not ticked with no way to
+ * pick it), or `null` to leave the tiles alone when none is left.
  */
 export function savedBriefTileSeed(saved: CampaignBriefOutput, selectable: ReadonlySet<CampaignPlatform>): CampaignPlatform[] | null {
-  const seed = [...new Set(saved.selectedPlatforms ?? [])].filter((platform) => selectable.has(platform));
+  const seed = [...new Set(saved.selectedPlatforms ?? [])].filter((platform) => selectable.has(platform) && briefCoversPlatform(saved, platform));
   return seed.length > 0 ? seed : null;
 }
 

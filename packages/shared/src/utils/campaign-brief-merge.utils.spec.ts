@@ -155,10 +155,16 @@ describe('savedBriefTileSeed (#7313, rule 8)', () => {
   it.each<[string, CampaignPlatform[] | undefined, CampaignPlatform[] | null]>([
     ["the saved brief's platforms", ['reddit-ads', 'google-ads'], ['reddit-ads', 'google-ads']],
     ['without one that can no longer be picked', ['twitter-ads', 'linkedin-ads'], ['linkedin-ads']],
+    ['without one it lists but holds no section for', ['reddit-ads', 'microsoft-ads', 'google-ads'], ['reddit-ads', 'google-ads']],
     ['nothing when none can be picked', ['twitter-ads'], null],
     ['nothing for a brief that stored none', undefined, null],
   ])('%s', (_label, platforms, expected) => {
-    expect(savedBriefTileSeed(brief({ selectedPlatforms: platforms }), selectable)).toEqual(expected);
+    const saved = brief({
+      selectedPlatforms: platforms,
+      structuredCopy: { google_search: {}, linkedin_sponsored: {}, x_promoted: {} },
+      redditCopy: redditCopy('kubernetes'),
+    });
+    expect(savedBriefTileSeed(saved, new Set([...selectable, 'microsoft-ads']))).toEqual(expected);
   });
 });
 
