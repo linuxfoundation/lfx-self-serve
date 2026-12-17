@@ -19,8 +19,9 @@ import { UserService } from './user.service';
  * {@link invalidate}, and a change of user clears the cache.
  *
  * Its only dependencies are `HttpClient`, `UserService` and `PLATFORM_ID`, so the write services that invalidate it
- * create no injection cycle. `HttpClient` and `UserService` are resolved on the first fetch: the vote, RSVP, invitation
- * and committee services inject this one only to call {@link invalidate}, and must not pull either into every consumer.
+ * create no injection cycle. `HttpClient` and `UserService` are resolved on the first fetch: the vote, RSVP, invitation,
+ * committee and meeting self-removal services inject this one only to call {@link invalidate}, and must not pull either
+ * into every consumer.
  */
 @Injectable({
   providedIn: 'root',
