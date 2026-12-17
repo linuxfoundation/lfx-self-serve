@@ -50,15 +50,16 @@ function platformCopyKeys(copy: Record<string, unknown> | null, platform: Campai
 }
 
 /**
- * Whether the brief holds `platform`'s section: the platform is one of its platforms and its content is there. Google:
- * any Google block. Microsoft: search keywords. LinkedIn, Reddit and Meta: their block or their typed copy. X: its block.
+ * Whether the brief holds `platform`'s section, judged on the content a merge would write over, not on the platform
+ * list: copy stored for a platform the list no longer names is still copy. Google: any Google block. Microsoft: search
+ * keywords while Microsoft is one of its platforms, since a Search brief holds keywords too. LinkedIn, Reddit and Meta:
+ * their block or their typed copy. X: its block.
  */
 export function briefCoversPlatform(brief: CampaignBriefOutput, platform: CampaignPlatform): boolean {
-  if (!(brief.selectedPlatforms ?? []).includes(platform)) return false;
   const copy = flatBriefCopy(brief.structuredCopy);
   switch (platform) {
     case 'microsoft-ads':
-      return brief.keywords.length > 0;
+      return (brief.selectedPlatforms ?? []).includes(platform) && brief.keywords.length > 0;
     case 'linkedin-ads':
       return platformCopyKeys(copy, platform).length > 0 || brief.linkedInCopy !== undefined;
     case 'reddit-ads':
@@ -86,9 +87,19 @@ export function briefPlatformOverlap(base: CampaignBriefOutput, incoming: Campai
   });
 }
 
-/** Why `incoming` cannot be merged into `base`, or `null`. An unreadable `base` is the caller's to report. */
-export function briefMergeRefusal(base: CampaignBriefOutput, incoming: CampaignBriefOutput): Exclude<CampaignBriefMergeRefusal, 'unreadable-brief'> | null {
+/**
+ * Why `incoming` cannot be merged into `base`, or `null`. `owned` is whether the caller proved it holds the stored brief:
+ * only then may it take the generated event-level fields, which every platform's campaigns are built on (the total
+ * budget is split across all of them). The refusals that depend on the stored row's state are the caller's to report.
+ */
+export function briefMergeRefusal(
+  base: CampaignBriefOutput,
+  incoming: CampaignBriefOutput,
+  options: Readonly<Pick<CampaignBriefMergeRequest, 'eventFields'>>,
+  owned: boolean
+): Exclude<CampaignBriefMergeRefusal, 'unreadable-brief' | 'moved'> | null {
   if ((base.programType ?? 'events') !== (incoming.programType ?? 'events')) return 'program-type';
+  if (options.eventFields === 'incoming' && !owned) return 'unowned-event-fields';
   // Copy the generator could not parse is kept as `{ raw }`, with no platform blocks to merge.
   if (incoming.structuredCopy && 'raw' in incoming.structuredCopy) return 'unparsed-copy';
   return null;
@@ -99,12 +110,14 @@ export function briefMergeRefusal(base: CampaignBriefOutput, incoming: CampaignB
  *
  * - Structured copy: `incoming`'s blocks for the taken platforms over `base`'s; every other block, unknown keys included,
  *   from `base`. Written flat.
- * - LinkedIn, Reddit and Meta typed copy: from the side their platform comes from, so each stays paired with its block.
- * - Google callouts, sitelinks and snippets: from `incoming` when Google is taken and `incoming` has them, else `base`;
- *   absent and empty stay distinct.
+ * - LinkedIn, Reddit and Meta typed copy, and Google's callouts, sitelinks and snippets: from `incoming` when their
+ *   platform is taken and either `base` has none or the platform is confirmed in `replace`; else `base`. So adding
+ *   Demand Gen to a saved Search brief keeps the Search extensions, and nothing saved is written over unconfirmed.
+ *   Absent and empty stay distinct.
  * - Search keywords and negative keywords: shared by Google and Microsoft, so from `incoming` only when a search platform
- *   is taken and `base` has none, or a search platform is confirmed in `replace`.
- * - Platforms: `base`'s, then `incoming`'s new ones. Never fewer: a platform is never removed by a merge.
+ *   is taken, `incoming` has keywords, and `base` has none or a search platform is confirmed in `replace`.
+ * - Platforms: `base`'s, then the taken ones. Never fewer: a platform is never removed by a merge. Every taken platform
+ *   is one of `incoming`'s (`parseBriefMergeQuery` refuses the rest).
  * - Event details, UTM token, goal and total budget: per `eventFields`, falling back to the other side when unset. The
  *   total is the event's, split at Implement across all the brief's platforms.
  * - Program, delivery type and stage: `base`'s; `briefMergeRefusal` refuses a differing program first.
@@ -123,15 +136,18 @@ export function mergeBriefPlatforms(
     if (platform !== undefined && taken.has(platform)) structuredCopy = { ...(structuredCopy ?? {}), [key]: block };
   }
 
-  const from = (platform: CampaignPlatform): CampaignBriefOutput => (taken.has(platform) ? incoming : base);
-  const google = taken.has('google-ads');
+  const confirmed = new Set(options.replace);
+  // The side a platform-owned field comes from: `incoming` only for a taken platform, and over a saved value only once
+  // the user confirmed that platform.
+  const from = (platform: CampaignPlatform, key: keyof CampaignBriefOutput): CampaignBriefOutput =>
+    taken.has(platform) && (base[key] === undefined || confirmed.has(platform)) ? incoming : base;
   const searchTaken = options.take.some((platform) => SEARCH_PLATFORMS.includes(platform));
   const searchConfirmed = options.replace.some((platform) => SEARCH_PLATFORMS.includes(platform));
-  const searchFromIncoming = searchTaken && (base.keywords.length === 0 || searchConfirmed);
+  const searchFromIncoming = searchTaken && incoming.keywords.length > 0 && (base.keywords.length === 0 || searchConfirmed);
   const event = options.eventFields === 'base' ? { primary: base, fallback: incoming } : { primary: incoming, fallback: base };
 
   const selectedPlatforms = [...(base.selectedPlatforms ?? [])];
-  for (const platform of incoming.selectedPlatforms ?? []) {
+  for (const platform of options.take) {
     if (!selectedPlatforms.includes(platform)) selectedPlatforms.push(platform);
   }
 
@@ -146,11 +162,11 @@ export function mergeBriefPlatforms(
     selectedPlatforms,
   };
   withField(merged, 'negativeKeywords', searchFromIncoming ? incoming : base);
-  withField(merged, 'linkedInCopy', from('linkedin-ads'));
-  withField(merged, 'redditCopy', from('reddit-ads'));
-  withField(merged, 'metaCopy', from('meta-ads'));
+  withField(merged, 'linkedInCopy', from('linkedin-ads', 'linkedInCopy'));
+  withField(merged, 'redditCopy', from('reddit-ads', 'redditCopy'));
+  withField(merged, 'metaCopy', from('meta-ads', 'metaCopy'));
   for (const key of ['googleCallouts', 'googleSitelinks', 'googleStructuredSnippets'] as const) {
-    withField(merged, key, google && incoming[key] !== undefined ? incoming : base);
+    withField(merged, key, incoming[key] === undefined ? base : from('google-ads', key));
   }
   return merged;
 }
@@ -174,16 +190,20 @@ function platformList(value: unknown): CampaignPlatform[] | null {
  * The merge a save asks for (#7313), read from its query: `merge_take` and `merge_replace` are comma-separated
  * platform ids, `merge_event_fields` is `base` or `incoming`. `null` when the save asks for no merge (no
  * `merge_take`), `'invalid'` when it asks for one that cannot be honoured: an unknown platform or event-fields value,
- * an empty take, a `replace` naming a platform not taken, or a brief that is not paid (email briefs have no platform
- * sections).
+ * an empty take, a taken platform the brief does not plan, a `replace` naming a platform not taken, or a brief that is
+ * not paid (email briefs have no platform sections).
  */
-export function parseBriefMergeQuery(query: Record<string, unknown>, deliveryType: string | undefined): CampaignBriefMergeRequest | null | 'invalid' {
+export function parseBriefMergeQuery(
+  query: Record<string, unknown>,
+  brief: { deliveryType?: string; selectedPlatforms?: readonly string[] }
+): CampaignBriefMergeRequest | null | 'invalid' {
   if (query['merge_take'] === undefined) return null;
   const take = platformList(query['merge_take']);
   const replace = platformList(query['merge_replace']);
   const eventFields = query['merge_event_fields'] ?? 'base';
   if (take === null || take.length === 0 || replace === null || (eventFields !== 'base' && eventFields !== 'incoming')) return 'invalid';
   if (replace.some((platform) => !take.includes(platform))) return 'invalid';
-  if ((deliveryType ?? 'paid-marketing') !== 'paid-marketing') return 'invalid';
+  if (take.some((platform) => !(brief.selectedPlatforms ?? []).includes(platform))) return 'invalid';
+  if ((brief.deliveryType ?? 'paid-marketing') !== 'paid-marketing') return 'invalid';
   return { take, replace, eventFields };
 }

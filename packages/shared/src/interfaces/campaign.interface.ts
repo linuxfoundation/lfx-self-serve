@@ -1551,15 +1551,27 @@ export interface CampaignBriefPersistResult {
    * Names only platforms, never the row's id, so an unowned caller learns no more than which sections exist.
    */
   conflictPlatforms?: CampaignPlatform[];
-  /** On `merge-refused`: why the generated brief cannot be merged into the saved one. Nothing was written. */
+  /** On `merge-refused`: why the generated brief was not merged into the saved one. */
   mergeRefusal?: CampaignBriefMergeRefusal;
+  /**
+   * On a merge save that wrote (#7313): the brief the row now holds. The caller's own brief is only the generated
+   * platforms, so it MUST replace what it holds with this before it records `briefId` and `etag` as its own: a plain
+   * save of the pre-merge brief under that id would write the generated platforms over every other section.
+   */
+  mergedBrief?: CampaignBriefOutput;
 }
 
 /**
- * Why a merge save (#7313) refused to merge: the saved brief is for another program, the generated copy could not be
- * parsed into platform blocks, or the saved brief cannot be read back.
+ * Why a merge save (#7313) did not merge.
+ *
+ * - `program-type`: the saved brief is for another program.
+ * - `unparsed-copy`: the generated copy could not be parsed into platform blocks.
+ * - `unreadable-brief`: the saved brief cannot be read back.
+ * - `unowned-event-fields`: the caller asked to take the generated event fields without having opened the saved brief.
+ * - `moved`: another writer changed the saved brief during the merge. The remedy is to merge again, never to save the
+ *   generated brief over it; the merge may have written before the row moved on.
  */
-export type CampaignBriefMergeRefusal = 'program-type' | 'unparsed-copy' | 'unreadable-brief';
+export type CampaignBriefMergeRefusal = 'program-type' | 'unparsed-copy' | 'unreadable-brief' | 'unowned-event-fields' | 'moved';
 
 /** What a merge save (#7313) asks of `saveBrief`; see `mergeBriefPlatforms` for the rules it applies. */
 export interface CampaignBriefMergeRequest {

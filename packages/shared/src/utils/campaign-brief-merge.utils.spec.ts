@@ -89,18 +89,18 @@ describe('flatBriefCopy', () => {
 
 describe('briefCoversPlatform', () => {
   const saved = savedSearch();
-  it.each<[CampaignPlatform, CampaignBriefOutput, boolean]>([
+  it.each<[string, CampaignBriefOutput, boolean]>([
     ['google-ads', saved, true],
     ['microsoft-ads', saved, true],
     ['microsoft-ads', brief({ selectedPlatforms: ['microsoft-ads'] }), false],
     ['reddit-ads', saved, false],
     ['reddit-ads', generatedReddit(), true],
     ['reddit-ads', brief({ selectedPlatforms: ['reddit-ads'], redditCopy: redditCopy('k8s') }), true],
-    ['reddit-ads', brief({ redditCopy: redditCopy('k8s') }), false],
+    ['reddit-ads copy stored for an unselected platform', brief({ redditCopy: redditCopy('k8s') }), true],
     ['linkedin-ads', brief({ selectedPlatforms: ['linkedin-ads'], structuredCopy: { platforms: { linkedin_sponsored: {} } } }), true],
     ['twitter-ads', brief({ selectedPlatforms: ['twitter-ads'], structuredCopy: { x_promoted: 'not a block' } }), false],
-  ])('%s', (platform, input, expected) => {
-    expect(briefCoversPlatform(input, platform)).toBe(expected);
+  ])('%s', (label, input, expected) => {
+    expect(briefCoversPlatform(input, label.split(' ')[0] as CampaignPlatform)).toBe(expected);
   });
 });
 
@@ -119,13 +119,15 @@ describe('briefPlatformOverlap', () => {
 });
 
 describe('briefMergeRefusal', () => {
-  it.each([
-    ['the same program', brief({}), brief({}), null],
-    ['an unset program as events', brief({ programType: undefined }), brief({}), null],
-    ['another program', brief({}), brief({ programType: 'education' }), 'program-type'],
-    ['unparsed copy', brief({}), brief({ structuredCopy: { raw: 'text' } }), 'unparsed-copy'],
-  ])('%s', (_label, base, incoming, expected) => {
-    expect(briefMergeRefusal(base, incoming)).toBe(expected);
+  it.each<[string, CampaignBriefOutput, 'base' | 'incoming', boolean, string | null]>([
+    ['the same program', brief({}), 'base', false, null],
+    ['an unset program as events', brief({ programType: undefined }), 'base', false, null],
+    ['another program', brief({ programType: 'education' }), 'base', false, 'program-type'],
+    ['unparsed copy', brief({ structuredCopy: { raw: 'text' } }), 'base', false, 'unparsed-copy'],
+    ['generated event fields from a caller that never opened the brief', brief({}), 'incoming', false, 'unowned-event-fields'],
+    ['generated event fields from the owner', brief({}), 'incoming', true, null],
+  ])('%s', (_label, incoming, eventFields, owned, expected) => {
+    expect(briefMergeRefusal(brief({}), incoming, { eventFields }, owned)).toBe(expected);
   });
 });
 
@@ -158,30 +160,42 @@ describe('mergeBriefPlatforms', () => {
     expect([add.hsUtm, add.totalBudget]).toEqual(['new-token', 900]);
   });
 
-  it('writes over only the taken Google block, with extensions from the generated brief when it has them', () => {
-    const incoming = brief({ selectedPlatforms: ['google-ads'], structuredCopy: { platforms: { google_display: { headlines: ['dg'] } } }, googleCallouts: [] });
-    const merged = mergeBriefPlatforms(savedSearch(), incoming, { take: ['google-ads'], replace: [], eventFields: 'base' });
+  it('adds a Google block keeping the saved extensions, and takes generated ones only where none are saved or once confirmed', () => {
+    const incoming = brief({
+      selectedPlatforms: ['google-ads'],
+      structuredCopy: { platforms: { google_display: { headlines: ['dg'] } } },
+      googleCallouts: [],
+      googleSitelinks: [],
+    });
+    const added = mergeBriefPlatforms(savedSearch(), incoming, { take: ['google-ads'], replace: [], eventFields: 'base' });
+    expect(added.structuredCopy).toMatchObject({ google_search: { headlines: ['saved'] }, google_display: { headlines: ['dg'] } });
+    expect([added.googleCallouts, added.googleSitelinks]).toEqual([['Saved callout'], []]);
+    expect('googleStructuredSnippets' in added).toBe(false);
 
-    expect(merged.structuredCopy).toMatchObject({ google_search: { headlines: ['saved'] }, google_display: { headlines: ['dg'] } });
-    expect(merged.googleCallouts).toEqual([]);
-    expect(merged.googleSitelinks).toBeUndefined();
-    expect('googleSitelinks' in merged).toBe(false);
+    const confirmed = mergeBriefPlatforms(savedSearch(), incoming, { take: ['google-ads'], replace: ['google-ads'], eventFields: 'base' });
+    expect(confirmed.googleCallouts).toEqual([]);
   });
 
   it.each<[string, CampaignBriefOutput, CampaignPlatform[], CampaignPlatform[], string]>([
     ['keeps saved keywords when a search platform is added unconfirmed', savedSearch(), ['microsoft-ads'], [], 'kubecon'],
     ['takes keywords once a search platform is confirmed', savedSearch(), ['google-ads'], ['google-ads'], 'cloud native'],
     ['takes keywords when the saved brief has none', brief({}), ['microsoft-ads'], [], 'cloud native'],
+    ['keeps saved keywords over an empty generated list, even confirmed', savedSearch(), ['google-ads'], ['google-ads'], 'kubecon'],
     ['ignores keywords when no search platform is taken', brief({}), ['reddit-ads'], [], ''],
-  ])('%s', (_label, base, take, replace, expected) => {
-    const incoming = brief({ keywords: [keyword('cloud native')], negativeKeywords: ['jobs'] });
+  ])('%s', (label, base, take, replace, expected) => {
+    const keywords = label.includes('empty generated') ? [] : [keyword('cloud native')];
+    const incoming = brief({ keywords, negativeKeywords: ['jobs'] });
     const merged = mergeBriefPlatforms(base, incoming, { take, replace, eventFields: 'base' });
     expect(merged.keywords.map((k) => k.term).join()).toBe(expected);
   });
 
-  it('keeps untaken typed copy from the saved brief and never removes a platform', () => {
+  it('keeps untaken typed copy from the saved brief, adds only taken platforms and never removes one', () => {
     const base = brief({ selectedPlatforms: ['reddit-ads', 'meta-ads'], redditCopy: redditCopy('saved') });
-    const incoming = brief({ selectedPlatforms: ['google-ads'], redditCopy: redditCopy('generated'), structuredCopy: { google_search: {} } });
+    const incoming = brief({
+      selectedPlatforms: ['google-ads', 'linkedin-ads', 'reddit-ads'],
+      redditCopy: redditCopy('generated'),
+      structuredCopy: { google_search: {} },
+    });
     const merged = mergeBriefPlatforms(base, incoming, { take: ['google-ads'], replace: [], eventFields: 'base' });
 
     expect(merged.redditCopy?.recommendedSubreddits).toEqual(['saved']);
@@ -190,6 +204,7 @@ describe('mergeBriefPlatforms', () => {
 });
 
 describe('parseBriefMergeQuery', () => {
+  const planned: CampaignPlatform[] = ['google-ads', 'microsoft-ads', 'reddit-ads', 'meta-ads'];
   it.each<[string, Record<string, unknown>, string | undefined, unknown]>([
     ['no merge', {}, undefined, null],
     ['an add', { merge_take: 'reddit-ads' }, undefined, { take: ['reddit-ads'], replace: [], eventFields: 'base' }],
@@ -199,6 +214,7 @@ describe('parseBriefMergeQuery', () => {
       'paid-marketing',
       { take: ['google-ads', 'microsoft-ads'], replace: ['google-ads'], eventFields: 'incoming' },
     ],
+    ['a platform the brief does not plan', { merge_take: 'linkedin-ads' }, undefined, 'invalid'],
     ['an empty take', { merge_take: '' }, undefined, 'invalid'],
     ['an unknown platform', { merge_take: 'reddit-ads,hubspot' }, undefined, 'invalid'],
     ['a repeated parameter', { merge_take: ['reddit-ads', 'meta-ads'] }, undefined, 'invalid'],
@@ -206,6 +222,6 @@ describe('parseBriefMergeQuery', () => {
     ['unknown event fields', { merge_take: 'reddit-ads', merge_event_fields: 'mine' }, undefined, 'invalid'],
     ['an email brief', { merge_take: 'reddit-ads' }, 'email', 'invalid'],
   ])('%s', (_label, query, deliveryType, expected) => {
-    expect(parseBriefMergeQuery(query, deliveryType)).toEqual(expected);
+    expect(parseBriefMergeQuery(query, { deliveryType, selectedPlatforms: planned })).toEqual(expected);
   });
 });

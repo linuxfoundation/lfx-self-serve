@@ -3393,10 +3393,10 @@ export class CampaignController {
     }
 
     // A merge save (#7313) adds the brief's platforms to the event's saved brief instead of replacing it.
-    const merge = parseBriefMergeQuery(req.query, brief.deliveryType);
+    const merge = parseBriefMergeQuery(req.query, brief);
     if (merge === 'invalid') {
       next(
-        ServiceValidationError.forField('merge_take', 'merge_take and merge_replace must list paid platforms, merge_replace only taken ones', {
+        ServiceValidationError.forField('merge_take', 'merge_take must list platforms the brief plans, merge_replace only taken ones', {
           operation: 'campaign_persist_brief',
           service: 'campaign_controller',
         })

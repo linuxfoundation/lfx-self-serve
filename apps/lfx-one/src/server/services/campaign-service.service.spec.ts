@@ -8247,7 +8247,7 @@ describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
       eventFields: 'base',
     });
 
-    expect(result).toMatchObject({ briefId: 'b-1', approved: true });
+    expect(result).toMatchObject({ briefId: 'b-1', approved: true, mergedBrief: { selectedPlatforms: ['google-ads', 'reddit-ads'] } });
     const [, , path, method, , body, headers] = proxyRequestWithResponse.mock.calls[1] ?? [];
     expect([path, method, headers]).toEqual(['/projects/tlf/briefs/b-1', 'PUT', { 'If-Match': '"3"' }]);
     const stored = storedGoogle();
@@ -8292,7 +8292,22 @@ describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
     expect(proxyRequestWithResponse).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the id when another writer moves the row between the read and the merge', async () => {
+  it('leaves a draft row unapproved, since the caller reviewed only its own platforms', async () => {
+    proxyRequestWithResponse
+      .mockResolvedValueOnce(apiResponse({ ...storedGoogle(), status: 'draft' }, { etag: '"3"' }))
+      .mockResolvedValueOnce(apiResponse({ ...storedGoogle(), version: 4, status: 'draft' }, { etag: '"4"' }));
+
+    const result = await new CampaignServiceClient().saveBrief(req, generatedReddit(), 'e', 'tlf', null, null, false, {
+      take: ['reddit-ads'],
+      replace: [],
+      eventFields: 'base',
+    });
+
+    expect(result).toMatchObject({ briefId: 'b-1', etag: '"4"', approved: false });
+    expect(proxyRequestWithResponse).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a row moved mid-merge as a merge to retry, not a stale brief to save over, and hides the id', async () => {
     proxyRequestWithResponse
       .mockResolvedValueOnce(apiResponse(storedGoogle(), { etag: '"3"' }))
       .mockRejectedValueOnce(new MicroserviceError('precondition failed', 412, 'PRECONDITION_FAILED'));
@@ -8303,6 +8318,6 @@ describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
       eventFields: 'base',
     });
 
-    expect(result).toMatchObject({ conflict: 'stale-brief', briefId: '' });
+    expect(result).toMatchObject({ conflict: 'merge-refused', mergeRefusal: 'moved', briefId: '' });
   });
 });

@@ -322,11 +322,11 @@ describe('CampaignController.persistBrief', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('forwards a merge save and refuses one that names an unknown platform (#7313)', async () => {
-    await controller.persistBrief(buildReq(briefWithSlug('kubecon-eu-2026'), { project: 'tlf', merge_take: 'reddit-ads' }), res, next);
-    expect(saveBrief.mock.calls[0][7]).toEqual({ take: ['reddit-ads'], replace: [], eventFields: 'base' });
+  it('forwards a merge save and refuses one taking a platform the brief does not plan (#7313)', async () => {
+    await controller.persistBrief(buildReq(briefWithSlug('kubecon-eu-2026'), { project: 'tlf', merge_take: 'google-ads' }), res, next);
+    expect(saveBrief.mock.calls[0][7]).toEqual({ take: ['google-ads'], replace: [], eventFields: 'base' });
 
-    await controller.persistBrief(buildReq(briefWithSlug('kubecon-eu-2026'), { project: 'tlf', merge_take: 'hubspot' }), res, next);
+    await controller.persistBrief(buildReq(briefWithSlug('kubecon-eu-2026'), { project: 'tlf', merge_take: 'reddit-ads' }), res, next);
     expect(saveBrief).toHaveBeenCalledTimes(1);
     expect((vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError).statusCode).toBe(400);
   });

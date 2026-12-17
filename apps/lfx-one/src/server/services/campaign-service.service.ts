@@ -1875,7 +1875,8 @@ export class CampaignServiceClient {
       return this.mergeIntoBrief(req, basePath, brief, existing, merge, knownBriefId === existing.brief.id, eventSlug);
     }
 
-    // A row exists that the caller cannot prove it owns: REFUSE rather than replace.
+    // A row exists that the caller cannot prove it owns: REFUSE rather than replace. (A merge save returned above:
+    // `mergeIntoBrief` writes only what the caller generated and confirmed, so it needs no ownership proof.)
     //
     // This is the guard for LFXV2-3200. Without it the update branch below is reachable by a
     // caller that never saw the stored brief, and it overwrites content the user was never
@@ -5044,16 +5045,28 @@ export class CampaignServiceClient {
   }
 
   /**
-   * Merge a generated brief's platform sections into the stored brief, then approve it (#7313).
+   * Merge a generated brief's platform sections into the stored brief (#7313).
    *
    * One paid brief per event holds every platform as a section. Adding a platform used to mean replacing the whole brief
    * (the other platforms' copy lost) or being refused as `unowned-brief-exists`. Here the merge is computed onto THIS
-   * request's fresh read and written with that read's ETag, so a writer in between is a 412, never a lost section.
+   * request's fresh read and written with that read's ETag, so a writer in between is a 412, never a lost section. That
+   * 412, and an approval refused because the row moved after the write, come back as `merge-refused: moved`, NOT as
+   * `stale-brief` or `superseded-after-write`: their remedy is to save the caller's brief over the row, which for a merge
+   * would write the generated platforms over every other section. A merge's remedy is to merge again.
    *
-   * Why no ownership proof: the ownership guard exists so a caller cannot write over content it never saw. A merge
-   * writes over nothing unless the caller names it: sections the stored brief already holds come back as
-   * `platform-exists` until the user confirms them in `replace`. The row's id is withheld on every refusal to an
-   * unowned caller, as `saveBrief` withholds it.
+   * Why no ownership proof: the ownership guard exists so a caller cannot write over content it never saw, and a merge
+   * by a caller that never opened the brief writes over nothing saved without being told to. Sections the stored brief
+   * holds come back as `platform-exists` until the user confirms them in `replace` (`mergeBriefPlatforms` keeps every
+   * other saved field), and the generated event-level fields are taken only from an owner (`unowned-event-fields`).
+   * The row's id is withheld on every refusal to an unowned caller, as `saveBrief` withholds it.
+   *
+   * Approval: every save approves what it wrote, because the user has just reviewed it. A merge's caller reviewed only
+   * its own platforms, so it approves only when the caller owns the brief or the stored row was already approved: a
+   * `draft` row's kept sections were never approved, and a merge must not promote them to dispatchable. Otherwise the
+   * row stays `draft` and the result says `approved: false`, for the caller to open and approve it.
+   *
+   * A merge that wrote returns `mergedBrief`, which the caller must adopt before it treats the returned id as its own;
+   * see `CampaignBriefPersistResult.mergedBrief`.
    *
    * What the merge KEEPS is written back as the stored bytes rather than as `fromBriefResponse`'s cleaned reading of
    * them, so a merge never drops a variant or a key this build does not model: the base's structured copy is the raw
@@ -5084,7 +5097,7 @@ export class CampaignServiceClient {
     const rawCopy = asRecord(existing.brief.copy) ?? {};
     const base: CampaignBriefOutput = { ...read, structuredCopy: asRecord(rawCopy['structured']) };
 
-    const refusal = briefMergeRefusal(base, incoming);
+    const refusal = briefMergeRefusal(base, incoming, merge, owned);
     if (refusal !== null) {
       return refused({ conflict: 'merge-refused', mergeRefusal: refusal });
     }
@@ -5102,8 +5115,12 @@ export class CampaignServiceClient {
       owned,
     });
 
-    const result = await this.replaceBrief(req, basePath, envelope, existing, existing.etag, false, eventSlug);
-    return result.conflict !== undefined && !owned ? { ...result, briefId: '' } : result;
+    const approve = owned || existing.brief.status === 'approved';
+    const result = await this.replaceBrief(req, basePath, envelope, existing, existing.etag, false, eventSlug, approve);
+    if (result.conflict === 'stale-brief' || result.conflict === 'superseded-after-write') {
+      return refused({ conflict: 'merge-refused', mergeRefusal: 'moved' });
+    }
+    return { ...result, mergedBrief: merged };
   }
 
   /**
@@ -5122,7 +5139,9 @@ export class CampaignServiceClient {
     existing: { brief: CampaignServiceBrief; etag: string | null },
     knownEtag: string | null,
     allowEtagFallback: boolean,
-    eventSlug: string
+    eventSlug: string,
+    // False only for a merge into a row whose sections this caller did not review; see `mergeIntoBrief`.
+    approve = true
   ): Promise<CampaignBriefPersistResult> {
     if (existing.etag === null) {
       throw new Error(`campaign-service returned brief ${existing.brief.id} with no ETag; cannot safely replace it`);
@@ -5206,6 +5225,9 @@ export class CampaignServiceClient {
         throw error;
       }
       updated = reconciled;
+    }
+    if (!approve) {
+      return { enabled: true, briefId: updated.data.id, etag: readBriefValidator(updated), created: false, approved: false };
     }
     return this.approveBrief(req, basePath, updated, false);
   }
