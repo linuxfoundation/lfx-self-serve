@@ -931,6 +931,17 @@ export function formatRelativeTime(date: Date): string {
   return `${diffDay} day${diffDay === 1 ? '' : 's'} ago`;
 }
 
+/** Compact age for timelines: "Today", "3d ago", "2w ago", "5mo ago", "1y ago". */
+export function formatCompactRelativeTime(date: Date, now: Date = new Date()): string {
+  const days = Math.floor((now.getTime() - date.getTime()) / MS_IN_DAY);
+  if (!Number.isFinite(days)) return '';
+  if (days < 1) return 'Today';
+  if (days < 7) return `${days}d ago`;
+  if (days < 30) return `${Math.floor(days / 7)}w ago`;
+  if (days < 365) return `${Math.floor(days / 30)}mo ago`;
+  return `${Math.floor(days / 365)}y ago`;
+}
+
 /** Short date label for range previews, e.g. "Apr 18, 2026". */
 export function formatShortDate(date: Date): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });

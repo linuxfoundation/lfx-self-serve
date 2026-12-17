@@ -1,0 +1,28 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col" data-testid="group-all-activity">
+  <lfx-group-activity-timeline [rows]="rows()" (itemSelected)="itemSelected.emit($event)" />
+
+  @if (loading()) {
+    <div class="flex items-center justify-center gap-[8px] py-[12px] text-[12px] text-gray-500" data-testid="group-all-activity-loading">
+      <lfx-ui-spinner [size]="16" label="Loading more activity" />
+      Loading more…
+    </div>
+  } @else if (failed()) {
+    <div class="flex flex-col items-center gap-[8px] py-[12px] text-[12px] text-gray-500" role="alert" data-testid="group-all-activity-error">
+      Couldn't load more activity.
+      <lfx-ui-button variant="secondary" size="small" (click)="retry()" data-testid="group-all-activity-retry">Try again</lfx-ui-button>
+    </div>
+  } @else if (done()) {
+    <p class="py-[12px] text-center text-[12px] text-gray-400" data-testid="group-all-activity-end">
+      @if (items().length) {
+        All {{ items().length }} {{ items().length === 1 ? 'activity' : 'activities' }} loaded
+      } @else {
+        No activity yet
+      }
+    </p>
+  } @else {
+    <div #sentinel class="h-px" aria-hidden="true"></div>
+  }
+</div>

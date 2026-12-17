@@ -1,0 +1,31 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<ul class="flex flex-col" data-testid="group-activity-timeline">
+  @for (row of rows(); track row.item.key + row.item.timestamp) {
+    <li class="group">
+      <button
+        type="button"
+        class="grid w-full grid-cols-[26px_minmax(0,1fr)_auto] items-start gap-[12px] rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+        (click)="itemSelected.emit(row.item)"
+        [attr.data-testid]="'group-activity-item-' + row.item.key">
+        <span class="relative flex justify-center self-stretch">
+          <span
+            class="relative z-[1] inline-flex h-[26px] w-[26px] items-center justify-center rounded-full bg-white text-gray-600 ring-1 ring-inset ring-gray-200">
+            <i [class]="row.item.icon" class="text-[11px]" aria-hidden="true"></i>
+          </span>
+          <span class="absolute bottom-0 left-[12.5px] top-[26px] w-px bg-gray-200 group-last:hidden" aria-hidden="true"></span>
+        </span>
+        <span class="flex min-w-0 flex-col gap-[3px] pb-[18px] pt-[3px]">
+          <span class="text-[13px] font-semibold text-gray-900 [text-wrap:pretty]">{{ row.item.label }}</span>
+          @if (row.meta) {
+            <span class="text-[12px] text-gray-500 [text-wrap:pretty]">{{ row.meta }}</span>
+          }
+        </span>
+        <span class="whitespace-nowrap pt-[4px] text-[12px] text-gray-400" [lfxUiTooltip]="row.exact">
+          {{ row.relative }}<span class="sr-only">, {{ row.exact }}</span>
+        </span>
+      </button>
+    </li>
+  }
+</ul>

@@ -1,0 +1,42 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-[14px]" aria-labelledby="group-recent-activity-title" data-testid="group-recent-activity">
+  <h2 id="group-recent-activity-title" class="flex min-h-[28px] items-center text-[11px] font-semibold uppercase leading-[16px] tracking-[.08em] text-gray-600">
+    Recent activity
+  </h2>
+
+  @if (state().loading) {
+    <div class="flex flex-col gap-[18px]" data-testid="group-recent-activity-loading">
+      @for (i of [1, 2, 3]; track i) {
+        <div class="flex items-center gap-[12px]">
+          <lfx-ui-skeleton shape="circle" width="26px" height="26px" />
+          <lfx-ui-skeleton width="60%" height="14px" />
+        </div>
+      }
+    </div>
+  } @else if (rows().length) {
+    <lfx-group-activity-timeline [rows]="rows()" (itemSelected)="select($event)" />
+    @if (state().hasMore) {
+      <div class="flex justify-center pt-[4px]">
+        <lfx-ui-button variant="secondary" size="small" (click)="openAll()" data-testid="group-recent-activity-all">All activity</lfx-ui-button>
+      </div>
+    }
+  } @else {
+    <lfx-ui-empty-state
+      size="small"
+      icon="fa-light fa-clock-rotate-left"
+      heading="No recent activity"
+      [headingLevel]="3"
+      [description]="emptyDescription()"
+      data-testid="group-recent-activity-empty" />
+  }
+</section>
+
+<ng-template #allActivityDrawer>
+  <lfx-ui-drawer heading="All activity" data-testid="group-all-activity-drawer">
+    <lfx-group-all-activity [committee]="committee()" [visitor]="visitor()" [pastMeetingsById]="pastMeetingsById()" (itemSelected)="selectFromDrawer($event)" />
+  </lfx-ui-drawer>
+</ng-template>
+
+<lfx-survey-results-drawer [(visible)]="surveyDrawerVisible" [surveyId]="selectedSurveyId()" [hasPMOAccess]="canEdit()" />
