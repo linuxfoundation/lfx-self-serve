@@ -1235,6 +1235,17 @@ export class CampaignService {
   }
 
   /**
+   * The create capabilities with a brief's campaigns, or, for a `null` brief id, the capabilities alone (#7301): the list
+   * route with `capabilities_only=true`, which lists no campaigns.
+   */
+  public readBriefCapabilities(projectSlug: string, briefId: string | null): Observable<CampaignListResult> {
+    if (briefId !== null) return this.listBriefCampaigns(projectSlug, briefId);
+    return this.http.get<CampaignListResult>('/api/campaigns/list', {
+      params: new HttpParams().set('project', projectSlug).set('capabilities_only', 'true'),
+    });
+  }
+
+  /**
    * Reads campaign-service's own metrics for every campaign on one brief.
    *
    * `window` is deliberately optional and is NOT defaulted here. campaign-service resolves a

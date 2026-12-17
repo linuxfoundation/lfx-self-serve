@@ -12329,6 +12329,13 @@ describe('CampaignController.listBriefCampaigns', () => {
     expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
   });
 
+  it('reads the capabilities alone, listing no brief, for capabilities_only (#7301)', async () => {
+    await controller.listBriefCampaigns(listReq({ project: 'tlf', capabilities_only: 'true' }), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(listBriefCampaigns).toHaveBeenCalledWith(expect.anything(), 'tlf', '');
+  });
+
   // possiblyStale is the caller's only signal that an empty list may mean "not indexed yet"
   // rather than "nothing exists". Dropping it would let the UI assert a spend does not exist.
   it('forwards possiblyStale to the caller', async () => {

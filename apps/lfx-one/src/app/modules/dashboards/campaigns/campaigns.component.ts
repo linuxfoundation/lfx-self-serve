@@ -150,6 +150,7 @@ import {
   stripDiacritics,
   stripResourceLoadingHtml,
   twitterTypedTweet,
+  readsCapabilitiesAfterRefusedSave,
 } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
@@ -6833,11 +6834,16 @@ export class CampaignsComponent {
    * The Implementation tab's Retry for a failed bidding-capability read (#3299).
    *
    * Never a silent no-op: the read needs a brief id, and without one it would return at once and
-   * leave the tab showing a Retry that did nothing. The tab offers no Retry in that state, but if
-   * this is reached anyway the state is set to `unknown`, which the tab answers with the "save the
-   * brief" guidance — a successful save is what starts the read (see the persist success arm).
+   * leave the tab showing a Retry that did nothing. A save refused over an unopened saved brief
+   * retries its capabilities-alone read (#7301). Otherwise, without an id, the state is set to
+   * `unknown`, which the tab answers with the "save the brief" guidance — a successful save is
+   * what starts the read (see the persist success arm).
    */
   protected retryCreateCapabilities(): void {
+    if (readsCapabilitiesAfterRefusedSave(this.briefPersistence().conflict)) {
+      this.loadCreateCapabilitiesAlone();
+      return;
+    }
     if (!this.briefPersistence().briefId) {
       this.briefCampaignsCapabilityRead.set('unknown');
       return;
@@ -7232,9 +7238,26 @@ export class CampaignsComponent {
    * So this asks only when it can, and stays silent otherwise: the tab treats an unanswered
    * capability as `null` and withholds the control without touching the user's draft. That is
    * the correct reading of "not known", and it is why this is safe to skip.
+   *
+   * While a save stands refused over an unopened saved brief (#7301), every entry reads the
+   * capabilities alone, so returning to Implement (after Optimize cleared them, say) shows the gated
+   * controls again. The list has no brief to read then and stays "not loaded", as before.
    */
   private loadCreateCapabilities(withList = false): void {
+    if (readsCapabilitiesAfterRefusedSave(this.briefPersistence().conflict)) {
+      if (withList) {
+        this.beginBriefCampaignsRead();
+        this.briefCampaignsLoading.set(false);
+      }
+      this.loadCreateCapabilitiesAlone();
+      return;
+    }
     this.loadCreateCapabilitiesFor(this.briefPersistence().briefId, withList);
+  }
+
+  /** The create capabilities alone, with no brief id and no list (#7301): for a save refused over an unopened saved brief. */
+  private loadCreateCapabilitiesAlone(): void {
+    this.loadCreateCapabilitiesFor(null, false, true);
   }
 
   /**
@@ -7244,19 +7267,20 @@ export class CampaignsComponent {
    * opened before `persistBrief` resolves, so reading `briefPersistence()` at entry finds `null`
    * and the entry-time call guards itself out. The persist success arm passes its own id here.
    *
-   * An EMPTY id is refused here along with `null`, and that is not an oversight. The service
-   * does return `demandGenEnabled` for a blank brief id — but the HTTP path never reaches that
-   * branch: `campaign.controller.ts` 400s on a blank `brief_id` before calling the service, and
-   * `campaign.controller.spec.ts` pins it. Sending one would spend a request per Implementation
-   * entry to receive an error, land in the arm below, and set the capability to `null` — the
-   * control stays hidden either way, with a spurious 400 added.
+   * An EMPTY id is refused here along with `null`, and that is not an oversight: `campaign.controller.ts`
+   * 400s on a blank `brief_id` for a brief-scoped read, and `campaign.controller.spec.ts` pins it.
+   * Sending one would spend a request per Implementation entry to receive an error, land in the arm
+   * below, and set the capability to `null`.
+   *
+   * The one read without a brief id is `capabilitiesAlone` (#7301, `loadCreateCapabilitiesAlone`): the
+   * capabilities with no list, sent as `capabilities_only=true`, for a brief whose save was refused.
    */
-  private loadCreateCapabilitiesFor(briefId: string | null, withList = false): void {
+  private loadCreateCapabilitiesFor(briefId: string | null, withList = false, capabilitiesAlone = false): void {
     const projectSlug = this.activeFoundationSlug();
     // `withList` also answers the Implement tab's campaign list from the same response (#4983), so
     // entering the tab, a restore and a save each cost one request rather than two identical ones.
-    const listIsCurrent = withList ? this.beginBriefCampaignsRead() : null;
-    if (projectSlug === '' || !briefId) {
+    const listIsCurrent = withList && !capabilitiesAlone ? this.beginBriefCampaignsRead() : null;
+    if (projectSlug === '' || (!briefId && !capabilitiesAlone)) {
       this.briefCampaignsLoading.set(false);
       return;
     }
@@ -7273,7 +7297,7 @@ export class CampaignsComponent {
     // Back to `pending` while this read is out, so a Retry after a failure shows "checking" again.
     if (this.briefCampaignsBiddingEnabled() === null) this.briefCampaignsCapabilityRead.set('pending');
     this.campaignService
-      .listBriefCampaigns(projectSlug, briefId)
+      .readBriefCapabilities(projectSlug, capabilitiesAlone ? null : briefId)
       .pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         // The list is filed only when the caller asked for it (`withList`) and only under the list's
@@ -9127,6 +9151,9 @@ export class CampaignsComponent {
             // `applySavedBrief` writes only the Restore offer — never the generated plan on
             // screen — so re-reading cannot disturb work in progress.
             this.savedBriefRefreshToken.update((token) => token + 1);
+            // The capabilities still answer (#7301): without a brief id the read a landed save makes never runs, and
+            // every capability-gated control (the Reddit image URL among them) stayed hidden while the user decided.
+            if (readsCapabilitiesAfterRefusedSave(result.conflict)) this.loadCreateCapabilitiesAlone();
             this.briefPersistence.set({
               status: 'error',
               briefId: result.briefId,
