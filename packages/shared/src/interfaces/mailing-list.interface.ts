@@ -325,7 +325,7 @@ export interface MailingListMember {
 }
 
 /**
- * Upstream single-member GET response (`GroupsioMember`)
+ * Upstream single-member response (`GroupsioMember`), returned by GET and by create (POST)
  * @description Carries `id` instead of the index document's `uid`, and no `mailing_list_uid` —
  * list membership must be verified against the query-service index instead
  */
