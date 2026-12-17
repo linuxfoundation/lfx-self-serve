@@ -47,7 +47,7 @@ An accepted or graduated mentee can message their mentors from their mentee over
 
 - The email can't be replied to. To answer, email the mentee at the address it shows, or use the **Email _mentee_** button in it. You reply from your own email address, so the mentee sees it once you answer.
 - The mentee doesn't see your email address until then; they choose you by name.
-- The message is not saved in LFX, so the email is the only copy.
+- The message is not saved in LFX, so keep the email if you need it later.
 
 ## Create a task
 
