@@ -9,6 +9,7 @@ import type {
   CommitteeSettingsFeature,
   CommitteeTab,
   GroupBehavioralClass,
+  GroupDetailEngagementRow,
   GroupDetailTabDisplay,
   GroupComposerChoice,
   GroupComposerStep,
@@ -923,6 +924,28 @@ export const GROUP_LEADERSHIP_ROLES: CommitteeMemberRole[] = [
   CommitteeMemberRole.VICE_CHAIR,
   CommitteeMemberRole.LEAD,
   CommitteeMemberRole.SECRETARY,
+];
+
+/** Engagement rows in the group page's right column, in order; the component fills in the values. */
+export const GROUP_ENGAGEMENT_ROWS: Pick<GroupDetailEngagementRow, 'key' | 'label' | 'icon' | 'tip'>[] = [
+  {
+    key: 'attendance',
+    label: 'Attendance Rate',
+    icon: 'fa-light fa-chart-line',
+    tip: 'Share of invited meetings attended by roster members in the selected period. Includes Emeritus seats; excludes non-voting LF Staff seats.',
+  },
+  {
+    key: 'active',
+    label: 'Active Members',
+    icon: 'fa-light fa-user-check',
+    tip: 'Members who attended at least one meeting in the selected period, out of all rate-eligible members. Excludes Emeritus and non-voting LF Staff seats.',
+  },
+  {
+    key: 'at-risk',
+    label: 'At Risk',
+    icon: 'fa-light fa-triangle-exclamation',
+    tip: 'Members with low attendance, or none despite being invited, in the selected period.',
+  },
 ];
 
 /** Width of the group page's info drawer, in px. */

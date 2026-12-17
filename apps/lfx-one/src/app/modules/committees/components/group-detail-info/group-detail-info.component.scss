@@ -27,6 +27,14 @@
   @apply block text-left text-ui-accent-500 hover:underline;
 }
 
+.gd-eng-row + .gd-eng-row {
+  @apply border-t border-gray-100;
+}
+
+.gd-eng-label {
+  @apply cursor-help text-[12px] font-medium text-gray-600 underline decoration-gray-300 decoration-dashed underline-offset-[3px];
+}
+
 .gd-ch + .gd-ch {
   @apply border-t border-gray-200;
 }
