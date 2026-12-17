@@ -39,6 +39,14 @@ function copySection(key: string): string {
   return COPY_KEY_SECTION[key] ?? key;
 }
 
+/** The platform a structured-copy key belongs to; own keys only, so `constructor` or `toString` names no block. */
+function copyKeyPlatform(key: string): CampaignPlatform | undefined {
+  return Object.hasOwn(CAMPAIGN_BRIEF_COPY_KEY_PLATFORM, key) ? CAMPAIGN_BRIEF_COPY_KEY_PLATFORM[key] : undefined;
+}
+
+/** The Demand Gen aliases in reader precedence (`DEMAND_GEN_COPY_KEYS`): `google_display` wins when a copy holds both. */
+const DEMAND_GEN_KEYS_BY_PRECEDENCE = ['google_display', 'demand_gen'];
+
 /** A plain object, or `null`. */
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -46,28 +54,36 @@ function record(value: unknown): Record<string, unknown> | null {
 
 /**
  * The structured copy with its blocks at the top level. Stored copy may nest them under `platforms`; the top level wins
- * where both hold a key, as every reader takes it first. `null` stays `null`.
+ * where both hold a key, as every reader takes it first, but only with a block: readers pass over a top-level value
+ * that is not an object to the nested one, so that nested block is the one kept. `null` stays `null`.
  */
 export function flatBriefCopy(copy: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
   if (!copy) return null;
   const { platforms, ...top } = copy;
   const nested = record(platforms);
-  return nested ? { ...nested, ...top } : { ...copy };
+  if (!nested) return { ...copy };
+  const flat: Record<string, unknown> = { ...nested };
+  for (const [key, value] of Object.entries(top)) {
+    if (record(value) !== null || record(nested[key]) === null) flat[key] = value;
+  }
+  return flat;
 }
 
 /** The structured-copy keys `copy` holds a block for that belong to `platform`. */
 function platformCopyKeys(copy: Record<string, unknown> | null, platform: CampaignPlatform): string[] {
   if (!copy) return [];
-  return Object.keys(copy).filter((key) => CAMPAIGN_BRIEF_COPY_KEY_PLATFORM[key] === platform && record(copy[key]) !== null);
+  return Object.keys(copy).filter((key) => copyKeyPlatform(key) === platform && record(copy[key]) !== null);
 }
 
 /**
- * The saved brief's optional fields that hold a value. By default those `brief` defines; the BFF passes the fields its
- * STORED row holds instead, because its defensive reading drops a value it cannot parse (a LinkedIn copy with no
- * `variants`, say), and a value the reader dropped is still saved content a merge must not write over unconfirmed.
+ * The saved brief's fields that hold a value: neither absent nor `null`, and for `keywords` a non-empty list. By default
+ * read off `brief`; the BFF passes the fields its STORED row holds instead, because its defensive reading drops a value
+ * it cannot parse (a LinkedIn copy with no `variants`, a goal outside this build's list, a keyword list of bare
+ * strings), and a value the reader dropped is still saved content a merge must not write over unconfirmed.
  */
-function definedFields(brief: CampaignBriefOutput): ReadonlySet<keyof CampaignBriefOutput> {
-  return new Set((Object.keys(brief) as (keyof CampaignBriefOutput)[]).filter((key) => brief[key] !== undefined));
+export function definedFields(brief: CampaignBriefOutput): ReadonlySet<keyof CampaignBriefOutput> {
+  const keys = (Object.keys(brief) as (keyof CampaignBriefOutput)[]).filter((key) => brief[key] !== undefined && brief[key] !== null);
+  return new Set(keys.filter((key) => key !== 'keywords' || brief.keywords.length > 0));
 }
 
 /**
@@ -84,7 +100,7 @@ export function briefCoversPlatform(
   const copy = flatBriefCopy(brief.structuredCopy);
   switch (platform) {
     case 'microsoft-ads':
-      return (brief.selectedPlatforms ?? []).includes(platform) && brief.keywords.length > 0;
+      return (brief.selectedPlatforms ?? []).includes(platform) && saved.has('keywords');
     case 'linkedin-ads':
       return platformCopyKeys(copy, platform).length > 0 || saved.has('linkedInCopy');
     case 'reddit-ads':
@@ -133,7 +149,7 @@ export function briefMergeRefusal(
   // Copy the generator could not parse is kept as `{ raw }`, with no platform blocks to merge. A brief the paid editor
   // repaired keeps `raw` beside the blocks it added, and those blocks merge like any others.
   const copy = flatBriefCopy(incoming.structuredCopy);
-  if (copy !== null && 'raw' in copy && !Object.keys(copy).some((key) => key in CAMPAIGN_BRIEF_COPY_KEY_PLATFORM && record(copy[key]) !== null)) {
+  if (copy !== null && Object.hasOwn(copy, 'raw') && !Object.keys(copy).some((key) => copyKeyPlatform(key) !== undefined && record(copy[key]) !== null)) {
     return 'unparsed-copy';
   }
   return null;
@@ -155,8 +171,9 @@ export function briefMergeRefusal(
  * - `saved`: the saved brief's optional fields that hold a value (see `definedFields`), deciding what counts as "none".
  * - Platforms: `base`'s, then the taken ones. Never fewer: a platform is never removed by a merge. Every taken platform
  *   is one of `incoming`'s (`parseBriefMergeQuery` refuses the rest).
- * - Event details, UTM token, goal and total budget: per `eventFields`, falling back to the other side when unset. The
- *   total is the event's, split at Implement across all the brief's platforms.
+ * - Event details, UTM token, goal and total budget: per `eventFields`. Adding a platform keeps every saved one and takes
+ *   the generated one only where nothing is saved; an owner's edit takes the generated ones. The total is the event's,
+ *   split at Implement across all the brief's platforms.
  * - Program, delivery type and stage: `base`'s; `briefMergeRefusal` refuses a differing program first.
  */
 export function mergeBriefPlatforms(
@@ -170,8 +187,11 @@ export function mergeBriefPlatforms(
   const incomingCopy = flatBriefCopy(incoming.structuredCopy);
   let structuredCopy: Record<string, unknown> | null = baseCopy ? { ...baseCopy } : null;
   for (const [key, block] of Object.entries(incomingCopy ?? {})) {
-    const platform = CAMPAIGN_BRIEF_COPY_KEY_PLATFORM[key];
+    const platform = copyKeyPlatform(key);
     if (platform === undefined || !taken.has(platform) || record(block) === null) continue;
+    // Of two Demand Gen aliases in the generated copy, the one readers take: the other is not written at all.
+    const preferred = DEMAND_GEN_KEYS_BY_PRECEDENCE.find((alias) => record(incomingCopy?.[alias]) !== null);
+    if (DEMAND_GEN_KEYS_BY_PRECEDENCE.includes(key) && key !== preferred) continue;
     const kept = Object.entries(structuredCopy ?? {}).filter(([savedKey]) => savedKey === key || copySection(savedKey) !== copySection(key));
     structuredCopy = { ...Object.fromEntries(kept), [key]: block };
   }
@@ -183,9 +203,14 @@ export function mergeBriefPlatforms(
     taken.has(platform) && (!saved.has(key) || confirmed.has(platform)) ? incoming : base;
   const searchTaken = options.take.some((platform) => SEARCH_PLATFORMS.includes(platform));
   const searchConfirmed = options.replace.some((platform) => SEARCH_PLATFORMS.includes(platform));
-  const searchFromIncoming = searchTaken && incoming.keywords.length > 0 && (base.keywords.length === 0 || searchConfirmed);
+  const searchFromIncoming = searchTaken && incoming.keywords.length > 0 && (!saved.has('keywords') || searchConfirmed);
   const negativesFromIncoming = searchTaken && incoming.negativeKeywords !== undefined && (!saved.has('negativeKeywords') || searchConfirmed);
-  const event = options.eventFields === 'base' ? { primary: base, fallback: incoming } : { primary: incoming, fallback: base };
+  // An event field: the generated one for an owner's edit (falling back to the saved one when it has none); otherwise the
+  // saved one, and the generated one only where nothing is saved, even if the reader could not make sense of what is.
+  const eventField = <K extends 'eventDetails' | 'hsUtm' | 'totalBudget' | 'campaignGoal'>(key: K): CampaignBriefOutput[K] => {
+    if (options.eventFields === 'incoming') return incoming[key] ?? base[key];
+    return saved.has(key) ? base[key] : (base[key] ?? incoming[key]);
+  };
 
   const selectedPlatforms = [...(base.selectedPlatforms ?? [])];
   for (const platform of options.take) {
@@ -194,23 +219,36 @@ export function mergeBriefPlatforms(
 
   const merged: CampaignBriefOutput = {
     ...base,
-    eventDetails: event.primary.eventDetails ?? event.fallback.eventDetails,
+    eventDetails: eventField('eventDetails'),
     structuredCopy,
     keywords: searchFromIncoming ? incoming.keywords : base.keywords,
-    hsUtm: event.primary.hsUtm ?? event.fallback.hsUtm,
-    totalBudget: event.primary.totalBudget ?? event.fallback.totalBudget,
-    campaignGoal: event.primary.campaignGoal ?? event.fallback.campaignGoal,
+    hsUtm: eventField('hsUtm'),
+    totalBudget: eventField('totalBudget'),
+    campaignGoal: eventField('campaignGoal'),
     selectedPlatforms,
   };
   withField(merged, 'negativeKeywords', negativesFromIncoming ? incoming : base);
-  withField(merged, 'linkedInCopy', from('linkedin-ads', 'linkedInCopy'));
-  withField(merged, 'redditCopy', from('reddit-ads', 'redditCopy'));
-  withField(merged, 'metaCopy', from('meta-ads', 'metaCopy'));
+  for (const [platform, key] of TYPED_COPY) {
+    const source = from(platform, key);
+    withField(merged, key, source);
+    // Typed copy taken alone from the generated brief replaces its platform's section whole: readers prefer a structured
+    // block over typed copy, so a saved block left beside it would keep the old ads in force.
+    if (source === incoming && incoming[key] !== undefined && platformCopyKeys(incomingCopy, platform).length === 0 && merged.structuredCopy) {
+      merged.structuredCopy = Object.fromEntries(Object.entries(merged.structuredCopy).filter(([copyKey]) => copyKeyPlatform(copyKey) !== platform));
+    }
+  }
   for (const key of ['googleCallouts', 'googleSitelinks', 'googleStructuredSnippets'] as const) {
     withField(merged, key, incoming[key] === undefined ? base : from('google-ads', key));
   }
   return merged;
 }
+
+/** Each platform with typed copy, and the field holding it. */
+const TYPED_COPY = [
+  ['linkedin-ads', 'linkedInCopy'],
+  ['reddit-ads', 'redditCopy'],
+  ['meta-ads', 'metaCopy'],
+] as const;
 
 /** `target[key]` set to `source[key]`, or removed when `source` has none, so an absent field stays absent rather than `undefined`. */
 function withField<K extends keyof CampaignBriefOutput>(target: CampaignBriefOutput, key: K, source: CampaignBriefOutput): void {

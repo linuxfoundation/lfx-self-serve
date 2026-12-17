@@ -82,6 +82,7 @@ describe('flatBriefCopy', () => {
     ['flat copy', { google_search: 1 }, { google_search: 1 }],
     ['nested blocks', { platforms: { reddit_promoted: 1 } }, { reddit_promoted: 1 }],
     ['top level over nested', { google_search: 'top', platforms: { google_search: 'nested', meta_ads: 2 } }, { google_search: 'top', meta_ads: 2 }],
+    ['a nested block over a top-level non-block', { google_search: null, platforms: { google_search: { saved: 1 } } }, { google_search: { saved: 1 } }],
   ])('flattens %s', (_label, copy, expected) => {
     expect(flatBriefCopy(copy)).toEqual(expected);
   });
@@ -130,6 +131,7 @@ describe('briefMergeRefusal', () => {
     ['another program', brief({ programType: 'education' }), 'base', false, 'program-type'],
     ['unparsed copy', brief({ structuredCopy: { raw: 'text' } }), 'base', false, 'unparsed-copy'],
     ['raw kept beside repaired blocks', brief({ structuredCopy: { raw: 'text', reddit_promoted: {} } }), 'base', false, null],
+    ['raw beside an inherited key only', brief({ structuredCopy: { raw: 'text', constructor: {} } }), 'base', false, 'unparsed-copy'],
     ['generated event fields from a caller that never opened the brief', brief({}), 'incoming', false, 'unowned-event-fields'],
     ['generated event fields from the owner', brief({}), 'incoming', true, null],
   ])('%s', (_label, incoming, eventFields, owned, expected) => {
@@ -219,6 +221,29 @@ describe('mergeBriefPlatforms', () => {
     expect('redditCopy' in kept).toBe(false);
     const read = mergeBriefPlatforms(brief({}), incoming, { take: ['reddit-ads'], replace: [], eventFields: 'base' });
     expect(read.redditCopy?.recommendedSubreddits).toEqual(['generated']);
+  });
+
+  it('keeps saved keywords and event fields the reader could not parse', () => {
+    const incoming = brief({ keywords: [keyword('cloud native')], campaignGoal: 'conversions' });
+    const saved = new Set<keyof CampaignBriefOutput>(['keywords', 'campaignGoal']);
+    const merged = mergeBriefPlatforms(brief({ campaignGoal: null }), incoming, { take: ['microsoft-ads'], replace: [], eventFields: 'base' }, saved);
+
+    expect([merged.keywords, merged.campaignGoal]).toEqual([[], null]);
+  });
+
+  it('writes only the Demand Gen alias readers take when the generated copy holds both', () => {
+    const incoming = brief({ structuredCopy: { demand_gen: { legacy: true }, google_display: { current: true } } });
+    const merged = mergeBriefPlatforms(brief({}), incoming, { take: ['google-ads'], replace: [], eventFields: 'base' });
+
+    expect(merged.structuredCopy).toEqual({ google_display: { current: true } });
+  });
+
+  it('drops the saved Meta block when a confirmed replacement brings typed copy alone', () => {
+    const metaCopy = { variants: [], recommendedGeos: ['US'] };
+    const base = brief({ selectedPlatforms: ['meta-ads'], structuredCopy: { meta_ads: { old: true }, google_search: {} } });
+    const merged = mergeBriefPlatforms(base, brief({ metaCopy }), { take: ['meta-ads'], replace: ['meta-ads'], eventFields: 'base' });
+
+    expect([merged.structuredCopy, merged.metaCopy]).toEqual([{ google_search: {} }, metaCopy]);
   });
 
   it('keeps untaken typed copy from the saved brief, adds only taken platforms and never removes one', () => {

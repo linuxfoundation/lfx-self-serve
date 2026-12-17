@@ -60,7 +60,7 @@ import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
-import { briefMergeRefusal, briefPlatformOverlap, mergeBriefPlatforms } from '@lfx-one/shared/utils/campaign-brief-merge.utils';
+import { briefMergeRefusal, briefPlatformOverlap, definedFields, mergeBriefPlatforms } from '@lfx-one/shared/utils/campaign-brief-merge.utils';
 import {
   emailLinkDestinations,
   escapeHtml,
@@ -5106,7 +5106,7 @@ export class CampaignServiceClient {
     const current = owned && caller.etag !== null;
     const rawCopy = asRecord(existing.brief.copy) ?? {};
     const base: CampaignBriefOutput = { ...read, structuredCopy: asRecord(rawCopy['structured']) };
-    const saved = storedBriefFields(read, rawCopy);
+    const saved = storedBriefFields(read, existing.brief);
 
     const refusal = briefMergeRefusal(base, incoming, merge, current);
     if (refusal !== null) {
@@ -5895,15 +5895,23 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
 }
 
 /**
- * The optional brief fields a stored row holds a value for (#7313): those `read` defines, plus each typed copy, Google
- * extension and negative-keyword list the row's `copy` holds non-null that the defensive reading dropped. A merge must
- * not treat a value this build cannot parse as absent and write over it unconfirmed.
+ * The brief fields a stored row holds a value for (#7313): those `read` holds (`definedFields`), plus every value the
+ * defensive reading dropped: a typed copy, Google extension or negative-keyword list in `copy`, a goal, budget or UTM
+ * token in `targeting`, and a non-empty keyword list. A merge must not treat a value this build cannot parse as absent
+ * and write over it unconfirmed.
  */
-function storedBriefFields(read: CampaignBriefOutput, storedCopy: Record<string, unknown>): ReadonlySet<keyof CampaignBriefOutput> {
-  const fields = new Set((Object.keys(read) as (keyof CampaignBriefOutput)[]).filter((key) => read[key] !== undefined));
+function storedBriefFields(read: CampaignBriefOutput, stored: CampaignServiceBrief): ReadonlySet<keyof CampaignBriefOutput> {
+  const fields = new Set(definedFields(read));
+  const present = (value: unknown): boolean => value !== undefined && value !== null;
+  const storedCopy = asRecord(stored.copy) ?? {};
   for (const [field, key] of STORED_COPY_FIELDS) {
-    if (storedCopy[key] !== undefined && storedCopy[key] !== null) fields.add(field);
+    if (present(storedCopy[key])) fields.add(field);
   }
+  const storedTargeting = asRecord(stored.targeting) ?? {};
+  for (const field of ['campaignGoal', 'totalBudget', 'hsUtm'] as const) {
+    if (present(storedTargeting[field])) fields.add(field);
+  }
+  if (Array.isArray(stored.keywords) && stored.keywords.length > 0) fields.add('keywords');
   return fields;
 }
 

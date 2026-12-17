@@ -8325,6 +8325,24 @@ describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
     expect(result.mergedBrief?.structuredCopy?.['google_search']).toEqual({ headlines: [] });
   });
 
+  it('keeps a stored goal and keyword list the reader cannot parse', async () => {
+    const stored = { ...storedGoogle(), keywords: ['saved keyword'], targeting: { campaignGoal: 'future-goal' } };
+    proxyRequestWithResponse
+      .mockResolvedValueOnce(apiResponse(stored, { etag: '"3"' }))
+      .mockResolvedValueOnce(apiResponse({ ...stored, version: 4 }, { etag: '"4"' }))
+      .mockResolvedValueOnce(apiResponse({ ...stored, version: 5 }, { etag: '"5"' }));
+    const incoming = { ...generatedReddit(), selectedPlatforms: ['reddit-ads', 'microsoft-ads'] as CampaignBriefOutput['selectedPlatforms'] };
+
+    await new CampaignServiceClient().saveBrief(req, { ...incoming, keywords: briefWithSlug('e').keywords }, 'e', 'tlf', null, null, false, {
+      take: ['reddit-ads', 'microsoft-ads'],
+      replace: [],
+      eventFields: 'base',
+    });
+
+    const sent = proxyRequestWithResponse.mock.calls[1]?.[5].brief;
+    expect([sent.keywords, sent.targeting.campaignGoal]).toEqual([['saved keyword'], 'future-goal']);
+  });
+
   it('refuses an owner whose last-seen version is not the stored one, before writing', async () => {
     proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(storedGoogle(), { etag: '"3"' }));
 
