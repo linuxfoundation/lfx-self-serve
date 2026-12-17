@@ -40,7 +40,8 @@ import { CommitteeMeetingsHomeFeed, MEETINGS_HOME_COMMITTEE } from './committee-
     MeetingsHomeDetailsService,
   ],
   templateUrl: './group-meeting-spotlight.component.html',
-  styleUrl: './group-meeting-spotlight.component.scss',
+  // The cards read this named container for their stacked and narrow layouts.
+  host: { class: 'block @container/meeting-spotlight' },
 })
 export class GroupMeetingSpotlightComponent {
   protected readonly store = inject(MeetingsHomeStore);

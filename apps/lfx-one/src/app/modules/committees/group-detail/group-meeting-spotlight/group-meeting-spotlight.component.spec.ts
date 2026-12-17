@@ -93,12 +93,20 @@ describe('GroupMeetingSpotlightComponent', () => {
     });
   });
 
-  it('shows both empty states without the cards when the group has no meetings', async () => {
+  it('shows both empty states without the cards when the group has no meetings, and feeds the store its group', async () => {
     const fixture = await render();
 
     expect(query(fixture, 'group-spotlight-empty')?.textContent).toContain('No upcoming meetings');
     expect(query(fixture, 'group-spotlight-empty')?.textContent).toContain('No past meetings');
     expect(query(fixture, 'group-spotlight')).toBeNull();
+    expect(fixture.debugElement.injector.get(MEETINGS_HOME_COMMITTEE)()).toBe(COMMITTEE);
+  });
+
+  it('renders nothing when both feeds failed', async () => {
+    const fixture = await render({ upcomingFailed: true, lastMeetingFailed: true });
+
+    expect(query(fixture, 'group-spotlight')).toBeNull();
+    expect(query(fixture, 'group-spotlight-empty')).toBeNull();
   });
 
   it('shows both card skeletons while loading', async () => {
@@ -122,11 +130,5 @@ describe('GroupMeetingSpotlightComponent', () => {
     expect(query(fixture, 'meetings-home-last-card')).toBeTruthy();
     expect(query(fixture, 'meetings-home-last-card-attendance')).toBeNull();
     expect(query(fixture, 'group-spotlight-next-empty')).toBeTruthy();
-  });
-
-  it('feeds the store the group it is given', async () => {
-    const fixture = await render();
-
-    expect(fixture.debugElement.injector.get(MEETINGS_HOME_COMMITTEE)()).toBe(COMMITTEE);
   });
 });

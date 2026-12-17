@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // Card layouts inside a `meeting-spotlight` container, such as the group page Activity tab.
+// Plain CSS: the layouts re-place the cards' own children (display: contents), which utilities can't target from outside.
 // Side by side, the actions sit at the bottom of each card.
 @container meeting-spotlight (min-width: 721px) {
   .spot-actions {

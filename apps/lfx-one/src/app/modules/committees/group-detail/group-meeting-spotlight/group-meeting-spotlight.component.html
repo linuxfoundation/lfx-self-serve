@@ -7,9 +7,11 @@
     <ng-container *ngTemplateOutlet="upcomingEmpty" />
     <ng-container *ngTemplateOutlet="pastEmpty" />
   </div>
-} @else {
+} @else if (!store.upcomingFailed() || !store.lastMeetingFailed()) {
   <!-- A failed feed hides its card rather than claiming the group has no meetings. -->
-  <div class="spot-grid grid gap-[20px]" data-testid="group-spotlight">
+  <div
+    class="grid grid-cols-1 gap-[20px] @[721px]/meeting-spotlight:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] [&>:only-child]:col-span-full"
+    data-testid="group-spotlight">
     @if (!store.upcomingFailed()) {
       <section class="flex min-w-0 flex-col gap-[8px]" data-testid="group-spotlight-next">
         <div class="flex min-h-[22px] items-center justify-between gap-[12px]">
