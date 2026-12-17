@@ -528,6 +528,7 @@ import {
   googleConversionGoalNote,
   googleCreateNegativeKeywords,
   googleCreateNegativeKeywordsRefusal,
+  googleCreativeEntriesRefusal,
   googleCreativeFieldWidth,
   googleCreativeListEntriesProblem,
   googleCreativeImageDrift,
@@ -5521,6 +5522,10 @@ export class ImplementationTabComponent implements OnInit {
         }
       }
     }
+    // A repeated line, a bad or repeated pasted image URL, or a stored image held twice (#7376, #7377):
+    // named by the BFF's own sentence, ahead of the generic invalid-control and minimums lines.
+    const entriesHold = googleSelected ? this.googleCreativeEntriesHold() : null;
+    if (entriesHold !== null) return `Google Ads: ${entriesHold}`;
     if (googleSelected && this.campaignForm.invalid) return `Google Ads: ${this.firstInvalidCampaignControlLabel()} is missing or not valid.`;
     // The bidding plan's own checking, which is a computed rather than control validators — see the
     // form declaration. Scoped to Google because the plan only exists there.
@@ -14257,8 +14262,9 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * A rule over a creative list that holds Create, said under the field it is about as well as beneath
-   * the sections, or null. Today only Performance Max's short description (#5219), which the
-   * prefilled copy breaks whenever none of the brief's descriptions is 60 wide or less, so it is
+   * the sections, or null. Two rules: an image slot's assembled entries (#7387: a malformed or repeated
+   * pasted URL, or one stored image held twice), and Performance Max's short description (#5219), which
+   * the prefilled copy breaks whenever none of the brief's descriptions is 60 wide or less. Both are
    * shown without waiting for a blur.
    * Read off {@link googleCreativePayload}, as {@link googleCreativeError} is, so the two agree.
    */
@@ -15529,9 +15535,13 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The first minimum a non-empty creative fails, as a clause, or null when it meets them all.
+   * The first minimum a non-empty creative fails, as a clause, or null when it meets them all — or,
+   * ahead of the floors, an image slot's assembled entries that campaign-service would refuse (#7387).
+   * That one is here, and not only under the field, because a stored image is not on any control: the
+   * section alert is where a slot holding one picked image twice is said. Copy repeats need no such
+   * line; the control validator sees every line of a copy list and says them under the field.
    *
-   * Four rule kinds, every one of them Google's and none of them tighter: the catalogued `min` on
+   * The minimums are four rule kinds, every one of them Google's and none of them tighter: the catalogued `min` on
    * a list, the `requiredOnce` scalars Google marks required, the either-or pairs no per-field
    * bound can state ({@link GOOGLE_CREATIVE_EITHER_OR_RULES}), and the ceilings Google shares
    * across several image fields ({@link GOOGLE_CREATIVE_SHARED_CAPS}, #4848). campaign-service
@@ -15561,7 +15571,7 @@ export class ImplementationTabComponent implements OnInit {
         return `has ${count} entries in ${field.label} (pasted URLs and stored images together) — ${count - field.max} over the cap of ${field.max}.`;
       }
       // The shared image-slot check on the assembled entries (#7387), as the BFF judges them.
-      const imageProblem = field.image && Array.isArray(value) ? googleCreativeListEntriesProblem(field, value) : null;
+      const imageProblem = field.image !== undefined && Array.isArray(value) ? googleCreativeListEntriesProblem(field, value) : null;
       if (imageProblem !== null) return `cannot be created: ${imageProblem}`;
       if (field.min === undefined) continue;
       if (count < field.min) {
@@ -16203,7 +16213,8 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The bounds a creative field is validated against — `max` and `width`, never `min`.
+   * The bounds a creative field is validated against — `max`, `width` and the shared entries rule
+   * (repeats, pasted image URLs), never `min`.
    *
    * `min` is deliberately absent, and so is `requiredOnce`. campaign-service ACCEPTS a channel with
    * no creative at all, and a validator carrying either one would refuse a create that upstream
@@ -16348,15 +16359,18 @@ export class ImplementationTabComponent implements OnInit {
   private creativeListBounds(field: GoogleCreativeFieldSpec): ValidatorFn {
     return (control: AbstractControl): ValidationErrors | null => {
       const lines = this.splitCreativeLines(control.value as string);
+      // A repeated line or a malformed/repeated pasted image URL (#7376, #7377): the BFF's shared judge.
+      // Checked first because it is shown untouched and is what Create names beside the button, so the
+      // field never shows a different (or no) reason from the one Create gives.
+      const problem = googleCreativeListEntriesProblem(field, lines);
+      if (problem !== null) return { creativeListEntry: { message: problem } };
       if (field.max !== undefined && lines.length > field.max) {
         return { creativeListMax: { label: field.label, max: field.max, actual: lines.length } };
       }
       if (field.width !== undefined && lines.some((line) => googleCreativeFieldWidth(field.control, line) > (field.width as number))) {
         return { creativeListWidth: { label: field.label, width: field.width } };
       }
-      // A repeated line or a malformed/repeated pasted image URL (#7376, #7377): the BFF's shared judge.
-      const problem = googleCreativeListEntriesProblem(field, lines);
-      return problem === null ? null : { creativeListEntry: { message: problem } };
+      return null;
     };
   }
 
@@ -16529,6 +16543,20 @@ export class ImplementationTabComponent implements OnInit {
     if (creative !== undefined && format === 'video') first.videoCreative = creative as GoogleDemandGenAd['videoCreative'];
     else if (creative !== undefined) first.creative = creative as GoogleDemandGenAd['creative'];
     return { demandGenAds: [first, ...extra.map((ad) => this.demandGenAdEntry(ad.controls.name.value, ad))] };
+  }
+
+  /**
+   * The refusal the BFF's `googleCreativeEntriesRefusal` would make on what this create sends, or null
+   * (#7376, #7377): each ticked channel judged on the single creatives, several Demand Gen ads and the
+   * named Demand Gen and Display ad groups, pasted URLs and held stored images together.
+   */
+  private googleCreativeEntriesHold(): string | null {
+    const body = { ...this.googleCreativeWirePayload(), ...this.googleDemandGenAdGroupsPayload(), ...this.googleDisplayAdGroupsPayload() };
+    for (const channel of this.selectedGoogleChannels()) {
+      const refusal = googleCreativeEntriesRefusal(body, channel);
+      if (refusal !== null) return refusal.message;
+    }
+    return null;
   }
 
   /** {@link googleCreativePayload} as the request carries it: with several Demand Gen ads, `demandGenAds` replaces the single ad. */

@@ -338,9 +338,11 @@ export function googleCreativeImageUrlUsable(url: string): boolean {
 }
 
 /**
- * One list field's entries as upstream reads them: strings decoded as Go's JSON decoder decodes them (a
- * lone surrogate becomes U+FFFD) and trimmed with Go's rules ({@link googleAdsDecodedText}), blanks
- * under that trim (including a lone U+0085) and other shapes dropped, stored-asset ids canonicalised.
+ * One list field's entries as the BFF forwards them and upstream then reads them: strings decoded as
+ * Go's JSON decoder decodes them (a lone surrogate becomes U+FFFD) and trimmed with Go's rules
+ * ({@link googleAdsDecodedText}); blanks under that trim (including a lone U+0085) and other shapes
+ * dropped, as the BFF's `googleStringList` / `googleImageRefList` drop them before the wire (upstream
+ * would refuse a blank, never drop it); stored-asset ids canonicalised.
  * The one normalisation the Implement tab's lines and the BFF's raw body both go through.
  */
 function googleCreativeRawEntries(value: unknown): GoogleCreativeImageRef[] {
@@ -360,6 +362,11 @@ function googleCreativeRawEntries(value: unknown): GoogleCreativeImageRef[] {
     if (trimmed !== '') entries.push({ imageAssetId: goParseUuid(trimmed) ?? trimmed });
   }
   return entries;
+}
+
+/** `Headlines` → `Headline`: the creative list labels are regular plurals. */
+export function googleCreativeSingularLabel(label: string): string {
+  return label.endsWith('s') ? label.slice(0, -1) : label;
 }
 
 /**
@@ -401,8 +408,7 @@ export function googleCreativeListEntriesProblem(field: GoogleCreativeFieldSpec,
   if (!GOOGLE_CREATIVE_REPEAT_CHECKED_CONTROLS.includes(field.control)) return null;
   const index = googleCreativeTextRepeatIndex(entries.filter((entry): entry is string => typeof entry === 'string'));
   if (index === -1) return null;
-  const label = field.label.endsWith('s') ? field.label.slice(0, -1) : field.label;
-  return `${label} ${index + 1} repeats an earlier one; Google Ads compares them ignoring case.`;
+  return `${googleCreativeSingularLabel(field.label)} ${index + 1} repeats an earlier one; Google Ads compares them ignoring case.`;
 }
 
 /** The first list field of one raw creative {@link googleCreativeListEntriesProblem} refuses, named, or `null`. */
@@ -444,48 +450,51 @@ export function googleCreativeEntriesRefusal(request: unknown, channel: unknown)
           entry !== null && typeof entry === 'object' && !Array.isArray(entry) ? [[index, entry as Record<string, unknown>]] : []
         )
       : [];
-  if (channel === 'demand-gen') {
-    const fields = GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'];
-    const key = GOOGLE_CREATIVE_REQUEST_KEYS['demand-gen'];
-    const owner = 'Demand Gen image ad';
-    const single = googleCreativeEntriesRefusalIn(fields, body[key], owner, key);
-    if (single !== null) return single;
-    for (const [index, ad] of entries(body[GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY])) {
-      const path = `${GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY}[${index}].creative`;
-      const refusal = googleCreativeEntriesRefusalIn(fields, ad['creative'], `${owner} ${index + 1}`, path);
-      if (refusal !== null) return refusal;
-    }
-    for (const [index, group] of entries(body[GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY])) {
-      const where = `${owner} in ad group ${index + 1}`;
-      const groupPath = `${GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY}[${index}]`;
-      let refusal = googleCreativeEntriesRefusalIn(fields, group['creative'], where, `${groupPath}.creative`);
-      for (const [adIndex, ad] of entries(group['ads'])) {
-        if (refusal !== null) break;
-        refusal = googleCreativeEntriesRefusalIn(fields, ad['creative'], `${where}, ad ${adIndex + 1}`, `${groupPath}.ads[${adIndex}].creative`);
+  switch (channel) {
+    case 'demand-gen': {
+      const fields = GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'];
+      const key = GOOGLE_CREATIVE_REQUEST_KEYS['demand-gen'];
+      const owner = 'Demand Gen image ad';
+      const single = googleCreativeEntriesRefusalIn(fields, body[key], owner, key);
+      if (single !== null) return single;
+      for (const [index, ad] of entries(body[GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY])) {
+        const path = `${GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY}[${index}].creative`;
+        const refusal = googleCreativeEntriesRefusalIn(fields, ad['creative'], `${owner} ${index + 1}`, path);
+        if (refusal !== null) return refusal;
       }
-      if (refusal !== null) return refusal;
+      for (const [index, group] of entries(body[GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY])) {
+        const where = `${owner} in ad group ${index + 1}`;
+        const groupPath = `${GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY}[${index}]`;
+        const groupRefusal = googleCreativeEntriesRefusalIn(fields, group['creative'], where, `${groupPath}.creative`);
+        if (groupRefusal !== null) return groupRefusal;
+        for (const [adIndex, ad] of entries(group['ads'])) {
+          const refusal = googleCreativeEntriesRefusalIn(fields, ad['creative'], `${where}, ad ${adIndex + 1}`, `${groupPath}.ads[${adIndex}].creative`);
+          if (refusal !== null) return refusal;
+        }
+      }
+      return null;
     }
-    return null;
-  }
-  if (channel === 'display') {
-    const fields = GOOGLE_CREATIVE_FIELD_SPECS['display'];
-    const key = GOOGLE_CREATIVE_REQUEST_KEYS['display'];
-    const single = googleCreativeEntriesRefusalIn(fields, body[key], 'Display ad', key);
-    if (single !== null) return single;
-    for (const [index, group] of entries(body[GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY])) {
-      const path = `${GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY}[${index}].creative`;
-      const refusal = googleCreativeEntriesRefusalIn(fields, group['creative'], `Display ad in ad group ${index + 1}`, path);
-      if (refusal !== null) return refusal;
+    case 'display': {
+      const fields = GOOGLE_CREATIVE_FIELD_SPECS['display'];
+      const key = GOOGLE_CREATIVE_REQUEST_KEYS['display'];
+      const single = googleCreativeEntriesRefusalIn(fields, body[key], 'Display ad', key);
+      if (single !== null) return single;
+      for (const [index, group] of entries(body[GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY])) {
+        const path = `${GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY}[${index}].creative`;
+        const refusal = googleCreativeEntriesRefusalIn(fields, group['creative'], `Display ad in ad group ${index + 1}`, path);
+        if (refusal !== null) return refusal;
+      }
+      return null;
     }
-    return null;
+    case 'performance-max': {
+      const key = GOOGLE_CREATIVE_REQUEST_KEYS['performance-max'];
+      return googleCreativeEntriesRefusalIn(GOOGLE_CREATIVE_FIELD_SPECS['performance-max'], body[key], 'Performance Max asset group', key);
+    }
+    case 'search': {
+      const key = GOOGLE_CREATIVE_REQUEST_KEYS['search'];
+      return googleCreativeEntriesRefusalIn(GOOGLE_CREATIVE_FIELD_SPECS['search'], body[key], 'Search campaign assets', key);
+    }
+    default:
+      return null;
   }
-  if (channel === 'performance-max') {
-    const key = GOOGLE_CREATIVE_REQUEST_KEYS['performance-max'];
-    return googleCreativeEntriesRefusalIn(GOOGLE_CREATIVE_FIELD_SPECS['performance-max'], body[key], 'Performance Max asset group', key);
-  }
-  if (channel === 'search') {
-    const key = GOOGLE_CREATIVE_REQUEST_KEYS['search'];
-    return googleCreativeEntriesRefusalIn(GOOGLE_CREATIVE_FIELD_SPECS['search'], body[key], 'Search campaign assets', key);
-  }
-  return null;
 }

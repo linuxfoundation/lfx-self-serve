@@ -8232,17 +8232,19 @@ describe('CampaignController.createCampaign cutover', () => {
         'a Display headline repeated in another case',
         { campaignTypes: ['display'], displayCreative: { headlines: ['Join us', 'JOIN US'] } },
         'displayCreative.headlines',
+        'Display ad: Headline 2 repeats an earlier one',
       ],
       [
         'a Performance Max image URL that is not https',
         { campaignTypes: ['performance-max'], performanceMaxCreative: { marketingImages: ['http://cdn.example.org/a.png'] } },
         'performanceMaxCreative.marketingImages',
+        'Performance Max asset group: Entry 1 in',
       ],
-    ])('refuses %s by name, creating nothing', async (_label, overrides, field) => {
+    ])('refuses %s by name, creating nothing', async (_label, overrides, field, cause) => {
       await controller.createCampaign(buildReq(googleBody(overrides), { project: 'tlf', brief_id: 'b-1' }), res, next);
 
       expect(createCampaigns).not.toHaveBeenCalled();
-      expect(refusalFrom()).toMatchObject({ statusCode: 400, field, message: expect.stringContaining('create again') });
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field, message: expect.stringContaining(cause) });
     });
 
     it('sends a listed Demand Gen image call to action unchanged', async () => {

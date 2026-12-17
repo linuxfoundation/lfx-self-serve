@@ -9,7 +9,7 @@ import {
   googleAdsDecodedText,
 } from '../constants/campaign.constants';
 import type { GoogleCreativeFieldSpec } from '../interfaces/campaign.interface';
-import { googleCreativeImageUrlUsable, googleCreativeTextRepeatIndex } from './campaign-google-creative.utils';
+import { googleCreativeImageUrlUsable, googleCreativeSingularLabel, googleCreativeTextRepeatIndex } from './campaign-google-creative.utils';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 
 /**
@@ -150,7 +150,7 @@ function copyListRefusal(field: GoogleCreativeFieldSpec, lines: readonly string[
   for (const [index, line] of lines.entries()) {
     // Named by position, not echoed: copy is free text and can hold a pasted link (see
     // googleDemandGenVideoIdsRefusal).
-    const which = `${singular(label)} ${index + 1}`;
+    const which = `${googleCreativeSingularLabel(label)} ${index + 1}`;
     if (field.width !== undefined && googleAdsTextWeight(line) > field.width) {
       return `The Demand Gen video ad's ${which} is longer than the ${field.width} characters Google Ads allows; CJK and full-width characters count double. Shorten it and create again.`;
     }
@@ -159,12 +159,7 @@ function copyListRefusal(field: GoogleCreativeFieldSpec, lines: readonly string[
     }
   }
   if (field.min !== undefined && lines.length < field.min) {
-    return `The Demand Gen video ad needs at least ${field.min} ${field.min === 1 ? singular(label) : label}.`;
+    return `The Demand Gen video ad needs at least ${field.min} ${field.min === 1 ? googleCreativeSingularLabel(label) : label}.`;
   }
   return null;
-}
-
-/** `headlines` → `headline`: the three list labels are regular plurals. */
-function singular(label: string): string {
-  return label.endsWith('s') ? label.slice(0, -1) : label;
 }

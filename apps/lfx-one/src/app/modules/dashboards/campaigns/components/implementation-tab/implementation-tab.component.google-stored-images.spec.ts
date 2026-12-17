@@ -595,6 +595,7 @@ describe('ImplementationTabComponent google stored images', () => {
 
       expect(c['creativeFieldErrors']()['displayCreative.logoImages']).toContain('repeats an earlier image');
       expect(c['googleCreativeError']()).toContain('repeats an earlier image');
+      expect(c['createBlockedReason']()).toContain('Display ad: Entry 2 in');
       expect(c['canSubmit']()).toBe(false);
     });
 
