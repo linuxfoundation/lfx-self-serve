@@ -294,8 +294,8 @@ export interface CampaignRecordResult {
   statusToggleEnabled: boolean;
 }
 
-/** A platform `adopt-campaign` may be asked for through the BFF (Google Ads is excluded). */
-export type CampaignAdoptPlatform = 'microsoft-ads' | 'meta-ads' | 'reddit-ads' | 'twitter-ads' | 'linkedin-ads';
+/** A platform `adopt-campaign` may be asked for through the BFF. Google Ads joined with #7380. */
+export type CampaignAdoptPlatform = 'microsoft-ads' | 'meta-ads' | 'reddit-ads' | 'twitter-ads' | 'linkedin-ads' | 'google-ads';
 
 /** Body of `POST /api/campaigns/adopt?project=`. */
 export interface CampaignAdoptRequest {
@@ -438,7 +438,7 @@ export interface NegativeKeywordsRevisionState {
 }
 
 /** A platform whose campaign-ref resolve the BFF exposes. */
-export type CampaignRefPlatform = 'meta-ads' | 'reddit-ads' | 'twitter-ads' | 'linkedin-ads' | 'microsoft-ads';
+export type CampaignRefPlatform = 'meta-ads' | 'reddit-ads' | 'twitter-ads' | 'linkedin-ads' | 'microsoft-ads' | 'google-ads';
 
 /** The reporting windows the Reddit keyword read accepts: the Microsoft set (`yesterday` and `last_14_days` are 400 upstream). */
 export type RedditKeywordsWindow = MicrosoftKeywordsWindow;
@@ -933,10 +933,13 @@ export interface CampaignActDialogResult {
   adopt: true;
 }
 
-/** `DialogService` data of the adopt dialog. A Monitor platform: adoptable, and resolvable to check an unconfirmed adoption. */
+/**
+ * `DialogService` data of the adopt dialog. An adoptable platform, every one of which is also resolvable to check an
+ * unconfirmed adoption: a Monitor act platform, or Google Ads, whose Monitor rows open the dialog directly (#7380).
+ */
 export interface CampaignAdoptDialogData {
   projectSlug: string;
-  platform: CampaignMonitorActPlatform;
+  platform: CampaignAdoptPlatform;
   platformCampaignId: string;
   campaignName: string;
 }

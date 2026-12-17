@@ -95,7 +95,7 @@ export class CampaignOptimizeController {
   }
 
   /**
-   * `GET /api/campaigns/{meta|reddit|twitter|linkedin|microsoft}/campaign-ref?project=&platformCampaignId=`.
+   * `GET /api/campaigns/{meta|reddit|twitter|linkedin|microsoft|google}/campaign-ref?project=&platformCampaignId=`.
    * Answers campaign-service's resolution as is; an unowned id is a 200 with no matches.
    */
   public async resolvePlatformCampaign(req: Request, res: Response, next: NextFunction, platform: CampaignRefPlatform): Promise<void> {
@@ -343,7 +343,7 @@ export class CampaignOptimizeController {
 
   /**
    * `POST /api/campaigns/adopt?project=` with `{ briefId, platform, platformCampaignId }`. Answers
-   * 201 with the new campaign row and its ETag. Google Ads is refused here (another owner's lane).
+   * 201 with the new campaign row and its ETag. Every platform `CAMPAIGN_ADOPT_PLATFORMS` lists, Google Ads included (#7380).
    */
   public async adoptCampaign(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_adopt';

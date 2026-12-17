@@ -1,0 +1,50 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-ui-drawer [heading]="data.card.title" [subtitle]="data.card.subtitle ?? ''" data-testid="org-overview-card-drawer">
+  <div class="flex items-center gap-3" data-testid="org-overview-card-drawer-summary">
+    @if (data.card.icon) {
+      <span class="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-600">
+        <i [class]="data.card.icon" aria-hidden="true"></i>
+      </span>
+    }
+    <span class="text-3xl font-semibold leading-none text-gray-900" data-testid="org-overview-card-drawer-value">{{ data.card.value ?? '—' }}</span>
+  </div>
+
+  @if (data.card.tooltipText) {
+    <p class="text-sm text-gray-600" data-testid="org-overview-card-drawer-definition">{{ data.card.tooltipText }}</p>
+  }
+
+  @if (months().length > 0) {
+    <section class="flex flex-col gap-2" data-testid="org-overview-card-drawer-months">
+      <h3 class="text-sm font-medium text-gray-900">By month</h3>
+      @if (data.card.chartCaption) {
+        <p class="text-xs text-gray-500">{{ data.card.chartCaption }}</p>
+      }
+      <ul class="flex flex-col">
+        @for (row of months(); track row.label) {
+          <li class="flex items-center justify-between border-b border-gray-100 py-1.5 text-sm" data-testid="org-overview-card-drawer-month">
+            <span class="text-gray-600">{{ row.label }}</span>
+            <span class="font-medium text-gray-900">{{ row.value | number }}</span>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  @if (data.note) {
+    <p class="text-xs text-gray-500" data-testid="org-overview-card-drawer-note">{{ data.note }}</p>
+  }
+
+  @if (data.link) {
+    <a
+      drawerFooter
+      class="text-sm text-blue-600 hover:text-blue-700 hover:underline rounded focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none"
+      [routerLink]="data.link.commands"
+      [queryParams]="data.link.queryParams"
+      (click)="closeForNavigation()"
+      data-testid="org-overview-card-drawer-link"
+      >{{ data.footerLabel }} ›</a
+    >
+  }
+</lfx-ui-drawer>

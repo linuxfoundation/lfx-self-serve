@@ -21,6 +21,7 @@ import type {
   OrgEmploymentFilter,
   OrgLensOrgScope,
   OrgLensTimeRange,
+  OrgMaintainersFilter,
   OrgScopeFilter,
   OrgTeamMembersFilter,
 } from '@lfx-one/shared/interfaces';
@@ -103,7 +104,8 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
       filters: OrgCommitFilters,
       employment: OrgEmploymentFilter,
       teamMembers: OrgTeamMembersFilter,
-      orgScope: OrgScopeFilter
+      orgScope: OrgScopeFilter,
+      maintainers: OrgMaintainersFilter
     ) => Observable<OrgContributorsResponse>
   >;
 
@@ -154,20 +156,36 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
     expect(form().controls['metric'].value).toBe('code');
     expect(form().controls['projectScope'].value).toBe('all');
     expect(form().contains('commitScope')).toBe(false);
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', { projectScope: 'all', commitScope: 'all', metric: 'code' }, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(
+      ORG,
+      '730d',
+      { projectScope: 'all', commitScope: 'all', metric: 'code' },
+      'all',
+      'exclude',
+      'insights',
+      'all'
+    );
   });
 
   it('keeps an explicit ?metric=commits in the URL and drops it again for All code contributions', async () => {
     await mount('/?tab=contributors&metric=commits');
 
     expect(form().controls['metric'].value).toBe('commits');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', { projectScope: 'all', commitScope: 'all', metric: 'commits' }, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(
+      ORG,
+      '730d',
+      { projectScope: 'all', commitScope: 'all', metric: 'commits' },
+      'all',
+      'exclude',
+      'insights',
+      'all'
+    );
     expect(TestBed.inject(Router).url).toBe('/?tab=contributors&metric=commits');
 
     form().controls['metric'].setValue('code');
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(TestBed.inject(Router).url).toBe('/?tab=contributors');
   });
 
@@ -178,7 +196,7 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
     await mount(`/?projectScope=lf&metric=${metric}`);
 
     expect(form().controls['metric'].value).toBe(metric);
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', { projectScope: 'lf', ...params }, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', { projectScope: 'lf', ...params }, 'all', 'exclude', 'insights', 'all');
   });
 
   it('opens a legacy commitScope=merged link as Only main branch commits and rewrites it to metric=merged', async () => {
@@ -191,7 +209,8 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
       { projectScope: 'lf', commitScope: 'merged', metric: 'commits' },
       'all',
       'exclude',
-      'insights'
+      'insights',
+      'all'
     );
     const url = TestBed.inject(Router).url;
     expect(url).toContain('metric=merged');
@@ -201,7 +220,7 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
   it('reads an unknown value as its default', async () => {
     await mount('/?projectScope=everything&metric=prs');
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
   });
 
   it('refetches on a filter change and writes it to the URL, dropping defaults', async () => {
@@ -210,7 +229,15 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
     form().controls['projectScope'].setValue('non_lf');
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', { ...DEFAULT_ORG_COMMIT_FILTERS, projectScope: 'non_lf' }, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(
+      ORG,
+      '730d',
+      { ...DEFAULT_ORG_COMMIT_FILTERS, projectScope: 'non_lf' },
+      'all',
+      'exclude',
+      'insights',
+      'all'
+    );
     let url = TestBed.inject(Router).url;
     expect(url).toContain('projectScope=non_lf');
     expect(url).toContain('tab=contributors');
@@ -226,7 +253,8 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
       { projectScope: 'non_lf', commitScope: 'merged', metric: 'commits' },
       'all',
       'exclude',
-      'insights'
+      'insights',
+      'all'
     );
     url = TestBed.inject(Router).url;
     expect(url).toContain('metric=merged');
@@ -235,7 +263,7 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
     form().patchValue({ projectScope: 'lf', metric: 'code' });
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', { ...DEFAULT_ORG_COMMIT_FILTERS, projectScope: 'lf' }, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', { ...DEFAULT_ORG_COMMIT_FILTERS, projectScope: 'lf' }, 'all', 'exclude', 'insights', 'all');
     url = TestBed.inject(Router).url;
     expect(url).toContain('projectScope=lf');
     expect(url).not.toContain('metric=');
@@ -265,7 +293,8 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
       { projectScope: 'all', commitScope: 'merged', metric: 'commits' },
       'all',
       'exclude',
-      'insights'
+      'insights',
+      'all'
     );
     expect(text('org-people-contributors-count-header')).toBe('Commits');
     info = fixture.debugElement.query(By.css('[data-testid="org-people-contributors-count-header-info"]'));
@@ -274,7 +303,15 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
     form().controls['metric'].setValue('commits');
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', { projectScope: 'all', commitScope: 'all', metric: 'commits' }, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(
+      ORG,
+      '730d',
+      { projectScope: 'all', commitScope: 'all', metric: 'commits' },
+      'all',
+      'exclude',
+      'insights',
+      'all'
+    );
     expect(text('org-people-contributors-count-header')).toBe('Commits');
     expect(el().querySelector('[data-testid="org-people-contributors-row-p-1"]')?.textContent).toContain('12');
     info = fixture.debugElement.query(By.css('[data-testid="org-people-contributors-count-header-info"]'));
@@ -325,14 +362,89 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
       projectScope: 'all',
       metric: 'code',
       employment: 'all',
+      maintainers: 'all',
       teamMembers: 'exclude',
       orgScope: 'insights',
     });
     // The range and the commit filters reset together, so one read starts, not one per changed value.
     expect(getContributors).toHaveBeenCalledTimes(callsBeforeClear + 1);
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(TestBed.inject(Router).url).toBe('/?tab=contributors');
     expect(clear()).toBeNull();
+  });
+
+  it('reads ?maintainers=only into the picker, refetches with it, counts it in More filters and writes nothing back', async () => {
+    await mount('/?tab=contributors&maintainers=only');
+
+    expect(form().getRawValue()).toMatchObject({ maintainers: 'only' });
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'only');
+    expect(el().querySelector('[data-test="org-people-contributors-maintainers-filter"]')).not.toBeNull();
+    expect(el().querySelector('[data-testid="org-people-contributors-more-filters-toggle"]')?.textContent).toContain('1');
+    expect(el().querySelector('[data-testid="org-people-contributors-clear-filters"]')).not.toBeNull();
+    expect(TestBed.inject(Router).url).toBe('/?tab=contributors&maintainers=only');
+  });
+
+  it('writes a maintainers pick to the URL and drops it again at the default; an unknown value reads as all contributors', async () => {
+    await mount('/?tab=contributors&maintainers=bogus');
+    expect(form().getRawValue()).toMatchObject({ maintainers: 'all' });
+
+    form().controls['maintainers'].setValue('only');
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/?tab=contributors&maintainers=only');
+
+    form().controls['maintainers'].setValue('all');
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/?tab=contributors');
+  });
+
+  it('sets the maintainers filter, and the URL, when the Maintainer roles tile is clicked', async () => {
+    await mount('/?tab=contributors');
+
+    (el().querySelector('[data-testid="org-people-contributors-stat-maintainers"]') as HTMLElement).click();
+    await settle();
+
+    expect(form().getRawValue()).toMatchObject({ maintainers: 'only' });
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'only');
+    expect(TestBed.inject(Router).url).toBe('/?tab=contributors&maintainers=only');
+  });
+
+  it('leaves the filter alone and disables the tile when the roles are unavailable', async () => {
+    const response = contributorsResponse();
+    getContributors = vi.fn(() => of({ ...response, stats: { ...response.stats, maintainerRoles: null } }));
+    await mount('/?tab=contributors');
+
+    const button = el().querySelector('[data-testid="org-people-contributors-stat-maintainers-filter"]') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    (el().querySelector('[data-testid="org-people-contributors-stat-maintainers"]') as HTMLElement).click();
+    await settle();
+
+    expect(form().getRawValue()).toMatchObject({ maintainers: 'all' });
+  });
+
+  it('names the tile button by its count and label', async () => {
+    await mount('/?tab=contributors');
+
+    const label = el().querySelector('[data-testid="org-people-contributors-stat-maintainers-filter"]')?.getAttribute('aria-label') ?? '';
+    expect(label).toMatch(/^[\d,]+ .*show maintainers only$/);
+  });
+
+  it('does not set the filter from the tile info button', async () => {
+    await mount('/?tab=contributors');
+
+    (el().querySelector('[data-testid="org-people-contributors-stat-maintainers-info"]') as HTMLElement).click();
+    await settle();
+
+    expect(form().getRawValue()).toMatchObject({ maintainers: 'all' });
+  });
+
+  it('clears the maintainers filter with Clear filters', async () => {
+    await mount('/?tab=contributors&maintainers=only');
+    (el().querySelector('[data-testid="org-people-contributors-clear-filters"]') as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await settle();
+
+    expect(form().getRawValue()).toMatchObject({ maintainers: 'all' });
+    expect(TestBed.inject(Router).url).toBe('/?tab=contributors');
   });
 
   it('follows the filter params on a query-only navigation without being recreated, and does not write them back', async () => {
@@ -345,14 +457,22 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
 
     expect(fixture.componentInstance).toBe(instance);
     expect(form().getRawValue()).toMatchObject({ projectScope: 'lf', metric: 'commits' });
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', { projectScope: 'lf', commitScope: 'all', metric: 'commits' }, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(
+      ORG,
+      '730d',
+      { projectScope: 'lf', commitScope: 'all', metric: 'commits' },
+      'all',
+      'exclude',
+      'insights',
+      'all'
+    );
     expect(text('org-people-contributors-count-header')).toBe('Commits');
 
     await TestBed.inject(Router).navigateByUrl('/?tab=contributors');
     await settle();
 
     expect(form().getRawValue()).toMatchObject({ projectScope: 'all', metric: 'code' });
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(navigate).not.toHaveBeenCalled();
     expect(TestBed.inject(Router).url).toBe('/?tab=contributors');
   });
@@ -541,19 +661,19 @@ describe('ContributorsComponent — shared range (lfx-self-serve#4159)', () => {
     await mount('/?tab=contributors&range=90d');
 
     expect(form().controls['timeRange'].value).toBe('90d');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '90d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '90d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
   });
 
   it('reads an unknown range as the default', async () => {
     await mount('/?tab=contributors&range=2y');
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
   });
 
   it('reads a legacy ?range=12mo as Past 365 days, as the BFF does', async () => {
     await mount('/?tab=contributors&range=12mo');
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '365d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '365d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
   });
 
   it('writes a picked range to the URL, keeping the tab, and drops it at the default', async () => {
@@ -563,7 +683,7 @@ describe('ContributorsComponent — shared range (lfx-self-serve#4159)', () => {
     await settle();
 
     expect(router().url).toBe('/?tab=contributors&range=30d');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '30d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '30d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
 
     form().controls['timeRange'].setValue('730d');
     await settle();
@@ -579,7 +699,7 @@ describe('ContributorsComponent — shared range (lfx-self-serve#4159)', () => {
     await settle();
 
     expect(form().controls['timeRange'].value).toBe('all');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, 'all', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, 'all', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -663,7 +783,7 @@ describe('ContributorsComponent — employment filter (lfx-self-serve#4627)', ()
       'All employees',
     ]);
     expect(form().controls['employment'].value).toBe('all');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors');
     expect(clear()).toBeNull();
   });
@@ -672,7 +792,7 @@ describe('ContributorsComponent — employment filter (lfx-self-serve#4627)', ()
     await mount('/?tab=contributors&employment=current');
 
     expect(form().controls['employment'].value).toBe('current');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'current', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'current', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors&employment=current');
     expect(clear()?.textContent?.trim()).toBe('Clear filters');
   });
@@ -683,13 +803,13 @@ describe('ContributorsComponent — employment filter (lfx-self-serve#4627)', ()
     form().controls['employment'].setValue('current');
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'current', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'current', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors&employment=current');
 
     form().controls['employment'].setValue('all');
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors');
   });
 
@@ -701,7 +821,7 @@ describe('ContributorsComponent — employment filter (lfx-self-serve#4627)', ()
     await settle();
 
     expect(form().controls['employment'].value).toBe('former');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'former', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'former', 'exclude', 'insights', 'all');
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -709,7 +829,7 @@ describe('ContributorsComponent — employment filter (lfx-self-serve#4627)', ()
     await mount('/?tab=contributors&employment=everyone');
 
     expect(form().controls['employment'].value).toBe('all');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors&employment=everyone');
   });
 
@@ -722,7 +842,7 @@ describe('ContributorsComponent — employment filter (lfx-self-serve#4627)', ()
 
     expect(form().controls['employment'].value).toBe('all');
     expect(getContributors).toHaveBeenCalledTimes(callsBeforeClear + 1);
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors');
     expect(clear()).toBeNull();
   });
@@ -808,7 +928,7 @@ describe('ContributorsComponent — team members filter (lfx-self-serve#4685)', 
     const labelled = el().querySelector('[data-test="org-people-contributors-team-members-filter"] [aria-label="Team members"]');
     expect(labelled?.textContent?.trim()).toBe('Exclude team members');
     expect((fixture.componentInstance as unknown as { teamMembersTooltip: string }).teamMembersTooltip).toContain('Company Lens does too by default.');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors');
     expect(clear()).toBeNull();
   });
@@ -819,13 +939,13 @@ describe('ContributorsComponent — team members filter (lfx-self-serve#4685)', 
     form().controls['teamMembers'].setValue('include');
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'include', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'include', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors&teamMembers=include');
 
     form().controls['teamMembers'].setValue('exclude');
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors');
   });
 
@@ -833,7 +953,7 @@ describe('ContributorsComponent — team members filter (lfx-self-serve#4685)', 
     await mount('/?tab=contributors&teamMembers=include');
 
     expect(form().controls['teamMembers'].value).toBe('include');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'include', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'include', 'insights', 'all');
     expect(clear()?.textContent?.trim()).toBe('Clear filters');
   });
 
@@ -861,7 +981,7 @@ describe('ContributorsComponent — team members filter (lfx-self-serve#4685)', 
 
     expect(form().controls['teamMembers'].value).toBe('exclude');
     expect(getContributors).toHaveBeenCalledTimes(callsBeforeClear + 1);
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors');
   });
 });
@@ -915,7 +1035,7 @@ describe('ContributorsComponent — organization scope (lfx-self-serve-ops#1219)
     await mount('/?tab=contributors');
 
     expect(form().controls['orgScope'].value).toBe('insights');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(el().querySelector('[data-test="org-people-contributors-org-scope-filter"] [aria-label="Company scope"]')?.textContent?.trim()).toBe(
       'Insights company'
     );
@@ -927,7 +1047,7 @@ describe('ContributorsComponent — organization scope (lfx-self-serve-ops#1219)
     await mount('/?tab=contributors&orgScope=all');
 
     expect(form().controls['orgScope'].value).toBe('all');
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'all');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'all', 'all');
     expect(clear()?.textContent?.trim()).toBe('Clear filters');
   });
 
@@ -937,13 +1057,13 @@ describe('ContributorsComponent — organization scope (lfx-self-serve-ops#1219)
     form().controls['orgScope'].setValue('all');
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'all');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'all', 'all');
     expect(router().url).toBe('/?tab=contributors&orgScope=all');
 
     form().controls['orgScope'].setValue('insights');
     await settle();
 
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors');
   });
 
@@ -956,7 +1076,7 @@ describe('ContributorsComponent — organization scope (lfx-self-serve-ops#1219)
 
     expect(form().controls['orgScope'].value).toBe('insights');
     expect(getContributors).toHaveBeenCalledTimes(callsBeforeClear + 1);
-    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights');
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'all');
     expect(router().url).toBe('/?tab=contributors');
   });
 
