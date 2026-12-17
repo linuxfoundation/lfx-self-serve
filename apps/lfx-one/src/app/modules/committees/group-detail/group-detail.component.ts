@@ -77,6 +77,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly stickyTop = signal(0);
   /** True once the page has scrolled past the top; shows the fade under the header. */
   protected readonly scrolled = signal(false);
+  /** The sticky header cancels the column's top padding only when no banner or notice sits above it. */
+  protected readonly headerFirst: Signal<boolean> = computed(() => !this.pendingInvitation() && !(this.fromMeLens && this.committee()?.project_name));
   protected readonly typeBadge: Signal<GroupDetailTypeBadge | null> = this.initTypeBadge();
   /** The role tooltip's bullets, one per line. */
   protected readonly roleTooltipText: Signal<string> = computed(() => (this.membershipTooltip()?.bullets ?? []).map((b) => `• ${b}`).join('\n'));

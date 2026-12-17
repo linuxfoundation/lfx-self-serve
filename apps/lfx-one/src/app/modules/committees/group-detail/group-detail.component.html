@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<!-- Invitation decline toast: carries the Undo for the deferred decline. -->
+<!-- shortcut: PrimeNG toast for the inherited decline Undo. revisit: when the invitation flow moves to the uikit toast. -->
 <p-toast [key]="inviteToastKey" position="top-right" styleClass="committee-view-invite-toast">
   <ng-template let-message pTemplate="message">
     <lfx-toast-message [message]="message">
@@ -98,8 +98,9 @@
 
         <!-- Sticky header; its negative margins cancel the padding above so it spans the column. -->
         <div
-          class="sticky z-[6] -mx-[20px] -mt-[24px] flex flex-col gap-[16px] bg-white px-[20px] pt-[24px] min-[641px]:-mx-[40px] min-[641px]:px-[40px]"
+          class="sticky z-[6] -mx-[20px] flex flex-col gap-[16px] bg-white px-[20px] pt-[24px] min-[641px]:-mx-[40px] min-[641px]:px-[40px]"
           [style.top.px]="stickyTop()"
+          [style.margin-top.px]="headerFirst() ? -24 : -16"
           data-testid="group-detail-header">
           <span
             class="pointer-events-none absolute inset-x-0 top-full h-[32px] bg-gradient-to-b from-white via-white/85 to-white/0 transition-opacity duration-200 motion-reduce:transition-none"
@@ -195,6 +196,8 @@
                   variant="line"
                   size="sm"
                   tabindex="0"
+                  role="img"
+                  [attr.aria-label]="'Role: ' + status.label"
                   class="cursor-default"
                   [lfxUiTooltip]="roleTooltipText()"
                   [lfxUiTooltipTitle]="membershipTooltip()?.title ?? ''"
@@ -336,17 +339,19 @@
   </div>
 
   <!-- Right column; hidden at 1080px and below, and on About, which shows the same channels. -->
-  @if (committee()?.uid && !error() && !loading() && hasChannels() && activeTab() !== 'about') {
-    <aside
-      class="gd-aside flex w-[360px] flex-[0_0_360px] flex-col p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
-      aria-label="Group info"
-      data-testid="group-detail-aside">
-      <lfx-committee-channels-card
-        [committee]="committee()!"
-        [associatedMailingLists]="associatedMailingLists()"
-        [isVisitor]="isVisitorForPrivacy()"
-        testIdPrefix="group-detail" />
-    </aside>
+  @if (!error() && !loading() && hasChannels() && activeTab() !== 'about') {
+    @if (committee(); as group) {
+      <aside
+        class="gd-aside flex w-[360px] flex-[0_0_360px] flex-col p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
+        aria-label="Group info"
+        data-testid="group-detail-aside">
+        <lfx-committee-channels-card
+          [committee]="group"
+          [associatedMailingLists]="associatedMailingLists()"
+          [isVisitor]="isVisitorForPrivacy()"
+          testIdPrefix="group-detail" />
+      </aside>
+    }
   }
 </div>
 

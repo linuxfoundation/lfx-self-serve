@@ -103,8 +103,8 @@ describe('resolveSsrFlags', () => {
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
 
-  it('leaves the groups redesign off for a signed-out render without asking', async () => {
-    expect(await resolveSsrFlags(request('/project/groups'), null)).toEqual({ groupsRedesign: false });
+  it.each(['/project/groups', '/groups/group-1'])('leaves the groups redesign off for a signed-out render of %s without asking', async (path) => {
+    expect(await resolveSsrFlags(request(path), null)).toEqual({ groupsRedesign: false });
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
 

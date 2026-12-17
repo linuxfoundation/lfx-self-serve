@@ -8,7 +8,7 @@ import { GROUPS_REDESIGN_FLAG } from '@lfx-one/shared/constants';
 import { MeetingPageRedesignDecision, ServerRequestContext } from '@lfx-one/shared/interfaces';
 
 import { FeatureFlagService } from '../services/feature-flag.service';
-import { mirrorOverridesToCookie, readCookieOverride } from './meeting-page-redesign.guard';
+import { mirrorOverridesToCookie, readCookieOverride, resolveFlag } from './meeting-page-redesign.guard';
 
 /** The page the server rendered for a group URL; read once by the browser's first match for the same group. */
 export const GROUP_PAGE_REDESIGN_KEY = makeStateKey<MeetingPageRedesignDecision>('groupPageRedesign');
@@ -38,10 +38,5 @@ export const groupPageRedesignGuard: CanMatchFn = async (_route, segments) => {
     transferState.remove(GROUP_PAGE_REDESIGN_KEY);
     if (decided.id === id) return decided.enabled;
   }
-  const override = featureFlagService.getFlagOverride(GROUPS_REDESIGN_FLAG);
-  if (override !== undefined) return override;
-  if (!featureFlagService.providerReady() && !(await featureFlagService.waitForReady({ guard: 'groupPageRedesignGuard', flag: GROUPS_REDESIGN_FLAG }))) {
-    return false;
-  }
-  return featureFlagService.getBooleanFlag(GROUPS_REDESIGN_FLAG, false)();
+  return resolveFlag(featureFlagService, GROUPS_REDESIGN_FLAG, 'groupPageRedesignGuard');
 };
