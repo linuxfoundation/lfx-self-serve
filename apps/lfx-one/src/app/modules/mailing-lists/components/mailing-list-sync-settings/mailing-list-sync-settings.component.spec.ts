@@ -564,17 +564,16 @@ describe('MailingListSyncSettingsComponent', () => {
     );
   });
 
-  it('reports the Sync Now dialog open until it is destroyed, so a host drawer can hold off closing', async () => {
+  it('hands the Sync Now dialog ref to its host, so a host drawer can hold off closing', async () => {
     await render(baseList);
-    const onDestroy = new Subject<void>();
-    vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue({ onClose: new Subject(), onDestroy } as never);
-    const states: boolean[] = [];
-    fixture.componentInstance.dialogOpenChange.subscribe((open) => states.push(open));
+    const ref = { onClose: new Subject() };
+    vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue(ref as never);
+    const opened: unknown[] = [];
+    fixture.componentInstance.dialogOpened.subscribe((dialog) => opened.push(dialog));
 
     fixture.componentInstance['onSyncNow']();
-    onDestroy.next();
 
-    expect(states).toEqual([true, false]);
+    expect(opened).toEqual([ref]);
   });
 
   it('prefers the just-saved top-level sync_mode over a stale committees[] entry (cursor/greptile/copilot/lfx-one #5790 round 2 review)', async () => {

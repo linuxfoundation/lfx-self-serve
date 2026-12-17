@@ -516,6 +516,12 @@ export class CommitteeMailingListsService {
       });
   }
 
+  /** Marks a dialog open until its ref is destroyed, whichever component opened it. */
+  public trackDialog(ref: DynamicDialogRef): void {
+    this.dialogOpen.set(true);
+    ref.onDestroy.pipe(take(1)).subscribe(() => this.dialogOpen.set(false));
+  }
+
   // -- Private methods --
 
   // Drops a pending save override for a uid that just got unlinked — otherwise a stale automatic
@@ -576,11 +582,6 @@ export class CommitteeMailingListsService {
     const next = new Set(uids);
     next.add(uid);
     this.pendingAddMlUids.set(next);
-  }
-
-  private trackDialog(ref: DynamicDialogRef): void {
-    this.dialogOpen.set(true);
-    ref.onDestroy.pipe(take(1)).subscribe(() => this.dialogOpen.set(false));
   }
 
   private openPickerDialog(committeeUid: string, projectUid: string, projectSlug: string | undefined): void {

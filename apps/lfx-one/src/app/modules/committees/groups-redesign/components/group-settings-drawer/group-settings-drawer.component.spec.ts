@@ -23,9 +23,9 @@ import { GroupSettingsDrawerComponent } from './group-settings-drawer.component'
   providers: [{ provide: GroupMailingListsComponent, useFactory: () => inject(MailingListsStubComponent) }],
 })
 class MailingListsStubComponent {
-  public static readonly dialogOpen = signal(false);
+  public static readonly busy = signal(false);
   public readonly group = input.required<Committee>();
-  public readonly dialogOpen = MailingListsStubComponent.dialogOpen;
+  public readonly busy = MailingListsStubComponent.busy;
 }
 
 @Component({
@@ -157,13 +157,15 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(updateCommittee).toHaveBeenCalledWith('g1', { name: 'Docs Working Group' });
   });
 
-  it('closes without a request when nothing changed', async () => {
+  it('closes without a request when nothing changed, refreshing the opener once Channels was seen', async () => {
     const { host, open, click, updateCommittee } = await render();
     await open();
+    await click('ui-tab-channels');
     await click('group-settings-save');
 
     expect(updateCommittee).not.toHaveBeenCalled();
     expect(host.saved).not.toHaveBeenCalled();
+    expect(host.committeeUpdated).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a blank name from saving', async () => {
@@ -256,7 +258,8 @@ describe('GroupSettingsDrawerComponent', () => {
     await click('group-settings-save');
 
     expect(updateCommittee).toHaveBeenCalledWith('g1', { repository: 'https://code.example.org/docs', website: null });
-    expect(host.committeeUpdated).toHaveBeenCalledTimes(1);
+    // `saved` already refreshed the opener.
+    expect(host.committeeUpdated).not.toHaveBeenCalled();
   });
 
   it('removes a configured Slack webhook only through Remove', async () => {
@@ -318,16 +321,17 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(query('group-settings-chat')?.textContent).toContain('Please enter a valid URL');
   });
 
-  it('stays open while a mailing-list dialog is up', async () => {
+  it('stays open, and keeps Save off, while a mailing-list dialog or link change is in progress', async () => {
     const { query, open, type, click } = await render();
     await open();
     await click('ui-tab-channels');
     await type('group-settings-chat', 'https://chat.example.org/other');
-    MailingListsStubComponent.dialogOpen.set(true);
+    MailingListsStubComponent.busy.set(true);
     await click('group-settings-cancel');
 
     expect(query('group-settings-discard')).toBeNull();
     expect(query('group-settings-drawer')).not.toBeNull();
-    MailingListsStubComponent.dialogOpen.set(false);
+    expect(query('group-settings-save')?.querySelector('button')?.disabled).toBe(true);
+    MailingListsStubComponent.busy.set(false);
   });
 });

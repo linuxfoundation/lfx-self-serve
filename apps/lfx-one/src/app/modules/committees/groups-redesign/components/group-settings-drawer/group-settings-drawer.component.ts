@@ -97,6 +97,8 @@ export class GroupSettingsDrawerComponent {
   private drawerRef: DialogRef | null = null;
   /** The open discard prompt's answer, so a second close request waits on it instead of stacking another. */
   private discardAnswer: Promise<boolean> | null = null;
+  /** `saved` already refreshed the opener for this open, so the close doesn't again. */
+  private savedThisOpen = false;
   private loadSubscription: Subscription | null = null;
   /** The values the form was seeded with, which a save compares against. */
   private seeded: Record<string, unknown> = {};
@@ -164,6 +166,7 @@ export class GroupSettingsDrawerComponent {
   protected readonly webhookError: Signal<string> = computed(() =>
     this.webhookInvalid() ? 'Must be a Slack Incoming Webhook URL (https://hooks.slack.com/services/...)' : ''
   );
+  protected readonly listsBusy: Signal<boolean> = computed(() => this.mailingListsPanel()?.busy() ?? false);
   protected readonly webhookConfigured: Signal<boolean> = computed(() => !!this.committee()?.has_slack_webhook);
   protected readonly webhookInputVisible: Signal<boolean> = computed(() => this.webhookEditing() || !this.webhookConfigured());
   protected readonly categoryOptions: Signal<{ label: string; value: string }[]> = computed(() =>
@@ -183,6 +186,7 @@ export class GroupSettingsDrawerComponent {
     if (this.drawerRef) return;
     this.activeTab.set('general');
     this.channelsShown.set(false);
+    this.savedThisOpen = false;
     this.load();
     const ref = this.drawerService.open(this.content(), {
       width: 720,
@@ -193,7 +197,7 @@ export class GroupSettingsDrawerComponent {
     ref.closed.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.drawerRef = null;
       this.loadSubscription?.unsubscribe();
-      if (this.channelsShown()) this.committeeUpdated.emit();
+      if (this.channelsShown() && !this.savedThisOpen) this.committeeUpdated.emit();
     });
   }
 
@@ -280,9 +284,9 @@ export class GroupSettingsDrawerComponent {
     this.persist(changes);
   }
 
-  // Refused while saving or under a mailing-list dialog; unsaved edits are only dropped once the user agrees.
+  // Refused while saving, under a mailing-list dialog or during a link change; unsaved edits are only dropped once the user agrees.
   private canClose(): boolean | Promise<boolean> {
-    if (this.saving() || this.mailingListsPanel()?.dialogOpen()) return false;
+    if (this.saving() || this.listsBusy()) return false;
     if (!this.committee() || !Object.keys(this.changes()).length) return true;
     if (this.discardAnswer) return this.discardAnswer;
     const ref = this.modal.open<boolean>(this.discardDialog(), { role: 'alertdialog', describedBy: true });
@@ -316,6 +320,7 @@ export class GroupSettingsDrawerComponent {
       .subscribe({
         next: (update) => {
           this.toast.show({ variant: 'dark', message: 'Settings saved' });
+          this.savedThisOpen = true;
           this.drawerRef?.close();
           // The webhook URL is a credential, so it never leaves the drawer.
           const saved: GroupSettingsUpdate = { ...update };

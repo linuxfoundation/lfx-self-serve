@@ -277,7 +277,12 @@
 
     <ng-container drawerFooter>
       <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="cancel()" data-testid="group-settings-cancel">Cancel</lfx-ui-button>
-      <lfx-ui-button variant="primary" [disabled]="loading() || loadFailed()" [loading]="saving()" (click)="save()" data-testid="group-settings-save"
+      <lfx-ui-button
+        variant="primary"
+        [disabled]="loading() || loadFailed() || listsBusy()"
+        [loading]="saving()"
+        (click)="save()"
+        data-testid="group-settings-save"
         >Save Changes</lfx-ui-button
       >
     </ng-container>

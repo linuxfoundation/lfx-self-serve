@@ -41,8 +41,10 @@ export class GroupMailingListsComponent {
   public readonly group = input.required<Committee>();
 
   protected readonly mailingLists = inject(CommitteeMailingListsService);
-  /** A mailing-list dialog is open over the settings drawer. */
-  public readonly dialogOpen: Signal<boolean> = this.mailingLists.dialogOpen;
+  /** A mailing-list dialog is open or a link change is saving, so the settings drawer must stay. */
+  public readonly busy: Signal<boolean> = computed(
+    () => this.mailingLists.dialogOpen() || this.mailingLists.savingMl() || this.mailingLists.removingMlUid() !== null
+  );
   protected readonly canEdit: Signal<boolean> = computed(() => this.group().writer === true);
 
   public constructor() {
