@@ -293,7 +293,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       googleAdsUrl: '',
     };
 
-    function renderRow(overrides: Record<string, unknown>, totals: Record<string, unknown> = {}): string[] {
+    function renderRow(overrides: Record<string, unknown>, totals: Record<string, unknown> = {}, response: Record<string, unknown> = {}): string[] {
       fixture.detectChanges();
       const instance = fixture.componentInstance as unknown as { monitorData: { set(v: unknown): void } };
       instance.monitorData.set({
@@ -302,6 +302,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
         campaigns: [{ ...base, ...overrides }],
         accountTotals: { budgetDay: 100, impressions: 1000, clicks: 40, spend: 25, conversions: 12.5, ...totals },
         actionItems: [],
+        ...response,
       });
       fixture.detectChanges();
       const row: HTMLElement = fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-row-0"]');
@@ -322,14 +323,21 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')).toBeNull();
     });
 
-    it('offers Adopt only on a Google row created outside LFX, opening the adopt dialog for Google (#7380)', () => {
+    it("offers Adopt only on a Google row created outside LFX on the project's own account, opening the adopt dialog (#7380)", () => {
+      const adopt = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"]');
+      const ownAccount = { accountId: '1234567890', ownConnectionAccountId: '123-456-7890' };
       // Recorded by a project, or a project-scoped read (no provenance at all): nothing to adopt.
-      renderRow({ recordedProjectId: 'cncf' });
-      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"]')).toBeNull();
-      renderRow({});
-      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"]')).toBeNull();
+      renderRow({ recordedProjectId: 'cncf' }, {}, ownAccount);
+      expect(adopt()).toBeNull();
+      renderRow({}, {}, ownAccount);
+      expect(adopt()).toBeNull();
+      // Another account than the project's own connected one, or no connected one: adoption would read elsewhere.
+      renderRow({ recordedProjectId: null }, {}, { accountId: '1234567890', ownConnectionAccountId: '9876543210' });
+      expect(adopt()).toBeNull();
+      renderRow({ recordedProjectId: null }, {}, { accountId: '1234567890' });
+      expect(adopt()).toBeNull();
 
-      renderRow({ recordedProjectId: null });
+      renderRow({ recordedProjectId: null }, {}, ownAccount);
       vi.mocked(TestBed.inject(DialogService).open).mockReturnValue({ onClose: of(true) } as never);
       const getMonitorData = vi.mocked(TestBed.inject(CampaignService).getMonitorData);
       getMonitorData.mockClear();

@@ -8116,6 +8116,12 @@ export interface CampaignMonitorResponse {
   googleAccountOrigin?: 'connection' | 'recorded_campaigns' | 'shared_account';
   /** True on an account-wide read (#6209): every campaign on the account is listed, not only the project's. */
   accountWide?: boolean;
+  /**
+   * Campaign-service path only: the Google Ads customer bound to the project's OWN connection, the account an
+   * adoption reads its campaign under (#7380). ABSENT when the project has no connection with an account bound,
+   * so a row on it can never be adopted from Monitor.
+   */
+  ownConnectionAccountId?: string;
 }
 
 // ---------------------------------------------------------------------------

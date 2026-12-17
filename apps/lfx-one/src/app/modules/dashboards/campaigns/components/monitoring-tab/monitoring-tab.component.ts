@@ -32,6 +32,7 @@ import {
   campaignMonitorProvenance,
   campaignMonitorSystemAccountNote,
   formatPercent,
+  googleMonitorReadsOwnConnection,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
@@ -1197,6 +1198,10 @@ export class MonitoringTabComponent implements OnInit {
   private initGoogleCampaignRows(): Signal<GoogleMonitorCampaignRowView[]> {
     return computed(() => {
       const amount = this.googleAmount();
+      // Adoption reads the campaign under the project's own connected account (#7380): rows of any other account,
+      // or of a read that cannot say which account it covered, are never offered Adopt.
+      const data = this.monitorData();
+      const readsOwnAccount = googleMonitorReadsOwnConnection(data?.accountId, data?.ownConnectionAccountId);
       return this.campaigns().map((campaign) => {
         const unread = campaign.fetchFailed === true;
         const pacingKnown = !unread && campaign.pacingUnknown !== true;
@@ -1230,8 +1235,9 @@ export class MonitoringTabComponent implements OnInit {
           pacingBarWidth: pacingKnown ? Math.min(campaign.pacingPct, 100) : 0,
           pacingText,
           provenance: campaignMonitorProvenance(campaign.recordedProjectId),
-          // Only a row the account-wide read says nobody recorded (`null`, not absent) can be adopted (#7380).
-          adoptable: campaign.recordedProjectId === null && campaign.campaignId !== '',
+          // Only a row the account-wide read says nobody recorded (`null`, not absent), on the project's own connected
+          // account, can be adopted (#7380).
+          adoptable: readsOwnAccount && campaign.recordedProjectId === null && campaign.campaignId !== '',
         };
       });
     });
