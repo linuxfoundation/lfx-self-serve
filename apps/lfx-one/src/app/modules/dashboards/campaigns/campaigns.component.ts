@@ -77,6 +77,7 @@ import type {
   CampaignBriefPersistResult,
   CampaignBriefPersistenceState,
   CampaignCreateRequest,
+  CampaignPlatform,
   CampaignDeliveryType,
   CampaignEmailHeroConfig,
   CampaignEmailHeroImage,
@@ -588,7 +589,7 @@ export class CampaignsComponent {
     // Merge saves (#7313): a Proceed adds its platforms to the event's saved brief, and one it already holds is not saved
     // over unconfirmed. Replace saved brief, in the banner, writes over the whole brief (`briefRefusalOffersReplace`).
     'platform-exists':
-      'The saved brief for this event already has these platforms, so the new copy was not saved over them. Open the saved brief from the Plan tab to edit them, or replace the saved brief with this one.',
+      'The saved brief for this event already has these platforms, so the new copy was not saved over them. Save over just those platforms, open the saved brief from the Plan tab to edit them, or replace the saved brief with this one.',
     'merge-refused':
       'This brief could not be added to the saved brief for this event. Open the saved brief from the Plan tab to see what it holds now, then try again.',
   };
@@ -6636,6 +6637,17 @@ export class CampaignsComponent {
   }
 
   /**
+   * Rule 4 (#7313): the user confirmed, on the Implementation tab, saving the brief on screen over the saved sections a
+   * `platform-exists` refusal named. The same merge save goes again with just those platforms in `replace`; the saved
+   * brief's other sections and its event fields are untouched, and anything the server refuses comes back as before.
+   */
+  protected onSaveOverBriefPlatforms(platforms: CampaignPlatform[]): void {
+    const brief = this.briefOutput();
+    if (brief === null || platforms.length === 0) return;
+    this.persistBrief(brief, 'merge', platforms);
+  }
+
+  /**
    * Save the brief on screen OVER the stored one, after an `unowned-brief-exists` refusal (#4731).
    *
    * That refusal is the LFXV2-3200 guard, and it is right: a generated brief must not silently
@@ -8894,7 +8906,7 @@ export class CampaignsComponent {
    * The chain is per-component and never awaited by the caller, so this stays background work.
    * `.catch()` on each link keeps one failed save from poisoning the chain for the next.
    */
-  private persistBrief(brief: CampaignBriefOutput, mode: 'merge' | 'replace' = 'merge'): void {
+  private persistBrief(brief: CampaignBriefOutput, mode: 'merge' | 'replace' = 'merge', confirmed: readonly CampaignPlatform[] = []): void {
     const generation = ++this.briefPersistenceGeneration;
     // NOT incremented — a save does not discard what the page owns. Captured so the response can
     // tell "nothing was discarded during this request" from "a sibling save queued behind it".
@@ -8990,7 +9002,7 @@ export class CampaignsComponent {
       // removed, and only Replace saved brief writes over the whole row (`briefSaveMergeRequest`). A brief the Plan tab
       // combined with the saved one sends only the sections it adds, with their edits, whoever owns the row, so the saved
       // sections are never offered back as new nor written back from the loader's reading (`briefSaveBody`).
-      const merge = mode === 'merge' ? briefSaveMergeRequest(brief, known) : null;
+      const merge = mode === 'merge' ? briefSaveMergeRequest(brief, known, confirmed) : null;
       const body = briefSaveBody(brief, merge);
       return firstValueFrom(
         this.campaignService.persistBrief(body, projectSlug, known?.id ?? null, known?.etag ?? null, known?.absence === 'overwrite', merge)
@@ -9195,6 +9207,8 @@ export class CampaignsComponent {
               message: result.conflict === 'unowned-brief-exists' ? CAMPAIGN_PAID_UNOWNED_BRIEF_MESSAGE : this.conflictMessageFor(result.conflict),
               approved: false,
               conflict: result.conflict,
+              // Rule 4 (#7313): the sections the Implementation tab offers to save over after a confirm.
+              ...(result.conflict === 'platform-exists' && result.conflictPlatforms?.length ? { conflictPlatforms: result.conflictPlatforms } : {}),
             });
             return;
           }

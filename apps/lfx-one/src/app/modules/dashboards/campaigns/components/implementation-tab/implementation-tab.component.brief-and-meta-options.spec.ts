@@ -521,6 +521,22 @@ describe('ImplementationTabComponent replace saved brief', () => {
     expect(replaceButton()).toBeNull();
   });
 
+  /** #7313 rule 4: a `platform-exists` refusal offers to save over just the named sections, after a confirm. */
+  it('saves over the named platforms only after the confirm', () => {
+    setPersistence({ ...refused, conflict: 'platform-exists', conflictPlatforms: ['reddit-ads'] });
+    const emitted = vi.fn();
+    fixture.componentInstance.saveOverBriefPlatformsRequested.subscribe(emitted);
+    const find = (id: string): HTMLButtonElement | null =>
+      (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${id}"] button`) as HTMLButtonElement | null;
+
+    find('implementation-brief-save-over-btn')?.click();
+    fixture.detectChanges();
+    expect(emitted).not.toHaveBeenCalled();
+    find('implementation-brief-save-over-confirm-btn')?.click();
+
+    expect(emitted).toHaveBeenCalledWith(['reddit-ads']);
+  });
+
   /** #4983: the other way out of the same refusal — keep the saved brief and edit it. */
   it('offers Open to edit beside Replace, and asks the parent to open the saved brief', () => {
     setPersistence(refused);

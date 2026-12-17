@@ -15,6 +15,7 @@ import {
   flatBriefCopy,
   briefSaveBody,
   briefSaveMergeRequest,
+  briefSaveOverOffer,
   mergeBriefPlatforms,
   parseBriefMergeQuery,
 } from './campaign-brief-merge.utils';
@@ -370,6 +371,31 @@ describe('briefSaveMergeRequest (#7313)', () => {
   ])('%s', (_label, saving, known, expected) => {
     expect(briefSaveMergeRequest(saving, known)).toEqual(expected);
   });
+
+  // Rule 4: after `platform-exists`, the user confirms saving over the named sections and the save goes again.
+  it.each<[string, Parameters<typeof briefSaveMergeRequest>[1], CampaignPlatform[], ReturnType<typeof briefSaveMergeRequest>]>([
+    [
+      'replaces only the confirmed sections it takes',
+      null,
+      ['reddit-ads', 'meta-ads'],
+      { take: ['google-ads', 'reddit-ads'], replace: ['reddit-ads'], eventFields: 'base' },
+    ],
+    [
+      'keeps the saved event fields for a confirmed save',
+      null,
+      ['google-ads', 'reddit-ads'],
+      { take: ['google-ads', 'reddit-ads'], replace: ['google-ads', 'reddit-ads'], eventFields: 'base' },
+    ],
+    [
+      'leaves the owner replacing its own sections',
+      { id: 'b1', etag: '"3"' },
+      ['reddit-ads'],
+      { take: ['google-ads', 'reddit-ads'], replace: ['google-ads', 'reddit-ads'], eventFields: 'incoming' },
+    ],
+    ['ignores a confirm on a save allowed to replace the stored brief', { id: 'b1', etag: null, absence: 'overwrite' }, ['reddit-ads'], null],
+  ])('%s', (_label, known, confirmed, expected) => {
+    expect(briefSaveMergeRequest(paid, known, confirmed)).toEqual(expected);
+  });
 });
 
 describe('briefAfterSave (#7313)', () => {
@@ -526,5 +552,22 @@ describe('briefRefusalOffersReplace (#7313)', () => {
     [undefined, false],
   ])('%s: %s', (conflict, expected) => {
     expect(briefRefusalOffersReplace(conflict)).toBe(expected);
+  });
+});
+
+describe('briefSaveOverOffer (#7313 rule 4)', () => {
+  const refused = { status: 'error' as const, conflict: 'platform-exists' as const, conflictPlatforms: ['google-ads', 'reddit-ads'] as CampaignPlatform[] };
+
+  it('offers the named sections with their names', () => {
+    expect(briefSaveOverOffer(refused, false)).toEqual({ platforms: ['google-ads', 'reddit-ads'], names: 'Google Ads and Reddit Ads' });
+  });
+
+  it.each<[string, Parameters<typeof briefSaveOverOffer>[0], boolean]>([
+    ['while a save is in flight', refused, true],
+    ['on another refusal', { ...refused, conflict: 'unowned-brief-exists' }, false],
+    ['when the refusal named no platforms', { ...refused, conflictPlatforms: [] }, false],
+    ['once the save is no longer refused', { ...refused, status: 'saved' }, false],
+  ])('offers nothing %s', (_label, state, inFlight) => {
+    expect(briefSaveOverOffer(state, inFlight)).toBeNull();
   });
 });

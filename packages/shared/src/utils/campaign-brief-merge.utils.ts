@@ -7,6 +7,7 @@ import type {
   CampaignBriefMergeRefusal,
   CampaignBriefMergeRequest,
   CampaignBriefOutput,
+  CampaignBriefPersistenceState,
   CampaignBriefPersistResult,
   CampaignPlatform,
 } from '../interfaces/campaign.interface';
@@ -355,18 +356,22 @@ export function parseBriefMergeQuery(
  * - The caller's own current brief (`known` names it with a validator): those sections replace their saved ones, and
  *   the event fields on screen are taken.
  * - Anyone else: those platforms are added and the saved event fields are kept. A platform the saved brief already
- *   covers comes back as `platform-exists`, and the user opens the saved brief or replaces it whole. With no stored
- *   brief the BFF creates one.
+ *   covers comes back as `platform-exists`; after the user confirms saving over those sections, the same save goes again
+ *   with them in `confirmed`, and only they are replaced (rule 4). With no stored brief the BFF creates one.
  * - `null` for a brief that is not paid (email briefs have no platform sections), one with no platforms, and a save the
  *   user already allowed to replace whatever is stored (`absence: 'overwrite'`): that save keeps its replace.
  */
 export function briefSaveMergeRequest(
   brief: CampaignBriefOutput,
-  known: { id: string; etag: string | null; absence?: 'overwrite' | 'unknown' } | null
+  known: { id: string; etag: string | null; absence?: 'overwrite' | 'unknown' } | null,
+  confirmed: readonly CampaignPlatform[] = []
 ): CampaignBriefMergeRequest | null {
   if (known?.absence === 'overwrite') return null;
   const owned = known !== null && known.id !== '' && known.etag !== null;
-  return mergeRequestFor(brief, brief.mergeAdds?.platforms ?? brief.selectedPlatforms, owned);
+  const merge = mergeRequestFor(brief, brief.mergeAdds?.platforms ?? brief.selectedPlatforms, owned);
+  if (merge === null || owned) return merge;
+  // Rule 4: the saved sections the user confirmed saving over, and only those this save takes, are replaced.
+  return { ...merge, replace: merge.take.filter((platform) => confirmed.includes(platform)) };
 }
 
 /**
@@ -471,4 +476,19 @@ export function briefAfterSave(
  */
 export function briefRefusalOffersReplace(conflict: CampaignBriefPersistResult['conflict']): boolean {
   return conflict === 'unowned-brief-exists' || conflict === 'platform-exists';
+}
+
+/**
+ * The saved sections a refused merge offers to save over (rule 4, #7313), with their names for the confirm, or `null`
+ * when there is no such offer: only on a `platform-exists` refusal that named them, and never while a save is in flight.
+ */
+export function briefSaveOverOffer(
+  state: Pick<CampaignBriefPersistenceState, 'status' | 'conflict' | 'conflictPlatforms'>,
+  saveInFlight: boolean
+): { platforms: CampaignPlatform[]; names: string } | null {
+  if (saveInFlight || state.status !== 'error' || state.conflict !== 'platform-exists') return null;
+  const platforms = (state.conflictPlatforms ?? []).filter((id) => CAMPAIGN_PLATFORMS.some((platform) => platform.id === id));
+  if (platforms.length === 0) return null;
+  const names = platforms.map((id) => CAMPAIGN_PLATFORMS.find((platform) => platform.id === id)?.label ?? id);
+  return { platforms, names: names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` };
 }

@@ -329,7 +329,40 @@
             Open to edit loads the saved brief in the Plan tab so you can change it; this one is discarded when you proceed from there. To keep this one
             instead, replace the saved brief with it — the saved brief is overwritten.
           </p>
+          @if (saveOverOffer(); as offer) {
+            @if (confirmingSaveOver()) {
+              <div class="flex flex-col gap-2" data-testid="implementation-brief-save-over-confirm">
+                <p>The saved brief's {{ offer.names }} copy is replaced with this brief's. Its other platforms and the event details stay as saved.</p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <lfx-button
+                    [label]="'Save over ' + offer.names"
+                    size="small"
+                    (onClick)="confirmSaveOver()"
+                    data-testid="implementation-brief-save-over-confirm-btn" />
+                  <lfx-button
+                    label="Cancel"
+                    size="small"
+                    severity="secondary"
+                    [text]="true"
+                    (onClick)="confirmingSaveOver.set(false)"
+                    data-testid="implementation-brief-save-over-cancel-btn" />
+                </div>
+              </div>
+            } @else {
+              <p>Or save this brief over just the platforms the saved brief already has: {{ offer.names }}.</p>
+            }
+          }
           <div class="flex flex-wrap items-center gap-2">
+            @if (saveOverOffer(); as offer) {
+              @if (!confirmingSaveOver()) {
+                <lfx-button
+                  [label]="'Save over ' + offer.names"
+                  size="small"
+                  icon="fa-light fa-floppy-disk"
+                  (onClick)="confirmingSaveOver.set(true)"
+                  data-testid="implementation-brief-save-over-btn" />
+              }
+            }
             <lfx-button
               label="Open to edit"
               size="small"

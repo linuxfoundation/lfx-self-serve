@@ -17,6 +17,7 @@ import type {
   CampaignDeliveryType,
   CampaignIndexDoc,
   CampaignListResult,
+  CampaignPlatform,
   CampaignSavedBriefOffer,
   CampaignTab,
   ProjectContext,
@@ -585,6 +586,26 @@ describe('CampaignsComponent brief persistence', () => {
         take: ['linkedin-ads', 'google-ads'],
         replace: ['linkedin-ads', 'google-ads'],
         eventFields: 'incoming',
+      });
+    });
+
+    // Rule 4: a refusal naming saved sections is kept for the banner's offer, and the confirmed save goes again with just
+    // those platforms in `replace`, keeping the saved event fields.
+    it('saves over the platforms a platform-exists refusal named, once confirmed', async () => {
+      persistBrief.mockReturnValueOnce(
+        of({ enabled: true, briefId: '', etag: null, created: false, approved: false, conflict: 'platform-exists', conflictPlatforms: ['google-ads'] })
+      );
+      proceed();
+      await fixture.whenStable();
+      expect(state()).toMatchObject({ status: 'error', conflict: 'platform-exists', conflictPlatforms: ['google-ads'] });
+
+      persistBrief.mockReturnValueOnce(NEVER);
+      (fixture.componentInstance as unknown as { onSaveOverBriefPlatforms(platforms: CampaignPlatform[]): void }).onSaveOverBriefPlatforms(['google-ads']);
+      await fixture.whenStable();
+      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), null, null, false, {
+        take: ['google-ads'],
+        replace: ['google-ads'],
+        eventFields: 'base',
       });
     });
 

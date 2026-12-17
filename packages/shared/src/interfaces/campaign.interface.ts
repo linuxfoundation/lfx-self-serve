@@ -1580,8 +1580,8 @@ export interface CampaignBriefPersistResult {
   conflict?: 'unowned-brief-exists' | 'stale-brief' | 'superseded-after-write' | 'unverified-validator' | 'platform-exists' | 'merge-refused';
   /**
    * On `platform-exists` (a merge save, #7313): the platforms whose sections the saved brief already holds and the save
-   * would write over. Nothing was written. Not read by the client yet: the confirm that saves again with them in
-   * `replace` is #7313's next step, and until then the user opens the saved brief or replaces it whole.
+   * would write over. Nothing was written. The Implementation tab offers to save over exactly these after a confirm
+   * (rule 4): the save is sent again with them in `replace` (`briefSaveMergeRequest`'s `confirmed`).
    * Names only platforms, never the row's id, so an unowned caller learns no more than which sections exist.
    */
   conflictPlatforms?: CampaignPlatform[];
@@ -1730,6 +1730,8 @@ export interface CampaignBriefPersistenceState {
    * without this the generated brief and its extensions have no way to be saved at all.
    */
   conflict?: CampaignBriefPersistResult['conflict'];
+  /** On `platform-exists` (#7313): the saved sections the save would write over, offered to save over after a confirm. */
+  conflictPlatforms?: CampaignPlatform[];
 }
 
 /** The Implementation tab's Google budget and flight controls, read together (#4847). */

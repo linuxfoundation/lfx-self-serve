@@ -494,6 +494,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import {
   briefRefusalOffersReplace,
+  briefSaveOverOffer,
   campaignBiddingError,
   campaignBiddingPayload,
   campaignBudgetOverview,
@@ -1832,6 +1833,12 @@ export class ImplementationTabComponent implements OnInit {
   public readonly replaceSavedBriefRequested = output<void>();
 
   /**
+   * Asks the parent to save this brief over just the saved sections a `platform-exists` refusal named (rule 4, #7313),
+   * after the user confirms in the banner. See `saveOverOffer`.
+   */
+  public readonly saveOverBriefPlatformsRequested = output<CampaignPlatform[]>();
+
+  /**
    * The campaigns already created from this brief, as the page's list read returned them (#4983).
    * `null` is NOT LOADED (no saved brief yet, or a read in flight), never "none": only an answered
    * read supports saying anything about what exists.
@@ -2034,6 +2041,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly canReplaceSavedBrief = computed(
     () => this.briefPersistence().status === 'error' && briefRefusalOffersReplace(this.briefPersistence().conflict) && !this.briefSaveInFlight()
   );
+
+  /** The saved sections the banner offers to save over after a confirm (rule 4, #7313), from `briefSaveOverOffer`. */
+  protected readonly saveOverOffer = computed(() => briefSaveOverOffer(this.briefPersistence(), this.briefSaveInFlight()));
+
+  /** Whether the banner is asking the user to confirm saving over those sections. A new refusal asks again. */
+  protected readonly confirmingSaveOver = linkedSignal({ source: this.saveOverOffer, computation: () => false });
 
   /**
    * Text for the always-present live region in the template.
@@ -6957,6 +6970,13 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   // === Protected Methods ===
+
+  /** The banner's confirm (rule 4, #7313): asks the parent to save over the offered sections. */
+  protected confirmSaveOver(): void {
+    const offer = this.saveOverOffer();
+    this.confirmingSaveOver.set(false);
+    if (offer !== null) this.saveOverBriefPlatformsRequested.emit(offer.platforms);
+  }
 
   /**
    * The Google channels this form is actually asking for, in the catalogue's order.
