@@ -424,13 +424,13 @@ export class MonitoringTabComponent implements OnInit {
    */
   protected readonly keywordTotalsUnverified = computed(() => this.keywordsData()?.truncated === undefined);
   protected readonly hasKeywords = computed(() => this.keywords().length > 0);
+  /** The keyword Export CSV button's text, naming a truncated read's top N; its accessible name starts with it (#7382). */
+  protected readonly keywordExportLabel = computed(() => (this.keywordTotalsPartial() ? `Export CSV (top ${this.keywords().length})` : 'Export CSV'));
   /**
    * Keyword Export CSV is offered only while the rows on screen are the rows it would write: never
    * during a reload, and never after a failed or refused one, which keeps the previous window's
    * `keywordsData` behind the error state (#7382).
    */
-  /** The keyword Export CSV button's text, naming a truncated read's top N; its accessible name starts with it (#7382). */
-  protected readonly keywordExportLabel = computed(() => (this.keywordTotalsPartial() ? `Export CSV (top ${this.keywords().length})` : 'Export CSV'));
   protected readonly keywordExportAvailable = computed(
     () => this.hasKeywords() && !this.keywordsLoading() && this.keywordsError() === null && !this.keywordsRestricted()
   );
