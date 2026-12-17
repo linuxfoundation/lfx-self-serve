@@ -231,6 +231,7 @@ import {
   DEFAULT_REDDIT_CONVERSION_EVENT,
   DEFAULT_REDDIT_OBJECTIVE,
   REDDIT_CALL_TO_ACTIONS,
+  REDDIT_CAMPAIGN_NAME_MAX_LENGTH,
   REDDIT_CONVERSION_EVENT_LABELS,
   REDDIT_CONVERSION_EVENTS,
   REDDIT_MAX_BUDGET_USD,
@@ -471,6 +472,7 @@ import type {
   RedditTargetedLists,
   RedditTargetingExclusionsDraft,
   RedditTargetingListsDraft,
+  RedditCreatePreview,
   RedditObjective,
   RedditVideoGoal,
   RedditVideoPostDraft,
@@ -690,6 +692,7 @@ import {
   redditGeoTargetsBesideSubCountry,
   redditSubCountryGeoCapability,
   redditSubCountryGeoDraftRefusal,
+  redditCreatePreview,
   redditSubCountryGeoField,
   redditDemographicsCapability,
   emptyRedditDemographicsDraft,
@@ -2841,6 +2844,39 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditSentGeoTargets = computed<string[]>(() =>
     redditGeoTargetsBesideSubCountry(this.redditEffectiveGeoTargets(), this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled())
   );
+  protected readonly redditCampaignNameMaxLength = REDDIT_CAMPAIGN_NAME_MAX_LENGTH;
+  /**
+   * The Reddit campaign name and each ad's final URL campaign-service will create (#7303), from the values its Reddit
+   * create reads: the stored brief's event name, slug and registration URL, the HubSpot token, the project slug, and the
+   * objective, countries, locations and variants this create sends. A "create another" adds its stage, tactic and next
+   * slot; with no stage chosen yet the name cannot be known, so only the URLs show. One URL per variant only when each
+   * variant becomes its own ad (`redditAdVariantsCheck` is `'every'`), else the single ad's. `null` unless campaign-service
+   * serves the create (`redditConversionPixelAvailable`, the bare create-path answer): the legacy creator names the
+   * campaign and builds its URLs by other rules.
+   */
+  protected readonly redditPreview = computed<(RedditCreatePreview & { nameKnown: boolean }) | null>(() => {
+    if (!this.redditConversionPixelAvailable()) return null;
+    const details = this.briefData()?.eventDetails;
+    const another = this.createAnotherMode() && this.createAnotherPlatforms().includes('reddit-ads') ? this.buildCreateAnother() : undefined;
+    const latest = another?.expectedSlotVersions['reddit-ads'];
+    const tactic = another?.tactic === undefined ? {} : { tactic: another.tactic };
+    const labels = another ? { funnelStage: another.funnelStage, ...tactic } : {};
+    const preview = redditCreatePreview({
+      eventName: details?.name ?? '',
+      eventSlug: details?.slug ?? '',
+      registrationUrl: details?.registrationUrl ?? '',
+      hsToken: this.briefHsToken() ?? '',
+      project: this.activeFoundationSlug(),
+      objective: this.redditObjective(),
+      geoTargets: this.redditSentGeoTargets(),
+      subCountryGeoTargets: redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()).subCountryGeoTargets ?? [],
+      variantCount: this.redditVariantsSentNow().length,
+      adPerVariant: this.redditAdVariantsCheck() === 'every',
+      ...labels,
+      ...(latest === undefined ? {} : { slotVersion: latest + 1 }),
+    });
+    return { ...preview, nameKnown: another !== null };
+  });
   /** The excluded countries a Reddit create sends, which no location may lie in: the editor and the Create check read the same list. */
   protected readonly redditSentExcludedGeoTargets = computed<string[]>(
     () => redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()).excludedGeoTargets ?? []

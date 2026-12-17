@@ -7060,6 +7060,51 @@ export type CampaignFunnelStage = 'top' | 'mid' | 'lower';
 /** A campaign's tactic label: campaign-service's controlled list (lfx-v2-campaign-service#453). */
 export type CampaignTactic = 'prospecting' | 'retargeting' | 'lookalike' | 'keyword' | 'competitor' | 'content-promotion';
 
+/**
+ * What the Implement tab's Reddit preview is composed from (#7303): the values campaign-service's Reddit create reads,
+ * so the preview names the campaign and links the ads campaign-service will create.
+ */
+export interface RedditCreatePreviewInput {
+  /** The stored brief's event name, as campaign-service decodes it. */
+  eventName: string;
+  /** The stored brief's event slug. */
+  eventSlug: string;
+  /** The stored brief's registration URL (its top-level `url`). */
+  registrationUrl: string;
+  /** The HubSpot UTM token the create sends; blank for none. */
+  hsToken: string;
+  /** The project slug the brief is filed under. */
+  project: string;
+  /** The objective the create sends. */
+  objective: string;
+  /** The countries the create sends. */
+  geoTargets: readonly string[];
+  /** The regions, cities and DMAs the create sends. */
+  subCountryGeoTargets: readonly string[];
+  /** How many ad variants the create sends; with none, one ad is still made. */
+  variantCount: number;
+  /**
+   * Whether each variant becomes its own ad (campaign-service's `AdPerVariantApplies`, `redditAdVariantsCheck` is
+   * `'every'`); otherwise the create makes one ad, so one final URL.
+   */
+  adPerVariant: boolean;
+  /** A "create another" campaign's funnel stage; absent for an unlabelled campaign. */
+  funnelStage?: CampaignFunnelStage;
+  /** A "create another" campaign's tactic. */
+  tactic?: CampaignTactic;
+  /** The slot version the create claims; absent or 1 for the first campaign. */
+  slotVersion?: number;
+}
+
+/** The Reddit preview (#7303): the campaign name and each ad's final URL campaign-service will use. */
+export interface RedditCreatePreview {
+  campaignName: string;
+  /** Whether the name is longer than campaign-service sends, so the create would be refused. */
+  campaignNameTooLong: boolean;
+  /** One final URL per ad, in variant order: one per variant when each becomes its own ad, else one; none without a registration URL. */
+  finalUrls: string[];
+}
+
 /** One option of a funnel-stage or tactic picker. */
 export interface CampaignLabelOption<T extends string> {
   id: T;

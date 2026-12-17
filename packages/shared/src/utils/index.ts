@@ -190,6 +190,8 @@ export * from './campaign-reddit-delivery.utils';
 export * from './campaign-reddit-demographics.utils';
 export * from './campaign-reddit-pixels.utils';
 export * from './campaign-reddit-targeting-lists.utils';
+export * from './campaign-reddit-utm.utils';
+export * from './campaign-reddit-name.utils';
 export * from './campaign-reddit-draft.utils';
 export * from './campaign-reddit-form.utils';
 export * from './campaign-reddit-image.utils';
