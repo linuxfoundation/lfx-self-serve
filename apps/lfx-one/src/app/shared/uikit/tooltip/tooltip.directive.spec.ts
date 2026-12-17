@@ -445,6 +445,7 @@ describe('UiTooltipDirective', () => {
     it('keeps a no-wrap tooltip on one line', async () => {
       await setup();
       fixture.componentInstance.noWrap.set(true);
+      fixture.componentInstance.text.set('Line one\nLine two');
       await flush();
       await hover();
 

@@ -48,7 +48,7 @@ import { UiTooltipPanelComponent } from './tooltip-panel.component';
 })
 export class UiTooltipDirective {
   /* eslint-disable @angular-eslint/no-input-rename -- the aliases are the public attribute names; the `:not()` in the selector hides them from the rule's selector match. */
-  /** The tooltip text. With `lfxUiTooltipTitle` set it becomes the description line. An empty value shows nothing. */
+  /** The tooltip text. With `lfxUiTooltipTitle` set it becomes the description line. `\n` starts a new line unless `lfxUiTooltipNoWrap` is set. An empty value shows nothing. */
   public readonly text = input<string>('', { alias: 'lfxUiTooltip' });
   /** Bold first line for the rich layout (metric definitions, short explanations). */
   public readonly title = input<string>('', { alias: 'lfxUiTooltipTitle' });
