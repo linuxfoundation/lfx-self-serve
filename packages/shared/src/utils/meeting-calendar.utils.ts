@@ -626,22 +626,26 @@ export function expandRecurrenceDates(
   const cancelled = new Set(cancelledOccurrences ?? []);
   let dates: Date[];
 
+  // An occurrence that started up to `duration` minutes ago may still be in progress — keep it
+  // visible until it ends rather than cutting it off the moment it starts (#7331).
+  const lowerBound = new Date(now.getTime() - duration * 60 * 1000);
+
   switch (recurrence.type) {
     case RecurrenceType.DAILY:
-      dates = expandDailyDates(start, recurrence.repeat_interval, now, effectiveEnd, timezone);
+      dates = expandDailyDates(start, recurrence.repeat_interval, lowerBound, effectiveEnd, timezone);
       break;
     case RecurrenceType.WEEKLY:
-      dates = expandWeeklyDates(start, recurrence.repeat_interval, recurrence.weekly_days, now, effectiveEnd, timezone);
+      dates = expandWeeklyDates(start, recurrence.repeat_interval, recurrence.weekly_days, lowerBound, effectiveEnd, timezone);
       break;
     case RecurrenceType.MONTHLY:
-      dates = expandMonthlyDates(start, recurrence, now, effectiveEnd, timezone);
+      dates = expandMonthlyDates(start, recurrence, lowerBound, effectiveEnd, timezone);
       break;
     default:
       return [];
   }
 
   if (recurrence.end_times != null) {
-    const pastCount = countOccurrencesBefore(start, recurrence, now, timezone);
+    const pastCount = countOccurrencesBefore(start, recurrence, lowerBound, timezone);
     const remaining = Math.max(0, recurrence.end_times - pastCount);
     dates = dates.slice(0, remaining);
   }
@@ -751,25 +755,27 @@ function getNthWeekdayDayOfMonth(year: number, month: number, week: number, week
   return day > daysInMonth ? null : day;
 }
 
-/** Estimates how many occurrences happened before `before`, to enforce `end_times`. */
+/**
+ * Counts how many occurrences happened before `before`, to enforce `end_times`.
+ *
+ * This re-runs the same per-type expansion used to generate the visible occurrences, bounded to
+ * `[seriesStart, before)`, instead of estimating via closed-form division — the division estimate
+ * undercounts whenever `before` falls between an occurrence's start and the next interval
+ * boundary, which let an extra trailing date slip past the `end_times` cap (#7331). This is only
+ * called when `recurrence.end_times` is set, which Zoom caps well under the 500-iteration bound
+ * used by the expansion helpers below.
+ */
 function countOccurrencesBefore(seriesStart: Date, recurrence: MeetingRecurrence, before: Date, timezone: string): number {
-  const diffMs = before.getTime() - seriesStart.getTime();
-  if (diffMs <= 0) return 0;
+  if (before.getTime() <= seriesStart.getTime()) return 0;
+  const upTo = new Date(before.getTime() - 1);
 
   switch (recurrence.type) {
     case RecurrenceType.DAILY:
-      return Math.floor(diffMs / (recurrence.repeat_interval * 24 * 60 * 60 * 1000));
-    case RecurrenceType.WEEKLY: {
-      const daysCount = (recurrence.weekly_days ?? '').split(',').filter((s) => s.trim()).length || 1;
-      const weeks = Math.floor(diffMs / (recurrence.repeat_interval * 7 * 24 * 60 * 60 * 1000));
-      return weeks * daysCount;
-    }
-    case RecurrenceType.MONTHLY: {
-      const localBefore = getLocalParts(before, timezone);
-      const localStart = getLocalParts(seriesStart, timezone);
-      const months = (localBefore.year - localStart.year) * 12 + (localBefore.month - localStart.month);
-      return Math.floor(months / recurrence.repeat_interval);
-    }
+      return expandDailyDates(seriesStart, recurrence.repeat_interval, seriesStart, upTo, timezone).length;
+    case RecurrenceType.WEEKLY:
+      return expandWeeklyDates(seriesStart, recurrence.repeat_interval, recurrence.weekly_days, seriesStart, upTo, timezone).length;
+    case RecurrenceType.MONTHLY:
+      return expandMonthlyDates(seriesStart, recurrence, seriesStart, upTo, timezone).length;
     default:
       return 0;
   }
