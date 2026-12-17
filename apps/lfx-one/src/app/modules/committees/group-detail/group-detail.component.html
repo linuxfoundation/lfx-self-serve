@@ -464,8 +464,8 @@
     [subGroupsLoading]="subGroupsLoading()"
     [meetings]="upcomingMeetings()"
     [meetingsLoading]="meetingsLoading()"
-    (chairsUpdated)="refreshMembers()"
-    (addChannelRequested)="openGroupSettings()"
+    (editChairsRequested)="editChairs()"
+    (addChannelRequested)="addChannel()"
     (projectNavigationRequested)="navigateToParentProject()"
     (parentGroupNavigationRequested)="navigateToParentGroup()"
     (subGroupNavigationRequested)="navigateToSubGroup($event)" />

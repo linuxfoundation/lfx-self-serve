@@ -4,10 +4,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CommitteeMemberRole } from '@lfx-one/shared/enums';
 import type { Committee, CommitteeMember, GroupsIOMailingList } from '@lfx-one/shared/interfaces';
-import { CommitteeService } from '@services/committee.service';
-import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { DialogService } from 'primeng/dynamicdialog';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { GroupDetailInfoComponent } from './group-detail-info.component';
 
@@ -19,6 +16,8 @@ const group = {
   join_mode: 'open',
   enable_voting: true,
   project_name: 'Acme Project',
+  project_uid: 'project-1',
+  project_slug: 'acme',
   chat_channel: 'https://acme.slack.com/archives/tsc',
   website: null,
   created_at: '2025-03-04T00:00:00Z',
@@ -42,16 +41,6 @@ describe('GroupDetailInfoComponent', () => {
     for (const [key, value] of Object.entries(inputs)) fixture.componentRef.setInput(key, value);
     fixture.detectChanges();
   };
-
-  beforeEach(() => {
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: CommitteeService, useValue: { updateCommitteeMember: vi.fn() } },
-        { provide: UiToastService, useValue: { show: vi.fn() } },
-      ],
-    });
-  });
 
   it('names the chat platform, hides private lists from visitors and links only safe addresses', () => {
     render({ mailingLists: [list('pub', true), list('priv', false)], isVisitor: true });
@@ -122,9 +111,15 @@ describe('GroupDetailInfoComponent', () => {
   it('shows the group details with the parent project as a link', () => {
     render({ parentGroup: { uid: 'p', name: 'Governing Board' } as Committee });
     const project = testIds('group-detail-info-project')[0];
+    expect(project.tagName).toBe('BUTTON');
     expect(project.textContent?.trim()).toBe('Acme Project');
     expect(testIds('group-detail-info-voting')[0].textContent?.trim()).toBe('Enabled');
     expect(testIds('group-detail-info-parent-group')[0].textContent?.trim()).toBe('Governing Board');
     expect(testIds('group-detail-info-created')[0].textContent?.trim()).toBe('Mar 4, 2025');
+  });
+
+  it('shows the parent project as plain text when it has no slug to open', () => {
+    render({ group: { ...group, project_slug: undefined } });
+    expect(testIds('group-detail-info-project')[0].tagName).toBe('SPAN');
   });
 });

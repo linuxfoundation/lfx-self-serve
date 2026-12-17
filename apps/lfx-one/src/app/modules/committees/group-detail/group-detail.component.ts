@@ -3,6 +3,7 @@
 
 import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationStart, Router } from '@angular/router';
@@ -38,11 +39,12 @@ import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
 import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
+import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { RouteLoadingComponent } from '@components/loading/route-loading.component';
 import { UserService } from '@services/user.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { ToastModule } from 'primeng/toast';
-import { distinctUntilChanged, filter, finalize, map, skip, take } from 'rxjs';
+import { distinctUntilChanged, EMPTY, filter, finalize, map, skip, switchMap, take } from 'rxjs';
 
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
@@ -56,6 +58,7 @@ import { CommitteeSurveysComponent } from '../components/committee-surveys/commi
 import { CommitteeVotesComponent } from '../components/committee-votes/committee-votes.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
 import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
+import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-chairs.util';
 
 /**
  * The redesigned group page behind `GROUPS_REDESIGN_FLAG`: header, badges, tabs and "…" menu over the legacy page's data,
@@ -181,6 +184,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         if (committeeRouteIdMatches(id, this.committee())) return;
         this.addDialogRef?.close();
         this.addDialogRef = null;
+        this.closeInfo();
       });
     // Leaving for another page mid-delete: the delete still completes, but it no longer navigates.
     this.navigator.events
@@ -208,12 +212,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   /** At 1080px and below the right column is hidden; the info button shows it in a drawer. */
   protected openInfo(): void {
     if (this.infoRef) return;
-    const ref = this.drawer.open(this.infoDrawer(), {
-      width: GROUP_DETAIL_INFO_DRAWER_WIDTH,
-      bare: true,
-      // Escape in the Edit Chairs dialog above the drawer closes only that dialog.
-      canClose: () => this.addDialogs.dialogComponentRefMap.size === 0,
-    });
+    const ref = this.drawer.open(this.infoDrawer(), { width: GROUP_DETAIL_INFO_DRAWER_WIDTH, bare: true });
     this.infoRef = ref;
     this.infoOpen.set(true);
     ref.closed.subscribe(() => {
@@ -224,6 +223,46 @@ export class GroupDetailComponent extends CommitteeViewComponent {
 
   protected closeInfo(): void {
     this.infoRef?.close();
+  }
+
+  /** Committee-only writers can't open the edit wizard, so they get the Settings tab instead. */
+  protected addChannel(): void {
+    this.closeInfo();
+    if (this.editLink()) this.openGroupSettings();
+    else this.activeTab.set('settings');
+  }
+
+  /** The drawer closes first, since the PrimeNG editor would open beneath its overlay. */
+  protected editChairs(): void {
+    const groupId = this.committee()?.uid;
+    if (!groupId) return;
+    const members = this.members();
+    const open = (): void => {
+      openEditChairsDialog(this.addDialogs, members)
+        .pipe(
+          switchMap((result) => (result ? (saveCommitteeChairs(this.groupService, groupId, members, result) ?? EMPTY) : EMPTY)),
+          takeUntilDestroyed(this.pageDestroyRef)
+        )
+        .subscribe({
+          next: () => {
+            this.uiToast.show({ variant: 'dark', message: 'Chairs updated' });
+            this.refreshMembers();
+          },
+          error: (err: HttpErrorResponse) => {
+            this.uiToast.show({
+              variant: 'error',
+              message: 'Unable to Save',
+              description: getHttpErrorDetail(err, 'Failed to update chairs. Please try again.'),
+            });
+          },
+        });
+    };
+    if (!this.infoRef) {
+      open();
+      return;
+    }
+    this.infoRef.closed.pipe(take(1)).subscribe(open);
+    this.closeInfo();
   }
 
   protected confirmLeave(): void {

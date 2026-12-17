@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, Signal } from '@angular/core';
 import { BEHAVIORAL_CLASS_CONFIG, GROUP_JOIN_MODE_CHOICES, GROUP_LEADERSHIP_ROLES } from '@lfx-one/shared/constants';
 import { Committee, CommitteeMember, GroupDetailChannel, GroupsIOMailingList, Meeting } from '@lfx-one/shared/interfaces';
@@ -18,18 +17,11 @@ import {
 } from '@lfx-one/shared/utils';
 import { JoinModeLabelPipe } from '@pipes/join-mode-label.pipe';
 import { SafeUrlPipe } from '@pipes/safe-url.pipe';
-import { CommitteeService } from '@services/committee.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
-import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
-import { DialogService } from 'primeng/dynamicdialog';
-import { EMPTY, switchMap } from 'rxjs';
-
-import { openEditChairsDialog, saveCommitteeChairs } from '../../utils/committee-chairs.util';
 
 /** The group page's right column: Channels, Leadership and Group details. Also the content of the info drawer at narrow widths. */
 @Component({
@@ -40,9 +32,6 @@ import { openEditChairsDialog, saveCommitteeChairs } from '../../utils/committee
   host: { class: 'flex flex-col gap-[26px]' },
 })
 export class GroupDetailInfoComponent {
-  private readonly dialogService = inject(DialogService);
-  private readonly committeeService = inject(CommitteeService);
-  private readonly toast = inject(UiToastService);
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
   private readonly destroyRef = inject(DestroyRef);
 
@@ -60,7 +49,8 @@ export class GroupDetailInfoComponent {
   public readonly meetings = input<Meeting[]>([]);
   public readonly meetingsLoading = input(false);
 
-  public readonly chairsUpdated = output<void>();
+  /** The page runs Edit Chairs, so a save outlives this column or drawer. */
+  public readonly editChairsRequested = output<void>();
   public readonly addChannelRequested = output<void>();
   public readonly projectNavigationRequested = output<void>();
   public readonly parentGroupNavigationRequested = output<void>();
@@ -83,6 +73,8 @@ export class GroupDetailInfoComponent {
     afterRenderEffect(() => {
       this.channels();
       this.leaders();
+      this.membersLoading();
+      this.membersError();
       this.measureTruncation();
     });
     afterNextRender(() => {
@@ -91,22 +83,6 @@ export class GroupDetailInfoComponent {
       observer.observe(this.host);
       this.destroyRef.onDestroy(() => observer.disconnect());
     });
-  }
-
-  protected editChairs(): void {
-    const groupId = this.group().uid;
-    const members = this.members();
-    openEditChairsDialog(this.dialogService, members)
-      .pipe(switchMap((result) => (result ? (saveCommitteeChairs(this.committeeService, groupId, members, result) ?? EMPTY) : EMPTY)))
-      .subscribe({
-        next: () => {
-          this.toast.show({ variant: 'dark', message: 'Chairs updated' });
-          this.chairsUpdated.emit();
-        },
-        error: (err: HttpErrorResponse) => {
-          this.toast.show({ variant: 'error', message: 'Unable to Save', description: getHttpErrorDetail(err, 'Failed to update chairs. Please try again.') });
-        },
-      });
   }
 
   private initChannels(): Signal<GroupDetailChannel[]> {

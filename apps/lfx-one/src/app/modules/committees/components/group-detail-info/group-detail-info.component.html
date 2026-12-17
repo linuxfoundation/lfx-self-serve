@@ -85,7 +85,7 @@
           iconOnly
           ariaLabel="Edit chairs"
           lfxUiTooltip="Edit chairs"
-          (click)="editChairs()"
+          (click)="editChairsRequested.emit()"
           data-testid="group-detail-info-edit-chairs" />
       }
     </div>
@@ -137,7 +137,13 @@
       <div class="gd-info-row">
         <dt class="gd-info-label"><i class="fa-light fa-diagram-project gd-info-icon" aria-hidden="true"></i>Parent project</dt>
         <dd class="gd-info-value">
-          <button type="button" class="gd-info-link" (click)="projectNavigationRequested.emit()" data-testid="group-detail-info-project">{{ project }}</button>
+          @if (group().project_uid && group().project_slug) {
+            <button type="button" class="gd-info-link" (click)="projectNavigationRequested.emit()" data-testid="group-detail-info-project">
+              {{ project }}
+            </button>
+          } @else {
+            <span data-testid="group-detail-info-project">{{ project }}</span>
+          }
         </dd>
       </div>
     }
@@ -198,13 +204,13 @@
     @if (group().created_at; as created) {
       <div class="gd-info-row">
         <dt class="gd-info-label"><i class="fa-light fa-calendar-plus gd-info-icon" aria-hidden="true"></i>Created</dt>
-        <dd class="gd-info-value" data-testid="group-detail-info-created">{{ created | date: 'MMM d, y' }}</dd>
+        <dd class="gd-info-value" data-testid="group-detail-info-created">{{ created | date: 'MMM d, y' : 'UTC' }}</dd>
       </div>
     }
     @if (group().updated_at; as updated) {
       <div class="gd-info-row">
         <dt class="gd-info-label"><i class="fa-light fa-clock-rotate-left gd-info-icon" aria-hidden="true"></i>Last updated</dt>
-        <dd class="gd-info-value" data-testid="group-detail-info-updated">{{ updated | date: 'MMM d, y' }}</dd>
+        <dd class="gd-info-value" data-testid="group-detail-info-updated">{{ updated | date: 'MMM d, y' : 'UTC' }}</dd>
       </div>
     }
   </dl>
