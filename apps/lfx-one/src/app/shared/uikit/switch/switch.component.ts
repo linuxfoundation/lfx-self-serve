@@ -77,7 +77,13 @@ export class UiSwitchComponent implements ControlValueAccessor {
   private readonly overflowing = signal(false);
 
   protected readonly formDisabled = signal(false);
-  protected readonly collapsed: Signal<boolean> = computed(() => this.collapseToSelect() && this.overflowing());
+  /** True while the select stands in for the options. Read by `lfx-ui-switch-option` to keep its tooltip shut. */
+  public readonly collapsed: Signal<boolean> = computed(() => this.collapseToSelect() && this.overflowing());
+  /** The select's value: `null` when no option matches, so a removed option does not linger in the trigger. */
+  protected readonly selectValue: Signal<string | null> = computed(() => {
+    const value = this.value();
+    return this.options().some((option) => option.value() === value) ? value : null;
+  });
   protected readonly trackClasses: Signal<string> = this.initTrackClasses();
 
   /** Name the options put on their native input. Read by `lfx-ui-switch-option`. */
@@ -135,8 +141,9 @@ export class UiSwitchComponent implements ControlValueAccessor {
 
   /** Marks the control touched only when focus leaves the group or the collapsed select, not when it moves inside it or between them. */
   protected onFocusOut(event: FocusEvent): void {
-    if (this.swapping) return;
     const next = event.relatedTarget as Node | null;
+    // During a swap focus briefly goes nowhere; a move to another field is still a real blur.
+    if (this.swapping && !next) return;
     if (!next || !(event.currentTarget as Node).contains(next)) this.onTouchedFn?.();
   }
 
@@ -184,6 +191,9 @@ export class UiSwitchComponent implements ControlValueAccessor {
 
   private focusControl(): void {
     this.swapping = false;
+    // Focus already moved elsewhere, so leave it there.
+    const active = this.document.activeElement;
+    if (active && active !== this.document.body && !this.hostElement.nativeElement.contains(active)) return;
     const target = this.collapsed()
       ? this.selectElement()?.nativeElement.querySelector<HTMLElement>('[role="combobox"]')
       : (this.trackElement().nativeElement.querySelector<HTMLElement>('input:checked:enabled') ??

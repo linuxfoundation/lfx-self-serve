@@ -305,6 +305,12 @@ describe('UiSwitchComponent and UiSwitchOptionComponent', () => {
       expect((el('ui-switch-track')?.querySelectorAll('input')[1] as HTMLInputElement).checked).toBe(true);
     });
 
+    it('shows the aria label as the placeholder when no option is chosen or the chosen one is gone', async () => {
+      fixture.componentInstance.control.setValue('gone');
+      await fixture.whenStable();
+      expect(trigger().querySelector('[data-testid="ui-select-placeholder"]')?.textContent?.trim()).toBe('Status');
+    });
+
     it('marks the form control touched when focus leaves the select, including for a sibling field', () => {
       const select = el('ui-switch-select') as HTMLElement;
       select.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: trigger() }));

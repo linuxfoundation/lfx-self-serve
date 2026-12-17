@@ -18,7 +18,8 @@
     [size]="size()"
     [ariaLabel]="ariaLabel()"
     [disabled]="isDisabled()"
-    [value]="value()"
+    [placeholder]="ariaLabel()"
+    [value]="selectValue()"
     (valueChange)="onSelectChange($event)"
     (focusout)="onFocusOut($event)"
     data-testid="ui-switch-select">

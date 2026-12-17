@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<label class="relative inline-flex" [lfxUiTooltip]="tooltip()" data-testid="ui-switch-option-label">
+<label class="relative inline-flex" [lfxUiTooltip]="tooltip()" [lfxUiTooltipDisabled]="group.collapsed()" data-testid="ui-switch-option-label">
   <!-- Visually hidden native radio: Tab, the arrow keys and form behaviour are the browser's. -->
   <input
     type="radio"
