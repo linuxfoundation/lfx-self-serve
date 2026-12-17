@@ -850,17 +850,16 @@ describe('OrgContributionsService — family roll-up reads', () => {
 describe('OrgContributionsService — CDP company (lfx-self-serve#6612)', () => {
   const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 
-  it('reads the CDP tables by cdp_id, with no person-level read, keeping only the allowed projects in every read', async () => {
+  it('reads the CDP tables by cdp_id with the Commits feed but no employee options, keeping only the allowed projects in every read', async () => {
     const cdp = new OrgContributionsService('cdp');
     await cdp.getCdpContributions(CDP_ID, query({ metric: 'code' }), ['envoy', 'envoy', 'cilium']);
 
-    expect(() => feedCall()).toThrow();
+    expect(feedCall().sql).toContain('CDP_CODE_CONTRIBUTIONS');
     expect(() => employeeOptionCall()).toThrow();
     for (const call of calls()) {
-      expect(call.sql).toContain('CDP_CODE_ACTIVITY_DAILY');
+      expect(call.sql).toMatch(/CDP_CODE_(ACTIVITY_DAILY|CONTRIBUTIONS)/);
       expect(call.sql).toContain('t.cdp_id AS account_id');
       expect(call.sql).not.toContain(CODE_TABLE);
-      expect(call.sql).not.toMatch(/member_display_name|member_id|person/i);
       // An allowlist, so a project the tables gained after the caller's check is never read.
       expect(call.sql).toContain('AND project_slug IN (?, ?)');
       expect(call.sql).not.toContain('NOT IN');

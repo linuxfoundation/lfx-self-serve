@@ -154,7 +154,9 @@ const CDP_PROJECTS: OrgLensProjectsResponse = {
   projects: [cdpProject('kubernetes', TOP_PROJECT, 9, 12), cdpProject('envoy', 'Envoy', 3, 4)],
 };
 
-/** The Code Contributions page reads the account endpoint with the CDP id (lfx-self-serve#6612): counts, no person. */
+const CDP_COMMITTER = 'Mary Somerville';
+
+/** The Code Contributions page reads the account endpoint with the CDP id (lfx-self-serve#6612); the Commits feed names the committer. */
 const CDP_CONTRIBUTIONS: OrgContributionsResponse = {
   accountId: OK_ID,
   dateRange: '365d',
@@ -174,12 +176,27 @@ const CDP_CONTRIBUTIONS: OrgContributionsResponse = {
       lastCommitTs: '2026-10-30T00:00:00.000Z',
     },
   ],
-  commits: [],
+  commits: [
+    {
+      commitSha: 'abc123',
+      contributorId: 'm-1',
+      personKey: 'cdp:m-1',
+      projectName: TOP_PROJECT,
+      committerName: CDP_COMMITTER,
+      committerAvatarUrl: null,
+      committerTitle: null,
+      username: 'example-gh-user',
+      source: 'github',
+      committedTs: '2026-10-30T00:00:00.000Z',
+      message: 'Fix the scheduler',
+      commitUrl: 'https://github.com/kubernetes/kubernetes/commit/abc123',
+    },
+  ],
   foundationOptions: [],
   projectOptions: [{ slug: 'kubernetes', projectId: 'kubernetes', name: TOP_PROJECT, commits: 2100, foundationId: null }],
   employeeOptions: [],
   totalRecords: 1,
-  commitsTotalRecords: 0,
+  commitsTotalRecords: 1,
 };
 
 const SECTION_PAYLOADS: CdpCompanySectionPayloads = {
@@ -667,7 +684,7 @@ test.describe('CDP companies — reduced page', () => {
     for (const query of traffic.projectsQueries) expect([...query.keys()]).toEqual(['orgName']);
   });
 
-  test('Code Contributions is the Company Lens page, counts only: no Commits feed, employee filter or account filter', async ({ page }) => {
+  test('Code Contributions is the Company Lens page with the Commits tab, but no employee filter, person panel or account filter', async ({ page }) => {
     const traffic = await stubCdp(page, { availability: AVAILABLE, pages: { [OK_ID]: { status: 200, body: okPage() } } });
     await page.goto(`/company/${OK_ID}/contributions`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
@@ -675,21 +692,22 @@ test.describe('CDP companies — reduced page', () => {
     await expect(table).toContainText('kubernetes/kubernetes', { timeout: UI_TIMEOUT });
     await expect(table).toContainText(TOP_PROJECT);
     await expect(page.getByTestId('org-contributions-kpis')).toContainText('2,100');
-    for (const id of [
-      'org-contributions-tabs',
-      'org-contributions-commits-table',
-      'org-contributions-team-members-filter',
-      'org-contributions-org-scope-filter',
-    ]) {
+    for (const id of ['org-contributions-team-members-filter', 'org-contributions-org-scope-filter']) {
       await expect(page.getByTestId(id)).toHaveCount(0);
     }
     await expect(page.getByTestId('org-contributions-filter-bar').getByText('All Employees')).toHaveCount(0);
-    // Nothing that names a person reaches the server's query: no Commits view and no employee pick.
-    expect(traffic.contributionsQueries.length).toBeGreaterThan(0);
-    for (const query of traffic.contributionsQueries) {
-      expect(query.get('view') ?? 'repositories').toBe('repositories');
-      expect(query.has('employees')).toBe(false);
-    }
+
+    await page
+      .getByTestId('org-contributions-tabs')
+      .getByText(/^Commits/)
+      .click();
+    const commits = page.getByTestId('org-contributions-commits-table');
+    await expect(commits).toContainText(CDP_COMMITTER, { timeout: UI_TIMEOUT });
+    // The committer is named, but opens no person panel.
+    await expect(commits.getByRole('button', { name: `View details for ${CDP_COMMITTER}` })).toHaveCount(0);
+    // No employee pick ever reaches the server.
+    expect(traffic.contributionsQueries.some((query) => query.get('view') === 'commits')).toBe(true);
+    for (const query of traffic.contributionsQueries) expect(query.has('employees')).toBe(false);
     expect(traffic.requests.some((path) => path.endsWith('/sections/contributions'))).toBe(false);
   });
 
@@ -786,19 +804,20 @@ test.describe('CDP companies — reduced page', () => {
     for (const foundation of Array.isArray(coverageBody.foundations) ? coverageBody.foundations : []) {
       expect(Object.keys(foundation as object).sort()).toEqual(['foundationId', 'foundationName', 'foundationSlug']);
     }
-    // Code Contributions: repository counts only, and every person-level part refused.
+    // Code Contributions: the Commits feed names committers (no email or photo); the employee filter is refused.
     const contributionsUrl = `/api/orgs/${encodeURIComponent(cdpId)}/lens/contributions`;
-    const contributions = await page.request.get(contributionsUrl, { failOnStatusCode: false });
+    const contributions = await page.request.get(`${contributionsUrl}?view=commits`, { failOnStatusCode: false });
     expect(contributions.status()).toBe(200);
     const contributionsBody = (await readJson(contributions)) as OrgContributionsResponse;
-    expect(contributionsBody.commits).toEqual([]);
     expect(contributionsBody.employeeOptions).toEqual([]);
-    expect(contributionsBody.commitsTotalRecords).toBe(0);
     for (const row of contributionsBody.repositories) expect(row.organization).toBeUndefined();
-    for (const query of ['view=commits', 'employees=someone']) {
-      const refused = await page.request.get(`${contributionsUrl}?${query}`, { failOnStatusCode: false });
-      expect(refused.status(), query).toBe(400);
+    for (const commit of contributionsBody.commits) {
+      expect(commit.committerAvatarUrl).toBeNull();
+      expect(commit.committerName ?? '').not.toContain('@');
+      expect(commit.message ?? '').not.toMatch(/[^<>\s]@[^<>\s]/);
     }
+    const refused = await page.request.get(`${contributionsUrl}?employees=someone`, { failOnStatusCode: false });
+    expect(refused.status()).toBe(400);
     // Every person the Projects page lists is an anonymous placeholder.
     const projects = await page.request.get(`/api/orgs/${encodeURIComponent(cdpId)}/lens/projects`, { failOnStatusCode: false });
     expect(projects.status()).toBe(200);

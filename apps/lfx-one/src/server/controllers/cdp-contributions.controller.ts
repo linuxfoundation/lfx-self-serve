@@ -15,21 +15,19 @@ import { logger } from '../services/logger.service';
  * The Company Lens Code Contributions page of a CDP company (lfx-self-serve#6612): the CDP branch of
  * `GET /api/orgs/:orgUid/lens/contributions`. It runs behind the CDP key resolver, so the caller is LF staff outside a
  * "view as" session and the company a listed CDP company, and answers the account read's `OrgContributionsResponse`
- * (`Cache-Control: private, no-store`, set by the resolver). The page is counts only: the Commits feed and the employee
- * filter name people and are refused, as is the roll-up company filter. The team-members and organization-scope
+ * (`Cache-Control: private, no-store`, set by the resolver). The Commits feed names the committer, under the privacy
+ * sign-off for CDP people (lfx-self-serve#2092); the employee filter is refused (the page offers none), as is the
+ * roll-up company filter. The team-members and organization-scope
  * parameters are accepted and change nothing: the company is one organization, with CDP team members already left out.
  */
 export class CdpContributionsController {
   private readonly service = new CdpContributionsService();
 
-  // GET /api/orgs/{CDP id}/lens/contributions[?view=repositories&range&projectScope&commitScope&metric&foundation&projects&q&sort&dir&page&size]
+  // GET /api/orgs/{CDP id}/lens/contributions[?view&range&projectScope&commitScope&metric&foundation&projects&q&sort&dir&page&size]
   public async getContributions(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'get_cdp_contributions';
     try {
       const query = parseContributionsQuery(req, operation);
-      if (query.view === 'commits') {
-        throw ServiceValidationError.forField('view', 'The Commits feed names people and is not available for this company', { operation });
-      }
       if (query.employees.length > 0) {
         throw ServiceValidationError.forField('employees', 'The employee filter names people and is not available for this company', { operation });
       }
@@ -43,6 +41,7 @@ export class CdpContributionsController {
       }
 
       const startTime = logger.startOperation(req, operation, {
+        view: query.view,
         date_range: query.dateRange,
         project_scope: query.projectScope,
         commit_scope: query.commitScope,
@@ -57,6 +56,7 @@ export class CdpContributionsController {
         outcome: result.outcome,
         repository_count: result.ok ? result.value.repositories.length : 0,
         total_records: result.ok ? result.value.totalRecords : 0,
+        commits_total_records: result.ok ? result.value.commitsTotalRecords : 0,
       });
       res.locals[CDP_VIEW_OUTCOME_LOCALS_KEY] = result.outcome;
       if (result.ok) {

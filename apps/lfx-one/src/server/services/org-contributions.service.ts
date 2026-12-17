@@ -65,7 +65,10 @@ import { withOrgCache } from './valkey.service';
 
 const PLATINUM_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.ORG_CODE_CONTRIBUTIONS';
 const CODE_ACTIVITY_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.ORG_CODE_ACTIVITY_DAILY';
-/** A CDP company's counterparts (lfx-self-serve#6612): the same columns keyed by `cdp_id`, with no person-level column. */
+/**
+ * A CDP company's counterparts (lfx-self-serve#6612): the same columns keyed by `cdp_id`. The commit table names the
+ * committer (People name and key, no email or photo); the code-activity table holds no person-level column.
+ */
 const CDP_COMMIT_TABLE = 'CDP_CODE_CONTRIBUTIONS';
 const CDP_CODE_ACTIVITY_TABLE = 'CDP_CODE_ACTIVITY_DAILY';
 
@@ -132,7 +135,7 @@ export class OrgContributionsService {
       accountId,
       `contributions:v5:${employeeView ? 'ev:' : ''}${contributionsSignature(query)}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      () => this.readContributionsRaw([{ scope: query.orgScope, accounts: [accountId] }], query, employeeView, [accountId]),
+      () => this.readContributionsRaw([{ scope: query.orgScope, accounts: [accountId] }], query, employeeView ? 'none' : 'all', [accountId]),
       isContributionsRaw,
       isStorable
     );
@@ -150,7 +153,7 @@ export class OrgContributionsService {
       scope.rollUpKey,
       `contributions-family:v1:${contributionsSignature(query)}:family:${orgLensAccountSetSignature(accounts)}:insights:${orgLensAccountSetSignature(insightsAccounts)}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      () => this.readContributionsRaw(groups, query, false, accounts),
+      () => this.readContributionsRaw(groups, query, 'all', accounts),
       isContributionsRaw,
       isStorable
     );
@@ -164,8 +167,9 @@ export class OrgContributionsService {
 
   /**
    * A CDP company's Code Contributions (lfx-self-serve#6612): the account reads over its CDP tables, limited to the rows
-   * of `allowedSlugs` (the projects the caller may see; none reads nothing) and with no person-level read: the Commits
-   * feed and the employee options are never run, as in the all employee view. Every read keeps only the listed projects,
+   * of `allowedSlugs` (the projects the caller may see; none reads nothing). The Commits feed names the committer (the
+   * CDP commit table holds the People name and key, no email or photo); the employee options are never run, so the page
+   * offers no employee filter. Every read keeps only the listed projects,
    * so a project the tables gained after the caller's check never shows. The company is one crowd.dev organization whose
    * tables hold only the activity LFX Insights counts, CDP team members left out, so the organization scope is `all`.
    */
@@ -174,9 +178,9 @@ export class OrgContributionsService {
     const allowed = [...new Set(allowedSlugs)].sort();
     const raw = await withOrgCache(
       cdpId,
-      `cdp-contributions:v2:${contributionsSignature(query)}:${createHash('sha256').update(JSON.stringify(allowed), 'utf8').digest('hex')}`,
+      `cdp-contributions:v3:${contributionsSignature(query)}:${createHash('sha256').update(JSON.stringify(allowed), 'utf8').digest('hex')}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      () => this.readContributionsRaw([{ scope: 'all', accounts: [cdpId] }], query, true, [cdpId], allowed),
+      () => this.readContributionsRaw([{ scope: 'all', accounts: [cdpId] }], query, 'commits', [cdpId], allowed),
       isContributionsRaw,
       isStorable
     );
@@ -225,21 +229,25 @@ export class OrgContributionsService {
   private async readContributionsRaw(
     groups: readonly ContributionsScopeGroup[],
     query: OrgContributionsQuery,
-    employeeView: boolean,
+    personReads: ContributionsPersonReads,
     companyOrder: readonly string[],
     allowedSlugs?: readonly string[]
   ): Promise<ContributionsRaw> {
     const read = await readWithOrgTeamMembersFallback(query.teamMembers, 'get_org_lens_contributions', (teamMembers) =>
-      this.fetchContributionsRaw(groups, { ...query, teamMembers }, employeeView, companyOrder, allowedSlugs)
+      this.fetchContributionsRaw(groups, { ...query, teamMembers }, personReads, companyOrder, allowedSlugs)
     );
     return read.teamMembersUnavailable ? { ...read.value, teamMembersUnavailable: true as const } : read.value;
   }
 
-  /** `employeeView` (epic #5845): the person-level reads (the Commits feed, the Employee filter options) are never run, so no name or avatar is read, cached or sent. */
+  /**
+   * `personReads` decides which person-level reads run: `all` (the Commits feed and the Employee filter options), `commits`
+   * (the feed only, for a CDP company) or `none` (the all employee view, epic #5845). A read that does not run reads,
+   * caches and sends no name or avatar.
+   */
   private async fetchContributionsRaw(
     groups: readonly ContributionsScopeGroup[],
     query: OrgContributionsQuery,
-    employeeView: boolean,
+    personReads: ContributionsPersonReads,
     companyOrder: readonly string[],
     allowedSlugs: readonly string[] | undefined
   ): Promise<ContributionsRaw> {
@@ -257,12 +265,12 @@ export class OrgContributionsService {
         ? this.fetchCodeRepositories(groups, codeScope, repoSearch, query, repoPagination, companyOrder)
         : this.fetchRepositories(groups, commitScope, repoSearch, query, repoPagination, companyOrder),
       // The Commits feed lists commits under either metric.
-      employeeView
+      personReads === 'none'
         ? Promise.resolve({ rows: [] as ContributionsCommitRow[] })
         : this.fetchCommits(groups, commitScope, commitSearch, query, commitPagination, companyOrder),
       this.fetchFoundationOptionRows(groups, codeScope ?? buildCodeScopeFilters(query, context)),
       codeScope ? this.fetchCodeProjectOptionRows(groups, codeScope) : this.fetchProjectOptionRows(groups, commitScope),
-      this.fetchEmployeeOptions(groups, commitScope, codeScope, employeeView),
+      this.fetchEmployeeOptions(groups, commitScope, codeScope, personReads === 'all'),
     ]);
 
     return {
@@ -276,14 +284,14 @@ export class OrgContributionsService {
     };
   }
 
-  /** The Employee filter lists named people: skipped entirely in the all employee view. */
+  /** The Employee filter lists named people: skipped entirely in the all employee view and for a CDP company. */
   private async fetchEmployeeOptions(
     groups: readonly ContributionsScopeGroup[],
     commitScope: ScopeFilters,
     codeScope: ScopeFilters | null,
-    employeeView: boolean
+    enabled: boolean
   ): Promise<{ rows: ContributionsEmployeeOptionRow[] }> {
-    if (employeeView) return { rows: [] };
+    if (!enabled) return { rows: [] };
     return codeScope ? this.fetchCodeEmployeeOptionRows(groups, codeScope) : this.fetchEmployeeOptionRows(groups, commitScope);
   }
 
@@ -537,6 +545,9 @@ export class OrgContributionsService {
     return this.snowflakeService.execute<ContributionsEmployeeOptionRow>(employeeOptionsSql(served, 'SUM(code_activities)'), served.binds, scope.queryOptions);
   }
 }
+
+/** Which person-level reads a contributions read runs: see `fetchContributionsRaw`. */
+type ContributionsPersonReads = 'all' | 'commits' | 'none';
 
 interface ScopeFilters {
   datePredicate: string;

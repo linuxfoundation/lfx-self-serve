@@ -161,7 +161,10 @@ export class OrgContributionsComponent {
    * do not apply to it.
    */
   protected readonly isCdp = this.lensCompany.isCdp;
-  /** The parts of the page that name people (the Commits feed, the employee filter, the committer panel) are off: the all employee view, or a CDP company. */
+  /**
+   * The employee filter and the person panel are off in the all employee view and for a CDP company. The Commits feed is
+   * off in the all employee view only: a CDP company's commits name the committer, with no employee filter or panel.
+   */
   protected readonly hidesPeople = computed(() => this.isEmployeeView() || this.isCdp());
 
   protected readonly dateRangeOptions: OrgLensTimeRangeOption[] = [...ORG_LENS_TIME_RANGE_OPTIONS];
@@ -208,8 +211,8 @@ export class OrgContributionsComponent {
 
   // Repositories / Commits live on separate tabs within one content card (LFX card-tabs pattern).
   private readonly selectedTab = signal<'repositories' | 'commits'>(this.parseInitialView());
-  // The all employee view (epic #5845) and a CDP company have no Commits feed: it lists named committers, so the page stays on Repositories.
-  protected readonly mainTab: Signal<'repositories' | 'commits'> = computed(() => (this.hidesPeople() ? 'repositories' : this.selectedTab()));
+  // The all employee view (epic #5845) has no Commits feed: it lists named committers, so the page stays on Repositories.
+  protected readonly mainTab: Signal<'repositories' | 'commits'> = computed(() => (this.isEmployeeView() ? 'repositories' : this.selectedTab()));
 
   private readonly loadingState = signal<boolean>(true);
   private readonly fetchErrorState = signal<boolean>(false);
@@ -467,7 +470,7 @@ export class OrgContributionsComponent {
   }
 
   protected openCommitterPanel(commit: OrgContributionCommitRowVm): void {
-    if (!commit.personKey) {
+    if (!commit.personKey || this.hidesPeople()) {
       return;
     }
     const query = this.query();

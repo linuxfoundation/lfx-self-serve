@@ -68,8 +68,17 @@ describe('CdpContributionsController', () => {
     expect(res.locals[CDP_VIEW_OUTCOME_LOCALS_KEY]).toBe('could_not_verify');
   });
 
+  it('answers the Commits feed', async () => {
+    getContributions.mockResolvedValue({ ok: true, outcome: 'ok', value: { accountId: COMPANY.cdpId, repositories: [], commits: [] } });
+
+    const { next, done } = run({ view: 'commits' });
+    await done;
+
+    expect(getContributions).toHaveBeenCalledWith(expect.anything(), COMPANY, expect.objectContaining({ view: 'commits' }));
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ['the Commits feed', { view: 'commits' }],
     ['an employee pick', { employees: 'm1' }],
     ['a roll-up company filter', { [ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM]: 'acct-1' }],
   ])('refuses %s with a validation error and reads nothing', async (_label, query) => {

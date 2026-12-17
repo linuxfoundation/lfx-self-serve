@@ -69,7 +69,7 @@
 
     <!-- Content card: tabs + shared filter bar + active table -->
     <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="org-contributions-content-card">
-      @if (!hidesPeople()) {
+      @if (!isEmployeeView()) {
         <lfx-card-tabs-bar [options]="mainTabs()" [selectedFilter]="mainTab()" (filterChange)="onMainTabChange($event)" data-testid="org-contributions-tabs" />
       }
 
@@ -463,7 +463,7 @@
                     </span>
                   }
                   <span class="flex min-w-0 flex-col items-start">
-                    @if (commit.personKey) {
+                    @if (commit.personKey && !hidesPeople()) {
                       <button
                         type="button"
                         class="truncate bg-transparent p-0 text-left text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline"

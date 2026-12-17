@@ -254,30 +254,29 @@ describe('OrgContributionsComponent all employee view (epic #5845)', () => {
 });
 
 describe('OrgContributionsComponent CDP company (lfx-self-serve#6612)', () => {
-  it('reads by the CDP id without waiting for role grants, with no Commits tab, Employees, team-member or scope filter, or person drawer', async () => {
+  it('reads by the CDP id without waiting for role grants, with the Commits tab but no Employees, team-member or scope filter, or person drawer', async () => {
     const { fixture, getContributions } = await render('contractor-no-grant', {
       cdp: true,
       settled: false,
       grantsLoaded: false,
       queryParams: { view: 'commits', employees: 'm1' },
+      response: { ...EMPTY_ORG_CONTRIBUTIONS_RESPONSE, accountId: CDP_ID, commits: [commitRow()], commitsTotalRecords: 1 },
     });
     const el = fixture.nativeElement as HTMLElement;
 
-    expect(el.querySelector('[data-testid="org-contributions-repositories-table"]')).not.toBeNull();
-    for (const id of [
-      'org-contributions-tabs',
-      'org-contributions-commits-table',
-      'org-contributions-team-members-filter',
-      'org-contributions-org-scope-filter',
-    ]) {
+    expect(el.querySelector('[data-testid="org-contributions-tabs"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="org-contributions-commits-table"]')?.textContent).toContain('Mary Somerville');
+    for (const id of ['org-contributions-team-members-filter', 'org-contributions-org-scope-filter']) {
       expect(el.querySelector(`[data-testid="${id}"]`), id).toBeNull();
     }
+    // The committer is named, but opens no person panel.
+    expect(el.querySelector('[data-testid^="org-contributions-committer-abc123"]')).toBeNull();
     expect(el.querySelector('lfx-person-detail-drawer')).toBeNull();
     expect(el.textContent).not.toContain('All Employees');
     expect(getContributions).toHaveBeenCalled();
     for (const call of getContributions.mock.calls as unknown as [string, { view: string; employees: string[] }][]) {
       expect(call[0]).toBe(CDP_ID);
-      expect(call[1]).toMatchObject({ view: 'repositories', employees: [] });
+      expect(call[1]).toMatchObject({ view: 'commits', employees: [] });
     }
   });
 
