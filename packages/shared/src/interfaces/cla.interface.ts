@@ -1556,6 +1556,12 @@ export interface ProjectGithubOrganizationCreate {
   organizationName: string;
 }
 
+export type ProjectGithubOrganizationsState =
+  | { kind: 'loading' }
+  | { kind: 'no-access' }
+  | { kind: 'unavailable' }
+  | { kind: 'ready'; organizations: ProjectGithubOrganization[]; canCreate: boolean };
+
 /** What the Repositories tab's install dialog needs: the organization to install on, and the project the instructions name. */
 export interface ProjectGithubInstallInstructionsInput {
   organizationName: string;

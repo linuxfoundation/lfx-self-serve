@@ -11,6 +11,7 @@ import type {
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
   ProjectGithubConnectionStatus,
+  ProjectGithubOrganizationsState,
 } from '../interfaces/cla.interface';
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
 
@@ -1183,6 +1184,7 @@ export const PROJECT_CLA_DETAIL_TAB_PARAM = 'tab';
 export const PROJECT_CLA_DETAIL_TABS = [
   { id: 'projects', label: 'Projects' },
   { id: 'template', label: 'Template' },
+  { id: 'repositories', label: 'Repositories' },
 ] as const;
 
 export const PROJECT_CLA_DETAIL_COPY = {
@@ -1212,6 +1214,8 @@ export const PROJECT_CLA_TEMPLATE_COPY = {
   noPdf: 'No PDF is available for this template.',
   noTypes: 'This CLA Group has no CLA type enabled.',
 } as const;
+
+export const PROJECT_GITHUB_ORGS_LOADING_STATE: ProjectGithubOrganizationsState = { kind: 'loading' };
 
 export const GITHUB_CONNECTION_STATUSES: readonly ProjectGithubConnectionStatus[] = ['connected', 'partial_connection', 'connection_failure', 'no_connection'];
 
