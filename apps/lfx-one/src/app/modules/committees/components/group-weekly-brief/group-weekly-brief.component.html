@@ -37,7 +37,7 @@
     </div>
   } @else if (renderableBrief(); as b) {
     <section class="flex flex-col gap-[16px] rounded-[12px] bg-ui-background-100 px-[20px] py-[18px] edge" aria-labelledby="group-weekly-brief-title">
-      <div class="flex items-start justify-between gap-[12px]">
+      <div class="flex flex-wrap items-start justify-between gap-[12px]">
         <span class="flex min-w-0 items-center gap-[12px]">
           <span
             class="inline-flex h-[40px] w-[40px] flex-none items-center justify-center rounded-full bg-ui-feature-100 text-ui-feature-600"
@@ -166,13 +166,15 @@
   @if (chip.group; as group) {
     @let open = expandedSourceGroups().has(chip.id);
     <lfx-ui-badge
+      class="max-w-full"
+      [attr.title]="chip.label"
       variant="outline"
       size="sm"
       interactive
       [attr.aria-expanded]="open"
       (activated)="onToggleSourceGroup(chip.id)"
       [attr.data-testid]="'group-weekly-brief-source-group-' + chip.id"
-      ><i slot="icon" [class]="chip.icon" aria-hidden="true"></i>{{ group.badgeLabel }}
+      ><i slot="icon" [class]="chip.icon" aria-hidden="true"></i><span class="truncate">{{ group.badgeLabel }}</span>
       <i class="fa-light fa-caret-down text-ui-neutral-400 transition-transform" [class.rotate-180]="open" aria-hidden="true"></i
     ></lfx-ui-badge>
     @if (open) {
@@ -181,13 +183,20 @@
       }
     }
   } @else if (chip.action; as action) {
-    <lfx-ui-badge variant="outline" size="sm" interactive (activated)="onSourceChipAction(action)" [attr.data-testid]="'group-weekly-brief-source-' + chip.id"
-      ><i slot="icon" [class]="chip.icon" aria-hidden="true"></i>{{ chip.label }}
+    <lfx-ui-badge
+      class="max-w-full"
+      [attr.title]="chip.label"
+      variant="outline"
+      size="sm"
+      interactive
+      (activated)="onSourceChipAction(action)"
+      [attr.data-testid]="'group-weekly-brief-source-' + chip.id"
+      ><i slot="icon" [class]="chip.icon" aria-hidden="true"></i><span class="truncate">{{ chip.label }}</span>
       <i class="fa-light fa-arrow-up-right text-[9px] text-ui-neutral-400" aria-hidden="true"></i
     ></lfx-ui-badge>
   } @else {
-    <lfx-ui-badge variant="outline" size="sm" [attr.data-testid]="'group-weekly-brief-source-' + chip.id"
-      ><i slot="icon" [class]="chip.icon" aria-hidden="true"></i>{{ chip.label }}</lfx-ui-badge
+    <lfx-ui-badge class="max-w-full" [attr.title]="chip.label" variant="outline" size="sm" [attr.data-testid]="'group-weekly-brief-source-' + chip.id"
+      ><i slot="icon" [class]="chip.icon" aria-hidden="true"></i><span class="truncate">{{ chip.label }}</span></lfx-ui-badge
     >
   }
 </ng-template>
