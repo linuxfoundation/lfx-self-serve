@@ -31,7 +31,7 @@ import {
   MENTORSHIP_TASK_FILE_VIEW_ERROR_SUMMARY,
   MENTORSHIP_TASK_FILE_VIEW_URL_LIFE_MS,
 } from '@lfx-one/shared/constants';
-import { MentorshipMenteeTaskFileUploadResponse } from '@lfx-one/shared/interfaces';
+import { MentorshipMenteeTaskFileUploadResponse, MentorshipTaskFileOpened } from '@lfx-one/shared/interfaces';
 import { MentorshipService } from '@services/mentorship.service';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { MessageService } from 'primeng/api';
@@ -372,27 +372,25 @@ describe('MentorshipTaskFileService', () => {
     it('openFile saves a file browsers cannot show and emits its name', () => {
       downloadTaskFile.mockReturnValueOnce(of(responseWith(new Blob(['data']), 'attachment; filename="report.docx"')));
       const showInThisTab = vi.spyOn(service as unknown as { showInThisTab: (blob: Blob) => void }, 'showInThisTab');
-      const names: (string | null)[] = [];
+      const files: (MentorshipTaskFileOpened | null)[] = [];
 
-      service.openFile(TASK_ID).subscribe((name) => names.push(name));
+      service.openFile(TASK_ID).subscribe((file) => files.push(file));
 
-      expect(names).toEqual(['report.docx']);
+      expect(files).toEqual([{ fileName: 'report.docx', shown: false }]);
       expect(savedAs).toEqual(['report.docx']);
       expect(showInThisTab).not.toHaveBeenCalled();
     });
 
-    it('openFile replaces the page with a PDF, re-typed, and emits nothing', () => {
+    it('openFile replaces the page with a PDF, re-typed, saves nothing, and emits its name', () => {
       downloadTaskFile.mockReturnValueOnce(of(responseWith(new Blob(['%PDF-1.4']), 'attachment; filename="report.pdf"')));
       const showInThisTab = vi.spyOn(service as unknown as { showInThisTab: (blob: Blob) => void }, 'showInThisTab').mockImplementation(() => undefined);
-      const names: (string | null)[] = [];
-      let completed = false;
+      const files: (MentorshipTaskFileOpened | null)[] = [];
 
-      service.openFile(TASK_ID).subscribe({ next: (name) => names.push(name), complete: () => (completed = true) });
+      service.openFile(TASK_ID).subscribe((file) => files.push(file));
 
       expect(showInThisTab).toHaveBeenCalledTimes(1);
       expect(showInThisTab.mock.calls[0][0].type).toBe('application/pdf');
-      expect(names).toEqual([]);
-      expect(completed).toBe(true);
+      expect(files).toEqual([{ fileName: 'report.pdf', shown: true }]);
       expect(savedAs).toEqual([]);
     });
 
@@ -401,11 +399,11 @@ describe('MentorshipTaskFileService', () => {
       ['an empty body', new Blob([])],
     ])('openFile emits null and saves nothing for an answer with %s', (_label, body) => {
       downloadTaskFile.mockReturnValueOnce(of(responseWith(body, 'attachment; filename="report.pdf"')));
-      const names: (string | null)[] = [];
+      const files: (MentorshipTaskFileOpened | null)[] = [];
 
-      service.openFile(TASK_ID).subscribe((name) => names.push(name));
+      service.openFile(TASK_ID).subscribe((file) => files.push(file));
 
-      expect(names).toEqual([null]);
+      expect(files).toEqual([null]);
       expect(createObjectURL).not.toHaveBeenCalled();
       expect(savedAs).toEqual([]);
       expect(add).not.toHaveBeenCalled();

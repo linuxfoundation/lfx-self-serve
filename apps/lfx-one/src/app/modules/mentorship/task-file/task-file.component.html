@@ -8,6 +8,19 @@
         @case ('downloading') {
           <lfx-empty-state icon="fa-light fa-spinner-third fa-spin" title="Opening the file" subtitle="The file will open in a moment." />
         }
+        @case ('opened') {
+          <!-- Seen only when the browser saves the file instead of showing it, so the page did not unload. -->
+          <lfx-empty-state icon="fa-light fa-file-lines" title="Opening the file" ctaLabel="Download" (ctaClick)="onDownloadFile()">
+            <!-- Masked, with the action name on the paragraph, for the same reason as the downloaded message below. -->
+            <p
+              class="text-sm text-gray-500"
+              data-dd-privacy="mask"
+              data-dd-action-name="Task file opened message"
+              data-testid="mentorship-task-file-opened-message">
+              If <strong class="font-semibold text-gray-900">{{ fileName() }}</strong> doesn't open, download it instead.
+            </p>
+          </lfx-empty-state>
+        }
         @case ('downloaded') {
           <lfx-empty-state icon="fa-light fa-circle-check !text-emerald-600" title="File downloaded" ctaLabel="Download again" (ctaClick)="onDownloadAgain()">
             <!-- data-dd-privacy="mask": the mentee's file name can carry their name; keep it out of Session Replay.

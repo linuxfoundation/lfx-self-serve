@@ -33,11 +33,12 @@ import {
   MENTORSHIP_TASK_FILE_VIEW_ERROR_SUMMARY,
   MENTORSHIP_TASK_FILE_VIEW_URL_LIFE_MS,
 } from '@lfx-one/shared/constants';
+import { MentorshipTaskFileOpened } from '@lfx-one/shared/interfaces';
 import { downloadFromUrl, hasMentorshipTaskFileExtension, mentorshipTaskFileViewType, parseContentDispositionFilename } from '@lfx-one/shared/utils';
 import { MentorshipService } from '@services/mentorship.service';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { MessageService } from 'primeng/api';
-import { catchError, EMPTY, map, mergeMap, Observable, of } from 'rxjs';
+import { catchError, map, Observable, of } from 'rxjs';
 
 /**
  * Task submission files for the mentorship pages: the mentee uploads, replaces and removes a task's file, and the mentee
@@ -103,24 +104,25 @@ export class MentorshipTaskFileService {
 
   /**
    * Opens the task's file for the task file page, as View does: a file browsers can show (PDF or plain text) replaces
-   * this page at a `blob:` URL and nothing is emitted, since the page is leaving. Any other file is saved under the name
-   * the server sends, and that name is emitted. Emits `null` when the answer holds no file (no body, or an empty one).
-   * A failure is left to the caller: the page shows it in place of a toast. Call it in the browser only.
+   * this page at a `blob:` URL (`shown`), and any other file is saved under the name the server sends. Emits the file's
+   * name either way, since a browser set to download PDFs saves the file and leaves the page in place; emits `null` when
+   * the answer holds no file (no body, or an empty one). A failure is left to the caller: the page shows it in place of a
+   * toast. Call it in the browser only.
    */
-  public openFile(taskId: string): Observable<string | null> {
+  public openFile(taskId: string): Observable<MentorshipTaskFileOpened | null> {
     return this.mentorshipService.downloadTaskFile(taskId).pipe(
-      mergeMap((response) => {
+      map((response) => {
         const blob = response.body;
-        if (!blob || blob.size === 0) return of(null);
+        if (!blob || blob.size === 0) return null;
         const fileName = this.fileNameOf(response);
         const viewType = mentorshipTaskFileViewType(response.headers.get('Content-Type') ?? blob.type, fileName);
         if (!viewType) {
           this.save(blob, fileName);
-          return of(fileName);
+          return { fileName, shown: false };
         }
         // Re-typed to the viewable type, so nothing else is ever opened under this page's origin.
         this.showInThisTab(new Blob([blob], { type: viewType }));
-        return EMPTY;
+        return { fileName, shown: true };
       })
     );
   }

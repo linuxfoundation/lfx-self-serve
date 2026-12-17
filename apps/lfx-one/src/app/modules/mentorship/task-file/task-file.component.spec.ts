@@ -6,7 +6,8 @@ import { PLATFORM_ID } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
+import { MentorshipTaskFileOpened } from '@lfx-one/shared/interfaces';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MentorshipTaskFileService } from '../services/mentorship-task-file.service';
@@ -17,10 +18,14 @@ describe('TaskFileComponent', () => {
 
   let fixture: ComponentFixture<TaskFileComponent>;
   let openFile: ReturnType<typeof vi.fn>;
+  let download: ReturnType<typeof vi.fn>;
+  const saved: MentorshipTaskFileOpened = { fileName: 'resume.docx', shown: false };
+  const shown: MentorshipTaskFileOpened = { fileName: 'resume.pdf', shown: true };
 
-  const build = (options: { id?: string; open?: () => Observable<string | null>; platform?: string } = {}): void => {
-    const { id = taskId, open = () => of('resume.docx'), platform = 'browser' } = options;
+  const build = (options: { id?: string; open?: () => Observable<MentorshipTaskFileOpened | null>; platform?: string } = {}): void => {
+    const { id = taskId, open = () => of(saved), platform = 'browser' } = options;
     openFile = vi.fn(open);
+    download = vi.fn();
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -28,8 +33,8 @@ describe('TaskFileComponent', () => {
       providers: [
         provideNoopAnimations(),
         provideRouter([]),
-        { provide: MentorshipTaskFileService, useValue: { openFile } },
-        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ taskId: id })) } },
+        { provide: MentorshipTaskFileService, useValue: { openFile, download } },
+        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ taskId: id })), snapshot: { paramMap: convertToParamMap({ taskId: id }) } } },
         { provide: PLATFORM_ID, useValue: platform },
       ],
     });
@@ -53,21 +58,25 @@ describe('TaskFileComponent', () => {
     expect(byTestId('mentorship-task-file-downloaded-message')?.textContent?.trim()).toBe('resume.docx is in your downloads.');
   });
 
-  it('keeps showing the file opening while a PDF or text file replaces the page', () => {
-    build({ open: () => EMPTY });
+  it('offers Download, should the browser save a PDF or text file rather than leave the page', () => {
+    build({ open: () => of(shown) });
 
-    expect(openFile).toHaveBeenCalledWith(taskId);
-    expect(byTestId('mentorship-task-file-downloading')?.textContent).toContain('Opening the file');
     expect(byTestId('mentorship-task-file-downloaded')).toBeNull();
+    expect(byTestId('mentorship-task-file-opened-message')?.textContent?.trim()).toBe("If resume.pdf doesn't open, download it instead.");
+
+    clickCta('mentorship-task-file-opened');
+
+    expect(download).toHaveBeenCalledWith(taskId);
+    expect(openFile).toHaveBeenCalledTimes(1);
   });
 
   it('shows the download in progress until the file arrives', () => {
-    const file = new Subject<string>();
+    const file = new Subject<MentorshipTaskFileOpened>();
     build({ open: () => file.asObservable() });
 
     expect(byTestId('mentorship-task-file-downloading')).not.toBeNull();
 
-    file.next('resume.docx');
+    file.next(saved);
     file.complete();
     fixture.detectChanges();
     expect(byTestId('mentorship-task-file-downloaded')).not.toBeNull();
@@ -109,7 +118,7 @@ describe('TaskFileComponent', () => {
 
   it('tries again after a failure', () => {
     let calls = 0;
-    build({ open: () => (++calls === 1 ? httpError(503) : of('resume.docx')) });
+    build({ open: () => (++calls === 1 ? httpError(503) : of(saved)) });
 
     clickCta('mentorship-task-file-error');
 
