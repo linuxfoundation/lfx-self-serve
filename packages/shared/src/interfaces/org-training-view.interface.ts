@@ -63,6 +63,22 @@ export interface OrgTrainingStats {
 }
 
 /**
+ * Monthly trend behind the Overview's three Education charts: the same people-list pairs as {@link OrgTrainingStats}, grouped by
+ * the month of the pair's activity. Every array has one entry per label, oldest first, zero-filled for months with no activity.
+ * Points are distinct per month, so they do not add up to the headline's distinct total.
+ */
+export interface OrgTrainingMonthly {
+  /** `Jan 2025`-style labels of the 24 calendar months ending with the current one (to date). */
+  monthlyLabels: string[];
+  /** Distinct people with training activity in the month. */
+  peopleMonthly: number[];
+  /** Distinct people with a certified pair whose activity falls in the month. */
+  certifiedPeopleMonthly: number[];
+  /** Distinct person-course pairs with activity in the month. */
+  coursesMonthly: number[];
+}
+
+/**
  * A family roll-up as the Training reads serve it. `members` are the organizations the figures count (one, under the Company
  * filter); `organizations` are all the family's organizations the caller can read, which the filter options cover.
  */

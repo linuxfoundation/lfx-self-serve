@@ -18,7 +18,7 @@ import {
   ORG_OVERVIEW_MAINTAINER_ROLES_DEFINITION,
   ORG_TRAINING_STAT_DEFINITIONS,
 } from '@lfx-one/shared/constants';
-import type { Account, DashboardMetricCard, OrgTrainingStats } from '@lfx-one/shared/interfaces';
+import type { Account, DashboardMetricCard, OrgTrainingMonthly, OrgTrainingStats } from '@lfx-one/shared/interfaces';
 import { buildOrgTrainingStatTiles } from '@lfx-one/shared/utils';
 import { MetricCardComponent } from '@components/metric-card/metric-card.component';
 import { SelectComponent } from '@components/select/select.component';
@@ -50,10 +50,18 @@ const TRAINING_STATS: OrgTrainingStats = {
   peopleInTraining: 25,
 };
 
+const TRAINING_MONTHLY: OrgTrainingMonthly = {
+  monthlyLabels: ['Jan 2030', 'Feb 2030', 'Mar 2030'],
+  peopleMonthly: [30, 0, 45],
+  certifiedPeopleMonthly: [5, 0, 9],
+  coursesMonthly: [60, 0, 80],
+};
+
 async function buildMetrics(
   maintainers: object = { accountId: ACCOUNT_ID, maintainerRoles: 20, monthlyData: [12, 15], monthlyLabels: ['Jan 2030', 'Feb 2030'] },
   trainingStats: Observable<OrgTrainingStats> = of(TRAINING_STATS),
-  cdpCompany = false
+  cdpCompany = false,
+  trainingMonthly: Observable<OrgTrainingMonthly> = of(TRAINING_MONTHLY)
 ): Promise<DashboardMetricCard[]> {
   const selectedAccount = signal<Account>({ accountId: ACCOUNT_ID, accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1', slug: 'acme' });
   const analytics = {
@@ -77,7 +85,7 @@ async function buildMetrics(
     providers: [
       { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
       { provide: OrgInvolvementAnalyticsService, useValue: analytics },
-      { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => trainingStats } },
+      { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => trainingStats, getTrainingMonthly: () => trainingMonthly } },
       ...(cdpCompany
         ? [
             {
@@ -158,7 +166,8 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     expect(card.value).toBe(pageTile.display);
     expect(card.subtitle).toBe('People · Past 2 years · as of Mar 5, 2030');
     expect(card.subtitle).toBe(pageTile.caption);
-    expect(card.tooltipText).toBe(pageTile.tooltip);
+    expect(card.tooltipText).toContain(pageTile.tooltip);
+    expect(card.tooltipText).toContain('do not add up to the headline');
     expect(card.tooltipText).toContain('people list');
     // The learners outside the people list are not part of the headline.
     expect(card.value).not.toBe((TRAINING_STATS.peopleWithTrainingActivity + (TRAINING_STATS.learnersOutsidePeopleList ?? 0)).toLocaleString('en-US'));
@@ -169,16 +178,66 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     ]);
   });
 
-  it('renders the three Education tiles as stat-only cards: no chart, no chart caption, no chart data', async () => {
+  it('charts the three Education cards from the monthly read: violet line, teal bars and an orange line, with the distinct-per-month caption', async () => {
     const metrics = await buildMetrics();
+
+    const people = peopleCard(metrics);
+    const certified = certifiedCard(metrics);
+    const courses = trainingCard(metrics);
+    for (const card of [people, certified, courses]) {
+      expect(card.hideChart).toBe(false);
+      expect(card.chartCaption).toBe(`Distinct ${card === courses ? 'person-course pairs' : 'people'} per month, Jan 2030 – Mar 2030 to date`);
+      expect(card.chartData?.labels).toEqual(TRAINING_MONTHLY.monthlyLabels);
+      expect(card.tooltipText).toContain('do not add up to the headline');
+    }
+    expect(people.chartType).toBe('line');
+    expect(people.chartData?.datasets[0].data).toEqual([30, 0, 45]);
+    expect(certified.chartType).toBe('bar');
+    expect(certified.chartData?.datasets[0].data).toEqual([5, 0, 9]);
+    expect(courses.chartData?.datasets[0].data).toEqual([60, 0, 80]);
+    const hues = [people, certified, courses].map((card) => card.chartData?.datasets[0].borderColor);
+    expect(new Set(hues).size).toBe(3);
+    // Every one of the seven cards now shows a chart.
+    expect(metrics.filter((metric) => metric.hideChart)).toHaveLength(0);
+  });
+
+  it('keeps the headline and hides the chart when the monthly read fails, never a flat zero line', async () => {
+    const metrics = await buildMetrics(
+      undefined,
+      of(TRAINING_STATS),
+      false,
+      throwError(() => new Error('boom'))
+    );
 
     for (const card of [peopleCard(metrics), trainingCard(metrics), certifiedCard(metrics)]) {
       expect(card.hideChart).toBe(true);
       expect(card.chartData).toBeUndefined();
       expect(card.chartCaption).toBeUndefined();
+      expect(card.tooltipText).not.toContain('do not add up');
     }
-    // The other cards keep their charts.
-    expect(metrics.filter((metric) => metric.hideChart)).toHaveLength(3);
+    expect(peopleCard(metrics).value).toBe('1,830');
+  });
+
+  it('hides the chart and shows the dash when the stats read fails, even if the monthly read answered', async () => {
+    const metrics = await buildMetrics(
+      undefined,
+      throwError(() => new Error('boom'))
+    );
+
+    for (const card of [peopleCard(metrics), trainingCard(metrics), certifiedCard(metrics)]) {
+      expect(card.value).toBe('—');
+      expect(card.hideChart).toBe(true);
+      expect(card.tooltipText).not.toContain('do not add up');
+    }
+  });
+
+  it('shows no chart for a CDP company, whose training figures carry no monthly data', async () => {
+    const metrics = await buildMetrics(undefined, of(TRAINING_STATS), true);
+
+    for (const card of [peopleCard(metrics), trainingCard(metrics), certifiedCard(metrics)]) {
+      expect(card.hideChart).toBe(true);
+      expect(card.chartData).toBeUndefined();
+    }
   });
 
   it('opens Training & Certification with no query when an Education tile is clicked', async () => {
@@ -247,7 +306,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
               }),
           },
         },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats, getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     TestBed.overrideComponent(OrgOverviewInvolvementComponent, { set: { template: '', imports: [] } });
@@ -301,7 +360,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
               }),
           },
         },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => pending } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => pending, getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     TestBed.overrideComponent(OrgOverviewInvolvementComponent, { set: { template: '', imports: [] } });
@@ -365,7 +424,7 @@ describe('OrgOverviewInvolvementComponent Education cards in the template', () =
               }),
           },
         },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => of(TRAINING_STATS) } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => of(TRAINING_STATS), getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     TestBed.overrideComponent(OrgOverviewInvolvementComponent, { remove: { imports: [MetricCardComponent] }, add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] } });
@@ -488,7 +547,7 @@ describe('OrgOverviewInvolvementComponent organization scope', () => {
               }),
           },
         },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => of(TRAINING_STATS) } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => of(TRAINING_STATS), getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     // The real template, without the chart cards jsdom cannot draw.
@@ -552,7 +611,7 @@ describe('OrgOverviewInvolvementComponent in a family roll-up', () => {
           },
         },
         { provide: OrgInvolvementAnalyticsService, useValue: analytics },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats, getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     if (template) {
