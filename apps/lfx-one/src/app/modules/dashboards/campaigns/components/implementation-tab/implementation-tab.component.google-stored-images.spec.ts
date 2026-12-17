@@ -14,6 +14,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
+  DISPLAY_COMPLETE,
   GOOGLE_BASE_DRAFT,
   SEED_KEYWORD,
   stubCreativeLibraryUpload,
@@ -578,6 +579,23 @@ describe('ImplementationTabComponent google stored images', () => {
         'google-ads/DISPLAY/logoImages': 3,
         'google-ads/DISPLAY/squareLogoImages': 1,
       });
+    });
+
+    /** #7387: a slot holding one stored image twice (a restored draft) is flagged and holds Create, as the BFF refuses it. */
+    it('flags one stored image held twice in a slot and holds Create', STATE_ONLY, async () => {
+      const { c } = await mount(true);
+      c['campaignForm'].controls.displayCreative.patchValue(DISPLAY_COMPLETE);
+      c['googleHeldImages'].update((held: Record<string, unknown[]>) => ({
+        ...held,
+        'displayCreative.logoImages': [
+          { id: WIDE_LOGO, name: '', briefId: BRIEF_ID },
+          { id: WIDE_LOGO, name: '', briefId: BRIEF_ID },
+        ],
+      }));
+
+      expect(c['creativeFieldErrors']()['displayCreative.logoImages']).toContain('repeats an earlier image');
+      expect(c['googleCreativeError']()).toContain('repeats an earlier image');
+      expect(c['canSubmit']()).toBe(false);
     });
 
     /** Pasted URLs fill a slot whatever the library answers; held images count only where the request would send them. */

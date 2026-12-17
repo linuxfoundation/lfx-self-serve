@@ -314,9 +314,6 @@ export function googleCreativeTextRepeatIndex(lines: readonly string[]): number 
   return -1;
 }
 
-/** Go's `validUserinfo`: only these ASCII characters (`%` escapes are judged by {@link googleAdsUrlParseFlaw}). */
-const GO_URL_USERINFO_PATTERN = /^[A-Za-z0-9\-._:~!$&'()*+,;=%@]*$/;
-
 /** `https://` followed by an authority: the scheme case-insensitively, then everything up to the path, query or fragment. */
 const HTTPS_AUTHORITY_PATTERN = /^https:\/\/([^/?#]*)/i;
 
@@ -329,19 +326,15 @@ const HTTPS_AUTHORITY_PATTERN = /^https:\/\/([^/?#]*)/i;
  * control character, a byte Go refuses in the host or userinfo). The pattern reads the other two: the
  * scheme, and the authority with any `user@` part removed (Go's `Host` excludes the userinfo). A
  * scheme-relative, opaque (`https:host`) or host-less (`https:///x`, `https://user@/x`) entry is refused,
- * as upstream refuses it, and so is userinfo holding a character Go's `validUserinfo` refuses. The
- * caller trims.
+ * as upstream refuses it; so is userinfo holding a character Go's `validUserinfo` refuses, which the
+ * parse mirror judges. The caller trims.
  */
 export function googleCreativeImageUrlUsable(url: string): boolean {
   if (googleAdsUrlParseFlaw(url)) return false;
   const match = HTTPS_AUTHORITY_PATTERN.exec(url);
   if (match === null) return false;
   const authority = match[1];
-  const atAt = authority.lastIndexOf('@');
-  // Go's `validUserinfo` takes only its ASCII set (escapes are checked by the parse mirror), so a raw
-  // non-ASCII byte in the userinfo, such as `https://é@host/`, is refused by `url.Parse` (#7377).
-  if (atAt !== -1 && !GO_URL_USERINFO_PATTERN.test(authority.slice(0, atAt))) return false;
-  return authority.slice(atAt + 1) !== '';
+  return authority.slice(authority.lastIndexOf('@') + 1) !== '';
 }
 
 /**
@@ -443,26 +436,33 @@ function googleCreativeEntriesRefusalIn(
 export function googleCreativeEntriesRefusal(request: unknown, channel: unknown): GoogleCreativeFieldRefusal | null {
   if (request === null || typeof request !== 'object' || Array.isArray(request)) return null;
   const body = request as Readonly<Record<string, unknown>>;
-  const entries = (list: unknown): Record<string, unknown>[] =>
-    Array.isArray(list) ? list.filter((entry): entry is Record<string, unknown> => entry !== null && typeof entry === 'object' && !Array.isArray(entry)) : [];
+  // Each object entry of a list with its ORIGINAL index, so a refusal's path names the entry the request
+  // holds (`demandGenAdGroups[1].ads[0].creative.logoImages`), as the stored-image checks name theirs.
+  const entries = (list: unknown): [number, Record<string, unknown>][] =>
+    Array.isArray(list)
+      ? list.flatMap((entry, index): [number, Record<string, unknown>][] =>
+          entry !== null && typeof entry === 'object' && !Array.isArray(entry) ? [[index, entry as Record<string, unknown>]] : []
+        )
+      : [];
   if (channel === 'demand-gen') {
     const fields = GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'];
     const key = GOOGLE_CREATIVE_REQUEST_KEYS['demand-gen'];
     const owner = 'Demand Gen image ad';
     const single = googleCreativeEntriesRefusalIn(fields, body[key], owner, key);
     if (single !== null) return single;
-    for (const [index, ad] of entries(body[GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY]).entries()) {
-      const refusal = googleCreativeEntriesRefusalIn(fields, ad['creative'], `${owner} ${index + 1}`, GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY);
+    for (const [index, ad] of entries(body[GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY])) {
+      const path = `${GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY}[${index}].creative`;
+      const refusal = googleCreativeEntriesRefusalIn(fields, ad['creative'], `${owner} ${index + 1}`, path);
       if (refusal !== null) return refusal;
     }
-    for (const [index, group] of entries(body[GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY]).entries()) {
+    for (const [index, group] of entries(body[GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY])) {
       const where = `${owner} in ad group ${index + 1}`;
-      const refusal =
-        googleCreativeEntriesRefusalIn(fields, group['creative'], where, GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY) ??
-        entries(group['ads'])
-          .map((ad, adIndex) => googleCreativeEntriesRefusalIn(fields, ad['creative'], `${where}, ad ${adIndex + 1}`, GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY))
-          .find((found) => found !== null) ??
-        null;
+      const groupPath = `${GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY}[${index}]`;
+      let refusal = googleCreativeEntriesRefusalIn(fields, group['creative'], where, `${groupPath}.creative`);
+      for (const [adIndex, ad] of entries(group['ads'])) {
+        if (refusal !== null) break;
+        refusal = googleCreativeEntriesRefusalIn(fields, ad['creative'], `${where}, ad ${adIndex + 1}`, `${groupPath}.ads[${adIndex}].creative`);
+      }
       if (refusal !== null) return refusal;
     }
     return null;
@@ -472,8 +472,9 @@ export function googleCreativeEntriesRefusal(request: unknown, channel: unknown)
     const key = GOOGLE_CREATIVE_REQUEST_KEYS['display'];
     const single = googleCreativeEntriesRefusalIn(fields, body[key], 'Display ad', key);
     if (single !== null) return single;
-    for (const [index, group] of entries(body[GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY]).entries()) {
-      const refusal = googleCreativeEntriesRefusalIn(fields, group['creative'], `Display ad in ad group ${index + 1}`, GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY);
+    for (const [index, group] of entries(body[GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY])) {
+      const path = `${GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY}[${index}].creative`;
+      const refusal = googleCreativeEntriesRefusalIn(fields, group['creative'], `Display ad in ad group ${index + 1}`, path);
       if (refusal !== null) return refusal;
     }
     return null;

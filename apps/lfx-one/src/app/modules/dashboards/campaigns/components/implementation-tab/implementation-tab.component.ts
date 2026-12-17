@@ -14267,6 +14267,9 @@ export class ImplementationTabComponent implements OnInit {
     field: GoogleCreativeFieldSpec,
     payload: Record<string, Record<string, string | GoogleCreativeImageRef[]>>
   ): string | null {
+    // An image slot judged on its assembled entries, pasted URLs and held stored images together (#7387):
+    // the control validator sees only the textarea, and a restored draft can hold one image twice.
+    if (field.image !== undefined) return googleCreativeListEntriesProblem(field, this.asArray(payload[section.groupName]?.[field.control]));
     if (section.channel !== 'performance-max' || field.control !== 'descriptions') return null;
     return googlePerformanceMaxShortDescriptionMissing(payload[section.groupName]?.['descriptions']) ? GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL : null;
   }
@@ -15557,6 +15560,9 @@ export class ImplementationTabComponent implements OnInit {
       if (field.image && field.max !== undefined && count > field.max) {
         return `has ${count} entries in ${field.label} (pasted URLs and stored images together) — ${count - field.max} over the cap of ${field.max}.`;
       }
+      // The shared image-slot check on the assembled entries (#7387), as the BFF judges them.
+      const imageProblem = field.image && Array.isArray(value) ? googleCreativeListEntriesProblem(field, value) : null;
+      if (imageProblem !== null) return `cannot be created: ${imageProblem}`;
       if (field.min === undefined) continue;
       if (count < field.min) {
         const entries = field.min === 1 ? 'entry' : 'entries';

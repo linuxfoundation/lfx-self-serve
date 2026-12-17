@@ -321,6 +321,11 @@ describe('googleCreativeImageUrlUsable', () => {
     ['percent-escaped non-ASCII userinfo', 'https://%C3%A9@cdn.example.org/a.png', true],
     // Go's validUserinfo refuses a raw non-ASCII character (#7387).
     ['raw non-ASCII userinfo', 'https://é@cdn.example.org/a.png', false],
+    // Go's host unescape: only a non-ASCII byte or %25 may be escaped in a host; a zone has its own rules.
+    ['a host escape of an ASCII byte', 'https://cdn%2Eexample.org/a.png', false],
+    ['a host escape of a non-ASCII byte', 'https://caf%C3%A9.example.org/a.png', true],
+    ['an IPv6 zone escaping a host byte', 'https://[fe80::1%25en%2E0]/a.png', true],
+    ['an IPv6 zone escaping a slash', 'https://[fe80::1%25en%2F0]/a.png', false],
     ['http', 'http://cdn.example.org/a.png', false],
     ['no scheme', 'cdn.example.org/a.png', false],
     ['scheme-relative', '//cdn.example.org/a.png', false],
@@ -397,17 +402,17 @@ describe('googleCreativeEntriesRefusal', () => {
     [
       'display',
       { displayAdGroups: [{ name: 'g', creative: { marketingImages: ['ftp://cdn.example.org/a.png'] } }] },
-      'displayAdGroups.marketingImages',
+      'displayAdGroups[0].creative.marketingImages',
       'Display ad in ad group 1',
     ],
     ['demand-gen', { demandGenCreative: { descriptions: ['Come', ' COME '] } }, 'demandGenCreative.descriptions', 'Demand Gen image ad: Description 2'],
-    ['demand-gen', { demandGenAds: [{ name: 'a', creative: { headlines: ['A', 'a'] } }] }, 'demandGenAds.headlines', 'Demand Gen image ad 1'],
+    ['demand-gen', { demandGenAds: [{ name: 'a', creative: { headlines: ['A', 'a'] } }] }, 'demandGenAds[0].creative.headlines', 'Demand Gen image ad 1'],
     [
       'demand-gen',
       {
         demandGenAdGroups: [{ name: 'g', ads: [{ name: 'a', creative: { logoImages: ['https://cdn.example.org/l.png', 'https://cdn.example.org/l.png'] } }] }],
       },
-      'demandGenAdGroups.logoImages',
+      'demandGenAdGroups[0].ads[0].creative.logoImages',
       'ad group 1, ad 1',
     ],
     [
@@ -422,6 +427,11 @@ describe('googleCreativeEntriesRefusal', () => {
     expect(refusal?.field).toBe(field);
     expect(refusal?.message).toContain(message);
     expect(refusal?.message).toMatch(/create again\.$/);
+  });
+
+  it('names the entry by its index in the request, past entries that are not objects', () => {
+    const body = { demandGenAdGroups: [null, { name: 'g', ads: [{ name: 'a' }, { name: 'b', creative: { headlines: ['A', 'a'] } }] }] };
+    expect(googleCreativeEntriesRefusal(body, 'demand-gen')?.field).toBe('demandGenAdGroups[1].ads[1].creative.headlines');
   });
 
   it('passes distinct copy and good URLs, and drops blanks as the wire does', () => {

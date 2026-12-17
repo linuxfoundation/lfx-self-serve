@@ -3696,12 +3696,15 @@ const GO_URL_USERINFO_BYTE = /[A-Za-z0-9\-._:~!$&'()*+,;=%@]/;
  * - in the path and the fragment, a `%` must start a two-hex-digit escape;
  * - the query is not judged at all by `Parse`;
  * - the authority runs to the first `/` or `?`. Userinfo (before its last `@`) may hold only
- *   `validUserinfo`'s bytes, with valid escapes. The host may hold only the bytes in
- *   {@link GO_URL_HOST_BYTE} below 0x80, and a `%` there must escape a non-ASCII byte or be `%25`.
- *   After the host's last `:` (outside `[...]`) the port is digits only. A bracketed IPv6 host must
- *   close, and only a port may follow it.
+ *   `validUserinfo`'s bytes, with valid escapes; `validUserinfo` walks runes and takes only its ASCII
+ *   set, so a raw non-ASCII character there fails too. The host may hold only the bytes in
+ *   {@link GO_URL_HOST_BYTE} below 0x80, and a `%` there must escape a non-ASCII byte (high nibble 8
+ *   or more) or be `%25`. After the host's last `:` (outside `[...]`) the port is digits only. A
+ *   bracketed IPv6 host must close, and only a port may follow it; inside it, from the first `%25`
+ *   on, the zone identifier follows Go's `encodeZone` rules instead: an escape must decode to `%`, a
+ *   space or a byte a host may hold raw.
  *
- * Code units at or above 0x80 are allowed where Go allows any non-ASCII byte. A value with no
+ * Elsewhere, code units at or above 0x80 are allowed where Go allows any non-ASCII byte. A value with no
  * `scheme://` prefix is not judged here; the caller's scheme check refuses it.
  */
 export function googleAdsUrlParseFlaw(url: string): boolean {
@@ -3726,7 +3729,7 @@ export function googleAdsUrlParseFlaw(url: string): boolean {
   if (atAt !== -1) {
     const userinfo = authority.slice(0, atAt);
     for (const ch of userinfo) {
-      if (ch.charCodeAt(0) < 0x80 && !GO_URL_USERINFO_BYTE.test(ch)) return true;
+      if (!GO_URL_USERINFO_BYTE.test(ch)) return true;
     }
     if (badPercentEscape(userinfo)) return true;
   }
@@ -3738,35 +3741,43 @@ function badPercentEscape(text: string): boolean {
   return /%(?![0-9A-Fa-f]{2})/.test(text);
 }
 
-/** Go's `parseHost` plus `unescape(host, encodeHost)` for one authority's host (and port). */
+/** Go's `parseHost` plus `unescape` for one authority's host (and port): `encodeHost`, or `encodeZone` for an IPv6 zone. */
 function goHostFlaw(host: string): boolean {
-  let name = host;
-  let colonPort = '';
   if (host.startsWith('[')) {
     const close = host.lastIndexOf(']');
     if (close === -1) return true;
-    colonPort = host.slice(close + 1);
-    name = host.slice(1, close);
-  } else {
-    const colonAt = host.lastIndexOf(':');
-    if (colonAt !== -1) {
-      colonPort = host.slice(colonAt);
-      name = host.slice(0, colonAt);
-    }
+    if (!/^(:[0-9]*)?$/.test(host.slice(close + 1))) return true;
+    const inner = host.slice(1, close);
+    const zoneAt = inner.indexOf('%25');
+    if (zoneAt !== -1) return goUnescapeFlaw(inner.slice(0, zoneAt), 'host') || goUnescapeFlaw(inner.slice(zoneAt), 'zone');
+    return goUnescapeFlaw(inner, 'host');
   }
-  if (colonPort !== '' && !/^:[0-9]*$/.test(colonPort)) return true;
-  for (let i = 0; i < name.length; i++) {
-    const ch = name[i];
-    const code = name.charCodeAt(i);
+  const colonAt = host.lastIndexOf(':');
+  if (colonAt !== -1 && !/^:[0-9]*$/.test(host.slice(colonAt))) return true;
+  return goUnescapeFlaw(colonAt === -1 ? host : host.slice(0, colonAt), 'host');
+}
+
+/**
+ * Go's `unescape(s, encodeHost)` or `unescape(s, encodeZone)` failing. A raw byte below 0x80 must be one
+ * a host may hold ({@link GO_URL_HOST_BYTE}; Go's `shouldEscape` treats the two modes alike there). A `%`
+ * must start two hex digits; in a host it may escape only a non-ASCII byte (high nibble 8 or more) or be
+ * `%25`, and in a zone only `%25`, a space, or a byte a host may hold raw.
+ */
+function goUnescapeFlaw(text: string, mode: 'host' | 'zone'): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
     if (ch === '%') {
-      const escape = name.slice(i, i + 3);
+      const escape = text.slice(i, i + 3);
       if (!/^%[0-9A-Fa-f]{2}$/.test(escape)) return true;
-      // Only a non-ASCII byte, or a literal `%` (`%25`), may be escaped in a host.
-      if (parseInt(escape.slice(1, 2), 16) < 8 && escape !== '%25') return true;
+      if (escape !== '%25') {
+        const value = parseInt(escape.slice(1), 16);
+        if (mode === 'host' && value < 0x80) return true;
+        if (mode === 'zone' && value !== 0x20 && (value >= 0x80 || !GO_URL_HOST_BYTE.test(String.fromCharCode(value)))) return true;
+      }
       i += 2;
       continue;
     }
-    if (code < 0x80 && !GO_URL_HOST_BYTE.test(ch)) return true;
+    if (text.charCodeAt(i) < 0x80 && !GO_URL_HOST_BYTE.test(ch)) return true;
   }
   return false;
 }
