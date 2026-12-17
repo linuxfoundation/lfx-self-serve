@@ -305,16 +305,28 @@ describe('UiSwitchComponent and UiSwitchOptionComponent', () => {
       expect((el('ui-switch-track')?.querySelectorAll('input')[1] as HTMLInputElement).checked).toBe(true);
     });
 
-    it('marks the form control touched when focus leaves the select, not when it moves into its list', () => {
+    it('marks the form control touched when focus leaves the select, including for a sibling field', () => {
       const select = el('ui-switch-select') as HTMLElement;
-      const overlay = document.createElement('div');
-      overlay.className = 'cdk-overlay-container';
-      document.body.appendChild(overlay);
-      select.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: overlay }));
+      select.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: trigger() }));
       expect(fixture.componentInstance.control.touched).toBe(false);
-      select.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      const sibling = document.createElement('input');
+      document.body.appendChild(sibling);
+      select.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: sibling }));
       expect(fixture.componentInstance.control.touched).toBe(true);
-      overlay.remove();
+      sibling.remove();
+    });
+
+    it("measures against the host's content box and keeps the expanded track at its full width", async () => {
+      hostWidth = 310;
+      resize();
+      await fixture.whenStable();
+      expect(el('ui-switch-select')).toBeNull();
+      for (const name of ['w-max', 'max-w-none']) expect(el('ui-switch-track')?.classList).toContain(name);
+
+      (switchHost as HTMLElement).style.padding = '0 8px';
+      resize();
+      await fixture.whenStable();
+      expect(el('ui-switch-select')).not.toBeNull();
     });
 
     it('brings the options back when the host widens, handing focus to the checked radio', async () => {
@@ -324,6 +336,7 @@ describe('UiSwitchComponent and UiSwitchOptionComponent', () => {
       await fixture.whenStable();
       expect(el('ui-switch-select')).toBeNull();
       expect(document.activeElement).toBe(el('ui-switch-track')?.querySelector('input'));
+      expect(fixture.componentInstance.control.touched).toBe(false);
 
       hostWidth = 299;
       resize();

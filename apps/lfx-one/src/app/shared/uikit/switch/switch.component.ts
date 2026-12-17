@@ -87,6 +87,8 @@ export class UiSwitchComponent implements ControlValueAccessor {
 
   private onChangeFn?: (value: string | null) => void;
   private onTouchedFn?: () => void;
+  /** True while focus moves from the replaced control to its replacement. */
+  private swapping = false;
 
   public constructor() {
     // The host's width changes with its container; the track's width changes with labels and fonts.
@@ -131,14 +133,9 @@ export class UiSwitchComponent implements ControlValueAccessor {
     if (value !== null) this.select(value);
   }
 
-  /** Marks the control touched when focus leaves the collapsed select, not when it moves into the select's list. */
-  protected onSelectFocusOut(event: FocusEvent): void {
-    const next = event.relatedTarget as Element | null;
-    if (!next || !((event.currentTarget as Node).contains(next) || next.closest('.cdk-overlay-container'))) this.onTouchedFn?.();
-  }
-
-  /** Marks the control touched only when focus leaves the whole group, not when arrow keys move between options. */
+  /** Marks the control touched only when focus leaves the group or the collapsed select, not when it moves inside it or between them. */
   protected onFocusOut(event: FocusEvent): void {
+    if (this.swapping) return;
     const next = event.relatedTarget as Node | null;
     if (!next || !(event.currentTarget as Node).contains(next)) this.onTouchedFn?.();
   }
@@ -155,8 +152,10 @@ export class UiSwitchComponent implements ControlValueAccessor {
     return computed(() => {
       // Exact px, not rem: 14px root. 2px gap; 3px padding (2px on tiny); 10px and 8px radii are library steps with no ui-* utility.
       const base = 'inline-flex items-stretch gap-[2px] bg-ui-neutral-100';
-      // Collapsed, the track keeps its full width out of sight, past the host's unscrollable start edge, so it can still be measured.
-      const width = this.collapsed() ? 'invisible absolute right-0 top-0 w-max max-w-none' : 'w-fit max-w-full';
+      // With collapse on, the track keeps its full width so a longer label resizes it; collapsed, it sits out of sight past the host's start edge.
+      let width = 'w-fit max-w-full';
+      if (this.collapsed()) width = 'invisible absolute right-0 top-0 w-max max-w-none';
+      else if (this.collapseToSelect()) width = 'w-max max-w-none';
       const sizes = {
         tiny: 'h-ui-tiny rounded-[8px] p-[2px]',
         small: 'h-ui-small rounded-[10px] p-[3px]',
@@ -168,16 +167,23 @@ export class UiSwitchComponent implements ControlValueAccessor {
 
   private measure(): void {
     if (!this.collapseToSelect()) return;
-    const overflowing = this.trackElement().nativeElement.scrollWidth > this.hostElement.nativeElement.clientWidth;
+    const host = this.hostElement.nativeElement;
+    const style = this.document.defaultView?.getComputedStyle(host);
+    // The track only has the host's content box.
+    const room = host.clientWidth - (parseFloat(style?.paddingLeft ?? '') || 0) - (parseFloat(style?.paddingRight ?? '') || 0);
+    const overflowing = this.trackElement().nativeElement.scrollWidth > room;
     if (overflowing === untracked(this.overflowing)) return;
     const active = this.document.activeElement;
     const hadFocus = this.trackElement().nativeElement.contains(active) || !!this.selectElement()?.nativeElement.contains(active);
     this.overflowing.set(overflowing);
     // The control that held focus is gone or inert now, so hand focus to the one that replaced it.
-    if (hadFocus) afterNextRender(() => this.focusControl(), { injector: this.injector });
+    if (!hadFocus) return;
+    this.swapping = true;
+    afterNextRender(() => this.focusControl(), { injector: this.injector });
   }
 
   private focusControl(): void {
+    this.swapping = false;
     const target = this.collapsed()
       ? this.selectElement()?.nativeElement.querySelector<HTMLElement>('[role="combobox"]')
       : (this.trackElement().nativeElement.querySelector<HTMLElement>('input:checked:enabled') ??
