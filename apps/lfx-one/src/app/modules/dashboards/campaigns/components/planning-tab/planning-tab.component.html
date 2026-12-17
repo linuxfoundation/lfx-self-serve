@@ -388,7 +388,7 @@
           -->
           <div role="status" aria-live="polite" class="sr-only" data-testid="planning-saved-brief-live">{{ savedBriefAnnouncement() }}</div>
 
-          @if (savedBrief(); as saved) {
+          @if (offeredBrief(); as saved) {
             <div class="flex items-start gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2" data-testid="planning-saved-brief">
               <i class="fa-light fa-rotate-left mt-0.5 text-blue-600" aria-hidden="true"></i>
               <div class="flex flex-col gap-2">
@@ -978,7 +978,10 @@
           <p class="text-xs text-blue-900">
             A brief was already saved for <span class="font-medium">{{ saved.eventDetails.name || saved.eventDetails.slug }}</span
             >.
-            @if (!savedBriefBlocksSave()) {
+            @if (!offeredBrief()) {
+              It lacks a platform ticked here, so if you proceed with this one, its platforms are added to the saved brief and the saved platforms keep their
+              copy.
+            } @else if (!savedBriefBlocksSave()) {
               @if (isEmailLike()) {
                 Restore it if you want it instead of this one.
               } @else {
@@ -996,18 +999,25 @@
               <i class="fa-light fa-triangle-exclamation mr-1" aria-hidden="true"></i>{{ warning }}
             </p>
           }
-          <div class="flex flex-wrap items-center gap-2">
-            @if (!isEmailLike()) {
+          @if (offeredBrief()) {
+            <div class="flex flex-wrap items-center gap-2">
+              @if (!isEmailLike()) {
+                <lfx-button
+                  label="Open to edit"
+                  size="small"
+                  icon="fa-light fa-pen-to-square"
+                  (click)="openSavedBriefToEdit()"
+                  ariaLabel="Open the saved brief to edit it"
+                  data-testid="planning-review-open-saved-brief" />
+              }
               <lfx-button
-                label="Open to edit"
+                label="Restore saved brief"
                 size="small"
-                icon="fa-light fa-pen-to-square"
-                (click)="openSavedBriefToEdit()"
-                ariaLabel="Open the saved brief to edit it"
-                data-testid="planning-review-open-saved-brief" />
-            }
-            <lfx-button label="Restore saved brief" size="small" [outlined]="true" (click)="restoreSavedBrief()" data-testid="planning-review-restore-brief" />
-          </div>
+                [outlined]="true"
+                (click)="restoreSavedBrief()"
+                data-testid="planning-review-restore-brief" />
+            </div>
+          }
         </div>
       </div>
     } @else if (!editingExistingBrief() && savedBriefWarningBlocksSave() && savedBriefWarning(); as warning) {

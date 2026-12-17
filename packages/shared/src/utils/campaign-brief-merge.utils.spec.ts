@@ -27,6 +27,8 @@ import {
   briefSaveOverPlatforms,
   mergeBriefPlatforms,
   parseBriefMergeQuery,
+  savedBriefCoversSelection,
+  savedBriefTileSeed,
 } from './campaign-brief-merge.utils';
 
 const details = (name: string): CampaignEventDetails => ({
@@ -133,6 +135,30 @@ describe('briefCoversPlatform', () => {
 
   it('counts typed copy the stored row holds even when the reader dropped it', () => {
     expect(briefCoversPlatform(brief({}), 'linkedin-ads', new Set(['linkedInCopy']))).toBe(true);
+  });
+});
+
+describe('savedBriefCoversSelection (#7313, rule 1)', () => {
+  const saved = brief({ selectedPlatforms: ['google-ads', 'reddit-ads'], structuredCopy: { google_search: {} }, redditCopy: redditCopy('kubernetes') });
+  it.each<[string, CampaignPlatform[], boolean]>([
+    ['every ticked platform saved', ['google-ads', 'reddit-ads'], true],
+    ['a subset of the saved platforms', ['reddit-ads'], true],
+    ['a ticked platform the brief lacks', ['google-ads', 'linkedin-ads'], false],
+    ['no platform ticked', [], true],
+  ])('%s', (_label, selected, expected) => {
+    expect(savedBriefCoversSelection(saved, new Set(selected))).toBe(expected);
+  });
+});
+
+describe('savedBriefTileSeed (#7313, rule 8)', () => {
+  const selectable = new Set<CampaignPlatform>(['google-ads', 'reddit-ads', 'linkedin-ads']);
+  it.each<[string, CampaignPlatform[] | undefined, CampaignPlatform[] | null]>([
+    ["the saved brief's platforms", ['reddit-ads', 'google-ads'], ['reddit-ads', 'google-ads']],
+    ['without one that can no longer be picked', ['twitter-ads', 'linkedin-ads'], ['linkedin-ads']],
+    ['nothing when none can be picked', ['twitter-ads'], null],
+    ['nothing for a brief that stored none', undefined, null],
+  ])('%s', (_label, platforms, expected) => {
+    expect(savedBriefTileSeed(brief({ selectedPlatforms: platforms }), selectable)).toEqual(expected);
   });
 });
 

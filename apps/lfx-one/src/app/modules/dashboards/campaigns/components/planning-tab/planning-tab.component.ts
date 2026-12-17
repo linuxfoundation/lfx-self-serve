@@ -45,6 +45,8 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   briefCombinedWithSaved,
+  savedBriefCoversSelection,
+  savedBriefTileSeed,
   briefSlugYearCandidates,
   campaignBriefIsEarlierEdition,
   campaignBriefIsOtherEdition,
@@ -697,6 +699,12 @@ export class PlanningTabComponent implements OnInit {
   private hsUtmChosenByOperator = false;
   /** Whether `hsUtm` is the edition match `preselectEditionMatch` chose (#6935), so a corrected year can choose again. */
   private hsUtmAutoMatched = false;
+  /**
+   * Whether the operator clicked a platform tile for this event (#7313, rule 8). Until then a found saved brief starts
+   * the tiles on its platforms (`savedBriefTileSeed`). Only a reset (New Brief) clears it: tiles ticked before the event
+   * url is typed are the operator's choice too.
+   */
+  private platformsChosenByOperator = false;
   protected readonly hsSearching = signal(false);
   protected readonly hsCreating = signal(false);
   /**
@@ -952,6 +960,16 @@ export class PlanningTabComponent implements OnInit {
    * says what was found and leaves the choice.
    */
   protected readonly savedBrief = signal<CampaignBriefOutput | null>(null);
+  /**
+   * The saved brief the Plan tab offers to restore or open (#7313, rule 1): `savedBrief` when it covers every ticked
+   * platform (`savedBriefCoversSelection`), and always on the email planner, which has no tiles. Otherwise null: the
+   * missing platforms are generated and merged into it on Proceed.
+   */
+  protected readonly offeredBrief = computed(() => {
+    const saved = this.savedBrief();
+    if (saved === null || this.isEmailLike()) return saved;
+    return savedBriefCoversSelection(saved, this.selectedPlatforms()) ? saved : null;
+  });
 
   /**
    * Why no brief is on offer, when that is worth saying.
@@ -975,7 +993,7 @@ export class PlanningTabComponent implements OnInit {
    * are set: it is the one that carries an action.
    */
   protected readonly savedBriefAnnouncement = computed(() => {
-    const saved = this.savedBrief();
+    const saved = this.offeredBrief();
     const warning = this.savedBriefWarning();
     if (saved !== null) {
       const name = saved.eventDetails.name || saved.eventDetails.slug;
@@ -1048,7 +1066,14 @@ export class PlanningTabComponent implements OnInit {
   protected readonly reviewSavedBriefAnnouncement = computed(() => {
     // Silent off the review step, where its region stays mounted (see the template), and while editing a saved brief.
     if (this.step() !== 'review' || this.editingExistingBrief()) return '';
-    if (this.savedBrief() === null) return this.savedBriefWarningBlocksSave() ? (this.savedBriefWarning() ?? '') : '';
+    const saved = this.savedBrief();
+    if (saved === null) return this.savedBriefWarningBlocksSave() ? (this.savedBriefWarning() ?? '') : '';
+    // Not offered (#7313, rule 1): the banner only says Proceed adds this brief's platforms to the saved one.
+    if (this.offeredBrief() === null) {
+      const notice = `A saved brief was found for ${saved.eventDetails.name || saved.eventDetails.slug}. Proceeding adds this brief's platforms to it.`;
+      const warning = this.savedBriefWarning();
+      return warning === null ? notice : `${notice} ${warning}`;
+    }
     const announcement = this.savedBriefAnnouncement();
     if (!this.savedBriefBlocksSave()) return announcement;
     // A paid brief is merged into it (#7313); an email brief still can't be saved over it.
@@ -1681,6 +1706,7 @@ export class PlanningTabComponent implements OnInit {
     this.hsManualForm.controls.token.setValue('');
     this.hsUtmChosenByOperator = false;
     this.hsUtmAutoMatched = false;
+    this.platformsChosenByOperator = false;
     this.hsManualError.set(null);
     this.keywords.set([]);
     this.googleCallouts.set([]);
@@ -1733,6 +1759,7 @@ export class PlanningTabComponent implements OnInit {
 
   // === Protected Methods ===
   protected togglePlatform(platformId: CampaignPlatform): void {
+    this.platformsChosenByOperator = true;
     const current = new Set(this.selectedPlatforms());
     if (current.has(platformId)) {
       current.delete(platformId);
@@ -3094,7 +3121,23 @@ export class PlanningTabComponent implements OnInit {
     this.savedBriefReadAt = readAt;
 
     this.savedBriefWarning.set(this.warningFor(result));
+    this.seedTilesFromSavedBrief(result.status === 'loaded' ? result.brief : null);
     this.prefillFromSavedNewsletter(result.status === 'loaded' ? result.brief : null);
+  }
+
+  /**
+   * Start untouched tiles on a found saved brief's platforms (#7313, rule 8). Paid only: the email planner has no tiles.
+   * Only on the input step: the generated-slug lookup answers after Generate, when the tiles already made the brief.
+   */
+  private seedTilesFromSavedBrief(saved: CampaignBriefOutput | null): void {
+    if (saved === null || this.isEmailLike() || this.platformsChosenByOperator || this.step() !== 'input') return;
+    const selectable = new Set(
+      this.platforms()
+        .filter((platform) => !platform.disabled)
+        .map((platform) => platform.id)
+    );
+    const seed = savedBriefTileSeed(saved, selectable);
+    if (seed !== null) this.selectedPlatforms.set(new Set(seed));
   }
 
   /**
