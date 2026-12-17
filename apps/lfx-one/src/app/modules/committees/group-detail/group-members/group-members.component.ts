@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DOCUMENT, TitleCasePipe } from '@angular/common';
+import { _IdGenerator } from '@angular/cdk/a11y';
+import { DatePipe, DOCUMENT, TitleCasePipe } from '@angular/common';
 import { Component, computed, inject, linkedSignal, Signal, signal } from '@angular/core';
 import {
   COMMITTEE_ENGAGEMENT_DEFAULT_WINDOW,
@@ -14,9 +15,11 @@ import {
 import {
   CommitteeMember,
   GroupListFilterChip,
+  GroupInviteRow,
   GroupListToolbarView,
   GroupMemberFilterKey,
   GroupRosterRow,
+  UiTabItem,
   UiTableColumn,
   UiTableSort,
 } from '@lfx-one/shared/interfaces';
@@ -32,6 +35,7 @@ import { UiPaginationComponent } from '@shared/uikit/pagination/pagination.compo
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
+import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
 import { UiTableCellDirective } from '@shared/uikit/table/table-cell.directive';
 import { UiTableComponent } from '@shared/uikit/table/table.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
@@ -41,7 +45,7 @@ import { DialogService } from 'primeng/dynamicdialog';
 
 import { CommitteeMembersComponent } from '../../components/committee-members/committee-members.component';
 import { GroupListToolbarComponent } from '../group-list-toolbar/group-list-toolbar.component';
-import { GroupRosterRowPipe } from './group-roster-row.pipe';
+import { GroupInviteRowPipe, GroupRosterRowPipe } from './group-roster-row.pipe';
 
 /**
  * Members tab of the redesigned group page: the v1 roster logic with the list toolbar, a uikit table and row menus.
@@ -50,9 +54,11 @@ import { GroupRosterRowPipe } from './group-roster-row.pipe';
 @Component({
   selector: 'lfx-group-members',
   imports: [
+    DatePipe,
     TitleCasePipe,
     ConfirmDialogModule,
     GroupListToolbarComponent,
+    GroupInviteRowPipe,
     GroupRosterRowPipe,
     UiBadgeComponent,
     UiButtonComponent,
@@ -67,6 +73,7 @@ import { GroupRosterRowPipe } from './group-roster-row.pipe';
     UiSkeletonComponent,
     UiTableCellDirective,
     UiTableComponent,
+    UiTabsComponent,
     UiTooltipDirective,
   ],
   providers: [ConfirmationService, DialogService],
@@ -75,8 +82,15 @@ import { GroupRosterRowPipe } from './group-roster-row.pipe';
 })
 export class GroupMembersComponent extends CommitteeMembersComponent {
   private readonly document = inject(DOCUMENT);
+  protected readonly tabsId = inject(_IdGenerator).getId('lfx-group-members-');
 
   protected readonly pageSize = GROUP_MEMBERS_PAGE_SIZE;
+  protected readonly inviteColumns: UiTableColumn[] = [
+    { key: 'email', header: 'Email' },
+    { key: 'status', header: 'Status', minWidth: '180px' },
+    { key: 'invited', header: 'Invited' },
+    { key: 'actions', header: '', width: '48px', align: 'end' },
+  ];
   protected readonly windowOptions = COMMITTEE_ENGAGEMENT_WINDOW_OPTIONS;
   /** What the search field shows; the inherited form holds the debounced copy. */
   protected readonly searchText = signal('');
@@ -86,15 +100,31 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
     // No counts while the roster loads, so the switch never reads 0.
     this.chipConfig().map((chip) => ({ value: chip.key, label: chip.label, count: this.membersLoading() ? undefined : chip.count }))
   );
+  protected readonly memberTabs: Signal<UiTabItem[]> = computed(() => [
+    { value: 'all', label: 'Members', count: this.membersLoading() ? undefined : this.members().length },
+    { value: 'pending', label: 'Pending', count: this.invitesLoading() ? undefined : this.invites().length },
+  ]);
+  protected readonly inviteRows: Signal<GroupInviteRow[]> = this.initInviteRows();
+  /** The shown group's uid; a refresh of the same group doesn't change it, so pages stay put. */
+  private readonly groupUid: Signal<string | undefined> = computed(() => this.committee()?.uid);
+  /** Back to the first page when another group loads. */
+  protected readonly invitePage = linkedSignal({ source: () => this.groupUid(), computation: () => 0 });
+  protected readonly invitePageRows: Signal<GroupInviteRow[]> = computed(() => {
+    const rows = this.inviteRows();
+    const last = Math.max(0, Math.ceil(rows.length / this.pageSize) - 1);
+    const start = Math.min(this.invitePage(), last) * this.pageSize;
+    return rows.slice(start, start + this.pageSize);
+  });
   protected readonly columns: Signal<UiTableColumn[]> = this.initColumns();
   protected readonly tableSort: Signal<UiTableSort | null> = computed(() => {
     const sort = this.effectiveSort();
     return sort ? { key: sort.field, direction: sort.direction } : null;
   });
   protected readonly rosterRows: Signal<GroupRosterRow[]> = this.initRosterRows();
-  /** Back to the first page whenever the view, search, filters, period or sort change. */
+  /** Back to the first page whenever the group, view, search, filters, period or sort change. */
   protected readonly page = linkedSignal({
     source: () => [
+      this.groupUid(),
       this.memberFilterChip(),
       this.searchTerm(),
       this.roleFilter(),
@@ -169,6 +199,25 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
   protected remove(member: CommitteeMember): void {
     this.selectedMember.set(member);
     this.deleteMember();
+  }
+
+  private initInviteRows(): Signal<GroupInviteRow[]> {
+    return computed(() => {
+      const expiry = this.inviteExpiryByUid();
+      return this.invites().map((invite) => {
+        const state = expiry.get(invite.uid);
+        const inviter = invite.inviter?.name?.trim() || invite.inviter?.username?.trim() || '';
+        return {
+          uid: invite.uid,
+          invite,
+          email: invite.invitee_email,
+          invitedBy: inviter ? `Invited by ${inviter}` : '',
+          expired: !!state?.expired,
+          expiryText: state?.text ?? '',
+          createdAt: invite.created_at,
+        };
+      });
+    });
   }
 
   private initColumns(): Signal<UiTableColumn[]> {

@@ -1693,3 +1693,16 @@ export interface GroupRosterRow extends Record<string, unknown> {
   permission: string;
   permissionTone: UiTone;
 }
+
+/** Row of the redesigned group Members tab's Pending invitations table, precomputed for the template. */
+export interface GroupInviteRow extends Record<string, unknown> {
+  uid: string;
+  invite: CommitteeInvite;
+  email: string;
+  /** "Invited by …", or empty when the inviter isn't recorded. */
+  invitedBy: string;
+  expired: boolean;
+  /** "Expires …", "Expired …" or "No expiration". */
+  expiryText: string;
+  createdAt: string;
+}
