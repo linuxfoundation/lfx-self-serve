@@ -135,6 +135,17 @@
                   >
                 }
               }
+              @if (hasMenu()) {
+                <lfx-ui-button
+                  variant="secondary"
+                  icon="fa-light fa-ellipsis"
+                  iconOnly
+                  ariaLabel="More actions"
+                  [menu]="actionsMenu"
+                  menuAlign="end"
+                  [loading]="joiningOrLeaving()"
+                  data-testid="group-detail-menu-trigger" />
+              }
             </div>
           </div>
 
@@ -356,6 +367,27 @@
   }
 </div>
 
+<ng-template #actionsMenu>
+  <lfx-ui-menu ariaLabel="Group actions" data-testid="group-detail-menu">
+    @if (editLink()) {
+      <lfx-ui-menu-item icon="fa-light fa-gear" (triggered)="openGroupSettings()" data-testid="group-detail-menu-settings">Group settings</lfx-ui-menu-item>
+    }
+    @if (canLeave()) {
+      <lfx-ui-menu-item icon="fa-light fa-arrow-right-from-bracket" (triggered)="confirmLeave()" data-testid="group-detail-menu-leave"
+        >Leave group</lfx-ui-menu-item
+      >
+    }
+    @if (canEdit()) {
+      @if (editLink() || canLeave()) {
+        <lfx-ui-menu-separator />
+      }
+      <lfx-ui-menu-item variant="danger" icon="fa-light fa-trash" (triggered)="confirmDelete()" data-testid="group-detail-menu-delete"
+        >Delete group</lfx-ui-menu-item
+      >
+    }
+  </lfx-ui-menu>
+</ng-template>
+
 <ng-template #errorState>
   @switch (errorType()) {
     @case ('access-denied') {
@@ -454,4 +486,47 @@
       </lfx-ui-empty-state>
     }
   }
+</ng-template>
+
+<ng-template #leaveDialog let-ref="dialogRef">
+  <lfx-ui-modal heading="Leave Group" closable data-testid="group-detail-leave-dialog">
+    <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700">
+      You'll stop receiving this group's meetings, votes, surveys and mailing list messages. To rejoin later, you may need a new invitation or an approved
+      application.
+    </p>
+    <ng-container modalActions>
+      <lfx-ui-button data-autofocus variant="secondary" (click)="ref.close()" data-testid="group-detail-leave-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button variant="danger" icon="fa-light fa-arrow-right-from-bracket" (click)="leave()" data-testid="group-detail-leave-confirm"
+        >Leave Group</lfx-ui-button
+      >
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>
+
+<ng-template #deleteDialog let-ref="dialogRef">
+  <lfx-ui-modal heading="Delete Group" closable data-testid="group-detail-delete-dialog">
+    <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700">
+      Are you sure you want to permanently delete <strong class="font-semibold text-gray-900">{{ committee()?.name }}</strong
+      >? This will remove all associated meetings, votes, surveys, and member records. This action cannot be undone.
+    </p>
+    <lfx-ui-input
+      data-autofocus
+      [label]="'Type ' + committee()?.name + ' to confirm'"
+      autocomplete="off"
+      [disabled]="deleting()"
+      [(value)]="deleteName"
+      data-testid="group-detail-delete-name" />
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" [disabled]="deleting()" (click)="ref.close()" data-testid="group-detail-delete-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button
+        variant="danger"
+        icon="fa-light fa-trash"
+        [disabled]="!deleteMatches()"
+        [loading]="deleting()"
+        (click)="delete()"
+        data-testid="group-detail-delete-confirm"
+        >Delete Group</lfx-ui-button
+      >
+    </ng-container>
+  </lfx-ui-modal>
 </ng-template>

@@ -19,10 +19,12 @@ import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
 import { SurveyService } from '@services/survey.service';
 import { UserService } from '@services/user.service';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
+import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { VoteService } from '@services/vote.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, EMPTY, of, Subject } from 'rxjs';
+import { BehaviorSubject, EMPTY, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupDetailComponent } from './group-detail.component';
@@ -31,11 +33,18 @@ interface GroupDetailState {
   tabItems: () => UiTabItem[];
   typeBadge: () => GroupDetailTypeBadge | null;
   roleTooltipText: () => string;
+  hasMenu: () => boolean;
+  canLeave: () => boolean;
+  deleteName: { set: (value: string) => void };
+  delete: () => void;
 }
 
 /** State-only: builds the page in an injection context, without rendering the v1 tabs it embeds. */
 describe('GroupDetailComponent', () => {
   let current: Committee;
+  let deleteCommittee: ReturnType<typeof vi.fn>;
+  let navigate: ReturnType<typeof vi.fn>;
+  let showToast: ReturnType<typeof vi.fn>;
 
   const base = {
     uid: 'group-1',
@@ -56,6 +65,10 @@ describe('GroupDetailComponent', () => {
   const state = (component: GroupDetailComponent): GroupDetailState => component as unknown as GroupDetailState;
 
   beforeEach(() => {
+    deleteCommittee = vi.fn(() => of(undefined));
+    navigate = vi.fn(() => Promise.resolve(true));
+    showToast = vi.fn();
+
     TestBed.configureTestingModule({
       providers: [
         MeetingComposerService,
@@ -68,7 +81,7 @@ describe('GroupDetailComponent', () => {
           useValue: {
             url: '/groups/group-1',
             events: EMPTY,
-            navigate: vi.fn(),
+            navigate,
             getCurrentNavigation: vi.fn(() => null),
             parseUrl: vi.fn(() => ({ queryParams: {} })),
           },
@@ -84,6 +97,7 @@ describe('GroupDetailComponent', () => {
             getMyApplication: vi.fn(() => of(null)),
             getCommitteeEngagement: vi.fn(() => of(null)),
             getChildCommittees: vi.fn(() => of([])),
+            deleteCommittee,
           },
         },
         { provide: MeetingService, useValue: { getMeetingsByCommittee: vi.fn(() => of([])) } },
@@ -123,6 +137,8 @@ describe('GroupDetailComponent', () => {
         },
         { provide: InvitationAcceptFlowService, useValue: { resolveCurrentEmployer: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { providerReady: signal(true), getBooleanFlag: () => signal(false) } },
+        { provide: UiModalService, useValue: { open: vi.fn() } },
+        { provide: UiToastService, useValue: { show: showToast } },
       ],
     });
   });
@@ -142,5 +158,37 @@ describe('GroupDetailComponent', () => {
 
   it('lists the role tooltip bullets one per line', () => {
     expect(state(create()).roleTooltipText()).toBe('• Attend meetings and view discussions\n• Participate in votes and surveys\n• Access member-only content');
+  });
+
+  it('offers the menu to members and managers only', () => {
+    expect(state(create()).canLeave()).toBe(true);
+    expect(state(create()).hasMenu()).toBe(true);
+    expect(state(create({ my_role: undefined })).hasMenu()).toBe(false);
+    expect(state(create({ my_role: undefined, writer: true })).hasMenu()).toBe(true);
+  });
+
+  it('deletes only once the typed name matches, then goes back to the list', () => {
+    const page = state(create({ writer: true }));
+
+    page.deleteName.set('Technical');
+    page.delete();
+    expect(deleteCommittee).not.toHaveBeenCalled();
+
+    page.deleteName.set('Technical Steering ');
+    page.delete();
+    expect(deleteCommittee).toHaveBeenCalledWith('group-1');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Group deleted' }));
+    expect(navigate).toHaveBeenCalled();
+  });
+
+  it('keeps the page and reports a failed delete', () => {
+    deleteCommittee.mockReturnValue(throwError(() => new Error('nope')));
+    const page = state(create({ writer: true }));
+
+    page.deleteName.set('Technical Steering');
+    page.delete();
+
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error', message: 'Unable to Delete' }));
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

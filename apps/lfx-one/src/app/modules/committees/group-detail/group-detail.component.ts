@@ -1,19 +1,29 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, inject, Signal, signal } from '@angular/core';
+import { afterNextRender, Component, computed, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import { Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
 import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUP_DETAIL_TABS, IMPERSONATION_BANNER_HEIGHT_PX } from '@lfx-one/shared/constants';
 import { CommitteeTab, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
 import { getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { InvitationSubtextPipe } from '@pipes/invitation-subtext.pipe';
 import { JoinModeLabelPipe } from '@pipes/join-mode-label.pipe';
+import { CommitteeService } from '@services/committee.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
+import { UiInputComponent } from '@shared/uikit/input/input.component';
+import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
+import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
+import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
+import { UiModalComponent } from '@shared/uikit/modal/modal.component';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
 import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
+import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { RouteLoadingComponent } from '@components/loading/route-loading.component';
 import { UserService } from '@services/user.service';
@@ -32,7 +42,7 @@ import { CommitteeSurveysComponent } from '../components/committee-surveys/commi
 import { CommitteeVotesComponent } from '../components/committee-votes/committee-votes.component';
 
 /**
- * The redesigned group page behind `GROUPS_REDESIGN_FLAG`: header, badges and tabs over the legacy page's data,
+ * The redesigned group page behind `GROUPS_REDESIGN_FLAG`: header, badges, tabs and "…" menu over the legacy page's data,
  * access and join flows, which it inherits. The v1 tab components render as the tab content until each tab is redesigned.
  */
 @Component({
@@ -47,6 +57,11 @@ import { CommitteeVotesComponent } from '../components/committee-votes/committee
     UiBadgeComponent,
     UiButtonComponent,
     UiEmptyStateComponent,
+    UiInputComponent,
+    UiMenuComponent,
+    UiMenuItemComponent,
+    UiMenuSeparatorComponent,
+    UiModalComponent,
     UiSpinnerComponent,
     UiTabsComponent,
     UiTooltipDirective,
@@ -70,7 +85,14 @@ import { CommitteeVotesComponent } from '../components/committee-votes/committee
   },
 })
 export class GroupDetailComponent extends CommitteeViewComponent {
+  private readonly groupService = inject(CommitteeService);
+  private readonly navigator = inject(Router);
+  private readonly modal = inject(UiModalService);
+  private readonly uiToast = inject(UiToastService);
   private readonly viewer = inject(UserService);
+  private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
+  private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
+  private dialogRef: DialogRef | null = null;
 
   protected readonly idPrefix = 'group-detail';
   /** Where the sticky header stops: below the mobile menu bar and impersonation banner. */
@@ -79,6 +101,12 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly scrolled = signal(false);
   /** The sticky header cancels the column's top padding only when no banner or notice sits above it. */
   protected readonly headerFirst: Signal<boolean> = computed(() => !this.pendingInvitation() && !(this.fromMeLens && this.committee()?.project_name));
+  protected readonly deleting = signal(false);
+  /** The name typed in the delete confirmation. */
+  protected readonly deleteName = signal('');
+  protected readonly deleteMatches: Signal<boolean> = computed(() => this.deleteName().trim() === this.committee()?.name);
+  protected readonly canLeave: Signal<boolean> = computed(() => this.myRole() !== null && !this.myRoleLoading());
+  protected readonly hasMenu: Signal<boolean> = computed(() => !!this.editLink() || this.canLeave() || this.canEdit());
   protected readonly typeBadge: Signal<GroupDetailTypeBadge | null> = this.initTypeBadge();
   /** The role tooltip's bullets, one per line. */
   protected readonly roleTooltipText: Signal<string> = computed(() => (this.membershipTooltip()?.bullets ?? []).map((b) => `• ${b}`).join('\n'));
@@ -91,6 +119,49 @@ export class GroupDetailComponent extends CommitteeViewComponent {
 
   protected onTabChange(value: string): void {
     this.activeTab.set(value as CommitteeTab);
+  }
+
+  protected openGroupSettings(): void {
+    const edit = this.editLink();
+    if (edit) void this.navigator.navigate(edit.commands, { queryParams: edit.queryParams });
+  }
+
+  protected confirmLeave(): void {
+    this.dialogRef = this.modal.open(this.leaveDialog(), { role: 'alertdialog', describedBy: true, autoFocus: '[data-autofocus] button' });
+  }
+
+  /** The legacy leave flow keeps its toasts and post-leave refresh; the menu trigger shows its progress. */
+  protected leave(): void {
+    this.dialogRef?.close();
+    this.handleLeaveRequest();
+  }
+
+  protected confirmDelete(): void {
+    this.deleteName.set('');
+    this.dialogRef = this.modal.open(
+      this.deleteDialog(),
+      { role: 'alertdialog', describedBy: true, autoFocus: '[data-autofocus] input' },
+      { closePredicate: () => !this.deleting() }
+    );
+  }
+
+  protected delete(): void {
+    const committee = this.committee();
+    if (!committee || this.deleting() || !this.deleteMatches()) return;
+    const ref = this.dialogRef;
+    this.deleting.set(true);
+    this.groupService.deleteCommittee(committee.uid).subscribe({
+      next: () => {
+        this.deleting.set(false);
+        ref?.close();
+        this.uiToast.show({ variant: 'dark', message: 'Group deleted', description: `"${committee.name}" and its data were permanently deleted.` });
+        this.goBack();
+      },
+      error: () => {
+        this.deleting.set(false);
+        this.uiToast.show({ variant: 'error', message: 'Unable to Delete', description: 'Failed to delete group. Please try again.' });
+      },
+    });
   }
 
   protected measure(): void {
