@@ -142,7 +142,11 @@ export class VoteController {
       const unsupported = Object.keys(req.query).find((key) => key !== 'uid');
       if (unsupported) throw ServiceValidationError.forField(unsupported, 'Unsupported outcomes parameter', context);
       const { uid } = req.query;
-      const values = typeof uid === 'string' ? [uid] : uid;
+      // Express's `qs` parser turns more than 20 repeated keys into an index-keyed object ({ 0: 'a', 1: 'b', ... }), not an array
+      let values: unknown = uid;
+      if (typeof uid === 'string') values = [uid];
+      else if (uid && typeof uid === 'object' && !Array.isArray(uid) && Object.keys(uid).every((key, index) => key === String(index)))
+        values = Object.values(uid);
       if (
         !Array.isArray(values) ||
         values.length === 0 ||

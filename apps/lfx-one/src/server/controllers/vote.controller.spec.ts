@@ -1,7 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import express from 'express';
 import type { Request, Response } from 'express';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -341,7 +344,8 @@ describe('VoteController list outcomes (#6221)', () => {
     { uid: 'x'.repeat(129) },
     { uid: [] },
     { uid: ['valid', ' '] },
-    { uid: { 0: 'valid' } },
+    { uid: { a: 'valid' } },
+    { uid: { 1: 'valid' } },
     { uid: Array.from({ length: 51 }, (_, i) => `vote-${i}`) },
     { uid: 'valid', status: 'ended' },
     { uids: 'valid' },
@@ -370,6 +374,24 @@ describe('VoteController list outcomes (#6221)', () => {
       state_counts: { final: 1, held: 0, unavailable: 0 },
     });
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([21, 25, 50])('accepts %i repeated uid keys as parsed by the real Express query parser', async (count) => {
+    const ids = Array.from({ length: count }, (_, i) => `vote-${i}`);
+    getVoteOutcomes.mockResolvedValue({ outcomes: [] });
+    const app = express();
+    app.get('/outcomes', (req, response, nextFn) => controller.getVoteOutcomes(req, response, nextFn));
+    const server = await new Promise<Server>((resolve) => {
+      const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+    });
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${port}/outcomes?${ids.map((id) => `uid=${id}`).join('&')}`);
+      expect(response.status).toBe(200);
+      expect(getVoteOutcomes).toHaveBeenCalledWith(expect.anything(), ids);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   it('propagates a service failure via next(error)', async () => {

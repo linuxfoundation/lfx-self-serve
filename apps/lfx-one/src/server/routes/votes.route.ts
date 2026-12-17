@@ -5,7 +5,7 @@ import { Router } from 'express';
 
 import { VoteController } from '../controllers/vote.controller';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
-import { voteWriteRateLimiter } from '../middleware/rate-limit.middleware';
+import { voteOutcomesRateLimiter, voteWriteRateLimiter } from '../middleware/rate-limit.middleware';
 
 const router = Router();
 
@@ -30,7 +30,7 @@ router.get('/summary', (req, res, next) => voteController.getVotesSummary(req, r
 router.get('/status-counts', (req, res, next) => voteController.getVoteStatusCounts(req, res, next));
 
 // GET /votes/outcomes - compact outcomes of closed votes for the redesigned list (#6221, must precede /:uid)
-router.get('/outcomes', (req, res, next) => voteController.getVoteOutcomes(req, res, next));
+router.get('/outcomes', voteOutcomesRateLimiter, (req, res, next) => voteController.getVoteOutcomes(req, res, next));
 
 // GET /votes/my-votes - get votes the current user has been invited to
 router.get('/my-votes', (req, res, next) => voteController.getMyVotes(req, res, next));
