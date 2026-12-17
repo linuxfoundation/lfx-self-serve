@@ -34,7 +34,7 @@ Check the Events page regularly for new events. Contact your project administrat
 
 ## How do I request a visa support letter?
 
-Open the [**Visa Letters**](../visa-letters/) tab on the Events page and select **New Letter Application**. You can request a letter only for an event you are registered for. See [Request a Visa Support Letter](../visa-letters/).
+Open the [**Visa Letters**](../visa-letters/) tab on the Events page and select **New Letter Application**. You can request a letter only for an event you are registered to attend in person. See [Request a Visa Support Letter](../visa-letters/).
 
 ## How do I apply for travel funding?
 
@@ -44,7 +44,7 @@ Open the [**Travel Funding**](../travel-funding/) tab on the Events page and sel
 
 The **Choose an Event** step depends on what you are applying for:
 
-- **Visa letters** — lists only upcoming events you have registered for with the email address you use to sign in to LFX. Your registration must be accepted, and the event must offer visa letters.
+- **Visa letters** — lists only upcoming events you have registered for with the email address you use to sign in to LFX. Your registration must be accepted and in person, and the event must offer visa letters. A virtual registration, including one for a hybrid event, isn't listed.
 - **Travel funding** — lists every event that offers travel funding and is still accepting applications, whether or not you are registered, followed by a standing community option for events outside the Linux Foundation calendar. If an event is missing, its travel fund application deadline may have passed.
 
 For a visa letter, if you registered recently, wait: a new registration can take 24 to 48 hours to appear in your Events list and in the visa letter **Choose an Event** list. This wait doesn't apply to travel funding, whose list doesn't depend on registration. If your visa letter event is still missing after that, check that you registered with the same email address, or contact the event team using the contact information on the event's website.
