@@ -1507,6 +1507,19 @@ export interface EditChairsDialogResult {
 
 export type CommitteeTab = 'overview' | 'about' | 'members' | 'votes' | 'meetings' | 'surveys' | 'documents' | 'settings';
 
+/** Label and Font Awesome icon of a tab on the redesigned group page. */
+export interface GroupDetailTabDisplay {
+  label: string;
+  icon: string;
+}
+
+/** The group's own type as a badge in the redesigned group page header. */
+export interface GroupDetailTypeBadge {
+  label: string;
+  icon: string;
+  tone: UiTone;
+}
+
 /** Configuration entry for a committee view tab. Visibility and badge are closures so each consumer can wire its own signals/state. */
 export interface TabConfigEntry {
   key: CommitteeTab;

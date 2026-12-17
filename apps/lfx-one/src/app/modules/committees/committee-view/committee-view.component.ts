@@ -514,40 +514,45 @@ export class CommitteeViewComponent {
     return { label: 'Not a Member', severity: 'secondary', icon: 'fa-light fa-user' };
   });
 
-  /** HTML tooltip content explaining what the current membership role allows. */
-  public membershipTooltipHtml: Signal<string> = computed(() => {
+  /** What the current membership role allows, as a title and bullets. Null while loading. */
+  public membershipTooltip: Signal<{ title: string; bullets: string[] } | null> = computed(() => {
     const status = this.membershipStatus();
-    if (!status) return '';
+    if (!status) return null;
     const { label } = status;
     switch (label) {
       case 'Manager':
-        return buildTooltipHtml('Manager', [
-          'Manage group members and their roles',
-          'Edit group settings and information',
-          'Create and manage meetings',
-          'Full access to all group content',
-        ]);
+        return {
+          title: label,
+          bullets: [
+            'Manage group members and their roles',
+            'Edit group settings and information',
+            'Create and manage meetings',
+            'Full access to all group content',
+          ],
+        };
       case 'Auditor':
-        return buildTooltipHtml('Auditor', [
-          'View all group content and discussions',
-          'Access the full member roster',
-          'Cannot modify settings or manage members',
-        ]);
+        return {
+          title: label,
+          bullets: ['View all group content and discussions', 'Access the full member roster', 'Cannot modify settings or manage members'],
+        };
       case 'Application Pending':
-        return buildTooltipHtml('Application Pending', ['Your request to join is under review', 'You will be notified when approved or declined']);
+        return { title: label, bullets: ['Your request to join is under review', 'You will be notified when approved or declined'] };
       case 'Not a Member':
-        return buildTooltipHtml('Not a Member', ['Join this group to access member-only content', 'Participate in meetings, votes, and discussions']);
+        return { title: label, bullets: ['Join this group to access member-only content', 'Participate in meetings, votes, and discussions'] };
       default: {
         const roleDesc = ROLE_DESCRIPTIONS[label];
-        const bullets = [
-          ...(roleDesc ? [roleDesc] : []),
-          'Attend meetings and view discussions',
-          'Participate in votes and surveys',
-          'Access member-only content',
-        ];
-        return buildTooltipHtml(label, bullets);
+        return {
+          title: label,
+          bullets: [...(roleDesc ? [roleDesc] : []), 'Attend meetings and view discussions', 'Participate in votes and surveys', 'Access member-only content'],
+        };
       }
     }
+  });
+
+  /** HTML tooltip content explaining what the current membership role allows. */
+  public membershipTooltipHtml: Signal<string> = computed(() => {
+    const tooltip = this.membershipTooltip();
+    return tooltip ? buildTooltipHtml(tooltip.title, tooltip.bullets) : '';
   });
 
   public hasChannels: Signal<boolean> = computed(() => {

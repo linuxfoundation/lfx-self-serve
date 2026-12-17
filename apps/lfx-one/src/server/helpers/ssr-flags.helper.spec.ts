@@ -41,7 +41,6 @@ describe('resolveSsrFlags', () => {
     '/meetings',
     '/meetings/create',
     '/meetings/123/details',
-    '/groups/123',
     '/groups',
     '/project/groups/create',
     '/project/meetings/create',
@@ -73,6 +72,17 @@ describe('resolveSsrFlags', () => {
 
     expect(await resolveSsrFlags(req, user)).toEqual({ groupsRedesign: true });
     expect(isFlagEnabled).toHaveBeenCalledExactlyOnceWith(req, GROUPS_REDESIGN_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
+  });
+
+  it.each(['/groups/group-1', '/project/groups/group-1?project=synthetic', '/foundation/groups/group-1'])(
+    'evaluates the groups redesign flag for the group page %s',
+    async (path) => {
+      expect(await resolveSsrFlags(request(path), user)).toEqual({ groupsRedesign: true });
+    }
+  );
+
+  it.each(['/groups/create', '/project/groups/create', '/groups/group-1/edit'])('asks for no flag on %s', async (path) => {
+    expect(await resolveSsrFlags(request(path), user)).toEqual({});
   });
 
   it.each(['/project/votes?project=synthetic', '/foundation/votes'])('evaluates the votes redesign flag for %s with the browser context', async (path) => {
@@ -117,7 +127,7 @@ describe('resolveSsrFlags', () => {
   });
 
   it('skips other pages for signed-out visitors', async () => {
-    expect(await resolveSsrFlags(request('/groups/123'), null)).toEqual({});
+    expect(await resolveSsrFlags(request('/votes/123'), null)).toEqual({});
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
 

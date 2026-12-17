@@ -4,6 +4,7 @@
 import { Routes } from '@angular/router';
 import { COMMITTEE_LABEL } from '@lfx-one/shared/constants';
 import { authGuard } from '@shared/guards/auth.guard';
+import { groupPageRedesignGuard } from '@shared/guards/group-page-redesign.guard';
 import { writerGuard } from '@shared/guards/writer.guard';
 
 export const COMMITTEE_ROUTES: Routes = [
@@ -19,6 +20,14 @@ export const COMMITTEE_ROUTES: Routes = [
     loadComponent: () => import('./committee-manage/committee-manage.component').then((m) => m.CommitteeManageComponent),
     canActivate: [authGuard, writerGuard],
     data: { writeFeature: 'committees' },
+  },
+  // Paired by path: the redesigned page when `groupPageRedesignGuard` matches, else the legacy page below.
+  {
+    path: ':id',
+    title: COMMITTEE_LABEL.singular,
+    canMatch: [groupPageRedesignGuard],
+    loadComponent: () => import('./group-detail/group-detail.component').then((m) => m.GroupDetailComponent),
+    canActivate: [authGuard],
   },
   {
     path: ':id',
