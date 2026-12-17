@@ -2499,6 +2499,8 @@ export interface PublicCalendarMeeting {
   recurrence: MeetingRecurrence | null;
   /** Agenda; only on live-series rows of non-restricted meetings, matching `GET /public/api/meetings/:id` */
   description?: string;
+  /** RFC3339 start of the next upcoming occurrence with schedule edits applied; live-series rows only. Anchors date expansion when `occurrences` is empty. */
+  next_occurrence_start_time?: string;
   /** Occurrence timestamps and status only — no titles, descriptions, or registrant counts; see `isMeetingOccurrenceCancelled` for cancelled ones */
   occurrences?: MeetingOccurrenceSummary[];
   /** Cancelled occurrence IDs from the live series (10-digit Unix-second keys) */
