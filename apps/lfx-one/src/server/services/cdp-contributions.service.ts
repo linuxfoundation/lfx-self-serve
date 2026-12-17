@@ -19,11 +19,12 @@ const OPERATION = 'get_cdp_contributions';
 
 /**
  * The Company Lens Code Contributions page of a CDP company (lfx-self-serve#6612): the account page's reads over the
- * company's CDP tables, with no person-level read. A project is shown only when the caller passes `project#viewer` on it,
+ * company's CDP tables. The Commits feed is read (committer name and username, no photo or email); the employee filter
+ * options are not. A project is shown only when the caller passes `project#viewer` on it,
  * checked in one strict batch per request; a project the CDP Projects page lists outside the LF (`IS_OUTSIDE_LF`) has no
  * LFX project to check, so it is shown when no v2 project has its slug. Anything else, an unclassified project included,
  * needs `project#viewer`. Every read keeps only the projects that passed (an allowlist, never a list of the ones left
- * out), so a project the tables gained after this check, or a row with no slug, counts nowhere on the page, and the
+ * out), so a project the tables gained after this check, or a row with a blank slug, counts nowhere on the page, and the
  * cards, the table and the filter options agree. An authorizer failure answers 503 `SECTION_COULD_NOT_VERIFY`, a failed or not-yet-built table 503
  * `SECTION_COULD_NOT_LOAD`.
  */
@@ -38,7 +39,7 @@ export class CdpContributionsService {
   ): Promise<CdpCompanyServiceResult<OrgContributionsResponse>> {
     let projects: CdpContributionsProjectRow[];
     try {
-      projects = (await this.contributions.getCdpProjectSlugs(company.cdpId)).filter((row) => !!row.PROJECT_SLUG);
+      projects = (await this.contributions.getCdpProjectSlugs(company.cdpId)).filter((row) => !!row.PROJECT_SLUG?.trim());
     } catch (error) {
       logger.warning(req, OPERATION, 'CDP Code Contributions projects read failed', { err: error });
       return couldNotLoad();

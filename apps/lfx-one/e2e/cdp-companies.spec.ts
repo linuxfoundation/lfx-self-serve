@@ -814,7 +814,8 @@ test.describe('CDP companies — reduced page', () => {
     for (const commit of contributionsBody.commits) {
       expect(commit.committerAvatarUrl).toBeNull();
       expect(commit.committerName ?? '').not.toContain('@');
-      expect(commit.message ?? '').not.toMatch(/[^<>\s]@[^<>\s]/);
+      // An '@' right after a character that does not open a mention is an address; an @mention, alone or bracketed, is kept.
+      expect(commit.message ?? '').not.toMatch(/[^\][(){}<>"'`\s]@[^<>\s]/);
     }
     const refused = await page.request.get(`${contributionsUrl}?employees=someone`, { failOnStatusCode: false });
     expect(refused.status()).toBe(400);

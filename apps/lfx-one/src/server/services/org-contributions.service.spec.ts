@@ -19,6 +19,7 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/org-team-members.utils')),
   ...(await import('../../../../../packages/shared/src/utils/github-url.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-scope.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/object.utils')),
 }));
 vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => ({ execute }) } }));
 vi.mock('./valkey.service', () => ({ withOrgCache }));
@@ -866,6 +867,26 @@ describe('OrgContributionsService — CDP company (lfx-self-serve#6612)', () => 
       expect(call.binds).toEqual(expect.arrayContaining([CDP_ID, 'cilium', 'envoy']));
     }
     expect(resolveOrgScope).not.toHaveBeenCalled();
+  });
+
+  it('applies no team-member filter: the CDP tables already leave team members out', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpContributions(CDP_ID, query({ metric: 'code', teamMembers: 'exclude' }), ['envoy']);
+
+    for (const call of calls()) {
+      expect(call.sql).not.toContain('is_cdp_team_member');
+      expect(call.sql).not.toMatch(/first_non_team/i);
+    }
+  });
+
+  it('lists only non-blank slugs, counting an unclassified row as not outside the LF', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpProjectSlugs(CDP_ID);
+
+    const [{ sql, binds }] = calls();
+    expect(sql).toContain('BOOLAND_AGG(COALESCE(is_outside_lf, FALSE))');
+    expect(sql).toContain("NULLIF(TRIM(project_slug), '') IS NOT NULL");
+    expect(binds).toEqual([CDP_ID]);
   });
 
   it('reads nothing for an empty allowlist', async () => {

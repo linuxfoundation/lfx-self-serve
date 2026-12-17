@@ -67,6 +67,19 @@ describe('CdpContributionsService project access', () => {
     expect(getCdpContributions).toHaveBeenCalledWith(COMPANY.cdpId, QUERY, []);
   });
 
+  it('never checks or allows a blank project slug', async () => {
+    getCdpProjectSlugs.mockResolvedValue([
+      { PROJECT_SLUG: ' ', IS_OUTSIDE_LF: true },
+      { PROJECT_SLUG: 'posthog', IS_OUTSIDE_LF: true },
+    ]);
+    projectViewAccess.mockResolvedValue({ viewable: new Set(), unresolved: new Set([' ', 'posthog']) });
+
+    await new CdpContributionsService().getContributions(req, COMPANY, QUERY);
+
+    expect(projectViewAccess).toHaveBeenCalledWith(req, ['posthog']);
+    expect(getCdpContributions).toHaveBeenCalledWith(COMPANY.cdpId, QUERY, ['posthog']);
+  });
+
   it('answers SECTION_COULD_NOT_VERIFY when the viewer check fails, reading no counts', async () => {
     getCdpProjectSlugs.mockResolvedValue([{ PROJECT_SLUG: 'kubernetes', IS_OUTSIDE_LF: false }]);
     projectViewAccess.mockRejectedValue(new Error('authorizer unavailable'));

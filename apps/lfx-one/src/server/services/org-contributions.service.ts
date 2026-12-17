@@ -171,14 +171,15 @@ export class OrgContributionsService {
    * CDP commit table holds the People name and key, no email or photo); the employee options are never run, so the page
    * offers no employee filter. Every read keeps only the listed projects,
    * so a project the tables gained after the caller's check never shows. The company is one crowd.dev organization whose
-   * tables hold only the activity LFX Insights counts, CDP team members left out, so the organization scope is `all`.
+   * tables hold only the activity LFX Insights counts, CDP team members left out, so the organization scope is `all` and
+   * the team-member filter `include`: neither has anything to narrow.
    */
   public async getCdpContributions(cdpId: string, requested: OrgContributionsQuery, allowedSlugs: readonly string[]): Promise<OrgContributionsResponse> {
-    const query: OrgContributionsQuery = { ...requested, orgScope: 'all' };
+    const query: OrgContributionsQuery = { ...requested, orgScope: 'all', teamMembers: 'include' };
     const allowed = [...new Set(allowedSlugs)].sort();
     const raw = await withOrgCache(
       cdpId,
-      `cdp-contributions:v3:${contributionsSignature(query)}:${createHash('sha256').update(JSON.stringify(allowed), 'utf8').digest('hex')}`,
+      `cdp-contributions:v4:${contributionsSignature(query)}:${createHash('sha256').update(JSON.stringify(allowed), 'utf8').digest('hex')}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       () => this.readContributionsRaw([{ scope: 'all', accounts: [cdpId] }], query, 'commits', [cdpId], allowed),
       isContributionsRaw,
@@ -187,17 +188,20 @@ export class OrgContributionsService {
     return toResponse(cdpId, query, raw, null);
   }
 
-  /** Every project slug a CDP company's code rows name, and whether the CDP Projects page lists it outside the LF; one entry per company. */
+  /**
+   * Every non-blank project slug a CDP company's code rows name, and whether the CDP Projects page lists it outside the
+   * LF on every row (an unclassified row counts as not outside, so a mixed slug needs `project#viewer`); one entry per company.
+   */
   public getCdpProjectSlugs(cdpId: string): Promise<CdpContributionsProjectRow[]> {
     return withOrgCache(
       cdpId,
-      'cdp-contributions-projects:v1',
+      'cdp-contributions-projects:v2',
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         const sql = `
-          SELECT project_slug AS PROJECT_SLUG, BOOLAND_AGG(is_outside_lf) AS IS_OUTSIDE_LF
+          SELECT project_slug AS PROJECT_SLUG, BOOLAND_AGG(COALESCE(is_outside_lf, FALSE)) AS IS_OUTSIDE_LF
           FROM ${resolveLfxOnePlatinumSchema()}.${CDP_CODE_ACTIVITY_TABLE}
-          WHERE cdp_id = ?
+          WHERE cdp_id = ? AND NULLIF(TRIM(project_slug), '') IS NOT NULL
           GROUP BY project_slug
         `;
         return (await this.snowflakeService.execute<CdpContributionsProjectRow>(sql, [cdpId], { expectMissingObject: CDP_CODE_ACTIVITY_TABLE })).rows;

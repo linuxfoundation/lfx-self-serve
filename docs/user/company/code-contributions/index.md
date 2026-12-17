@@ -132,7 +132,7 @@ If some of the family's companies are left out, a notice under the page heading 
 LF staff can open the Code Contributions page of a [CDP company](../cdp-companies/), a company seen in open source activity that has no company account, at `/company/<CDP id>/contributions`. It is the same page, with a few differences:
 
 - The cards, the **Repositories** tab and the **Commits** tab work as described above, with the same time range, project type, code count, foundation, project and search filters.
-- The **Commits** tab names each committer as the company's **People** page does, with no photo. An email address in a commit message, such as a `Signed-off-by` line, shows as `[email hidden]`. Commits by a person who asked to be left out are not listed and not counted in the commit totals.
+- The **Commits** tab names each committer as the company's **People** page does, with no photo. An email address in a commit message, such as a `Signed-off-by` line, shows as `[email hidden]`. A commit by a person who asked to be left out, alone or with others, is not listed and not counted in the commit totals.
 - There is no **Employees** filter, and a committer's name opens no person panel.
 - There is no **Team members** or **Company scope** under **More filters**. The page counts only the company's LFX Insights page, in the repositories LFX Insights counts, and always leaves out team members.
 - A Linux Foundation project appears only if you can view it. A project outside the Linux Foundation appears unless an LFX project uses the same address (slug). A repository of a project that is left out counts nowhere on the page, not in the cards either.
