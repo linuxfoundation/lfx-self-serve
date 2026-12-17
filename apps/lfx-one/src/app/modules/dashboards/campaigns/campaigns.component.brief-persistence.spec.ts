@@ -1759,7 +1759,11 @@ describe('CampaignsComponent brief persistence', () => {
       });
 
       // Replace saved brief writes over the whole row, so it sends no merge (#7313): the `null` last argument below.
+      // The brief on screen is a combined one: the replace sends it whole, without the merge marker, and the
+      // screen adopts that body, so the next save is not limited to the added sections.
       it('re-saves the brief on screen as the owner of the stored row, with its ETag as the precondition', STATE_ONLY, async () => {
+        const internals = fixture.componentInstance as unknown as { briefOutput: WritableSignal<CampaignBriefOutput | null> };
+        internals.briefOutput.set({ ...brief, mergeAdds: { platforms: ['google-ads'], copyKeys: [], inherited: {} } });
         loadBrief.mockReturnValue(of(loaded('stored-1', 'W/"5"')));
         persistBrief.mockReturnValueOnce(of({ enabled: true, briefId: 'stored-1', etag: 'W/"6"', created: false, approved: true }));
 
@@ -1769,6 +1773,8 @@ describe('CampaignsComponent brief persistence', () => {
         expect(loadBrief).toHaveBeenCalledWith('kubecon-eu-2026', 'foundation-a', 'paid-marketing', '');
         // A validator was read, so no overwrite licence is granted: the save is a real If-Match.
         expect(persistBrief).toHaveBeenLastCalledWith(brief, 'foundation-a', 'stored-1', 'W/"5"', false, null);
+        expect(persistBrief.mock.lastCall?.[0]).not.toHaveProperty('mergeAdds');
+        expect(internals.briefOutput()).toEqual(brief);
         expect(state()).toMatchObject({ status: 'saved', briefId: 'stored-1', approved: true });
         expect(state().conflict).toBeUndefined();
       });
