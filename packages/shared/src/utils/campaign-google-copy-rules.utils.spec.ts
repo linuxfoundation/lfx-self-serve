@@ -151,6 +151,8 @@ describe('googleBriefCallToActionChoices (#7378)', () => {
     ['a shared-list value is off the event list but still used', 'Learn More', true, 'Learn More', true, true],
     ['a shared-list value is on the list for a course', 'learn more', false, 'Learn More', false, true],
     ['a Display-only value is off the shared list but still used', 'Install', false, 'Install', true, true],
+    ['a video-only value is still used on the Demand Gen video ad', 'Watch Now', true, 'Watch Now', true, true],
+    ['the video spelling of a listed value is still used', 'LEARN_MORE', false, 'LEARN_MORE', true, true],
   ])('%s', (_label, value, eventBrief, selected, unlisted, acceptedByGoogle) => {
     const choices = googleBriefCallToActionChoices(value, eventBrief);
     expect(choices.selected).toBe(selected);

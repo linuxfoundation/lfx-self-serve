@@ -2236,16 +2236,19 @@ describe('PlanningTabComponent editing an existing brief', () => {
       enterEditMode(): void;
       saveEdits(): void;
       cancelEdit(): void;
-      editDisplayLongHeadlines: { set(v: string[]): void };
+      paidEditForm: FormGroup;
       getDisplayCopy(): Record<string, unknown>;
     };
-    // Opening a brief with Google copy opens the editor.
+    const control = (name: string) => c.paidEditForm.get(name)!;
+    const byTest = (attr: string): HTMLElement | null => (fixture.nativeElement as HTMLElement).querySelector(`[data-test="${attr}"]`);
+    // Opening a brief with Google copy opens the editor, its call to action and long headlines on the paid edit form.
     fixture.componentRef.setInput('editRequest', { brief: displayBrief, requestId: 21 });
     fixture.detectChanges();
     await fixture.whenStable();
-    const select = (): HTMLSelectElement => el('planning-display-cta-select') as HTMLSelectElement;
-    expect(select().value, 'the saved off-list call to action was dropped').toBe('Register Now');
+    expect(byTest('planning-display-cta-select'), 'the call to action is not an lfx-select').not.toBeNull();
+    expect(control('callToAction').value, 'the saved off-list call to action was dropped').toBe('Register Now');
     expect(el('planning-display-cta-unlisted')).not.toBeNull();
+    expect((byTest('planning-display-long-headline-input') as HTMLInputElement | null)?.value).toBe('Stored long headline');
     expect(el('planning-display-copy-edit')?.textContent).toContain('4/30');
 
     c.cancelEdit();
@@ -2255,9 +2258,8 @@ describe('PlanningTabComponent editing an existing brief', () => {
 
     c.enterEditMode();
     fixture.detectChanges();
-    c.editDisplayLongHeadlines.set(['Edited long headline']);
-    select().value = 'Book Now';
-    select().dispatchEvent(new Event('change'));
+    control('longHeadlines.0.text').setValue('Edited long headline');
+    control('callToAction').setValue('Book Now');
     fixture.detectChanges();
     expect(el('planning-display-cta-unlisted')).toBeNull();
     c.saveEdits();

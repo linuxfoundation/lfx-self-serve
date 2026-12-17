@@ -18,6 +18,7 @@ import {
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsTrimSpace,
 } from '../constants/campaign.constants';
+import { googleDemandGenVideoCallToAction } from './campaign-google-demand-gen-video-seed.utils';
 import { GoogleBriefCallToActionChoices, GoogleBriefEventFacts, GoogleCopyRuleBreak, GoogleCreativeFieldOption } from '../interfaces/campaign.interface';
 
 /**
@@ -151,8 +152,10 @@ export function googleEventCallToAction(value: unknown): string {
  * A saved value is matched without regard to case or surrounding space, as the Implement tab's seed matches it, so
  * "learn more" selects "Learn More". One that matches nothing (the generator's old "Register Now") is kept as an
  * option of its own and reported as `unlisted`, so the operator sees it and picks a listed one instead of it
- * vanishing. `acceptedByGoogle` then says whether the Implement tab still seeds it: it matches each ad's own list,
- * so an event brief's "Learn More" is off this list but still used, and "Register Now" is used nowhere.
+ * vanishing. `acceptedByGoogle` then says whether the Implement tab still seeds it on some ad, by each matcher it seeds
+ * with: the Display and Demand Gen image lists (`listedCallToAction`, case-insensitive) and the Demand Gen video list
+ * ({@link googleDemandGenVideoCallToAction}, which also reads "LEARN_MORE" or "Watch Now"). So an event brief's
+ * "Learn More" is off this list but still used, and "Register Now" is used nowhere.
  */
 export function googleBriefCallToActionChoices(value: unknown, eventBrief: boolean): GoogleBriefCallToActionChoices {
   const listed: GoogleCreativeFieldOption[] = eventBrief
@@ -168,6 +171,7 @@ export function googleBriefCallToActionChoices(value: unknown, eventBrief: boole
     selected: saved,
     options: [none, { value: saved, label: `${saved} (not on the list)` }, ...listed],
     unlisted: true,
-    acceptedByGoogle: GOOGLE_DISPLAY_CALLS_TO_ACTION.some(same) || GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION.some(same),
+    acceptedByGoogle:
+      GOOGLE_DISPLAY_CALLS_TO_ACTION.some(same) || GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION.some(same) || googleDemandGenVideoCallToAction(saved) !== '',
   };
 }
