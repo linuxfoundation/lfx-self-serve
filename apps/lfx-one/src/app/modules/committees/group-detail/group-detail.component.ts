@@ -234,9 +234,18 @@ export class GroupDetailComponent extends CommitteeViewComponent {
 
   /** Committee-only writers can't open the edit wizard, so they get the Settings tab instead. */
   protected addChannel(): void {
+    if (!this.editLink()) {
+      this.closeInfo();
+      this.activeTab.set('settings');
+      return;
+    }
+    // Opened once the info drawer has gone, so its scroll-lock release can't unlock the page under Settings.
+    if (!this.infoRef) {
+      this.settingsDrawer()?.open('channels');
+      return;
+    }
+    this.infoRef.closed.pipe(take(1), takeUntilDestroyed(this.pageDestroyRef)).subscribe(() => this.settingsDrawer()?.open('channels'));
     this.closeInfo();
-    if (this.editLink()) this.settingsDrawer()?.open('channels');
-    else this.activeTab.set('settings');
   }
 
   /** The drawer closes first, since the PrimeNG editor would open beneath its overlay. */
