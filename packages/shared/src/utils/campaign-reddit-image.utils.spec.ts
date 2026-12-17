@@ -12,6 +12,8 @@ import {
   redditImageField,
   redditImageFileDescribedBy,
   redditImageFileRefusal,
+  redditImageSizeHint,
+  redditImageSizeRefusal,
   redditImageUploadHoldsCreate,
   redditImageUploadLiveMessage,
   redditImageUploadStatusMessage,
@@ -211,5 +213,35 @@ describe('redditNoAdWarning', () => {
     [{ showRedditSection: false }, null],
   ] as const)('%j warns %j', (overrides, expected) => {
     expect(redditNoAdWarning({ ...base, ...overrides })).toBe(expected);
+  });
+});
+
+describe('redditImageSizeRefusal (#7304)', () => {
+  const loaded = (width: number, height: number) => ({ state: 'loaded' as const, width, height });
+  const vertical = (size: string) =>
+    `This image is ${size}, a vertical image. Reddit offers vertical placements, but they do not perform: use a portrait (4:5), square or landscape image.`;
+  const other = (size: string) =>
+    `This image is ${size}, which is not a size Reddit image ads work in: use a portrait (4:5), square (1:1) or landscape (16:9) image.`;
+
+  it.each<[string, Parameters<typeof redditImageSizeRefusal>[0], string | null]>([
+    ['portrait 1080×1350', loaded(1080, 1350), null],
+    ['square 1080×1080', loaded(1080, 1080), null],
+    ['landscape 1920×1080', loaded(1920, 1080), null],
+    ['landscape 1200×628', loaded(1200, 628), null],
+    ['a smaller 4:5 image, judged by shape', loaded(400, 500), null],
+    ['within 1% of square', loaded(1000, 1009), null],
+    ['vertical 1080×1920', loaded(1080, 1920), vertical('1080×1920')],
+    ['taller than 4:5', loaded(1000, 1300), vertical('1000×1300')],
+    ['between square and 4:5', loaded(1000, 1150), other('1000×1150')],
+    ['wider than 1.91:1', loaded(3000, 1000), other('3000×1000')],
+    ['not loaded yet', { state: 'checking' }, null],
+    ['not loadable here', { state: 'failed' }, null],
+    ['never checked', undefined, null],
+  ])('%s', (_label, probe, expected) => {
+    expect(redditImageSizeRefusal(probe)).toBe(expected);
+  });
+
+  it('lists the sizes and rules out vertical in the hint', () => {
+    expect(redditImageSizeHint()).toBe('Use 1080×1350 (4:5), 1080×1080 (1:1), 1920×1080 (16:9) or 1200×628 (1.91:1). Vertical images are not accepted.');
   });
 });

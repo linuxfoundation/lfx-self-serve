@@ -100,6 +100,31 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     expect(canSubmit()).toBe(true);
   });
 
+  // The rule is table-tested in campaign-reddit-image.utils.spec.ts (`redditImageSizeRefusal`); this pins the wiring (#7304):
+  // the probe of the pasted image in, the error line and Create's reason out.
+  it('holds Create and says why while the pasted image is vertical', () => {
+    const url = 'https://cdn.example.com/promo.png';
+    const c = fixture.componentInstance as unknown as {
+      redditPostUrl: { set(v: string): void };
+      redditImageUrl: { set(v: string): void };
+      googleTypedImageProbes: { set(v: Record<string, unknown>): void };
+      createBlockedReason(): string | null;
+    };
+    fixture.componentRef.setInput('redditCreativeEnabled', true);
+    setup(500);
+    c.redditPostUrl.set('');
+    c.redditImageUrl.set(url);
+    c.googleTypedImageProbes.set({ [url]: { state: 'loaded', width: 1080, height: 1920 } });
+    fixture.detectChanges();
+    expect(c.createBlockedReason()).toContain('a vertical image');
+    expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-size-error"]')?.textContent).toContain('1080×1920');
+
+    c.googleTypedImageProbes.set({ [url]: { state: 'loaded', width: 1080, height: 1350 } });
+    fixture.detectChanges();
+    expect(canSubmit()).toBe(true);
+    expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-size-error"]')).toBeNull();
+  });
+
   // The rule is table-tested in campaign-reddit-form.utils.spec.ts (`redditBriefBudgetSeed`); this pins the wiring (#6877).
   it('opens a Reddit-only brief with its total budget', STATE_ONLY, async () => {
     const seeded = TestBed.createComponent(tabComponentUnderTest());

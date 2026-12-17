@@ -716,6 +716,8 @@ import {
   redditImageField,
   redditImageFileDescribedBy,
   redditImageFileRefusal,
+  redditImageSizeHint,
+  redditImageSizeRefusal,
   redditImageUploadHoldsCreate,
   redditImageUploadLiveMessage,
   redditImageUploadStatusMessage,
@@ -2961,6 +2963,18 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly redditImageUrl = signal('');
   protected readonly redditCallToAction = signal<RedditCallToAction | ''>('');
+  /** The sizes Reddit image ads work in, under the image field (#7304). */
+  protected readonly redditImageSizeHint = redditImageSizeHint();
+  /**
+   * What the browser learned about the pasted image the create sends (#7304), probed on blur as the Google image fields
+   * are (`onRedditImageUrlBlur`); `undefined` while no pasted image goes out (an upload, or a post URL, wins).
+   */
+  protected readonly redditImageProbe = computed<GoogleTypedImageProbe | undefined>(() => {
+    const field = this.redditImageField();
+    return 'imageUrl' in field && !this.redditPostUrl() ? this.googleTypedImageProbes()[field.imageUrl] : undefined;
+  });
+  /** Why that image is not a size Reddit image ads work in (`redditImageSizeRefusal`), or `null`; holds Create. */
+  protected readonly redditImageSizeError = computed<string | null>(() => redditImageSizeRefusal(this.redditImageProbe()));
   /**
    * An image UPLOADED for this brief — the creative-asset id campaign-service returned and the file
    * name it was chosen as. Sent as `imageAssetId` in place of `imageUrl` while
@@ -5617,6 +5631,7 @@ export class ImplementationTabComponent implements OnInit {
               ? null
               : this.redditNoAdWarning(),
           creativeAvailable: this.redditCreativeAvailable(),
+          imageSizeRefusal: this.redditImageSizeError(),
         })
       : null;
     if (redditRefusal !== null) return redditRefusal;
@@ -7199,6 +7214,18 @@ export class ImplementationTabComponent implements OnInit {
   protected onRedditImageUrlInput(event: Event): void {
     this.redditImageUrl.set((event.target as HTMLInputElement).value.trim());
     this.emitDraft();
+  }
+
+  /**
+   * Check the pasted Reddit image's size by loading it in the browser (#7304), as `onGoogleImageFieldBlur` does for Google,
+   * with the same guards: in the browser only, an http(s) URL, never one on this application's own host, and not while a
+   * probe of it is in flight.
+   */
+  protected onRedditImageUrlBlur(): void {
+    const url = this.redditImageUrl();
+    if (!url || !isPlatformBrowser(this.platformId)) return;
+    const probe = this.googleTypedImageProbes()[url];
+    if (probe?.state !== 'checking' && !probe?.rechecking && isHttpUrl(url, true) && !this.isOwnHostUrl(url)) this.probeGoogleTypedImage(url);
   }
 
   /**

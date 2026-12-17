@@ -861,6 +861,18 @@ export interface RedditCreateRefusalInput {
   noAdWarning: string | null;
   /** The image and authored-post controls are offered (`redditCreativeAvailable`), so an image is a remedy for no ad. */
   creativeAvailable: boolean;
+  /** Why the pasted image is not a size Reddit image ads work in (`redditImageSizeRefusal`, #7304), or `null`. */
+  imageSizeRefusal: string | null;
+}
+
+/** One image size Reddit image ads work in (#7304, `REDDIT_IMAGE_SIZES`). */
+export interface RedditImageSize {
+  /** The shape's name, such as `Portrait`. */
+  label: string;
+  /** The aspect ratio as written, such as `4:5`. */
+  ratio: string;
+  width: number;
+  height: number;
 }
 
 /** What `redditCreateCapabilityBlock` reads (#6877), on the terms of `GoogleCreateCapabilityFacts`. */

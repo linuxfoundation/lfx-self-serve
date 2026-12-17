@@ -93,6 +93,7 @@ import type {
   NegativeKeywordCampaignPlatform,
   ParsedCampaignName,
   RedditBudgetCopy,
+  RedditImageSize,
   RedditBudgetType,
   RedditConversionEvent,
   RedditCustomAudienceListView,
@@ -324,6 +325,22 @@ export const CAMPAIGN_ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
  * on a live mount resets the field to this rather than keeping the previous brief's figure (#4589).
  */
 export const DEFAULT_REDDIT_BUDGET_USD = 500;
+
+/**
+ * The image sizes Reddit image ads work in (#7304, from the Reddit reviewer's walkthrough of 16 Dec): portrait 4:5,
+ * square 1:1 and landscape 16:9, with 1200×628 (about 1.91:1) also accepted as landscape. Reddit offers vertical
+ * placements too, but they do not perform, so a vertical image is not accepted. Checked by shape, within
+ * {@link REDDIT_IMAGE_RATIO_TOLERANCE}; the sizes are the ones to ask a designer for.
+ */
+export const REDDIT_IMAGE_SIZES: readonly RedditImageSize[] = [
+  { label: 'Portrait', ratio: '4:5', width: 1080, height: 1350 },
+  { label: 'Square', ratio: '1:1', width: 1080, height: 1080 },
+  { label: 'Landscape', ratio: '16:9', width: 1920, height: 1080 },
+  { label: 'Landscape', ratio: '1.91:1', width: 1200, height: 628 },
+];
+
+/** How far a Reddit image's aspect ratio may sit from one of {@link REDDIT_IMAGE_SIZES}, as a fraction of it (#7304). */
+export const REDDIT_IMAGE_RATIO_TOLERANCE = 0.01;
 
 /**
  * The Meta, LinkedIn and Microsoft budgets the Implementation tab starts from, on the Reddit budget's

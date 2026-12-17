@@ -6,10 +6,13 @@ import {
   CREATIVE_ASSET_TOO_LARGE_MESSAGE,
   CREATIVE_ASSET_WRONG_TYPE_MESSAGE,
   isCreativeAssetMimeType,
+  REDDIT_IMAGE_RATIO_TOLERANCE,
+  REDDIT_IMAGE_SIZES,
 } from '../constants/campaign.constants';
 import type {
   CampaignRedditImageAssetBlock,
   CreativeAssetUploadStatus,
+  GoogleTypedImageProbe,
   RedditImageBlockInput,
   RedditImageField,
   RedditNoAdWarningInput,
@@ -160,4 +163,31 @@ export function redditNoAdWarning(input: RedditNoAdWarningInput): string | null 
   if (Object.keys(input.image).length > 0) return null;
   const missing = input.creativeAvailable ? 'No post URL and no image URL' : 'No post URL';
   return `${missing}, so this campaign would be created with no ad: the campaign and its ad group would be made, but nothing would serve. Supply a post above, or build the campaign in Reddit Ads Manager.`;
+}
+
+/** The sizes Reddit image ads work in, as the hint under the image field lists them (#7304). */
+export function redditImageSizeHint(): string {
+  const sizes = REDDIT_IMAGE_SIZES.map((size) => `${size.width}×${size.height} (${size.ratio})`);
+  return `Use ${sizes.slice(0, -1).join(', ')} or ${sizes.at(-1)}. Vertical images are not accepted.`;
+}
+
+/**
+ * Why a pasted Reddit image is not a size Reddit image ads work in (#7304), or `null`: `null` too until the browser has
+ * loaded it, or when it could not, since a host that refuses the browser may still serve campaign-service. Judged by
+ * shape within `REDDIT_IMAGE_RATIO_TOLERANCE` of `REDDIT_IMAGE_SIZES`. An image taller than 4:5 is called vertical:
+ * Reddit offers vertical placements, but they do not perform.
+ */
+export function redditImageSizeRefusal(probe: GoogleTypedImageProbe | undefined): string | null {
+  if (probe?.state !== 'loaded' || !probe.width || !probe.height) return null;
+  const { width, height } = probe;
+  const fits = REDDIT_IMAGE_SIZES.some((size) => {
+    const want = size.width / size.height;
+    return Math.abs(width / height - want) / want <= REDDIT_IMAGE_RATIO_TOLERANCE;
+  });
+  if (fits) return null;
+  const portrait = REDDIT_IMAGE_SIZES[0];
+  if (height / width > (portrait.height / portrait.width) * (1 + REDDIT_IMAGE_RATIO_TOLERANCE)) {
+    return `This image is ${width}×${height}, a vertical image. Reddit offers vertical placements, but they do not perform: use a portrait (4:5), square or landscape image.`;
+  }
+  return `This image is ${width}×${height}, which is not a size Reddit image ads work in: use a portrait (4:5), square (1:1) or landscape (16:9) image.`;
 }

@@ -197,6 +197,8 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   // An image is named only where its control is offered, as `redditNoAdWarning` names it.
   if (input.noAdWarning !== null)
     return input.creativeAvailable ? 'Reddit Ads: add a post or an image, or the campaign has no ad.' : 'Reddit Ads: add a post, or the campaign has no ad.';
+  // A pasted image in a shape Reddit image ads do not work in (`redditImageSizeRefusal`, #7304).
+  if (input.imageSizeRefusal !== null) return `Reddit Ads: ${input.imageSizeRefusal}`;
   // A non-default conversion event this deployment has not confirmed: held, never dropped (`redditConversionEventBlock`).
   if (input.conversionEventBlock !== null) return `Reddit Ads: ${input.conversionEventBlock}`;
   // Custom audiences the deployment or the caller has not confirmed: held, never dropped (`redditCustomAudiencesBlock`).
