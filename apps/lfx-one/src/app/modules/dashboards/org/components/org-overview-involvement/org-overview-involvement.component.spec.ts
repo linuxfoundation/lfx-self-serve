@@ -30,6 +30,7 @@ import { OrgOverviewCompanyService } from '@shared/services/org-overview-company
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OrgOverviewCardDrawerComponent } from './org-overview-card-drawer/org-overview-card-drawer.component';
 import { OrgOverviewInvolvementComponent } from './org-overview-involvement.component';
 
 /** The pages the all employee view hides (`OrgLensViewModeService.hiddenPages`); empty is the full view. */
@@ -188,13 +189,23 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     expect(metrics.filter((metric) => metric.hideChart)).toHaveLength(3);
   });
 
-  it('opens Training & Certification with no query when an Education tile is clicked', async () => {
+  it('opens the card panel, linking to Training with no query, when an Education tile is clicked', async () => {
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
     const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
     await buildMetrics();
     const fixture = TestBed.createComponent(OrgOverviewInvolvementComponent);
     fixture.componentInstance.openCard('org-overview-involvement-card-people-with-training-activity');
 
-    expect(navigate).toHaveBeenCalledWith(['/company', 'acme', 'training']);
+    expect(open).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        card: expect.objectContaining({ testId: 'org-overview-involvement-card-people-with-training-activity' }),
+        link: { commands: ['/company', 'acme', 'training'], queryParams: {} },
+        footerLabel: 'View training',
+      })
+    );
+    expect(navigate).not.toHaveBeenCalled();
+    open.mockRestore();
     navigate.mockRestore();
   });
 
@@ -398,37 +409,65 @@ describe('OrgOverviewInvolvementComponent Education cards in the template', () =
     };
   }
 
-  it('binds clickable on every involvement card and opens each card to its page, tab and filter', async () => {
+  it('binds clickable on every involvement card and opens each card panel linking to its page, tab and filter, without navigating', async () => {
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
     const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
     const { cards } = await renderCards();
 
     expect(cards.every((card) => card.clickable)).toBe(true);
-    const expected: Record<string, [string[], { queryParams: Record<string, string> }?]> = {
-      'org-overview-involvement-card-active-contributors': [['/company', 'acme', 'people'], { queryParams: { tab: 'contributors' } }],
-      'org-overview-involvement-card-maintainers': [['/company', 'acme', 'people'], { queryParams: { tab: 'contributors', maintainers: 'only' } }],
-      'org-overview-involvement-card-event-attendees': [['/company', 'acme', 'events'], { queryParams: { tab: 'past', status: 'registered' } }],
-      'org-overview-involvement-card-event-speakers': [['/company', 'acme', 'events'], { queryParams: { tab: 'past', status: 'speaker-accepted' } }],
-      'org-overview-involvement-card-certified-employees': [['/company', 'acme', 'training'], { queryParams: { tab: 'certifications' } }],
-      'org-overview-involvement-card-training-enrollments': [['/company', 'acme', 'training'], { queryParams: { tab: 'trainings' } }],
-      'org-overview-involvement-card-people-with-training-activity': [['/company', 'acme', 'training']],
+    const expected: Record<string, { link: { commands: string[]; queryParams: Record<string, string> }; footerLabel: string }> = {
+      'org-overview-involvement-card-active-contributors': {
+        link: { commands: ['/company', 'acme', 'people'], queryParams: { tab: 'contributors' } },
+        footerLabel: 'View contributors',
+      },
+      'org-overview-involvement-card-maintainers': {
+        link: { commands: ['/company', 'acme', 'people'], queryParams: { tab: 'contributors', maintainers: 'only' } },
+        footerLabel: 'View maintainers',
+      },
+      'org-overview-involvement-card-event-attendees': {
+        link: { commands: ['/company', 'acme', 'events'], queryParams: { tab: 'past', status: 'registered' } },
+        footerLabel: 'View past events',
+      },
+      'org-overview-involvement-card-event-speakers': {
+        link: { commands: ['/company', 'acme', 'events'], queryParams: { tab: 'past', status: 'speaker-accepted' } },
+        footerLabel: 'View past events',
+      },
+      'org-overview-involvement-card-certified-employees': {
+        link: { commands: ['/company', 'acme', 'training'], queryParams: { tab: 'certifications' } },
+        footerLabel: 'View certifications',
+      },
+      'org-overview-involvement-card-training-enrollments': {
+        link: { commands: ['/company', 'acme', 'training'], queryParams: { tab: 'trainings' } },
+        footerLabel: 'View trainings',
+      },
+      'org-overview-involvement-card-people-with-training-activity': {
+        link: { commands: ['/company', 'acme', 'training'], queryParams: {} },
+        footerLabel: 'View training',
+      },
     };
     expect(cards.map((card) => card.testId).sort()).toEqual(Object.keys(expected).sort());
     for (const card of cards) {
-      navigate.mockClear();
+      open.mockClear();
       card.dispatchEvent(new Event('cardClick'));
-      expect(navigate).toHaveBeenCalledWith(...expected[card.testId]);
+      expect(open).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ ...expected[card.testId], card: expect.objectContaining({ testId: card.testId }) })
+      );
     }
+    expect(navigate).not.toHaveBeenCalled();
+    open.mockRestore();
     navigate.mockRestore();
   });
 
-  it('gives no link to a page the all employee view hides, and keeps the Events and Training cards clickable', async () => {
+  it('opens the panel without a page link for a page the all employee view hides, and keeps every card clickable', async () => {
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
     hiddenPages.set(['memberships', 'people', 'easycla', 'profile', 'groups']);
     const { cards } = await renderCards();
 
-    expect(cards.filter((card) => !card.clickable).map((card) => card.testId)).toEqual([
-      'org-overview-involvement-card-active-contributors',
-      'org-overview-involvement-card-maintainers',
-    ]);
+    expect(cards.every((card) => card.clickable)).toBe(true);
+    cards.find((card) => card.testId === 'org-overview-involvement-card-maintainers')?.dispatchEvent(new Event('cardClick'));
+    expect(open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ link: null, footerLabel: 'View maintainers' }));
+    open.mockRestore();
   });
 });
 
@@ -678,20 +717,28 @@ describe('OrgOverviewInvolvementComponent in a family roll-up', () => {
 
   it('opens Training & Certification, on its Certifications tab, for the company the address picks', async () => {
     const { fixture } = await buildRollUp(`/company/${ROLL_UP_KEY}/overview?company=${ZETA.accountId}`);
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
 
     fixture.componentInstance.openCard('org-overview-involvement-card-certified-employees');
 
-    expect(navigate).toHaveBeenCalledWith(['/company', ROLL_UP_KEY, 'training'], { queryParams: { tab: 'certifications', company: ZETA.accountId } });
+    expect(open).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ link: { commands: ['/company', ROLL_UP_KEY, 'training'], queryParams: { tab: 'certifications', company: ZETA.accountId } } })
+    );
+    open.mockRestore();
   });
 
   it('opens Training & Certification with no company when none is picked, and gives People no link in a roll-up', async () => {
     const { fixture } = await buildRollUp();
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
 
     fixture.componentInstance.openCard('org-overview-involvement-card-people-with-training-activity');
 
-    expect(navigate).toHaveBeenCalledWith(['/company', ROLL_UP_KEY, 'training']);
+    expect(open).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ link: { commands: ['/company', ROLL_UP_KEY, 'training'], queryParams: {} } })
+    );
+    open.mockRestore();
     expect(fixture.componentInstance.cardLinks()['org-overview-involvement-card-active-contributors']).toBeNull();
     expect(fixture.componentInstance.cardLinks()['org-overview-involvement-card-maintainers']).toBeNull();
     expect(fixture.componentInstance.cardLinks()['org-overview-involvement-card-event-speakers']).toEqual({

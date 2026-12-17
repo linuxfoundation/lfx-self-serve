@@ -82,13 +82,38 @@ export const ORG_OVERVIEW_COMPANY_QUERY_PARAM = 'company';
  * `maintainers=only` is read by the People Contributors tab once the Maintainers filter lands (#7359); until then it is ignored.
  */
 export const ORG_OVERVIEW_CARD_LINKS: Readonly<Record<string, OrgOverviewCardLink>> = {
-  'org-overview-involvement-card-active-contributors': { page: 'people', query: { tab: 'contributors' }, cdpReadsQuery: true },
-  'org-overview-involvement-card-maintainers': { page: 'people', query: { tab: 'contributors', maintainers: 'only' }, cdpReadsQuery: true },
-  'org-overview-involvement-card-event-attendees': { page: 'events', query: { tab: 'past', status: 'registered' }, cdpReadsQuery: false },
-  'org-overview-involvement-card-event-speakers': { page: 'events', query: { tab: 'past', status: 'speaker-accepted' }, cdpReadsQuery: false },
-  'org-overview-involvement-card-certified-employees': { page: 'training', query: { tab: 'certifications' }, cdpReadsQuery: false },
-  'org-overview-involvement-card-training-enrollments': { page: 'training', query: { tab: 'trainings' }, cdpReadsQuery: false },
-  'org-overview-involvement-card-people-with-training-activity': { page: 'training', query: {}, cdpReadsQuery: false },
+  'org-overview-involvement-card-active-contributors': {
+    page: 'people',
+    query: { tab: 'contributors' },
+    cdpReadsQuery: true,
+    footerLabel: 'View contributors',
+  },
+  'org-overview-involvement-card-maintainers': {
+    page: 'people',
+    query: { tab: 'contributors', maintainers: 'only' },
+    cdpReadsQuery: true,
+    footerLabel: 'View maintainers',
+  },
+  'org-overview-involvement-card-event-attendees': {
+    page: 'events',
+    query: { tab: 'past', status: 'registered' },
+    cdpReadsQuery: false,
+    footerLabel: 'View past events',
+  },
+  'org-overview-involvement-card-event-speakers': {
+    page: 'events',
+    query: { tab: 'past', status: 'speaker-accepted' },
+    cdpReadsQuery: false,
+    footerLabel: 'View past events',
+  },
+  'org-overview-involvement-card-certified-employees': {
+    page: 'training',
+    query: { tab: 'certifications' },
+    cdpReadsQuery: false,
+    footerLabel: 'View certifications',
+  },
+  'org-overview-involvement-card-training-enrollments': { page: 'training', query: { tab: 'trainings' }, cdpReadsQuery: false, footerLabel: 'View trainings' },
+  'org-overview-involvement-card-people-with-training-activity': { page: 'training', query: {}, cdpReadsQuery: false, footerLabel: 'View training' },
 };
 
 export const ORG_OVERVIEW_ROLL_UP_SCOPE_LOCALS_KEY = 'orgOverviewRollUpScope';

@@ -38,9 +38,11 @@ import { OrgInvolvementAnalyticsService } from '@services/org-involvement-analyt
 import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { ScrollShadowDirective } from '@shared/directives/scroll-shadow.directive';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { OrgLensNavigationService } from '@shared/services/org-lens-navigation.service';
 import { OrgLensViewModeService } from '@shared/services/org-lens-view-mode.service';
 import { OrgLensTrainingService } from '@shared/services/org-lens-training.service';
+import { OrgOverviewCardDrawerComponent } from './org-overview-card-drawer/org-overview-card-drawer.component';
 import { catchError, distinctUntilChanged, finalize, Observable, of, startWith, switchMap, tap } from 'rxjs';
 
 import type {
@@ -78,6 +80,7 @@ export class OrgOverviewInvolvementComponent {
   private readonly orgLensNavigation = inject(OrgLensNavigationService);
   private readonly rollUp = inject(OrgOverviewRollUpService);
   private readonly viewMode = inject(OrgLensViewModeService);
+  private readonly drawer = inject(UiDrawerService);
 
   public readonly scrollShadowDirective = viewChild(ScrollShadowDirective);
 
@@ -89,6 +92,7 @@ export class OrgOverviewInvolvementComponent {
   public readonly selectedFilter = signal<string>('all');
   public readonly companyForm = new FormGroup({ company: new FormControl<string>('', { nonNullable: true }) });
   public readonly totalsNote = ORG_OVERVIEW_ROLL_UP_TOTALS_NOTE;
+  public readonly cardConfigs = ORG_OVERVIEW_CARD_LINKS;
   public readonly isRollUp: Signal<boolean> = this.rollUp.isRollUp;
   public readonly rollUpNotices: Signal<string[]> = this.rollUp.notices;
 
@@ -134,7 +138,7 @@ export class OrgOverviewInvolvementComponent {
 
   public readonly primaryMetrics = this.initializePrimaryMetrics();
 
-  /** The address a card opens, or null when it has none (no link for the card, the page hidden in the all employee view, or a roll-up's People page). */
+  /** The address a card's panel links to, or null when it has none (no link for the card, the page hidden in the all employee view, or a roll-up's People page). */
   public readonly cardLinks: Signal<Record<string, ResolvedOrgOverviewCardLink | null>> = computed(() => this.initCardLinks());
 
   public constructor() {
@@ -150,14 +154,16 @@ export class OrgOverviewInvolvementComponent {
   }
 
   /**
-   * A card opens the page and tab behind its number (`ORG_OVERVIEW_CARD_LINKS`): the Company Lens address under the selection, with
-   * the Company pick a narrowed roll-up carries. A CDP company's opens its own section (`/company/{CDP id}/{section}`).
+   * A card opens a side panel with its number, what it counts and its monthly breakdown. The panel's footer links to the page and tab
+   * behind the number (`ORG_OVERVIEW_CARD_LINKS`): the Company Lens address under the selection, with the Company pick a narrowed
+   * roll-up carries. A CDP company's opens its own section (`/company/{CDP id}/{section}`). A card with no link here (its page hidden
+   * in the all employee view, or a roll-up's People page) opens the panel without the footer link.
    */
   public openCard(testId: string): void {
-    const link = this.cardLinks()[testId];
-    if (!link) return;
-    const hasQuery = Object.keys(link.queryParams).length > 0;
-    void (hasQuery ? this.router.navigate(link.commands, { queryParams: link.queryParams }) : this.router.navigate(link.commands));
+    const card = this.primaryMetrics().find((metric) => metric.testId === testId);
+    const config = ORG_OVERVIEW_CARD_LINKS[testId];
+    if (!card || !config) return;
+    OrgOverviewCardDrawerComponent.open(this.drawer, { card, link: this.cardLinks()[testId] ?? null, footerLabel: config.footerLabel });
   }
 
   private navigateCompany(company: string): void {

@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { DashboardMetricCard } from './dashboard-metric.interface';
+
 /** Canonical Org Lens membership tier classes, declared in rank order (Platinum highest). */
 export type MembershipTierClass =
   | 'Platinum'
@@ -161,16 +163,25 @@ export interface OrgLensFoundationsSectionState {
   data: OrgLensFoundationsAndProjectsResponse | null;
 }
 
-/** Where an Overview involvement card opens: a Company Lens page and the query that selects the tab or filter behind its number. */
+/** Where an Overview involvement card's panel links: a Company Lens page and the query that selects the tab or filter behind its number. */
 export interface OrgOverviewCardLink {
   page: 'people' | 'events' | 'training';
   query: Readonly<Record<string, string>>;
   /** A CDP company's section of that name reads the query (the People page does; its Events and Training sections have no tabs or filters). */
   cdpReadsQuery: boolean;
+  /** The card panel's footer link text. */
+  footerLabel: string;
 }
 
 /** An Overview card's link resolved for the selected company: router commands plus the query that selects the tab or filter. */
 export interface ResolvedOrgOverviewCardLink {
   commands: string[];
   queryParams: Record<string, string>;
+}
+
+/** What an Overview card's side panel is opened with: the card as shown, and its page link (null where the card has none for this view). */
+export interface OrgOverviewCardDrawerData {
+  card: DashboardMetricCard;
+  link: ResolvedOrgOverviewCardLink | null;
+  footerLabel: string;
 }
