@@ -35,7 +35,6 @@
             size="small"
             icon="fa-light fa-plus"
             [disabled]="mailingLists.mailingListLinkBlocked()"
-            [lfxUiTooltip]="mailingLists.mailingListLinkBlocked() ? 'You need Manage access to a mailing list to link it to this group.' : ''"
             (click)="mailingLists.openMailingListPicker()"
             data-testid="group-mailing-lists-add"
             >Add List</lfx-ui-button
@@ -70,17 +69,22 @@
               <i class="fa-light fa-envelope"></i>
             </span>
             <span class="flex min-w-0 flex-1 flex-col">
-              <span class="flex min-w-0 items-center gap-[6px]">
-                <span class="truncate text-[14px] font-medium leading-[20px] text-gray-900">{{ ml.group_name }}</span>
+              <span class="flex min-w-0 flex-wrap items-center gap-x-[6px]">
+                <span class="min-w-0 break-words text-[14px] font-medium leading-[20px] text-gray-900">{{ ml.group_name }}</span>
                 <lfx-ui-badge size="sm" [tone]="ml.public ? 'success' : 'neutral'">{{ ml.public ? 'Public' : 'Private' }}</lfx-ui-badge>
               </span>
-              <span class="truncate text-[12px] leading-[16px] text-gray-500">
+              <span class="break-words text-[12px] leading-[16px] text-gray-500">
                 {{ ml.type | mailingListType }} ·
                 @if (mlEmail) {
                   {{ mlEmail }} ·
                 }
                 {{ ml.subscriber_count }} subscribers
               </span>
+              @if (canEdit() && !ml.removable) {
+                <span class="text-[12px] leading-[16px] text-gray-500" [attr.data-testid]="'group-mailing-lists-locked-' + ml.uid"
+                  >You need Manage access to this mailing list to sync or unlink it.</span
+                >
+              }
             </span>
             @if (canEdit()) {
               @if (mailingLists.syncPreviewEnabled()) {
@@ -90,7 +94,6 @@
                   icon="fa-light fa-arrows-rotate"
                   [disabled]="!ml.removable"
                   [ariaLabel]="'Sync mailing list ' + ml.group_name"
-                  [lfxUiTooltip]="ml.syncTooltip"
                   (click)="mailingLists.openSyncPreviewDialog(ml)"
                   [attr.data-testid]="'group-mailing-lists-sync-' + ml.uid"
                   >Sync Now</lfx-ui-button
@@ -104,7 +107,6 @@
                 [loading]="mailingLists.removingMlUid() === ml.uid"
                 [disabled]="!!mailingLists.removingMlUid() || !ml.removable"
                 [ariaLabel]="'Remove mailing list ' + ml.group_name"
-                [lfxUiTooltip]="ml.removeTooltip"
                 (click)="mailingLists.removeMailingList(ml)"
                 [attr.data-testid]="'group-mailing-lists-remove-' + ml.uid" />
             }
@@ -113,6 +115,11 @@
       </ul>
     }
   </div>
+  @if (canEdit() && mailingLists.mailingListLinkBlocked()) {
+    <p class="m-0 text-[12px] leading-[16px] text-gray-500" data-testid="group-mailing-lists-link-blocked">
+      You need Manage access to a mailing list to link it to this group.
+    </p>
+  }
   <p class="m-0 text-[12px] leading-[16px] text-gray-500">Members removed from this group also leave its private mailing lists.</p>
 </div>
 

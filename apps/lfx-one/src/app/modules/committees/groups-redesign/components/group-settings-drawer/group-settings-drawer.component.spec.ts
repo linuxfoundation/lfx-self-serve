@@ -252,6 +252,7 @@ describe('GroupSettingsDrawerComponent', () => {
     await first.type('group-settings-webhook-input', url);
     await first.click('group-settings-save');
     expect(first.updateCommittee).toHaveBeenCalledWith('g1', { chat_webhook_url: url });
+    expect(first.host.saved).toHaveBeenCalledWith({});
 
     TestBed.resetTestingModule();
     const second = await render(undefined, { webhook: true, impersonating: true });
@@ -276,5 +277,16 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(show).toHaveBeenCalledWith(
       expect.objectContaining({ variant: 'error', description: 'Only project writers can configure the Slack webhook. No changes were saved.' })
     );
+  });
+
+  it('opens Channels when a saved link blocks a save from another tab', async () => {
+    const { query, open, type, click, updateCommittee } = await render(() => of({ ...committee, chat_channel: 'general-chat' }));
+    await open();
+    await type('group-settings-description', 'New purpose');
+    await click('group-settings-save');
+
+    expect(updateCommittee).not.toHaveBeenCalled();
+    expect(query('group-settings-channels-panel')?.hidden).toBe(false);
+    expect(query('group-settings-chat')?.textContent).toContain('Please enter a valid URL');
   });
 });

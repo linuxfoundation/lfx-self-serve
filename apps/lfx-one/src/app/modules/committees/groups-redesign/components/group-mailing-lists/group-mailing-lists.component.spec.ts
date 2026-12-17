@@ -82,5 +82,6 @@ describe('GroupMailingListsComponent', () => {
     const { query } = render([]);
 
     expect(query('group-mailing-lists-empty')?.textContent).toContain('No mailing lists yet');
+    expect(query('group-mailing-lists-link-blocked')).toBeNull();
   });
 });

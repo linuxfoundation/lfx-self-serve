@@ -213,6 +213,7 @@
                     autocomplete="off"
                     [error]="webhookError()"
                     formControlName="chat_webhook_url"
+                    (focusout)="trimLink('chat_webhook_url')"
                     data-testid="group-settings-webhook-input" />
                   @if (webhookRemovalStaged()) {
                     <p class="m-0 text-[12px] leading-[16px] text-amber-700" role="status" data-testid="group-settings-webhook-removal">

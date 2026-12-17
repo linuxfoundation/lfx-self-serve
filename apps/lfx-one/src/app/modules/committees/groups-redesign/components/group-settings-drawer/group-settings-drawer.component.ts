@@ -12,6 +12,7 @@ import {
   GROUP_JOIN_MODE_CHOICES,
   GROUP_MEMBER_VISIBILITY_CHOICES,
   GROUP_NAME_MAX_LENGTH,
+  GROUP_SETTINGS_LINK_KEYS,
   GROUP_SETTINGS_TABS,
   GROUP_WEBHOOK_SAVE_REJECT_CODES,
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
@@ -252,7 +253,11 @@ export class GroupSettingsDrawerComponent {
   /** Saves; a changed type is confirmed first because it re-labels the group and every member record. */
   protected save(): void {
     this.form.markAllAsTouched();
-    if (this.saving() || this.form.invalid) return;
+    if (this.saving()) return;
+    if (this.form.invalid) {
+      this.showInvalidTab();
+      return;
+    }
     const changes = this.changes();
     if (!Object.keys(changes).length) {
       this.close();
@@ -290,7 +295,10 @@ export class GroupSettingsDrawerComponent {
         next: (update) => {
           this.toast.show({ variant: 'dark', message: 'Settings saved' });
           this.drawerRef?.close();
-          this.saved.emit(update);
+          // The webhook URL is a credential, so it never leaves the drawer.
+          const saved: GroupSettingsUpdate = { ...update };
+          delete saved.chat_webhook_url;
+          this.saved.emit(saved);
         },
         // The drawer stays open so the edits can be saved again.
         error: (error: HttpErrorResponse) => {
@@ -318,6 +326,12 @@ export class GroupSettingsDrawerComponent {
   private enableForm(): void {
     this.form.enable();
     if (this.impersonating()) this.form.controls['chat_webhook_url'].disable();
+  }
+
+  // Errors only show on their own tab, so an invalid save opens the tab that holds the first one.
+  private showInvalidTab(): void {
+    const onChannels = [...GROUP_SETTINGS_LINK_KEYS, 'chat_webhook_url'].some((key) => this.form.controls[key].invalid);
+    this.onTabChange(this.form.controls['name'].invalid || !onChannels ? 'general' : 'channels');
   }
 
   private linkError(name: string): Signal<string> {
