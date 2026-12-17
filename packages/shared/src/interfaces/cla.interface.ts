@@ -1535,6 +1535,34 @@ export interface ProjectClaGroupList {
   claGroups: ProjectClaGroup[];
 }
 
+/** EasyCLA's connection status for a GitHub organization: `no_connection` means the EasyCLA GitHub App is not installed. */
+export type ProjectGithubConnectionStatus = 'connected' | 'partial_connection' | 'connection_failure' | 'no_connection';
+
+export interface ProjectGithubOrganization {
+  organizationName: string;
+  installed: boolean;
+  connectionStatus: ProjectGithubConnectionStatus;
+  autoEnabled: boolean;
+  branchProtectionEnabled: boolean;
+  repositoryCount: number;
+}
+
+export interface ProjectGithubOrganizationList {
+  projectUid: string;
+  organizations: ProjectGithubOrganization[];
+}
+
+export interface ProjectGithubOrganizationCreate {
+  organizationName: string;
+}
+
+/** What the Repositories tab's install dialog needs: the organization to install on, and the project the instructions name. */
+export interface ProjectGithubInstallInstructionsInput {
+  organizationName: string;
+  projectName: string;
+  appUrl: string;
+}
+
 export type ProjectClaPermissionKey =
   | 'claGroupView'
   | 'claGroupCreate'

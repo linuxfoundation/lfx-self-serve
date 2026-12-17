@@ -772,3 +772,24 @@ export interface EasyClaTemplate {
   ID?: string;
   Name?: string;
 }
+
+/** One GitHub organization from EasyCLA `GET /v4/project/{projectSFID}/github/organizations` (`project-github-organization`). */
+export interface EasyClaProjectGithubOrganization {
+  github_organization_name?: string;
+  connection_status?: string;
+  auto_enabled?: boolean;
+  branchProtectionEnabled?: boolean;
+  repositories?: unknown[];
+}
+
+export interface EasyClaProjectGithubOrganizationList {
+  list?: EasyClaProjectGithubOrganization[];
+}
+
+/** EasyCLA's answer to adding a GitHub organization (`github-organization`). */
+export interface EasyClaGithubOrganization {
+  organizationName?: string;
+  organizationInstallationID?: number;
+  autoEnabled?: boolean;
+  branchProtectionEnabled?: boolean;
+}

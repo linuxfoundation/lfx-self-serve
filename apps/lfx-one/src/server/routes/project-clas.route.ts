@@ -21,5 +21,7 @@ router.use(requireProjectClaScope);
 router.get('/access', (req, res, next) => projectClasController.getAccess(req, res, next));
 router.get('/cla-groups', (req, res, next) => projectClasController.listClaGroups(req, res, next));
 router.get('/cla-groups/:claGroupId', requireProjectClaGroup, (req, res, next) => projectClasController.getClaGroup(req, res, next));
+router.get('/github/organizations', (req, res, next) => projectClasController.listGithubOrganizations(req, res, next));
+router.post('/github/organizations', (req, res, next) => projectClasController.addGithubOrganization(req, res, next));
 
 export default router;

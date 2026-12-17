@@ -296,6 +296,142 @@ describe('ProjectClaService', () => {
     });
   });
 
+  describe('listGithubOrganizations (#6711)', () => {
+    it('asks EasyCLA for the project’s organizations with the user token and maps them', async () => {
+      gatewayFetch.mockResolvedValue({
+        list: [
+          {
+            github_organization_name: 'synthetic-org',
+            connection_status: 'connected',
+            auto_enabled: true,
+            branchProtectionEnabled: true,
+            installationURL: 'https://github.com/organizations/synthetic-org/settings/installations/1',
+            repositories: [{ repository_name: 'synthetic-org/one' }, { repository_name: 'synthetic-org/two' }],
+          },
+          { github_organization_name: 'pending-org', connection_status: 'no_connection' },
+        ],
+      });
+
+      const organizations = await service.listGithubOrganizations(req(), PROJECT_SFID);
+
+      const [, url, options] = gatewayFetch.mock.calls[0];
+      expect(url).toBe(`https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/github/organizations`);
+      expect(options.method).toBeUndefined();
+      expect(options.bearerToken).toBeUndefined();
+      expect(organizations).toEqual([
+        {
+          organizationName: 'synthetic-org',
+          installed: true,
+          connectionStatus: 'connected',
+          autoEnabled: true,
+          branchProtectionEnabled: true,
+          repositoryCount: 2,
+        },
+        {
+          organizationName: 'pending-org',
+          installed: false,
+          connectionStatus: 'no_connection',
+          autoEnabled: false,
+          branchProtectionEnabled: false,
+          repositoryCount: 0,
+        },
+      ]);
+    });
+
+    it.each([
+      ['connection_failure', true],
+      ['partial_connection', true],
+      ['no_connection', false],
+      [undefined, false],
+      ['unexpected', false],
+    ])('reads connection status %j as installed: %s', async (status, installed) => {
+      gatewayFetch.mockResolvedValue({ list: [{ github_organization_name: 'synthetic-org', connection_status: status }] });
+
+      const [organization] = await service.listGithubOrganizations(req(), PROJECT_SFID);
+
+      expect(organization.installed).toBe(installed);
+    });
+
+    it('reads as the impersonated user while impersonating', async () => {
+      isImpersonating.mockReturnValue(true);
+      gatewayFetch.mockResolvedValue({ list: [] });
+
+      await service.listGithubOrganizations(req(), PROJECT_SFID);
+
+      expect(gatewayFetch.mock.calls[0][2].bearerToken).toBe('v2-token');
+    });
+
+    it('treats an empty answer as no organizations', async () => {
+      gatewayFetch.mockResolvedValue(null);
+      await expect(service.listGithubOrganizations(req(), PROJECT_SFID)).resolves.toEqual([]);
+    });
+
+    it.each([
+      ['an envelope with no list', {}],
+      ['an organization with no name', { list: [{ connection_status: 'connected' }] }],
+      ['an organization that is not an object', { list: ['synthetic-org'] }],
+      ['repositories that are not an array', { list: [{ github_organization_name: 'synthetic-org', repositories: {} }] }],
+    ])('answers 502 EASYCLA_UNAVAILABLE for %s', async (_case, answer) => {
+      gatewayFetch.mockResolvedValue(answer);
+      await expect(service.listGithubOrganizations(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+    });
+
+    it('maps an EasyCLA 403 to EASYCLA_FORBIDDEN', async () => {
+      gatewayFetch.mockRejectedValue(upstreamError(403));
+      await expect(service.listGithubOrganizations(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+    });
+  });
+
+  describe('addGithubOrganization (#6711)', () => {
+    it('posts the organization with auto-enable and branch protection off, as PCC does, with the user’s own token', async () => {
+      gatewayFetch.mockResolvedValue({ organizationName: 'synthetic-org', organizationInstallationID: 0, autoEnabled: false });
+
+      const organization = await service.addGithubOrganization(req(), PROJECT_SFID, 'synthetic-org');
+
+      const [, url, options] = gatewayFetch.mock.calls[0];
+      expect(url).toBe(`https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/github/organizations`);
+      expect(options.method).toBe('POST');
+      expect(options.body).toEqual({ organizationName: 'synthetic-org', autoEnabled: false, branchProtectionEnabled: false });
+      expect(options.bearerToken).toBeUndefined();
+      expect(organization).toEqual({
+        organizationName: 'synthetic-org',
+        installed: false,
+        connectionStatus: 'no_connection',
+        autoEnabled: false,
+        branchProtectionEnabled: false,
+        repositoryCount: 0,
+      });
+    });
+
+    it('reads an organization the app is already installed on as installed', async () => {
+      gatewayFetch.mockResolvedValue({ organizationName: 'synthetic-org', organizationInstallationID: 42 });
+
+      await expect(service.addGithubOrganization(req(), PROJECT_SFID, 'synthetic-org')).resolves.toMatchObject({
+        installed: true,
+        connectionStatus: 'connected',
+      });
+    });
+
+    it('relays EasyCLA’s message when it rejects the name', async () => {
+      gatewayFetch.mockRejectedValue(upstreamError(400, '{"code":"400","message":"github organization name not found"}'));
+
+      await expect(service.addGithubOrganization(req(), PROJECT_SFID, 'synthetic-org')).rejects.toMatchObject({
+        statusCode: 400,
+        code: PROJECT_CLA_ERROR_CODES.rejected,
+        clientMessage: 'github organization name not found',
+      });
+    });
+
+    it('relays a 409 conflict as a rejection', async () => {
+      gatewayFetch.mockRejectedValue(upstreamError(409, '{"code":"409","message":"github organization already exists"}'));
+
+      await expect(service.addGithubOrganization(req(), PROJECT_SFID, 'synthetic-org')).rejects.toMatchObject({
+        statusCode: 409,
+        code: PROJECT_CLA_ERROR_CODES.rejected,
+      });
+    });
+  });
+
   describe('toProjectClaError', () => {
     it.each([
       [401, 403, PROJECT_CLA_ERROR_CODES.forbidden],

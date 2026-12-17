@@ -10,6 +10,7 @@ import type {
   ProjectClaGroupDetailPageState,
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
+  ProjectGithubConnectionStatus,
 } from '../interfaces/cla.interface';
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
 
@@ -1210,4 +1211,49 @@ export const PROJECT_CLA_TEMPLATE_COPY = {
   staffOnly: 'Template PDFs are available to LF staff.',
   noPdf: 'No PDF is available for this template.',
   noTypes: 'This CLA Group has no CLA type enabled.',
+} as const;
+
+export const GITHUB_CONNECTION_STATUSES: readonly ProjectGithubConnectionStatus[] = ['connected', 'partial_connection', 'connection_failure', 'no_connection'];
+
+/** GitHub's organization name rule: letters, digits and single hyphens, not at either end, at most 39 characters. */
+export const GITHUB_ORG_NAME_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+
+/** Which of EasyCLA's add-organization refusals (matched in its message, case-insensitively) gets which copy, as PCC reads them. */
+export const PROJECT_GITHUB_ORG_REJECTIONS = [
+  { match: 'github organization name not found', copy: 'GitHub organization name not found, please ensure it is correct' },
+  { match: 'github organization already exists', copy: 'GitHub organization already exists in a project' },
+] as const;
+
+export const PROJECT_GITHUB_ORG_COPY = {
+  heading: 'GitHub',
+  hint: 'GitHub organizations connected to this project. Install the EasyCLA GitHub App on an organization to check its repositories.',
+  addTitle: 'Add GitHub Organization',
+  nameLabel: 'GitHub organization',
+  namePlaceholder: 'Enter GitHub Org',
+  connect: 'Connect',
+  invalidName: 'The name may only contain alphanumeric characters or single hyphens, and cannot begin or end with a hyphen.',
+  duplicate: 'This organization is already associated with this project.',
+  rejectedFallback: 'GitHub organization name is invalid, please ensure it is correct',
+  addFailed: 'The GitHub organization could not be added. Please try again.',
+  listTitle: 'GitHub organizations',
+  empty: 'No GitHub organizations have been added',
+  noViewAccess: "You don't have access to this project's GitHub organizations.",
+  loadFailed: 'GitHub organizations could not be loaded.',
+  retry: 'Try again',
+  loading: 'Loading GitHub organizations',
+  appNotInstalled: 'App not installed',
+  repository: 'repository',
+  repositories: 'repositories',
+  install: 'Install GitHub EasyCLA App',
+  installOn: 'Install the EasyCLA GitHub App on',
+  dialogTitle: 'Install the EasyCLA GitHub App',
+  dialogOwnerOnly: "Only an owner of the GitHub organization can install the app. When it's installed, click I'm Done Installing.",
+  notOwner: 'Not an owner?',
+  copyInstructions: 'Copy instructions for an owner',
+  copied: 'Instructions copied, with the organization name and app link.',
+  copyUnsupported: 'Clipboard access is unavailable in this browser.',
+  copyFailed: 'The instructions could not be copied.',
+  cancel: 'Cancel',
+  done: "I'm Done Installing",
+  opensInNewTab: '(opens in a new tab)',
 } as const;
