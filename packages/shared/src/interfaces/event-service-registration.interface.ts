@@ -91,12 +91,12 @@ export interface EventServiceRegistrationStatus {
 }
 
 /** What the register page is showing: the whole page switches on it. */
-export type EventRegisterPageView = 'loading' | 'form' | 'submitting' | 'confirming' | 'confirmed' | 'registered' | 'unavailable' | 'error';
+export type EventRegisterPageView = 'loading' | 'form' | 'submitting' | 'confirming' | 'confirmed' | 'registered' | 'cancelled' | 'unavailable' | 'error';
 
 /** What the BFF tells the register page about an event: one of these, never a Cvent shape. */
 export type EventRegisterPageState =
   | { kind: 'form'; form: EventServiceRegistrationForm }
-  | { kind: 'registered'; ticketName?: string; eventName: string; confirmationNumber: string }
+  | { kind: 'registered'; ticketName?: string; eventName: string; confirmationNumber: string; registrationUid?: string; canCancel?: boolean }
   | { kind: 'unavailable'; fallbackUrl?: string };
 
 /** The page's submit body (BFF -> event service adds the idempotency key from the header). */

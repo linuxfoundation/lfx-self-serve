@@ -18,6 +18,7 @@ vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => (
 vi.mock('./valkey.service', () => ({ withOrgCache }));
 vi.mock('./logger.service', () => ({ logger: { debug: vi.fn() } }));
 
+import { orgTrainingTabPredicate } from '../helpers/org-training-pairs.sql';
 import { orgTrainingFiltersSignature } from '../../../../../packages/shared/src/utils/org-training-view-state.utils';
 import { SYNTHETIC_ORG_ACCOUNT_ID } from '../../../e2e/fixtures/mock-data/synthetic-org.mock';
 import { OrgLensTrainingService } from './org-lens-training.service';
@@ -366,5 +367,99 @@ describe('OrgLensTrainingService — family roll-up cache entries', () => {
     await service.getTrainingStats(ACCOUNT, QUERY, 'org-grant');
     expect(statsKeys()).toEqual([[ACCOUNT, `training-stats:v7:${orgTrainingFiltersSignature(QUERY)}`]]);
     expect(pairsCall()[0]).toContain('ACCOUNT_ID = ?');
+  });
+});
+
+describe('OrgLensTrainingService — monthly trend for the Overview Education charts', () => {
+  function monthlyCall(): [string, string[]] {
+    const call = execute.mock.calls.find(([sql]) => (sql as string).includes("DATE_TRUNC('month', ACTIVITY_TS)"));
+    if (!call) throw new Error('no monthly statement');
+    return call as [string, string[]];
+  }
+
+  it('reads the same pairs CTE as the headline, grouped by activity month, with the same binds', async () => {
+    mockStatsRows({ pairs: [] });
+
+    await service.getTrainingMonthly(ACCOUNT, QUERY, 'org-grant');
+
+    const [sql, binds] = monthlyCall();
+    expect(sql).toContain('f AS (');
+    expect(sql).toContain('IS_ON_PEOPLE_LIST');
+    expect(sql).toContain('TIME_RANGE = ?');
+    expect(sql).toContain('COUNT(DISTINCT PERSON_KEY)');
+    expect(sql).toContain(`COUNT(DISTINCT IFF(IS_CERTIFIED AND ${orgTrainingTabPredicate('certifications')}, PERSON_KEY, NULL))`);
+    expect(sql).toContain('COUNT(DISTINCT PAIR_KEY)');
+    expect(sql).toContain('GROUP BY 1');
+    expect(binds).toEqual([ACCOUNT, '730d']);
+  });
+
+  it('returns 24 zero-filled, oldest-first month labels ending with the current month, placing each row in its month', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-17T10:00:00Z'));
+    try {
+      mockStatsRows({});
+      execute.mockImplementation(async (sql: string) =>
+        sql.includes("DATE_TRUNC('month', ACTIVITY_TS)")
+          ? {
+              rows: [
+                { MONTH_KEY: '2026-12', PEOPLE: 12, CERTIFIED_PEOPLE: 3, COURSES: 20 },
+                { MONTH_KEY: '2025-01', PEOPLE: 4, CERTIFIED_PEOPLE: 1, COURSES: 6 },
+                { MONTH_KEY: '2024-12', PEOPLE: 99, CERTIFIED_PEOPLE: 99, COURSES: 99 },
+              ],
+            }
+          : { rows: [] }
+      );
+
+      const monthly = await service.getTrainingMonthly(ACCOUNT, QUERY, 'org-grant');
+
+      expect(monthly.monthlyLabels).toHaveLength(24);
+      expect(monthly.monthlyLabels[0]).toBe('Jan 2025');
+      expect(monthly.monthlyLabels[23]).toBe('Dec 2026');
+      expect(monthly.peopleMonthly[0]).toBe(4);
+      expect(monthly.peopleMonthly[23]).toBe(12);
+      expect(monthly.certifiedPeopleMonthly[23]).toBe(3);
+      expect(monthly.coursesMonthly[0]).toBe(6);
+      // Empty months are zero, and a row outside the 24-month window is dropped.
+      expect(monthly.peopleMonthly.slice(1, 23).every((value) => value === 0)).toBe(true);
+      expect(monthly.peopleMonthly).not.toContain(99);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers zeros without a monthly statement for a filter value the org never carries', async () => {
+    mockStatsRows({});
+
+    const monthly = await service.getTrainingMonthly(ACCOUNT, { ...QUERY, course: 'No Such Course' }, 'org-grant');
+
+    expect(monthly.peopleMonthly).toHaveLength(24);
+    expect(monthly.peopleMonthly.every((value) => value === 0)).toBe(true);
+    expect(execute.mock.calls.some(([sql]) => (sql as string).includes("DATE_TRUNC('month', ACTIVITY_TS)"))).toBe(false);
+  });
+
+  it('keys the cache by the filters and the account, apart from the stats entry', async () => {
+    mockStatsRows({});
+
+    await service.getTrainingMonthly(ACCOUNT, QUERY, 'org-grant');
+
+    expect(withOrgCache.mock.calls.map(([org, key]) => [org, key])).toContainEqual([
+      ACCOUNT,
+      expect.stringMatching(new RegExp(`^training-monthly:v2:\\d{4}-\\d{2}:${orgTrainingFiltersSignature(QUERY)}$`)),
+    ]);
+  });
+
+  it('counts a family roll-up over every served account in one statement', async () => {
+    mockStatsRows({});
+    const family = service.familyScope({
+      rollUpKey: 'family-001410000000000TOP',
+      rootUid: '001410000000000TOP',
+      members: [ACCOUNT, '001410000000000SIB'].map((accountId) => ({ uid: accountId, accountId, name: accountId, logoUrl: null })),
+      complete: true,
+      excludedCount: 0,
+    });
+
+    await service.getFamilyTrainingMonthly(family, QUERY);
+
+    expect(monthlyCall()[0]).toContain('ACCOUNT_ID IN (?, ?)');
   });
 });

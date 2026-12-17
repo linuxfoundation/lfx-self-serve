@@ -144,6 +144,7 @@ function snapshotTiles(host: HTMLElement): TileSnapshot[] {
 
 const trainingService = (stats: OrgTrainingStats = STATS) => ({
   getTrainingStats: vi.fn(() => of(stats)),
+  getTrainingMonthly: vi.fn(() => of({ monthlyLabels: [], peopleMonthly: [], certifiedPeopleMonthly: [], coursesMonthly: [] })),
   getFilterOptions: vi.fn(() => of({ foundations: [], projects: [{ label: 'Project K', value: 'proj-k8s' }], courses: [], levels: [], formats: [] })),
   getGroups: vi.fn(() => of(CERTIFICATIONS_TAB)),
   getGroupEmployees: vi.fn(() => of({ total: 0, data: [] })),

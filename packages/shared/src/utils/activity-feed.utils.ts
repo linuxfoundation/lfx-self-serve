@@ -135,3 +135,8 @@ export function mapActivityEventsToFeedItems(events: ActivityEvent[], opts: { vo
     .map(mapActivityEventToFeedItem)
     .filter((item): item is ActivityFeedItem => item !== null);
 }
+
+/** Visitors see past meetings (only with a public calendar) and documents; the rest is member-only. */
+export function filterActivityForVisitor(items: ActivityFeedItem[], calendarPublic: boolean): ActivityFeedItem[] {
+  return items.filter((item) => (item.type === 'past_meeting' && calendarPublic) || item.type === 'document');
+}

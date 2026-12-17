@@ -31,6 +31,7 @@ import {
   ORG_OVERVIEW_COMPANY_QUERY_PARAM,
   ORG_OVERVIEW_MAINTAINER_ROLES_DEFINITION,
   ORG_OVERVIEW_ROLL_UP_TOTALS_NOTE,
+  ORG_OVERVIEW_TRAINING_MONTHLY_NOTE,
   ORG_TRAINING_STAT_DEFINITIONS,
 } from '@lfx-one/shared/constants';
 import { buildOrgTrainingStatTiles, hexToRgba, orgTrainingStatCaptionParts, orgTrainingStatsQuery, parseOrgTrainingViewState } from '@lfx-one/shared/utils';
@@ -55,6 +56,7 @@ import type {
   OrgInvolvementMaintainersMonthlyResponse,
   OrgOverviewRollUpFields,
   ResolvedOrgOverviewCardLink,
+  OrgTrainingMonthly,
   OrgTrainingStats,
   OrgTrainingStatsQuery,
 } from '@lfx-one/shared/interfaces';
@@ -87,6 +89,7 @@ export class OrgOverviewInvolvementComponent {
   private readonly maintainersLoading = signal(true);
   private readonly contributorsLoading = signal(true);
   private readonly trainingStatsLoading = signal(true);
+  private readonly trainingMonthlyLoading = signal(true);
   private readonly eventsLoading = signal(true);
   private readonly coverageLoading = signal(true);
   public readonly selectedFilter = signal<string>('all');
@@ -115,6 +118,7 @@ export class OrgOverviewInvolvementComponent {
   private readonly maintainersData = this.initializeMaintainersData();
   private readonly contributorsData = this.initializeContributorsData();
   private readonly trainingStats = this.initializeTrainingStats();
+  private readonly trainingMonthly = this.initializeTrainingMonthly();
   private readonly eventAttendanceMonthlyData = this.initializeEventAttendanceMonthlyData();
 
   public readonly accountName = computed<string>(() => this.overviewCompany.company().name || 'Company');
@@ -233,6 +237,34 @@ export class OrgOverviewInvolvementComponent {
     );
   }
 
+  /**
+   * The 24-month trend behind the three Education charts, over the same pairs as the headline. Null while loading, when the
+   * read fails, and for a CDP company (its training figures are one precomputed row with no monthly data): the cards then hide the chart.
+   */
+  private initializeTrainingMonthly(): Signal<OrgTrainingMonthly | null> {
+    return toSignal(
+      toObservable(computed(() => ({ uid: this.overviewCompany.company().lensKey, company: this.rollUp.company() ?? '', cdp: this.isCdpCompany() }))).pipe(
+        distinctUntilChanged((a, b) => a.uid === b.uid && a.company === b.company && a.cdp === b.cdp),
+        switchMap(({ uid, company, cdp }) => {
+          if (!uid || cdp) {
+            this.trainingMonthlyLoading.set(false);
+            return of(null);
+          }
+          this.trainingMonthlyLoading.set(true);
+          return this.trainingService.getTrainingMonthly(uid, OVERVIEW_TRAINING_STATS_QUERY, company).pipe(
+            catchError((error: unknown) => {
+              console.error('Failed to load the monthly training trend for the Overview Education charts:', error);
+              return of(null);
+            }),
+            startWith(null),
+            finalize(() => this.trainingMonthlyLoading.set(false))
+          );
+        })
+      ),
+      { initialValue: null }
+    );
+  }
+
   private initializeEventAttendanceMonthlyData(): Signal<OrgInvolvementEventAttendanceMonthlyResponse> {
     return this.buildOrgDataSignal(
       (id, company) => this.analyticsService.getEventAttendanceMonthly(id, company),
@@ -267,16 +299,24 @@ export class OrgOverviewInvolvementComponent {
 
   private initializePeopleWithTrainingActivityCard(): Signal<DashboardMetricCard> {
     return computed(() =>
-      this.transformPeopleWithTrainingActivity(this.trainingStats(), this.getMetricConfig(ORG_TRAINING_STAT_DEFINITIONS.peopleWithTrainingActivity.label))
+      this.transformPeopleWithTrainingActivity(
+        this.trainingStats(),
+        this.trainingMonthly(),
+        this.getMetricConfig(ORG_TRAINING_STAT_DEFINITIONS.peopleWithTrainingActivity.label)
+      )
     );
   }
 
   private initializeCertifiedEmployeesCard(): Signal<DashboardMetricCard> {
-    return computed(() => this.transformCertifiedEmployees(this.trainingStats(), this.getMetricConfig(ORG_TRAINING_STAT_DEFINITIONS.certifiedPeople.label)));
+    return computed(() =>
+      this.transformCertifiedEmployees(this.trainingStats(), this.trainingMonthly(), this.getMetricConfig(ORG_TRAINING_STAT_DEFINITIONS.certifiedPeople.label))
+    );
   }
 
   private initializeTrainingEnrollmentsCard(): Signal<DashboardMetricCard> {
-    return computed(() => this.transformTrainingEnrollments(this.trainingStats(), this.getMetricConfig(ORG_TRAINING_STAT_DEFINITIONS.coursesTaken.label)));
+    return computed(() =>
+      this.transformTrainingEnrollments(this.trainingStats(), this.trainingMonthly(), this.getMetricConfig(ORG_TRAINING_STAT_DEFINITIONS.coursesTaken.label))
+    );
   }
 
   private initializePrimaryMetrics(): Signal<DashboardMetricCard[]> {
@@ -483,8 +523,12 @@ export class OrgOverviewInvolvementComponent {
     };
   }
 
-  /** Headline: people on the people list with training activity for the Training page's default range (unit, window and as-of in the subtitle). Stat-only: no chart. */
-  private transformPeopleWithTrainingActivity(stats: OrgTrainingStats | null, metric: DashboardMetricCard): DashboardMetricCard {
+  /** Headline: people on the people list with training activity for the Training page's default range (unit, window and as-of in the subtitle), over a monthly line of distinct people. */
+  private transformPeopleWithTrainingActivity(
+    stats: OrgTrainingStats | null,
+    monthly: OrgTrainingMonthly | null,
+    metric: DashboardMetricCard
+  ): DashboardMetricCard {
     // A failed or pending stats read shows a dash, never a zero that reads as "nobody trained", and no as-of date.
     const people = buildOrgTrainingStatTiles(stats, OVERVIEW_TRAINING_STATS_QUERY.range).find((tile) => tile.key === 'peopleWithTrainingActivity')!;
     return {
@@ -492,15 +536,16 @@ export class OrgOverviewInvolvementComponent {
       loading: this.trainingStatsLoading(),
       value: people.display,
       subtitle: people.caption,
-      tooltipText: this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.peopleWithTrainingActivity : people.tooltip,
+      tooltipText: this.withMonthlyNote(this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.peopleWithTrainingActivity : people.tooltip, stats, monthly),
+      ...this.trainingChart(stats, monthly, monthly?.peopleMonthly, 'line', lfxColors.violet[500], 'People with training activity', 'people'),
     };
   }
 
   /**
    * Headline: certified people for the Training page's default range, subtitle the certifications (person-course
-   * pairs) with the window and as-of date. Stat-only: no chart.
+   * pairs) with the window and as-of date, over a monthly bar chart of distinct certified people.
    */
-  private transformCertifiedEmployees(stats: OrgTrainingStats | null, metric: DashboardMetricCard): DashboardMetricCard {
+  private transformCertifiedEmployees(stats: OrgTrainingStats | null, monthly: OrgTrainingMonthly | null, metric: DashboardMetricCard): DashboardMetricCard {
     const tiles = buildOrgTrainingStatTiles(stats, OVERVIEW_TRAINING_STATS_QUERY.range);
     const people = tiles.find((tile) => tile.key === 'certifiedPeople')!;
     const certifications = tiles.find((tile) => tile.key === 'certifications')!;
@@ -510,7 +555,12 @@ export class OrgOverviewInvolvementComponent {
       value: people.display,
       // A failed or pending stats read shows a dash, never a zero that reads as "nobody certified", and no as-of date.
       subtitle: stats === null ? people.caption : this.certifiedEmployeesSubtitle(certifications.display, stats),
-      tooltipText: this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.certifiedPeople : `${people.tooltip} ${certifications.tooltip}`,
+      tooltipText: this.withMonthlyNote(
+        this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.certifiedPeople : `${people.tooltip} ${certifications.tooltip}`,
+        stats,
+        monthly
+      ),
+      ...this.trainingChart(stats, monthly, monthly?.certifiedPeopleMonthly, 'bar', lfxColors.teal[500], 'Certified people', 'people'),
     };
   }
 
@@ -520,8 +570,8 @@ export class OrgOverviewInvolvementComponent {
     return [`${certifications} certifications`, caption.window, caption.asOf].filter((part): part is string => !!part).join(' · ');
   }
 
-  /** Headline: courses taken for the Training page's default range (unit, window and as-of in the subtitle). Stat-only: no chart. */
-  private transformTrainingEnrollments(stats: OrgTrainingStats | null, metric: DashboardMetricCard): DashboardMetricCard {
+  /** Headline: courses taken for the Training page's default range (unit, window and as-of in the subtitle), over a monthly line of distinct person-course pairs. */
+  private transformTrainingEnrollments(stats: OrgTrainingStats | null, monthly: OrgTrainingMonthly | null, metric: DashboardMetricCard): DashboardMetricCard {
     // A failed or pending stats read shows a dash, never a zero that reads as "nobody trained", and no as-of date.
     const coursesTaken = buildOrgTrainingStatTiles(stats, OVERVIEW_TRAINING_STATS_QUERY.range).find((tile) => tile.key === 'coursesTaken')!;
     return {
@@ -529,8 +579,47 @@ export class OrgOverviewInvolvementComponent {
       loading: this.trainingStatsLoading(),
       value: coursesTaken.display,
       subtitle: coursesTaken.caption,
-      tooltipText: this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.coursesTaken : coursesTaken.tooltip,
+      tooltipText: this.withMonthlyNote(this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.coursesTaken : coursesTaken.tooltip, stats, monthly),
+      ...this.trainingChart(stats, monthly, monthly?.coursesMonthly, 'line', lfxColors.orange[500], 'Courses taken', 'person-course pairs'),
     };
+  }
+
+  /**
+   * The chart of an Education card. A failed read (headline or trend), and a CDP company with no monthly data, hide it: the headline
+   * keeps its dash or number and no flat zero line stands in for data that was never read. While either read is pending the card is loading.
+   */
+  private trainingChart(
+    stats: OrgTrainingStats | null,
+    monthly: OrgTrainingMonthly | null,
+    series: number[] | undefined,
+    type: 'line' | 'bar',
+    color: string,
+    label: string,
+    unit: 'people' | 'person-course pairs'
+  ): Pick<DashboardMetricCard, 'hideChart' | 'chartData' | 'chartOptions' | 'chartCaption' | 'loading'> {
+    const pending = this.trainingStatsLoading() || this.trainingMonthlyLoading();
+    if (!monthly || !series || stats === null) {
+      return { hideChart: !pending, loading: pending, chartData: undefined };
+    }
+    return {
+      hideChart: false,
+      loading: pending,
+      chartCaption: OrgOverviewInvolvementComponent.eventsWindowCaption(monthly.monthlyLabels, unit),
+      chartOptions: type === 'bar' ? this.createBarChartOptions(label) : this.createLineChartOptions(label),
+      chartData: {
+        labels: monthly.monthlyLabels,
+        datasets: [
+          type === 'bar'
+            ? { data: series, borderColor: color, backgroundColor: hexToRgba(color, 0.5), borderWidth: 0, borderRadius: 4 }
+            : { data: series, borderColor: color, backgroundColor: hexToRgba(color, 0.1), fill: true, tension: 0, borderWidth: 2, pointRadius: 0 },
+        ],
+      },
+    };
+  }
+
+  /** Once a chart shows (both reads succeeded), the tooltip says its points are distinct per month, so they do not add up to the headline. */
+  private withMonthlyNote(tooltip: string, stats: OrgTrainingStats | null, monthly: OrgTrainingMonthly | null): string {
+    return stats !== null && monthly ? `${tooltip} ${ORG_OVERVIEW_TRAINING_MONTHLY_NOTE}` : tooltip;
   }
 
   /** A CDP company has no people list, so its training tiles say who they count instead. */
@@ -557,12 +646,12 @@ export class OrgOverviewInvolvementComponent {
     return `${countPhrase} ${ORG_EVENTS_EMPLOYEE_MATCH_CAPTION_PHRASE} ${ORG_OVERVIEW_EVENTS_DISTINCT_PEOPLE_NOTE}`;
   }
 
-  /** Events chart caption: the points are distinct people per month. */
-  private static eventsWindowCaption(labels: string[]): string | undefined {
+  /** Chart caption: the points are distinct people (or the stated unit) per month. */
+  private static eventsWindowCaption(labels: string[], unit = 'people'): string | undefined {
     if (labels.length === 0) {
       return undefined;
     }
-    return `Distinct people per month, ${labels[0]} – ${labels[labels.length - 1]} to date`;
+    return `Distinct ${unit} per month, ${labels[0]} – ${labels[labels.length - 1]} to date`;
   }
 
   /**
