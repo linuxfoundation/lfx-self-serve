@@ -2850,9 +2850,12 @@ export class ImplementationTabComponent implements OnInit {
    * create reads: the stored brief's event name, slug and registration URL, the HubSpot token, the project slug, and the
    * objective, countries, locations and variants this create sends. A "create another" adds its stage, tactic and next
    * slot; with no stage chosen yet the name cannot be known, so only the URLs show. One URL per variant only when each
-   * variant becomes its own ad (`redditAdVariantsCheck` is `'every'`), else the single ad's.
+   * variant becomes its own ad (`redditAdVariantsCheck` is `'every'`), else the single ad's. `null` unless campaign-service
+   * serves the create (`redditConversionPixelAvailable`, the bare create-path answer): the legacy creator names the
+   * campaign and builds its URLs by other rules.
    */
-  protected readonly redditPreview = computed<RedditCreatePreview & { nameKnown: boolean }>(() => {
+  protected readonly redditPreview = computed<(RedditCreatePreview & { nameKnown: boolean }) | null>(() => {
+    if (!this.redditConversionPixelAvailable()) return null;
     const details = this.briefData()?.eventDetails;
     const another = this.createAnotherMode() && this.createAnotherPlatforms().includes('reddit-ads') ? this.buildCreateAnother() : undefined;
     const latest = another?.expectedSlotVersions['reddit-ads'];

@@ -537,7 +537,7 @@ describe('ImplementationTabComponent reddit create preview', () => {
   let fixture: ComponentFixture<ImplementationTabComponent>;
 
   interface PreviewHost {
-    redditPreview(): { campaignName: string; nameKnown: boolean; finalUrls: string[] };
+    redditPreview(): { campaignName: string; nameKnown: boolean; finalUrls: string[] } | null;
     redditGeoTargets: { set(v: string[]): void };
     redditObjective: { set(v: string): void };
     briefHsToken: { set(v: string | null): void };
@@ -550,6 +550,7 @@ describe('ImplementationTabComponent reddit create preview', () => {
     ctx.setRouteLensKind('foundation');
     ctx.setFoundation({ uid: 'uid-cncf', slug: 'cncf', name: 'CNCF' } as ProjectContext, false);
     fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.componentRef.setInput('redditConversionPixelEnabled', true);
     fixture.componentRef.setInput('briefData', {
       eventDetails: { name: 'KubeCon | EU 2027', slug: 'kubecon-eu-2027', countryCode: 'DE', registrationUrl: 'https://events.example.com/register/' },
       selectedPlatforms: ['reddit-ads'],
@@ -564,6 +565,7 @@ describe('ImplementationTabComponent reddit create preview', () => {
     c.redditObjective.set('traffic');
     c.briefHsToken.set('123-Kube%20Con');
     const preview = c.redditPreview();
+    if (preview === null) throw new Error('expected a preview while campaign-service serves the create');
     expect(preview.nameKnown).toBe(true);
     expect(preview.campaignName).toBe('Events | KubeCon - EU 2027 | APAC | Traffic | Intent | Social | cncf | ToFU');
     // No image is set, so the variants do not each become an ad: one URL whatever the variant count.
@@ -579,5 +581,9 @@ describe('ImplementationTabComponent reddit create preview', () => {
     const text = (id: string): string => (fixture.nativeElement.querySelector(`[data-testid="${id}"]`)?.textContent ?? '').trim();
     expect(text('implementation-reddit-preview-name')).toBe('Events | KubeCon - EU 2027 | EMEA | Conversions | Intent | Social | cncf | ToFU');
     expect(text('implementation-reddit-preview-url-0')).toContain('https://events.example.com/register?utm_campaign=kubecon-eu-2027');
+    // The legacy creator names and tags by other rules, so no preview while it serves the create.
+    fixture.componentRef.setInput('redditConversionPixelEnabled', false);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-preview"]')).toBeNull();
   });
 });

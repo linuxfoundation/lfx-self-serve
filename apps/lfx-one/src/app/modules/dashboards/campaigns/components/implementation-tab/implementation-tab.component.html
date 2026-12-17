@@ -6764,13 +6764,17 @@
           }
 
           <!-- What campaign-service will create (#7303): the campaign name and each ad's final URL, composed by the same
-               shared helpers that mirror its rules (redditCreatePreview), from the saved brief and the values above. -->
+               shared helpers that mirror its rules (redditCreatePreview), from the saved brief and the values above.
+               Hidden while the legacy creator serves the create, whose rules differ. -->
           @if (redditPreview(); as preview) {
             <div class="mt-4 flex flex-col gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2" data-testid="implementation-reddit-preview">
               <div class="flex flex-col gap-1">
                 <span class="text-xs font-medium text-gray-500">Reddit campaign name</span>
                 @if (preview.nameKnown) {
                   <span class="font-mono text-xs break-all text-gray-700" data-testid="implementation-reddit-preview-name">{{ preview.campaignName }}</span>
+                  <p class="text-xs text-gray-500" data-testid="implementation-reddit-preview-name-number">
+                    If a Reddit campaign for this event was deleted, the new one is numbered past it, so the number after the tactic can be higher.
+                  </p>
                   @if (preview.campaignNameTooLong) {
                     <p class="text-xs text-red-600" role="status" data-testid="implementation-reddit-preview-name-too-long">
                       This name is longer than {{ redditCampaignNameMaxLength }} characters, so the create will be refused. Shorten the event name in the brief.
