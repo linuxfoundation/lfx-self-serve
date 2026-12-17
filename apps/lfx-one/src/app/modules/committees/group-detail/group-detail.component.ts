@@ -58,6 +58,7 @@ import { CommitteeVotesComponent } from '../components/committee-votes/committee
 import { GroupSettingsDrawerComponent } from '../groups-redesign/components/group-settings-drawer/group-settings-drawer.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
 import { GroupMembersComponent } from './group-members/group-members.component';
+import { GroupRecentActivityComponent } from './group-recent-activity/group-recent-activity.component';
 import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
 import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-chairs.util';
 import { waitForMemberCount } from '../utils/committee-member-poll.util';
@@ -97,6 +98,7 @@ import { waitForMemberCount } from '../utils/committee-member-poll.util';
     CommitteeSurveysComponent,
     CommitteeVotesComponent,
     GroupMeetingSpotlightComponent,
+    GroupRecentActivityComponent,
     GroupDetailInfoComponent,
     GroupSettingsDrawerComponent,
   ],

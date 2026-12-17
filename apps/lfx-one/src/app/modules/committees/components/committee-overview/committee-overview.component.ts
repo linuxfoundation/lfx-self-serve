@@ -41,6 +41,7 @@ import {
   assertNeverSilent,
   canViewCommitteeRoster,
   countVotingReps,
+  filterActivityForVisitor,
   formatRelativeTime,
   getSurveyDisplayStatus,
   isValidUrl,
@@ -120,6 +121,8 @@ export class CommitteeOverviewComponent {
   public shareAccessError = input<boolean>(false);
   /** The redesigned group page swaps in its own weekly brief. */
   public redesignBrief = input<boolean>(false);
+  /** The group page draws its own Recent activity, so this skips the v1 feed and its request. */
+  public hideActivityFeed = input<boolean>(false);
   public myRole = input<string | null>(null);
   public myMemberUid = input<string | null>(null);
   public myRoleLoading = input<boolean>(true);
@@ -752,7 +755,7 @@ export class CommitteeOverviewComponent {
     // is visible to all, so the previous visitor short-circuit that returned [] early is removed.
     return toSignal(
       toObservable(computed(() => ({ committee: this.committee(), roleLoading: this.myRoleLoading(), visitor: this.isVisitor() && !this.canEdit() }))).pipe(
-        filter(({ committee }) => !!committee?.uid),
+        filter(({ committee }) => !!committee?.uid && !this.hideActivityFeed()),
         distinctUntilChanged((a, b) => a.committee.uid === b.committee.uid && a.roleLoading === b.roleLoading && a.visitor === b.visitor),
         switchMap(({ committee, roleLoading, visitor }) => {
           if (roleLoading) {
@@ -770,8 +773,7 @@ export class CommitteeOverviewComponent {
               // member-facing content (vote/survey names can be sensitive) and their click-actions
               // route to member-only tabs anyway. Past-meeting items are further gated on
               // `calendar.public` to stay consistent with the Meetings tab visibility rule.
-              const calendarPublic = !!committee.calendar?.public;
-              return visitor ? items.filter((item) => (item.type === 'past_meeting' && calendarPublic) || item.type === 'document') : items;
+              return visitor ? filterActivityForVisitor(items, !!committee.calendar?.public) : items;
             }),
             tap(() => this.activityFeedLoading.set(false)),
             // CommitteeService.getCommitteeActivity already falls back to of([]) on failure, so this

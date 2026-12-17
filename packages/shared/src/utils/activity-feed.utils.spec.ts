@@ -7,8 +7,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { PollStatus, SurveyStatus } from '../enums';
-import { ActivityEvent, CommitteeDocumentType } from '../interfaces';
-import { mapActivityEventsToFeedItems } from './activity-feed.utils';
+import { ActivityEvent, ActivityFeedItem, CommitteeDocumentType } from '../interfaces';
+import { filterActivityForVisitor, mapActivityEventsToFeedItems } from './activity-feed.utils';
 
 const COMMITTEE_UID = 'committee-1';
 
@@ -269,5 +269,25 @@ describe('mapActivityEventsToFeedItems', () => {
       });
       expect(past[0].action).toEqual({ kind: 'tab', tab: 'meetings:past' });
     });
+  });
+});
+
+describe('filterActivityForVisitor', () => {
+  const item = (type: ActivityFeedItem['type']): ActivityFeedItem => ({
+    type,
+    key: type,
+    label: type,
+    timestamp: '2026-01-01T00:00:00Z',
+    icon: '',
+    action: { kind: 'tab', tab: 'documents' },
+  });
+  const all = [item('past_meeting'), item('vote'), item('survey'), item('document'), item('note')];
+
+  it('keeps past meetings and documents when the calendar is public', () => {
+    expect(filterActivityForVisitor(all, true).map((i) => i.type)).toEqual(['past_meeting', 'document']);
+  });
+
+  it('keeps only documents when the calendar is private', () => {
+    expect(filterActivityForVisitor(all, false).map((i) => i.type)).toEqual(['document']);
   });
 });

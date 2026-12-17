@@ -101,3 +101,25 @@ export interface ActivityFeedRow {
   /** `null` when `item` isn't a `past_meeting` row, or its meeting has no match in `pastMeetings()` */
   meetingBadge: ActivityMeetingBadge | null;
 }
+
+/** One timeline row in the group page's Recent activity section and All activity drawer. */
+export interface GroupActivityRow {
+  item: ActivityFeedItem;
+  /** e.g. "3d ago" — see `formatCompactRelativeTime` */
+  relative: string;
+  /** Exact date for the tooltip, e.g. "Dec 3, 2026" */
+  exact: string;
+  /** Second line under the label (meeting type and duration); empty when there is none */
+  meta: string;
+}
+
+/** The group page's Recent activity section: its first feed page and whether more exists. */
+export interface GroupRecentActivityState {
+  loading: boolean;
+  /** The first page failed to load; shown instead of the empty state */
+  failed: boolean;
+  /** Visitor rule the page loaded with, once the role had settled; the drawer reuses it */
+  visitor: boolean;
+  items: ActivityFeedItem[];
+  hasMore: boolean;
+}
