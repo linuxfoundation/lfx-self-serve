@@ -20,7 +20,7 @@ import {
   MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE,
   SALESFORCE_ID_NOT_FOUND_ERROR,
   VIS_REQUEST_STEP_ORDER,
-} from '@lfx-one/shared/constants/events.constants';
+} from '@lfx-one/shared/constants';
 import { resolveDeepLinkedEvent$ } from '../../utils/resolve-deep-linked-event.util';
 
 @Component({

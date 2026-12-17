@@ -306,7 +306,7 @@ export class MultiPersonaDashboardComponent {
       this.refresh$.pipe(
         switchMap(() => {
           // Single unscoped request — the backend aggregates across all of the user's FGA grants.
-          return this.pendingActionsService.getPendingActions().pipe(catchError(() => of([] as PendingActionItem[])));
+          return this.pendingActionsService.getPendingActions();
         }),
         // Windowing (dismiss filtering + display cap) is owned by PendingActionsComponent.
         tap(() => this.pendingActionsLoading.set(false))

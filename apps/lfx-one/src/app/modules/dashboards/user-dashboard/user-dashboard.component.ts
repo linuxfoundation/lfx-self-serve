@@ -8,7 +8,7 @@ import { isBoardScopedPersona } from '@lfx-one/shared/utils';
 import { PersonaService } from '@services/persona.service';
 import { PendingActionsService } from '@services/pending-actions.service';
 import { SkeletonModule } from 'primeng/skeleton';
-import { BehaviorSubject, catchError, of, switchMap } from 'rxjs';
+import { BehaviorSubject, switchMap } from 'rxjs';
 
 import { DashboardCastDrawerHostComponent } from '../components/dashboard-cast-drawer-host/dashboard-cast-drawer-host.component';
 import { FoundationHealthComponent } from '../components/foundation-health/foundation-health.component';
@@ -90,7 +90,7 @@ export class UserDashboardComponent {
     return toSignal(
       this.refresh$.pipe(
         takeUntilDestroyed(),
-        switchMap(() => this.pendingActionsService.getPendingActions().pipe(catchError(() => of([] as PendingActionItem[]))))
+        switchMap(() => this.pendingActionsService.getPendingActions())
       ),
       { initialValue: [] }
     );

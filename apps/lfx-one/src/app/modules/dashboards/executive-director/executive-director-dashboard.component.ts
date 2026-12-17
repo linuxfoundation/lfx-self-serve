@@ -9,7 +9,7 @@ import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { PendingActionsService } from '@services/pending-actions.service';
 import { SkeletonModule } from 'primeng/skeleton';
-import { BehaviorSubject, catchError, combineLatest, of, switchMap } from 'rxjs';
+import { BehaviorSubject, combineLatest, of, switchMap } from 'rxjs';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 
 import { DashboardCastDrawerHostComponent } from '../components/dashboard-cast-drawer-host/dashboard-cast-drawer-host.component';
@@ -87,7 +87,7 @@ export class ExecutiveDirectorDashboardComponent {
             return of([]);
           }
 
-          return this.pendingActionsService.getPendingActions(project.slug, project.uid, 'executive-director').pipe(catchError(() => of([])));
+          return this.pendingActionsService.getPendingActions(project.slug, project.uid, 'executive-director');
         })
       ),
       { initialValue: [] }
