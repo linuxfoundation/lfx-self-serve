@@ -485,6 +485,9 @@ export type VoteListOutcomeState = (typeof VOTE_LIST_OUTCOME_STATE)[keyof typeof
 /** Outcome tag of a closed votes-list row (#6221), derived from `VOTE_LIST_OUTCOME_TAG`. */
 export type VoteListOutcomeTag = (typeof VOTE_LIST_OUTCOME_TAG)[keyof typeof VOTE_LIST_OUTCOME_TAG];
 
+/** Tag a `final` entry of `GET /api/votes/outcomes` carries (#6221): every outcome tag but Results pending, which the row derives from `held`. */
+export type VoteListOutcomeResultTag = Exclude<VoteListOutcomeTag, typeof VOTE_LIST_OUTCOME_TAG.PENDING>;
+
 /**
  * One vote's compact outcome from `GET /api/votes/outcomes` (#6221)
  * @description `tag` and `tally` are set only for `final`; `held` and `unavailable` carry nulls, so no result reaches a
@@ -493,7 +496,7 @@ export type VoteListOutcomeTag = (typeof VOTE_LIST_OUTCOME_TAG)[keyof typeof VOT
 export interface VoteListOutcomeEntry {
   uid: string;
   state: VoteListOutcomeState;
-  tag: VoteListOutcomeTag | null;
+  tag: VoteListOutcomeResultTag | null;
   /** Short tally, e.g. "11 Yes · 1 abstain", "Winner: Option B" or "2 questions" */
   tally: string | null;
 }

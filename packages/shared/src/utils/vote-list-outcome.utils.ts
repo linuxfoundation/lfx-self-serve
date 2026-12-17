@@ -7,8 +7,8 @@ import type {
   PollQuestionResult,
   Vote,
   VoteListOutcomeEntry,
+  VoteListOutcomeResultTag,
   VoteListOutcomeState,
-  VoteListOutcomeTag,
   VoteOverviewOutcome,
   VoteResultsResponse,
 } from '../interfaces/poll.interface';
@@ -25,6 +25,8 @@ import { buildRankedOverviewOutcome, buildRankedQuestionViews, buildVoteResultsQ
  * Condorcet overview (`buildCondorcetOverviewOutcome`, without ballots, which only shape the ballot-pattern table).
  * - Held results: `held`, with no tag or tally.
  * - Several questions: Decided, "N questions".
+ * - No per-question results: read like a vote with no votes cast, as the detail page shows it — Majority Did not pass,
+ *   other methods Decided, with "No votes cast", "N abstain" or "No winner".
  * - One Majority question: Passed when the verdict has a winner — on a Yes/No question only when Yes wins — otherwise Did not pass.
  * - One Plurality question: Decided; the detail page never declares a Plurality vote passed.
  * - Majority and Plurality tallies list the options with votes by count (ballot order breaks ties), at most
@@ -41,9 +43,7 @@ export function buildVoteListOutcome(
   if (results.results_held === true) return { state: VOTE_LIST_OUTCOME_STATE.HELD, tag: null, tally: null };
 
   const questions = results.poll_results ?? [];
-  if (questions.length !== 1) {
-    return final(VOTE_LIST_OUTCOME_TAG.DECIDED, questions.length > 1 ? `${questions.length} questions` : null);
-  }
+  if (questions.length > 1) return final(VOTE_LIST_OUTCOME_TAG.DECIDED, `${questions.length} questions`);
 
   if (isRankedPollType(vote.poll_type)) return final(VOTE_LIST_OUTCOME_TAG.DECIDED, rankedTally(vote, results));
 
@@ -62,7 +62,7 @@ export function countVoteListOutcomeStates(outcomes: readonly Pick<VoteListOutco
   return counts;
 }
 
-function final(tag: VoteListOutcomeTag, tally: string | null): Omit<VoteListOutcomeEntry, 'uid'> {
+function final(tag: VoteListOutcomeResultTag, tally: string | null): Omit<VoteListOutcomeEntry, 'uid'> {
   return { state: VOTE_LIST_OUTCOME_STATE.FINAL, tag, tally };
 }
 

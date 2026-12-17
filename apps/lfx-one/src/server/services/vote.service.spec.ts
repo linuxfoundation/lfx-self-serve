@@ -1435,6 +1435,17 @@ describe('VoteService', () => {
       expect(logger.warning).not.toHaveBeenCalled();
     });
 
+    it('reads an ended named vote with no per-question results like one with no votes cast', async () => {
+      checkAccessStrict.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({
+        [WRITER_UID]: { vote: endedVote(WRITER_UID, { poll_type: PollType.MAJORITY }), results: countResults({ poll_results: [], num_votes_cast: 0 }) },
+      });
+
+      expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({
+        outcomes: [{ uid: WRITER_UID, state: 'final', tag: 'did_not_pass', tally: 'No votes cast' }],
+      });
+    });
+
     it("marks a writer's vote that has not ended as unavailable", async () => {
       checkAccessStrict.mockResolvedValue(writers(WRITER_UID));
       mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID, { status: 'active' }), results: countResults() } });

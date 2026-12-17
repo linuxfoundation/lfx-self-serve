@@ -60,6 +60,8 @@ const majority = (quorum: number | null = null, threshold: number | null = 50): 
   winning_threshold_percentage: threshold ?? undefined,
 });
 
+const methodVote = (pollType: PollType, numWinners?: number): OutcomeVote => ({ poll_type: pollType, num_winners: numWinners });
+
 describe('buildVoteListOutcome (#6221)', () => {
   describe('Majority', () => {
     it.each([
@@ -119,21 +121,16 @@ describe('buildVoteListOutcome (#6221)', () => {
 
   describe('ranked methods', () => {
     it.each([
-      ['an IRV winner', { poll_type: PollType.INSTANT_RUNOFF_VOTE }, rankedQuestion(['a', 'b', 'c'], ['b']), 'Winner: Option B'],
-      ['an IRV tie', { poll_type: PollType.INSTANT_RUNOFF_VOTE }, rankedQuestion(['a', 'b', 'c'], ['a', 'b']), 'Tied: Option A and Option B'],
-      [
-        'Meek STV seats',
-        { poll_type: PollType.MEEK_STV, num_winners: 3 },
-        rankedQuestion(['a', 'b', 'c', 'd'], ['a', 'b', 'c']),
-        'Elected: Option A, Option B and Option C',
-      ],
-      ['a Condorcet winner', { poll_type: PollType.CONDORCET_IRV }, rankedQuestion(['a', 'b', 'c'], ['c']), 'Winner: Option C'],
-      ['a Condorcet tie', { poll_type: PollType.CONDORCET_IRV }, rankedQuestion(['a', 'b', 'c'], ['a', 'c']), 'Tied: Option A and Option C'],
-      ['Condorcet returning every candidate', { poll_type: PollType.CONDORCET_IRV }, rankedQuestion(['a', 'b'], ['a', 'b']), 'No winner'],
-      ['no Meek STV seats', { poll_type: PollType.MEEK_STV }, rankedQuestion(['a', 'b'], []), 'No winner'],
-      ['no ranked votes', { poll_type: PollType.INSTANT_RUNOFF_VOTE }, { ...rankedQuestion(['a', 'b'], ['a']), ranked_choice_votes: [] }, 'No winner'],
+      ['an IRV winner', methodVote(PollType.INSTANT_RUNOFF_VOTE), rankedQuestion(['a', 'b', 'c'], ['b']), 'Winner: Option B'],
+      ['an IRV tie', methodVote(PollType.INSTANT_RUNOFF_VOTE), rankedQuestion(['a', 'b', 'c'], ['a', 'b']), 'Tied: Option A and Option B'],
+      ['Meek STV seats', methodVote(PollType.MEEK_STV, 3), rankedQuestion(['a', 'b', 'c', 'd'], ['a', 'b', 'c']), 'Elected: Option A, Option B and Option C'],
+      ['a Condorcet winner', methodVote(PollType.CONDORCET_IRV), rankedQuestion(['a', 'b', 'c'], ['c']), 'Winner: Option C'],
+      ['a Condorcet tie', methodVote(PollType.CONDORCET_IRV), rankedQuestion(['a', 'b', 'c'], ['a', 'c']), 'Tied: Option A and Option C'],
+      ['Condorcet returning every candidate', methodVote(PollType.CONDORCET_IRV), rankedQuestion(['a', 'b'], ['a', 'b']), 'No winner'],
+      ['no Meek STV seats', methodVote(PollType.MEEK_STV), rankedQuestion(['a', 'b'], []), 'No winner'],
+      ['no ranked votes', methodVote(PollType.INSTANT_RUNOFF_VOTE), { ...rankedQuestion(['a', 'b'], ['a']), ranked_choice_votes: [] }, 'No winner'],
     ])('reads %s', (_case, vote, question, tally) => {
-      expect(buildVoteListOutcome(vote as OutcomeVote, results([question]))).toEqual({ state: 'final', tag: 'decided', tally });
+      expect(buildVoteListOutcome(vote, results([question]))).toEqual({ state: 'final', tag: 'decided', tally });
     });
 
     it('names the same winners as the detail page Overview', () => {
@@ -156,6 +153,16 @@ describe('buildVoteListOutcome (#6221)', () => {
     for (const pollType of Object.values(PollType)) {
       expect(buildVoteListOutcome({ poll_type: pollType }, payload)).toEqual({ state: 'final', tag: 'decided', tally: '2 questions' });
     }
+  });
+
+  it.each([
+    ['a Majority vote as Did not pass', majority(50), 0, 'did_not_pass', 'No votes cast'],
+    ['a Majority vote with abstentions as Did not pass', majority(50), 2, 'did_not_pass', '2 abstain'],
+    ['a Plurality vote as Decided', methodVote(PollType.GENERIC), 0, 'decided', 'No votes cast'],
+    ['an IRV vote as Decided with no winner', methodVote(PollType.INSTANT_RUNOFF_VOTE), 0, 'decided', 'No winner'],
+    ['a Condorcet vote as Decided with no winner', methodVote(PollType.CONDORCET_IRV), 0, 'decided', 'No winner'],
+  ])('reads no per-question results on %s, like a vote with no votes cast', (_case, vote, abstained, tag, tally) => {
+    expect(buildVoteListOutcome(vote, results([], abstained, 10, abstained))).toEqual({ state: 'final', tag, tally });
   });
 
   it('reads held results as held, with no tag or tally', () => {
