@@ -3,8 +3,8 @@
 
 import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, effect, inject, Signal, signal, TemplateRef, untracked, viewChild } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { afterNextRender, Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
 import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUP_DETAIL_TABS, IMPERSONATION_BANNER_HEIGHT_PX } from '@lfx-one/shared/constants';
@@ -30,6 +30,7 @@ import { RouteLoadingComponent } from '@components/loading/route-loading.compone
 import { UserService } from '@services/user.service';
 import { DialogService } from 'primeng/dynamicdialog';
 import { ToastModule } from 'primeng/toast';
+import { distinctUntilChanged, skip } from 'rxjs';
 
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { CommitteeAboutComponent } from '../components/committee-about/committee-about.component';
@@ -95,6 +96,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
   private dialogRef: DialogRef | null = null;
+  private destroyed = false;
 
   protected readonly idPrefix = 'group-detail';
   /** Where the sticky header stops: below the mobile menu bar and impersonation banner. */
@@ -118,15 +120,13 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     super();
     afterNextRender(() => this.measure());
     // The page is reused across groups, so a dialog opened for one group closes when another loads.
-    const groupUid = computed(() => this.committee()?.uid);
-    effect(() => {
-      groupUid();
-      untracked(() => this.dialogRef?.close());
-    });
+    toObservable(computed(() => this.committee()?.uid))
+      .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.pageDestroyRef))
+      .subscribe(() => this.closeDialog());
     // The dialogs live in a body overlay, so close them with the page.
     this.pageDestroyRef.onDestroy(() => {
-      this.deleting.set(false);
-      this.dialogRef?.close();
+      this.destroyed = true;
+      this.closeDialog();
     });
   }
 
@@ -163,21 +163,19 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     if (!committee || this.deleting() || !this.deleteMatches()) return;
     const ref = this.dialogRef;
     this.deleting.set(true);
-    this.groupService
-      .deleteCommittee(committee.uid)
-      .pipe(takeUntilDestroyed(this.pageDestroyRef))
-      .subscribe({
-        next: () => {
-          this.deleting.set(false);
-          ref?.close();
-          this.uiToast.show({ variant: 'dark', message: 'Group deleted', description: `"${committee.name}" and its data were permanently deleted.` });
-          this.goBack();
-        },
-        error: () => {
-          this.deleting.set(false);
-          this.uiToast.show({ variant: 'error', message: 'Unable to Delete', description: 'Failed to delete group. Please try again.' });
-        },
-      });
+    // A confirmed delete always completes; it leaves the page only if the viewer is still on that group.
+    this.groupService.deleteCommittee(committee.uid).subscribe({
+      next: () => {
+        this.deleting.set(false);
+        ref?.close();
+        this.uiToast.show({ variant: 'dark', message: 'Group deleted', description: `"${committee.name}" and its data were permanently deleted.` });
+        if (!this.destroyed && this.committee()?.uid === committee.uid) this.goBack();
+      },
+      error: () => {
+        this.deleting.set(false);
+        this.uiToast.show({ variant: 'error', message: 'Unable to Delete', description: 'Failed to delete group. Please try again.' });
+      },
+    });
   }
 
   protected measure(): void {
@@ -210,5 +208,12 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         })
         .sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value))
     );
+  }
+
+  /** Clears the busy state first, since a running delete otherwise vetoes the close. */
+  private closeDialog(): void {
+    this.deleting.set(false);
+    this.dialogRef?.close();
+    this.dialogRef = null;
   }
 }
