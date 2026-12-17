@@ -140,6 +140,13 @@ describe('GroupRecentActivityComponent', () => {
     expect((fixture.componentInstance as unknown as { drawerVisitor: () => boolean }).drawerVisitor()).toBe(true);
   });
 
+  it('gives a member an unfiltered drawer', async () => {
+    const fixture = await render();
+    await load(fixture, { data: [event('document_uploaded', '1')], page_token: 'next' });
+    query(fixture, 'group-recent-activity-all')?.querySelector('button')?.click();
+    expect((fixture.componentInstance as unknown as { drawerVisitor: () => boolean }).drawerVisitor()).toBe(false);
+  });
+
   it('opens a past meeting, and sends a folder to the Documents tab', async () => {
     const fixture = await render();
     const tabs: string[] = [];

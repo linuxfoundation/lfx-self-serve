@@ -118,6 +118,8 @@ export interface GroupRecentActivityState {
   loading: boolean;
   /** The first page failed to load; shown instead of the empty state */
   failed: boolean;
+  /** Visitor rule the page loaded with, once the role had settled; the drawer reuses it */
+  visitor: boolean;
   items: ActivityFeedItem[];
   hasMore: boolean;
 }

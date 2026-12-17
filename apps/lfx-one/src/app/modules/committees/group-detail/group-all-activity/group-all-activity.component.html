@@ -16,7 +16,7 @@
       <lfx-ui-button variant="secondary" size="small" (click)="retry()" data-testid="group-all-activity-retry">Try again</lfx-ui-button>
     </div>
   } @else if (done()) {
-    <p class="py-[12px] text-center text-[12px] text-gray-400" data-testid="group-all-activity-end">
+    <p class="py-[12px] text-center text-[12px] text-gray-500" data-testid="group-all-activity-end">
       @if (items().length) {
         All {{ items().length }} {{ items().length === 1 ? 'activity' : 'activities' }} loaded
       } @else {

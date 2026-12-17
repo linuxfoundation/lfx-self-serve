@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DialogRef } from '@angular/cdk/dialog';
-import { Component, computed, DestroyRef, inject, input, linkedSignal, output, signal, Signal, TemplateRef, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, output, signal, Signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { GROUP_RECENT_ACTIVITY_LIMIT, PAST_MEETING_SORT } from '@lfx-one/shared/constants';
@@ -59,11 +59,6 @@ export class GroupRecentActivityComponent {
   protected readonly rows: Signal<GroupActivityRow[]> = computed(() => toGroupActivityRows(this.state().items, this.pastMeetingsById()));
   protected readonly emptyDescription: Signal<string> = this.initEmptyDescription();
 
-  /** Last visitor value seen with the role loaded; a silent role refresh briefly reads as a member. */
-  private readonly settledVisitor: Signal<boolean> = linkedSignal<{ visitor: boolean; roleLoading: boolean }, boolean>({
-    source: () => ({ visitor: this.visitor(), roleLoading: this.roleLoading() }),
-    computation: (current, previous) => (current.roleLoading ? (previous?.value ?? true) : current.visitor),
-  });
   private readonly allActivityDrawer = viewChild.required<TemplateRef<unknown>>('allActivityDrawer');
   private drawerRef: DialogRef | null = null;
 
@@ -77,7 +72,7 @@ export class GroupRecentActivityComponent {
 
   protected openAll(): void {
     if (this.drawerRef) return;
-    this.drawerVisitor.set(this.settledVisitor());
+    this.drawerVisitor.set(this.state().visitor);
     const ref = this.drawer.open(this.allActivityDrawer());
     this.drawerRef = ref;
     ref.closed.pipe(take(1)).subscribe(() => {
@@ -124,7 +119,7 @@ export class GroupRecentActivityComponent {
   }
 
   private initState(): Signal<GroupRecentActivityState> {
-    const loading: GroupRecentActivityState = { loading: true, failed: false, items: [], hasMore: false };
+    const loading: GroupRecentActivityState = { loading: true, failed: false, visitor: true, items: [], hasMore: false };
     return toSignal(
       toObservable(computed(() => ({ committee: this.committee(), roleLoading: this.roleLoading(), visitor: this.visitor() }))).pipe(
         distinctUntilChanged((a, b) => a.committee.uid === b.committee.uid && a.roleLoading === b.roleLoading && a.visitor === b.visitor),
@@ -137,11 +132,12 @@ export class GroupRecentActivityComponent {
                   (page): GroupRecentActivityState => ({
                     loading: false,
                     failed: false,
+                    visitor,
                     items: toVisibleActivityItems(page.data, committee, visitor),
                     hasMore: !!page.page_token,
                   })
                 ),
-                catchError(() => of<GroupRecentActivityState>({ loading: false, failed: true, items: [], hasMore: false })),
+                catchError(() => of<GroupRecentActivityState>({ loading: false, failed: true, visitor, items: [], hasMore: false })),
                 startWith(loading)
               )
         )
