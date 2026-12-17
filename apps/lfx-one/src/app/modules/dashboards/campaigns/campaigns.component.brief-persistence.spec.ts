@@ -559,21 +559,56 @@ describe('CampaignsComponent brief persistence', () => {
     // pins the wiring (#7313): a Proceed's save asks for a merge, the merged brief is what Implement shows next, and the
     // session's next save of it is the owner's.
     it('merges a Proceed into the event brief, adopts the merged brief, and saves it next as its owner', async () => {
-      // What the Plan tab hands over: the saved LinkedIn section with the generated brief it was combined from.
-      const combined = { ...brief, selectedPlatforms: ['linkedin-ads', 'google-ads'], mergeIncoming: brief } as CampaignBriefOutput;
+      // What the Plan tab hands over: the saved LinkedIn section beside the Google one it adds.
+      const combined = {
+        ...brief,
+        selectedPlatforms: ['linkedin-ads', 'google-ads'],
+        mergeAdds: { platforms: ['google-ads'], copyKeys: [] },
+      } as CampaignBriefOutput;
       const merged = { ...brief, selectedPlatforms: ['linkedin-ads', 'google-ads'] } as CampaignBriefOutput;
       persistBrief.mockReturnValueOnce(of({ enabled: true, briefId: 'b-1', etag: '"2"', created: false, approved: true, mergedBrief: merged }));
       proceed(combined);
       await fixture.whenStable();
 
-      // Only the generated brief goes, so the saved LinkedIn section is not offered back as new.
-      expect(persistBrief).toHaveBeenLastCalledWith(brief, expect.anything(), null, null, false, { take: ['google-ads'], replace: [], eventFields: 'base' });
+      // Only the added Google section goes, so the saved LinkedIn one is not offered back as new.
+      expect(persistBrief).toHaveBeenLastCalledWith({ ...brief, structuredCopy: null }, expect.anything(), null, null, false, {
+        take: ['google-ads'],
+        replace: [],
+        eventFields: 'base',
+      });
       expect((fixture.componentInstance as unknown as { briefOutput(): CampaignBriefOutput | null }).briefOutput()).toBe(merged);
 
       persistBrief.mockReturnValueOnce(NEVER);
       proceed(merged);
       await fixture.whenStable();
       expect(persistBrief).toHaveBeenLastCalledWith(merged, expect.anything(), 'b-1', '"2"', false, {
+        take: ['linkedin-ads', 'google-ads'],
+        replace: ['linkedin-ads', 'google-ads'],
+        eventFields: 'incoming',
+      });
+    });
+
+    // A merge that wrote while another Proceed for the event waited is not shown (the page holds the newer brief), but
+    // the row is this session's: the waiting save goes out as its owner (#7313).
+    it('records a superseded merge as owned without showing its merged brief', async () => {
+      const first = new Subject<CampaignBriefPersistResult>();
+      persistBrief.mockReturnValueOnce(first);
+      proceed();
+      await fixture.whenStable();
+      const newer = { ...brief, selectedPlatforms: ['linkedin-ads', 'google-ads'] } as CampaignBriefOutput;
+      persistBrief.mockReturnValueOnce(NEVER);
+      proceed(newer);
+      await fixture.whenStable();
+
+      const merged = { ...brief, selectedPlatforms: ['reddit-ads', 'google-ads'] } as CampaignBriefOutput;
+      first.next({ enabled: true, briefId: 'b-1', etag: '"2"', created: true, approved: true, mergedBrief: merged });
+      first.complete();
+      // The waiting save runs on the next turn of the save queue.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await fixture.whenStable();
+
+      expect((fixture.componentInstance as unknown as { briefOutput(): CampaignBriefOutput | null }).briefOutput()).toBe(newer);
+      expect(persistBrief).toHaveBeenLastCalledWith(newer, expect.anything(), 'b-1', '"2"', false, {
         take: ['linkedin-ads', 'google-ads'],
         replace: ['linkedin-ads', 'google-ads'],
         eventFields: 'incoming',

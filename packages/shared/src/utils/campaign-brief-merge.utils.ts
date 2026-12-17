@@ -342,14 +342,13 @@ export function parseBriefMergeQuery(
 /**
  * The merge a paid brief's save asks for (#7313), or `null` for an ordinary save. One paid brief per event holds every
  * platform as a section, so a save adds the brief's platforms to whatever is stored and never removes one: a platform
- * unticked while editing stays saved, only hidden. It takes the platforms of what the save sends (`briefSaveBody`):
- * for a brief the Plan tab combined with the saved one, only the generated ones.
+ * unticked while editing stays saved, only hidden.
  *
- * - The caller's own current brief (`known` names it with a validator): those sections replace their saved ones, and
- *   its event fields are taken.
- * - Anyone else: those platforms are added and the saved event fields are kept. A platform the saved brief already
- *   covers comes back as `platform-exists`, and the user opens the saved brief or replaces it whole. With no stored
- *   brief the BFF creates one.
+ * - The caller's own current brief (`known` names it with a validator): every platform on screen replaces its saved
+ *   section, and the event fields on screen are taken, so the row holds exactly what Implement shows.
+ * - Anyone else: the platforms the brief adds (`mergeAdds`, else all of them) are added and the saved event fields are
+ *   kept. A platform the saved brief already covers comes back as `platform-exists`, and the user opens the saved brief
+ *   or replaces it whole. With no stored brief the BFF creates one.
  * - `null` for a brief that is not paid (email briefs have no platform sections), one with no platforms, and a save the
  *   user already allowed to replace whatever is stored (`absence: 'overwrite'`): that save keeps its replace.
  */
@@ -358,27 +357,33 @@ export function briefSaveMergeRequest(
   known: { id: string; etag: string | null; absence?: 'overwrite' | 'unknown' } | null
 ): CampaignBriefMergeRequest | null {
   if (known?.absence === 'overwrite') return null;
-  const sent = brief.mergeIncoming ?? brief;
-  return mergeRequestFor(sent, sent.selectedPlatforms, known !== null && known.id !== '' && known.etag !== null);
+  const owned = known !== null && known.id !== '' && known.etag !== null;
+  return mergeRequestFor(brief, owned ? brief.selectedPlatforms : (brief.mergeAdds?.platforms ?? brief.selectedPlatforms), owned);
 }
 
 /**
- * What a save sends (#7313): for a merge, the generated brief a combined one was built from, so the saved sections it
- * shows are not offered back as new (a saved Search block beside a generated Demand Gen one would be refused as
- * `platform-exists`); for an ordinary save, the brief itself, without that client-only field.
+ * What a save sends (#7313): the brief on screen, operator edits included, without the client-only `mergeAdds`. A merge
+ * that does not own the saved brief sends only the sections the brief adds (`mergeAdds`): the saved sections Implement
+ * shows beside them would be offered back as new and refused (a saved Search block beside a generated Demand Gen one is
+ * `platform-exists`). Copy keys that belong to no platform go as they are.
  */
 export function briefSaveBody(brief: CampaignBriefOutput, merge: CampaignBriefMergeRequest | null): CampaignBriefOutput {
-  if (merge !== null) return brief.mergeIncoming ?? brief;
-  if (brief.mergeIncoming === undefined) return brief;
-  const { mergeIncoming: _generated, ...shown } = brief;
-  return shown;
+  const { mergeAdds: adds, ...shown } = brief;
+  if (adds === undefined || merge === null || merge.eventFields === 'incoming') return adds === undefined ? brief : shown;
+  const keys = new Set(adds.copyKeys);
+  const copy = flatBriefCopy(shown.structuredCopy);
+  return {
+    ...shown,
+    selectedPlatforms: [...adds.platforms],
+    structuredCopy: copy && Object.fromEntries(Object.entries(copy).filter(([key]) => copyKeyPlatform(key) === undefined || keys.has(key))),
+  };
 }
 
 /**
  * The brief the Plan tab hands to Implement at Proceed (#7313): `generated` combined with the event's saved brief by
  * the merge a save that does not own it asks for, so Implement opens on every platform the brief holds and splits the
- * event's total across all of them. The saved sections and event fields are kept, and `mergeIncoming` keeps
- * `generated`, which is what the save sends (`briefSaveBody`).
+ * event's total across all of them. The saved sections and event fields are kept, and `mergeAdds` names what
+ * `generated` brings, which is all such a save sends (`briefSaveBody`).
  *
  * `generated` as it is when there is nothing to combine: not a paid brief, no platforms, a merge the BFF would refuse
  * (`briefMergeRefusal`), or a platform the saved brief already covers. That save comes back as `platform-exists`
@@ -389,7 +394,8 @@ export function briefCombinedWithSaved(saved: CampaignBriefOutput, generated: Ca
   const request = mergeRequestFor(generated, generated.selectedPlatforms, false);
   if (request === null || briefMergeRefusal(saved, generated, request, false) !== null) return generated;
   if (briefPlatformOverlap(saved, generated, request.take).length > 0) return generated;
-  return { ...mergeBriefPlatforms(saved, generated, request), mergeIncoming: generated };
+  const copyKeys = Object.keys(flatBriefCopy(generated.structuredCopy) ?? {}).filter((key) => copyKeyPlatform(key) !== undefined);
+  return { ...mergeBriefPlatforms(saved, generated, request), mergeAdds: { platforms: request.take, copyKeys } };
 }
 
 /**

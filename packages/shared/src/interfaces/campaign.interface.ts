@@ -1351,6 +1351,14 @@ export interface CampaignKeyword {
   notes: string;
 }
 
+/** The sections a combined brief adds to the event's saved brief (`CampaignBriefOutput.mergeAdds`, #7313). */
+export interface CampaignBriefMergeAdds {
+  /** The platforms the generated brief brought. */
+  platforms: CampaignPlatform[];
+  /** Its structured-copy keys, top level after `flatBriefCopy`. */
+  copyKeys: string[];
+}
+
 export interface CampaignBriefOutput {
   eventDetails: CampaignEventDetails;
   structuredCopy: Record<string, unknown> | null;
@@ -1424,11 +1432,12 @@ export interface CampaignBriefOutput {
   emailStage?: CampaignSendStage;
   selectedPlatforms?: CampaignPlatform[];
   /**
-   * Client-only, never stored: the generated brief this one was combined from (`briefCombinedWithSaved`, #7313). This
-   * brief is what Implement shows, the saved brief's sections included; a merge save sends `mergeIncoming` instead
-   * (`briefSaveBody`), so it takes only what was generated and never offers the saved sections back as new.
+   * Client-only, never stored: what this brief adds to the event's saved brief, set when the Plan tab combined a
+   * generated brief with it (`briefCombinedWithSaved`, #7313). This brief is what Implement shows, the saved sections
+   * included; a save that does not own the saved brief sends only these sections of it (`briefSaveBody`), with the
+   * operator's edits, so the saved ones are never offered back as new.
    */
-  mergeIncoming?: CampaignBriefOutput;
+  mergeAdds?: CampaignBriefMergeAdds;
   linkedInCopy?: LinkedInBriefCopy;
   redditCopy?: RedditBriefCopy;
   metaCopy?: MetaBriefCopy;

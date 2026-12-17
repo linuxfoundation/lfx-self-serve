@@ -387,31 +387,46 @@ describe('briefAfterSave (#7313)', () => {
 
 describe('briefCombinedWithSaved (#7313)', () => {
   it('opens Implement on the saved platforms and the added one, keeping the saved event fields', () => {
-    const generated = generatedReddit();
-    const combined = briefCombinedWithSaved(savedSearch(), generated);
+    const combined = briefCombinedWithSaved(savedSearch(), generatedReddit());
     expect(combined.selectedPlatforms).toEqual(['google-ads', 'microsoft-ads', 'reddit-ads']);
-    expect(combined.mergeIncoming).toBe(generated);
+    expect(combined.mergeAdds).toEqual({ platforms: ['reddit-ads'], copyKeys: ['reddit_promoted'] });
     expect(combined.totalBudget).toBe(5000);
     expect(combined.structuredCopy).toHaveProperty('google_search');
     expect(combined.structuredCopy).toHaveProperty('reddit_promoted');
   });
 
-  // The contract between the two halves: the save a combined brief makes sends and takes only what was generated, so
-  // the BFF finds no saved platform to refuse, whoever holds the saved brief.
-  it.each<[string, Parameters<typeof briefSaveMergeRequest>[1], CampaignPlatform[]]>([
-    ['anyone', null, []],
-    ['the owner', { id: 'b1', etag: '"3"' }, ['reddit-ads']],
-  ])('is saved by %s with a merge that takes only the generated platforms', (_label, known, replace) => {
-    const generated = generatedReddit();
-    const combined = briefCombinedWithSaved(savedSearch(), generated);
-    const request = briefSaveMergeRequest(combined, known);
-    expect(request).toEqual({ take: ['reddit-ads'], replace, eventFields: replace.length > 0 ? 'incoming' : 'base' });
-    expect(briefSaveBody(combined, request)).toBe(generated);
-    expect(briefPlatformOverlap(savedSearch(), generated, request?.take ?? [])).toEqual([]);
+  // The contract between the two halves: a save that does not own the saved brief sends and takes only what was added,
+  // so the BFF finds no saved section to refuse.
+  it('is saved by anyone with a merge that sends and takes only the added sections', () => {
+    const combined = briefCombinedWithSaved(savedSearch(), generatedReddit());
+    const request = briefSaveMergeRequest(combined, null);
+    expect(request).toEqual({ take: ['reddit-ads'], replace: [], eventFields: 'base' });
+    const body = briefSaveBody(combined, request);
+    expect(body.selectedPlatforms).toEqual(['reddit-ads']);
+    // A key of no platform (`future_block`) goes as it is: the merge writes copy only for the platforms it takes.
+    expect(Object.keys(body.structuredCopy ?? {})).toEqual(['future_block', 'reddit_promoted']);
+    expect(body).not.toHaveProperty('mergeAdds');
+    expect(briefPlatformOverlap(savedSearch(), body, request?.take ?? [])).toEqual([]);
   });
 
-  // A Demand Gen block added to a saved Search brief shares google-ads: sending the combined brief would carry the
-  // saved Search block back and be refused as platform-exists.
+  // An owner writes the row as Implement shows it: every platform, and the saved event fields on screen, not the
+  // generated ones.
+  it('is saved by its owner whole, with the event fields on screen', () => {
+    const combined = briefCombinedWithSaved(savedSearch(), generatedReddit());
+    const request = briefSaveMergeRequest(combined, { id: 'b1', etag: '"3"' });
+    expect(request).toEqual({
+      take: ['google-ads', 'microsoft-ads', 'reddit-ads'],
+      replace: ['google-ads', 'microsoft-ads', 'reddit-ads'],
+      eventFields: 'incoming',
+    });
+    const body = briefSaveBody(combined, request);
+    expect(body).not.toHaveProperty('mergeAdds');
+    expect(body.totalBudget).toBe(5000);
+    expect(mergeBriefPlatforms(savedSearch(), body, request!).totalBudget).toBe(5000);
+  });
+
+  // A Demand Gen block added to a saved Search brief shares google-ads: sending the saved Search block too would be
+  // refused as platform-exists.
   it('adds Demand Gen to a saved Search brief without offering Search back', () => {
     const generated = brief({ selectedPlatforms: ['google-ads'], structuredCopy: { google_display: { headlines: ['new'] } } });
     const combined = briefCombinedWithSaved(savedSearch(), generated);
@@ -419,8 +434,21 @@ describe('briefCombinedWithSaved (#7313)', () => {
     expect(combined.structuredCopy).toHaveProperty('google_display');
     const request = briefSaveMergeRequest(combined, null);
     const body = briefSaveBody(combined, request);
-    expect(body).toBe(generated);
+    expect(body.structuredCopy).not.toHaveProperty('google_search');
     expect(briefPlatformOverlap(savedSearch(), body, request?.take ?? [])).toEqual([]);
+  });
+
+  // What the operator changes on Implement is what is saved: the added section's edits and carried extensions.
+  it('sends the edits made to the added sections', () => {
+    const generated = brief({ selectedPlatforms: ['google-ads'], structuredCopy: { google_display: { headlines: ['new'] } } });
+    const edited = {
+      ...briefCombinedWithSaved(brief({ selectedPlatforms: ['reddit-ads'], structuredCopy: { reddit_promoted: {} } }), generated),
+      googleCallouts: ['Carried callout'],
+    };
+    edited.structuredCopy = { ...edited.structuredCopy, google_display: { headlines: ['edited'] } };
+    const body = briefSaveBody(edited, briefSaveMergeRequest(edited, null));
+    expect(body.structuredCopy).toEqual({ google_display: { headlines: ['edited'] } });
+    expect(body.googleCallouts).toEqual(['Carried callout']);
   });
 
   it.each<[string, CampaignBriefOutput, CampaignBriefOutput]>([
@@ -442,12 +470,12 @@ describe('briefSaveBody (#7313)', () => {
   const combined = briefCombinedWithSaved(savedSearch(), generated);
 
   it('sends a brief that was not combined as it is', () => {
-    expect(briefSaveBody(generated, null)).toBe(generated);
+    expect(briefSaveBody(generated, briefSaveMergeRequest(generated, null))).toBe(generated);
   });
 
-  it('sends a combined brief whole, without the generated one, when the save replaces', () => {
+  it('sends a combined brief whole, without what it adds, when the save replaces', () => {
     const body = briefSaveBody(combined, null);
-    expect(body).not.toHaveProperty('mergeIncoming');
+    expect(body).not.toHaveProperty('mergeAdds');
     expect(body.selectedPlatforms).toEqual(['google-ads', 'microsoft-ads', 'reddit-ads']);
   });
 });
