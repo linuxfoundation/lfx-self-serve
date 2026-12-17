@@ -10,7 +10,6 @@ import type {
   ProjectClaGroupDetailPageState,
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
-  ProjectGithubConnectionStatus,
   ProjectGithubOrganizationsState,
 } from '../interfaces/cla.interface';
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
@@ -1217,12 +1216,8 @@ export const PROJECT_CLA_TEMPLATE_COPY = {
 
 export const PROJECT_GITHUB_ORGS_LOADING_STATE: ProjectGithubOrganizationsState = { kind: 'loading' };
 
-export const GITHUB_CONNECTION_STATUSES: readonly ProjectGithubConnectionStatus[] = ['connected', 'partial_connection', 'connection_failure', 'no_connection'];
+export const GITHUB_CONNECTION_STATUSES = ['connected', 'partial_connection', 'connection_failure', 'no_connection'] as const;
 
-/** GitHub's organization name rule: letters, digits and single hyphens, not at either end, at most 39 characters. */
-export const GITHUB_ORG_NAME_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
-
-/** Which of EasyCLA's add-organization refusals (matched in its message, case-insensitively) gets which copy, as PCC reads them. */
 export const PROJECT_GITHUB_ORG_REJECTIONS = [
   { match: 'github organization name not found', copy: 'GitHub organization name not found, please ensure it is correct' },
   { match: 'github organization already exists', copy: 'GitHub organization already exists in a project' },
@@ -1255,7 +1250,6 @@ export const PROJECT_GITHUB_ORG_COPY = {
   notOwner: 'Not an owner?',
   copyInstructions: 'Copy instructions for an owner',
   copied: 'Instructions copied, with the organization name and app link.',
-  copyUnsupported: 'Clipboard access is unavailable in this browser.',
   copyFailed: 'The instructions could not be copied.',
   cancel: 'Cancel',
   done: "I'm Done Installing",

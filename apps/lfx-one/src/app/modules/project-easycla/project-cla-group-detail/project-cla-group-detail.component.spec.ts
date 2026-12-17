@@ -12,7 +12,7 @@ import type { ProjectClaAccess, ProjectClaGroupDetail, ProjectClaPermissions } f
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
-import { MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
 import { NEVER, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -99,7 +99,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
         },
         { provide: ProjectEasyclaService, useValue: { getAccess, getClaGroup, refreshAccess } },
         { provide: UserService, useValue: { impersonating: signal(false) } },
-        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: PLATFORM_ID, useValue: 'browser' },
       ],
     }).compileComponents();

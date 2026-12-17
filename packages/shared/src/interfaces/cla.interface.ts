@@ -7,6 +7,7 @@ import type { UiBadgeTone } from './uikit.interface';
 
 import type {
   CLA_MANAGER_REQUEST_TYPES,
+  GITHUB_CONNECTION_STATUSES,
   ORG_CLA_APPROVAL_CRITERIA,
   ORG_CLA_DESIGNEE_NOMINATION_OUTCOMES,
   ORG_CLA_DESIGNEE_REFUSALS,
@@ -1535,8 +1536,7 @@ export interface ProjectClaGroupList {
   claGroups: ProjectClaGroup[];
 }
 
-/** EasyCLA's connection status for a GitHub organization: `no_connection` means the EasyCLA GitHub App is not installed. */
-export type ProjectGithubConnectionStatus = 'connected' | 'partial_connection' | 'connection_failure' | 'no_connection';
+export type ProjectGithubConnectionStatus = (typeof GITHUB_CONNECTION_STATUSES)[number];
 
 export interface ProjectGithubOrganization {
   organizationName: string;
@@ -1556,13 +1556,17 @@ export interface ProjectGithubOrganizationCreate {
   organizationName: string;
 }
 
+export interface ProjectGithubOrganizationRow extends ProjectGithubOrganization {
+  repositoryLabel: string;
+  installLabel: string;
+}
+
 export type ProjectGithubOrganizationsState =
   | { kind: 'loading' }
   | { kind: 'no-access' }
   | { kind: 'unavailable' }
   | { kind: 'ready'; organizations: ProjectGithubOrganization[]; canCreate: boolean };
 
-/** What the Repositories tab's install dialog needs: the organization to install on, and the project the instructions name. */
 export interface ProjectGithubInstallInstructionsInput {
   organizationName: string;
   projectName: string;

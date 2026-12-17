@@ -36,26 +36,25 @@
       @if (canAdd()) {
         <form
           class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4"
-          (submit)="onSubmit($event)"
           aria-labelledby="project-github-orgs-add-title"
+          (submit)="onSubmit($event)"
           data-testid="project-github-orgs-add">
           <h3 id="project-github-orgs-add-title" class="text-sm font-semibold text-gray-900">{{ copy.addTitle }}</h3>
           <div class="flex flex-wrap items-start gap-3">
-            <div class="flex min-w-64 flex-col gap-1">
+            <div class="flex w-72 max-w-full flex-col gap-1">
               <label for="project-github-orgs-name" class="sr-only">{{ copy.nameLabel }}</label>
-              <input
-                id="project-github-orgs-name"
-                type="text"
+              <lfx-input-text
+                [form]="addForm"
+                control="organizationName"
+                inputId="project-github-orgs-name"
+                size="small"
                 autocomplete="off"
-                spellcheck="false"
-                class="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-900 focus:border-blue-500 focus:outline-none"
                 [placeholder]="copy.namePlaceholder"
-                [formControl]="nameControl"
-                [attr.aria-invalid]="addError() ? 'true' : null"
-                [attr.aria-describedby]="addError() ? 'project-github-orgs-name-error' : null"
+                [invalid]="!!addError()"
+                [describedBy]="addError() ? 'project-github-orgs-name-error' : null"
                 data-testid="project-github-orgs-name" />
               @if (addError()) {
-                <p id="project-github-orgs-name-error" class="max-w-md text-xs text-red-600" role="alert" data-testid="project-github-orgs-add-error">
+                <p id="project-github-orgs-name-error" class="text-xs text-red-600" role="alert" data-testid="project-github-orgs-add-error">
                   {{ addError() }}
                 </p>
               }
@@ -71,29 +70,29 @@
         </form>
       }
 
-      @if (organizations().length > 0) {
+      @if (rows().length > 0) {
         <ul
           class="flex flex-col divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white"
           [attr.aria-label]="copy.listTitle"
           data-testid="project-github-orgs-list">
-          @for (organization of organizations(); track organization.organizationName) {
+          @for (row of rows(); track row.organizationName) {
             <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-testid="project-github-org">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-sm font-medium text-gray-900" data-testid="project-github-org-name">github.com/{{ organization.organizationName }}</span>
-                @if (organization.installed) {
-                  <span class="text-xs text-gray-500" data-testid="project-github-org-repositories">{{ repositoryLabel(organization) }}</span>
+                <span class="text-sm font-medium text-gray-900" data-testid="project-github-org-name">github.com/{{ row.organizationName }}</span>
+                @if (row.installed) {
+                  <span class="text-xs text-gray-500" data-testid="project-github-org-repositories">{{ row.repositoryLabel }}</span>
                 } @else {
                   <lfx-tag [value]="copy.appNotInstalled" severity="warn" [rounded]="true" data-testid="project-github-org-not-installed" />
                 }
               </div>
-              @if (!organization.installed && canAdd()) {
+              @if (!row.installed && canAdd()) {
                 <lfx-button
                   [label]="copy.install"
                   icon="fa-brands fa-github"
                   size="small"
                   [outlined]="true"
-                  [ariaLabel]="copy.installOn + ' github.com/' + organization.organizationName"
-                  (onClick)="openInstall(organization.organizationName)"
+                  [ariaLabel]="row.installLabel"
+                  (onClick)="openInstall(row.organizationName)"
                   data-testid="project-github-org-install" />
               }
             </li>
@@ -104,56 +103,4 @@
       }
     }
   }
-
-  <p-dialog
-    [visible]="installOrganization() !== null"
-    (visibleChange)="onDialogVisibleChange($event)"
-    [modal]="true"
-    [draggable]="false"
-    [resizable]="false"
-    appendTo="body"
-    [header]="copy.dialogTitle"
-    [style]="{ width: '32rem', maxWidth: 'calc(100vw - 2rem)' }"
-    data-testid="project-github-install-dialog">
-    <div class="flex flex-col gap-3 text-sm text-gray-700">
-      <p data-testid="project-github-install-organization">
-        <span class="font-semibold text-gray-900">github.com/{{ installOrganization() }}</span>
-      </p>
-      <p>{{ copy.dialogOwnerOnly }}</p>
-      <p class="flex flex-wrap items-center gap-1">
-        {{ copy.notOwner }}
-        <button type="button" class="font-medium text-blue-600 hover:underline" (click)="copyInstructions()" data-testid="project-github-install-copy">
-          {{ copy.copyInstructions }}
-        </button>
-      </p>
-    </div>
-    <ng-template #footer>
-      <div class="flex flex-wrap justify-end gap-2">
-        <lfx-button
-          [label]="copy.cancel"
-          severity="secondary"
-          [text]="true"
-          size="small"
-          (onClick)="closeInstall()"
-          data-testid="project-github-install-cancel" />
-        <lfx-button
-          [label]="copy.done"
-          severity="secondary"
-          [outlined]="true"
-          size="small"
-          (onClick)="closeInstall()"
-          data-testid="project-github-install-done" />
-        <lfx-button
-          [label]="copy.install"
-          icon="fa-light fa-arrow-up-right-from-square"
-          iconPos="right"
-          size="small"
-          [href]="appUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          [ariaLabel]="copy.install + ' ' + copy.opensInNewTab"
-          data-testid="project-github-install-app" />
-      </div>
-    </ng-template>
-  </p-dialog>
 </section>

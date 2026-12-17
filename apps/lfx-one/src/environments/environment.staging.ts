@@ -12,7 +12,6 @@ export const environment = {
     enrollment: 'https://joinnow.staging.platform.linuxfoundation.org/',
     // EasyCLA Contributor Console — sign-out target for new ICLAs/ECLAs (M1 read-only links out here).
     contributorConsole: 'https://easycla.staging.communitybridge.org/',
-    // EasyCLA GitHub App — the Project Lens Repositories tab opens it to install EasyCLA on a GitHub organization.
     easyclaGithubApp: 'https://github.com/apps/staging-communitybridge-easycla',
   },
   segment: {

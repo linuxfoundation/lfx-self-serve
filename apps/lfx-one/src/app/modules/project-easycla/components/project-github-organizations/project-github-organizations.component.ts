@@ -1,50 +1,52 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Clipboard } from '@angular/cdk/clipboard';
-import { ChangeDetectionStrategy, Component, computed, inject, input, Signal, signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormControl, FormGroup } from '@angular/forms';
 import { environment } from '@environments/environment';
 import { PROJECT_GITHUB_ORG_COPY, PROJECT_GITHUB_ORGS_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
-import type { ProjectGithubOrganization, ProjectGithubOrganizationsState } from '@lfx-one/shared/interfaces';
-import { buildGithubInstallInstructions, isValidGithubOrgName } from '@lfx-one/shared/utils';
+import type { ProjectGithubOrganizationRow, ProjectGithubOrganizationsState } from '@lfx-one/shared/interfaces';
+import { isValidGithubOrgName } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
+import { InputTextComponent } from '@components/input-text/input-text.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
-import { MessageService } from 'primeng/api';
-import { DialogModule } from 'primeng/dialog';
-import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { catchError, combineLatest, map, Observable, of, startWith, switchMap, take } from 'rxjs';
 
 import { githubOrgAddErrorCopy } from '../../project-easycla.utils';
+import {
+  projectGithubInstallDialogConfig,
+  ProjectGithubInstallDialogComponent,
+} from '../project-github-install-dialog/project-github-install-dialog.component';
 
 @Component({
   selector: 'lfx-project-github-organizations',
-  imports: [ReactiveFormsModule, DialogModule, ButtonComponent, TagComponent],
+  imports: [ButtonComponent, InputTextComponent, TagComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-github-organizations.component.html',
 })
 export class ProjectGithubOrganizationsComponent {
   private readonly projectEasycla = inject(ProjectEasyclaService);
   private readonly userService = inject(UserService);
-  private readonly messageService = inject(MessageService);
-  private readonly clipboard = inject(Clipboard);
+  private readonly dialogService = inject(DialogService);
+  private readonly destroyRef = inject(DestroyRef);
 
   public readonly projectUid = input.required<string>();
   public readonly projectName = input.required<string>();
 
-  protected readonly nameControl = new FormControl('', { nonNullable: true });
+  protected readonly addForm = new FormGroup({ organizationName: new FormControl('', { nonNullable: true }) });
 
   protected readonly copy = PROJECT_GITHUB_ORG_COPY;
-  protected readonly appUrl = environment.urls.easyclaGithubApp;
   protected readonly addError = signal('');
   protected readonly adding = signal(false);
-  protected readonly installOrganization = signal<string | null>(null);
   private readonly reload = signal(0);
 
   protected readonly state: Signal<ProjectGithubOrganizationsState> = this.initState();
-  protected readonly organizations = computed((): ProjectGithubOrganization[] => this.initOrganizations());
+  protected readonly rows = computed((): ProjectGithubOrganizationRow[] => this.initRows());
   protected readonly canAdd = computed((): boolean => this.initCanAdd());
 
   protected onSubmit(event: Event): void {
@@ -53,57 +55,39 @@ export class ProjectGithubOrganizationsComponent {
   }
 
   protected connect(): void {
-    const name = this.nameControl.value.trim();
+    if (!this.canAdd() || this.adding()) return;
+    const name = this.addForm.controls.organizationName.value.trim();
     const error = this.validate(name);
     this.addError.set(error);
     if (error) return;
 
     this.adding.set(true);
-    this.projectEasycla.addGithubOrganization(this.projectUid(), name).subscribe({
-      next: (organization) => {
-        this.adding.set(false);
-        this.nameControl.reset();
-        this.installOrganization.set(organization.organizationName || name);
-      },
-      error: (failure: unknown) => {
-        this.adding.set(false);
-        this.addError.set(githubOrgAddErrorCopy(failure));
-      },
-    });
+    this.projectEasycla
+      .addGithubOrganization(this.projectUid(), name)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (organization) => {
+          this.adding.set(false);
+          this.addForm.reset();
+          this.openInstall(organization.organizationName || name);
+        },
+        error: (failure: unknown) => {
+          this.adding.set(false);
+          this.addError.set(githubOrgAddErrorCopy(failure));
+        },
+      });
   }
 
   protected openInstall(organizationName: string): void {
-    this.installOrganization.set(organizationName);
-  }
-
-  /** Every way out of the install dialog reloads the list, because there is no callback from GitHub. */
-  protected closeInstall(): void {
-    this.installOrganization.set(null);
-    this.reload.update((count) => count + 1);
-  }
-
-  protected onDialogVisibleChange(visible: boolean): void {
-    if (!visible) this.closeInstall();
-  }
-
-  protected copyInstructions(): void {
-    const organizationName = this.installOrganization();
-    if (!organizationName) return;
-
-    const text = buildGithubInstallInstructions({ organizationName, projectName: this.projectName(), appUrl: this.appUrl });
-    if (this.clipboard.copy(text)) {
-      this.messageService.add({ severity: 'success', summary: this.copy.copyInstructions, detail: this.copy.copied });
-    } else {
-      this.messageService.add({ severity: 'error', summary: this.copy.copyInstructions, detail: this.copy.copyFailed });
-    }
+    const ref = this.dialogService.open(
+      ProjectGithubInstallDialogComponent,
+      projectGithubInstallDialogConfig({ organizationName, projectName: this.projectName(), appUrl: environment.urls.easyclaGithubApp })
+    ) as DynamicDialogRef | null;
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.retry());
   }
 
   protected retry(): void {
     this.reload.update((count) => count + 1);
-  }
-
-  protected repositoryLabel(organization: ProjectGithubOrganization): string {
-    return `${organization.repositoryCount} ${organization.repositoryCount === 1 ? this.copy.repository : this.copy.repositories}`;
   }
 
   private initState(): Signal<ProjectGithubOrganizationsState> {
@@ -112,9 +96,14 @@ export class ProjectGithubOrganizationsComponent {
     });
   }
 
-  private initOrganizations(): ProjectGithubOrganization[] {
+  private initRows(): ProjectGithubOrganizationRow[] {
     const state = this.state();
-    return state.kind === 'ready' ? state.organizations : [];
+    if (state.kind !== 'ready') return [];
+    return state.organizations.map((organization) => ({
+      ...organization,
+      repositoryLabel: `${organization.repositoryCount} ${organization.repositoryCount === 1 ? this.copy.repository : this.copy.repositories}`,
+      installLabel: `${this.copy.installOn} github.com/${organization.organizationName}`,
+    }));
   }
 
   private initCanAdd(): boolean {
@@ -138,7 +127,11 @@ export class ProjectGithubOrganizationsComponent {
                 )
               )
       ),
-      catchError(() => of<ProjectGithubOrganizationsState>({ kind: 'unavailable' })),
+      catchError((error: unknown) => {
+        const httpError = error instanceof HttpErrorResponse ? error : null;
+        console.error('Failed to load GitHub organizations:', httpError?.status ?? 'unknown', httpError?.message ?? String(error));
+        return of<ProjectGithubOrganizationsState>({ kind: 'unavailable' });
+      }),
       startWith(LOADING)
     );
   }
@@ -146,7 +139,7 @@ export class ProjectGithubOrganizationsComponent {
   private validate(name: string): string {
     if (!isValidGithubOrgName(name)) return this.copy.invalidName;
     const lower = name.toLowerCase();
-    if (this.organizations().some((organization) => organization.organizationName.toLowerCase() === lower)) return this.copy.duplicate;
+    if (this.rows().some((row) => row.organizationName.toLowerCase() === lower)) return this.copy.duplicate;
     return '';
   }
 }

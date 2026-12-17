@@ -21,7 +21,6 @@ export function projectClaFailureState(error: unknown): ProjectClaFailureState {
   return { kind: 'unavailable' };
 }
 
-/** What the Add GitHub Organization form says when the add fails: PCC's copy for an EasyCLA refusal, otherwise a retry line. */
 export function githubOrgAddErrorCopy(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
     const body = error.error as { code?: unknown; error?: unknown } | null;

@@ -403,6 +403,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
       const { status } = await call('/github/organizations', 'POST', PROJECT_UID, payload);
 
       expect(status).toBe(400);
+      expect(resolveProjectSfid).toHaveBeenCalledWith(expect.anything(), PROJECT_UID);
       expect(addGithubOrganization).not.toHaveBeenCalled();
     });
 

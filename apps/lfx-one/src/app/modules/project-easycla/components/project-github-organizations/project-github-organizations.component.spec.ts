@@ -1,25 +1,23 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Clipboard } from '@angular/cdk/clipboard';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { environment } from '@environments/environment';
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_GITHUB_ORG_COPY } from '@lfx-one/shared/constants';
 import type { ProjectClaAccess, ProjectClaPermissions, ProjectGithubOrganization } from '@lfx-one/shared/interfaces';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
-import { MessageService } from 'primeng/api';
-import { NEVER, of, throwError } from 'rxjs';
+import { DialogService } from 'primeng/dynamicdialog';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ProjectGithubInstallDialogComponent } from '../project-github-install-dialog/project-github-install-dialog.component';
 import { ProjectGithubOrganizationsComponent } from './project-github-organizations.component';
 
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
 
-/** State-only: the same component with no template, for flows that need no DOM. */
 @Component({ selector: 'lfx-project-github-organizations-state', template: '' })
 class GithubOrganizationsStateComponent extends ProjectGithubOrganizationsComponent {}
 
@@ -40,39 +38,31 @@ function organization(overrides: Partial<ProjectGithubOrganization> = {}): Proje
   };
 }
 
+const PENDING = organization({ organizationName: 'pending-org', installed: false, connectionStatus: 'no_connection', repositoryCount: 0 });
+
 describe('ProjectGithubOrganizationsComponent (#6711)', () => {
   const impersonating = signal(false);
   let getAccess: ReturnType<typeof vi.fn>;
   let listGithubOrganizations: ReturnType<typeof vi.fn>;
   let addGithubOrganization: ReturnType<typeof vi.fn>;
-  let add: ReturnType<typeof vi.fn>;
-  let copy: ReturnType<typeof vi.fn>;
+  let open: ReturnType<typeof vi.fn>;
+  let dialogClosed: Subject<unknown>;
 
   beforeEach(() => {
     impersonating.set(false);
+    dialogClosed = new Subject<unknown>();
     getAccess = vi.fn(() => of(access({ githubOrganizationsView: true, githubOrganizationsCreate: true })));
-    listGithubOrganizations = vi.fn(() =>
-      of({
-        projectUid: PROJECT_UID,
-        organizations: [
-          organization(),
-          organization({ organizationName: 'pending-org', installed: false, connectionStatus: 'no_connection', repositoryCount: 0 }),
-        ],
-      })
-    );
+    listGithubOrganizations = vi.fn(() => of({ projectUid: PROJECT_UID, organizations: [organization(), PENDING] }));
     addGithubOrganization = vi.fn(() =>
       of(organization({ organizationName: 'new-org', installed: false, connectionStatus: 'no_connection', repositoryCount: 0 }))
     );
-    add = vi.fn();
-    copy = vi.fn(() => true);
+    open = vi.fn(() => ({ onClose: dialogClosed }));
 
     TestBed.configureTestingModule({
       providers: [
-        provideNoopAnimations(),
         { provide: ProjectEasyclaService, useValue: { getAccess, listGithubOrganizations, addGithubOrganization } },
         { provide: UserService, useValue: { impersonating } },
-        { provide: MessageService, useValue: { add } },
-        { provide: Clipboard, useValue: { copy } },
+        { provide: DialogService, useValue: { open } },
       ],
     });
   });
@@ -86,12 +76,20 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       return fixture.componentInstance;
     };
 
-    it('lists the organizations and offers Add to a caller ACS allows to create them', () => {
+    it('lists the organizations with their repository counts, and offers Add to a caller ACS allows to create them', () => {
       const component = mount();
 
       expect(listGithubOrganizations).toHaveBeenCalledWith(PROJECT_UID);
-      expect(component['organizations']().map((org) => org.organizationName)).toEqual(['synthetic-org', 'pending-org']);
+      expect(component['rows']().map((row) => [row.organizationName, row.repositoryLabel])).toEqual([
+        ['synthetic-org', '3 repositories'],
+        ['pending-org', '0 repositories'],
+      ]);
       expect(component['canAdd']()).toBe(true);
+    });
+
+    it('says "1 repository" for one', () => {
+      listGithubOrganizations.mockReturnValue(of({ projectUid: PROJECT_UID, organizations: [organization({ repositoryCount: 1 })] }));
+      expect(mount()['rows']()[0].repositoryLabel).toBe('1 repository');
     });
 
     it('does not ask EasyCLA for the list when ACS does not allow viewing GitHub organizations', () => {
@@ -112,6 +110,7 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
     });
 
     it('reads a failed list as unavailable, and reads again on retry', () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
       listGithubOrganizations.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502 })));
       const component = mount();
       expect(component['state']()).toEqual({ kind: 'unavailable' });
@@ -128,7 +127,7 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       ['an organization already listed, in any case', 'Synthetic-Org', PROJECT_GITHUB_ORG_COPY.duplicate],
     ])('refuses %s without asking EasyCLA', (_case, name, error) => {
       const component = mount();
-      component['nameControl'].setValue(name);
+      component['addForm'].controls.organizationName.setValue(name);
 
       component['connect']();
 
@@ -136,15 +135,31 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       expect(addGithubOrganization).not.toHaveBeenCalled();
     });
 
-    it('adds the trimmed name, then opens the install step for it', () => {
+    it('sends nothing while impersonating, even when the form is submitted', () => {
+      impersonating.set(true);
       const component = mount();
-      component['nameControl'].setValue('  new-org ');
+      component['addForm'].controls.organizationName.setValue('new-org');
+
+      component['connect']();
+
+      expect(addGithubOrganization).not.toHaveBeenCalled();
+    });
+
+    it('adds the trimmed name, then opens the install step for it with this environment’s app', () => {
+      const component = mount();
+      component['addForm'].controls.organizationName.setValue('  new-org ');
 
       component['connect']();
 
       expect(addGithubOrganization).toHaveBeenCalledWith(PROJECT_UID, 'new-org');
-      expect(component['installOrganization']()).toBe('new-org');
-      expect(component['nameControl'].value).toBe('');
+      expect(open).toHaveBeenCalledWith(
+        ProjectGithubInstallDialogComponent,
+        expect.objectContaining({
+          header: PROJECT_GITHUB_ORG_COPY.dialogTitle,
+          data: { organizationName: 'new-org', projectName: 'Synthetic Project', appUrl: environment.urls.easyclaGithubApp },
+        })
+      );
+      expect(component['addForm'].controls.organizationName.value).toBe('');
       expect(component['addError']()).toBe('');
     });
 
@@ -153,46 +168,24 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
         throwError(() => new HttpErrorResponse({ status: 400, error: { code: PROJECT_CLA_ERROR_CODES.rejected, error: 'github organization name not found' } }))
       );
       const component = mount();
-      component['nameControl'].setValue('new-org');
+      component['addForm'].controls.organizationName.setValue('new-org');
 
       component['connect']();
 
       expect(component['addError']()).toBe('GitHub organization name not found, please ensure it is correct');
-      expect(component['installOrganization']()).toBeNull();
+      expect(open).not.toHaveBeenCalled();
       expect(component['adding']()).toBe(false);
     });
 
     it('reloads the list when the install step closes, since GitHub sends no callback', () => {
       const component = mount();
       component['openInstall']('pending-org');
+      expect(listGithubOrganizations).toHaveBeenCalledTimes(1);
 
-      component['closeInstall']();
+      dialogClosed.next(undefined);
       TestBed.tick();
 
-      expect(component['installOrganization']()).toBeNull();
       expect(listGithubOrganizations).toHaveBeenCalledTimes(2);
-    });
-
-    it('copies install steps naming the project, the organization and this environment’s app address', () => {
-      const component = mount();
-      component['openInstall']('pending-org');
-
-      component['copyInstructions']();
-
-      const text = copy.mock.calls[0][0] as string;
-      expect(text).toContain('GitHub organization "pending-org" so Synthetic Project can check');
-      expect(text).toContain(`1. Go to ${environment.urls.easyclaGithubApp}`);
-      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GITHUB_ORG_COPY.copied }));
-    });
-
-    it('says so when the clipboard refuses', () => {
-      copy.mockReturnValue(false);
-      const component = mount();
-      component['openInstall']('pending-org');
-
-      component['copyInstructions']();
-
-      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: PROJECT_GITHUB_ORG_COPY.copyFailed }));
     });
   });
 
@@ -205,7 +198,7 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       await fixture.whenStable();
       fixture.detectChanges();
       const host = fixture.nativeElement as HTMLElement;
-      const query = (id: string, root: ParentNode = host): HTMLElement | null => root.querySelector(`[data-testid="${id}"]`);
+      const query = (id: string): HTMLElement | null => host.querySelector(`[data-testid="${id}"]`);
       return { fixture, host, query };
     };
 
@@ -249,7 +242,7 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
 
     it('shows the add error beside the name field', async () => {
       const { fixture, query } = await render();
-      const input = query('project-github-orgs-name') as HTMLInputElement;
+      const input = query('project-github-orgs-name')?.querySelector('input') as HTMLInputElement;
       input.value = 'bad--name';
       input.dispatchEvent(new Event('input'));
 
@@ -258,21 +251,18 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
 
       expect(query('project-github-orgs-add-error')?.textContent?.trim()).toBe(PROJECT_GITHUB_ORG_COPY.invalidName);
       expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby')).toBe('project-github-orgs-name-error');
     });
 
-    it('opens the install dialog with this environment’s app in a new tab', async () => {
-      const { fixture, query } = await render();
+    it('opens the install step from an organization without the app', async () => {
+      const { query } = await render();
 
       (query('project-github-org-install')?.querySelector('button') as HTMLButtonElement).click();
-      fixture.detectChanges();
-      await fixture.whenStable();
 
-      const link = query('project-github-install-app', document.body)?.querySelector('a');
-      expect(query('project-github-install-organization', document.body)?.textContent).toContain('github.com/pending-org');
-      expect(link?.getAttribute('href')).toBe(environment.urls.easyclaGithubApp);
-      expect(link?.getAttribute('target')).toBe('_blank');
-      expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
-      expect(query('project-github-install-done', document.body)?.textContent).toContain(PROJECT_GITHUB_ORG_COPY.done);
+      expect(open).toHaveBeenCalledWith(
+        ProjectGithubInstallDialogComponent,
+        expect.objectContaining({ data: expect.objectContaining({ organizationName: 'pending-org' }) })
+      );
     });
   });
 });
