@@ -142,6 +142,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   /** The role tooltip's bullets, one per line. */
   protected readonly roleTooltipText: Signal<string> = computed(() => (this.membershipTooltip()?.bullets ?? []).map((b) => `• ${b}`).join('\n'));
   protected readonly tabItems: Signal<UiTabItem[]> = this.initTabItems();
+  /** Visitors see meetings only on a public calendar, as on the Meetings tab; a silent refresh keeps the cards. */
+  protected readonly showMeetingSpotlight: Signal<boolean> = computed(
+    () => !this.loading() && (!this.isVisitorForPrivacy() || !!this.committee()?.calendar?.public)
+  );
 
   public constructor() {
     super();

@@ -34,6 +34,7 @@ interface GroupDetailState {
   typeBadge: () => GroupDetailTypeBadge | null;
   roleTooltipText: () => string;
   hasMenu: () => boolean;
+  showMeetingSpotlight: () => boolean;
   canLeave: () => boolean;
   deleteName: { set: (value: string) => void };
   delete: () => void;
@@ -184,6 +185,12 @@ describe('GroupDetailComponent', () => {
     expect(state(create()).hasMenu()).toBe(true);
     expect(state(create({ my_role: undefined })).hasMenu()).toBe(false);
     expect(state(create({ my_role: undefined, writer: true })).hasMenu()).toBe(true);
+  });
+
+  it('shows the meeting cards to members, and to visitors only on a public calendar', () => {
+    expect(state(create()).showMeetingSpotlight()).toBe(true);
+    expect(state(create({ my_role: undefined })).showMeetingSpotlight()).toBe(false);
+    expect(state(create({ my_role: undefined, calendar: { public: true } })).showMeetingSpotlight()).toBe(true);
   });
 
   it('deletes only once the typed name matches, then goes back to the list', () => {
