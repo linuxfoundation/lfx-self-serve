@@ -10,6 +10,7 @@ import {
   DEFAULT_ORG_COMMIT_FILTERS,
   DEFAULT_ORG_CODE_MEASURE,
   DEFAULT_ORG_EMPLOYMENT,
+  DEFAULT_ORG_MAINTAINERS,
   DEFAULT_ORG_SCOPE,
   DEFAULT_ORG_TEAM_MEMBERS,
   EMPTY_ORG_CONTRIBUTORS_RESPONSE,
@@ -21,6 +22,9 @@ import {
   ORG_CONTRIBUTORS_INITIAL_LIMIT,
   ORG_EMPLOYMENT_LABEL,
   ORG_EMPLOYMENT_OPTIONS,
+  ORG_MAINTAINERS_LABEL,
+  ORG_MAINTAINERS_OPTIONS,
+  ORG_MAINTAINERS_QUERY_PARAM,
   ORG_LENS_DEFAULT_TIME_RANGE,
   ORG_LENS_TIME_RANGE_OPTIONS,
   ORG_LENS_TIME_RANGE_QUERY_PARAM,
@@ -52,6 +56,8 @@ import type {
   OrgDropdownOption,
   OrgEmploymentFilter,
   OrgEmploymentOption,
+  OrgMaintainersFilter,
+  OrgMaintainersOption,
   OrgLensTimeRange,
   OrgLensTimeRangeOption,
   OrgProjectScope,
@@ -88,6 +94,7 @@ import {
 import { formatLongDateUtc } from '@shared/utils/date-format.util';
 import { readOrgLensTimeRange, syncOrgLensTimeRangeWithUrl } from '@shared/utils/org-lens-time-range-url.util';
 import { readOrgScope, syncOrgScopeWithUrl } from '@shared/utils/org-scope-url.util';
+import { readOrgMaintainers, syncOrgMaintainersWithUrl } from '@shared/utils/org-maintainers-url.util';
 import { readOrgTeamMembers, syncOrgTeamMembersWithUrl } from '@shared/utils/org-team-members-url.util';
 import { computePersonInitials } from '@shared/utils/person-avatar.util';
 
@@ -127,6 +134,8 @@ export class ContributorsComponent {
   protected readonly metricOptions: OrgCodeMeasureOption[] = [...ORG_CODE_MEASURE_OPTIONS];
   protected readonly employmentOptions: OrgEmploymentOption[] = [...ORG_EMPLOYMENT_OPTIONS];
   protected readonly employmentLabel = ORG_EMPLOYMENT_LABEL;
+  protected readonly maintainersOptions: OrgMaintainersOption[] = [...ORG_MAINTAINERS_OPTIONS];
+  protected readonly maintainersLabel = ORG_MAINTAINERS_LABEL;
   protected readonly teamMembersOptions: OrgTeamMembersOption[] = [...ORG_TEAM_MEMBERS_OPTIONS];
   protected readonly teamMembersLabel = ORG_TEAM_MEMBERS_LABEL;
   protected readonly teamMembersTooltip = ORG_TEAM_MEMBERS_TOOLTIP;
@@ -151,6 +160,7 @@ export class ContributorsComponent {
     projectScope: new FormControl<OrgProjectScope>(this.initialFilters.projectScope, { nonNullable: true }),
     metric: new FormControl<OrgCodeMeasure>(this.initialFilters.metric, { nonNullable: true }),
     employment: new FormControl<OrgEmploymentFilter>(readEmployment(this.route.snapshot.queryParamMap.get('employment')), { nonNullable: true }),
+    maintainers: new FormControl<OrgMaintainersFilter>(readOrgMaintainers(this.route), { nonNullable: true }),
     teamMembers: new FormControl<OrgTeamMembersFilter>(readOrgTeamMembers(this.route), { nonNullable: true }),
     orgScope: new FormControl<OrgScopeFilter>(readOrgScope(this.route), { nonNullable: true }),
   });
@@ -194,6 +204,10 @@ export class ContributorsComponent {
   private readonly employment: Signal<OrgEmploymentFilter> = toSignal(this.filterForm.controls.employment.valueChanges, {
     initialValue: this.filterForm.controls.employment.value,
   });
+  // The maintainers filter refetches too (the BFF keeps people holding a maintainer role), undebounced like the range (lfx-self-serve#7359).
+  private readonly maintainers: Signal<OrgMaintainersFilter> = toSignal(this.filterForm.controls.maintainers.valueChanges, {
+    initialValue: this.filterForm.controls.maintainers.value,
+  });
   // The team members filter refetches too (the BFF drops CDP team members), undebounced like the range.
   private readonly teamMembers: Signal<OrgTeamMembersFilter> = toSignal(this.filterForm.controls.teamMembers.valueChanges, {
     initialValue: this.filterForm.controls.teamMembers.value,
@@ -207,6 +221,7 @@ export class ContributorsComponent {
     range: this.timeRange(),
     filters: this.commitFilters(),
     employment: this.employment(),
+    maintainers: this.maintainers(),
     teamMembers: this.teamMembers(),
     orgScope: this.orgScope(),
   }));
@@ -216,6 +231,7 @@ export class ContributorsComponent {
         a.range === b.range &&
         sameOrgCommitFilters(a.filters, b.filters) &&
         a.employment === b.employment &&
+        a.maintainers === b.maintainers &&
         a.teamMembers === b.teamMembers &&
         a.orgScope === b.orgScope
     )
@@ -265,6 +281,7 @@ export class ContributorsComponent {
       [
         orgCodeFilterValues(this.commitFilters()).metric !== DEFAULT_ORG_CODE_MEASURE,
         this.employment() !== DEFAULT_ORG_EMPLOYMENT,
+        this.maintainers() !== DEFAULT_ORG_MAINTAINERS,
         this.teamMembers() !== DEFAULT_ORG_TEAM_MEMBERS,
         this.orgScope() !== DEFAULT_ORG_SCOPE,
       ].filter(Boolean).length
@@ -313,6 +330,7 @@ export class ContributorsComponent {
       });
 
     syncOrgLensTimeRangeWithUrl(this.filterForm.controls.timeRange, this.route, this.router);
+    syncOrgMaintainersWithUrl(this.filterForm.controls.maintainers, this.route, this.router);
     syncOrgTeamMembersWithUrl(this.filterForm.controls.teamMembers, this.route, this.router);
     syncOrgScopeWithUrl(this.filterForm.controls.orgScope, this.route, this.router);
 
@@ -370,6 +388,7 @@ export class ContributorsComponent {
         [ORG_LENS_TIME_RANGE_QUERY_PARAM]: orgLensTimeRangeUrlParam(ORG_LENS_DEFAULT_TIME_RANGE),
         ...orgCommitFiltersUrlParams(DEFAULT_ORG_COMMIT_FILTERS),
         employment: null,
+        [ORG_MAINTAINERS_QUERY_PARAM]: null,
         [ORG_TEAM_MEMBERS_QUERY_PARAM]: null,
         [ORG_SCOPE_QUERY_PARAM]: null,
       },
@@ -515,9 +534,10 @@ export class ContributorsComponent {
     // A project scope, employment or team members pick other than the default changes who the BFF returns, so an empty result under it is a filtered result, not an empty org.
     const hasProjectScope = this.commitFilters().projectScope !== DEFAULT_ORG_COMMIT_FILTERS.projectScope;
     const hasEmployment = this.employment() !== DEFAULT_ORG_EMPLOYMENT;
+    const hasMaintainers = this.maintainers() !== DEFAULT_ORG_MAINTAINERS;
     const hasTeamMembers = this.teamMembers() !== DEFAULT_ORG_TEAM_MEMBERS;
     const hasOrgScope = this.orgScope() !== DEFAULT_ORG_SCOPE;
-    return hasSearch || hasFoundation || hasProject || hasTimeFilter || hasProjectScope || hasEmployment || hasTeamMembers || hasOrgScope;
+    return hasSearch || hasFoundation || hasProject || hasTimeFilter || hasProjectScope || hasEmployment || hasMaintainers || hasTeamMembers || hasOrgScope;
   }
 
   private initAriaSortMap(): Record<OrgContributorSortColumn, 'ascending' | 'descending' | 'none'> {
@@ -574,12 +594,12 @@ export class ContributorsComponent {
           this.loadingState.set(true);
           this.fetchErrorState.set(false);
         }),
-        switchMap(([orgUid, { range: timeRange, filters, employment, teamMembers, orgScope }]) => {
+        switchMap(([orgUid, { range: timeRange, filters, employment, maintainers, teamMembers, orgScope }]) => {
           if (!orgUid) {
             this.loadingState.set(false);
             return of({ ...EMPTY_ORG_CONTRIBUTORS_RESPONSE, timeRange });
           }
-          return this.dataService.getContributors(orgUid, timeRange, filters, employment, teamMembers, orgScope).pipe(
+          return this.dataService.getContributors(orgUid, timeRange, filters, employment, teamMembers, orgScope, maintainers).pipe(
             tap((res) => {
               this.dropSelectionsAbsentFrom(res);
               this.loadingState.set(false);

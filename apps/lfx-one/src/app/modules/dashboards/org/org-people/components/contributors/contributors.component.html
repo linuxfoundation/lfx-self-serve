@@ -102,6 +102,16 @@
           [ariaLabel]="employmentLabel"
           dataTest="org-people-contributors-employment-filter" />
       </div>
+      <div class="w-full md:w-48">
+        <lfx-select
+          [form]="filterForm"
+          control="maintainers"
+          size="small"
+          [options]="maintainersOptions"
+          styleClass="w-full"
+          [ariaLabel]="maintainersLabel"
+          dataTest="org-people-contributors-maintainers-filter" />
+      </div>
       <div class="w-full md:w-52">
         <lfx-select
           [form]="filterForm"
