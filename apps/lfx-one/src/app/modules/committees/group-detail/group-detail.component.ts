@@ -133,6 +133,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private infoRef: DialogRef | null = null;
   /** Edit Chairs waiting for the drawer to close; dropped if the page or group goes away first. */
   private pendingChairs: Subscription | null = null;
+  /** Add channel waiting for the info drawer to close; dropped on a group switch. */
+  private pendingChannels: Subscription | null = null;
   /** Bumped whenever the dialog goes away, so a delete still in flight from before stops touching the page. */
   private deleteRun = 0;
 
@@ -163,6 +165,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly typeBadge: Signal<GroupDetailTypeBadge | null> = this.initTypeBadge();
   /** The role tooltip's bullets, one per line. */
   protected readonly roleTooltipText: Signal<string> = computed(() => (this.membershipTooltip()?.bullets ?? []).map((b) => `• ${b}`).join('\n'));
+  protected readonly settingsGroup: Signal<Committee[]> = computed(() => {
+    const group = this.committee();
+    return group ? [group] : [];
+  });
   protected readonly tabItems: Signal<UiTabItem[]> = this.initTabItems();
   /** Visitors see meetings only on a public calendar, as on the Meetings tab; a silent refresh keeps the cards. */
   protected readonly showMeetingSpotlight: Signal<boolean> = computed(
@@ -192,6 +198,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         this.addDialogRef = null;
         this.pendingChairs?.unsubscribe();
         this.pendingChairs = null;
+        this.pendingChannels?.unsubscribe();
+        this.pendingChannels = null;
         this.closeInfo();
       });
     // Leaving for another page mid-delete: the delete still completes, but it no longer navigates.
@@ -244,7 +252,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       this.settingsDrawer()?.open('channels');
       return;
     }
-    this.infoRef.closed.pipe(take(1), takeUntilDestroyed(this.pageDestroyRef)).subscribe(() => this.settingsDrawer()?.open('channels'));
+    this.pendingChannels = this.infoRef.closed.pipe(take(1), takeUntilDestroyed(this.pageDestroyRef)).subscribe(() => {
+      this.pendingChannels = null;
+      this.settingsDrawer()?.open('channels');
+    });
     this.closeInfo();
   }
 
