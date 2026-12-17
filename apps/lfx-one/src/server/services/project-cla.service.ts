@@ -110,13 +110,9 @@ export function toProjectGithubRepository(repository: EasyClaProjectGithubReposi
 }
 
 export function toGithubConfigureUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' && parsed.hostname === 'github.com' ? parsed.toString() : null;
-  } catch {
-    return null;
-  }
+  if (!url || !isHttpsUrl(url)) return null;
+  const parsed = new URL(url);
+  return parsed.hostname === 'github.com' ? parsed.toString() : null;
 }
 
 export function toProjectGithubOrganization(org: EasyClaProjectGithubOrganization, projectSfid: string): ProjectGithubOrganization {
@@ -330,10 +326,6 @@ export class ProjectClaService {
     );
   }
 
-  /**
-   * EasyCLA's delete switches off every repository of the organization under the foundation,
-   * other projects' included, so it is refused here while any repository is still enforced.
-   */
   public async disassociateGithubOrganization(req: Request, projectSfid: string, organizationName: string): Promise<void> {
     const operation = 'disassociate_project_github_organization';
     const lower = organizationName.toLowerCase();

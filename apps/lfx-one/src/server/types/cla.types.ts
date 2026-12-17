@@ -773,7 +773,6 @@ export interface EasyClaTemplate {
   Name?: string;
 }
 
-/** One repository of an organization (`#/definitions/project-github-repository`). */
 export interface EasyClaProjectGithubRepository {
   repository_id?: string;
   repository_github_id?: number;

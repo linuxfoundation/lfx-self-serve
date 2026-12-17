@@ -21,7 +21,6 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { TooltipModule } from 'primeng/tooltip';
 import { concatMap, filter, from, Observable, take } from 'rxjs';
 
 import {
@@ -31,7 +30,7 @@ import {
 
 @Component({
   selector: 'lfx-project-github-repositories',
-  imports: [ButtonComponent, ConfirmDialogModule, TableComponent, TagComponent, ToggleComponent, TooltipModule],
+  imports: [ButtonComponent, ConfirmDialogModule, TableComponent, TagComponent, ToggleComponent],
   providers: [ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-github-repositories.component.html',
@@ -47,7 +46,7 @@ export class ProjectGithubRepositoriesComponent {
   public readonly projectUid = input.required<string>();
   public readonly projectName = input.required<string>();
   public readonly claGroupId = input.required<string>();
-  public readonly organization = input.required<ProjectGithubOrganization>();
+  public readonly githubOrg = input.required<ProjectGithubOrganization>();
   public readonly canEnforce = input<boolean>(false);
   public readonly canManage = input<boolean>(false);
   public readonly canDisassociate = input<boolean>(false);
@@ -56,14 +55,14 @@ export class ProjectGithubRepositoriesComponent {
   protected readonly copy = PROJECT_GITHUB_REPO_COPY;
   protected readonly pageSize = PROJECT_GITHUB_REPOS_PAGE_SIZE;
   protected readonly busy = signal(false);
-  /** Bumped to rebuild the rows, so a switch the user flipped and then cancelled shows its real state again. */
   private readonly revision = signal(0);
+  protected readonly switchVersion = this.revision.asReadonly();
 
   protected readonly rows = computed((): ProjectGithubRepositoryRow[] => this.initRows());
-  protected readonly enforceAll = computed((): ProjectGithubEnforceAllPlan => githubOrgEnforceAllPlan(this.organization().repositories, this.claGroupId()));
+  protected readonly enforceAll = computed((): ProjectGithubEnforceAllPlan => githubOrgEnforceAllPlan(this.githubOrg().repositories, this.claGroupId()));
   protected readonly autoEnableLabel = computed((): string => this.initAutoEnableLabel());
   protected readonly branchProtectionLabel = computed(
-    (): string => `${this.copy.branchProtectionChip}: ${this.organization().branchProtectionEnabled ? this.copy.on : this.copy.off}`
+    (): string => `${this.copy.branchProtectionChip}: ${this.githubOrg().branchProtectionEnabled ? this.copy.on : this.copy.off}`
   );
 
   protected onToggle(row: ProjectGithubRepositoryRow, checked: boolean): void {
@@ -89,9 +88,10 @@ export class ProjectGithubRepositoriesComponent {
       this.resetSwitches();
       return;
     }
+    const orgName = this.githubOrg().organizationName;
     this.confirmationService.confirm({
       header: checked ? this.copy.enforceAllTitle : this.copy.unenforceAllTitle,
-      message: `${this.copy.allPromptPrefix} github.com/${this.organization().organizationName} ${this.copy.allPromptSuffix}`,
+      message: `${this.copy.allPromptPrefix} github.com/${orgName} ${this.copy.allPromptSuffix}`,
       acceptLabel: checked ? this.copy.enforceTitle : this.copy.unenforceTitle,
       rejectLabel: this.copy.cancel,
       acceptButtonStyleClass: 'p-button-sm',
@@ -103,7 +103,7 @@ export class ProjectGithubRepositoriesComponent {
 
   protected openSettings(): void {
     if (!this.canManage()) return;
-    const organization = this.organization();
+    const organization = this.githubOrg();
     const ref = this.dialogService.open(
       ProjectGithubOrgSettingsDialogComponent,
       projectGithubOrgSettingsDialogConfig({
@@ -126,7 +126,7 @@ export class ProjectGithubRepositoriesComponent {
   }
 
   protected configureApp(): void {
-    const url = this.organization().configureUrl;
+    const url = this.githubOrg().configureUrl;
     if (!this.canManage() || !url) return;
     this.confirmationService.confirm({
       header: this.copy.configureTitle,
@@ -141,8 +141,8 @@ export class ProjectGithubRepositoriesComponent {
 
   protected disassociate(): void {
     if (!this.canDisassociate() || this.busy()) return;
-    const organization = this.organization();
-    const block = githubOrgDisassociateBlock(organization.repositories);
+    const { organizationName: orgName, repositories } = this.githubOrg();
+    const block = githubOrgDisassociateBlock(repositories);
     if (block) {
       this.confirmationService.confirm({
         header: this.copy.disassociateTitle,
@@ -155,12 +155,12 @@ export class ProjectGithubRepositoriesComponent {
     }
     this.confirmationService.confirm({
       header: this.copy.disassociateTitle,
-      message: `${this.copy.disassociatePrompt} github.com/${organization.organizationName} ${this.copy.disassociateFrom} ${this.projectName()}? ${this.copy.disassociateConsequence}`,
+      message: `${this.copy.disassociatePrompt} github.com/${orgName} ${this.copy.disassociateFrom} ${this.projectName()}? ${this.copy.disassociateConsequence}`,
       acceptLabel: this.copy.disassociateTitle,
       rejectLabel: this.copy.cancel,
       acceptButtonStyleClass: 'p-button-danger p-button-sm',
       rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
-      accept: () => this.runDisassociate(organization.organizationName),
+      accept: () => this.runDisassociate(orgName),
     });
   }
 
@@ -169,7 +169,7 @@ export class ProjectGithubRepositoriesComponent {
     for (let start = 0; start < githubIds.length; start += GITHUB_REPOSITORY_ENFORCE_MAX) {
       chunks.push(githubIds.slice(start, start + GITHUB_REPOSITORY_ENFORCE_MAX));
     }
-    const organizationName = this.organization().organizationName;
+    const organizationName = this.githubOrg().organizationName;
     this.runWrites(
       chunks.map((chunk) => () => this.projectEasycla.enforceGithubRepositories(this.projectUid(), this.claGroupId(), { organizationName, githubIds: chunk })),
       this.copy.enforced,
@@ -189,7 +189,6 @@ export class ProjectGithubRepositoriesComponent {
     );
   }
 
-  /** Runs the writes one at a time and stops at the first failure, then asks the list to reload either way. */
   private runWrites(writes: (() => Observable<void>)[], success: string, failure: (done: number) => string): void {
     if (writes.length === 0) {
       this.resetSwitches();
@@ -249,7 +248,7 @@ export class ProjectGithubRepositoriesComponent {
   private initRows(): ProjectGithubRepositoryRow[] {
     this.revision();
     const claGroupId = this.claGroupId();
-    return this.organization().repositories.map((repository) => ({
+    return this.githubOrg().repositories.map((repository) => ({
       ...repository,
       rowState: githubRepoRowState(repository, claGroupId),
       lockReason: githubRepoLockReason(repository, claGroupId),
@@ -259,7 +258,7 @@ export class ProjectGithubRepositoriesComponent {
   }
 
   private initAutoEnableLabel(): string {
-    const { autoEnabled, autoEnabledClaGroupId, autoEnabledClaGroupName } = this.organization();
+    const { autoEnabled, autoEnabledClaGroupId, autoEnabledClaGroupName } = this.githubOrg();
     if (!autoEnabled) return `${this.copy.autoEnableChip}: ${this.copy.off}`;
     const otherGroup = autoEnabledClaGroupId !== '' && !isSameClaGroup(autoEnabledClaGroupId, this.claGroupId());
     return otherGroup && autoEnabledClaGroupName

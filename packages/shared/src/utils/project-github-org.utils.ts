@@ -45,7 +45,6 @@ export function buildGithubInstallInstructions({ organizationName, projectName, 
   ].join('\n');
 }
 
-/** Why a repository cannot be switched from this CLA Group, or an empty string when it can. */
 export function githubRepoLockReason(repository: ProjectGithubRepository, claGroupId: string): string {
   if (repository.ownership === 'other-project') {
     return repository.enforced ? PROJECT_GITHUB_REPO_COPY.lockedOtherProjectEnforced : PROJECT_GITHUB_REPO_COPY.lockedOtherProjectLinked;
@@ -74,7 +73,6 @@ export function githubOrgEnforceAllPlan(repositories: ProjectGithubRepository[],
   return { enforceGithubIds, unenforceRepositoryIds, allEnforced: eligible > 0 && enforceGithubIds.length === 0, disabled: eligible === 0 };
 }
 
-/** Why an organization cannot be disassociated yet, or an empty string when it can. */
 export function githubOrgDisassociateBlock(repositories: ProjectGithubRepository[]): string {
   const enforced = repositories.filter((repository) => repository.enforced);
   if (enforced.length === 0) return '';

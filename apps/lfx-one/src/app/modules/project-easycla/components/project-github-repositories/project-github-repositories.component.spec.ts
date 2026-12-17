@@ -104,7 +104,7 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       fixture.componentRef.setInput('projectUid', PROJECT_UID);
       fixture.componentRef.setInput('projectName', 'Synthetic Project');
       fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
-      fixture.componentRef.setInput('organization', org);
+      fixture.componentRef.setInput('githubOrg', org);
       fixture.componentRef.setInput('canEnforce', permissions.canEnforce);
       fixture.componentRef.setInput('canManage', permissions.canManage);
       fixture.componentRef.setInput('canDisassociate', permissions.canDisassociate);
@@ -290,7 +290,7 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       fixture.componentRef.setInput('projectUid', PROJECT_UID);
       fixture.componentRef.setInput('projectName', 'Synthetic Project');
       fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
-      fixture.componentRef.setInput('organization', org);
+      fixture.componentRef.setInput('githubOrg', org);
       fixture.componentRef.setInput('canEnforce', permissions.canEnforce);
       fixture.componentRef.setInput('canManage', permissions.canManage);
       fixture.componentRef.setInput('canDisassociate', permissions.canDisassociate);
@@ -312,11 +312,12 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       expect(toggle('synthetic-org/free')?.disabled).toBe(false);
       expect(toggle('synthetic-org/here')?.checked).toBe(true);
       expect(toggle('synthetic-org/elsewhere')?.disabled).toBe(true);
-      const locked = query('project-github-repo-row-synthetic-org/elsewhere');
-      expect(locked?.querySelector('[data-testid="project-github-repo-locked-synthetic-org/elsewhere"]')).not.toBeNull();
-      expect(Array.from(locked?.querySelectorAll('.sr-only') ?? []).map((element) => element.textContent?.trim())).toContain(
-        PROJECT_GITHUB_REPO_COPY.lockedOtherProjectEnforced
+      const lock = query('project-github-repo-locked-synthetic-org/elsewhere');
+      expect(lock?.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe(
+        `${PROJECT_GITHUB_REPO_COPY.locked} — ${PROJECT_GITHUB_REPO_COPY.lockedOtherProjectEnforced}`
       );
+      expect(lock?.querySelector('[aria-label]')?.getAttribute('tabindex')).toBe('0');
+      expect(query('project-github-repo-locked-synthetic-org/free')).toBeNull();
     });
 
     it('disables a repository the app can no longer reach and tags it', async () => {

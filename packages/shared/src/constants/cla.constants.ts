@@ -1259,7 +1259,6 @@ export const PROJECT_GITHUB_ORG_COPY = {
   opensInNewTab: '(opens in a new tab)',
 } as const;
 
-/** Most GitHub repositories one enforce request may carry. */
 export const GITHUB_REPOSITORY_ENFORCE_MAX = 500;
 
 export const PROJECT_GITHUB_REPOS_PAGE_SIZE = 20;
@@ -1289,6 +1288,7 @@ export const PROJECT_GITHUB_REPO_COPY = {
   unreachable: "Can't reach",
   unreachableDetail: 'The EasyCLA GitHub App can no longer reach this repository. It may have been moved, deleted, or removed from the app.',
   noRepositories: 'This organization does not have any repositories associated to it',
+  locked: 'Locked',
   lockedOtherProjectEnforced: 'CLA already enforced by another project.',
   lockedOtherProjectLinked: 'This repository is linked to another project in EasyCLA.',
   lockedOtherClaGroup: 'CLA is enforced on this repository by another CLA Group.',

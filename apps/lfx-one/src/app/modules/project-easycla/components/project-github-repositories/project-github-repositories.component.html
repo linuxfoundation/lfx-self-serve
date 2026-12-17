@@ -1,13 +1,13 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-@let org = organization();
+@let org = githubOrg();
 <section class="flex min-w-0 flex-col gap-4" [attr.aria-label]="'github.com/' + org.organizationName" data-testid="project-github-repos">
   @if (!org.installed) {
     <div
       class="flex flex-col items-center gap-2 rounded-xl border border-gray-200 bg-white px-6 py-8 text-center"
       data-testid="project-github-repos-not-installed">
-      <i class="fa-brands fa-github text-2xl text-gray-400" aria-hidden="true"></i>
+      <i class="fa-brands fa-github text-2xl text-gray-500" aria-hidden="true"></i>
       <p class="text-sm font-semibold text-gray-900">{{ copy.notInstalledTitle }}</p>
       <p class="max-w-md text-sm text-gray-500">{{ copy.notInstalledDetail }}</p>
     </div>
@@ -61,12 +61,14 @@
             <th scope="col">
               <div class="flex items-center gap-2">
                 <span>{{ copy.enforceColumn }}</span>
-                <lfx-toggle
-                  [checked]="enforceAll().allEnforced"
-                  [disabled]="!canEnforce() || busy() || enforceAll().disabled"
-                  [ariaLabel]="copy.enforceAllLabel"
-                  (checkedChange)="onToggleAll($event)"
-                  dataTest="project-github-repos-enforce-all" />
+                @for (version of [switchVersion()]; track version) {
+                  <lfx-toggle
+                    [checked]="enforceAll().allEnforced"
+                    [disabled]="!canEnforce() || busy() || enforceAll().disabled"
+                    [ariaLabel]="copy.enforceAllLabel"
+                    (checkedChange)="onToggleAll($event)"
+                    dataTest="project-github-repos-enforce-all" />
+                }
               </div>
             </th>
           </tr>
@@ -106,13 +108,13 @@
                   (checkedChange)="onToggle(row, $event)"
                   [dataTest]="'project-github-repo-enforce-' + row.name" />
                 @if (row.lockReason) {
-                  <i
-                    class="fa-light fa-lock text-sm text-gray-500"
-                    [pTooltip]="row.lockReason"
-                    tooltipPosition="top"
-                    aria-hidden="true"
-                    [attr.data-testid]="'project-github-repo-locked-' + row.name"></i>
-                  <span class="sr-only">{{ row.lockReason }}</span>
+                  <lfx-tag
+                    [value]="copy.locked"
+                    icon="fa-light fa-lock"
+                    severity="secondary"
+                    [rounded]="true"
+                    [tooltip]="row.lockReason"
+                    [attr.data-testid]="'project-github-repo-locked-' + row.name" />
                 }
               </div>
             </td>

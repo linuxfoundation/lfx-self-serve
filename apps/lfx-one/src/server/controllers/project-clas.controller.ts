@@ -28,14 +28,16 @@ function githubOrganizationNameFrom(raw: unknown, operation: string): string {
   return name;
 }
 
+function isGithubIdList(ids: unknown[]): ids is string[] {
+  return ids.length > 0 && ids.length <= GITHUB_REPOSITORY_ENFORCE_MAX && ids.every((id) => typeof id === 'string' && GITHUB_REPOSITORY_ID_PATTERN.test(id));
+}
+
 function githubIdsFrom(raw: unknown, operation: string): string[] {
-  const ids = Array.isArray(raw) ? [...new Set(raw)] : [];
-  const valid =
-    ids.length > 0 && ids.length <= GITHUB_REPOSITORY_ENFORCE_MAX && ids.every((id) => typeof id === 'string' && GITHUB_REPOSITORY_ID_PATTERN.test(id));
-  if (!valid) {
+  const ids: unknown[] = Array.isArray(raw) ? [...new Set<unknown>(raw)] : [];
+  if (!isGithubIdList(ids)) {
     throw ServiceValidationError.forField('githubIds', `githubIds must hold 1 to ${GITHUB_REPOSITORY_ENFORCE_MAX} GitHub repository ids`, { operation });
   }
-  return ids as string[];
+  return ids;
 }
 
 function toSnakeConfig(config: ProjectGithubOrganizationConfig): { auto_enabled: boolean; branch_protection_enabled: boolean } {

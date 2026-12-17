@@ -1538,19 +1538,15 @@ export interface ProjectClaGroupList {
 
 export type ProjectGithubConnectionStatus = (typeof GITHUB_CONNECTION_STATUSES)[number];
 
-/** Whose EasyCLA record a repository is: none yet, the project open in the lens, or another project. */
 export type ProjectGithubRepositoryOwnership = 'available' | 'this-project' | 'other-project';
 
 export interface ProjectGithubRepository {
-  /** EasyCLA's record id; empty when EasyCLA has never recorded the repository. */
   repositoryId: string;
-  /** GitHub's numeric id as decimal digits; empty when the app cannot see the repository. */
   githubId: string;
   name: string;
   enforced: boolean;
   reachable: boolean;
   ownership: ProjectGithubRepositoryOwnership;
-  /** The CLA Group of a `this-project` record; null otherwise. */
   claGroupId: string | null;
 }
 
@@ -1563,7 +1559,6 @@ export interface ProjectGithubOrganization {
   autoEnabledClaGroupName: string;
   branchProtectionEnabled: boolean;
   repositoryCount: number;
-  /** The app's GitHub settings page for this organization; null unless it is a github.com address. */
   configureUrl: string | null;
   repositories: ProjectGithubRepository[];
 }
@@ -1614,7 +1609,6 @@ export interface ProjectGithubRepositoryRow extends ProjectGithubRepository {
   switchLabel: string;
 }
 
-/** What the header Enforce CLA switch would do for one organization and CLA Group. */
 export interface ProjectGithubEnforceAllPlan {
   enforceGithubIds: string[];
   unenforceRepositoryIds: string[];
