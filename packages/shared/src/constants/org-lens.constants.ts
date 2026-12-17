@@ -157,3 +157,17 @@ export const ORG_LENS_PROJECT_ORG_VALUE_EXCLUDING_COLUMN = 'ORG_VALUE_EXCLUDING_
 
 /** Project Detail's sparkline series (METRIC_KEY) of maintainer roles, drawn on the Maintainer roles card (lfx-self-serve#4605). */
 export const ORG_LENS_PROJECT_MAINTAINER_ROLES_METRIC_KEY = 'maintainer-roles';
+
+/** Page size of the Projects tile panel. */
+export const ORG_LENS_PROJECTS_PANEL_PAGE_SIZE = 50;
+
+/** The dot colour of each influence bucket in the Projects tile panel. */
+export const ORG_LENS_INFLUENCE_DOT_CLASS: Record<'Leading' | 'Contributing' | 'Participating' | 'Silent', string> = {
+  Leading: 'bg-emerald-700',
+  Contributing: 'bg-blue-500',
+  Participating: 'bg-amber-500',
+  Silent: 'bg-gray-400',
+};
+
+/** Names that stand in for a missing one; a seat holder whose name parts are all one of these has no real name. */
+export const ORG_LENS_PLACEHOLDER_SEAT_NAME = /^(unknown|unknown member|n\/a|none|null|-|—)$/i;

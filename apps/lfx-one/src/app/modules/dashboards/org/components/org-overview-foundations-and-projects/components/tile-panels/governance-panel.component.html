@@ -1,0 +1,107 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-tile-panel-shell
+  heading="Governance Roles"
+  [subtitle]="data.companyName + ' seats on Boards and Committees'"
+  icon="fa-light fa-users"
+  iconClass="bg-emerald-100 text-emerald-700"
+  [total]="total()"
+  totalLabel="roles"
+  [definition]="definition"
+  [chips]="chips()"
+  footerLabel="View all on People › Board"
+  [footerLink]="data.footerLink"
+  [footerQueryParams]="{ tab: 'board' }">
+  @if (total() !== null) {
+    <p class="text-sm text-gray-600" data-testid="governance-panel-people">{{ total() | number }} roles held by {{ people() | number }} people</p>
+  }
+  @switch (state().status) {
+    @case ('loading') {
+      <div class="flex flex-col gap-3" data-testid="governance-panel-loading">
+        @for (i of [1, 2, 3, 4, 5]; track i) {
+          <lfx-ui-skeleton height="40px" />
+        }
+      </div>
+    }
+    @case ('error') {
+      <div class="flex flex-col items-start gap-3" data-testid="governance-panel-error">
+        <p class="text-sm text-gray-700">Couldn't load the seat list.</p>
+        <button
+          type="button"
+          class="rounded border border-blue-600 px-3 py-1.5 text-sm text-blue-700 hover:bg-blue-50"
+          (click)="retry()"
+          data-testid="governance-panel-retry">
+          Retry
+        </button>
+      </div>
+    }
+    @default {
+      @let reporting = reportingCount();
+      @if (reporting !== null) {
+        <p class="text-xs text-gray-600" data-testid="governance-panel-reporting-note">
+          The tile shows the reporting count ({{ reporting | number }}). This list counts the seats whose holder has a name.
+        </p>
+      }
+      <lfx-ui-search-input placeholder="Search people, foundations or roles" ariaLabel="Search governance roles" [(value)]="search" />
+      <div class="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+        <lfx-ui-checkbox label="Group by person" [(checked)]="groupByPerson" data-testid="governance-panel-group-toggle" />
+        <span class="ml-auto">Sort by</span>
+        <button
+          type="button"
+          class="rounded px-2 py-1 hover:bg-gray-100"
+          [class.font-semibold]="sort() === 'person'"
+          [attr.aria-pressed]="sort() === 'person'"
+          (click)="sort.set('person')">
+          Person
+        </button>
+        <button
+          type="button"
+          class="rounded px-2 py-1 hover:bg-gray-100"
+          [class.font-semibold]="sort() === 'foundation'"
+          [attr.aria-pressed]="sort() === 'foundation'"
+          (click)="sort.set('foundation')">
+          Foundation
+        </button>
+      </div>
+      @if (seats().length === 0) {
+        <lfx-ui-empty-state heading="No governance roles" [description]="'No named seat holders were found for ' + data.companyName + '.'" size="small" />
+      } @else if (filtered().length === 0) {
+        <lfx-ui-empty-state heading="No governance roles match" description="Try a different search." size="small" />
+      } @else if (groupByPerson()) {
+        <ul class="flex flex-col divide-y divide-gray-100" data-dd-privacy="mask" data-testid="governance-panel-groups">
+          @for (group of groups(); track group.personKey) {
+            <li class="py-3">
+              <div class="text-sm font-medium text-gray-900">
+                {{ group.personName }} <span class="text-xs font-normal text-gray-500">({{ group.seats.length }} roles)</span>
+              </div>
+              <ul class="mt-1 flex flex-col gap-0.5 text-xs text-gray-600">
+                @for (seat of group.seats; track seat.key) {
+                  <li>
+                    {{ seat.kind }} · {{ seat.foundationName }} · {{ seat.committeeName }} · {{ seat.role || 'Member'
+                    }}{{ seat.votingStatus ? ' · ' + seat.votingStatus : '' }}
+                  </li>
+                }
+              </ul>
+            </li>
+          }
+        </ul>
+      } @else {
+        <ul class="flex flex-col divide-y divide-gray-100" data-dd-privacy="mask" data-testid="governance-panel-list">
+          @for (seat of filtered(); track seat.key) {
+            <li class="flex items-start gap-3 py-3">
+              <div class="flex min-w-0 flex-1 flex-col">
+                <span class="truncate text-sm font-medium text-gray-900">{{ seat.personName }}</span>
+                <span class="text-xs text-gray-600">{{ seat.foundationName }} · {{ seat.committeeName }}</span>
+                <span class="text-xs text-gray-500">{{ seat.role || 'Member' }}{{ seat.votingStatus ? ' · ' + seat.votingStatus : '' }}</span>
+              </div>
+              <span class="rounded-full px-2 py-0.5 text-xs" [class]="seat.kind === 'Board' ? 'bg-violet-100 text-violet-700' : 'bg-gray-100 text-gray-700'">{{
+                seat.kind
+              }}</span>
+            </li>
+          }
+        </ul>
+      }
+    }
+  }
+</lfx-tile-panel-shell>
