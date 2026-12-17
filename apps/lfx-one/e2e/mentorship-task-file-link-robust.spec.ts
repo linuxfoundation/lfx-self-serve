@@ -34,7 +34,8 @@ async function openFilePage(page: Page, answer?: TaskFileAnswer): Promise<void> 
 
 test.describe('Task file page — structure', () => {
   test('announces the downloaded state as a polite status with a Download again button', async ({ page }) => {
-    await openFilePage(page);
+    // A file browsers cannot show, so the page downloads it rather than replacing itself with it.
+    await openFilePage(page, { contentType: 'application/msword', fileName: 'resume.doc' });
 
     const state = page.getByTestId('mentorship-task-file-downloaded');
     await expect(state).toBeVisible({ timeout: MENTOR_PAGE_LOAD_TIMEOUT });

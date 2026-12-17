@@ -49,7 +49,7 @@ The file contains personal data. Handle and share it accordingly.
 The links let you and the program's mentors review applicants together, for example in a shared spreadsheet. A link opens the file only for a Program Admin or an approved mentor of the program, the same people who can use **View** and **Download** on the program page. It carries no password or key, so sharing the spreadsheet does not share the files.
 
 1. Select a link. If you are not signed in to LFX, sign in when asked.
-2. The page downloads the file. Select **Download again** if you need another copy.
+2. A PDF or text file opens in the browser tab, the same as **View** on the program page. Any other file, such as a Word document, is downloaded instead; select **Download again** if you need another copy.
 
 A link always opens the mentee's current file for that task, so it keeps working when they replace the file. If they remove it, the link stops working; download the mentee list again for up-to-date links.
 

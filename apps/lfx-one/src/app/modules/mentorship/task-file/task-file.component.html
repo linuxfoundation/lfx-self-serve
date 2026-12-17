@@ -6,7 +6,7 @@
     <div role="status" aria-live="polite" [attr.data-testid]="'mentorship-task-file-' + state()">
       @switch (state()) {
         @case ('downloading') {
-          <lfx-empty-state icon="fa-light fa-spinner-third fa-spin" title="Downloading the file" subtitle="Your download will start in a moment." />
+          <lfx-empty-state icon="fa-light fa-spinner-third fa-spin" title="Opening the file" subtitle="The file will open in a moment." />
         }
         @case ('downloaded') {
           <lfx-empty-state icon="fa-light fa-circle-check !text-emerald-600" title="File downloaded" ctaLabel="Download again" (ctaClick)="onDownloadAgain()">
@@ -50,7 +50,7 @@
           <lfx-empty-state
             icon="fa-light fa-triangle-exclamation"
             title="Something went wrong"
-            subtitle="We couldn't download the file. Please try again."
+            subtitle="We couldn't open the file. Please try again."
             ctaLabel="Try again"
             (ctaClick)="onDownloadAgain()" />
         }

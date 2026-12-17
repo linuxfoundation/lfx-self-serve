@@ -5,8 +5,8 @@
  * The task file page behind the admin mentee export's file links (linuxfoundation/lfx-mentorship#530):
  * `/mentorship/files/:taskId`.
  *
- * Opening the page downloads the task's file through `GET /api/mentorship/tasks/:taskId/file` and names it, Download
- * again fetches it once more, and an ended session, a refused, missing or failed read shows its own state instead. The file read is stubbed
+ * Opening the page reads the task's file through `GET /api/mentorship/tasks/:taskId/file`. Like View, a PDF or text file
+ * replaces the page at a `blob:` URL; any other file is downloaded and named, and Download again fetches it once more. An ended session, a refused, missing or failed read shows its own state instead. The file read is stubbed
  * with synthetic data; the page is opened directly, as a link from a spreadsheet would open it.
  *
  * Prerequisites:
@@ -19,13 +19,15 @@ import { expect, Page, test } from '@playwright/test';
 
 import { skipWhenAuthMissing } from './helpers/auth.helper';
 import { MENTOR_PAGE_LOAD_TIMEOUT } from './helpers/mentor-profile.helper';
-import { stubTaskFile, TaskFileAnswer } from './helpers/mentorship-task-file-view.helper';
+import { stubTaskFile, TaskFileAnswer, VIEW_TEXT_BODY } from './helpers/mentorship-task-file-view.helper';
 
 test.beforeEach(() => skipWhenAuthMissing());
 
 test.setTimeout(60_000);
 
 const TASK_ID = 'd0e2e530-0000-4000-8000-000000000001';
+/** A file browsers cannot show, so the page downloads it. */
+const DOCX: TaskFileAnswer = { contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', fileName: 'resume.docx' };
 
 /** Opens the file page for `taskId` with the file read answering `answer`, and returns the task ids read. */
 async function openFilePage(page: Page, answer?: TaskFileAnswer, taskId = TASK_ID): Promise<string[]> {
@@ -35,19 +37,33 @@ async function openFilePage(page: Page, answer?: TaskFileAnswer, taskId = TASK_I
 }
 
 test.describe('Task file page', () => {
-  test('downloads the file on opening and names it', async ({ page }) => {
-    const download = page.waitForEvent('download', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
-
+  test('replaces the page with a PDF at a blob: URL, without downloading it', async ({ page }) => {
     const reads = await openFilePage(page, { fileName: 'resume.pdf' });
 
-    expect((await download).suggestedFilename()).toBe('resume.pdf');
+    await expect(page).toHaveURL(/^blob:/, { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    expect(reads).toEqual([TASK_ID]);
+  });
+
+  test('replaces the page with a text file, showing its body', async ({ page }) => {
+    await openFilePage(page, { contentType: 'text/plain', fileName: 'notes.txt' });
+
+    await expect(page).toHaveURL(/^blob:/, { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+    await expect(page.locator('body')).toContainText(VIEW_TEXT_BODY);
+  });
+
+  test('downloads a file browsers cannot show on opening and names it', async ({ page }) => {
+    const download = page.waitForEvent('download', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+
+    const reads = await openFilePage(page, DOCX);
+
+    expect((await download).suggestedFilename()).toBe('resume.docx');
     await expect(page.getByTestId('mentorship-task-file-downloaded')).toContainText('File downloaded', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
-    await expect(page.getByTestId('mentorship-task-file-downloaded-message')).toHaveText('resume.pdf is in your downloads.');
+    await expect(page.getByTestId('mentorship-task-file-downloaded-message')).toHaveText('resume.docx is in your downloads.');
     expect(reads).toEqual([TASK_ID]);
   });
 
   test('downloads the file again on Download again', async ({ page }) => {
-    const reads = await openFilePage(page);
+    const reads = await openFilePage(page, DOCX);
     await expect(page.getByTestId('mentorship-task-file-downloaded')).toBeVisible({ timeout: MENTOR_PAGE_LOAD_TIMEOUT });
     const download = page.waitForEvent('download');
 
@@ -82,17 +98,15 @@ test.describe('Task file page', () => {
     await expect(page.getByTestId('mentorship-task-file-not-found')).toContainText('This file is no longer available', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
   });
 
-  test('offers Try again after a failed read, and downloads the file on it', async ({ page }) => {
+  test('offers Try again after a failed read, and opens the file on it', async ({ page }) => {
     await openFilePage(page, { status: 503 });
     await expect(page.getByTestId('mentorship-task-file-error')).toContainText('Something went wrong', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
 
     await page.unroute('**/api/mentorship/tasks/*/file');
     await stubTaskFile(page);
-    const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Try again' }).click();
 
-    await download;
-    await expect(page.getByTestId('mentorship-task-file-downloaded')).toBeVisible();
+    await expect(page).toHaveURL(/^blob:/);
   });
 
   test('says a link with a malformed task id is not available, without reading anything', async ({ page }) => {

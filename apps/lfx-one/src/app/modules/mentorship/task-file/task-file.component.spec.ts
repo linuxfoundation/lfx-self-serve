@@ -6,7 +6,7 @@ import { PLATFORM_ID } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MentorshipTaskFileService } from '../services/mentorship-task-file.service';
@@ -16,11 +16,11 @@ describe('TaskFileComponent', () => {
   const taskId = '4d3c2b1a-0000-4000-8000-0000000000ab';
 
   let fixture: ComponentFixture<TaskFileComponent>;
-  let saveFile: ReturnType<typeof vi.fn>;
+  let openFile: ReturnType<typeof vi.fn>;
 
-  const build = (options: { id?: string; save?: () => Observable<string | null>; platform?: string } = {}): void => {
-    const { id = taskId, save = () => of('resume.pdf'), platform = 'browser' } = options;
-    saveFile = vi.fn(save);
+  const build = (options: { id?: string; open?: () => Observable<string | null>; platform?: string } = {}): void => {
+    const { id = taskId, open = () => of('resume.docx'), platform = 'browser' } = options;
+    openFile = vi.fn(open);
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -28,7 +28,7 @@ describe('TaskFileComponent', () => {
       providers: [
         provideNoopAnimations(),
         provideRouter([]),
-        { provide: MentorshipTaskFileService, useValue: { saveFile } },
+        { provide: MentorshipTaskFileService, useValue: { openFile } },
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ taskId: id })) } },
         { provide: PLATFORM_ID, useValue: platform },
       ],
@@ -45,21 +45,29 @@ describe('TaskFileComponent', () => {
   };
   const httpError = (status: number): Observable<never> => throwError(() => new HttpErrorResponse({ status }));
 
-  it('downloads the file on opening and names it once saved', () => {
+  it('downloads a file browsers cannot show and names it once saved', () => {
     build();
 
-    expect(saveFile).toHaveBeenCalledWith(taskId);
+    expect(openFile).toHaveBeenCalledWith(taskId);
     expect(byTestId('mentorship-task-file-downloaded')).not.toBeNull();
-    expect(byTestId('mentorship-task-file-downloaded-message')?.textContent?.trim()).toBe('resume.pdf is in your downloads.');
+    expect(byTestId('mentorship-task-file-downloaded-message')?.textContent?.trim()).toBe('resume.docx is in your downloads.');
+  });
+
+  it('keeps showing the file opening while a PDF or text file replaces the page', () => {
+    build({ open: () => EMPTY });
+
+    expect(openFile).toHaveBeenCalledWith(taskId);
+    expect(byTestId('mentorship-task-file-downloading')?.textContent).toContain('Opening the file');
+    expect(byTestId('mentorship-task-file-downloaded')).toBeNull();
   });
 
   it('shows the download in progress until the file arrives', () => {
     const file = new Subject<string>();
-    build({ save: () => file.asObservable() });
+    build({ open: () => file.asObservable() });
 
     expect(byTestId('mentorship-task-file-downloading')).not.toBeNull();
 
-    file.next('resume.pdf');
+    file.next('resume.docx');
     file.complete();
     fixture.detectChanges();
     expect(byTestId('mentorship-task-file-downloaded')).not.toBeNull();
@@ -70,7 +78,7 @@ describe('TaskFileComponent', () => {
 
     clickCta('mentorship-task-file-downloaded');
 
-    expect(saveFile).toHaveBeenCalledTimes(2);
+    expect(openFile).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -78,13 +86,13 @@ describe('TaskFileComponent', () => {
     [404, 'not-found', 'This file is no longer available'],
     [503, 'error', 'Something went wrong'],
   ])('shows a %s as the %s state', (status, state, title) => {
-    build({ save: () => httpError(status) });
+    build({ open: () => httpError(status) });
 
     expect(byTestId(`mentorship-task-file-${state}`)?.textContent).toContain(title);
   });
 
   it('offers Sign in again, back to this page, when the session has ended', () => {
-    build({ save: () => httpError(401) });
+    build({ open: () => httpError(401) });
 
     const state = byTestId('mentorship-task-file-signed-out');
     expect(state?.textContent).toContain('Your session has expired');
@@ -93,7 +101,7 @@ describe('TaskFileComponent', () => {
   });
 
   it('shows the error state, not Downloaded, when the answer holds no file', () => {
-    build({ save: () => of(null) });
+    build({ open: () => of(null) });
 
     expect(byTestId('mentorship-task-file-downloaded')).toBeNull();
     expect(byTestId('mentorship-task-file-error')).not.toBeNull();
@@ -101,25 +109,25 @@ describe('TaskFileComponent', () => {
 
   it('tries again after a failure', () => {
     let calls = 0;
-    build({ save: () => (++calls === 1 ? httpError(503) : of('resume.pdf')) });
+    build({ open: () => (++calls === 1 ? httpError(503) : of('resume.docx')) });
 
     clickCta('mentorship-task-file-error');
 
-    expect(saveFile).toHaveBeenCalledTimes(2);
+    expect(openFile).toHaveBeenCalledTimes(2);
     expect(byTestId('mentorship-task-file-downloaded')).not.toBeNull();
   });
 
   it('shows not found, without a read, for a task id that is not a UUID', () => {
     build({ id: 'not-a-task' });
 
-    expect(saveFile).not.toHaveBeenCalled();
+    expect(openFile).not.toHaveBeenCalled();
     expect(byTestId('mentorship-task-file-not-found')).not.toBeNull();
   });
 
   it('reads nothing on the server, which has no session cookie', () => {
     build({ platform: 'server' });
 
-    expect(saveFile).not.toHaveBeenCalled();
+    expect(openFile).not.toHaveBeenCalled();
     expect(byTestId('mentorship-task-file-downloading')).not.toBeNull();
   });
 });

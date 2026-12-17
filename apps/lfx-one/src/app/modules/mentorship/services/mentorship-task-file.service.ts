@@ -37,7 +37,7 @@ import { downloadFromUrl, hasMentorshipTaskFileExtension, mentorshipTaskFileView
 import { MentorshipService } from '@services/mentorship.service';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { MessageService } from 'primeng/api';
-import { catchError, map, Observable, of } from 'rxjs';
+import { catchError, EMPTY, map, mergeMap, Observable, of } from 'rxjs';
 
 /**
  * Task submission files for the mentorship pages: the mentee uploads, replaces and removes a task's file, and the mentee
@@ -92,24 +92,35 @@ export class MentorshipTaskFileService {
   /** Saves the task's file under the name the server sends. Browser only; a failure is toasted. */
   public download(taskId: string): void {
     if (!isPlatformBrowser(this.platformId)) return;
-    this.saveFile(taskId).subscribe({
+    this.mentorshipService.downloadTaskFile(taskId).subscribe({
+      next: (response) => {
+        const blob = response.body;
+        if (blob && blob.size > 0) this.save(blob, this.fileNameOf(response));
+      },
       error: (err: HttpErrorResponse) => this.toastFileError(MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_SUMMARY, MENTORSHIP_TASK_FILE_DOWNLOAD_ERROR_FALLBACK, err),
     });
   }
 
   /**
-   * Saves the task's file under the name the server sends and emits that name, or `null` when the answer holds no file
-   * (no body, or an empty one, as View treats it) and nothing was saved. A failure is left to the caller: the task file
-   * page shows it in place of a toast. Call it in the browser only.
+   * Opens the task's file for the task file page, as View does: a file browsers can show (PDF or plain text) replaces
+   * this page at a `blob:` URL and nothing is emitted, since the page is leaving. Any other file is saved under the name
+   * the server sends, and that name is emitted. Emits `null` when the answer holds no file (no body, or an empty one).
+   * A failure is left to the caller: the page shows it in place of a toast. Call it in the browser only.
    */
-  public saveFile(taskId: string): Observable<string | null> {
+  public openFile(taskId: string): Observable<string | null> {
     return this.mentorshipService.downloadTaskFile(taskId).pipe(
-      map((response) => {
+      mergeMap((response) => {
         const blob = response.body;
-        if (!blob || blob.size === 0) return null;
+        if (!blob || blob.size === 0) return of(null);
         const fileName = this.fileNameOf(response);
-        this.save(blob, fileName);
-        return fileName;
+        const viewType = mentorshipTaskFileViewType(response.headers.get('Content-Type') ?? blob.type, fileName);
+        if (!viewType) {
+          this.save(blob, fileName);
+          return of(fileName);
+        }
+        // Re-typed to the viewable type, so nothing else is ever opened under this page's origin.
+        this.showInThisTab(new Blob([blob], { type: viewType }));
+        return EMPTY;
       })
     );
   }
@@ -153,6 +164,14 @@ export class MentorshipTaskFileService {
         this.toastFileError(MENTORSHIP_TASK_FILE_VIEW_ERROR_SUMMARY, MENTORSHIP_TASK_FILE_VIEW_ERROR_FALLBACK, err);
       },
     });
+  }
+
+  /**
+   * Replaces this page with the file. Replaced rather than pushed, so Back does not return to the page and open the file
+   * again. The URL is not revoked: it lasts only as long as this page, which this navigation unloads.
+   */
+  private showInThisTab(blob: Blob): void {
+    window.location.replace(URL.createObjectURL(blob));
   }
 
   private fileNameOf(response: HttpResponse<Blob>): string {

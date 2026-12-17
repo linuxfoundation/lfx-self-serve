@@ -67,7 +67,7 @@ export const MENTORSHIP_ROUTES: Routes = [
   },
   {
     // Landing page for the file links in the admin mentee export (lfx-mentorship#530). A protected page rather than the
-    // file's API route, so a signed-out reader is sent to sign in first; the page then downloads the file in the browser.
+    // file's API route, so a signed-out reader is sent to sign in first; the page then shows (PDF, text) or downloads the file.
     // The BFF builds the links from `MENTORSHIP_TASK_FILE_PAGE_PATH`, so a change to this path must change that constant too.
     path: 'files/:taskId',
     title: 'Task File',

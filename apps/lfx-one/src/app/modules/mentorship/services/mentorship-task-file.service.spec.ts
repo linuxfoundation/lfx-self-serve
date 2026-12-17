@@ -369,35 +369,53 @@ describe('MentorshipTaskFileService', () => {
       expect(add).not.toHaveBeenCalled();
     });
 
-    it('saveFile saves the file and emits its name', () => {
-      downloadTaskFile.mockReturnValueOnce(of(responseWith(new Blob(['data']), 'attachment; filename="report.pdf"')));
+    it('openFile saves a file browsers cannot show and emits its name', () => {
+      downloadTaskFile.mockReturnValueOnce(of(responseWith(new Blob(['data']), 'attachment; filename="report.docx"')));
+      const showInThisTab = vi.spyOn(service as unknown as { showInThisTab: (blob: Blob) => void }, 'showInThisTab');
       const names: (string | null)[] = [];
 
-      service.saveFile(TASK_ID).subscribe((name) => names.push(name));
+      service.openFile(TASK_ID).subscribe((name) => names.push(name));
 
-      expect(names).toEqual(['report.pdf']);
-      expect(savedAs).toEqual(['report.pdf']);
+      expect(names).toEqual(['report.docx']);
+      expect(savedAs).toEqual(['report.docx']);
+      expect(showInThisTab).not.toHaveBeenCalled();
+    });
+
+    it('openFile replaces the page with a PDF, re-typed, and emits nothing', () => {
+      downloadTaskFile.mockReturnValueOnce(of(responseWith(new Blob(['%PDF-1.4']), 'attachment; filename="report.pdf"')));
+      const showInThisTab = vi.spyOn(service as unknown as { showInThisTab: (blob: Blob) => void }, 'showInThisTab').mockImplementation(() => undefined);
+      const names: (string | null)[] = [];
+      let completed = false;
+
+      service.openFile(TASK_ID).subscribe({ next: (name) => names.push(name), complete: () => (completed = true) });
+
+      expect(showInThisTab).toHaveBeenCalledTimes(1);
+      expect(showInThisTab.mock.calls[0][0].type).toBe('application/pdf');
+      expect(names).toEqual([]);
+      expect(completed).toBe(true);
+      expect(savedAs).toEqual([]);
     });
 
     it.each([
       ['no body', null],
       ['an empty body', new Blob([])],
-    ])('saveFile emits null and saves nothing for an answer with %s', (_label, body) => {
+    ])('openFile emits null and saves nothing for an answer with %s', (_label, body) => {
       downloadTaskFile.mockReturnValueOnce(of(responseWith(body, 'attachment; filename="report.pdf"')));
       const names: (string | null)[] = [];
 
-      service.saveFile(TASK_ID).subscribe((name) => names.push(name));
+      service.openFile(TASK_ID).subscribe((name) => names.push(name));
 
       expect(names).toEqual([null]);
+      expect(createObjectURL).not.toHaveBeenCalled();
       expect(savedAs).toEqual([]);
       expect(add).not.toHaveBeenCalled();
     });
 
-    it('saveFile hands a failure to the caller without a toast', () => {
+    it('openFile hands a failure to the caller without a toast', () => {
       downloadTaskFile.mockReturnValueOnce(throwError(() => httpError(403, new Blob(['{}']))));
       const errors: unknown[] = [];
 
-      service.saveFile(TASK_ID).subscribe({ error: (err: unknown) => errors.push(err) });
+      service.openFile(TASK_ID).subscribe({ error: (err: unknown) => errors.push(err) });
 
       expect(errors).toHaveLength(1);
       expect((errors[0] as HttpErrorResponse).status).toBe(403);
