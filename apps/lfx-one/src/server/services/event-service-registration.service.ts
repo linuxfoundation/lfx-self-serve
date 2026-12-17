@@ -11,6 +11,7 @@ import {
   EventServiceRegistrationStatus,
   EventServiceSettingsResponse,
 } from '@lfx-one/shared/interfaces';
+import { toSafeHttpsUrl } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
@@ -113,7 +114,9 @@ export class EventServiceRegistrationService {
 
   /**
    * Cancels the person's registration: the service answers the owner only, `cancelled` (200) or `confirmed` + `check_status` (202) while Cvent shows it.
-   * Once the service has taken the cancellation, the person's cached wallet-pass lookups are dropped, so a pass is never served for it from the cache.
+   * Once the service has taken the cancellation, the person's cached wallet-pass lookups on this replica are dropped. Best effort: other replicas, and a
+   * read made before Cvent settles a 202, may still serve the cached registration until its five-minute TTL ends, the same window as a cancellation
+   * made on Cvent's own site (check-in reads Cvent).
    */
   public async cancel(req: Request, registrationUid: string): Promise<EventServiceRegistrationStatus> {
     const status = await this.call<EventServiceRegistrationStatus>(req, `/registrations/${encodeURIComponent(registrationUid)}`, 'DELETE');
@@ -121,13 +124,20 @@ export class EventServiceRegistrationService {
     return status;
   }
 
-  /** The event's own registration (Cvent) page from the warehouse, else its event page. Best effort: undefined when there is none or the read fails. */
+  /** The event's own registration (Cvent) page from the warehouse, else its event page: the first that is a usable https link. Best effort: undefined when there is none or the read fails. */
   public async eventSiteUrl(req: Request, slug: string): Promise<string | undefined> {
     try {
       // Loaded on first use: only the "not open" and refused-cancel paths need the warehouse-backed events service.
       const events = this.events ?? new (await import('./events.service')).EventsService();
       const links = await events.getEventLinksBySlug(req, slug);
-      return links?.registrationUrl ?? links?.eventUrl ?? undefined;
+      // The page links https only, so an http registration URL must not hide an https event page.
+      for (const candidate of [links?.registrationUrl, links?.eventUrl]) {
+        const url = toSafeHttpsUrl(candidate);
+        if (url) {
+          return url.toString();
+        }
+      }
+      return undefined;
     } catch {
       return undefined;
     }

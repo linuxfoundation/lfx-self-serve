@@ -112,11 +112,18 @@ export class EventServiceRegistrationController {
   }
 
   /**
-   * A refused cancellation (409) sends the person to the event site, but the service sends its `fallback_url` for some refusals only
-   * (`cancel_in_cvent`, not `not_cancellable`): without one, the event's own page from the warehouse stands in. The page keeps https links only.
+   * A refused cancellation sends the person to the event site, but the service sends its `fallback_url` with `cancel_in_cvent` only: for
+   * `not_cancellable` the event's own page from the warehouse stands in. Any other 409 (`edit_in_progress`) is worth retrying here, so it gets no
+   * link. The page keeps https links only.
    */
   private async refusalLink(req: Request, slug: string, error: unknown): Promise<Record<string, unknown>> {
-    if (!slug || !(error instanceof MicroserviceError) || error.statusCode !== 409 || typeof error.errorBody?.fallback_url === 'string') {
+    if (
+      !slug ||
+      !(error instanceof MicroserviceError) ||
+      error.statusCode !== 409 ||
+      error.errorBody?.code !== 'not_cancellable' ||
+      typeof error.errorBody?.fallback_url === 'string'
+    ) {
       return {};
     }
     const url = await this.service.eventSiteUrl(req, slug);
