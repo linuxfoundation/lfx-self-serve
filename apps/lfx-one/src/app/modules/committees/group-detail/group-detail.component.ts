@@ -4,12 +4,12 @@
 import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationStart, Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
 import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUP_DETAIL_TABS, IMPERSONATION_BANNER_HEIGHT_PX } from '@lfx-one/shared/constants';
 import { Committee, CommitteeTab, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
-import { buildCommitteeCreateQueryParams, canManageCommitteeMembers, getGroupBehavioralClass } from '@lfx-one/shared/utils';
+import { buildCommitteeCreateQueryParams, canManageCommitteeMembers, committeeRouteIdMatches, getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { DocumentFormComponent } from '@components/document-form/document-form.component';
 import { InvitationSubtextPipe } from '@pipes/invitation-subtext.pipe';
@@ -112,8 +112,6 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private addDialogRef: DynamicDialogRef | null = null;
   /** Bumped whenever the dialog goes away, so a delete still in flight from before stops touching the page. */
   private deleteRun = 0;
-  /** Bumped when the route moves to another group, so an Add/Create request still in flight is dropped. */
-  private addRun = 0;
 
   protected readonly idPrefix = 'group-detail';
   /** Where the sticky header stops: below the mobile menu bar and impersonation banner. */
@@ -130,6 +128,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly hasMenu: Signal<boolean> = computed(() => this.canLeave() || this.canEdit());
   /** Add/Create shows its progress while it re-checks access or loads folders. */
   protected readonly preparingAdd = signal(false);
+  /** The route's group id; the loaded group lags it on a switch, so Add/Create checks against it. */
+  private readonly routeId: Signal<string | null> = toSignal(this.pageRoute.paramMap.pipe(map((params) => params.get('id'))), {
+    initialValue: this.pageRoute.snapshot?.paramMap.get('id') ?? null,
+  });
   protected readonly canAddMember: Signal<boolean> = computed(() => canManageCommitteeMembers(this.committee()));
   protected readonly addMemberBlockedReason: Signal<string> = computed(() =>
     this.membersError() ? "Members couldn't load. Try again from the Members tab." : 'Members are still loading'
@@ -146,15 +148,18 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     toObservable(computed(() => this.committee()?.uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.pageDestroyRef))
       .subscribe(() => this.closeDialog());
-    // The loaded group lags the route on a switch, so Add/Create follows the route id itself.
+    // A header dialog closes as soon as the route leaves its group, before the next group loads.
     this.pageRoute.paramMap
       .pipe(
         map((params) => params.get('id')),
         distinctUntilChanged(),
-        skip(1),
         takeUntilDestroyed(this.pageDestroyRef)
       )
-      .subscribe(() => this.addRun++);
+      .subscribe((id) => {
+        if (committeeRouteIdMatches(id, this.committee())) return;
+        this.addDialogRef?.close();
+        this.addDialogRef = null;
+      });
     // Leaving for another page mid-delete: the delete still completes, but it no longer navigates.
     this.navigator.events
       .pipe(
@@ -216,13 +221,14 @@ export class GroupDetailComponent extends CommitteeViewComponent {
 
   /** The open Members tab adds with its own flow, which waits for the roster to catch up. */
   protected addMember(): void {
+    const committee = this.shownGroup();
+    if (!committee) return;
     const tab = this.membersTab();
     if (tab) {
       tab.openAddMemberDialog();
       return;
     }
-    const committee = this.committee();
-    if (!committee || !this.membersReady()) return;
+    if (!this.membersReady()) return;
     this.addDialogRef = this.addDialogs.open(AddMemberDialogComponent, {
       header: 'Add Member',
       width: '540px',
@@ -258,15 +264,15 @@ export class GroupDetailComponent extends CommitteeViewComponent {
 
   /** The open Documents tab adds into the folder it shows; otherwise the dialog loads the folders first. */
   protected addDocument(mode: 'file' | 'link'): void {
+    const committee = this.shownGroup();
+    if (!committee) return;
     const tab = this.documentsTab();
     if (tab) {
       if (mode === 'file') tab.openUploadFileDialog();
       else tab.openAddLinkDialog();
       return;
     }
-    const committee = this.committee();
-    if (!committee || this.preparingAdd()) return;
-    const run = this.addRun;
+    if (this.preparingAdd()) return;
     this.preparingAdd.set(true);
     this.groupService
       .getCommitteeDocuments(committee.uid)
@@ -275,7 +281,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         takeUntilDestroyed(this.pageDestroyRef)
       )
       .subscribe((documents) => {
-        if (run !== this.addRun) return;
+        if (!committeeRouteIdMatches(this.routeId(), committee)) return;
         const folders = documents.filter((doc) => doc.type === 'folder').map((folder) => ({ label: folder.name, value: folder.uid }));
         // An upload can partly succeed, so only Cancel or Done close it, as on the Documents tab.
         this.addDialogRef = this.addDialogs.open(DocumentFormComponent, {
@@ -287,7 +293,11 @@ export class GroupDetailComponent extends CommitteeViewComponent {
           data: { mode, entityType: 'committee', entityId: committee.uid, folders, defaultParentUid: null },
         });
         this.addDialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.pageDestroyRef)).subscribe((saved: boolean | undefined) => {
-          if (saved) this.onDocumentsChanged();
+          if (!saved) return;
+          // The Documents tab may have opened meanwhile; refresh its list too.
+          const openTab = this.documentsTab();
+          if (openTab) openTab.onDocumentsChanged();
+          else this.onDocumentsChanged();
         });
       });
   }
@@ -326,13 +336,12 @@ export class GroupDetailComponent extends CommitteeViewComponent {
 
   /** Re-checks write access before a create flow, as the v1 tabs do; a demoted manager goes to the overview notice. */
   private withFreshWriter(notice: 'meetings' | 'votes' | 'surveys', open: (committee: Committee, fresh: Committee) => void): void {
-    const committee = this.committee();
+    const committee = this.shownGroup();
     if (!committee || this.preparingAdd()) return;
     const overviewPath = this.lens.activeLens() === 'foundation' ? '/foundation/overview' : '/project/overview';
     const queryParams: Record<string, string> = { _notice: notice };
     if (committee.project_slug) queryParams['project'] = committee.project_slug;
     const deny = () => void this.navigator.navigate([overviewPath], { queryParams });
-    const run = this.addRun;
     this.preparingAdd.set(true);
     // An uncached probe that fails instead of reporting no access when the check can't complete.
     this.groupService
@@ -343,14 +352,20 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       )
       .subscribe({
         next: (fresh) => {
-          if (run !== this.addRun) return;
+          if (!committeeRouteIdMatches(this.routeId(), committee)) return;
           if (fresh?.writer === true) open(committee, fresh);
           else deny();
         },
         error: () => {
-          if (run === this.addRun) deny();
+          if (committeeRouteIdMatches(this.routeId(), committee)) deny();
         },
       });
+  }
+
+  /** The loaded group, while the route still names it. */
+  private shownGroup(): Committee | null {
+    const committee = this.committee();
+    return committee && committeeRouteIdMatches(this.routeId(), committee) ? committee : null;
   }
 
   /** Clears the busy state first, since a running delete otherwise vetoes the close. */

@@ -290,6 +290,20 @@ describe('GroupDetailComponent', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('keeps a create flow when the route swaps the group slug for its uid', () => {
+    const fresh = new Subject<Committee>();
+    probeCommittee.mockReturnValue(fresh);
+    paramMap.next(convertToParamMap({ id: 'tsc' }));
+    const page = create({ writer: true, sso_group_name: 'tsc' });
+
+    state(page).createVote();
+    paramMap.next(convertToParamMap({ id: 'group-1' }));
+    TestBed.tick();
+    fresh.next({ ...base, writer: true });
+
+    expect(navigate).toHaveBeenCalledWith(['/votes', 'create'], expect.anything());
+  });
+
   it('adds members from the header when the Members tab is closed, then refreshes the roster', () => {
     const closed = new Subject<number | undefined>();
     openDialog.mockReturnValue({ onClose: closed, close: vi.fn() });
