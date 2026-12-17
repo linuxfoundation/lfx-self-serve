@@ -4,7 +4,7 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { ActivityEvent, Committee, PaginatedResponse, PastMeeting } from '@lfx-one/shared/interfaces';
+import { ActivityEvent, ActivityFeedItem, Committee, PaginatedResponse, PastMeeting } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -100,6 +100,31 @@ describe('GroupRecentActivityComponent', () => {
     await fixture.whenStable();
     expect(query(fixture, 'group-recent-activity-error')).not.toBeNull();
     expect(query(fixture, 'group-recent-activity-empty')).toBeNull();
+  });
+
+  it('keeps All activity for a visitor whose first page filters to nothing', async () => {
+    const fixture = await render({ visitor: true, committee: { ...COMMITTEE, calendar: { public: false } } });
+    await load(fixture, { data: [event('survey_published', '1')], page_token: 'next' });
+    expect(query(fixture, 'group-recent-activity-empty')).not.toBeNull();
+    expect(query(fixture, 'group-recent-activity-all')).not.toBeNull();
+  });
+
+  it('opens a survey from the drawer only once the drawer has closed', async () => {
+    const closed = new Subject<void>();
+    openDrawer.mockReturnValue({ closed, close: vi.fn() });
+    const fixture = await render();
+    await load(fixture, { data: [event('survey_published', '1')], page_token: 'next' });
+    query(fixture, 'group-recent-activity-all')?.querySelector('button')?.click();
+    const component = fixture.componentInstance as unknown as {
+      selectFromDrawer: (item: ActivityFeedItem) => void;
+      surveyDrawerVisible: () => boolean;
+    };
+
+    component.selectFromDrawer({ type: 'survey', key: 'survey-s-1', label: '', timestamp: '', icon: '', action: { kind: 'survey-drawer', surveyUid: 's-1' } });
+    expect(component.surveyDrawerVisible()).toBe(false);
+
+    closed.next();
+    expect(component.surveyDrawerVisible()).toBe(true);
   });
 
   it('opens a past meeting, and sends a folder to the Documents tab', async () => {

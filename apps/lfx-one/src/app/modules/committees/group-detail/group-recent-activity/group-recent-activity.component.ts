@@ -51,6 +51,8 @@ export class GroupRecentActivityComponent {
 
   protected readonly surveyDrawerVisible = signal(false);
   protected readonly selectedSurveyId = signal<string | null>(null);
+  /** Frozen when the drawer opens, so a silent role refresh can't load member-only rows into it. */
+  protected readonly drawerVisitor = signal(true);
 
   protected readonly pastMeetingsById: Signal<ReadonlyMap<string, PastMeeting>> = this.initPastMeetingsById();
   protected readonly state: Signal<GroupRecentActivityState> = this.initState();
@@ -70,6 +72,7 @@ export class GroupRecentActivityComponent {
 
   protected openAll(): void {
     if (this.drawerRef) return;
+    this.drawerVisitor.set(this.visitor());
     const ref = this.drawer.open(this.allActivityDrawer());
     this.drawerRef = ref;
     ref.closed.pipe(take(1)).subscribe(() => {
@@ -79,7 +82,13 @@ export class GroupRecentActivityComponent {
 
   /** A drawer row closes the drawer first, so a survey drawer or a new page isn't hidden behind it. */
   protected selectFromDrawer(item: ActivityFeedItem): void {
-    this.drawerRef?.close();
+    const ref = this.drawerRef;
+    ref?.close();
+    // The survey drawer would open under the closing overlay; links stay synchronous for popup permission.
+    if (ref && item.action.kind === 'survey-drawer') {
+      ref.closed.pipe(take(1)).subscribe(() => this.select(item));
+      return;
+    }
     this.select(item);
   }
 
