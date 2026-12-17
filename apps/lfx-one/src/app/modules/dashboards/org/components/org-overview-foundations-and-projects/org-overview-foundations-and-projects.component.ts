@@ -323,7 +323,10 @@ export class OrgOverviewFoundationsAndProjectsComponent {
               })
             ),
             startWith<OrgLensGovernanceSeatsState>({ status: 'loading', seats: [] }),
-            catchError(() => of<OrgLensGovernanceSeatsState>({ status: 'error', seats: [] }))
+            catchError((error: unknown) => {
+              console.error('Failed to read the governance seats for the Overview tile', error);
+              return of<OrgLensGovernanceSeatsState>({ status: 'error', seats: [] });
+            })
           );
         })
       ),

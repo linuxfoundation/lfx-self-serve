@@ -10,6 +10,7 @@ import { CommitteeMembersService } from '@modules/dashboards/org/org-people/serv
 import type { OrgLensGovernancePanelRow, OrgLensTilePanelData } from '@lfx-one/shared/interfaces';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiSearchInputComponent } from '@shared/uikit/search-input/search-input.component';
+import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { catchError, forkJoin, map, of, startWith, switchMap } from 'rxjs';
 
@@ -33,7 +34,7 @@ interface PersonGroup {
  */
 @Component({
   selector: 'lfx-governance-panel',
-  imports: [DecimalPipe, TilePanelShellComponent, UiEmptyStateComponent, UiSearchInputComponent, UiSkeletonComponent],
+  imports: [DecimalPipe, TilePanelShellComponent, UiCheckboxComponent, UiEmptyStateComponent, UiSearchInputComponent, UiSkeletonComponent],
   templateUrl: './governance-panel.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -113,7 +114,10 @@ export class GovernancePanelComponent {
               })
             ),
             startWith<GovernanceState>({ status: 'loading' }),
-            catchError(() => of<GovernanceState>({ status: 'error' }))
+            catchError((error: unknown) => {
+              console.error('Failed to read the governance seats for the panel', error);
+              return of<GovernanceState>({ status: 'error' });
+            })
           )
         )
       ),

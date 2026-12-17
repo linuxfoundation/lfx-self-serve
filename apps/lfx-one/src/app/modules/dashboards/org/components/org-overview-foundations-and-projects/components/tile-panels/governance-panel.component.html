@@ -39,15 +39,22 @@
     @default {
       <lfx-ui-search-input placeholder="Search people, foundations or roles" ariaLabel="Search governance roles" [(value)]="search" />
       <div class="flex flex-wrap items-center gap-2 text-xs text-gray-600">
-        <label class="inline-flex items-center gap-2">
-          <input type="checkbox" [checked]="groupByPerson()" (change)="groupByPerson.set(!groupByPerson())" data-testid="governance-panel-group-toggle" />
-          Group by person
-        </label>
+        <lfx-ui-checkbox label="Group by person" [(checked)]="groupByPerson" data-testid="governance-panel-group-toggle" />
         <span class="ml-auto">Sort by</span>
-        <button type="button" class="rounded px-2 py-1 hover:bg-gray-100" [class.font-semibold]="sort() === 'person'" (click)="sort.set('person')">
+        <button
+          type="button"
+          class="rounded px-2 py-1 hover:bg-gray-100"
+          [class.font-semibold]="sort() === 'person'"
+          [attr.aria-pressed]="sort() === 'person'"
+          (click)="sort.set('person')">
           Person
         </button>
-        <button type="button" class="rounded px-2 py-1 hover:bg-gray-100" [class.font-semibold]="sort() === 'foundation'" (click)="sort.set('foundation')">
+        <button
+          type="button"
+          class="rounded px-2 py-1 hover:bg-gray-100"
+          [class.font-semibold]="sort() === 'foundation'"
+          [attr.aria-pressed]="sort() === 'foundation'"
+          (click)="sort.set('foundation')">
           Foundation
         </button>
       </div>
