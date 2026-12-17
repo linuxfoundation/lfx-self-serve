@@ -98,7 +98,7 @@ import {
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
+import { extractErrorMessage, getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import {
   catchError,
@@ -1119,6 +1119,10 @@ export class MeetingComposerFormService {
           detail = `An earlier meeting could not be ${pastVerb}. Your current draft is unaffected.`;
         } else if (isZoomExpiry) {
           detail = apiDetail || ZOOM_EXPIRY_MESSAGE;
+        } else {
+          // Any other refusal that names its reason (a time zone change that would discard later changes, a
+          // recurrence that doesn't match the start date): retrying the same change would only fail again (PCC-1700).
+          detail = this.saveFailureDetail(error, detail);
         }
         this.messageService.add({ severity: 'error', summary: 'Error', detail });
         return EMPTY;
@@ -2219,7 +2223,10 @@ export class MeetingComposerFormService {
         this.messageService.add({
           severity: 'error',
           summary: 'Error',
-          detail: isStale ? 'An earlier occurrence could not be updated. Your current draft is unaffected.' : 'Failed to update occurrence. Please try again.',
+          detail: isStale
+            ? 'An earlier occurrence could not be updated. Your current draft is unaffected.'
+            : // Same reasoning as submit(): show the reason a 4xx gives, keep the generic line otherwise.
+              this.saveFailureDetail(error, 'Failed to update occurrence. Please try again.'),
         });
         return EMPTY;
       }),
@@ -2230,6 +2237,17 @@ export class MeetingComposerFormService {
       }),
       take(1)
     );
+  }
+
+  /**
+   * The toast line for a save that failed.
+   * @description An HTTP failure's own reason when it gives one (`extractErrorMessage` reads a body written for a
+   * person, skips a 5xx, and adds no status default such as "This resource already exists."), else `fallback`.
+   * A non-HTTP error is never shown: its message is a developer string such as "x is not a function", which
+   * `extractErrorMessage` would return as-is.
+   */
+  private saveFailureDetail(error: unknown, fallback: string): string {
+    return error instanceof HttpErrorResponse ? extractErrorMessage(error, fallback) : fallback;
   }
 
   /**
