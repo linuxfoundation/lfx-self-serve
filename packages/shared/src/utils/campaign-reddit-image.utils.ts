@@ -6,7 +6,7 @@ import {
   CREATIVE_ASSET_TOO_LARGE_MESSAGE,
   CREATIVE_ASSET_WRONG_TYPE_MESSAGE,
   isCreativeAssetMimeType,
-  REDDIT_IMAGE_RATIO_TOLERANCE,
+  REDDIT_IMAGE_RATIO_TOLERANCE_PERCENT,
   REDDIT_IMAGE_SIZES,
 } from '../constants/campaign.constants';
 import type {
@@ -179,20 +179,33 @@ function redditImageSizeList(label: (size: RedditImageSize) => string): string {
 
 /**
  * Why a pasted Reddit image holds Create (#7304), or `null`. A shape outside `REDDIT_IMAGE_SIZES` (within
- * `REDDIT_IMAGE_RATIO_TOLERANCE`) is refused, and one taller than the tallest of them is called vertical: Reddit offers
+ * `REDDIT_IMAGE_RATIO_TOLERANCE_PERCENT`) is refused, and one taller than the tallest of them is called vertical: Reddit offers
  * vertical placements, but they do not perform. A first check still loading holds Create too, so a click straight after
  * pasting cannot send an unchecked image; the probe's timeout bounds that wait. `null` once the browser could not load
  * it, since a host that refuses the browser may still serve campaign-service, and for an image never checked.
+ * Ratios are compared as integer cross-products (`w·H` against `h·W`), so an image exactly at the tolerance is accepted.
  */
 export function redditImageSizeRefusal(probe: GoogleTypedImageProbe | undefined): string | null {
   if (probe?.state === 'checking') return 'the image size is still being checked.';
   if (probe?.state !== 'loaded' || !probe.width || !probe.height) return null;
   const { width, height } = probe;
-  const ratios = REDDIT_IMAGE_SIZES.map((size) => size.width / size.height);
-  if (ratios.some((want) => Math.abs(width / height - want) / want <= REDDIT_IMAGE_RATIO_TOLERANCE)) return null;
+  const tolerance = REDDIT_IMAGE_RATIO_TOLERANCE_PERCENT;
+  if (REDDIT_IMAGE_SIZES.some((size) => Math.abs(width * size.height - height * size.width) * 100 <= tolerance * height * size.width)) return null;
   const sizes = redditImageSizeList((size) => `${size.label.toLowerCase()} ${size.ratio}`);
-  if (width / height < Math.min(...ratios) * (1 - REDDIT_IMAGE_RATIO_TOLERANCE)) {
+  // The narrowest size (smallest width / height), found by cross-multiplying too.
+  const narrowest = REDDIT_IMAGE_SIZES.reduce((a, b) => (b.width * a.height < a.width * b.height ? b : a));
+  if (width * narrowest.height * 100 < (100 - tolerance) * height * narrowest.width) {
     return `This image is ${width}×${height}, a vertical image. Reddit offers vertical placements, but they do not perform: use ${sizes}.`;
   }
   return `This image is ${width}×${height}, which is not a size Reddit image ads work in: use ${sizes}.`;
+}
+
+/**
+ * The probe to record when a check of an image settles (#7304). A recheck the browser could not load keeps the size an
+ * earlier check measured, so a host that fails once cannot turn a known wrong shape back into "not checked" and release
+ * Create. Any other answer replaces what was there.
+ */
+export function settleImageProbe(previous: GoogleTypedImageProbe | undefined, next: GoogleTypedImageProbe): GoogleTypedImageProbe {
+  if (next.state === 'failed' && previous?.state === 'loaded') return { state: 'loaded', width: previous.width, height: previous.height };
+  return next;
 }

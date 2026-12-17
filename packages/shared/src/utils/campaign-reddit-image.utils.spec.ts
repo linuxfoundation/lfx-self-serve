@@ -18,6 +18,7 @@ import {
   redditImageUploadLiveMessage,
   redditImageUploadStatusMessage,
   redditNoAdWarning,
+  settleImageProbe,
 } from './campaign-reddit-image.utils';
 
 describe('redditImageCapabilities', () => {
@@ -229,6 +230,9 @@ describe('redditImageSizeRefusal (#7304)', () => {
     ['landscape 1200×628', loaded(1200, 628), null],
     ['a smaller 4:5 image, judged by shape', loaded(400, 500), null],
     ['within 1% of square', loaded(1000, 1009), null],
+    // Exactly at the 1% limit: accepted, with no rounding past it.
+    ['exactly 1% wider than square', loaded(1010, 1000), null],
+    ['just past 1% wider than square', loaded(1011, 1000), other('1011×1000')],
     ['vertical 1080×1920', loaded(1080, 1920), vertical('1080×1920')],
     ['taller than 4:5', loaded(1000, 1300), vertical('1000×1300')],
     ['between square and 4:5', loaded(1000, 1150), other('1000×1150')],
@@ -243,5 +247,23 @@ describe('redditImageSizeRefusal (#7304)', () => {
 
   it('lists the sizes and rules out vertical in the hint', () => {
     expect(redditImageSizeHint()).toBe('Use 1080×1350 (4:5), 1080×1080 (1:1), 1920×1080 (16:9) or 1200×628 (1.91:1). Vertical images are not accepted.');
+  });
+});
+
+describe('settleImageProbe (#7304)', () => {
+  const measured = { state: 'loaded' as const, width: 1080, height: 1920 };
+
+  it.each<[string, Parameters<typeof settleImageProbe>[0], Parameters<typeof settleImageProbe>[1], ReturnType<typeof settleImageProbe>]>([
+    ['a failed recheck keeps the measured size', { ...measured, rechecking: true }, { state: 'failed' }, measured],
+    [
+      'a loaded recheck replaces it',
+      { ...measured, rechecking: true },
+      { state: 'loaded', width: 1080, height: 1350 },
+      { state: 'loaded', width: 1080, height: 1350 },
+    ],
+    ['a first check that fails records the failure', { state: 'checking' }, { state: 'failed' }, { state: 'failed' }],
+    ['a failure with nothing before it records the failure', undefined, { state: 'failed' }, { state: 'failed' }],
+  ])('%s', (_label, previous, next, expected) => {
+    expect(settleImageProbe(previous, next)).toEqual(expected);
   });
 });

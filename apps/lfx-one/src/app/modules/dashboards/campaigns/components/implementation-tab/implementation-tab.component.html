@@ -6479,7 +6479,7 @@
                     (input)="onRedditImageUrlInput($event)"
                     (blur)="onRedditImageUrlBlur()"
                     placeholder="https://example.org/promo.png"
-                    [attr.aria-invalid]="redditImageSizeError() ? 'true' : null"
+                    [attr.aria-invalid]="redditImageProbe()?.state === 'loaded' && redditImageSizeError() ? 'true' : null"
                     aria-describedby="reddit-image-url-hint"
                     class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     data-testid="implementation-reddit-image-url" />

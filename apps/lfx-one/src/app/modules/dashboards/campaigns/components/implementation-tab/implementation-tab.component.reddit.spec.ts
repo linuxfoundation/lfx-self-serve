@@ -100,35 +100,95 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     expect(canSubmit()).toBe(true);
   });
 
-  // The rule is table-tested in campaign-reddit-image.utils.spec.ts (`redditImageSizeRefusal`); this pins the wiring (#7304):
-  // the probe of the pasted image in, the error line and Create's reason out.
-  it('holds Create while the pasted image is checked, and says why while it is vertical', () => {
-    const url = 'https://cdn.example.com/promo.png';
-    const c = fixture.componentInstance as unknown as {
-      redditPostUrl: { set(v: string): void };
-      redditImageUrl: { set(v: string): void };
-      googleTypedImageProbes: { set(v: Record<string, unknown>): void };
-      createBlockedReason(): string | null;
-    };
-    fixture.componentRef.setInput('redditCreativeEnabled', true);
-    setup(500);
-    c.redditPostUrl.set('');
-    c.redditImageUrl.set(url);
-    // A first check still loading holds Create too, with no error line yet.
-    c.googleTypedImageProbes.set({ [url]: { state: 'checking' } });
-    fixture.detectChanges();
-    expect(c.createBlockedReason()).toBe('Reddit Ads: the image size is still being checked.');
-    expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-size-error"]')).toBeNull();
+  // The rule is table-tested in campaign-reddit-image.utils.spec.ts (`redditImageSizeRefusal`, `settleImageProbe`); this pins
+  // the wiring (#7304): leaving the field starts the browser's check, and its answer reaches the error line and Create's reason.
+  // jsdom never loads an image, so `Image` is a fake the test answers.
+  it('checks the pasted image on blur, holds Create while it loads, and says why while it is vertical', () => {
+    const images: { onload: (() => void) | null; naturalWidth: number; naturalHeight: number; src: string }[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        public onload: (() => void) | null = null;
+        public onerror: (() => void) | null = null;
+        public naturalWidth = 0;
+        public naturalHeight = 0;
+        public src = '';
+        public referrerPolicy = '';
+        public constructor() {
+          images.push(this);
+        }
+        public removeAttribute(): void {
+          // How the component cancels a download; nothing to record here.
+        }
+      }
+    );
+    try {
+      const c = fixture.componentInstance as unknown as {
+        redditPostUrl: { set(v: string): void };
+        redditImageUrl: { set(v: string): void };
+        createBlockedReason(): string | null;
+      };
+      fixture.componentRef.setInput('redditCreativeEnabled', true);
+      setup(500);
+      c.redditPostUrl.set('');
+      c.redditImageUrl.set('https://cdn.example.com/promo.png');
+      fixture.detectChanges();
+      const input = fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-url"]') as HTMLInputElement;
+      input.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+      expect(images.map((image) => image.src)).toEqual(['https://cdn.example.com/promo.png']);
+      // A first check still loading holds Create, with no error line and the field not marked invalid yet.
+      expect(c.createBlockedReason()).toBe('Reddit Ads: the image size is still being checked.');
+      expect(input.getAttribute('aria-invalid')).toBeNull();
 
-    c.googleTypedImageProbes.set({ [url]: { state: 'loaded', width: 1080, height: 1920 } });
-    fixture.detectChanges();
-    expect(c.createBlockedReason()).toContain('a vertical image');
-    expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-size-error"]')?.textContent).toContain('1080×1920');
+      images[0].naturalWidth = 1080;
+      images[0].naturalHeight = 1920;
+      images[0].onload?.();
+      fixture.detectChanges();
+      expect(c.createBlockedReason()).toContain('a vertical image');
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-size-error"]')?.textContent).toContain('1080×1920');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
-    c.googleTypedImageProbes.set({ [url]: { state: 'loaded', width: 1080, height: 1350 } });
-    fixture.detectChanges();
-    expect(canSubmit()).toBe(true);
-    expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-image-size-error"]')).toBeNull();
+  it('checks a Reddit image a restored draft brings back', async () => {
+    const sources: string[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        public onload: (() => void) | null = null;
+        public onerror: (() => void) | null = null;
+        public referrerPolicy = '';
+        public set src(value: string) {
+          if (value) sources.push(value);
+        }
+        public removeAttribute(): void {
+          // How the component cancels a download; nothing to record here.
+        }
+      }
+    );
+    try {
+      const restored = TestBed.createComponent(tabComponentUnderTest());
+      // `headlines`, `descriptions` and `countryCode` because `applyDraft` reads them unguarded (see the objective suite).
+      restored.componentRef.setInput('draft', {
+        eventSlug: 'kubecon-eu-2026',
+        redditImageUrl: 'https://cdn.example.com/restored.png',
+        countryCode: 'US',
+        headlines: [''],
+        descriptions: [''],
+      });
+      restored.componentRef.setInput('briefData', {
+        eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://events.example.com/k' },
+        selectedPlatforms: ['reddit-ads'],
+      } as unknown as CampaignBriefOutput);
+      restored.detectChanges();
+      await restored.whenStable();
+      expect(sources).toEqual(['https://cdn.example.com/restored.png']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   // The rule is table-tested in campaign-reddit-form.utils.spec.ts (`redditBriefBudgetSeed`); this pins the wiring (#6877).

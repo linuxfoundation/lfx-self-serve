@@ -718,6 +718,7 @@ import {
   redditImageFileRefusal,
   redditImageSizeHint,
   redditImageSizeRefusal,
+  settleImageProbe,
   redditImageUploadHoldsCreate,
   redditImageUploadLiveMessage,
   redditImageUploadStatusMessage,
@@ -17817,7 +17818,8 @@ export class ImplementationTabComponent implements OnInit {
       if (settled) return;
       stop();
       unregister();
-      this.googleTypedImageProbes.update((probes) => ({ ...probes, [url]: probe }));
+      // A recheck that fails keeps the size an earlier check measured (`settleImageProbe`).
+      this.googleTypedImageProbes.update((probes) => ({ ...probes, [url]: settleImageProbe(probes[url], probe) }));
     };
     const timer = setTimeout(() => settle({ state: 'failed' }), GOOGLE_TYPED_IMAGE_PROBE_TIMEOUT_MS);
     image.onload = () => settle({ state: 'loaded', width: image.naturalWidth, height: image.naturalHeight });
