@@ -24,6 +24,8 @@ export const COMMITTEE_ROUTES: Routes = [
   // Paired by path: the redesigned page when `groupPageRedesignGuard` matches, else the legacy page below.
   {
     path: ':id',
+    // Full match keeps `:id/edit` from running the flag guard first.
+    pathMatch: 'full',
     title: COMMITTEE_LABEL.singular,
     canMatch: [groupPageRedesignGuard],
     loadComponent: () => import('./group-detail/group-detail.component').then((m) => m.GroupDetailComponent),

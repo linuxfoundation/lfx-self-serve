@@ -338,8 +338,8 @@
     </div>
   </div>
 
-  <!-- Right column; hidden at 1080px and below, and on About, which shows the same channels. -->
-  @if (!error() && !loading() && hasChannels() && activeTab() !== 'about') {
+  <!-- Right column; hidden at 1080px and below, while access finalizes, and on About, which shows the same channels. -->
+  @if (!accessFinalizing() && !error() && !loading() && hasChannels() && activeTab() !== 'about') {
     @if (committee(); as group) {
       <aside
         class="gd-aside flex w-[360px] flex-[0_0_360px] flex-col p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
