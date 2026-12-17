@@ -127,6 +127,19 @@ describe('GroupRecentActivityComponent', () => {
     expect(component.surveyDrawerVisible()).toBe(true);
   });
 
+  it('keeps the drawer filtered for a visitor who opens it during a role refresh', async () => {
+    const fixture = await render({ visitor: true });
+    await load(fixture, { data: [event('document_uploaded', '1')], page_token: 'next' });
+    // A silent refresh reads as a member until the role loads again.
+    fixture.componentRef.setInput('roleLoading', true);
+    fixture.componentRef.setInput('visitor', false);
+    await fixture.whenStable();
+
+    query(fixture, 'group-recent-activity-all')?.querySelector('button')?.click();
+    expect(openDrawer).toHaveBeenCalledTimes(1);
+    expect((fixture.componentInstance as unknown as { drawerVisitor: () => boolean }).drawerVisitor()).toBe(true);
+  });
+
   it('opens a past meeting, and sends a folder to the Documents tab', async () => {
     const fixture = await render();
     const tabs: string[] = [];

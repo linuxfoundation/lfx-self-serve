@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DialogRef } from '@angular/cdk/dialog';
-import { Component, computed, DestroyRef, inject, input, output, signal, Signal, TemplateRef, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, linkedSignal, output, signal, Signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { GROUP_RECENT_ACTIVITY_LIMIT, PAST_MEETING_SORT } from '@lfx-one/shared/constants';
@@ -59,6 +59,11 @@ export class GroupRecentActivityComponent {
   protected readonly rows: Signal<GroupActivityRow[]> = computed(() => toGroupActivityRows(this.state().items, this.pastMeetingsById()));
   protected readonly emptyDescription: Signal<string> = this.initEmptyDescription();
 
+  /** Last visitor value seen with the role loaded; a silent role refresh briefly reads as a member. */
+  private readonly settledVisitor: Signal<boolean> = linkedSignal<{ visitor: boolean; roleLoading: boolean }, boolean>({
+    source: () => ({ visitor: this.visitor(), roleLoading: this.roleLoading() }),
+    computation: (current, previous) => (current.roleLoading ? (previous?.value ?? true) : current.visitor),
+  });
   private readonly allActivityDrawer = viewChild.required<TemplateRef<unknown>>('allActivityDrawer');
   private drawerRef: DialogRef | null = null;
 
@@ -72,7 +77,7 @@ export class GroupRecentActivityComponent {
 
   protected openAll(): void {
     if (this.drawerRef) return;
-    this.drawerVisitor.set(this.visitor());
+    this.drawerVisitor.set(this.settledVisitor());
     const ref = this.drawer.open(this.allActivityDrawer());
     this.drawerRef = ref;
     ref.closed.pipe(take(1)).subscribe(() => {
