@@ -8,7 +8,15 @@ import { provideRouter } from '@angular/router';
 import { PollStatus } from '@lfx-one/shared';
 import { VOTE_DEADLINE_TONE, VOTE_LIST_QUORUM_TONE, VOTE_LIST_ROW_ACTION, VOTE_LIST_ROW_MIDDLE_KIND } from '@lfx-one/shared/constants';
 import { PollType, VoteRowParticipationState } from '@lfx-one/shared/enums';
-import { GroupLinkState, VoteDeadlineTone, VoteListQuorumTone, VoteListRowMiddle, VoteListRowView, VoteTableRow } from '@lfx-one/shared/interfaces';
+import {
+  GroupLinkState,
+  VoteDeadlineTone,
+  VoteListOutcomeTag,
+  VoteListQuorumTone,
+  VoteListRowMiddle,
+  VoteListRowView,
+  VoteTableRow,
+} from '@lfx-one/shared/interfaces';
 import { Tooltip } from 'primeng/tooltip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -60,6 +68,7 @@ const rowView = (overrides: Partial<VoteListRowView<VoteTableRow>> = {}): VoteLi
   action: VOTE_LIST_ROW_ACTION.VIEW,
   remindCount: null,
   needsBallot: false,
+  outcome: null,
   ...overrides,
 });
 
@@ -379,6 +388,43 @@ describe('VoteListRowComponent', () => {
       // The static layout classes stay alongside the accent binding.
       expect(row.classList).toContain('cursor-pointer');
       expect(row.classList).toContain('grid');
+    });
+  });
+
+  describe('closed-vote outcome (#6221)', () => {
+    const ended = tableRow({ status: PollStatus.ENDED });
+
+    it.each([
+      ['passed', 'Passed', 'bg-emerald-50', 'text-emerald-700'],
+      ['did_not_pass', 'Did not pass', 'bg-red-50', 'text-red-700'],
+      ['decided', 'Decided', 'bg-gray-100', 'text-gray-600'],
+      ['pending', 'Results pending', 'bg-gray-100', 'text-gray-600'],
+    ] as [VoteListOutcomeTag, string, string, string][])('shows the %s tag in place of turnout', async (tag, label, bg, fg) => {
+      await render(rowView({ row: ended, outcome: { tag, label, line: '11 Yes · 1 abstain · 92% turnout' } }));
+
+      const pill = el('votes-outcome-tag-v1')!;
+      expect(pill.textContent?.trim()).toBe(label);
+      expect(pill.classList).toContain(bg);
+      expect(pill.classList).toContain(fg);
+      // The static pill shape stays alongside the tone binding.
+      expect(pill.classList).toContain('rounded-full');
+      expect(text('votes-outcome-line-v1')).toBe('11 Yes · 1 abstain · 92% turnout');
+      expect(el('votes-participation-label-v1')).toBeNull();
+      expect(el('votes-participation-bar-v1')).toBeNull();
+    });
+
+    it('shows no line for held results without a suffix', async () => {
+      await render(rowView({ row: ended, outcome: { tag: 'pending', label: 'Results pending', line: null } }));
+
+      expect(text('votes-outcome-tag-v1')).toBe('Results pending');
+      expect(el('votes-outcome-line-v1')).toBeNull();
+    });
+
+    it('keeps the turnout line while there is no outcome', async () => {
+      await render(rowView({ row: ended, outcome: null }));
+
+      expect(el('votes-outcome-tag-v1')).toBeNull();
+      expect(text('votes-participation-label-v1')).toBe('3 of 9 voted');
     });
   });
 

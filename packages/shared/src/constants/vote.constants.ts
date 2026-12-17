@@ -162,6 +162,20 @@ export const VOTE_LIST_OUTCOME_TAG = {
   PENDING: 'pending',
 } as const;
 
+/** Visible label of each votes-list outcome tag (#6221). */
+export const VOTE_LIST_OUTCOME_TAG_LABELS = {
+  [VOTE_LIST_OUTCOME_TAG.PASSED]: 'Passed',
+  [VOTE_LIST_OUTCOME_TAG.DID_NOT_PASS]: 'Did not pass',
+  [VOTE_LIST_OUTCOME_TAG.DECIDED]: 'Decided',
+  [VOTE_LIST_OUTCOME_TAG.PENDING]: 'Results pending',
+} as const;
+
+/** After-tally suffix of a closed Me-lens votes-list row whose viewer voted (#6221). */
+export const VOTE_LIST_YOU_VOTED_SUFFIX = 'you voted';
+
+/** After-tally suffix of a closed Me-lens votes-list row whose viewer did not vote (#6221). */
+export const VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX = "you didn't vote";
+
 /** Most vote ids one `GET /api/votes/outcomes` request accepts (#6221): the largest rows-per-page option of the votes list. */
 export const VOTE_LIST_OUTCOMES_MAX = 50;
 

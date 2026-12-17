@@ -44,6 +44,7 @@ import {
   VoteParticipationVoter,
   VoteReminderRecipient,
   VoteResultsResponse,
+  VoteListOutcomesResponse,
   VoteListResponse,
   VoteStatusCountsResponse,
   VoteSummary,
@@ -193,6 +194,23 @@ export class VoteService {
     return this.http.get<VoteStatusCountsResponse>('/api/votes/status-counts', { params }).pipe(
       catchError((error: unknown) => {
         console.error('Failed to load vote status counts', {
+          status: error instanceof HttpErrorResponse ? error.status : undefined,
+        });
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Compact outcomes of closed votes for the redesigned votes list (#6221), at most `VOTE_LIST_OUTCOMES_MAX` ids, each sent as its own `uid` param.
+   * Failures propagate after logging only the status; the list keeps its turnout line.
+   */
+  public getVoteOutcomes(voteUids: readonly string[]): Observable<VoteListOutcomesResponse> {
+    let params = new HttpParams();
+    for (const uid of voteUids) params = params.append('uid', uid);
+    return this.http.get<VoteListOutcomesResponse>('/api/votes/outcomes', { params }).pipe(
+      catchError((error: unknown) => {
+        console.error('Failed to load vote outcomes', {
           status: error instanceof HttpErrorResponse ? error.status : undefined,
         });
         return throwError(() => error);

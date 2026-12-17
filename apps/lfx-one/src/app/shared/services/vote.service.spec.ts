@@ -186,6 +186,32 @@ describe('VoteService', () => {
     }
   );
 
+  it('sends one uid param per vote for list outcomes (#6221)', () => {
+    const result = { outcomes: [{ uid: 'closed-a', state: 'final', tag: 'passed', tally: '3 Yes' }] };
+    http.get.mockReturnValue(of(result));
+    const next = vi.fn();
+    service.getVoteOutcomes(['closed-a', 'closed-b']).subscribe(next);
+    const [url, options] = http.get.mock.calls[0];
+    expect(url).toBe('/api/votes/outcomes');
+    expect(options.params.keys()).toEqual(['uid']);
+    expect(options.params.getAll('uid')).toEqual(['closed-a', 'closed-b']);
+    expect(next).toHaveBeenCalledWith(result);
+  });
+
+  it('logs only the list-outcome failure status and propagates the original error (#6221)', () => {
+    const failure = new HttpErrorResponse({ status: 503, error: { message: 'Synthetic private upstream detail' } });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      http.get.mockReturnValue(throwError(() => failure));
+      const error = vi.fn();
+      service.getVoteOutcomes(['closed-a']).subscribe({ error });
+      expect(error).toHaveBeenCalledExactlyOnceWith(failure);
+      expect(log).toHaveBeenCalledExactlyOnceWith('Failed to load vote outcomes', { status: 503 });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it.each([undefined, false, true])('adds only the optional closing flag and forwards authoritative totals: %s', (closingOnly) => {
     const result = { data: [], total_records: 0 };
     http.get.mockReturnValue(of(result));

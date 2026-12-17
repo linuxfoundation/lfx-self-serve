@@ -8,14 +8,14 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { PollStatus, VoteResponseStatus } from '@lfx-one/shared';
 import { PollType, VoteSort } from '@lfx-one/shared/enums';
-import { Vote, VoteFilterState } from '@lfx-one/shared/interfaces';
+import { Vote, VoteFilterState, VoteListOutcomeEntry } from '@lfx-one/shared/interfaces';
 import { getTimezoneAbbreviation, getUserTimezone } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
 import { VoteService } from '@services/vote.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VoteReminderDialogComponent } from '../vote-reminder-dialog/vote-reminder-dialog.component';
@@ -27,6 +27,9 @@ describe('VotesTableComponent — rows chrome', () => {
   let fixture: ComponentFixture<VotesTableComponent>;
   // jsdom has no matchMedia, so the phone breakpoint is mocked; a test sets this before rendering (#7201 touch targets).
   let phoneViewport = false;
+  // Closed-row outcomes (#6221): every rows-chrome render with ended rows asks for them.
+  const getVoteOutcomes = vi.fn();
+  const addToast = vi.fn();
 
   const filters = (overrides: Partial<VoteFilterState> = {}): VoteFilterState => ({
     search: '',
@@ -40,13 +43,15 @@ describe('VotesTableComponent — rows chrome', () => {
     // RxJS debounceTime uses intervals; leave Angular's timeout/rAF scheduler real.
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     vi.setSystemTime(NOW);
+    getVoteOutcomes.mockReset().mockReturnValue(of({ outcomes: [] }));
+    addToast.mockReset();
     await TestBed.configureTestingModule({
       imports: [VotesTableComponent],
       providers: [
         provideRouter([]),
         provideNoopAnimations(),
-        { provide: VoteService, useValue: { isAwaitingInvitationCount: () => false, cancellingVoteUids: signal(new Set<string>()) } },
-        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: VoteService, useValue: { isAwaitingInvitationCount: () => false, cancellingVoteUids: signal(new Set<string>()), getVoteOutcomes } },
+        { provide: MessageService, useValue: { add: addToast } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }), impersonating: signal(false) } },
         { provide: MailingListService, useValue: {} },
@@ -763,6 +768,110 @@ describe('VotesTableComponent — rows chrome', () => {
         expect(control(testId).className).toContain('min-w-[44px]');
         expect(control(testId).className).toContain('min-h-[44px]');
       }
+    });
+  });
+
+  describe('closed-row outcomes (#6221)', () => {
+    const counted = { num_response_received: 11, total_voting_request_invitations: 12 };
+    const closed = (uid: string, overrides: Partial<Vote> = {}): Vote => groupedVote(uid, -DAY, { status: PollStatus.ENDED, ...counted, ...overrides });
+    const entry = (uid: string, overrides: Partial<VoteListOutcomeEntry> = {}): VoteListOutcomeEntry => ({
+      uid,
+      state: 'final',
+      tag: 'passed',
+      tally: '11 Yes · 1 abstain',
+      ...overrides,
+    });
+    const text = (testId: string): string | null =>
+      (fixture.nativeElement.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+    const requested = (): string[][] => getVoteOutcomes.mock.calls.map(([uids]) => [...uids]);
+    const page = (votes: Vote[], inputs: Record<string, unknown> = {}) =>
+      render({ chrome: 'rows', lazy: true, totalRecords: votes.length, votes, listNowMs: NOW, externalFilters: filters({ status: null }), ...inputs });
+
+    async function settle(): Promise<void> {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    it('asks once for the rendered ended rows only and shows the tally with turnout in the project lens', async () => {
+      getVoteOutcomes.mockReturnValue(of({ outcomes: [entry('closed-b'), entry('closed-a', { state: 'unavailable', tag: null, tally: null })] }));
+      await page([groupedVote('open', DAY, counted), closed('closed-b'), closed('closed-a')]);
+      await settle();
+
+      expect(requested()).toEqual([['closed-a', 'closed-b']]);
+      expect(text('votes-outcome-tag-closed-b')).toBe('Passed');
+      expect(text('votes-outcome-line-closed-b')).toBe('11 Yes · 1 abstain · 92% turnout');
+      // Unavailable and open rows keep their turnout line.
+      expect(text('votes-outcome-tag-closed-a')).toBeNull();
+      expect(text('votes-participation-label-closed-a')).toBe('11 of 12 voted');
+      expect(text('votes-outcome-tag-open')).toBeNull();
+    });
+
+    it("shows the viewer's own ballot in the Me lens, and Results pending while results are held", async () => {
+      getVoteOutcomes.mockReturnValue(
+        of({
+          outcomes: [
+            entry('voted', { tag: 'did_not_pass', tally: '2 Yes · 8 No' }),
+            entry('missed', { tag: 'decided', tally: 'Winner: Option B' }),
+            entry('held', { state: 'held', tag: null, tally: null }),
+          ],
+        })
+      );
+      await page(
+        [
+          closed('voted', { response_status: VoteResponseStatus.RESPONDED }),
+          closed('missed', { response_status: VoteResponseStatus.AWAITING_RESPONSE }),
+          closed('held', { response_status: VoteResponseStatus.RESPONDED }),
+        ],
+        { isMeLens: true }
+      );
+      await settle();
+
+      expect(text('votes-outcome-tag-voted')).toBe('Did not pass');
+      expect(text('votes-outcome-line-voted')).toBe('2 Yes · 8 No · you voted');
+      expect(text('votes-outcome-line-missed')).toBe("Winner: Option B · you didn't vote");
+      expect(text('votes-outcome-tag-held')).toBe('Results pending');
+      expect(text('votes-outcome-line-held')).toBe('you voted');
+    });
+
+    it('keeps the turnout line without a toast when the request fails', async () => {
+      getVoteOutcomes.mockReturnValue(throwError(() => new Error('Synthetic outage')));
+      await page([closed('closed-a')]);
+      await settle();
+
+      expect(text('votes-outcome-tag-closed-a')).toBeNull();
+      expect(text('votes-participation-label-closed-a')).toBe('11 of 12 voted');
+      expect(addToast).not.toHaveBeenCalled();
+    });
+
+    it('does not ask again for a final outcome when its page comes back, but does for a held one', async () => {
+      getVoteOutcomes.mockImplementation((uids: string[]) =>
+        of({ outcomes: uids.map((uid) => (uid === 'held' ? entry(uid, { state: 'held', tag: null, tally: null }) : entry(uid))) })
+      );
+      await page([closed('closed-a'), closed('held')]);
+      await settle();
+
+      fixture.componentRef.setInput('votes', [closed('closed-c')]);
+      await settle();
+      fixture.componentRef.setInput('votes', [closed('closed-a'), closed('held')]);
+      await settle();
+
+      expect(requested()).toEqual([['closed-a', 'held'], ['closed-c'], ['held']]);
+      expect(text('votes-outcome-tag-closed-a')).toBe('Passed');
+    });
+
+    it('splits a long list into batches of at most 50', async () => {
+      const votes = Array.from({ length: 51 }, (_, i) => closed(`closed-${String(i).padStart(2, '0')}`));
+      await page(votes, { rowsPerPage: 100 });
+      await settle();
+
+      expect(requested().map((uids) => uids.length)).toEqual([50, 1]);
+    });
+
+    it('never asks in the default full chrome', async () => {
+      await render({ votes: [closed('closed-a')], statusTab: PollStatus.ENDED });
+
+      expect(getVoteOutcomes).not.toHaveBeenCalled();
     });
   });
 });

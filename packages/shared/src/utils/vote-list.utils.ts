@@ -18,12 +18,17 @@ import {
   VOTE_LIST_NEW_WINDOW_HOURS,
   VOTE_LIST_NOT_SENT_LABEL,
   VOTE_LIST_OPEN_VOTED_LABEL,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOME_TAG,
+  VOTE_LIST_OUTCOME_TAG_LABELS,
   VOTE_LIST_ROW_ACTION,
   VOTE_LIST_QUORUM_MET_LABEL,
   VOTE_LIST_QUORUM_TONE,
   VOTE_LIST_ROW_MIDDLE_KIND,
   VOTE_LIST_WAITING_LABEL,
+  VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX,
   VOTE_LIST_YOU_VOTED_LABEL,
+  VOTE_LIST_YOU_VOTED_SUFFIX,
   VOTE_STATUS_GROUP,
   VOTES_STATS_WINDOW_DAYS,
 } from '../constants/vote.constants';
@@ -35,9 +40,12 @@ import type {
   VoteListGroup,
   VoteListGroupingContext,
   VoteListGroupKey,
+  VoteListOutcomeEntry,
+  VoteListOutcomeTag,
   VoteListRowActionContext,
   VoteListRowActionKind,
   VoteListRowMiddle,
+  VoteListRowOutcome,
   VoteListRowQuorum,
   VoteQuorumProgress,
   VoteRowParticipation,
@@ -192,6 +200,38 @@ export function getVoteListRowMiddle(
 }
 
 /**
+ * Outcome of a closed redesigned votes-list row (#6221), shown in place of its middle column.
+ * @description Set only for an ended vote whose entry is `final` (its tag and tally) or `held` (Results pending, no tally); a missing,
+ * `unavailable` or not-yet-loaded entry keeps the middle column. Like the middle column it follows the lens: the Me lens appends
+ * "you voted" or "you didn't vote" from the viewer's `response_status` (nothing when unknown), the project and foundation lenses append
+ * "N% turnout" when the row's counts are known.
+ * @param participation - The row's `computeVoteRowParticipation` summary, which owns the turnout percentage
+ * @param entry - The vote's entry from `GET /api/votes/outcomes`, if loaded
+ */
+export function getVoteListRowOutcome(
+  vote: Vote,
+  participation: VoteRowParticipation,
+  meLens: boolean,
+  entry: VoteListOutcomeEntry | null | undefined
+): VoteListRowOutcome | null {
+  if (normalizePollStatus(vote.status) !== PollStatus.ENDED || !entry) return null;
+
+  let tag: VoteListOutcomeTag;
+  let tally: string | null = null;
+  if (entry.state === VOTE_LIST_OUTCOME_STATE.FINAL && entry.tag) {
+    tag = entry.tag;
+    tally = entry.tally;
+  } else if (entry.state === VOTE_LIST_OUTCOME_STATE.HELD) {
+    tag = VOTE_LIST_OUTCOME_TAG.PENDING;
+  } else {
+    return null;
+  }
+
+  const line = [tally, outcomeSuffix(vote, participation, meLens)].filter((part): part is string => !!part).join(' · ');
+  return { tag, label: VOTE_LIST_OUTCOME_TAG_LABELS[tag], line: line || null };
+}
+
+/**
  * Primary action button of a redesigned votes-list row (#7201).
  * @description Managers: a draft is Edit, an open vote View, anything else Results. Voters: a closed vote is Results; in the Me lens an
  * open vote awaiting the viewer's ballot is Vote (View for a read-only viewer, who can't cast it); a submitted ballot is Review.
@@ -319,4 +359,14 @@ function votedSecondaryLine(vote: Vote, timeZone: string, ballotReadOnly: boolea
 
 function formatDays(days: number): string {
   return `${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+/** After-tally part of a closed row's outcome line (#6221): the viewer's own ballot in the Me lens, turnout elsewhere. */
+function outcomeSuffix(vote: Vote, participation: VoteRowParticipation, meLens: boolean): string | null {
+  if (meLens) {
+    if (vote.response_status === VoteResponseStatus.RESPONDED) return VOTE_LIST_YOU_VOTED_SUFFIX;
+    if (vote.response_status === VoteResponseStatus.AWAITING_RESPONSE) return VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX;
+    return null;
+  }
+  return participation.state === VoteRowParticipationState.PROGRESS && participation.percent !== null ? `${participation.percent}% turnout` : null;
 }

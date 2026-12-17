@@ -506,6 +506,15 @@ export interface VoteListOutcomesResponse {
   outcomes: VoteListOutcomeEntry[];
 }
 
+/** Outcome shown in place of turnout in a closed redesigned votes-list row's middle column (#6221). */
+export interface VoteListRowOutcome {
+  tag: VoteListOutcomeTag;
+  /** The tag's visible label, e.g. "Passed" */
+  label: string;
+  /** Tally and the lens suffix joined by " · ", e.g. "11 Yes · 1 abstain · you voted"; null when there is neither */
+  line: string | null;
+}
+
 /** Precomputed display of one redesigned votes-list row (#7101), rebuilt on each clock tick. */
 export interface VoteListRowView<T extends Vote = Vote> {
   row: T;
@@ -524,6 +533,8 @@ export interface VoteListRowView<T extends Vote = Vote> {
   remindCount: number | null;
   /** The row awaits the viewer's ballot in the Me lens, so it carries the blue accent (#7201) */
   needsBallot: boolean;
+  /** A closed vote's outcome, shown in place of `middle`; null keeps the middle column (#6221) */
+  outcome: VoteListRowOutcome | null;
 }
 
 /** One rendered section of the redesigned votes list (#7101); a flat list is one section with a null key and label. */
