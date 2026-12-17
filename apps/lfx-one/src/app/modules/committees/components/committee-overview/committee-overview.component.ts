@@ -58,7 +58,7 @@ import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
-import { catchError, distinctUntilChanged, EMPTY, filter, finalize, map, of, startWith, switchMap, tap } from 'rxjs';
+import { catchError, distinctUntilChanged, EMPTY, filter, finalize, map, of, startWith, switchMap, take, tap } from 'rxjs';
 
 import { DashboardMeetingCardComponent } from '../../../dashboards/components/dashboard-meeting-card/dashboard-meeting-card.component';
 import { SurveyResultsDrawerComponent } from '../../../surveys/components/survey-results-drawer/survey-results-drawer.component';
@@ -464,11 +464,13 @@ export class CommitteeOverviewComponent {
 
   // Chairs edit methods
   public startEditChairs(): void {
-    openEditChairsDialog(this.dialogService, this.members()).subscribe((result) => {
-      if (result) {
-        this.saveChairs(result);
-      }
-    });
+    openEditChairsDialog(this.dialogService, this.members())
+      ?.onClose.pipe(take(1))
+      .subscribe((result: EditChairsDialogResult | undefined) => {
+        if (result) {
+          this.saveChairs(result);
+        }
+      });
   }
 
   public saveChairs(result: EditChairsDialogResult): void {

@@ -3,8 +3,8 @@
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 @if (channels().length || canEdit()) {
-  <section class="flex flex-col gap-[12px]" aria-labelledby="gd-info-channels" data-testid="group-detail-info-channels">
-    <h3 id="gd-info-channels" class="gd-info-title">Channels</h3>
+  <section class="flex flex-col gap-[12px]" [attr.aria-labelledby]="idPrefix + '-channels'" data-testid="group-detail-info-channels">
+    <h3 [id]="idPrefix + '-channels'" class="gd-info-title">Channels</h3>
     @if (channels().length) {
       <div class="flex flex-col overflow-hidden rounded-ui-md border border-gray-200 bg-white">
         @for (channel of channels(); track channel.key) {
@@ -73,9 +73,9 @@
 }
 
 @if (canViewRoster()) {
-  <section class="flex flex-col gap-[12px]" aria-labelledby="gd-info-leadership" data-testid="group-detail-info-leadership">
+  <section class="flex flex-col gap-[12px]" [attr.aria-labelledby]="idPrefix + '-leadership'" data-testid="group-detail-info-leadership">
     <div class="flex items-center justify-between gap-[8px]">
-      <h3 id="gd-info-leadership" class="gd-info-title">Leadership</h3>
+      <h3 [id]="idPrefix + '-leadership'" class="gd-info-title">Leadership</h3>
       @if (canEdit() && !membersLoading() && !membersError()) {
         <lfx-ui-button
           class="-my-[4px]"
@@ -130,8 +130,8 @@
   </section>
 }
 
-<section class="flex flex-col gap-[14px]" aria-labelledby="gd-info-details" data-testid="group-detail-info-details">
-  <h3 id="gd-info-details" class="gd-info-title -mb-[12px]">Group details</h3>
+<section class="flex flex-col gap-[14px]" [attr.aria-labelledby]="idPrefix + '-details'" data-testid="group-detail-info-details">
+  <h3 [id]="idPrefix + '-details'" class="gd-info-title -mb-[12px]">Group details</h3>
   <dl class="contents">
     @if (parentProjectName(); as project) {
       <div class="gd-info-row">

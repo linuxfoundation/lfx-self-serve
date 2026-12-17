@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { _IdGenerator } from '@angular/cdk/a11y';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, Signal } from '@angular/core';
 import { BEHAVIORAL_CLASS_CONFIG, GROUP_JOIN_MODE_CHOICES, GROUP_LEADERSHIP_ROLES } from '@lfx-one/shared/constants';
@@ -34,6 +35,9 @@ import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 export class GroupDetailInfoComponent {
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
   private readonly destroyRef = inject(DestroyRef);
+
+  /** The column and the drawer can both be in the DOM, so heading ids are per instance. */
+  protected readonly idPrefix = inject(_IdGenerator).getId('gd-info-');
 
   public readonly group = input.required<Committee>();
   public readonly members = input<CommitteeMember[]>([]);

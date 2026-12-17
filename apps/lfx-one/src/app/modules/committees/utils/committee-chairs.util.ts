@@ -4,14 +4,14 @@
 import { CommitteeMemberRole } from '@lfx-one/shared/enums';
 import { CommitteeMember, EditChairsDialogResult } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
-import { DialogService } from 'primeng/dynamicdialog';
-import { forkJoin, Observable, of, switchMap, take } from 'rxjs';
+import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { forkJoin, Observable, of, switchMap } from 'rxjs';
 
 import { EditChairsDialogComponent } from '../components/edit-chairs-dialog/edit-chairs-dialog.component';
 
-/** Opens the Edit Chairs dialog over a group's members; emits the picked chairs, or nothing when cancelled. */
-export function openEditChairsDialog(dialogService: DialogService, members: CommitteeMember[]): Observable<EditChairsDialogResult | undefined> {
-  const ref = dialogService.open(EditChairsDialogComponent, {
+/** Opens the Edit Chairs dialog over a group's members; its close result is the picked chairs, or nothing when cancelled. */
+export function openEditChairsDialog(dialogService: DialogService, members: CommitteeMember[]): DynamicDialogRef | null {
+  return dialogService.open(EditChairsDialogComponent, {
     header: 'Edit Chairs',
     width: '480px',
     modal: true,
@@ -23,7 +23,6 @@ export function openEditChairsDialog(dialogService: DialogService, members: Comm
       currentViceChairUids: uidsWithRole(members, CommitteeMemberRole.VICE_CHAIR),
     },
   });
-  return ref ? ref.onClose.pipe(take(1)) : of(undefined);
 }
 
 /**

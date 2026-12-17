@@ -4,7 +4,7 @@
 import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationStart, Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
@@ -15,7 +15,7 @@ import {
   GROUP_DETAIL_TABS,
   IMPERSONATION_BANNER_HEIGHT_PX,
 } from '@lfx-one/shared/constants';
-import { Committee, CommitteeTab, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
+import { Committee, CommitteeMember, CommitteeTab, EditChairsDialogResult, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
 import { buildCommitteeCreateQueryParams, canManageCommitteeMembers, committeeRouteIdMatches, getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { DocumentFormComponent } from '@components/document-form/document-form.component';
@@ -44,7 +44,7 @@ import { RouteLoadingComponent } from '@components/loading/route-loading.compone
 import { UserService } from '@services/user.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { ToastModule } from 'primeng/toast';
-import { distinctUntilChanged, EMPTY, filter, finalize, map, skip, switchMap, take } from 'rxjs';
+import { distinctUntilChanged, filter, finalize, map, skip, Subscription, take } from 'rxjs';
 
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
@@ -102,7 +102,7 @@ import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-ch
   styleUrl: './group-detail.component.scss',
   host: {
     class: 'block -mx-5 -my-6 bg-white md:-mx-8',
-    '(window:resize)': 'measure()',
+    '(window:resize)': 'measure(); closeInfoWhenWide()',
     '(window:scroll)': 'updateScroll()',
   },
 })
@@ -123,10 +123,13 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
   private readonly infoDrawer = viewChild.required<TemplateRef<unknown>>('infoDrawer');
+  private readonly infoButton = viewChild<string, ElementRef<HTMLElement>>('infoButton', { read: ElementRef });
   private dialogRef: DialogRef | null = null;
   /** The Add/Create dialog, closed with the page or on a group switch. */
   private addDialogRef: DynamicDialogRef | null = null;
   private infoRef: DialogRef | null = null;
+  /** Edit Chairs waiting for the drawer to close; dropped if the page or group goes away first. */
+  private pendingChairs: Subscription | null = null;
   /** Bumped whenever the dialog goes away, so a delete still in flight from before stops touching the page. */
   private deleteRun = 0;
 
@@ -184,6 +187,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         if (committeeRouteIdMatches(id, this.committee())) return;
         this.addDialogRef?.close();
         this.addDialogRef = null;
+        this.pendingChairs?.unsubscribe();
+        this.pendingChairs = null;
         this.closeInfo();
       });
     // Leaving for another page mid-delete: the delete still completes, but it no longer navigates.
@@ -238,31 +243,25 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     if (!groupId) return;
     const members = this.members();
     const open = (): void => {
-      openEditChairsDialog(this.addDialogs, members)
-        .pipe(
-          switchMap((result) => (result ? (saveCommitteeChairs(this.groupService, groupId, members, result) ?? EMPTY) : EMPTY)),
-          takeUntilDestroyed(this.pageDestroyRef)
-        )
-        .subscribe({
-          next: () => {
-            this.uiToast.show({ variant: 'dark', message: 'Chairs updated' });
-            this.refreshMembers();
-          },
-          error: (err: HttpErrorResponse) => {
-            this.uiToast.show({
-              variant: 'error',
-              message: 'Unable to Save',
-              description: getHttpErrorDetail(err, 'Failed to update chairs. Please try again.'),
-            });
-          },
-        });
+      this.pendingChairs = null;
+      const ref = openEditChairsDialog(this.addDialogs, members);
+      this.addDialogRef = ref;
+      ref?.onClose.pipe(take(1)).subscribe((result: EditChairsDialogResult | undefined) => {
+        if (this.addDialogRef === ref) this.addDialogRef = null;
+        if (result) this.saveChairs(groupId, members, result);
+      });
     };
     if (!this.infoRef) {
       open();
       return;
     }
-    this.infoRef.closed.pipe(take(1)).subscribe(open);
+    this.pendingChairs = this.infoRef.closed.pipe(take(1)).subscribe(open);
     this.closeInfo();
+  }
+
+  /** Width changes don't reach the drawer, so it closes once the column shows again. */
+  protected closeInfoWhenWide(): void {
+    if (this.infoRef && this.infoButton()?.nativeElement.offsetParent === null) this.closeInfo();
   }
 
   protected confirmLeave(): void {
@@ -454,7 +453,22 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   }
 
   /** Clears the busy state first, since a running delete otherwise vetoes the close. */
+  /** Not tied to the page: a cancelled save could leave the old chairs removed and none assigned. */
+  private saveChairs(groupId: string, members: CommitteeMember[], result: EditChairsDialogResult): void {
+    saveCommitteeChairs(this.groupService, groupId, members, result)?.subscribe({
+      next: () => {
+        this.uiToast.show({ variant: 'dark', message: 'Chairs updated' });
+        if (this.committee()?.uid === groupId) this.refreshMembers();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.uiToast.show({ variant: 'error', message: 'Unable to Save', description: getHttpErrorDetail(err, 'Failed to update chairs. Please try again.') });
+      },
+    });
+  }
+
   private closeDialog(): void {
+    this.pendingChairs?.unsubscribe();
+    this.pendingChairs = null;
     this.deleteRun++;
     this.deleting.set(false);
     this.dialogRef?.close();
