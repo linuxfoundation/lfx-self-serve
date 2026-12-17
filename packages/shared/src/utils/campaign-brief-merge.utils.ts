@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CAMPAIGN_PLATFORMS } from '../constants/campaign.constants';
+import { CAMPAIGN_BRIEF_COPY_KEY_PLATFORM, CAMPAIGN_BRIEF_TYPED_COPY, CAMPAIGN_PLATFORMS } from '../constants/campaign.constants';
 import type { CampaignBriefMergeRefusal, CampaignBriefMergeRequest, CampaignBriefOutput, CampaignPlatform } from '../interfaces/campaign.interface';
 
 /**
@@ -12,17 +12,6 @@ import type { CampaignBriefMergeRefusal, CampaignBriefMergeRequest, CampaignBrie
  * every other platform's are kept, and the event-level fields keep their saved values. These rules are pure so the
  * whole table is tested here; the BFF's `saveBrief` applies them onto a fresh read of the stored row.
  */
-
-/** The platform each structured-copy block belongs to. Microsoft has no block: its content is the shared search keywords. */
-export const CAMPAIGN_BRIEF_COPY_KEY_PLATFORM: Readonly<Record<string, CampaignPlatform>> = {
-  google_search: 'google-ads',
-  google_display: 'google-ads',
-  demand_gen: 'google-ads',
-  linkedin_sponsored: 'linkedin-ads',
-  reddit_promoted: 'reddit-ads',
-  meta_ads: 'meta-ads',
-  x_promoted: 'twitter-ads',
-};
 
 /** The platforms whose ads read the brief's shared search keywords and negative keywords. */
 const SEARCH_PLATFORMS: readonly CampaignPlatform[] = ['google-ads', 'microsoft-ads'];
@@ -266,7 +255,7 @@ export function mergeBriefPlatforms(
     selectedPlatforms,
   };
   withField(merged, 'negativeKeywords', negativesFromIncoming ? incoming : base);
-  for (const [platform, key] of TYPED_COPY) {
+  for (const [platform, key] of CAMPAIGN_BRIEF_TYPED_COPY) {
     if (!briefTypedSectionReplaced(incoming, options, saved, key)) {
       withField(merged, key, base);
       continue;
@@ -293,21 +282,14 @@ export function briefTypedSectionReplaced(
   incoming: CampaignBriefOutput,
   options: Readonly<CampaignBriefMergeRequest>,
   saved: ReadonlySet<keyof CampaignBriefOutput>,
-  key: (typeof TYPED_COPY)[number][1]
+  key: (typeof CAMPAIGN_BRIEF_TYPED_COPY)[number][1]
 ): boolean {
-  const platform = TYPED_COPY.find(([, field]) => field === key)?.[0];
+  const platform = CAMPAIGN_BRIEF_TYPED_COPY.find(([, field]) => field === key)?.[0];
   if (platform === undefined || !options.take.includes(platform)) return false;
   const blocks = platformCopyKeys(flatBriefCopy(incoming.structuredCopy), platform).length > 0;
   const typed = incoming[key] !== undefined && incoming[key] !== null;
   return (blocks || typed) && (!saved.has(key) || options.replace.includes(platform));
 }
-
-/** Each platform with typed copy, and the field holding it. */
-const TYPED_COPY = [
-  ['linkedin-ads', 'linkedInCopy'],
-  ['reddit-ads', 'redditCopy'],
-  ['meta-ads', 'metaCopy'],
-] as const;
 
 /** `target[key]` set to `source[key]`, or removed when `source` has none, so an absent field stays absent rather than `undefined`. */
 function withField<K extends keyof CampaignBriefOutput>(target: CampaignBriefOutput, key: K, source: CampaignBriefOutput): void {

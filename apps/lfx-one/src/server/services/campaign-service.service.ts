@@ -48,6 +48,8 @@ import {
   MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   LINKEDIN_AD_ACCOUNT_ID_PATTERN,
+  CAMPAIGN_BRIEF_STORED_COPY_FIELDS,
+  CAMPAIGN_BRIEF_TYPED_COPY,
 } from '@lfx-one/shared/constants';
 import { encodePathSegment } from '../helpers/url-validation';
 import { normalizeTwitterWebEventTag, twitterWebsiteConversionsDeployment } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
@@ -5124,7 +5126,7 @@ export class CampaignServiceClient {
     }
 
     const merged = mergeBriefPlatforms(base, incoming, merge, saved);
-    const replaced = new Set(TYPED_COPY_FIELDS.filter((field) => briefTypedSectionReplaced(incoming, merge, saved, field)));
+    const replaced = new Set(CAMPAIGN_BRIEF_TYPED_COPY.map(([, field]) => field).filter((field) => briefTypedSectionReplaced(incoming, merge, saved, field)));
     const envelope: CampaignServiceBriefEnvelope = { brief: storedWhereKept(toBriefInput(merged, eventSlug), merged, base, existing.brief, replaced) };
     logger.info(req, 'merge_campaign_brief', 'Merging generated platforms into the saved brief', {
       take: merge.take,
@@ -5911,7 +5913,7 @@ function storedBriefFields(read: CampaignBriefOutput, stored: CampaignServiceBri
   const fields = new Set(definedFields(read));
   const present = (value: unknown): boolean => value !== undefined && value !== null;
   const storedCopy = asRecord(stored.copy) ?? {};
-  for (const [field, key] of STORED_COPY_FIELDS) {
+  for (const [field, key] of CAMPAIGN_BRIEF_STORED_COPY_FIELDS) {
     if (present(storedCopy[key])) fields.add(field);
   }
   const storedTargeting = asRecord(stored.targeting) ?? {};
@@ -5921,20 +5923,6 @@ function storedBriefFields(read: CampaignBriefOutput, stored: CampaignServiceBri
   if (Array.isArray(stored.keywords) && stored.keywords.length > 0) fields.add('keywords');
   return fields;
 }
-
-/** The typed copy fields a merge may replace whole (`briefTypedSectionReplaced`). */
-const TYPED_COPY_FIELDS = ['linkedInCopy', 'redditCopy', 'metaCopy'] as const;
-
-/** Each brief field `toBriefInput` stores under `copy`, with its key there. */
-const STORED_COPY_FIELDS = [
-  ['linkedInCopy', 'linkedIn'],
-  ['redditCopy', 'reddit'],
-  ['metaCopy', 'meta'],
-  ['googleCallouts', 'googleCallouts'],
-  ['googleSitelinks', 'googleSitelinks'],
-  ['googleStructuredSnippets', 'googleStructuredSnippets'],
-  ['negativeKeywords', 'negativeKeywords'],
-] as const;
 
 /**
  * `input` with every field the merge kept from `base` put back as `stored` holds it (#7313).
@@ -5955,7 +5943,7 @@ function storedWhereKept(
   const storedCopy = asRecord(stored.copy) ?? {};
   const storedTargeting = asRecord(stored.targeting) ?? {};
   const copy: Record<string, unknown> = { ...storedCopy, ...asRecord(input.copy) };
-  for (const [field, key] of STORED_COPY_FIELDS) {
+  for (const [field, key] of CAMPAIGN_BRIEF_STORED_COPY_FIELDS) {
     // A typed copy the merge replaced stays as written, even where the reader could not parse the stored one.
     if (merged[field] === base[field] && key in storedCopy && !replaced.has(field)) copy[key] = storedCopy[key];
   }
