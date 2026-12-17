@@ -62,6 +62,8 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
   private readonly pastBriefsDrawer = viewChild.required<TemplateRef<unknown>>('pastBriefsDrawer');
   private dialogRef: DialogRef | null = null;
   private dialogKind: 'edit' | 'share' | 'drawer' | null = null;
+  /** Set while this component closes a dialog itself, which the edit modal's save guard lets through. */
+  private forcingClose = false;
 
   // The redesign drops the "This week so far" tally, so brief loads skip its server fan-out.
   protected override readonly includeCurrentActivity: Signal<boolean> = computed(() => false);
@@ -88,11 +90,6 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
     // A save (or a 409 reload) ends edit mode, which closes the edit modal.
     effect(() => {
       if (!this.editMode() && this.dialogKind === 'edit') this.closeDialog();
-    });
-    // While a save runs, Escape and the backdrop can't drop the modal, so a late reply can't close a reopened one.
-    effect(() => {
-      const saving = this.saving();
-      if (this.dialogRef && this.dialogKind === 'edit') this.dialogRef.disableClose = saving;
     });
     // The card is reused across groups, so a modal or drawer opened for one group closes when another loads.
     toObservable(computed(() => this.committee().uid))
@@ -146,7 +143,9 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
   }
 
   protected closeDialog(): void {
+    this.forcingClose = true;
     this.dialogRef?.close();
+    this.forcingClose = false;
   }
 
   private confirmShare(channel: GroupWeeklyBriefShareRequest['channel']): void {
@@ -160,7 +159,9 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
 
   private openDialog(content: TemplateRef<unknown>, kind: 'edit' | 'share', role: 'dialog' | 'alertdialog' = 'dialog'): void {
     this.closeDialog();
-    this.track(this.modal.open(content, { role, describedBy: true }), kind);
+    // While a save runs, Escape and the backdrop can't drop the edit modal, so a late reply can't close a reopened one.
+    const guard = kind === 'edit' ? { closePredicate: () => this.forcingClose || !this.saving() } : {};
+    this.track(this.modal.open(content, { role, describedBy: true }, guard), kind);
   }
 
   private track(ref: DialogRef, kind: 'edit' | 'share' | 'drawer'): void {

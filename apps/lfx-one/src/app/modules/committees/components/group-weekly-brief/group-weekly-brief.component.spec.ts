@@ -220,7 +220,9 @@ describe('GroupWeeklyBriefComponent modals', () => {
     byTestId('group-weekly-brief-edit-save')?.querySelector('button')?.click();
     await fixture.whenStable();
     expect(byTestId('ui-modal-close')).toBeNull();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    byTestId('group-weekly-brief-edit-text')
+      ?.querySelector('textarea')
+      ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await fixture.whenStable();
     expect(byTestId('group-weekly-brief-edit-dialog')).not.toBeNull();
     pending.next({});
