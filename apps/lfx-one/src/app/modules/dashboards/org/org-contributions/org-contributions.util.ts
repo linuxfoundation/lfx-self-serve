@@ -36,6 +36,15 @@ const SOURCE_BADGE: Record<ContributionSource, { label: string; iconClass: strin
   git: { label: 'Git', iconClass: 'fa-brands fa-git-alt' },
 };
 
+/**
+ * The source badge of a `source` value the warehouse sends (the CDP Code Contributions table: any string, or null for an
+ * activity with no repository). An unknown value reads as Git, as on the account page; null has no badge.
+ */
+export function contributionSourceBadge(source: string | null): { label: string; iconClass: string } | null {
+  if (source === null) return null;
+  return SOURCE_BADGE[source as ContributionSource] ?? SOURCE_BADGE.git;
+}
+
 /** Public user-profile base per source — null where the source has no simple public profile page. */
 const SOURCE_PROFILE_BASE: Record<ContributionSource, string | null> = {
   github: 'https://github.com',

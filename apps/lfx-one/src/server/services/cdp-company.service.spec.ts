@@ -229,37 +229,40 @@ describe('CdpCompanyService contributions', () => {
     },
   };
 
+  const lfRow = (slug: string, name: string, overrides: Record<string, unknown> = {}) => ({
+    PROJECT_SLUG: slug,
+    PROJECT_NAME: name,
+    IS_LF_PROJECT: true,
+    REPOSITORY_PATH: `${slug}/${slug}`,
+    SOURCE: 'github',
+    CODE_ACTIVITIES: 90,
+    FIRST_ACTIVITY_DATE: '2019-03-04',
+    LAST_ACTIVITY_DATE: '2026-10-28',
+    ...overrides,
+  });
+
   const contributions = [
-    {
-      PROJECT_SLUG: 'kubernetes',
-      PROJECT_NAME: ' Kubernetes ',
-      REPOSITORY_PATH: 'kubernetes/kubernetes',
-      SOURCE: 'github',
-      CONTRIBUTORS: 320,
-      CODE_ACTIVITIES: 2100,
-      COMMITS: 1800,
-      LAST_ACTIVITY_DATE: '2026-10-30',
-    },
-    {
-      PROJECT_SLUG: 'envoy',
-      PROJECT_NAME: 'Envoy',
-      REPOSITORY_PATH: 'envoyproxy/envoy',
-      SOURCE: 'github',
-      CONTRIBUTORS: 40,
-      CODE_ACTIVITIES: 90,
-      COMMITS: 80,
-      LAST_ACTIVITY_DATE: '2026-10-28',
-    },
+    lfRow('kubernetes', ' Kubernetes ', { CODE_ACTIVITIES: 2100, FIRST_ACTIVITY_DATE: new Date('2018-06-01T00:00:00Z'), LAST_ACTIVITY_DATE: '2026-10-30' }),
+    lfRow('envoy', 'Envoy'),
+    lfRow('outside-free', 'Outside Free', { IS_LF_PROJECT: false }),
+    lfRow('outside-v2', 'Outside With v2 Project', { IS_LF_PROJECT: false }),
+    lfRow('unflagged', 'Unflagged', { IS_LF_PROJECT: null }),
   ];
 
-  const stubViewerCheck = (answer: Set<string> | Error) => {
+  const stubProjectAccess = (answer: { viewable: string[]; unresolved: string[] } | Error) => {
     const spy = vi.spyOn(
-      service as unknown as { viewableProjectSlugs: (req: Request, slugs: readonly string[]) => Promise<Set<string>> },
-      'viewableProjectSlugs'
+      service as unknown as { projectViewAccess: (req: Request, slugs: readonly string[]) => Promise<{ viewable: Set<string>; unresolved: Set<string> }> },
+      'projectViewAccess'
     );
     if (answer instanceof Error) spy.mockRejectedValue(answer);
-    else spy.mockResolvedValue(answer);
+    else spy.mockResolvedValue({ viewable: new Set(answer.viewable), unresolved: new Set(answer.unresolved) });
     return spy;
+  };
+
+  /** The cache arguments the contributions read passed to `withCache`: key, validator and store decision. */
+  const contributionsCache = () => {
+    const call = withCache.mock.calls.find(([key]) => String(key).endsWith(':contributions:v2'));
+    return { validate: call?.[3] as (value: unknown) => boolean, shouldStore: call?.[4] as (value: unknown) => boolean };
   };
 
   beforeEach(() => {
@@ -268,13 +271,13 @@ describe('CdpCompanyService contributions', () => {
     withCache.mockImplementation(async (key: string, _ttl: number, fetcher: () => Promise<unknown>) => (key.endsWith(':profile') ? searchable : fetcher()));
   });
 
-  it('returns only the projects the caller can view, with no person column read', async () => {
+  it('keeps an LF project only when the caller can view it, and a project outside the LF only when no v2 project has its slug', async () => {
     execute.mockResolvedValue({ rows: contributions });
-    const viewer = stubViewerCheck(new Set(['kubernetes']));
+    const access = stubProjectAccess({ viewable: ['kubernetes'], unresolved: ['outside-free', 'unflagged'] });
 
     const result = await service.getSection(req, CDP_ID, 'contributions');
 
-    expect(viewer).toHaveBeenCalledWith(req, ['kubernetes', 'envoy']);
+    expect(access).toHaveBeenCalledWith(req, ['kubernetes', 'envoy', 'outside-free', 'outside-v2', 'unflagged']);
     expect(result).toEqual({
       ok: true,
       outcome: 'ok',
@@ -284,24 +287,79 @@ describe('CdpCompanyService contributions', () => {
             projectName: 'Kubernetes',
             repositoryPath: 'kubernetes/kubernetes',
             source: 'github',
-            contributors: 320,
             codeActivities: 2100,
-            commits: 1800,
+            firstActivityDate: '2018-06-01',
             lastActivityDate: '2026-10-30',
+          },
+          {
+            projectName: 'Outside Free',
+            repositoryPath: 'outside-free/outside-free',
+            source: 'github',
+            codeActivities: 90,
+            firstActivityDate: '2019-03-04',
+            lastActivityDate: '2026-10-28',
           },
         ],
       },
     });
+    // Neither the slug nor the LF flag reaches the wire, and no person column is read.
+    const wireRows = result.ok && 'rows' in result.value ? result.value.rows : [];
+    for (const row of wireRows) {
+      expect(Object.keys(row).sort()).toEqual(['codeActivities', 'firstActivityDate', 'lastActivityDate', 'projectName', 'repositoryPath', 'source']);
+    }
     expect(execute.mock.calls[0][0]).toContain('CDP_COMPANY_CONTRIBUTIONS');
-    expect(execute.mock.calls[0][0]).not.toMatch(/member_id|person/i);
+    expect(execute.mock.calls[0][0]).not.toMatch(/member_id|person|contributors|commits/i);
   });
 
   it('answers SECTION_COULD_NOT_VERIFY when the viewer check fails', async () => {
     execute.mockResolvedValue({ rows: contributions });
-    stubViewerCheck(new Error('authorizer unavailable'));
+    stubProjectAccess(new Error('authorizer unavailable'));
 
     const result = await service.getSection(req, CDP_ID, 'contributions');
 
     expect(result).toEqual({ ok: false, status: 503, code: 'SECTION_COULD_NOT_VERIFY', outcome: 'could_not_verify' });
+  });
+
+  it('reads LF projects only, uncached and with every row needing project#viewer, until the warehouse adds the new columns', async () => {
+    execute.mockRejectedValueOnce(new Error("SQL compilation error: invalid identifier 'IS_LF_PROJECT'")).mockResolvedValueOnce({
+      rows: [
+        lfRow('outside-free', 'Outside Free', { IS_LF_PROJECT: null, FIRST_ACTIVITY_DATE: null }),
+        lfRow('kubernetes', 'Kubernetes', { IS_LF_PROJECT: null, FIRST_ACTIVITY_DATE: null }),
+      ],
+    });
+    stubProjectAccess({ viewable: ['kubernetes'], unresolved: ['outside-free'] });
+
+    const result = await service.getSection(req, CDP_ID, 'contributions');
+
+    expect(execute.mock.calls[1][0]).toMatch(/NULL AS is_lf_project/);
+    // A project with an unknown flag is not treated as outside the LF, so only the viewable one is kept, with no first date.
+    expect(result).toMatchObject({ ok: true, value: { rows: [{ projectName: 'Kubernetes', firstActivityDate: null }] } });
+    const { shouldStore } = contributionsCache();
+    expect(shouldStore({ rows: [], withoutNewColumns: true })).toBe(false);
+    expect(shouldStore({ rows: [] })).toBe(true);
+  });
+
+  it('does not take an entry cached before the new columns for the current shape', async () => {
+    execute.mockResolvedValue({ rows: [] });
+    stubProjectAccess({ viewable: [], unresolved: [] });
+    await service.getSection(req, CDP_ID, 'contributions');
+    const { validate } = contributionsCache();
+    const current = {
+      projectSlug: 'kubernetes',
+      isLfProject: true,
+      projectName: 'Kubernetes',
+      repositoryPath: null,
+      source: null,
+      codeActivities: 1,
+      firstActivityDate: '2018-06-01',
+      lastActivityDate: null,
+    };
+
+    expect(validate({ rows: [current] })).toBe(true);
+    // The pre-change entry: a bare array of rows with contributors and commits, and neither the flag nor the first date.
+    expect(validate([{ projectSlug: 'kubernetes', projectName: 'Kubernetes', contributors: 3, codeActivities: 1, commits: 1, lastActivityDate: null }])).toBe(
+      false
+    );
+    expect(validate({ rows: [{ ...current, firstActivityDate: undefined }] })).toBe(false);
   });
 });

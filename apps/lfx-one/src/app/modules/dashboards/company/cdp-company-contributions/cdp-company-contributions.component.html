@@ -8,15 +8,48 @@
   [companyName]="section.companyName()"
   (retry)="section.retry()">
   <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0">
-    <lfx-table [value]="rows()" sortField="codeActivities" [sortOrder]="-1" data-testid="cdp-company-contributions-table">
+    <lfx-table
+      [value]="rows()"
+      [paginator]="rows().length > pageSize"
+      [rows]="pageSize"
+      [rowsPerPageOptions]="pageSizeOptions"
+      [first]="first()"
+      [showCurrentPageReport]="true"
+      currentPageReportTemplate="Showing {first} to {last} of {totalRecords}"
+      (onPage)="onPage($event)"
+      data-testid="cdp-company-contributions-table">
       <ng-template #header>
         <tr>
           <th scope="col">Project</th>
           <th scope="col">Repository</th>
-          <th scope="col" class="text-right">Contributors (2 years)</th>
-          <th scope="col" class="text-right">Code contributions (2 years)</th>
-          <th scope="col" class="text-right">Commits (2 years)</th>
-          <th scope="col">Last activity</th>
+          <th scope="col">Source</th>
+          <th scope="col" [attr.aria-sort]="ariaSort().codeActivities">
+            <button
+              type="button"
+              class="flex cursor-pointer select-none items-center gap-1 text-xs font-medium text-gray-500"
+              data-testid="cdp-company-contributions-sort-codeActivities"
+              (click)="onSort('codeActivities')">
+              Code contributions <i [class]="sortIcon().codeActivities" aria-hidden="true"></i>
+            </button>
+          </th>
+          <th scope="col" [attr.aria-sort]="ariaSort().firstActivityDate">
+            <button
+              type="button"
+              class="flex cursor-pointer select-none items-center gap-1 text-xs font-medium text-gray-500"
+              data-testid="cdp-company-contributions-sort-firstActivityDate"
+              (click)="onSort('firstActivityDate')">
+              First contribution <i [class]="sortIcon().firstActivityDate" aria-hidden="true"></i>
+            </button>
+          </th>
+          <th scope="col" [attr.aria-sort]="ariaSort().lastActivityDate">
+            <button
+              type="button"
+              class="flex cursor-pointer select-none items-center gap-1 text-xs font-medium text-gray-500"
+              data-testid="cdp-company-contributions-sort-lastActivityDate"
+              (click)="onSort('lastActivityDate')">
+              Last contribution <i [class]="sortIcon().lastActivityDate" aria-hidden="true"></i>
+            </button>
+          </th>
         </tr>
       </ng-template>
       <ng-template #body let-row>
@@ -29,21 +62,24 @@
               <span class="text-gray-400">&mdash;</span>
             }
           </td>
-          <td class="text-right">{{ row.contributors | number }}</td>
-          <td class="text-right">{{ row.codeActivities | number }}</td>
-          <td class="text-right">{{ row.commits | number }}</td>
           <td>
-            @if (row.lastActivityDate) {
-              {{ row.lastActivityDate }}
+            @if (row.sourceLabel) {
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-xs font-medium text-gray-700">
+                <i [class]="row.sourceIconClass" aria-hidden="true"></i>
+                {{ row.sourceLabel }}
+              </span>
             } @else {
               <span class="text-gray-400">&mdash;</span>
             }
           </td>
+          <td class="text-sm font-medium text-gray-800">{{ row.codeActivities | number }}</td>
+          <td class="text-sm text-gray-600" data-testid="cdp-company-contributions-first">{{ row.firstActivityLabel }}</td>
+          <td class="text-sm text-gray-600" data-testid="cdp-company-contributions-last">{{ row.lastActivityLabel }}</td>
         </tr>
       </ng-template>
     </lfx-table>
   </lfx-card>
   <p class="text-xs text-gray-500" data-testid="cdp-company-contributions-note">
-    Linux Foundation projects only, over the last 2 years. Counts only; no individual is identified.
+    LF and non-LF projects, last 2 years. Counts only; no individual is identified.
   </p>
 </lfx-cdp-company-section-frame>

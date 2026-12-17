@@ -43,7 +43,7 @@ export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMe
     key: 'contributions',
     label: 'Code Contributions',
     icon: 'fa-light fa-code',
-    description: 'Code contributions this company made to Linux Foundation projects in the last 2 years.',
+    description: 'Code contributions this company made to LF and non-LF projects in the last 2 years.',
   },
   profile: {
     key: 'profile',

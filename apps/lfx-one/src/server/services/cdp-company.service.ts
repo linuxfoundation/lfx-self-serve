@@ -39,6 +39,7 @@ import type { Request } from 'express';
 import type { Bind } from 'snowflake-sdk';
 
 import { toIsoDate } from '../helpers/date-format.helper';
+import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { AccessCheckService } from './access-check.service';
 import { logger } from './logger.service';
@@ -261,44 +262,46 @@ export class CdpCompanyService {
   }
 
   /**
-   * Contributions rows for LF projects the caller passes `project#viewer` on, checked in one strict batch per
-   * request after the shared cache. An authorizer failure answers 503 `SECTION_COULD_NOT_VERIFY`; the project slug
-   * never reaches the wire.
+   * Contributions rows per repository, LF and non-LF projects. An LF project's rows are kept only when the caller passes
+   * `project#viewer` on it, checked in one strict batch per request after the shared cache. A project outside the LF
+   * (`IS_LF_PROJECT` false) has no LFX project to check, so its rows are kept when no v2 project has its slug, as on the
+   * Projects page; any other row, an unknown flag included, needs `project#viewer`. An authorizer failure answers 503
+   * `SECTION_COULD_NOT_VERIFY`; the project slug and the flag never reach the wire.
    */
   private async readContributions(req: Request, cdpId: string): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
-    const rows = await valkeyService.withCache<CdpCompanyCachedContributionRow[]>(
-      buildCdpCompanyCacheKey(cdpId, 'contributions'),
+    const { rows } = await valkeyService.withCache<{ rows: CdpCompanyCachedContributionRow[]; withoutNewColumns?: true }>(
+      buildCdpCompanyCacheKey(cdpId, 'contributions:v2'),
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
-        const raw = await this.readTable<CdpCompanyContributionsRow>(
-          'CDP_COMPANY_CONTRIBUTIONS',
-          'project_slug, project_name, repository_path, source, contributors, code_activities, commits, last_activity_date',
-          cdpId,
-          'ORDER BY code_activities DESC, project_name, repository_path'
-        );
-        return raw.flatMap((row) =>
-          row.PROJECT_SLUG
-            ? [
-                {
-                  projectSlug: row.PROJECT_SLUG,
-                  projectName: row.PROJECT_NAME?.trim() || row.PROJECT_SLUG,
-                  repositoryPath: row.REPOSITORY_PATH?.trim() || null,
-                  source: row.SOURCE?.trim() || null,
-                  contributors: Number(row.CONTRIBUTORS ?? 0),
-                  codeActivities: Number(row.CODE_ACTIVITIES ?? 0),
-                  commits: Number(row.COMMITS ?? 0),
-                  lastActivityDate: toIsoDate(row.LAST_ACTIVITY_DATE),
-                },
-              ]
-            : []
-        );
+        try {
+          return {
+            rows: await this.selectContributions(
+              cdpId,
+              'project_slug, project_name, is_lf_project, repository_path, source, code_activities, first_activity_date, last_activity_date'
+            ),
+          };
+        } catch (error) {
+          if (!isInvalidIdentifierError(error, 'IS_LF_PROJECT')) throw error;
+          // Until the warehouse build adds IS_LF_PROJECT and FIRST_ACTIVITY_DATE the table holds LF projects only: read it with
+          // both unknown (so each row needs `project#viewer`, and the first date shows as unavailable) and never store it, so
+          // the first read after the build serves the new rows.
+          logger.warning(undefined, 'get_cdp_company_section', 'IS_LF_PROJECT is not in the warehouse yet; reading LF projects only, uncached', { err: error });
+          return {
+            rows: await this.selectContributions(
+              cdpId,
+              'project_slug, project_name, NULL AS is_lf_project, repository_path, source, code_activities, NULL AS first_activity_date, last_activity_date'
+            ),
+            withoutNewColumns: true,
+          };
+        }
       },
-      (value) => Array.isArray(value)
+      (value) => typeof value === 'object' && value !== null && 'rows' in value && Array.isArray(value.rows) && value.rows.every(isCachedContributionRow),
+      (value) => !value.withoutNewColumns
     );
 
-    let viewable: Set<string>;
+    let access: { viewable: Set<string>; unresolved: Set<string> };
     try {
-      viewable = await this.viewableProjectSlugs(req, [...new Set(rows.map((row) => row.projectSlug))]);
+      access = await this.projectViewAccess(req, [...new Set(rows.map((row) => row.projectSlug))]);
     } catch (error) {
       logger.warning(req, 'get_cdp_company_section', 'Contributions viewer check failed; CDP Contributions cannot be verified', { err: error });
       return refused(503, CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY, 'could_not_verify');
@@ -306,17 +309,45 @@ export class CdpCompanyService {
 
     return okSection({
       rows: rows
-        .filter((row) => viewable.has(row.projectSlug))
-        .map(({ projectName, repositoryPath, source, contributors, codeActivities, commits, lastActivityDate }) => ({
+        .filter((row) => access.viewable.has(row.projectSlug) || (row.isLfProject === false && access.unresolved.has(row.projectSlug)))
+        .map(({ projectName, repositoryPath, source, codeActivities, firstActivityDate, lastActivityDate }) => ({
           projectName,
           repositoryPath,
           source,
-          contributors,
           codeActivities,
-          commits,
+          firstActivityDate,
           lastActivityDate,
         })),
     });
+  }
+
+  /** The company's contributions rows, unfiltered and in display order; rows without a project slug are dropped. A missing table throws. */
+  private async selectContributions(cdpId: string, columns: string): Promise<CdpCompanyCachedContributionRow[]> {
+    const raw = await this.readTable<CdpCompanyContributionsRow>(
+      'CDP_COMPANY_CONTRIBUTIONS',
+      columns,
+      cdpId,
+      'ORDER BY code_activities DESC, project_name, repository_path',
+      {
+        expectInvalidIdentifier: 'IS_LF_PROJECT',
+      }
+    );
+    return raw.flatMap((row) =>
+      row.PROJECT_SLUG
+        ? [
+            {
+              projectSlug: row.PROJECT_SLUG,
+              isLfProject: typeof row.IS_LF_PROJECT === 'boolean' ? row.IS_LF_PROJECT : null,
+              projectName: row.PROJECT_NAME?.trim() || row.PROJECT_SLUG,
+              repositoryPath: row.REPOSITORY_PATH?.trim() || null,
+              source: row.SOURCE?.trim() || null,
+              codeActivities: Number(row.CODE_ACTIVITIES ?? 0),
+              firstActivityDate: toIsoDate(row.FIRST_ACTIVITY_DATE),
+              lastActivityDate: toIsoDate(row.LAST_ACTIVITY_DATE),
+            },
+          ]
+        : []
+    );
   }
 
   /**
@@ -521,4 +552,18 @@ function isProfileCacheEntry(value: unknown): boolean {
     return !!profile && typeof profile.name === 'string' && typeof profile.isSearchable === 'boolean' && typeof profile.isSmallGroup === 'boolean';
   }
   return false;
+}
+
+/** The shape of one cached contributions row; an entry cached under another shape is read again from the warehouse. */
+function isCachedContributionRow(row: unknown): row is CdpCompanyCachedContributionRow {
+  if (typeof row !== 'object' || row === null) return false;
+  const r = row as Record<string, unknown>;
+  return (
+    typeof r['projectSlug'] === 'string' &&
+    (r['isLfProject'] === null || typeof r['isLfProject'] === 'boolean') &&
+    typeof r['projectName'] === 'string' &&
+    typeof r['codeActivities'] === 'number' &&
+    (r['firstActivityDate'] === null || typeof r['firstActivityDate'] === 'string') &&
+    (r['lastActivityDate'] === null || typeof r['lastActivityDate'] === 'string')
+  );
 }

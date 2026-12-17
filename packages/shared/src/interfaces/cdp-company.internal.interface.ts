@@ -84,14 +84,15 @@ export interface CdpProjectsRow extends OrgLensProjectRowColumns {
 
 /** One `CDP_COMPANY_CONTRIBUTIONS` row. Counts and labels only: no member id. */
 export interface CdpCompanyContributionsRow {
-  PROJECT_ID: string | null;
   PROJECT_SLUG: string | null;
   PROJECT_NAME: string | null;
+  /** TRUE for an LF project, FALSE for one the Projects table lists outside the LF; NULL until the warehouse build adds the column. */
+  IS_LF_PROJECT: boolean | null;
   REPOSITORY_PATH: string | null;
   SOURCE: string | null;
-  CONTRIBUTORS: number | null;
   CODE_ACTIVITIES: number | null;
-  COMMITS: number | null;
+  /** NULL until the warehouse build adds the column. */
+  FIRST_ACTIVITY_DATE: string | Date | null;
   LAST_ACTIVITY_DATE: string | Date | null;
 }
 
@@ -146,15 +147,16 @@ export interface CdpCompanyCachedProfile {
   hasActivity730d: boolean;
 }
 
-/** One cached contributions row: unfiltered, with the slug the per-caller viewer check needs. */
+/** One cached contributions row: unfiltered, with the slug and LF flag the per-caller viewer check needs. Neither reaches the wire. */
 export interface CdpCompanyCachedContributionRow {
   projectSlug: string;
+  /** False for a project outside the LF; null when the warehouse does not say (needs `project#viewer`, like an LF project). */
+  isLfProject: boolean | null;
   projectName: string;
   repositoryPath: string | null;
   source: string | null;
-  contributors: number;
   codeActivities: number;
-  commits: number;
+  firstActivityDate: string | null;
   lastActivityDate: string | null;
 }
 

@@ -4,7 +4,7 @@ description: How to read the Code Contributions page for the selected company â€
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, code-contributions, contributions, commits, repositories, time-range, team-members, company-scope, roll-up, company-family]
-last_updated: 2026-11-30
+last_updated: 2026-12-17
 intercom_collection: Company
 ---
 
@@ -126,6 +126,12 @@ For a company family, commits, repositories and **Company scope** count across t
 A **Company** filter, next to the search, narrows the cards, both tabs and the sentence under the cards to one company of the family. It starts on **All Companies**. It is kept in the page address (`?company=`), and **Clear filters** resets it with the other filters. A company that is not in the family is removed from the address, and the page shows every company.
 
 If some of the family's companies are left out, a notice under the page heading says so. It reads **Some companies in this family are not included because you do not have access to them.** when you cannot open some of them, and **This family's companies could not all be loaded, so these figures may be incomplete.** when they could not all be loaded.
+
+## What does Code Contributions show for a CDP company?
+
+A CDP company is a company seen in open source activity that has no company account (see [CDP companies](../cdp-companies/)). Only LF staff can open one, at `/company/<CDP id>/contributions`. Its page is the **Repositories** table described above, with the same columns, **Project**, **Repository**, **Source**, **Code contributions**, **First contribution** and **Last contribution**, and the same page sizes of 10, 25 or 50. The counts and the last contribution cover the last 2 years, LF and non-LF projects. The first contribution is the company's first contribution in that repository over all time, so it can be older than 2 years.
+
+It is a counts-only page: no filters, cards or **Commits** tab, and no contributor is named. A Linux Foundation project appears only if you can view it. A repository the company has not contributed to in the last 2 years is not listed. When the first contribution date is not available, the cell shows a dash, never a date or a zero.
 
 ## Why is Code Contributions empty, or why did it fail to load?
 

@@ -97,16 +97,16 @@ export interface CdpCompanyProfile {
   lastActiveMonth: string | null;
 }
 
-/** Contributions section: LF-project code activity per repository over the last 2 years, counts only. */
+/** Contributions section: code activity per repository, LF and non-LF projects, over the last 2 years, counts only. */
 export interface CdpCompanyContributionRow {
   projectName: string;
   /** NULL for a counted activity with no repository. */
   repositoryPath: string | null;
   /** github, gitlab, gerrit or git; NULL without a repository. */
   source: string | null;
-  contributors: number;
   codeActivities: number;
-  commits: number;
+  /** `YYYY-MM-DD`: the company's first counted activity in the repository over all time, not only the last 2 years; null when the warehouse has no date. */
+  firstActivityDate: string | null;
   /** `YYYY-MM-DD`; null when the warehouse has no date. */
   lastActivityDate: string | null;
 }
