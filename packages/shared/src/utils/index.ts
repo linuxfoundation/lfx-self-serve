@@ -230,6 +230,7 @@ export * from './campaign-linkedin-video-form.utils';
 export * from './campaign-linkedin-target-cost.utils';
 export * from './campaign-linkedin-image.utils';
 export * from './campaign-linkedin-draft.utils';
+export * from './campaign-linkedin-audience.utils';
 export * from './campaign-google-assets.utils';
 export * from './campaign-google-conversion-actions.utils';
 export * from './campaign-google-user-lists.utils';
