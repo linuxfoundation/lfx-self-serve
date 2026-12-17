@@ -384,7 +384,7 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       expect(query('project-github-repo-locked-synthetic-org/free')).toBeNull();
     });
 
-    it('disables a repository the app can no longer reach and tags it', async () => {
+    it('tags a repository the app can no longer reach, leaving its switch only to turn enforcement off', async () => {
       const gone = repo({
         repositoryId: 'r-gone',
         githubId: '',
@@ -394,9 +394,11 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
         ownership: 'this-project',
         claGroupId: CLA_GROUP_ID,
       });
-      const { query, toggle } = await render(organization({ repositories: [gone] }));
+      const lost = repo({ githubId: '', name: 'synthetic-org/lost', reachable: false });
+      const { query, toggle } = await render(organization({ repositories: [gone, lost] }));
 
-      expect(toggle('synthetic-org/gone')?.disabled).toBe(true);
+      expect(toggle('synthetic-org/gone')?.disabled).toBe(false);
+      expect(toggle('synthetic-org/lost')?.disabled).toBe(true);
       expect(query('project-github-repo-status-synthetic-org/gone')?.textContent?.trim()).toBe(PROJECT_GITHUB_REPO_COPY.unreachable);
     });
 
