@@ -3,7 +3,7 @@
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, NavigationStart, Router } from '@angular/router';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import type { Committee, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
 import { CommitteeJoinApplicationSessionService } from '@services/committee-join-application-session.service';
@@ -24,7 +24,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { VoteService } from '@services/vote.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, EMPTY, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupDetailComponent } from './group-detail.component';
@@ -45,6 +45,7 @@ describe('GroupDetailComponent', () => {
   let deleteCommittee: ReturnType<typeof vi.fn>;
   let navigate: ReturnType<typeof vi.fn>;
   let showToast: ReturnType<typeof vi.fn>;
+  let routerEvents: Subject<unknown>;
 
   const base = {
     uid: 'group-1',
@@ -68,6 +69,7 @@ describe('GroupDetailComponent', () => {
     deleteCommittee = vi.fn(() => of(undefined));
     navigate = vi.fn(() => Promise.resolve(true));
     showToast = vi.fn();
+    routerEvents = new Subject<unknown>();
 
     TestBed.configureTestingModule({
       providers: [
@@ -80,7 +82,7 @@ describe('GroupDetailComponent', () => {
           provide: Router,
           useValue: {
             url: '/groups/group-1',
-            events: EMPTY,
+            events: routerEvents,
             navigate,
             getCurrentNavigation: vi.fn(() => null),
             parseUrl: vi.fn(() => ({ queryParams: {} })),
@@ -189,6 +191,20 @@ describe('GroupDetailComponent', () => {
     page.delete();
 
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error', message: 'Unable to Delete' }));
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('lets a delete finish without navigating once the viewer has moved on', () => {
+    const result = new Subject<void>();
+    deleteCommittee.mockReturnValue(result);
+    const page = state(create({ writer: true }));
+
+    page.deleteName.set('Technical Steering');
+    page.delete();
+    routerEvents.next(new NavigationStart(1, '/groups/group-2'));
+    result.next();
+
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Group deleted' }));
     expect(navigate).not.toHaveBeenCalled();
   });
 });
