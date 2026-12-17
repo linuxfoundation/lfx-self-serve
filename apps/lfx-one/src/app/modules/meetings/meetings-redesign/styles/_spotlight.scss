@@ -1,0 +1,62 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+// Card layouts inside a `meeting-spotlight` container, such as the group page Activity tab.
+// Plain CSS: the layouts re-place the cards' own children (display: contents), which utilities can't target from outside.
+// Side by side, the actions sit at the bottom of each card.
+@container meeting-spotlight (min-width: 721px) {
+  // Two buttons tall on both cards, so Join lines up with Recording whatever follows them.
+  .spot-actions {
+    min-height: 72px;
+    margin-top: auto;
+  }
+}
+
+// Stacked: the date tile sits left of the details, with the menu on the right.
+@container meeting-spotlight (max-width: 720px) {
+  .spot-card {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    column-gap: 14px;
+
+    > :not(.spot-head):not(.spot-details) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .spot-head {
+    display: contents;
+  }
+
+  .spot-tile {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .spot-menu {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: start;
+  }
+
+  .spot-details {
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 0;
+  }
+}
+
+// Narrow: the date tile goes back above the details.
+@container meeting-spotlight (max-width: 520px) {
+  .spot-card {
+    display: flex;
+  }
+
+  .spot-head {
+    display: flex;
+  }
+
+  .spot-details {
+    margin-top: -8px;
+  }
+}

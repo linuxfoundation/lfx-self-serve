@@ -34,6 +34,7 @@ interface GroupDetailState {
   typeBadge: () => GroupDetailTypeBadge | null;
   roleTooltipText: () => string;
   hasMenu: () => boolean;
+  showMeetingSpotlight: () => boolean;
   canLeave: () => boolean;
   deleteName: { set: (value: string) => void };
   delete: () => void;
@@ -135,7 +136,15 @@ describe('GroupDetailComponent', () => {
         { provide: DocumentService, useValue: { getCommitteeDocumentCount: vi.fn(() => of(3)) } },
         { provide: MessageService, useValue: { add: vi.fn(), clear: vi.fn() } },
         { provide: DialogService, useValue: { open: openDialog } },
-        { provide: UserService, useValue: { user: signal(null), viewerUsername: signal<string | null>('viewer'), impersonating: signal(false) } },
+        {
+          provide: UserService,
+          useValue: {
+            user: signal(null),
+            viewerUsername: signal<string | null>('viewer'),
+            meetingsRefresh$: new Subject<void>(),
+            impersonating: signal(false),
+          },
+        },
         { provide: LensService, useValue: { activeLens: signal('project'), setLens: vi.fn() } },
         { provide: ProjectContextService, useValue: { setProject: vi.fn(), setFoundation: vi.fn(), activeContext: signal(null) } },
         { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
@@ -184,6 +193,12 @@ describe('GroupDetailComponent', () => {
     expect(state(create()).hasMenu()).toBe(true);
     expect(state(create({ my_role: undefined })).hasMenu()).toBe(false);
     expect(state(create({ my_role: undefined, writer: true })).hasMenu()).toBe(true);
+  });
+
+  it('shows the meeting cards to members, and to visitors only on a public calendar', () => {
+    expect(state(create()).showMeetingSpotlight()).toBe(true);
+    expect(state(create({ my_role: undefined })).showMeetingSpotlight()).toBe(false);
+    expect(state(create({ my_role: undefined, calendar: { public: true } })).showMeetingSpotlight()).toBe(true);
   });
 
   it('deletes only once the typed name matches, then goes back to the list', () => {

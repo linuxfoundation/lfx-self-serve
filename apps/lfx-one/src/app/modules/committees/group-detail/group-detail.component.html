@@ -260,6 +260,9 @@
           data-testid="group-detail-panel">
           @switch (activeTab()) {
             @case ('overview') {
+              @if (showMeetingSpotlight()) {
+                <lfx-group-meeting-spotlight class="mb-[18px] mt-[12px]" [committee]="group" data-testid="group-detail-meeting-spotlight" />
+              }
               <lfx-committee-overview
                 [committee]="group"
                 [members]="members()"
