@@ -231,6 +231,9 @@ describe('GroupMembersComponent', () => {
     page.invitePage.set(1);
     expect(page.invitePageRows()).toHaveLength(2);
 
+    fixture.componentRef.setInput('committee', { ...VOTING_GROUP });
+    expect(page.invitePageRows()).toHaveLength(2);
+
     fixture.componentRef.setInput('committee', { ...VOTING_GROUP, uid: 'committee-2' });
     expect(page.invitePageRows()).toHaveLength(10);
   });

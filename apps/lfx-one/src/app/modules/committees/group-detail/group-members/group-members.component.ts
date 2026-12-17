@@ -105,8 +105,10 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
     { value: 'pending', label: 'Pending', count: this.invitesLoading() ? undefined : this.invites().length },
   ]);
   protected readonly inviteRows: Signal<GroupInviteRow[]> = this.initInviteRows();
+  /** The shown group's uid; a refresh of the same group doesn't change it, so pages stay put. */
+  private readonly groupUid: Signal<string | undefined> = computed(() => this.committee()?.uid);
   /** Back to the first page when another group loads. */
-  protected readonly invitePage = linkedSignal({ source: () => this.committee()?.uid, computation: () => 0 });
+  protected readonly invitePage = linkedSignal({ source: () => this.groupUid(), computation: () => 0 });
   protected readonly invitePageRows: Signal<GroupInviteRow[]> = computed(() => {
     const rows = this.inviteRows();
     const last = Math.max(0, Math.ceil(rows.length / this.pageSize) - 1);
@@ -122,7 +124,7 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
   /** Back to the first page whenever the group, view, search, filters, period or sort change. */
   protected readonly page = linkedSignal({
     source: () => [
-      this.committee()?.uid,
+      this.groupUid(),
       this.memberFilterChip(),
       this.searchTerm(),
       this.roleFilter(),
