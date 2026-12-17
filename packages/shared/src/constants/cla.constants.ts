@@ -1096,6 +1096,7 @@ export const PROJECT_CLA_ERROR_CODES = {
   notFound: 'EASYCLA_NOT_FOUND',
   rejected: 'EASYCLA_REJECTED',
   unavailable: 'EASYCLA_UNAVAILABLE',
+  orgHasEnforcedRepositories: 'EASYCLA_ORG_HAS_ENFORCED_REPOSITORIES',
 } as const;
 
 export const PROJECT_CLA_ERROR_MESSAGES = {
@@ -1256,4 +1257,76 @@ export const PROJECT_GITHUB_ORG_COPY = {
   cancel: 'Cancel',
   done: "I'm Done Installing",
   opensInNewTab: '(opens in a new tab)',
+} as const;
+
+/** Most GitHub repositories one enforce request may carry. */
+export const GITHUB_REPOSITORY_ENFORCE_MAX = 500;
+
+export const PROJECT_GITHUB_REPOS_PAGE_SIZE = 20;
+
+export const PROJECT_GITHUB_REPO_COPY = {
+  organizationsLabel: 'GitHub organizations',
+  notInstalledTitle: 'The GitHub app is not installed.',
+  notInstalledDetail:
+    'Install the EasyCLA GitHub App on this organization to see its repositories and enforce CLA checks. Only an owner of the GitHub organization can install it.',
+  enforceHint:
+    'Turn on Enforce CLA to require a signed CLA on pull requests to a repository. With Enable Branch Protection on, CLA checks also apply to repository administrators, on the default branch only.',
+  autoEnableChip: 'Auto Enable New Repositories',
+  branchProtectionChip: 'Branch Protection',
+  on: 'On',
+  off: 'Off',
+  onForGroup: 'On for',
+  additionalSettings: 'Additional settings',
+  configure: 'Configure GitHub EasyCLA App',
+  disassociate: 'Disassociate GitHub organization',
+  repositoryColumn: 'Repository',
+  statusColumn: 'Status',
+  enforceColumn: 'Enforce CLA',
+  enforceAllLabel: 'Enforce CLA on all repositories',
+  enforceFor: 'Enforce CLA on',
+  connected: 'Connected',
+  unreachable: "Can't reach",
+  unreachableDetail: 'The EasyCLA GitHub App can no longer reach this repository. It may have been moved, deleted, or removed from the app.',
+  noRepositories: 'This organization does not have any repositories associated to it',
+  lockedOtherProjectEnforced: 'CLA already enforced by another project.',
+  lockedOtherProjectLinked: 'This repository is linked to another project in EasyCLA.',
+  lockedOtherClaGroup: 'CLA is enforced on this repository by another CLA Group.',
+  enforceTitle: 'Enforce CLA',
+  unenforceTitle: 'Unenforce CLA',
+  enforcePrompt: 'Require a signed CLA for pull requests to',
+  unenforcePrompt: 'Stop requiring a signed CLA for pull requests to',
+  enforceAllTitle: 'Enforce CLA on all repositories',
+  unenforceAllTitle: 'Unenforce CLA on all repositories',
+  allPromptPrefix: 'This applies to every repository in',
+  allPromptSuffix: "that isn't enforced by another project or CLA Group.",
+  cancel: 'Cancel',
+  enforced: 'CLA enforced.',
+  unenforced: 'CLA no longer enforced.',
+  enforceFailed: 'CLA could not be enforced. Please try again.',
+  unenforceFailed: 'CLA enforcement could not be removed. Please try again.',
+  unenforcedPartPrefix: 'CLA enforcement was removed from',
+  unenforcedPartOf: 'of',
+  unenforcedPartSuffix: 'repositories before an error. Please try again.',
+  disassociateTitle: 'Disassociate',
+  disassociatePrompt: 'Disassociate',
+  disassociateFrom: 'from',
+  disassociateConsequence: 'Its repositories will no longer be protected by EasyCLA.',
+  disassociateBlocked: 'Unenforce CLA on all repositories in this organization before disassociating it.',
+  disassociateBlockedOtherProject: 'Some are enforced by another project, which has to unenforce them first.',
+  disassociateOk: 'OK',
+  disassociated: 'GitHub organization disassociated.',
+  disassociateFailed: 'The GitHub organization could not be disassociated. Please try again.',
+  configureTitle: 'Confirm redirect to GitHub',
+  configurePrompt: "You'll leave LFX Self Serve to change which repositories the EasyCLA GitHub App can access.",
+  configureOwnerNote: 'Only an owner of the organization can make changes. If you are not an owner, GitHub shows a 404 page.',
+  configureContinue: 'Continue to GitHub',
+  settingsTitle: 'Manage Organization',
+  autoEnableLabel: 'Auto Enable New Repositories',
+  autoEnableDetail: 'Any new repository that is added will be automatically under CLA check.',
+  branchProtectionLabel: 'Enable Branch Protection',
+  branchProtectionDetail:
+    'By default, a repository administrator can bypass CLA checks. Enabling branch protection will enforce CLA checks on a branch for all committers, including administrators. Applies to the default branch only.',
+  save: 'Save Changes',
+  saved: 'Organization settings saved.',
+  saveFailed: 'The organization settings could not be saved. Please try again.',
 } as const;
