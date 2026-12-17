@@ -15,6 +15,10 @@ const {
   getClaGroupDetail,
   listGithubOrganizations,
   addGithubOrganization,
+  enforceGithubRepositories,
+  unenforceGithubRepository,
+  updateGithubOrganizationConfig,
+  disassociateGithubOrganization,
   isImpersonating,
   getEffectiveUsername,
   getEffectiveEmail,
@@ -27,6 +31,10 @@ const {
   getClaGroupDetail: vi.fn(),
   listGithubOrganizations: vi.fn(),
   addGithubOrganization: vi.fn(),
+  enforceGithubRepositories: vi.fn(),
+  unenforceGithubRepository: vi.fn(),
+  updateGithubOrganizationConfig: vi.fn(),
+  disassociateGithubOrganization: vi.fn(),
   isImpersonating: vi.fn(),
   getEffectiveUsername: vi.fn(),
   getEffectiveEmail: vi.fn(),
@@ -42,6 +50,10 @@ vi.mock('../services/project-cla.service', () => ({
     public getClaGroupDetail = getClaGroupDetail;
     public listGithubOrganizations = listGithubOrganizations;
     public addGithubOrganization = addGithubOrganization;
+    public enforceGithubRepositories = enforceGithubRepositories;
+    public unenforceGithubRepository = unenforceGithubRepository;
+    public updateGithubOrganizationConfig = updateGithubOrganizationConfig;
+    public disassociateGithubOrganization = disassociateGithubOrganization;
   },
 }));
 vi.mock('../services/project-cla-access.service', () => ({
@@ -97,9 +109,15 @@ const ORGANIZATION: ProjectGithubOrganization = {
   installed: false,
   connectionStatus: 'no_connection',
   autoEnabled: false,
+  autoEnabledClaGroupId: '',
+  autoEnabledClaGroupName: '',
   branchProtectionEnabled: false,
   repositoryCount: 0,
+  configureUrl: null,
+  repositories: [],
 };
+
+const REPOSITORY_ID = '00000000-0000-4000-8000-0000000000f1';
 
 const ACCESS: ProjectClaAccess = {
   projectUid: PROJECT_UID,
@@ -149,6 +167,10 @@ describe('project lens EasyCLA routes (#6709)', () => {
     getAccess.mockResolvedValue(ACCESS);
     listGithubOrganizations.mockResolvedValue([ORGANIZATION]);
     addGithubOrganization.mockResolvedValue(ORGANIZATION);
+    enforceGithubRepositories.mockResolvedValue(undefined);
+    unenforceGithubRepository.mockResolvedValue(undefined);
+    updateGithubOrganizationConfig.mockResolvedValue(undefined);
+    disassociateGithubOrganization.mockResolvedValue(undefined);
   });
 
   describe('feature flag (#6710)', () => {
@@ -291,6 +313,10 @@ describe('project lens EasyCLA routes (#6709)', () => {
         [method, '/cla-groups'],
         [method, `/cla-groups/${GROUP_ID}`],
         [method, '/github/organizations'],
+        [method, '/github/organizations/synthetic-org'],
+        [method, `/github/repositories/${REPOSITORY_ID}`],
+        [method, `/cla-groups/${GROUP_ID}/github/repositories`],
+        [method, `/cla-groups/${GROUP_ID}/github/organizations/synthetic-org/config`],
       ])
     )('refuses %s %s before the project lookup', async (method, path) => {
       const { status, body } = await call(path, method, PROJECT_UID, { organizationName: 'synthetic-org' });
@@ -414,6 +440,105 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
       expect(status).toBe(409);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.rejected);
+    });
+  });
+
+  describe('GitHub repositories and organization writes (#6711)', () => {
+    it('enforces repositories for the canonical CLA Group id, deduplicating the ids', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID.toUpperCase()}/github/repositories`, 'POST', PROJECT_UID, {
+        organizationName: ' synthetic-org ',
+        githubIds: ['101', '102', '101'],
+      });
+
+      expect(status).toBe(204);
+      expect(enforceGithubRepositories).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, 'synthetic-org', ['101', '102']);
+    });
+
+    it.each([
+      ['no ids', { organizationName: 'synthetic-org', githubIds: [] }],
+      ['ids that are not a list', { organizationName: 'synthetic-org', githubIds: '101' }],
+      ['an id that is not digits', { organizationName: 'synthetic-org', githubIds: ['101', 'abc'] }],
+      ['a numeric id', { organizationName: 'synthetic-org', githubIds: [101] }],
+      ['too many ids', { organizationName: 'synthetic-org', githubIds: Array.from({ length: 501 }, (_, index) => String(index + 1)) }],
+      ['a name GitHub would refuse', { organizationName: '-bad-', githubIds: ['101'] }],
+    ])('rejects an enforce with %s without asking EasyCLA', async (_case, payload) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/github/repositories`, 'POST', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(enforceGithubRepositories).not.toHaveBeenCalled();
+    });
+
+    it('refuses to enforce for a CLA Group of another project', async () => {
+      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
+
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}/github/repositories`, 'POST', PROJECT_UID, {
+        organizationName: 'synthetic-org',
+        githubIds: ['101'],
+      });
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.claGroupNotInProject);
+      expect(enforceGithubRepositories).not.toHaveBeenCalled();
+    });
+
+    it('unenforces a repository by its EasyCLA id', async () => {
+      const { status } = await call(`/github/repositories/${REPOSITORY_ID}`, 'DELETE');
+
+      expect(status).toBe(204);
+      expect(unenforceGithubRepository).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, REPOSITORY_ID);
+    });
+
+    it('rejects a repository id that is not a UUID without asking EasyCLA', async () => {
+      const { status } = await call('/github/repositories/not-a-uuid', 'DELETE');
+
+      expect(status).toBe(400);
+      expect(unenforceGithubRepository).not.toHaveBeenCalled();
+    });
+
+    it('saves organization settings for the CLA Group', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/github/organizations/synthetic-org/config`, 'PUT', PROJECT_UID, {
+        autoEnabled: true,
+        branchProtectionEnabled: false,
+      });
+
+      expect(status).toBe(204);
+      expect(updateGithubOrganizationConfig).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, 'synthetic-org', {
+        autoEnabled: true,
+        branchProtectionEnabled: false,
+      });
+    });
+
+    it.each([
+      ['a missing flag', { autoEnabled: true }],
+      ['a string flag', { autoEnabled: 'true', branchProtectionEnabled: false }],
+    ])('rejects settings with %s without asking EasyCLA', async (_case, payload) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/github/organizations/synthetic-org/config`, 'PUT', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(updateGithubOrganizationConfig).not.toHaveBeenCalled();
+    });
+
+    it('disassociates an organization', async () => {
+      const { status } = await call('/github/organizations/synthetic-org', 'DELETE');
+
+      expect(status).toBe(204);
+      expect(disassociateGithubOrganization).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, 'synthetic-org');
+    });
+
+    it('rejects an organization name GitHub would refuse without asking EasyCLA', async () => {
+      const { status } = await call('/github/organizations/bad--name', 'DELETE');
+
+      expect(status).toBe(400);
+      expect(disassociateGithubOrganization).not.toHaveBeenCalled();
+    });
+
+    it('relays the refusal while repositories are still enforced', async () => {
+      disassociateGithubOrganization.mockRejectedValue(new MicroserviceError('enforced', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories));
+
+      const { status, body } = await call('/github/organizations/synthetic-org', 'DELETE');
+
+      expect(status).toBe(409);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories);
     });
   });
 });

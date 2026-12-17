@@ -143,6 +143,46 @@ describe('ProjectEasyclaService', () => {
     expect(request.body).toEqual({ organizationName: 'synthetic-org' });
   });
 
+  it.each([
+    [
+      'enforces repositories for a CLA Group',
+      (service: ProjectEasyclaService) =>
+        service.enforceGithubRepositories('project/1 a', 'group/1', { organizationName: 'synthetic-org', githubIds: ['101'] }),
+      '/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/github/repositories',
+      'POST',
+      { organizationName: 'synthetic-org', githubIds: ['101'] },
+    ],
+    [
+      'unenforces a repository',
+      (service: ProjectEasyclaService) => service.unenforceGithubRepository('project/1 a', 'repo/1'),
+      '/api/projects/project%2F1%20a/easycla/github/repositories/repo%2F1',
+      'DELETE',
+      null,
+    ],
+    [
+      'saves organization settings',
+      (service: ProjectEasyclaService) =>
+        service.updateGithubOrganizationConfig('project/1 a', 'group/1', 'synthetic-org', { autoEnabled: true, branchProtectionEnabled: false }),
+      '/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/github/organizations/synthetic-org/config',
+      'PUT',
+      { autoEnabled: true, branchProtectionEnabled: false },
+    ],
+    [
+      'disassociates an organization',
+      (service: ProjectEasyclaService) => service.disassociateGithubOrganization('project/1 a', 'synthetic-org'),
+      '/api/projects/project%2F1%20a/easycla/github/organizations/synthetic-org',
+      'DELETE',
+      null,
+    ],
+  ] as const)('%s (#6711)', (_label, act, url, method, body) => {
+    const service = setUp();
+    act(service).subscribe();
+
+    const request = http.expectOne(url).request;
+    expect(request.method).toBe(method);
+    expect(request.body).toEqual(body);
+  });
+
   describe('menuEntryVisible', () => {
     it('is true for an Active project when ACS allows cla_group:view', () => {
       const service = setUp();

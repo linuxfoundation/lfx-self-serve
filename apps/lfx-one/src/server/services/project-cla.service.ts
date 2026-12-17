@@ -8,8 +8,11 @@ import type {
   ProjectClaGroupProject,
   ProjectGithubConnectionStatus,
   ProjectGithubOrganization,
+  ProjectGithubOrganizationConfig,
+  ProjectGithubRepository,
+  ProjectGithubRepositoryOwnership,
 } from '@lfx-one/shared/interfaces';
-import { isHttpsUrl } from '@lfx-one/shared/utils';
+import { githubOrgDisassociateBlock, isHttpsUrl } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
 import type {
@@ -19,6 +22,7 @@ import type {
   EasyClaGroupSummaryList,
   EasyClaProjectGithubOrganization,
   EasyClaProjectGithubOrganizationList,
+  EasyClaProjectGithubRepository,
   EasyClaTemplate,
 } from '../types/cla.types';
 import { PROJECT_CLA_RELAYED_REJECTION_STATUSES } from '../constants';
@@ -86,15 +90,45 @@ function toGithubConnectionStatus(status: string | undefined): ProjectGithubConn
   return GITHUB_CONNECTION_STATUSES.find((known) => known === status) ?? 'no_connection';
 }
 
-export function toProjectGithubOrganization(org: EasyClaProjectGithubOrganization): ProjectGithubOrganization {
+function toRepositoryOwnership(repositoryProjectSfid: string | undefined, projectSfid: string): ProjectGithubRepositoryOwnership {
+  if (!repositoryProjectSfid) return 'available';
+  return repositoryProjectSfid === projectSfid ? 'this-project' : 'other-project';
+}
+
+export function toProjectGithubRepository(repository: EasyClaProjectGithubRepository, projectSfid: string): ProjectGithubRepository {
+  const ownership = toRepositoryOwnership(repository.project_id, projectSfid);
+  const githubId = repository.repository_github_id ?? 0;
+  return {
+    repositoryId: repository.repository_id ?? '',
+    githubId: Number.isSafeInteger(githubId) && githubId > 0 ? String(githubId) : '',
+    name: repository.repository_name ?? '',
+    enforced: repository.enabled ?? false,
+    reachable: repository.connection_status !== 'connection_failure',
+    ownership,
+    claGroupId: ownership === 'this-project' && repository.cla_group_id ? repository.cla_group_id : null,
+  };
+}
+
+export function toGithubConfigureUrl(url: string | null | undefined): string | null {
+  if (!url || !isHttpsUrl(url)) return null;
+  const parsed = new URL(url);
+  return parsed.hostname === 'github.com' ? parsed.toString() : null;
+}
+
+export function toProjectGithubOrganization(org: EasyClaProjectGithubOrganization, projectSfid: string): ProjectGithubOrganization {
   const connectionStatus = toGithubConnectionStatus(org.connection_status);
+  const repositories = (org.repositories ?? []).map((repository) => toProjectGithubRepository(repository, projectSfid));
   return {
     organizationName: org.github_organization_name ?? '',
     installed: connectionStatus !== 'no_connection',
     connectionStatus,
     autoEnabled: org.auto_enabled ?? false,
+    autoEnabledClaGroupId: org.autoEnableCLAGroupID ?? '',
+    autoEnabledClaGroupName: org.autoEnabledCLAGroupName ?? '',
     branchProtectionEnabled: org.branchProtectionEnabled ?? false,
-    repositoryCount: org.repositories?.length ?? 0,
+    repositoryCount: repositories.length,
+    configureUrl: toGithubConfigureUrl(org.installationURL),
+    repositories,
   };
 }
 
@@ -122,8 +156,12 @@ function isWellFormedGithubOrganizationList(upstream: unknown): upstream is Easy
     if (!isRecord(org)) return false;
     if (typeof org['github_organization_name'] !== 'string' || org['github_organization_name'] === '') return false;
     const repositories = org['repositories'];
-    return repositories === undefined || repositories === null || Array.isArray(repositories);
+    return repositories === undefined || repositories === null || (Array.isArray(repositories) && repositories.every(isWellFormedGithubRepository));
   });
+}
+
+function isWellFormedGithubRepository(repository: unknown): boolean {
+  return isRecord(repository) && typeof repository['repository_name'] === 'string' && repository['repository_name'] !== '';
 }
 
 export class ProjectClaService {
@@ -199,6 +237,7 @@ export class ProjectClaService {
         errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
         redactResponseBodyFromLogs: true,
         bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
       });
     } catch (error: unknown) {
       throw toProjectClaError(error, operation);
@@ -212,7 +251,7 @@ export class ProjectClaService {
       });
     }
 
-    return (upstream?.list ?? []).map(toProjectGithubOrganization);
+    return (upstream?.list ?? []).map((org) => toProjectGithubOrganization(org, projectSfid));
   }
 
   public async addGithubOrganization(req: Request, projectSfid: string, organizationName: string): Promise<ProjectGithubOrganization> {
@@ -238,13 +277,124 @@ export class ProjectClaService {
       installed,
       connectionStatus: installed ? 'connected' : 'no_connection',
       autoEnabled: upstream?.autoEnabled ?? false,
+      autoEnabledClaGroupId: '',
+      autoEnabledClaGroupName: '',
       branchProtectionEnabled: upstream?.branchProtectionEnabled ?? false,
       repositoryCount: 0,
+      configureUrl: null,
+      repositories: [],
     };
   }
 
+  public async enforceGithubRepositories(req: Request, projectSfid: string, claGroupId: string, organizationName: string, githubIds: string[]): Promise<void> {
+    await this.writeGithub(
+      req,
+      'enforce_project_github_repositories',
+      'Failed to enforce CLA on GitHub repositories',
+      `${this.githubProjectUrl(projectSfid)}/repositories`,
+      {
+        method: 'POST',
+        body: { github_organization_name: organizationName, cla_group_id: claGroupId, repository_github_ids: githubIds },
+      }
+    );
+  }
+
+  public async unenforceGithubRepository(req: Request, projectSfid: string, repositoryId: string): Promise<void> {
+    await this.writeGithub(
+      req,
+      'unenforce_project_github_repository',
+      'Failed to unenforce CLA on a GitHub repository',
+      `${this.githubProjectUrl(projectSfid)}/repositories/${encodeURIComponent(repositoryId)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  public async updateGithubOrganizationConfig(
+    req: Request,
+    projectSfid: string,
+    claGroupId: string,
+    organizationName: string,
+    config: ProjectGithubOrganizationConfig
+  ): Promise<void> {
+    const operation = 'update_project_github_organization_config';
+    const organization = await this.findGithubOrganization(req, projectSfid, organizationName, operation);
+    // Turning auto-enable on is what points it at this CLA Group. Saving other settings keeps the group it already has.
+    const autoEnabledClaGroupId = config.autoEnabled && !organization.autoEnabled ? claGroupId : organization.autoEnabledClaGroupId || claGroupId;
+    await this.writeGithub(
+      req,
+      operation,
+      'Failed to update GitHub organization settings',
+      `${this.githubOrganizationsUrl(projectSfid)}/${encodeURIComponent(organization.organizationName)}/config`,
+      {
+        method: 'PUT',
+        body: { autoEnabled: config.autoEnabled, autoEnabledClaGroupID: autoEnabledClaGroupId, branchProtectionEnabled: config.branchProtectionEnabled },
+      }
+    );
+  }
+
+  public async disassociateGithubOrganization(req: Request, projectSfid: string, organizationName: string): Promise<void> {
+    const operation = 'disassociate_project_github_organization';
+    const organization = await this.findGithubOrganization(req, projectSfid, organizationName, operation);
+    const block = githubOrgDisassociateBlock(organization.repositories);
+    if (block) {
+      throw new MicroserviceError('GitHub organization still has enforced repositories', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories, {
+        operation,
+        service: SERVICE,
+        clientMessage: block,
+      });
+    }
+
+    await this.writeGithub(
+      req,
+      operation,
+      'Failed to disassociate GitHub organization',
+      `${this.githubOrganizationsUrl(projectSfid)}/${encodeURIComponent(organization.organizationName)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  private async findGithubOrganization(req: Request, projectSfid: string, organizationName: string, operation: string): Promise<ProjectGithubOrganization> {
+    const lower = organizationName.toLowerCase();
+    const organization = (await this.listGithubOrganizations(req, projectSfid)).find((candidate) => candidate.organizationName.toLowerCase() === lower);
+    if (!organization) {
+      throw new ResourceNotFoundError('GitHub organization in this project', organizationName, {
+        operation,
+        service: SERVICE,
+        code: PROJECT_CLA_ERROR_CODES.notFound,
+      });
+    }
+    return organization;
+  }
+
+  private async writeGithub(
+    req: Request,
+    operation: string,
+    errorMessage: string,
+    url: string,
+    request: { method: 'POST' | 'PUT' | 'DELETE'; body?: unknown }
+  ): Promise<void> {
+    try {
+      await gatewayFetch<unknown>(req, url, {
+        operation,
+        service: SERVICE,
+        method: request.method,
+        body: request.body,
+        errorMessage,
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        acceptEmptyBody: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+  }
+
+  private githubProjectUrl(projectSfid: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/github`;
+  }
+
   private githubOrganizationsUrl(projectSfid: string): string {
-    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/github/organizations`;
+    return `${this.githubProjectUrl(projectSfid)}/organizations`;
   }
 
   private async getTemplateName(req: Request, templateId: string): Promise<string> {
