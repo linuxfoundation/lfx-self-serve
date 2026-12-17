@@ -395,7 +395,7 @@
                   Applied {{ application.created_at | date: 'MMM d, y' : 'UTC' }}
                 </span>
                 @if (application.message) {
-                  <p class="mt-[4px] line-clamp-3 whitespace-pre-line text-gray-700" data-testid="group-members-application-message">
+                  <p class="mt-[4px] whitespace-pre-line text-gray-700 [overflow-wrap:anywhere]" data-testid="group-members-application-message">
                     {{ application.message }}
                   </p>
                 }
