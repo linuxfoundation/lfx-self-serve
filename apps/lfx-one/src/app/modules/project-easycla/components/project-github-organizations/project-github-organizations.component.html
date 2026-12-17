@@ -75,14 +75,23 @@
           class="flex flex-col divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white"
           [attr.aria-label]="copy.listTitle"
           data-testid="project-github-orgs-list">
-          @for (row of rows(); track row.organizationName) {
-            <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-testid="project-github-org">
+          @let githubRows = rows();
+          @for (row of githubRows; track row.organizationName) {
+            <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3" [attr.data-testid]="'project-github-org-row-' + row.organizationName">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-sm font-medium text-gray-900" data-testid="project-github-org-name">github.com/{{ row.organizationName }}</span>
+                <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'project-github-org-name-' + row.organizationName"
+                  >github.com/{{ row.organizationName }}</span
+                >
                 @if (row.installed) {
-                  <span class="text-xs text-gray-500" data-testid="project-github-org-repositories">{{ row.repositoryLabel }}</span>
+                  <span class="text-xs text-gray-500" [attr.data-testid]="'project-github-org-repositories-' + row.organizationName">{{
+                    row.repositoryLabel
+                  }}</span>
                 } @else {
-                  <lfx-tag [value]="copy.appNotInstalled" severity="warn" [rounded]="true" data-testid="project-github-org-not-installed" />
+                  <lfx-tag
+                    [value]="copy.appNotInstalled"
+                    severity="warn"
+                    [rounded]="true"
+                    [attr.data-testid]="'project-github-org-not-installed-' + row.organizationName" />
                 }
               </div>
               @if (!row.installed && canAdd()) {
@@ -93,7 +102,7 @@
                   [outlined]="true"
                   [ariaLabel]="row.installLabel"
                   (onClick)="openInstall(row.organizationName)"
-                  data-testid="project-github-org-install" />
+                  [attr.data-testid]="'project-github-org-install-' + row.organizationName" />
               }
             </li>
           }

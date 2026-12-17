@@ -200,7 +200,7 @@ export class ProjectClaService {
         redactResponseBodyFromLogs: true,
         bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
       });
-    } catch (error) {
+    } catch (error: unknown) {
       throw toProjectClaError(error, operation);
     }
 
@@ -228,7 +228,7 @@ export class ProjectClaService {
         errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
         redactResponseBodyFromLogs: true,
       });
-    } catch (error) {
+    } catch (error: unknown) {
       throw toProjectClaError(error, operation);
     }
 

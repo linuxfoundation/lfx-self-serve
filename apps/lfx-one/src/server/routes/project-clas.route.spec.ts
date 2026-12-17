@@ -293,7 +293,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
         [method, '/github/organizations'],
       ])
     )('refuses %s %s before the project lookup', async (method, path) => {
-      const { status, body } = await call(path, method);
+      const { status, body } = await call(path, method, PROJECT_UID, { organizationName: 'synthetic-org' });
 
       expect(status).toBe(403);
       expect(body['code']).toBe('IMPERSONATION_READ_ONLY');

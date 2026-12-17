@@ -8,7 +8,7 @@ import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { projectGithubInstallDialogConfig, ProjectGithubInstallDialogComponent } from './project-github-install-dialog.component';
+import { ProjectGithubInstallDialogComponent, projectGithubInstallDialogConfig } from './project-github-install-dialog.component';
 
 const DATA = { organizationName: 'pending-org', projectName: 'Synthetic Project', appUrl: 'https://github.com/apps/synthetic-easycla' };
 

@@ -19,8 +19,8 @@ import { catchError, combineLatest, map, Observable, of, startWith, switchMap, t
 
 import { githubOrgAddErrorCopy } from '../../project-easycla.utils';
 import {
-  projectGithubInstallDialogConfig,
   ProjectGithubInstallDialogComponent,
+  projectGithubInstallDialogConfig,
 } from '../project-github-install-dialog/project-github-install-dialog.component';
 
 @Component({
@@ -83,7 +83,7 @@ export class ProjectGithubOrganizationsComponent {
       ProjectGithubInstallDialogComponent,
       projectGithubInstallDialogConfig({ organizationName, projectName: this.projectName(), appUrl: environment.urls.easyclaGithubApp })
     ) as DynamicDialogRef | null;
-    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.retry());
+    ref?.onDestroy.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.retry());
   }
 
   protected retry(): void {
@@ -102,7 +102,7 @@ export class ProjectGithubOrganizationsComponent {
     return state.organizations.map((organization) => ({
       ...organization,
       repositoryLabel: `${organization.repositoryCount} ${organization.repositoryCount === 1 ? this.copy.repository : this.copy.repositories}`,
-      installLabel: `${this.copy.installOn} github.com/${organization.organizationName}`,
+      installLabel: `${this.copy.install} ${this.copy.installFor} github.com/${organization.organizationName}`,
     }));
   }
 
@@ -129,6 +129,7 @@ export class ProjectGithubOrganizationsComponent {
       ),
       catchError((error: unknown) => {
         const httpError = error instanceof HttpErrorResponse ? error : null;
+        if (httpError?.status === 403) return of<ProjectGithubOrganizationsState>({ kind: 'no-access' });
         console.error('Failed to load GitHub organizations:', httpError?.status ?? 'unknown', httpError?.message ?? String(error));
         return of<ProjectGithubOrganizationsState>({ kind: 'unavailable' });
       }),

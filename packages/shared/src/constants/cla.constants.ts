@@ -1244,7 +1244,7 @@ export const PROJECT_GITHUB_ORG_COPY = {
   repository: 'repository',
   repositories: 'repositories',
   install: 'Install GitHub EasyCLA App',
-  installOn: 'Install the EasyCLA GitHub App on',
+  installFor: 'for',
   dialogTitle: 'Install the EasyCLA GitHub App',
   dialogOwnerOnly: "Only an owner of the GitHub organization can install the app. When it's installed, click I'm Done Installing.",
   notOwner: 'Not an owner?',

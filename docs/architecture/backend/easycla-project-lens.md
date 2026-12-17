@@ -63,8 +63,8 @@ The list route never carries PDF addresses.
 
 EasyCLA keeps GitHub organizations per project, not per CLA Group, so these routes hang off the project, not a CLA Group. The lens shows them on a CLA Group's Repositories tab.
 
-- **List.** `GET /github/organizations` reads EasyCLA `GET /v4/project/{projectSFID}/github/organizations`. When the project is in a CLA Group under a foundation, EasyCLA answers every organization under that foundation. `installed` is `false` only when EasyCLA reports `no_connection`, which means the EasyCLA GitHub App is not installed on the organization.
+- **List.** `GET /github/organizations` reads EasyCLA `GET /v4/project/{projectSFID}/github/organizations`. When the project is in a CLA Group under a foundation, EasyCLA answers every organization under that foundation. `installed` is `false` when EasyCLA reports `no_connection`, which means the EasyCLA GitHub App is not installed on the organization, and when the status is missing or one the BFF does not recognize.
 - **Add.** `POST /github/organizations` takes `{ organizationName }`, checks it against GitHub's organization name rule (`400` otherwise, before EasyCLA is asked), and sends it to EasyCLA with auto-enable and branch protection off, as PCC does. A refusal (`400` or `409`, for a name GitHub does not know or one already in a project) is relayed as `EASYCLA_REJECTED` with EasyCLA's message, which the lens maps to PCC's copy.
-- **Install.** There is no callback. The lens opens the EasyCLA GitHub App for its environment (`environment.urls.easyclaGithubApp`) in a new tab and reloads the list when the admin says they are done.
+- **Install.** There is no callback. The lens opens the EasyCLA GitHub App for its environment (`environment.urls.easyclaGithubApp`) in a new tab and reloads the list whenever the install dialog closes.
 
 The lens offers the list with `githubOrganizationsView` and Add and Install with `githubOrganizationsCreate`, both from `GET /access`. EasyCLA authorizes each call itself.

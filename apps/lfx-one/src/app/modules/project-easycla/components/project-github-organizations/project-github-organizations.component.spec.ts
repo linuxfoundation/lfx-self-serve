@@ -47,16 +47,18 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
   let addGithubOrganization: ReturnType<typeof vi.fn>;
   let open: ReturnType<typeof vi.fn>;
   let dialogClosed: Subject<unknown>;
+  let dialogDestroyed: Subject<null>;
 
   beforeEach(() => {
     impersonating.set(false);
     dialogClosed = new Subject<unknown>();
+    dialogDestroyed = new Subject<null>();
     getAccess = vi.fn(() => of(access({ githubOrganizationsView: true, githubOrganizationsCreate: true })));
     listGithubOrganizations = vi.fn(() => of({ projectUid: PROJECT_UID, organizations: [organization(), PENDING] }));
     addGithubOrganization = vi.fn(() =>
       of(organization({ organizationName: 'new-org', installed: false, connectionStatus: 'no_connection', repositoryCount: 0 }))
     );
-    open = vi.fn(() => ({ onClose: dialogClosed }));
+    open = vi.fn(() => ({ onClose: dialogClosed, onDestroy: dialogDestroyed }));
 
     TestBed.configureTestingModule({
       providers: [
@@ -85,6 +87,10 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
         ['pending-org', '0 repositories'],
       ]);
       expect(component['canAdd']()).toBe(true);
+    });
+
+    it('names each Install button with its visible label first, then the organization', () => {
+      expect(mount()['rows']()[1].installLabel).toBe(`${PROJECT_GITHUB_ORG_COPY.install} for github.com/pending-org`);
     });
 
     it('says "1 repository" for one', () => {
@@ -119,6 +125,12 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       TestBed.tick();
 
       expect(component['state']().kind).toBe('ready');
+    });
+
+    it('reads a list EasyCLA refuses as no access, with no retry', () => {
+      listGithubOrganizations.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+
+      expect(mount()['state']()).toEqual({ kind: 'no-access' });
     });
 
     it.each([
@@ -177,12 +189,17 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       expect(component['adding']()).toBe(false);
     });
 
-    it('reloads the list when the install step closes, since GitHub sends no callback', () => {
+    it('reloads the list once when the install step is destroyed, however it was dismissed, since GitHub sends no callback', () => {
       const component = mount();
       component['openInstall']('pending-org');
       expect(listGithubOrganizations).toHaveBeenCalledTimes(1);
 
       dialogClosed.next(undefined);
+      TestBed.tick();
+      expect(listGithubOrganizations).toHaveBeenCalledTimes(1);
+
+      dialogDestroyed.next(null);
+      dialogDestroyed.next(null);
       TestBed.tick();
 
       expect(listGithubOrganizations).toHaveBeenCalledTimes(2);
@@ -203,13 +220,18 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
     };
 
     it('shows each organization, with its repository count or that the app is not installed', async () => {
-      const { host } = await render();
+      const { host, query } = await render();
 
-      const rows = Array.from(host.querySelectorAll('[data-testid="project-github-org"]')).map((row) => row.textContent?.replace(/\s+/g, ' ').trim());
-      expect(rows[0]).toBe('github.com/synthetic-org 3 repositories');
-      expect(rows[1]).toContain('github.com/pending-org');
-      expect(rows[1]).toContain(PROJECT_GITHUB_ORG_COPY.appNotInstalled);
-      expect(rows[1]).toContain(PROJECT_GITHUB_ORG_COPY.install);
+      const text = (id: string): string | undefined => query(id)?.textContent?.trim();
+      expect(host.querySelectorAll('[data-testid^="project-github-org-row-"]')).toHaveLength(2);
+      expect(text('project-github-org-name-synthetic-org')).toBe('github.com/synthetic-org');
+      expect(text('project-github-org-repositories-synthetic-org')).toBe('3 repositories');
+      expect(query('project-github-org-not-installed-synthetic-org')).toBeNull();
+      expect(query('project-github-org-install-synthetic-org')).toBeNull();
+      expect(text('project-github-org-name-pending-org')).toBe('github.com/pending-org');
+      expect(query('project-github-org-repositories-pending-org')).toBeNull();
+      expect(text('project-github-org-not-installed-pending-org')).toContain(PROJECT_GITHUB_ORG_COPY.appNotInstalled);
+      expect(text('project-github-org-install-pending-org')).toContain(PROJECT_GITHUB_ORG_COPY.install);
     });
 
     it('announces loading while the list is on its way', async () => {
@@ -236,7 +258,7 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       const { query } = await render();
 
       expect(query('project-github-orgs-add')).toBeNull();
-      expect(query('project-github-org-install')).toBeNull();
+      expect(query('project-github-org-install-pending-org')).toBeNull();
       expect(query('project-github-orgs-list')).not.toBeNull();
     });
 
@@ -257,7 +279,7 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
     it('opens the install step from an organization without the app', async () => {
       const { query } = await render();
 
-      (query('project-github-org-install')?.querySelector('button') as HTMLButtonElement).click();
+      (query('project-github-org-install-pending-org')?.querySelector('button') as HTMLButtonElement).click();
 
       expect(open).toHaveBeenCalledWith(
         ProjectGithubInstallDialogComponent,
