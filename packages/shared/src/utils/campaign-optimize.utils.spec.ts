@@ -244,6 +244,43 @@ describe('buildCampaignLiveCounters — conversions status (lfx-v2-campaign-serv
   });
 });
 
+describe('buildCampaignLiveCounters — conversion value and ROAS (#7381)', () => {
+  const base = {
+    campaign_id: 'c-1',
+    platform_campaign_id: '123',
+    window: 'last_30_days',
+    impressions: 1000,
+    clicks: 40,
+    cost_micros: 5_000_000,
+    ctr: 0.04,
+  } as const;
+
+  it.each([
+    ['both sent', { conversions_status: 'reported', conversions: 7, conversion_value: 4820.5, roas: 2.41 }, '4,820.50', '2.41x'],
+    // A present 0 is a measurement: the campaign spent and earned no value.
+    ['a measured zero', { conversions_status: 'reported', conversions: 0, conversion_value: 0, roas: 0 }, '0.00', '0.00x'],
+    // ROAS is absent when it is not a measurement (no spend); the value stays.
+    ['value without ROAS', { conversions_status: 'reported', conversions: 2, conversion_value: 120 }, '120.00', null],
+    // Absent never reads as 0: every channel but Google Ads sends neither.
+    ['neither sent', { conversions_status: 'reported', conversions: 3 }, null, null],
+    // Only a reported status carries them; a stray value beside another status is ignored.
+    ['a non-reported status', { conversions_status: 'incomplete', conversion_value: 50, roas: 1 }, null, null],
+    ['no status at all', { conversion_value: 50, roas: 1 }, null, null],
+    ['a non-finite value', { conversions_status: 'reported', conversions: 1, conversion_value: Number.NaN, roas: Number.POSITIVE_INFINITY }, null, null],
+  ] as const)('%s', (_name, extra, conversionValue, roas) => {
+    const counters = buildCampaignLiveCounters({ ...base, ...extra } as CampaignServiceCampaignMetrics, 'google-ads');
+
+    expect(counters.conversionValue).toBe(conversionValue);
+    expect(counters.roas).toBe(roas);
+  });
+
+  it('shows neither on the email channel', () => {
+    const counters = buildCampaignLiveCounters({ ...base, conversions_status: 'reported', conversions: 1, conversion_value: 9, roas: 1 }, 'hubspot');
+
+    expect(counters).toEqual(expect.objectContaining({ conversionValue: null, roas: null }));
+  });
+});
+
 describe('buildCampaignLiveCounters', () => {
   it('shows micro-unit cost in whole units without a currency symbol, and CTR as a percentage', () => {
     const counters = buildCampaignLiveCounters({

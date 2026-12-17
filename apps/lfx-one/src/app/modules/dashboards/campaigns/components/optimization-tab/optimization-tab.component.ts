@@ -127,6 +127,7 @@ import {
   campaignMonitorProvenance,
   campaignEtagVersion,
   campaignLabelColumns,
+  isGoogleDisplayTableCampaign,
   keywordActionKey,
   keywordIdentityKey,
   metaAdSetCampaignEligibility,
@@ -704,14 +705,15 @@ export class OptimizationTabComponent implements OnInit {
   });
 
   /**
-   * The non-Search campaigns, lowest CTR first. On the campaign-service path (#4526) a row campaign-service
+   * The Display and Demand Gen campaigns, lowest CTR first (#7379): read from the name's channel token, so
+   * Performance Max, Video and a name outside the convention are left out rather than listed as Display. On the campaign-service path (#4526) a row campaign-service
    * could not read carries zero placeholders, so it is left out rather than ranked as a 0% CTR, and a row
    * it could not pace shows "Unknown" with an empty bar rather than a measured 0%. The legacy read sets
    * neither flag, so its rows are unchanged.
    */
   protected readonly displayCampaigns = computed(() => {
     return this.campaigns()
-      .filter((c) => !c.adFormat.toLowerCase().includes('search') && c.fetchFailed !== true)
+      .filter((c) => isGoogleDisplayTableCampaign(c.adFormat) && c.fetchFailed !== true)
       .sort((a, b) => a.ctr - b.ctr)
       .map((c) => ({
         ...c,

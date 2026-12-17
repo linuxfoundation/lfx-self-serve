@@ -30,8 +30,12 @@ import {
   campaignMonitorGoogleAccountNote,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
+  buildGoogleKeywordCsvRows,
+  buildGoogleMonitorCampaignCsvRows,
   campaignMonitorSystemAccountNote,
+  downloadCsv,
   formatPercent,
+  googleMonitorCsvFilename,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
@@ -657,6 +661,23 @@ export class MonitoringTabComponent implements OnInit {
 
   protected goToKeywordPage(page: number): void {
     this.keywordPage.set(Math.max(1, Math.min(page, this.keywordTotalPages())));
+  }
+
+  /** Downloads the Google campaign table as CSV (#7382), every row, raw figures. Browser-only; a no-op on the server. */
+  protected exportGoogleCampaignsCsv(): void {
+    downloadCsv(
+      googleMonitorCsvFilename('campaigns', this.selectedDays()),
+      buildGoogleMonitorCampaignCsvRows(this.campaigns(), this.monitorData()?.amountsInAccountCurrency === true)
+    );
+  }
+
+  /** Downloads EVERY keyword the read returned as CSV (#7382), not only the page on screen. */
+  protected exportKeywordsCsv(): void {
+    const data = this.keywordsData();
+    downloadCsv(
+      googleMonitorCsvFilename('keywords', data?.days ?? this.selectedDays()),
+      buildGoogleKeywordCsvRows(this.keywords(), data?.amountsInAccountCurrency === true)
+    );
   }
 
   protected copyName(name: string): void {

@@ -267,6 +267,7 @@ export * from './campaign-create-negative-keywords.utils';
 export * from './campaign-google-slot-groups.utils';
 export * from './campaign-google-suggested-images.utils';
 export * from './campaign-google-name.utils';
+export * from './campaign-google-monitor.utils';
 export * from './campaign-google-keyword-groups.utils';
 export * from './campaign-google-channel-geo.utils';
 export * from './campaign-google-geo-labels.utils';

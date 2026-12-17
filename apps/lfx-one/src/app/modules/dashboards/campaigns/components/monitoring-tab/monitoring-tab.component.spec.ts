@@ -28,6 +28,25 @@ import { CampaignActDialogComponent } from '../campaign-act-dialog/campaign-act-
 import { CampaignAdoptDialogComponent } from '../campaign-adopt-dialog/campaign-adopt-dialog.component';
 import { MonitoringTabComponent } from './monitoring-tab.component';
 
+/** Captures what `downloadCsv` would download (#7382): jsdom has no object URLs, so it is stubbed for the test. */
+async function captureCsvDownload(click: () => void): Promise<string> {
+  const blobs: Blob[] = [];
+  const create = vi.fn((blob: Blob) => {
+    blobs.push(blob);
+    return 'blob:csv';
+  });
+  const urls = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+  const original = { createObjectURL: urls.createObjectURL, revokeObjectURL: urls.revokeObjectURL };
+  Object.assign(urls, { createObjectURL: create, revokeObjectURL: vi.fn() });
+  try {
+    click();
+  } finally {
+    Object.assign(urls, original);
+  }
+  expect(create).toHaveBeenCalledTimes(1);
+  return blobs[0].text();
+}
+
 /** Account totals with no delivery in the window: an empty list with these keeps the panel's empty state (#7189). */
 const NO_DELIVERY = { budgetDay: 0, spend: 0, impressions: 0, clicks: 0, conversions: 0, campaignCount: 0 };
 
@@ -187,6 +206,14 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
     );
   });
 
+  it('exports every keyword as CSV from the Export CSV button (#7382)', async () => {
+    render(keywordsResponse());
+    const csv = await captureCsvDownload(() => (fixture.nativeElement.querySelector('[data-testid="keyword-export-csv"]') as HTMLButtonElement).click());
+
+    expect(csv).toContain('Keyword,Match type,Quality score');
+    expect(csv).toContain('Spend (USD)');
+  });
+
   it("keeps the legacy read's dollar amounts and no currency note", () => {
     render(keywordsResponse());
     expect((fixture.nativeElement.querySelector('[data-testid="keyword-row-0"]') as HTMLElement).textContent).toContain('$25.00');
@@ -309,6 +336,17 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
     }
 
     const kpiConversions = (): string => fixture.nativeElement.querySelector('[data-testid="monitoring-kpi-conversions"]')?.textContent?.trim() ?? '';
+
+    it('exports the campaign table as CSV from the Export CSV button (#7382)', async () => {
+      renderRow({ conversionsMeasured: false });
+      const csv = await captureCsvDownload(() =>
+        (fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-export-csv"]') as HTMLButtonElement).click()
+      );
+
+      expect(csv).toContain('Campaign,Campaign ID,Status');
+      // An unmeasured conversion count is an empty cell, never 0.
+      expect(csv).toContain(',1000,40,4,0.63,,50,');
+    });
 
     it('keeps a measured row exactly as the legacy read renders it', () => {
       const cells = renderRow({ fetchFailed: false, pacingUnknown: false, conversionsMeasured: true });

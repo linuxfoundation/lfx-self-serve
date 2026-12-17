@@ -2230,7 +2230,7 @@ describe('OptimizationTabComponent — wasted-keyword all-clear completeness', (
    * The campaign-service Google read (#4526) can return rows it could not read or pace, with zero
    * placeholders: an unread row must not rank as a 0% CTR, and unknown pacing must not read as 0%.
    */
-  it('leaves unread display campaigns out and shows unknown pacing as Unknown', () => {
+  it('lists only Display and Demand Gen, leaves unread ones out and shows unknown pacing as Unknown', () => {
     fixture.detectChanges();
     const display = (campaignId: string, overrides: Record<string, unknown>): Record<string, unknown> => ({
       name: campaignId,
@@ -2266,6 +2266,11 @@ describe('OptimizationTabComponent — wasted-keyword all-clear completeness', (
         display('read', { pacingPct: 120 }),
         display('unread', { fetchFailed: true, ctr: 0, pacingPct: 0 }),
         display('unpaced', { pacingUnknown: true, pacingPct: 0, ctr: 5 }),
+        // #7379: only Display and Demand Gen belong in the table, read from the name's channel token.
+        display('dg', { adFormat: 'DG Display', ctr: 6 }),
+        display('pmax', { adFormat: 'PMax' }),
+        display('video', { adFormat: 'Video' }),
+        display('search', { adFormat: 'Search' }),
       ],
       accountTotals: { budgetDay: 300, impressions: 3000, clicks: 120, spend: 75, conversions: 3 },
       actionItems: [],
@@ -2274,6 +2279,7 @@ describe('OptimizationTabComponent — wasted-keyword all-clear completeness', (
     expect(instance.displayCampaigns().map((c) => [c.campaignId, c.displayPacingPct, c.displayPacingText])).toEqual([
       ['read', 100, '120%'],
       ['unpaced', 0, 'Unknown'],
+      ['dg', 50, '50%'],
     ]);
   });
 

@@ -9114,6 +9114,18 @@ export interface GoogleMonitorKpisView {
   conversions: string;
 }
 
+/**
+ * A rule of the legacy Google monitor (`campaign-metrics.service.ts`) whose advice differs by channel (#7379):
+ * keyword advice only applies to Search, so Display, Demand Gen and the other channels get advice without it.
+ */
+export type GoogleLegacyAdviceRule = 'limited' | 'underspending' | 'high_cpc';
+
+/** A legacy rule's advice for a Search campaign and for any other channel. */
+export interface GoogleLegacyAdvice {
+  search: string;
+  nonSearch: string;
+}
+
 /** One row of the Google Ads campaign table. */
 export interface GoogleMonitorCampaignRowView {
   /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
@@ -11969,6 +11981,18 @@ export interface CampaignServiceCampaignMetrics {
    * because an older campaign-service sends none, and that case keeps the previous behaviour.
    */
   conversions_status?: CampaignConversionsStatus;
+  /**
+   * Summed value of the conversions over the window, in WHOLE units of the ad account's own currency
+   * (not micros), which the read does not name. Present only when `conversions_status` is `reported`,
+   * and today only on Google Ads. ABSENT means "not measured here", never a measured 0.
+   */
+  conversion_value?: number;
+  /**
+   * Return on ad spend: `conversion_value` over cost in the same currency, a dimensionless RATIO (2.41
+   * means 2.41 per unit spent). ABSENT when that division is not a measurement (no value, no spend);
+   * a present 0 is a real measurement (spent, earned no value). Never render absent as 0.
+   */
+  roas?: number;
   email?: CampaignServiceEmailMetrics;
 }
 

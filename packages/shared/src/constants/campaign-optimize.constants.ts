@@ -406,6 +406,12 @@ export const CAMPAIGN_LIVE_COST_LABELS = {
   account: 'Cost (ad account currency)',
 } as const;
 
+/**
+ * The live conversion value counter's label (#7381). campaign-service reports the value in the ad
+ * account's own currency and does not name it, so the label says so rather than printing a symbol.
+ */
+export const CAMPAIGN_LIVE_CONVERSION_VALUE_LABEL = 'Conv. value (ad account currency)';
+
 /** The window a row's live counters cover, in words, keyed by campaign-service's `window`. */
 export const CAMPAIGN_LIVE_METRICS_WINDOW_PHRASES: Readonly<Record<CampaignMetricsWindow, string>> = {
   today: 'today',

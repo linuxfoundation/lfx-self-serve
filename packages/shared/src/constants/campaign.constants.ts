@@ -113,6 +113,9 @@ import type {
   RedditVideoGoal,
   SelectableMetaObjective,
   GoogleHeadlineJob,
+  GoogleCampaignChannel,
+  GoogleLegacyAdvice,
+  GoogleLegacyAdviceRule,
 } from '../interfaces/campaign.interface';
 import { lfxColors } from './colors.constants';
 import { COUNTRIES } from './countries.constants';
@@ -7240,6 +7243,32 @@ export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
   video: 'Video',
   display: 'Display',
 } as const;
+
+/**
+ * The Google channels the Optimize tab's "Display / Demand Gen Campaign Performance" table lists (#7379), read
+ * from the campaign name's channel token (`GOOGLE_CAMPAIGN_NAME_TOKENS`). Performance Max, Video and Search
+ * are left out, and so is a name outside the convention, whose channel nobody can tell.
+ */
+export const GOOGLE_DISPLAY_TABLE_CHANNELS: ReadonlySet<GoogleCampaignChannel> = new Set<GoogleCampaignChannel>(['demand-gen', 'display']);
+
+/**
+ * The legacy Google monitor's advice for the rules whose Search advice is about keywords (#7379). A Display,
+ * Demand Gen, Performance Max or Video campaign has no keywords to change, so it gets advice without them.
+ */
+export const GOOGLE_LEGACY_ACTION_ADVICE: Readonly<Record<GoogleLegacyAdviceRule, GoogleLegacyAdvice>> = {
+  limited: {
+    search: 'Switch bid strategy to Maximize Clicks, or expand keyword match types to increase eligible auctions',
+    nonSearch: 'Raise the bid or the daily budget, or widen the audience and placements to increase eligible auctions',
+  },
+  underspending: {
+    search: 'Broaden targeting (locations, audiences), add broad match keywords, or increase bids to win more auctions',
+    nonSearch: 'Broaden targeting (locations, audiences, placements) or increase bids to win more auctions',
+  },
+  high_cpc: {
+    search: 'Switch to a Target CPA or Maximize Clicks bid strategy, add long-tail keywords with lower competition',
+    nonSearch: 'Switch to a Target CPA or Maximize Clicks bid strategy, or widen the audience so each click costs less',
+  },
+};
 
 /**
  * The Targeting segment of a Google convention campaign name (#7193): the marketing naming doc's list,
