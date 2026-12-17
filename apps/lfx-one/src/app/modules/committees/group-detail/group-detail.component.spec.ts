@@ -274,6 +274,20 @@ describe('GroupDetailComponent', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('drops a failed access check that returns after the page moved to another group', () => {
+    const fresh = new Subject<Committee>();
+    fetchCommittee.mockReturnValue(fresh);
+    const page = create({ writer: true });
+
+    state(page).createSurvey();
+    current = { ...base, uid: 'group-2', writer: true } as Committee;
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    TestBed.tick();
+    fresh.error(new Error('nope'));
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("opens the document dialogs with the group's folders", () => {
     const page = state(create({ writer: true }));
 

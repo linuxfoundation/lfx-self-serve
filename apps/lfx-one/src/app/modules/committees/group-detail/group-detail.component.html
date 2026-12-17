@@ -395,7 +395,7 @@
       <lfx-ui-menu-item
         icon="fa-light fa-user-plus"
         [disabled]="!membersReady()"
-        disabledReason="Members are still loading"
+        [disabledReason]="addMemberBlockedReason()"
         (triggered)="addMember()"
         data-testid="group-detail-add-member"
         >Add Member</lfx-ui-menu-item

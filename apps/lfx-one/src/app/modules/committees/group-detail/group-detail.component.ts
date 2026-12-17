@@ -32,7 +32,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { RouteLoadingComponent } from '@components/loading/route-loading.component';
 import { UserService } from '@services/user.service';
-import { DialogService } from 'primeng/dynamicdialog';
+import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { ToastModule } from 'primeng/toast';
 import { distinctUntilChanged, filter, finalize, skip, take } from 'rxjs';
 
@@ -107,6 +107,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
   private dialogRef: DialogRef | null = null;
+  /** The Add/Create dialog, closed with the page or on a group switch. */
+  private addDialogRef: DynamicDialogRef | null = null;
   /** Bumped whenever the dialog goes away, so a delete still in flight from before stops touching the page. */
   private deleteRun = 0;
 
@@ -126,6 +128,9 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   /** Add/Create shows its progress while it re-checks access or loads folders. */
   protected readonly preparingAdd = signal(false);
   protected readonly canAddMember: Signal<boolean> = computed(() => canManageCommitteeMembers(this.committee()));
+  protected readonly addMemberBlockedReason: Signal<string> = computed(() =>
+    this.membersError() ? "Members couldn't load. Try again from the Members tab." : 'Members are still loading'
+  );
   protected readonly typeBadge: Signal<GroupDetailTypeBadge | null> = this.initTypeBadge();
   /** The role tooltip's bullets, one per line. */
   protected readonly roleTooltipText: Signal<string> = computed(() => (this.membershipTooltip()?.bullets ?? []).map((b) => `• ${b}`).join('\n'));
@@ -206,14 +211,14 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     }
     const committee = this.committee();
     if (!committee || !this.membersReady()) return;
-    const ref = this.addDialogs.open(AddMemberDialogComponent, {
+    this.addDialogRef = this.addDialogs.open(AddMemberDialogComponent, {
       header: 'Add Member',
       width: '540px',
       modal: true,
       closable: true,
       data: { committee, existingMembers: this.members(), existingInvites: this.invites(), mode: 'direct-add' },
     });
-    ref?.onClose.pipe(take(1)).subscribe((added: number | undefined) => {
+    this.addDialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.pageDestroyRef)).subscribe((added: number | undefined) => {
       // shortcut: no index-lag poll here, unlike the Members tab. revisit: when T2 replaces the Members tab.
       if (typeof added === 'number' && added > 0) this.refreshMembers();
     });
@@ -239,14 +244,9 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     );
   }
 
-  /** The open Documents tab adds into the folder it shows; otherwise the dialog loads the folders first. */
+  /** Loads the folders for the dialog unless the Documents tab is open, or opens while they load. */
   protected addDocument(mode: 'file' | 'link'): void {
-    const tab = this.documentsTab();
-    if (tab) {
-      if (mode === 'file') tab.openUploadFileDialog();
-      else tab.openAddLinkDialog();
-      return;
-    }
+    if (this.delegateDocument(mode)) return;
     const committee = this.committee();
     if (!committee || this.preparingAdd()) return;
     this.preparingAdd.set(true);
@@ -257,10 +257,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         takeUntilDestroyed(this.pageDestroyRef)
       )
       .subscribe((documents) => {
-        if (this.committee()?.uid !== committee.uid) return;
+        if (this.committee()?.uid !== committee.uid || this.delegateDocument(mode)) return;
         const folders = documents.filter((doc) => doc.type === 'folder').map((folder) => ({ label: folder.name, value: folder.uid }));
         // An upload can partly succeed, so only Cancel or Done close it, as on the Documents tab.
-        const ref = this.addDialogs.open(DocumentFormComponent, {
+        this.addDialogRef = this.addDialogs.open(DocumentFormComponent, {
           header: mode === 'file' ? 'Upload Files' : 'Add Link',
           width: '560px',
           modal: true,
@@ -268,7 +268,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
           closeOnEscape: mode === 'link',
           data: { mode, entityType: 'committee', entityId: committee.uid, folders, defaultParentUid: null },
         });
-        ref?.onClose.pipe(take(1)).subscribe((saved: boolean | undefined) => {
+        this.addDialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.pageDestroyRef)).subscribe((saved: boolean | undefined) => {
           if (saved) this.onDocumentsChanged();
         });
       });
@@ -327,8 +327,19 @@ export class GroupDetailComponent extends CommitteeViewComponent {
           if (fresh?.writer === true) open(committee, fresh);
           else deny();
         },
-        error: () => deny(),
+        error: () => {
+          if (this.committee()?.uid === committee.uid) deny();
+        },
       });
+  }
+
+  /** Hands the action to the open Documents tab, which adds into the folder it shows. */
+  private delegateDocument(mode: 'file' | 'link'): boolean {
+    const tab = this.documentsTab();
+    if (!tab) return false;
+    if (mode === 'file') tab.openUploadFileDialog();
+    else tab.openAddLinkDialog();
+    return true;
   }
 
   /** Clears the busy state first, since a running delete otherwise vetoes the close. */
@@ -337,6 +348,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     this.deleting.set(false);
     this.dialogRef?.close();
     this.dialogRef = null;
+    this.addDialogRef?.close();
+    this.addDialogRef = null;
   }
 
   /** A URL without its query and fragment. */
