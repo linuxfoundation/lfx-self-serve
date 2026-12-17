@@ -65,6 +65,7 @@ import { SurveyResultsDrawerComponent } from '../../../surveys/components/survey
 import { CommitteeEngagementSummaryComponent } from '../committee-engagement-summary/committee-engagement-summary.component';
 import { EditChairsDialogComponent } from '../edit-chairs-dialog/edit-chairs-dialog.component';
 import { GroupJoinCtaComponent } from '../group-join-cta/group-join-cta.component';
+import { GroupWeeklyBriefComponent } from '../group-weekly-brief/group-weekly-brief.component';
 import { WeeklyBriefCardComponent } from '../weekly-brief-card/weekly-brief-card.component';
 
 @Component({
@@ -79,6 +80,7 @@ import { WeeklyBriefCardComponent } from '../weekly-brief-card/weekly-brief-card
     SurveyResultsDrawerComponent,
     TagComponent,
     WeeklyBriefCardComponent,
+    GroupWeeklyBriefComponent,
   ],
   providers: [DialogService],
   templateUrl: './committee-overview.component.html',
@@ -116,6 +118,8 @@ export class CommitteeOverviewComponent {
   public canShareWeeklyBriefByEmail = input<boolean>(false);
   public shareAccessLoading = input<boolean>(false);
   public shareAccessError = input<boolean>(false);
+  /** The redesigned group page swaps in its own weekly brief. */
+  public redesignBrief = input<boolean>(false);
   public myRole = input<string | null>(null);
   public myMemberUid = input<string | null>(null);
   public myRoleLoading = input<boolean>(true);
