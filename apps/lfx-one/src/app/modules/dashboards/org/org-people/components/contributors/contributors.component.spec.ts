@@ -378,7 +378,7 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
 
     expect(form().getRawValue()).toMatchObject({ maintainers: 'only' });
     expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'only');
-    expect(el().querySelector('[data-testid="org-people-contributors-maintainers-filter"]')).not.toBeNull();
+    expect(el().querySelector('[data-test="org-people-contributors-maintainers-filter"]')).not.toBeNull();
     expect(el().querySelector('[data-testid="org-people-contributors-more-filters-toggle"]')?.textContent).toContain('1');
     expect(el().querySelector('[data-testid="org-people-contributors-clear-filters"]')).not.toBeNull();
     expect(TestBed.inject(Router).url).toBe('/?tab=contributors&maintainers=only');
@@ -406,6 +406,26 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
     expect(form().getRawValue()).toMatchObject({ maintainers: 'only' });
     expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'only');
     expect(TestBed.inject(Router).url).toBe('/?tab=contributors&maintainers=only');
+  });
+
+  it('leaves the filter alone and disables the tile when the roles are unavailable', async () => {
+    const response = contributorsResponse();
+    getContributors = vi.fn(() => of({ ...response, stats: { ...response.stats, maintainerRoles: null } }));
+    await mount('/?tab=contributors');
+
+    const button = el().querySelector('[data-testid="org-people-contributors-stat-maintainers-filter"]') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    (el().querySelector('[data-testid="org-people-contributors-stat-maintainers"]') as HTMLElement).click();
+    await settle();
+
+    expect(form().getRawValue()).toMatchObject({ maintainers: 'all' });
+  });
+
+  it('names the tile button by its count and label', async () => {
+    await mount('/?tab=contributors');
+
+    const label = el().querySelector('[data-testid="org-people-contributors-stat-maintainers-filter"]')?.getAttribute('aria-label') ?? '';
+    expect(label).toMatch(/^[\d,]+ .*show maintainers only$/);
   });
 
   it('does not set the filter from the tile info button', async () => {

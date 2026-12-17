@@ -112,6 +112,9 @@
           [ariaLabel]="maintainersLabel"
           dataTest="org-people-contributors-maintainers-filter" />
       </div>
+      <div class="w-full sm:w-60">
+        <lfx-org-scope-select [form]="filterForm" dataTest="org-people-contributors-org-scope-filter" />
+      </div>
       <div class="w-full md:w-52">
         <lfx-select
           [form]="filterForm"
@@ -123,9 +126,6 @@
           [tooltip]="teamMembersTooltip"
           tooltipPosition="top"
           dataTest="org-people-contributors-team-members-filter" />
-      </div>
-      <div class="w-full sm:w-60">
-        <lfx-org-scope-select [form]="filterForm" dataTest="org-people-contributors-org-scope-filter" />
       </div>
     </div>
   </div>
@@ -167,8 +167,7 @@
             type="button"
             class="block bg-transparent p-0 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-default"
             [disabled]="maintainerRolesUnavailable()"
-            [attr.aria-pressed]="maintainers() === 'only'"
-            [attr.aria-label]="'Show maintainers only: ' + maintainerRolesLabel"
+            [attr.aria-label]="((response().stats.maintainerRoles | number) ?? '—') + ' ' + maintainerRolesLabel + ': show maintainers only'"
             (click)="$event.stopPropagation(); showMaintainersOnly()"
             data-testid="org-people-contributors-stat-maintainers-filter">
             <span class="block text-2xl font-semibold leading-none text-gray-900">{{ (response().stats.maintainerRoles | number) ?? '—' }}</span>

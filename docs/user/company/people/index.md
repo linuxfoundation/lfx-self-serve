@@ -111,7 +111,7 @@ Someone whose roles are all left out still appears in **All Employees**, with a 
 
 The **Contributors** tab shows the employees who made at least one code contribution in the time range, with their role, their code count, when they were last active, and the project they were most active in.
 
-Four cards at the top count **Maintainer roles**, **Contributors**, **Projects** and **Foundations**. Hover the info icon next to **Maintainer roles** or **Contributors** for how each is counted. All four cards follow the time range, project type and **Team members**. **Contributors**, **Projects** and **Foundations** also follow **Employment** and **Company scope**; **Maintainer roles** does not. The cards do not change with the code count, the search box, the foundation or the project.
+Four cards at the top count **Maintainer roles**, **Contributors**, **Projects** and **Foundations**. Hover the info icon next to **Maintainer roles** or **Contributors** for how each is counted. All four cards follow the time range, project type and **Team members**. **Contributors**, **Projects** and **Foundations** also follow **Employment**, **Maintainers** and **Company scope**; **Maintainer roles** does not. Select the **Maintainer roles** card to show only maintainers (the same as setting **Maintainers** to **Maintainers only**). The card counts roles, including roles held by people with no code contribution in the time range, and one person can hold several, so it can be higher than the number of maintainers listed. The cards do not change with the code count, the search box, the foundation or the project.
 
 | Column                  | What it shows                                                                                               |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -189,12 +189,14 @@ You filter a People tab with the search box and menus above its table. Which men
 3. On **All Employees**, pick an activity: **All Activity**, **Board & Committee**, **Code contributions** (or **Commits**, when you count commits), **Events** or **Training**.
 4. Select a time range: **Past 30 days**, **Past 90 days**, **Past 365 days**, **Past 2 years** or **All time**. **Past 2 years** is the default.
 5. Select a project type: **LF and non-LF projects** (the default), **LF projects** or **Non-LF projects**. LF projects are Linux Foundation (LF) projects.
-6. Select **More filters** to show the code count, **Employment**, **Company email** (All Employees only), **Key Contact** (All Employees only), **Team members** and **Company scope**. The link counts how many of them are set to something other than their default, such as **More filters (1)**.
+6. Select **More filters** to show the code count, **Employment**, **Maintainers** (Contributors only), **Company email** (All Employees only), **Key Contact** (All Employees only), **Team members** and **Company scope**. The link counts how many of them are set to something other than their default, such as **More filters (1)**.
 7. On **All Employees** and **Contributors**, select **Clear filters** to put every filter back to its default, the time range included. It shows once a filter is changed.
 
 On **All Employees**, **Contributors** and **Event Attendees**, a search made only of spaces or invisible formatting characters acts like an empty search. It does not narrow the list or, by itself, show **Clear filters** where that button is available. Other filters still apply.
 
 **Employment** offers **Current employees**, **Former employees** and **All employees** (the default). On **All Employees** under **Current employees**, the **Code Contributors** card leaves out people who have since left. With **All employees** it shows the same number as the **Contributors** tab's **Contributors** card for the same time range, project type, company scope and team members choice.
+
+**Maintainers** offers **All contributors** (the default) and **Maintainers only**, which lists only people who hold at least one maintainer role in the time range and project type. It is on **Contributors** only, and **Clear filters** resets it.
 
 Whether someone is current or former follows the company's employment records for them, not their seats: a former employee who still holds a board or committee seat, or Company Lens access, stays under **Former employees** and is not listed under **Current employees**. A key contact role on one of the company's active memberships is the exception and still counts as current.
 

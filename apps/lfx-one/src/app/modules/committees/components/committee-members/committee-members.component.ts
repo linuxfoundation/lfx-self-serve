@@ -546,7 +546,7 @@ export class CommitteeMembersComponent implements OnInit {
       rejectLabel: 'Keep report',
       acceptButtonStyleClass: 'p-button-danger p-button-sm',
       rejectButtonStyleClass: 'p-button-outlined p-button-sm',
-      accept: () => this.importService.dismiss(committeeUid),
+      accept: () => this.performDismissImport(committeeUid),
     });
   }
 
@@ -588,40 +588,7 @@ export class CommitteeMembersComponent implements OnInit {
       rejectLabel: 'Cancel',
       acceptButtonStyleClass: 'p-button-success p-button-sm',
       rejectButtonStyleClass: 'p-button-outlined p-button-sm',
-      accept: () => {
-        if (this.committee()?.uid !== committeeUid) {
-          return;
-        }
-        if (this.processingApplicationUid()) return;
-
-        this.processingApplicationUid.set(application.uid);
-        this.committeeService.approveApplication(committeeUid, application.uid).subscribe({
-          next: () => {
-            if (this.committee()?.uid !== committeeUid) {
-              return;
-            }
-            this.messageService.add({
-              severity: 'success',
-              summary: 'Application Approved',
-              detail: `${application.applicant_email} has been added to the group.`,
-            });
-            this.refreshAfterApplicationReview(committeeUid, application.uid);
-          },
-          error: (err: HttpErrorResponse) => {
-            if (this.committee()?.uid !== committeeUid) {
-              return;
-            }
-            if (this.processingApplicationUid() === application.uid) {
-              this.processingApplicationUid.set(null);
-            }
-            this.messageService.add({
-              severity: 'error',
-              summary: 'Unable to Approve',
-              detail: getHttpErrorDetail(err, 'Failed to approve the application. Please try again.'),
-            });
-          },
-        });
-      },
+      accept: () => this.performApprove(application, committeeUid),
     });
   }
 
@@ -640,39 +607,7 @@ export class CommitteeMembersComponent implements OnInit {
     });
 
     dialogRef?.onClose.pipe(take(1)).subscribe((reviewerNotes: string | null | undefined) => {
-      if (reviewerNotes === undefined) return;
-      if (this.committee()?.uid !== committeeUid) {
-        return;
-      }
-      if (this.processingApplicationUid()) return;
-
-      this.processingApplicationUid.set(application.uid);
-      this.committeeService.rejectApplication(committeeUid, application.uid, reviewerNotes || undefined).subscribe({
-        next: () => {
-          if (this.committee()?.uid !== committeeUid) {
-            return;
-          }
-          this.messageService.add({
-            severity: 'success',
-            summary: 'Application Rejected',
-            detail: `The request from ${application.applicant_email} has been rejected.`,
-          });
-          this.refreshAfterApplicationReview(committeeUid, application.uid);
-        },
-        error: (err: HttpErrorResponse) => {
-          if (this.committee()?.uid !== committeeUid) {
-            return;
-          }
-          if (this.processingApplicationUid() === application.uid) {
-            this.processingApplicationUid.set(null);
-          }
-          this.messageService.add({
-            severity: 'error',
-            summary: 'Unable to Reject',
-            detail: getHttpErrorDetail(err, 'Failed to reject the application. Please try again.'),
-          });
-        },
-      });
+      if (reviewerNotes !== undefined) this.performReject(application, committeeUid, reviewerNotes);
     });
   }
 
@@ -712,6 +647,7 @@ export class CommitteeMembersComponent implements OnInit {
   public revokeInvite(invite: CommitteeInvite): void {
     const committee = this.committee();
     if (!committee?.uid || this.revokingInviteUid() || this.resendingInviteUid()) return;
+    const committeeUid = committee.uid;
 
     this.confirmationService.confirm({
       message: `Revoke the pending invitation for ${invite.invitee_email}?`,
@@ -720,29 +656,109 @@ export class CommitteeMembersComponent implements OnInit {
       rejectLabel: 'Cancel',
       acceptButtonStyleClass: 'p-button-danger p-button-sm',
       rejectButtonStyleClass: 'p-button-outlined p-button-sm',
-      accept: () => {
-        this.revokingInviteUid.set(invite.uid);
-        this.committeeService.revokeCommitteeInvite(committee.uid, invite.uid).subscribe({
-          next: () => {
-            this.revokingInviteUid.set(null);
-            this.messageService.add({
-              severity: 'success',
-              summary: 'Invitation Revoked',
-              detail: `The invitation for ${invite.invitee_email} has been revoked.`,
-            });
-            this.refreshMembers();
-          },
-          error: (err: HttpErrorResponse) => {
-            this.revokingInviteUid.set(null);
-            this.messageService.add({
-              severity: 'error',
-              summary: 'Unable to Revoke',
-              detail: getHttpErrorDetail(err, 'Failed to revoke the invitation. Please try again.'),
-            });
-          },
+      accept: () => this.performRevoke(invite, committeeUid),
+    });
+  }
+
+  /** Approves once confirmed; does nothing if the shown group changed or another review is running. */
+  protected performApprove(application: CommitteeJoinApplication, committeeUid: string): void {
+    if (this.committee()?.uid !== committeeUid) {
+      return;
+    }
+    if (this.processingApplicationUid()) return;
+
+    this.processingApplicationUid.set(application.uid);
+    this.committeeService.approveApplication(committeeUid, application.uid).subscribe({
+      next: () => {
+        if (this.committee()?.uid !== committeeUid) {
+          return;
+        }
+        this.messageService.add({
+          severity: 'success',
+          summary: 'Application Approved',
+          detail: `${application.applicant_email} has been added to the group.`,
+        });
+        this.refreshAfterApplicationReview(committeeUid, application.uid);
+      },
+      error: (err: HttpErrorResponse) => {
+        if (this.committee()?.uid !== committeeUid) {
+          return;
+        }
+        if (this.processingApplicationUid() === application.uid) {
+          this.processingApplicationUid.set(null);
+        }
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Unable to Approve',
+          detail: getHttpErrorDetail(err, 'Failed to approve the application. Please try again.'),
         });
       },
     });
+  }
+
+  /** Rejects with the reviewer's optional notes; does nothing if the shown group changed or another review is running. */
+  protected performReject(application: CommitteeJoinApplication, committeeUid: string, reviewerNotes: string | null): void {
+    if (this.committee()?.uid !== committeeUid) {
+      return;
+    }
+    if (this.processingApplicationUid()) return;
+
+    this.processingApplicationUid.set(application.uid);
+    this.committeeService.rejectApplication(committeeUid, application.uid, reviewerNotes || undefined).subscribe({
+      next: () => {
+        if (this.committee()?.uid !== committeeUid) {
+          return;
+        }
+        this.messageService.add({
+          severity: 'success',
+          summary: 'Application Rejected',
+          detail: `The request from ${application.applicant_email} has been rejected.`,
+        });
+        this.refreshAfterApplicationReview(committeeUid, application.uid);
+      },
+      error: (err: HttpErrorResponse) => {
+        if (this.committee()?.uid !== committeeUid) {
+          return;
+        }
+        if (this.processingApplicationUid() === application.uid) {
+          this.processingApplicationUid.set(null);
+        }
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Unable to Reject',
+          detail: getHttpErrorDetail(err, 'Failed to reject the application. Please try again.'),
+        });
+      },
+    });
+  }
+
+  /** Revokes the invitation once confirmed. */
+  protected performRevoke(invite: CommitteeInvite, committeeUid: string): void {
+    this.revokingInviteUid.set(invite.uid);
+    this.committeeService.revokeCommitteeInvite(committeeUid, invite.uid).subscribe({
+      next: () => {
+        this.revokingInviteUid.set(null);
+        this.messageService.add({
+          severity: 'success',
+          summary: 'Invitation Revoked',
+          detail: `The invitation for ${invite.invitee_email} has been revoked.`,
+        });
+        this.refreshMembers();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.revokingInviteUid.set(null);
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Unable to Revoke',
+          detail: getHttpErrorDetail(err, 'Failed to revoke the invitation. Please try again.'),
+        });
+      },
+    });
+  }
+
+  /** Drops the retained import report; members already added stay. */
+  protected performDismissImport(committeeUid: string): void {
+    this.importService.dismiss(committeeUid);
   }
 
   protected editMember(): void {
@@ -787,7 +803,7 @@ export class CommitteeMembersComponent implements OnInit {
     });
   }
 
-  private performDelete(member: CommitteeMember): void {
+  protected performDelete(member: CommitteeMember): void {
     const committee = this.committee();
     if (!committee || !committee.uid) {
       this.messageService.add({

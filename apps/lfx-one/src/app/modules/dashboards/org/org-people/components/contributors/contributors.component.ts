@@ -244,7 +244,8 @@ export class ContributorsComponent {
       this.lensCompany.company().name,
       describeContributionsWindow(this.timeRange()),
       this.employment(),
-      servedOrgScopeForCaption(this.orgScope(), this.orgScopeService.current())
+      servedOrgScopeForCaption(this.orgScope(), this.orgScopeService.current()),
+      this.maintainers()
     )
   );
 
