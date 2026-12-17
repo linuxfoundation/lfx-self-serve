@@ -134,6 +134,14 @@ describe('EventServiceRegistrationController', () => {
       expect(service.cancel).not.toHaveBeenCalled();
     });
 
+    it('is 401 without a signed-in user, before calling the service', async () => {
+      const c = call({ params: { registrationUid: UID } });
+      delete (c.req as { oidc?: unknown }).oidc;
+      await controller.cancel(c.req, c.res as never, c.next);
+      expect(c.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401 }));
+      expect(service.cancel).not.toHaveBeenCalled();
+    });
+
     it('keeps the service code and fallback_url of a refusal, so the page can send the person to the event site', async () => {
       service.cancel.mockRejectedValueOnce(
         new MicroserviceError('conflict', 409, 'CONFLICT', {

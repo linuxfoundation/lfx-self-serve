@@ -683,6 +683,19 @@ describe('EventRegisterComponent', () => {
       expect(new URL(page.fallbackUrl() as string).origin).toBe('https://cvent.example');
     });
 
+    it('drops an event-site link that is not https', async () => {
+      const page = await registered();
+      page.askToCancel();
+      const pending = page.cancelRegistration();
+      http
+        .expectOne(CANCEL)
+        .flush({ error: 'Conflict', code: 'cancel_in_cvent', fallback_url: 'javascript:alert(1)' }, { status: 409, statusText: 'Conflict' });
+      await pending;
+
+      expect(page.cancelNotice()).toBe('This registration can only be cancelled on the event site.');
+      expect(page.fallbackUrl()).toBeNull();
+    });
+
     it('offers cancelling again after a passing failure', async () => {
       const page = await registered();
       page.askToCancel();

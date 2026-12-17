@@ -73,7 +73,7 @@ export class EventRegisterComponent {
   protected readonly fallbackUrl = signal<string | null>(null);
   protected readonly confirmationNumber = signal<string | null>(null);
   protected readonly registeredTicketName = signal<string | null>(null);
-  /** The registration shown as "You're registered", when it was made in LFX and the service offers cancelling it here. */
+  /** The uid of the registration shown as "You're registered" when it was made in LFX; whether cancelling it is offered is `canCancel`. */
   protected readonly registrationUid = signal<string | null>(null);
   protected readonly canCancel = signal(false);
   /** Cancelling asks first: the first click shows "Yes, cancel registration" / "Keep registration". */
@@ -675,7 +675,7 @@ export class EventRegisterComponent {
     return problems;
   }
 
-  /** The event site link carries the same tracking the deep link's redirect adds: the visitor's utm_*, `ref` and click ids, plus the LFX defaults. Without a usable https link it is the link as given. */
+  /** The event site link carries the same tracking the deep link's redirect adds: the visitor's utm_*, `ref` and click ids, plus the LFX defaults. Anything but a usable https link is dropped, so the page never links to another scheme. */
   private withTracking(url: string | null | undefined): string | null {
     if (!url) {
       return null;
@@ -691,7 +691,7 @@ export class EventRegisterComponent {
       }
     }
     // Defaults on: the same utm_source / utm_medium / utm_campaign the redirect adds, so the event site can attribute a visit that came through this page.
-    return mergeRegistrationTracking(url, incoming, this.slug()) ?? url;
+    return mergeRegistrationTracking(url, incoming, this.slug());
   }
 
   private readAttribution(): Record<string, string> {
