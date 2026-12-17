@@ -250,6 +250,15 @@ describe('mergeBriefPlatforms', () => {
       brief({ selectedPlatforms: ['microsoft-ads', 'reddit-ads'], keywords: [keyword('kubecon')] }),
       'kubecon',
     ],
+    [
+      'a legacy Reddit block with keywords of its own reads none',
+      brief({
+        selectedPlatforms: ['microsoft-ads', 'reddit-ads'],
+        structuredCopy: { reddit_promoted: { recommended_keywords: ['kubernetes'] } },
+        keywords: [keyword('kubecon')],
+      }),
+      'cloud native',
+    ],
   ])('confirming Microsoft alone: %s', (_label, base, expected) => {
     const incoming = brief({ keywords: [keyword('cloud native')] });
     const merged = mergeBriefPlatforms(base, incoming, { take: ['microsoft-ads'], replace: ['microsoft-ads'], eventFields: 'base' });
@@ -600,13 +609,27 @@ const implDraft = (over: Partial<CampaignImplementationDraft> = {}): CampaignImp
   ...over,
 });
 
+/** The draft keys the budget split and its flight seed, in `DRAFT_BUDGET_SPLIT_KEYS` order. */
+const SPLIT_KEYS = [
+  'budgetUsd',
+  'metaBudgetUsd',
+  'metaLifetimeBudget',
+  'linkedInBudgetUsd',
+  'linkedInLifetimeBudget',
+  'linkedInDailyCapUsd',
+  'redditBudgetUsd',
+  'redditBudgetType',
+  'startDate',
+  'endDate',
+];
+
 describe('implementationDraftForAdoption (#7313)', () => {
   const shown = brief({ selectedPlatforms: ['reddit-ads', 'google-ads'], structuredCopy: { reddit_promoted: {}, google_search: {} } });
   const draft = implDraft({ redditImageUrl: 'https://img.example/typed.png' });
 
   it.each<[string, CampaignBriefOutput, CampaignImplementationDraft | null]>([
     ['the brief on screen itself', shown, draft],
-    ['the same platforms, copy blocks and event', { ...shown, totalBudget: 1 }, draft],
+    ['the same platforms, copy blocks, event, total and keyword lists', { ...shown, hsUtm: 'kubecon-eu-saved' }, draft],
     [
       "the saved brief's other platform, after a save-over",
       {
@@ -614,9 +637,27 @@ describe('implementationDraftForAdoption (#7313)', () => {
         selectedPlatforms: ['reddit-ads', 'google-ads', 'linkedin-ads'],
         structuredCopy: { reddit_promoted: {}, google_search: {}, linkedin_sponsored: {} },
       },
-      { ...draft, reseedPlatforms: ['linkedin-ads'] },
+      { ...draft, reseedPlatforms: ['linkedin-ads'], reseedKeys: SPLIT_KEYS },
     ],
-    ['the saved event details, kept by a scoped save', { ...shown, eventDetails: details('Saved name') }, { ...draft, reseedEventFields: true }],
+    [
+      'the saved event details, kept by a scoped save',
+      { ...shown, eventDetails: details('Saved name') },
+      { ...draft, reseedKeys: ['eventName', 'countryCode', 'registrationUrl', 'googleNegativeKeywordsText', 'microsoftNegativeKeywordsText'] },
+    ],
+    [
+      'the saved total, kept by a scoped save',
+      { ...shown, totalBudget: 1 },
+      {
+        ...draft,
+        reseedKeys: SPLIT_KEYS,
+      },
+    ],
+    ['the saved keywords, kept by a scoped save', { ...shown, keywords: [keyword('saved')] }, { ...draft, reseedKeys: ['microsoftKeywords'] }],
+    [
+      'the saved negatives, kept by a scoped save',
+      { ...shown, negativeKeywords: ['saved'] },
+      { ...draft, reseedKeys: ['googleNegativeKeywordsText', 'microsoftNegativeKeywordsText'] },
+    ],
     [
       'a copy block saved in between for a platform on screen',
       { ...shown, structuredCopy: { reddit_promoted: {}, google_search: {}, google_display: {} } },
@@ -624,6 +665,12 @@ describe('implementationDraftForAdoption (#7313)', () => {
     ],
   ])('%s', (_label, adopted, expected) => {
     expect(implementationDraftForAdoption(draft, shown, adopted)).toEqual(expected);
+  });
+
+  it('reseeds only the joining platform when the brief has no total to split', () => {
+    const untotalled = { ...shown, totalBudget: null };
+    const adopted = { ...untotalled, selectedPlatforms: ['reddit-ads', 'google-ads', 'linkedin-ads'] as CampaignPlatform[] };
+    expect(implementationDraftForAdoption(draft, untotalled, adopted)).toEqual({ ...draft, reseedPlatforms: ['linkedin-ads'] });
   });
 
   it('keeps no draft when there is none', () => {
@@ -657,7 +704,7 @@ describe('implementationDraftForReplay (#7313)', () => {
   });
 
   it('keeps edits but takes an added split platform, the split with its modes and flight, and its bidding from the seed', () => {
-    const replay = implementationDraftForReplay({ ...held, reseedPlatforms: ['linkedin-ads'] }, seeded);
+    const replay = implementationDraftForReplay({ ...held, reseedPlatforms: ['linkedin-ads'], reseedKeys: SPLIT_KEYS }, seeded);
     expect(replay).toMatchObject({
       eventName: 'Typed name',
       redditImageUrl: 'https://img.example/typed.png',
@@ -676,7 +723,7 @@ describe('implementationDraftForReplay (#7313)', () => {
   });
 
   it('reseeds every Google field when Google joins, and leaves the split alone for a platform outside it', () => {
-    expect(implementationDraftForReplay({ ...held, reseedPlatforms: ['google-ads'] }, seeded)).toMatchObject({
+    expect(implementationDraftForReplay({ ...held, reseedPlatforms: ['google-ads'], reseedKeys: SPLIT_KEYS }, seeded)).toMatchObject({
       googleCallouts: ['Saved'],
       redditBudgetUsd: 150,
     });
@@ -687,11 +734,35 @@ describe('implementationDraftForReplay (#7313)', () => {
     });
   });
 
-  it('takes the saved event identity when marked, and returns an unmarked draft as it is', () => {
-    const replay = implementationDraftForReplay({ ...held, reseedEventFields: true }, seeded);
+  it('takes the marked keys from the seed, and returns an unmarked draft as it is', () => {
+    const replay = implementationDraftForReplay({ ...held, reseedKeys: ['eventName', 'countryCode', 'registrationUrl'] }, seeded);
     expect(replay).toMatchObject({ eventName: 'Saved name', registrationUrl: 'https://events.example/saved', redditBudgetUsd: 300 });
-    expect('reseedEventFields' in replay).toBe(false);
+    expect('reseedKeys' in replay).toBe(false);
     expect(implementationDraftForReplay(held, seeded)).toBe(held);
+  });
+
+  it('takes the split and flight from the seed when the saved total or dates are kept, with no platform added', () => {
+    const marked = implementationDraftForAdoption(held, brief({}), brief({ totalBudget: 1 }));
+    expect(implementationDraftForReplay(marked as CampaignImplementationDraft, seeded)).toMatchObject({
+      eventName: 'Typed name',
+      budgetUsd: 10,
+      startDate: '2026-12-18',
+      endDate: '2027-03-15',
+      redditBudgetUsd: 150,
+      redditBudgetType: 'lifetime',
+      microsoftBudgetUsd: 15,
+    });
+  });
+
+  it("takes Microsoft's keywords from the seed when the saved list is kept, and keeps its other edits", () => {
+    const keywordsHeld = { ...held, microsoftKeywords: [{ text: 'generated', matchType: 'Phrase' as const }] };
+    const keywordsSeeded = { ...seeded, microsoftKeywords: [{ text: 'saved', matchType: 'Exact' as const }] };
+    const marked = implementationDraftForAdoption(keywordsHeld, brief({}), brief({ keywords: [keyword('saved')] }));
+    expect(implementationDraftForReplay(marked as CampaignImplementationDraft, keywordsSeeded)).toMatchObject({
+      microsoftKeywords: [{ text: 'saved', matchType: 'Exact' }],
+      microsoftBudgetUsd: 15,
+      budgetUsd: held.budgetUsd,
+    });
   });
 });
 

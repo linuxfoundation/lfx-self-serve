@@ -1904,11 +1904,13 @@ export interface CampaignImplementationDraft {
    */
   reseedPlatforms?: CampaignPlatform[];
   /**
-   * Set by `implementationDraftForAdoption` when the adopted brief carries other event details than the one the draft
-   * was taken on (a scoped save keeps the saved ones, #7313): the event name, country and registration URL then come
-   * from the brief's seed. Absent on every draft the Implementation tab emits.
+   * The event-level draft keys whose seed the adopted brief changes (#7313), set by `implementationDraftForAdoption`
+   * and read once by `implementationDraftForReplay`, which takes them from the brief's seed: the event identity when
+   * the event details differ, the budget split and flight when the total or dates differ, and the keyword fields
+   * seeded from the shared keywords or negatives when those lists differ (a scoped save keeps the saved ones). Absent
+   * on every draft the Implementation tab emits.
    */
-  reseedEventFields?: boolean;
+  reseedKeys?: string[];
   /**
    * Meta settings as edited, and the reason this snapshot is not "the form fields only".
    *
