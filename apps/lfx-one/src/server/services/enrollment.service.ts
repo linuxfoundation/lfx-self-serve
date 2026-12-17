@@ -6,7 +6,6 @@
 import { LINUX_COM_ADDON_PRODUCT_ID, TLF_INDIVIDUAL_SUPPORTER } from '@lfx-one/shared/constants';
 import { EnrollmentMembership, IndividualEnrollment, RawMembership } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
-import { MicroserviceError } from '../errors';
 
 import { getApiGatewayBaseUrl } from '../helpers/api-gateway.helper';
 import { gatewayFetch } from '../helpers/gateway-fetch.helper';
@@ -24,7 +23,7 @@ export class EnrollmentService {
     logger.debug(req, 'get_individual_enrollments', 'Fetching individual memberships from member-service');
 
     // During impersonation, req.apiGatewayToken is the impersonator's — resolve `/me` as the target
-    // by passing the target's LFX v2 bearer token instead (same override updateAutoRenew uses).
+    // by passing the target's LFX v2 bearer token instead.
     const impersonating = isImpersonating(req);
 
     let data: { Data?: RawMembership[]; data?: RawMembership[] } | null;
@@ -123,15 +122,10 @@ export class EnrollmentService {
   }
 
   public async updateAutoRenew(req: Request, membershipId: string, autoRenew: boolean): Promise<void> {
-    if (!req.bearerToken) {
-      throw new MicroserviceError('User bearer token not available', 401, 'BEARER_TOKEN_UNAVAILABLE', {
-        operation: 'update_individual_enrollment_auto_renew',
-        service: ENROLLMENT_SERVICE,
-      });
-    }
-
+    // The `/me` endpoint updates only the caller's own individual membership and returns 404
+    // otherwise, so it needs the user's gateway token (the route blocks impersonation).
     const baseUrl = getApiGatewayBaseUrl('update_individual_enrollment_auto_renew', ENROLLMENT_SERVICE);
-    const url = `${baseUrl}/member-service/v2/memberships/${encodeURIComponent(membershipId)}`;
+    const url = `${baseUrl}/member-service/v2/me/memberships/${encodeURIComponent(membershipId)}`;
 
     const today = new Date().toISOString().slice(0, 10);
     const payload = {
@@ -149,7 +143,6 @@ export class EnrollmentService {
       errorCode: 'MEMBERSHIP_AUTO_RENEW_UPDATE_FAILED',
       method: 'PATCH',
       body: payload,
-      bearerToken: req.bearerToken,
     });
   }
 }
