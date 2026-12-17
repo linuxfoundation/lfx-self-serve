@@ -5,13 +5,10 @@
 // Plain CSS: the layouts re-place the cards' own children (display: contents), which utilities can't target from outside.
 // Side by side, the actions sit at the bottom of each card.
 @container meeting-spotlight (min-width: 721px) {
+  // Two buttons tall on both cards, so Join lines up with Recording whatever follows them.
   .spot-actions {
-    margin-top: auto;
-  }
-
-  // As tall as the Last card's two buttons, so Join lines up with Recording.
-  .spot-actions-join {
     min-height: 72px;
+    margin-top: auto;
   }
 }
 

@@ -140,7 +140,7 @@
     }
 
     <!-- Clicks on Join or the note under it never open the card -->
-    <div class="spot-actions spot-actions-join flex flex-col gap-[8px]" (click)="$event.stopPropagation()">
+    <div class="spot-actions flex flex-col gap-[8px]" (click)="$event.stopPropagation()">
       <!-- In the folded copy, the Host key button shows only while the cards sit side by side, at the folded grid's 621px breakpoint. -->
       <div class="flex gap-[8px]">
         <lfx-ui-button

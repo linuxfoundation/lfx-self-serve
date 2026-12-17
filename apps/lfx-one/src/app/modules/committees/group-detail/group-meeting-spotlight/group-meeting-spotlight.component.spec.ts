@@ -10,6 +10,7 @@ import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingComposerService } from '../../../meetings/meeting-composer/meeting-composer.service';
 import { MeetingsHomeDeleteService } from '../../../meetings/meetings-redesign/services/meetings-home-delete.service';
 import { MeetingsHomeDetailsService } from '../../../meetings/meetings-redesign/services/meetings-home-details.service';
 import { MeetingsHomeEditService } from '../../../meetings/meetings-redesign/services/meetings-home-edit.service';
@@ -39,6 +40,9 @@ const pastRow = (): MeetingHomeRow =>
 
 describe('GroupMeetingSpotlightComponent', () => {
   let store: Record<string, ReturnType<typeof signal> | ReturnType<typeof vi.fn>>;
+  let saveCount: ReturnType<typeof signal<number>>;
+  let refreshUserMeetings: ReturnType<typeof vi.fn>;
+  let refreshUserPastMeetings: ReturnType<typeof vi.fn>;
 
   const render = async (state: Record<string, unknown> = {}): Promise<ComponentFixture<GroupMeetingSpotlightComponent>> => {
     for (const [name, value] of Object.entries(state)) (store[name] as ReturnType<typeof signal>).set(value);
@@ -74,10 +78,14 @@ describe('GroupMeetingSpotlightComponent', () => {
       isRecordingLinkPending: vi.fn(() => false),
       selfInviteOf: vi.fn(() => undefined),
     };
+    saveCount = signal(3);
+    refreshUserMeetings = vi.fn();
+    refreshUserPastMeetings = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         { provide: Router, useValue: { navigateByUrl: vi.fn(), navigate: vi.fn() } },
-        { provide: UserService, useValue: { authenticated: signal(true) } },
+        { provide: UserService, useValue: { authenticated: signal(true), refreshUserMeetings, refreshUserPastMeetings } },
+        { provide: MeetingComposerService, useValue: { saveCount } },
         { provide: MeetingService, useValue: { removedRegistrationMeetingIds: signal(new Set()) } },
       ],
     }).overrideComponent(GroupMeetingSpotlightComponent, {
@@ -100,6 +108,17 @@ describe('GroupMeetingSpotlightComponent', () => {
     expect(query(fixture, 'group-spotlight-empty')?.textContent).toContain('No past meetings');
     expect(query(fixture, 'group-spotlight')).toBeNull();
     expect(fixture.debugElement.injector.get(MEETINGS_HOME_COMMITTEE)()).toBe(COMMITTEE);
+  });
+
+  it('refetches both feeds after a composer save, not for the count replayed on mount', async () => {
+    const fixture = await render();
+    expect(refreshUserMeetings).not.toHaveBeenCalled();
+
+    saveCount.set(4);
+    await fixture.whenStable();
+
+    expect(refreshUserMeetings).toHaveBeenCalledTimes(1);
+    expect(refreshUserPastMeetings).toHaveBeenCalledTimes(1);
   });
 
   it('renders nothing when both feeds failed', async () => {
