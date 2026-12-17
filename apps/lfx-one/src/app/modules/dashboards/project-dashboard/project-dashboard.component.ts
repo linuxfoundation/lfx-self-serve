@@ -8,7 +8,7 @@ import { PendingActionItem } from '@lfx-one/shared/interfaces';
 import { formatAnnouncementDateLabel, isFormationBlockStage } from '@lfx-one/shared/utils';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectApplicationService } from '@services/project-application.service';
-import { ProjectService } from '@services/project.service';
+import { PendingActionsService } from '@services/pending-actions.service';
 import { bindLfxDocumentTitle } from '@shared/utils/document-title.util';
 import { TagComponent } from '@components/tag/tag.component';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -40,7 +40,7 @@ import { RecentProgressComponent } from '../components/recent-progress/recent-pr
 })
 export class ProjectDashboardComponent {
   private readonly projectContextService = inject(ProjectContextService);
-  private readonly projectService = inject(ProjectService);
+  private readonly pendingActionsService = inject(PendingActionsService);
   private readonly projectApplicationService = inject(ProjectApplicationService);
 
   private readonly refresh$ = new BehaviorSubject<void>(undefined);
@@ -85,10 +85,13 @@ export class ProjectDashboardComponent {
   }
 
   public handleActionClick(): void {
+    // A forced refresh must not reuse the cached list.
+    this.pendingActionsService.invalidate();
     this.refresh$.next();
   }
 
   protected handleVoteSubmitted(): void {
+    this.pendingActionsService.invalidate();
     this.refresh$.next();
   }
 
@@ -100,7 +103,7 @@ export class ProjectDashboardComponent {
             return of([]);
           }
 
-          return this.projectService.getPendingActions(project.slug, project.uid);
+          return this.pendingActionsService.getPendingActions(project.slug, project.uid);
         })
       ),
       { initialValue: [] }

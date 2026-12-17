@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, NavigationExtras, ParamMap, Params, Router } from '@angular/router';
@@ -67,8 +69,10 @@ async function land(query: Params, application: TravelFundPendingApplication | n
         },
       },
       { provide: Router, useValue: { navigate } },
-      { provide: UserService, useValue: { user: signal({ sub: OWNER }), apiGatewayUserId: signal('sfid-1'), impersonating: signal(false) } },
+      { provide: UserService, useValue: { user: signal({ sub: OWNER }), impersonating: signal(false) } },
       { provide: MessageService, useValue: { add: vi.fn() } },
+      provideHttpClient(),
+      provideHttpClientTesting(),
     ],
   }).compileComponents();
 
@@ -125,5 +129,21 @@ describe('MyEventsDashboardComponent — reopening a travel fund application aft
 
     expect(page.opened).toHaveLength(0);
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('MyEventsDashboardComponent — requests need no Salesforce ID lookup (#6983)', () => {
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+    sessionStorage.clear();
+  });
+
+  it.each(['visa-letters', 'travel-funding'])('opens a %s deep link at once, without asking for a Salesforce ID', async (tab) => {
+    const { page, current } = await land({ tab, event: 'evt-9' }, null);
+
+    // The Salesforce ID is resolved only on the server, on submit, so nothing gates the dialog.
+    TestBed.inject(HttpTestingController).expectNone('/api/user/salesforce-id');
+    expect(page.opened).toEqual([undefined]);
+    expect(current()).toEqual({ tab });
   });
 });

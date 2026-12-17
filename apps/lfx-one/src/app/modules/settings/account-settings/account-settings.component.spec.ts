@@ -31,6 +31,54 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AccountSettingsComponent } from './account-settings.component';
 
+// jsdom has no IntersectionObserver; the browser-platform suites that render the full template start the scroll spy.
+beforeEach(() => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      public observe = vi.fn();
+      public unobserve = vi.fn();
+      public disconnect = vi.fn();
+    }
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** #6983: the email list and invite preference are credentialed, so the server renders only their loading state. */
+describe('AccountSettingsComponent — server render (#6983)', () => {
+  it('fetches no email data on the server and renders the email loading state', async () => {
+    const getUserEmails = vi.fn(() => of<EmailManagementData>({ primary_email: 'primary@example.test', alternate_emails: [] }));
+    const getMeetingInviteEmail = vi.fn(() => of({ email_id: null, email: null }));
+    TestBed.configureTestingModule({
+      imports: [AccountSettingsComponent],
+      providers: [
+        { provide: PLATFORM_ID, useValue: 'server' },
+        { provide: ActivatedRoute, useValue: { snapshot: { data: {} }, fragment: of(null) } },
+        {
+          provide: UserService,
+          useValue: { impersonating: signal(false), getUserEmails, getMeetingInviteEmail, getDeveloperTokenInfo: vi.fn(() => of({ token: '' })) },
+        },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
+        { provide: IntercomService, useValue: { openMessenger: vi.fn() } },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(AccountSettingsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(getUserEmails).not.toHaveBeenCalled();
+    expect(getMeetingInviteEmail).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.emailLoading()).toBe(true);
+    expect(root.querySelector('[data-testid="email-settings-loading"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="add-email-form"]')).toBeNull();
+  });
+});
+
 /**
  * Guards issue #2177's deep-link consolidation: profile.routes.ts redirects the legacy
  * /profile/email(s)/password pages into /profile/settings with a fragment, and this component
@@ -557,8 +605,8 @@ describe('AccountSettingsComponent — email verification support', () => {
     TestBed.configureTestingModule({
       imports: [AccountSettingsComponent],
       providers: [
-        // Skip unrelated browser scroll observers while rendering the real form and template.
-        { provide: PLATFORM_ID, useValue: 'server' },
+        // Browser: the server renders only the email loading state (#6983). jsdom has no IntersectionObserver for the scroll spy.
+        { provide: PLATFORM_ID, useValue: 'browser' },
         { provide: ActivatedRoute, useValue: { snapshot: { data: {} }, fragment: of(null) } },
         { provide: UserService, useValue: userServiceMock },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
@@ -610,7 +658,8 @@ describe('AccountSettingsComponent — resend escalation (#4695)', () => {
       imports: [AccountSettingsComponent],
       providers: [
         provideNoopAnimations(),
-        { provide: PLATFORM_ID, useValue: 'server' },
+        // Browser: the server renders only the email loading state (#6983).
+        { provide: PLATFORM_ID, useValue: 'browser' },
         { provide: ActivatedRoute, useValue: { snapshot: { data: {} }, fragment: of(null) } },
         { provide: UserService, useValue: userServiceMock },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
@@ -770,7 +819,9 @@ describe('AccountSettingsComponent — resend escalation (#4695)', () => {
  * instead of claiming a new address was added, while keeping its reset/refresh sequence.
  */
 describe('AccountSettingsComponent — verify and link outcome (#4253)', () => {
-  async function setup(verify: () => Observable<VerifyAndLinkEmailResponse>) {
+  // Browser by default, so the email list loads and refreshes (the server renders only its loading state, #6983). The 403
+  // case runs on the server, where the authorization redirect is a no-op and nothing loads to refresh.
+  async function setup(verify: () => Observable<VerifyAndLinkEmailResponse>, platformId: 'browser' | 'server' = 'browser') {
     const add = vi.fn();
     const userServiceMock = {
       impersonating: signal(true), // skips the developer-token fetch — irrelevant to this suite
@@ -783,8 +834,7 @@ describe('AccountSettingsComponent — verify and link outcome (#4253)', () => {
     TestBed.configureTestingModule({
       imports: [AccountSettingsComponent],
       providers: [
-        // Server platform: the authorization redirect is a no-op, so the 403 branch can be observed.
-        { provide: PLATFORM_ID, useValue: 'server' },
+        { provide: PLATFORM_ID, useValue: platformId },
         { provide: ActivatedRoute, useValue: { snapshot: { data: {} }, fragment: of(null) } },
         { provide: UserService, useValue: userServiceMock },
         { provide: ConfirmationService, useValue: {} },
@@ -838,14 +888,16 @@ describe('AccountSettingsComponent — verify and link outcome (#4253)', () => {
   });
 
   it('hands off to authorization without a toast or reset when the management token is missing', async () => {
-    const { component, add, userServiceMock } = await setup(() =>
-      throwError(
-        () =>
-          new HttpErrorResponse({
-            status: 403,
-            error: { success: false, error: 'management_token_required', authorize_url: '/api/profile/auth/start?returnTo=%2Fprofile%2Femails' },
-          })
-      )
+    const { component, add, userServiceMock } = await setup(
+      () =>
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 403,
+              error: { success: false, error: 'management_token_required', authorize_url: '/api/profile/auth/start?returnTo=%2Fprofile%2Femails' },
+            })
+        ),
+      'server'
     );
     const loadsBefore = userServiceMock.getUserEmails.mock.calls.length;
 
@@ -931,7 +983,8 @@ describe('AccountSettingsComponent — linked email support callout (#5511)', ()
       imports: [AccountSettingsComponent],
       providers: [
         provideNoopAnimations(),
-        { provide: PLATFORM_ID, useValue: 'server' },
+        // Browser: the server renders only the email loading state (#6983).
+        { provide: PLATFORM_ID, useValue: 'browser' },
         { provide: ActivatedRoute, useValue: { snapshot: { data: {} }, fragment: of(null) } },
         { provide: UserService, useValue: userServiceMock },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
@@ -1038,7 +1091,8 @@ describe('AccountSettingsComponent — one section per Account & Settings page (
     TestBed.configureTestingModule({
       imports: [AccountSettingsComponent],
       providers: [
-        { provide: PLATFORM_ID, useValue: 'server' },
+        // Browser: the server renders only the email loading state (#6983).
+        { provide: PLATFORM_ID, useValue: 'browser' },
         { provide: ActivatedRoute, useValue: { snapshot: { data }, fragment: of(null) } },
         {
           provide: UserService,

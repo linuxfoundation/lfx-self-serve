@@ -59,6 +59,8 @@ import {
 } from '@lfx-one/shared/utils';
 import { catchError, defer, EMPTY, finalize, map, Observable, of, retry, shareReplay, Subject, switchMap, take, tap, throwError, timer } from 'rxjs';
 
+import { PendingActionsService } from './pending-actions.service';
+
 @Injectable({
   providedIn: 'root',
 })
@@ -66,6 +68,7 @@ export class VoteService {
   public vote: WritableSignal<Vote | null> = signal(null);
 
   private readonly http = inject(HttpClient);
+  private readonly pendingActionsService = inject(PendingActionsService);
   private readonly voteDetailCache = new Map<string, { observable: Observable<Vote>; cachedAt: number }>();
   /**
    * A vote's ETag (its revision) as read by the shared detail request, kept beside the cached body so the two never
@@ -525,7 +528,10 @@ export class VoteService {
   /** First submission (`update: false`, POST) or change (`update: true`, PUT) of a ballot by vote link token. */
   public submitLinkResponse(body: VoteLinkResponseRequest, update: boolean): Observable<void> {
     const url = '/public/api/votes/link-responses';
-    return (update ? this.http.put<void>(url, body) : this.http.post<void>(url, body)).pipe(take(1));
+    return (update ? this.http.put<void>(url, body) : this.http.post<void>(url, body)).pipe(
+      take(1),
+      tap(() => this.pendingActionsService.invalidate())
+    );
   }
 
   /** Eligible voters who have not voted yet — vote managers only (#3769). */
@@ -778,7 +784,10 @@ export class VoteService {
 
   /** Changes the caller's own submitted ballot (#4723); the BFF resolves which ballot from the caller's identity. */
   public updateMyResponse(voteUid: string, body: UpdateMyVoteResponseRequest, ifMatch: string | null = null): Observable<void> {
-    return this.http.put<void>(`/api/votes/${encodeURIComponent(voteUid)}/my-response`, body, { headers: this.ifMatchHeaders(ifMatch) }).pipe(take(1));
+    return this.http.put<void>(`/api/votes/${encodeURIComponent(voteUid)}/my-response`, body, { headers: this.ifMatchHeaders(ifMatch) }).pipe(
+      take(1),
+      tap(() => this.pendingActionsService.invalidate())
+    );
   }
 
   /**
@@ -800,7 +809,9 @@ export class VoteService {
           comment_responses: params.commentResponses,
         };
         return this.createVoteResponse(payload);
-      })
+      }),
+      // The voted row must not come back from the dashboard's cached pending actions (#6983).
+      tap(() => this.pendingActionsService.invalidate())
     );
   }
 

@@ -6,7 +6,7 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { PendingActionItem } from '@lfx-one/shared/interfaces';
 import { isBoardScopedPersona } from '@lfx-one/shared/utils';
 import { PersonaService } from '@services/persona.service';
-import { ProjectService } from '@services/project.service';
+import { PendingActionsService } from '@services/pending-actions.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import { BehaviorSubject, catchError, of, switchMap } from 'rxjs';
 
@@ -33,7 +33,7 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
 })
 export class UserDashboardComponent {
   private readonly personaService = inject(PersonaService);
-  private readonly projectService = inject(ProjectService);
+  private readonly pendingActionsService = inject(PendingActionsService);
 
   public readonly refresh$ = new BehaviorSubject<void>(undefined);
 
@@ -58,10 +58,13 @@ export class UserDashboardComponent {
   public readonly pendingActions: Signal<PendingActionItem[]> = this.initPendingActions();
 
   public handleActionClick(): void {
+    // A forced refresh must not reuse the cached list.
+    this.pendingActionsService.invalidate();
     this.refresh$.next();
   }
 
   protected handleVoteSubmitted(): void {
+    this.pendingActionsService.invalidate();
     this.refresh$.next();
   }
 
@@ -87,7 +90,7 @@ export class UserDashboardComponent {
     return toSignal(
       this.refresh$.pipe(
         takeUntilDestroyed(),
-        switchMap(() => this.projectService.getPendingActions().pipe(catchError(() => of([] as PendingActionItem[]))))
+        switchMap(() => this.pendingActionsService.getPendingActions().pipe(catchError(() => of([] as PendingActionItem[]))))
       ),
       { initialValue: [] }
     );

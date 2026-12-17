@@ -25,3 +25,9 @@ export const PREFERRED_EMAIL_ERROR_TYPE = {
 export const PREFERRED_EMAIL_ERROR_CODE = {
   EMAIL_NOT_SYNCED: 'email_not_synced',
 } as const;
+
+/**
+ * How long the signed-in user's email addresses and linked identities are reused across profile and account pages (#6983).
+ * Every email or identity write made through `UserService` clears both at once, so this only bounds changes made elsewhere.
+ */
+export const USER_PROFILE_DATA_CACHE_TTL_MS = 60 * 1000;

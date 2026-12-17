@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 <div class="container mx-auto px-4 sm:px-6 lg:px-8" data-testid="my-events-dashboard">
-  <!-- Salesforce-ID error toast — keyed so the custom template carrying the Contact Support action renders only for this error. -->
+  <!-- Salesforce-ID error toast, raised by the request dialogs on submit — keyed so the custom template carrying the Contact Support action renders only for this error. -->
   <p-toast [key]="salesforceErrorToastKey" position="top-right">
     <ng-template let-message pTemplate="message">
       <lfx-toast-message [message]="message">
@@ -85,10 +85,9 @@
         @if (isRequestTab()) {
           <lfx-button
             [label]="requestButtonLabel()"
-            [icon]="isSalesforceIdLoading() ? 'fa-light fa-spinner-third fa-spin' : 'fa-light fa-plus'"
+            icon="fa-light fa-plus"
             severity="primary"
             size="small"
-            [disabled]="!isCreateEnabled()"
             (onClick)="onNewRequestClick()"
             data-testid="events-new-request-button" />
         }

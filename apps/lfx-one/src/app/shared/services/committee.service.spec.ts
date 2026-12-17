@@ -5,10 +5,13 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { TestBed } from '@angular/core/testing';
 import { COMMITTEE_DETAIL_CACHE_TTL_MS, COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS } from '@lfx-one/shared/constants';
 import type { Committee, CommitteeMember } from '@lfx-one/shared/interfaces';
-import { NEVER, of, Subject, throwError } from 'rxjs';
+import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeService } from './committee.service';
+import { PendingActionsService } from './pending-actions.service';
+
+const invalidatePendingActions = vi.fn();
 
 // Pins the slug↔UID alias contract join/leave/update rely on (GH-2072): a vanity-route load
 // caches under the slug, writes evict by UID, and both keys must drop together.
@@ -29,7 +32,12 @@ describe('CommitteeService detail cache aliases', () => {
   beforeEach(() => {
     http = { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() };
     http.get.mockReturnValue(of(COMMITTEE));
-    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HttpClient, useValue: http },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
+      ],
+    });
     service = TestBed.inject(CommitteeService);
   });
 
@@ -170,7 +178,12 @@ describe('CommitteeService.bulkCreateCommitteeMembers', () => {
 
   beforeEach(() => {
     http = { get: vi.fn(), post: vi.fn(() => of(result)) };
-    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HttpClient, useValue: http },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
+      ],
+    });
     service = TestBed.inject(CommitteeService);
   });
 
@@ -227,7 +240,12 @@ describe('CommitteeService.lookupMemberAccount (#7229)', () => {
 
   beforeEach(() => {
     http = { get: vi.fn(), post: vi.fn(() => of({ result: ROW })) };
-    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HttpClient, useValue: http },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
+      ],
+    });
     service = TestBed.inject(CommitteeService);
   });
 
@@ -306,7 +324,12 @@ describe('CommitteeService.updateCommitteeDocument', () => {
 
   beforeEach(() => {
     patch = vi.fn().mockReturnValue(of({ uid: 'doc-1', type: 'link', name: 'Renamed' }));
-    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch, delete: vi.fn() } }] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HttpClient, useValue: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch, delete: vi.fn() } },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
+      ],
+    });
     service = TestBed.inject(CommitteeService);
   });
 
@@ -345,5 +368,46 @@ describe('CommitteeService.updateCommitteeDocument', () => {
     service.updateCommitteeDocument('committee-1', 'doc-1', 'folder', { name: 'Taken' }).subscribe({ error: (err) => (error = err) });
 
     expect(error).toEqual({ status: 409 });
+  });
+});
+
+describe('CommitteeService join-application review (#6983)', () => {
+  let service: CommitteeService;
+  let post: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    post = vi.fn();
+    invalidatePendingActions.mockReset();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HttpClient, useValue: { get: vi.fn(() => of({})), post } },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
+      ],
+    });
+    service = TestBed.inject(CommitteeService);
+  });
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it.each([
+    ['approveApplication', (): Observable<unknown> => service.approveApplication('committee-1', 'application-1')],
+    ['rejectApplication', (): Observable<unknown> => service.rejectApplication('committee-1', 'application-1', 'notes')],
+  ])('%s clears the cached pending actions once the review is saved', (_name, review) => {
+    post.mockReturnValue(of({}));
+
+    review().subscribe();
+
+    expect(invalidatePendingActions).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['approveApplication', (): Observable<unknown> => service.approveApplication('committee-1', 'application-1')],
+    ['rejectApplication', (): Observable<unknown> => service.rejectApplication('committee-1', 'application-1', 'notes')],
+  ])('%s keeps the cached pending actions when the review fails', (_name, review) => {
+    post.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+    review().subscribe({ error: vi.fn() });
+
+    expect(invalidatePendingActions).not.toHaveBeenCalled();
   });
 });
