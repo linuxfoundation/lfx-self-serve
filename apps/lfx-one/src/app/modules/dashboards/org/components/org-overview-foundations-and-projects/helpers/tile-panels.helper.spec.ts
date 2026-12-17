@@ -68,15 +68,17 @@ describe('tile panel row mapping', () => {
         projects: [{ ...project, projectId: 'q', isLfProject: false }] as OrgLensFoundationRow['projects'],
       }),
     ];
-    const result = toProjectPanelRows(rows);
+    const result = toProjectPanelRows(rows, ['base']);
     expect(result).toHaveLength(2);
+    expect(result[0].link).toEqual(['base', result[0].projectSlug || result[0].projectId]);
+    expect(result[1].link).toBeNull();
     expect(result[0].maintainers).toBe(4);
     expect(result[1].maintainers).toBeNull();
   });
 
   it('maps seats and keys a person by email', () => {
-    const rows = toGovernancePanelRows([seat('1', 'A@x.com'), seat('2', 'a@x.com')], 'Board');
-    expect(rows.map((r) => r.personKey)).toEqual(['a@x.com', 'a@x.com']);
+    const rows = toGovernancePanelRows([seat('1', 'A@example.com'), seat('2', 'a@example.com')], 'Board');
+    expect(rows.map((r) => r.personKey)).toEqual(['a@example.com', 'a@example.com']);
     expect(rows[0].kind).toBe('Board');
   });
 });
@@ -86,19 +88,26 @@ describe('named governance seats', () => {
     ({ ...seat(email, email), person: { email, firstName: first, lastName: last, fullName: full, personKey: null } }) as CommitteeMemberAssignment;
 
   it('keeps a seat whose holder has a first or last name', () => {
-    expect(hasRealName(named('a@x.com', 'Ada', '', 'Ada').person)).toBe(true);
-    expect(hasRealName(named('a@x.com', '', 'Lovelace', 'Lovelace').person)).toBe(true);
+    expect(hasRealName(named('a@example.com', 'Ada', '', 'Ada').person)).toBe(true);
+    expect(hasRealName(named('a@example.com', '', 'Lovelace', 'Lovelace').person)).toBe(true);
   });
 
   it('drops a seat whose holder has no name, or only their email or a placeholder', () => {
-    expect(hasRealName(named('a@x.com', '', '', 'a@x.com').person)).toBe(false);
-    expect(hasRealName(named('a@x.com', '', '', '').person)).toBe(false);
-    expect(hasRealName(named('a@x.com', 'Unknown', '', 'Unknown').person)).toBe(false);
+    expect(hasRealName(named('a@example.com', '', '', 'a@example.com').person)).toBe(false);
+    expect(hasRealName(named('a@example.com', '', '', '').person)).toBe(false);
+    expect(hasRealName(named('a@example.com', 'Unknown', '', 'Unknown').person)).toBe(false);
+  });
+
+  it('drops a seat whose name parts are all placeholders or an email address', () => {
+    expect(hasRealName(named('a@example.com', 'Unknown', 'Unknown', 'Unknown Unknown').person)).toBe(false);
+    expect(hasRealName(named('a@example.com', 'N/A', 'N/A', 'N/A N/A').person)).toBe(false);
+    expect(hasRealName(named('a@example.com', 'user@example.com', '', 'user@example.com').person)).toBe(false);
+    expect(hasRealName(named('a@example.com', 'Unknown', 'Lovelace', 'Unknown Lovelace').person)).toBe(true);
   });
 
   it('lists only named seats and counts kinds and people from that list', () => {
-    const board = toGovernancePanelRows([named('a@x.com', 'Ada', 'L', 'Ada L'), named('b@x.com', '', '', 'b@x.com')], 'Board');
-    const committee = toGovernancePanelRows([named('a@x.com', 'Ada', 'L', 'Ada L'), named('c@x.com', 'Cy', 'D', 'Cy D')], 'Committee');
+    const board = toGovernancePanelRows([named('a@example.com', 'Ada', 'L', 'Ada L'), named('b@example.com', '', '', 'b@example.com')], 'Board');
+    const committee = toGovernancePanelRows([named('a@example.com', 'Ada', 'L', 'Ada L'), named('c@example.com', 'Cy', 'D', 'Cy D')], 'Committee');
     const all = [...board, ...committee];
     expect(board).toHaveLength(1);
     expect(countSeatKind(all, 'Board')).toBe(1);

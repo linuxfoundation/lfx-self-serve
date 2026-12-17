@@ -90,6 +90,7 @@ describe('FoundationsStatStripComponent', () => {
       fixture.detectChanges();
       expect(total()).toBe('486');
       expect(fixture.nativeElement.querySelector('[data-testid="org-overview-foundations-and-projects-stat-strip-governance-not-available"]')).not.toBeNull();
+      expect(tile('governance').getAttribute('aria-label')).toBe('Governance Roles: 486 (not available: this is the reporting count). Show details');
     });
   });
 });

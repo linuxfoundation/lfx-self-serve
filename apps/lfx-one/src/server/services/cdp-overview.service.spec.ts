@@ -69,6 +69,7 @@ const ALLOWED = {
     'projectCount',
     'badges',
     'governanceSeats',
+    'meetingsThisWeek',
     'projects',
   ],
   project: ['projectId', 'projectSlug', 'projectName', 'isLfProject', 'influence', 'maintainers', 'contributors', 'collaborators', 'commits'],

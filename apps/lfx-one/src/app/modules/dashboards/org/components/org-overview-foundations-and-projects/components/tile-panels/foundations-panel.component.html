@@ -31,7 +31,9 @@
       Name
     </button>
   </div>
-  @if (rows().length === 0) {
+  @if (allRows.length === 0) {
+    <lfx-ui-empty-state heading="No foundations" [description]="data.companyName + ' is not a member of any foundation.'" size="small" />
+  } @else if (rows().length === 0) {
     <lfx-ui-empty-state heading="No foundations match" description="Try a different search." size="small" />
   } @else {
     <ul class="flex flex-col divide-y divide-gray-100" data-testid="foundations-panel-list">

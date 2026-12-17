@@ -74,7 +74,13 @@ async function render(projects: OrgLensFoundationProject[]): Promise<ComponentFi
         useValue: { selectedAccount: signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1', slug: 'acme' }) },
       },
       { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects: () => of(response(projects)) } },
-      { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
+      {
+        provide: OrgLensNavigationService,
+        useValue: {
+          orgLensLink: (...segments: string[]) => ['/company', ...segments],
+          companyLink: (key: string, ...segments: string[]) => ['/company', key, ...segments],
+        },
+      },
       { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
       { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
       { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
@@ -210,7 +216,13 @@ describe('OrgOverviewFoundationsAndProjectsComponent for a company with no linke
           useValue: { selectedAccount: signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1' }) },
         },
         { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects } },
-        { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
+        {
+          provide: OrgLensNavigationService,
+          useValue: {
+            orgLensLink: (...segments: string[]) => ['/company', ...segments],
+            companyLink: (key: string, ...segments: string[]) => ['/company', key, ...segments],
+          },
+        },
         { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } },
         { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
         { provide: PlausibleService, useValue: { trackEvent } },
@@ -347,7 +359,7 @@ describe('OrgOverviewFoundationsAndProjectsComponent for one company of a family
 });
 
 describe('OrgOverviewFoundationsAndProjectsComponent Governance Roles seats', () => {
-  const person = (first: string) => ({ email: `${first}@x.com`, firstName: first, lastName: 'L', fullName: `${first} L`, personKey: null });
+  const person = (first: string) => ({ email: `${first}@example.com`, firstName: first, lastName: 'L', fullName: `${first} L`, personKey: null });
   const assignment = (id: string, first: string) => ({
     seatId: id,
     memberUid: id,
@@ -373,7 +385,13 @@ describe('OrgOverviewFoundationsAndProjectsComponent Governance Roles seats', ()
           },
         },
         { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects: () => of(response([project('k8s')])) } },
-        { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
+        {
+          provide: OrgLensNavigationService,
+          useValue: {
+            orgLensLink: (...segments: string[]) => ['/company', ...segments],
+            companyLink: (key: string, ...segments: string[]) => ['/company', key, ...segments],
+          },
+        },
         { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
         { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
         { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
@@ -396,7 +414,7 @@ describe('OrgOverviewFoundationsAndProjectsComponent Governance Roles seats', ()
       of({
         assignments: [
           assignment('2', 'Bo'),
-          { ...assignment('3', ''), person: { ...person(''), firstName: '', lastName: '', fullName: 'x@x.com', email: 'x@x.com' } },
+          { ...assignment('3', ''), person: { ...person(''), firstName: '', lastName: '', fullName: 'x@example.com', email: 'x@example.com' } },
         ],
       })
     );

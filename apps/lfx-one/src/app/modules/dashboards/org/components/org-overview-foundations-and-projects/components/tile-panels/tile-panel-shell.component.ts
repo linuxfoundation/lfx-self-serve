@@ -5,15 +5,10 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import type { OrgLensTilePanelChip } from '@lfx-one/shared/interfaces';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-
-/** One count chip of a panel header; the chips of a panel sum to its total. */
-export interface TilePanelChip {
-  label: string;
-  count: number;
-}
 
 /**
  * The shared layout of the four stat-strip tile panels: drawer, icon, the tile's own number, a definition tooltip, the tile's breakdown chips,
@@ -36,7 +31,7 @@ export class TilePanelShellComponent {
   public readonly total = input.required<number | null>();
   public readonly totalLabel = input<string>('');
   public readonly definition = input<string>('');
-  public readonly chips = input<TilePanelChip[]>([]);
+  public readonly chips = input<OrgLensTilePanelChip[]>([]);
   public readonly footerLabel = input<string>('');
   public readonly footerLink = input<string[] | null>(null);
   public readonly footerQueryParams = input<Record<string, string> | null>(null);

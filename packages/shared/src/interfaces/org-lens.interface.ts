@@ -211,6 +211,8 @@ export interface OrgLensMeetingPanelRow {
   foundationSlug: string;
   foundationLogoUrl: string | null;
   counts: OrgLensMeetingTypeCounts;
+  /** The meetings by type, for example "3 Board · 2 Working Group". */
+  summary: string;
 }
 
 /** One row of the Projects panel: a project of the company on one foundation, which is what the Projects tile counts. */
@@ -226,6 +228,8 @@ export interface OrgLensProjectPanelRow {
   maintainers: number | null;
   contributors: number;
   commits: number;
+  /** Router commands to the project's Company Lens page; `null` for a non-LF project or where the page is hidden. */
+  link: string[] | null;
 }
 
 /** One row of the Governance Roles panel: one committee seat. */
@@ -248,3 +252,47 @@ export interface OrgLensGovernanceSeatsState {
   status: 'off' | 'loading' | 'ready' | 'error';
   seats: OrgLensGovernancePanelRow[];
 }
+
+/** One count chip of a tile panel header; the chips of a panel sum to its total. */
+export interface OrgLensTilePanelChip {
+  label: string;
+  count: number;
+}
+
+/** One tile of the Foundations and Projects stat strip as rendered. */
+export interface OrgLensStatTile {
+  kind: OrgLensTilePanelKind;
+  label: string;
+  total: number | null;
+  /** Shows the "Not available" tag beside the number. */
+  notAvailable: boolean;
+  detail: string;
+  /** The tile button's accessible name, which says when the figure is a fallback. */
+  ariaLabel: string;
+  icon: string;
+  iconClass: string;
+  borderClass: string;
+  openable: boolean;
+}
+
+/** One person of the Governance Roles panel with their seats, when the panel groups by person. */
+export interface OrgLensGovernancePersonGroup {
+  personKey: string;
+  personName: string;
+  seats: OrgLensGovernancePanelRow[];
+}
+
+/** What the Governance Roles panel is showing: its own read of the seats, or the section's shared one. */
+export type OrgLensGovernancePanelState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; seats: OrgLensGovernancePanelRow[] };
+
+/** The sorts of the Governance Roles panel. */
+export type OrgLensGovernancePanelSort = 'person' | 'foundation';
+
+/** The sorts of the Projects panel. */
+export type OrgLensProjectsPanelSort = 'commits' | 'contributors' | 'name';
+
+/** The sorts of the Foundations panel. */
+export type OrgLensFoundationsPanelSort = 'name' | 'tier';
+
+/** The sorts of the Meetings panel. */
+export type OrgLensMeetingsPanelSort = 'meetings' | 'name';

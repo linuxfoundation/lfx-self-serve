@@ -6,7 +6,7 @@ import { Component, computed, input, output } from '@angular/core';
 
 import { TagComponent } from '@components/tag/tag.component';
 import { MEMBERSHIP_TIER_ORDER, ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG, ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP } from '@lfx-one/shared/constants';
-import type { OrgLensFoundationsStatStrip, OrgLensGovernanceSeatsState, OrgLensTilePanelKind } from '@lfx-one/shared/interfaces';
+import type { OrgLensFoundationsStatStrip, OrgLensGovernanceSeatsState, OrgLensStatTile, OrgLensTilePanelKind } from '@lfx-one/shared/interfaces';
 
 /** Foundations / Projects / Governance / Meetings stat strip; zero-bucket entries suppressed, single em-dash detail when a tile is fully zero. */
 @Component({
@@ -98,9 +98,9 @@ export class FoundationsStatStripComponent {
     return parts.length > 0 ? parts.join(', ') : FoundationsStatStripComponent.emptyDetail;
   }
 
-  private initTiles(): FoundationsStatTile[] {
+  private initTiles(): OrgLensStatTile[] {
     const open = this.openable();
-    return [
+    const tiles: Omit<OrgLensStatTile, 'ariaLabel'>[] = [
       {
         kind: 'foundations',
         label: 'Foundations',
@@ -146,19 +146,13 @@ export class FoundationsStatStripComponent {
         openable: open.meetings,
       },
     ];
+    return tiles.map((tile) => ({ ...tile, ariaLabel: this.tileAriaLabel(tile) }));
   }
-}
 
-/** One tile of the strip as rendered. */
-interface FoundationsStatTile {
-  kind: OrgLensTilePanelKind;
-  label: string;
-  total: number | null;
-  /** Shows the "Not available" tag beside the number. */
-  notAvailable: boolean;
-  detail: string;
-  icon: string;
-  iconClass: string;
-  borderClass: string;
-  openable: boolean;
+  /** The tile button's accessible name: the figure, and when it is a fallback or unknown, that it is. */
+  private tileAriaLabel(tile: Omit<OrgLensStatTile, 'ariaLabel'>): string {
+    if (tile.total === null) return `${tile.label}: ${tile.notAvailable ? 'not available' : 'loading'}. Show details`;
+    const fallback = tile.notAvailable ? ' (not available: this is the reporting count)' : '';
+    return `${tile.label}: ${tile.total}${fallback}. Show details`;
+  }
 }

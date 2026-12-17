@@ -1,17 +1,16 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { ORG_LENS_PLACEHOLDER_SEAT_NAME, ORG_LENS_PROJECTS_PANEL_PAGE_SIZE } from '@lfx-one/shared/constants';
 import type {
   CommitteeMemberAssignment,
   OrgLensFoundationPanelRow,
   OrgLensFoundationRow,
   OrgLensGovernancePanelRow,
   OrgLensMeetingPanelRow,
+  OrgLensMeetingTypeCounts,
   OrgLensProjectPanelRow,
 } from '@lfx-one/shared/interfaces';
-
-/** Page size of the Projects panel. */
-export const PROJECTS_PANEL_PAGE_SIZE = 50;
 
 /** Member foundations, the rows the Foundations tile counts (its total is the number of them). */
 export function toFoundationPanelRows(rows: OrgLensFoundationRow[]): OrgLensFoundationPanelRow[] {
@@ -32,6 +31,20 @@ export function toFoundationPanelRows(rows: OrgLensFoundationRow[]): OrgLensFoun
   return result;
 }
 
+/** A foundation's meetings by type, for example "3 Board · 2 Working Group". */
+function meetingTypeSummary(c: OrgLensMeetingTypeCounts): string {
+  return [
+    { label: 'Board', count: c.board },
+    { label: 'Technical', count: c.technical },
+    { label: 'Marketing', count: c.marketing },
+    { label: 'Working Group', count: c.workingGroup },
+    { label: 'Other', count: c.other },
+  ]
+    .filter((t) => t.count > 0)
+    .map((t) => `${t.count} ${t.label}`)
+    .join(' · ');
+}
+
 /** Foundations with meetings this week, busiest first: the rows add up to the Meetings This Week tile. */
 export function toMeetingPanelRows(rows: OrgLensFoundationRow[]): OrgLensMeetingPanelRow[] {
   const result: OrgLensMeetingPanelRow[] = [];
@@ -44,13 +57,14 @@ export function toMeetingPanelRows(rows: OrgLensFoundationRow[]): OrgLensMeeting
       foundationSlug: row.foundationSlug,
       foundationLogoUrl: row.foundationLogoUrl,
       counts,
+      summary: meetingTypeSummary(counts),
     });
   }
   return result.sort((a, b) => b.counts.total - a.counts.total || a.foundationName.localeCompare(b.foundationName));
 }
 
 /** Every project of every row, the rows the Projects tile counts (including Outside LF). */
-export function toProjectPanelRows(rows: OrgLensFoundationRow[]): OrgLensProjectPanelRow[] {
+export function toProjectPanelRows(rows: OrgLensFoundationRow[], linkBase: string[] | null = null): OrgLensProjectPanelRow[] {
   const result: OrgLensProjectPanelRow[] = [];
   for (const row of rows) {
     for (const project of row.projects) {
@@ -65,22 +79,28 @@ export function toProjectPanelRows(rows: OrgLensFoundationRow[]): OrgLensProject
         maintainers: project.isLfProject ? project.maintainers : null,
         contributors: project.contributors,
         commits: project.commits,
+        link: linkBase && project.isLfProject ? [...linkBase, project.projectSlug || project.projectId] : null,
       });
     }
   }
   return result;
 }
 
-/** Names that stand in for a missing one; a seat holder with only one of these has no real name. */
-const PLACEHOLDER_NAME = /^(unknown|unknown member|n\/a|none|null|-|—)$/i;
+/** A name part counts when it is not a placeholder and not an email address. */
+function isRealNamePart(part: string): boolean {
+  return part !== '' && !part.includes('@') && !ORG_LENS_PLACEHOLDER_SEAT_NAME.test(part);
+}
 
-/** True when the seat holder has a real name: a first or last name, or a full name that is not their email or a placeholder. */
+/**
+ * True when the seat holder has a real name: a first or last name that is neither a placeholder nor an email address, or, with neither
+ * name part set, a full name that is not their email or a placeholder.
+ */
 export function hasRealName(person: CommitteeMemberAssignment['person']): boolean {
   const first = (person.firstName ?? '').trim();
   const last = (person.lastName ?? '').trim();
-  if (first || last) return !PLACEHOLDER_NAME.test(`${first} ${last}`.trim());
+  if (first || last) return (isRealNamePart(first) || isRealNamePart(last)) && !ORG_LENS_PLACEHOLDER_SEAT_NAME.test(`${first} ${last}`.trim());
   const full = (person.fullName ?? '').trim();
-  return full !== '' && full.toLowerCase() !== (person.email ?? '').trim().toLowerCase() && !PLACEHOLDER_NAME.test(full);
+  return isRealNamePart(full) && full.toLowerCase() !== (person.email ?? '').trim().toLowerCase();
 }
 
 /** One panel row per seat whose holder has a real name; a seat with no name is dropped, not shown as a placeholder. `kind` is the endpoint the seat came from. */
@@ -110,7 +130,7 @@ export function countPeople(seats: OrgLensGovernancePanelRow[]): number {
 }
 
 /** A page of `items`, 0-based. */
-export function pageOf<T>(items: readonly T[], page: number, size: number = PROJECTS_PANEL_PAGE_SIZE): T[] {
+export function pageOf<T>(items: readonly T[], page: number, size: number = ORG_LENS_PROJECTS_PANEL_PAGE_SIZE): T[] {
   return items.slice(page * size, page * size + size);
 }
 

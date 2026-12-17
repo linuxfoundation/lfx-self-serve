@@ -37,6 +37,11 @@
       </div>
     }
     @default {
+      @if (reportingCount(); as reporting) {
+        <p class="text-xs text-gray-600" data-testid="governance-panel-reporting-note">
+          The tile shows the reporting count ({{ reporting | number }}). This list counts the seats whose holder has a name.
+        </p>
+      }
       <lfx-ui-search-input placeholder="Search people, foundations or roles" ariaLabel="Search governance roles" [(value)]="search" />
       <div class="flex flex-wrap items-center gap-2 text-xs text-gray-600">
         <lfx-ui-checkbox label="Group by person" [(checked)]="groupByPerson" data-testid="governance-panel-group-toggle" />
@@ -58,8 +63,10 @@
           Foundation
         </button>
       </div>
-      @if (filtered().length === 0) {
-        <lfx-ui-empty-state heading="No governance roles" description="No seats match." size="small" />
+      @if (seats().length === 0) {
+        <lfx-ui-empty-state heading="No governance roles" [description]="'No named seat holders were found for ' + data.companyName + '.'" size="small" />
+      } @else if (filtered().length === 0) {
+        <lfx-ui-empty-state heading="No governance roles match" description="Try a different search." size="small" />
       } @else if (groupByPerson()) {
         <ul class="flex flex-col divide-y divide-gray-100" data-testid="governance-panel-groups">
           @for (group of groups(); track group.personKey) {
@@ -69,7 +76,10 @@
               </div>
               <ul class="mt-1 flex flex-col gap-0.5 text-xs text-gray-600">
                 @for (seat of group.seats; track seat.key) {
-                  <li>{{ seat.foundationName }} · {{ seat.committeeName }}{{ seat.role ? ' · ' + seat.role : '' }}</li>
+                  <li>
+                    {{ seat.kind }} · {{ seat.foundationName }} · {{ seat.committeeName }} · {{ seat.role || 'Member'
+                    }}{{ seat.votingStatus ? ' · ' + seat.votingStatus : '' }}
+                  </li>
                 }
               </ul>
             </li>

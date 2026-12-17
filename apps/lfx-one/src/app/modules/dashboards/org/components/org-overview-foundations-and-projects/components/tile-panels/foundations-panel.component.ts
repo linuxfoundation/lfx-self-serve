@@ -4,14 +4,12 @@
 import { DIALOG_DATA } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal, type Signal } from '@angular/core';
 import { MEMBERSHIP_TIER_ORDER } from '@lfx-one/shared/constants';
-import type { OrgLensFoundationPanelRow, OrgLensTilePanelData } from '@lfx-one/shared/interfaces';
+import type { OrgLensFoundationPanelRow, OrgLensFoundationsPanelSort, OrgLensTilePanelChip, OrgLensTilePanelData } from '@lfx-one/shared/interfaces';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiSearchInputComponent } from '@shared/uikit/search-input/search-input.component';
 
 import { matchesSearch, toFoundationPanelRows } from '../../helpers/tile-panels.helper';
-import { TilePanelChip, TilePanelShellComponent } from './tile-panel-shell.component';
-
-type FoundationSort = 'name' | 'tier';
+import { TilePanelShellComponent } from './tile-panel-shell.component';
 
 /** The Foundations tile's panel: the member foundations the tile counts, from the rows the page already loaded (no request). */
 @Component({
@@ -24,12 +22,12 @@ export class FoundationsPanelComponent {
   protected readonly data = inject<OrgLensTilePanelData>(DIALOG_DATA);
 
   protected readonly search = signal('');
-  protected readonly sort = signal<FoundationSort>('tier');
+  protected readonly sort = signal<OrgLensFoundationsPanelSort>('tier');
 
   protected readonly allRows: OrgLensFoundationPanelRow[] = toFoundationPanelRows(this.data.rows);
   /** The tile's own number; the chips and the list are checked against it by construction (both read the same rows). */
   protected readonly total: number = this.data.strip.foundations.total ?? 0;
-  protected readonly chips: TilePanelChip[] = MEMBERSHIP_TIER_ORDER.flatMap((tier) => {
+  protected readonly chips: OrgLensTilePanelChip[] = MEMBERSHIP_TIER_ORDER.flatMap((tier) => {
     const count = this.data.strip.foundations.breakdown[tier] ?? 0;
     return count > 0 ? [{ label: tier, count }] : [];
   });

@@ -294,7 +294,8 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   }
 
   private companyLink(page: string, ...rest: string[]): string[] {
-    const company = this.company();
+    // A CDP company never updates the selected account, so its links are built from its own key, never from the selection.
+    const company = this.company() ?? (this.isCdp() ? this.sectionCompany() : null);
     return company ? this.orgLens.companyLink(company.key, page, ...rest) : this.orgLens.orgLensLink(page, ...rest);
   }
 
