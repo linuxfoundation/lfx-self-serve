@@ -323,16 +323,24 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
     });
 
     it('offers Adopt only on a Google row created outside LFX, opening the adopt dialog for Google (#7380)', () => {
+      // Recorded by a project, or a project-scoped read (no provenance at all): nothing to adopt.
       renderRow({ recordedProjectId: 'cncf' });
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"]')).toBeNull();
+      renderRow({});
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"]')).toBeNull();
 
       renderRow({ recordedProjectId: null });
+      vi.mocked(TestBed.inject(DialogService).open).mockReturnValue({ onClose: of(true) } as never);
+      const getMonitorData = vi.mocked(TestBed.inject(CampaignService).getMonitorData);
+      getMonitorData.mockClear();
       (fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"] button') as HTMLButtonElement).click();
 
       expect(TestBed.inject(DialogService).open).toHaveBeenCalledWith(
         CampaignAdoptDialogComponent,
         expect.objectContaining({ data: expect.objectContaining({ projectSlug: 'tlf', platform: 'google-ads', platformCampaignId: '555' }) })
       );
+      // Adopted: the read is refreshed so the row shows the project that now records it.
+      expect(getMonitorData).toHaveBeenCalled();
     });
 
     it('renders every figure of an unread row as a dash', () => {

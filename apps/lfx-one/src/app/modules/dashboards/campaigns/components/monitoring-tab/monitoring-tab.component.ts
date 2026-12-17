@@ -501,22 +501,7 @@ export class MonitoringTabComponent implements OnInit {
     if (!projectSlug || !platformCampaignId) {
       return;
     }
-    const data: CampaignAdoptDialogData = { projectSlug, platform: 'google-ads', platformCampaignId, campaignName };
-    this.dialogService
-      .open(CampaignAdoptDialogComponent, {
-        header: `Adopt campaign: ${campaignName}`,
-        width: '36rem',
-        style: { maxWidth: '90vw' },
-        modal: true,
-        closable: true,
-        data,
-      })
-      ?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef))
-      .subscribe((adopted: boolean | undefined) => {
-        if (adopted === true && this.stillOnProject(projectSlug)) {
-          this.fetchData();
-        }
-      });
+    this.openAdoptDialog({ projectSlug, platform: 'google-ads', platformCampaignId, campaignName }, () => this.fetchData());
   }
 
   protected setDateRange(days: MonitorDateRangeOption): void {
@@ -2329,9 +2314,18 @@ export class MonitoringTabComponent implements OnInit {
       platformCampaignId: act.platformCampaignId,
       campaignName: act.campaignName,
     };
+    // Reopened against the CAPTURED project, never the live selection.
+    this.openAdoptDialog(data, () => this.openActDialog(act));
+  }
+
+  /**
+   * Opens the adopt dialog, and runs `onAdopted` once it closes adopted while the foundation it was opened
+   * for is still selected. Shared by the act flow and the Google rows' Adopt (#7380), so both open it alike.
+   */
+  private openAdoptDialog(data: CampaignAdoptDialogData, onAdopted: () => void): void {
     this.dialogService
       .open(CampaignAdoptDialogComponent, {
-        header: `Adopt campaign: ${act.campaignName}`,
+        header: `Adopt campaign: ${data.campaignName}`,
         width: '36rem',
         // The dialog preset caps nothing, so a fixed width alone runs off a phone: capped to the viewport,
         // as the org EasyCLA dialogs do.
@@ -2342,9 +2336,8 @@ export class MonitoringTabComponent implements OnInit {
       })
       ?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe((adopted: boolean | undefined) => {
-        if (adopted === true && this.stillOnProject(act.projectSlug)) {
-          // Reopened against the CAPTURED project, never the live selection.
-          this.openActDialog(act);
+        if (adopted === true && this.stillOnProject(data.projectSlug)) {
+          onAdopted();
         }
       });
   }
