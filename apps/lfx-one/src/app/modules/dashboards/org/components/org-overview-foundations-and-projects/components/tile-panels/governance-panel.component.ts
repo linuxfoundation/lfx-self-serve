@@ -68,6 +68,10 @@ export class GovernancePanelComponent {
   protected readonly groups: Signal<PersonGroup[]> = computed(() => this.initGroups());
 
   protected retry(): void {
+    if (this.data.governance) {
+      this.data.governance.retry();
+      return;
+    }
     this.retryTick.update((n) => n + 1);
   }
 
@@ -89,6 +93,15 @@ export class GovernancePanelComponent {
   }
 
   private initState(): Signal<GovernanceState> {
+    const shared = this.data.governance;
+    // The section already read the seats for its tile; the panel shows that read and retries it, so opening it does not read again.
+    if (shared) {
+      return computed((): GovernanceState => {
+        const s = shared.state();
+        if (s.status === 'ready') return { status: 'ready', seats: s.seats };
+        return { status: s.status === 'error' ? 'error' : 'loading' };
+      });
+    }
     return toSignal(
       toObservable(this.retryTick).pipe(
         switchMap(() =>

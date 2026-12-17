@@ -176,6 +176,8 @@ export interface OrgLensTilePanelData {
   footerLink: string[] | null;
   /** Base router commands of the company's projects page (a project's slug is appended); `null` where there is none (a CDP company). */
   projectLinkBase: string[] | null;
+  /** The section's named Governance seats and a retry for them; `null` where the panel reads them itself (a CDP company). */
+  governance: { state: () => OrgLensGovernanceSeatsState; retry: () => void } | null;
 }
 
 /** One row of the Foundations panel: a member foundation, which is what the Foundations tile counts. */
@@ -215,4 +217,13 @@ export interface OrgLensGovernancePanelRow {
   role: string;
   votingStatus: string;
   kind: 'Board' | 'Committee';
+}
+
+/**
+ * The named Governance seats of one company section, read once for its tile and its panel: `off` where the tile keeps the warehouse
+ * count (a CDP company, the all employee view), `loading`, `ready` with the seats whose holder has a name, or `error`.
+ */
+export interface OrgLensGovernanceSeatsState {
+  status: 'off' | 'loading' | 'ready' | 'error';
+  seats: OrgLensGovernancePanelRow[];
 }

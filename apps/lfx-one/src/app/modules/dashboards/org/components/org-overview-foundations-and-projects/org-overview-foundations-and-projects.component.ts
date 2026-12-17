@@ -16,7 +16,9 @@ import { OrgOverviewCompanyService } from '@services/org-overview-company.servic
 import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { PlausibleService } from '@services/plausible.service';
-import { catchError, combineLatest, distinctUntilChanged, map, of, skip, startWith, switchMap, tap } from 'rxjs';
+import { BoardMembersService } from '@modules/dashboards/org/org-people/services/board-members.service';
+import { CommitteeMembersService } from '@modules/dashboards/org/org-people/services/committee-members.service';
+import { catchError, combineLatest, distinctUntilChanged, forkJoin, map, of, skip, startWith, switchMap, tap } from 'rxjs';
 
 import {
   ORG_COMMITS_DEFINITION,
@@ -31,11 +33,13 @@ import type {
   OrgLensFoundationRow,
   OrgLensFoundationsAndProjectsResponse,
   OrgLensFoundationsSectionState,
+  OrgLensGovernanceSeatsState,
   OrgLensTilePanelData,
   OrgLensTilePanelKind,
   OrgOverviewCompany,
 } from '@lfx-one/shared/interfaces';
 
+import { toGovernancePanelRows } from './helpers/tile-panels.helper';
 import { FoundationRowComponent } from './components/foundation-row.component';
 import { FoundationsStatStripComponent } from './components/foundations-stat-strip.component';
 import { FoundationsPanelComponent } from './components/tile-panels/foundations-panel.component';
@@ -59,12 +63,15 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   private readonly plausibleService = inject(PlausibleService);
   private readonly router = inject(Router);
   private readonly drawer = inject(UiDrawerService);
+  private readonly boardService = inject(BoardMembersService);
+  private readonly committeeService = inject(CommitteeMembersService);
 
   public readonly company = input<OrgOverviewCompany | null>(null);
 
   private readonly sectionCompany: Signal<OrgOverviewCompany> = computed(() => this.company() ?? this.overviewCompany.company());
 
   private readonly retryTrigger = signal(0);
+  private readonly governanceRetry = signal(0);
   private readonly expansionState = signal<Record<string, boolean>>({});
   private readonly viewedOrgs = new Set<string>();
 
@@ -142,6 +149,12 @@ export class OrgOverviewFoundationsAndProjectsComponent {
     { initialValue: ORG_LENS_FOUNDATIONS_INITIAL_STATE }
   );
 
+  /**
+   * The company's named Governance seats, read once for this section and shared by the Governance Roles tile and its panel (opening
+   * the panel does not read again). Off for a CDP company and in the all employee view, where the tile keeps the warehouse figure.
+   */
+  protected readonly governanceState: Signal<OrgLensGovernanceSeatsState> = this.initGovernanceState();
+
   protected readonly loading = computed(() => this.state().status === 'loading');
   protected readonly error = computed(() => this.state().status === 'error');
   protected readonly isEmpty = computed(() => this.state().status === 'empty');
@@ -188,6 +201,7 @@ export class OrgOverviewFoundationsAndProjectsComponent {
       rows: this.rows(),
       footerLink: this.panelFooterLink(kind),
       projectLinkBase: this.isCdp() ? null : this.companyLink('projects'),
+      governance: this.governanceState().status === 'off' ? null : { state: this.governanceState, retry: () => this.retryGovernance() },
     };
     const panel: Record<OrgLensTilePanelKind, ComponentType<unknown>> = {
       foundations: FoundationsPanelComponent,
@@ -196,6 +210,10 @@ export class OrgOverviewFoundationsAndProjectsComponent {
       meetings: MeetingsPanelComponent,
     };
     this.drawer.open(panel[kind], { width: 560, data });
+  }
+
+  protected retryGovernance(): void {
+    this.governanceRetry.update((n) => n + 1);
   }
 
   protected retry(): void {
@@ -286,6 +304,31 @@ export class OrgOverviewFoundationsAndProjectsComponent {
     if (!company || state.status === 'loading') return;
     const strip = state.data?.statStrip;
     this.rollUp.reportSection(company.key, strip ? { foundations: strip.foundations.total ?? 0, projects: strip.projects.total } : null);
+  }
+
+  private initGovernanceState(): Signal<OrgLensGovernanceSeatsState> {
+    // The key the seats are read by; empty (off) where the tile keeps the warehouse figure.
+    const key$ = toObservable(computed(() => (this.isCdp() || this.viewMode.isEmployeeView() ? '' : this.sectionCompany().lensKey))).pipe(
+      distinctUntilChanged()
+    );
+    return toSignal(
+      combineLatest([key$, toObservable(this.governanceRetry)]).pipe(
+        switchMap(([key]) => {
+          if (!key) return of<OrgLensGovernanceSeatsState>({ status: 'off', seats: [] });
+          return forkJoin([this.boardService.getBoardMembers(key), this.committeeService.getCommitteeMembers(key)]).pipe(
+            map(
+              ([board, committee]): OrgLensGovernanceSeatsState => ({
+                status: 'ready',
+                seats: [...toGovernancePanelRows(board.assignments, 'Board'), ...toGovernancePanelRows(committee.assignments, 'Committee')],
+              })
+            ),
+            startWith<OrgLensGovernanceSeatsState>({ status: 'loading', seats: [] }),
+            catchError(() => of<OrgLensGovernanceSeatsState>({ status: 'error', seats: [] }))
+          );
+        })
+      ),
+      { initialValue: { status: 'loading', seats: [] } }
+    );
   }
 
   private emitOverviewViewOnce(orgUid: string): void {

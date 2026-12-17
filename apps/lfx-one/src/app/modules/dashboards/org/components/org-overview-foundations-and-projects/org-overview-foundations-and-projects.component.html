@@ -50,6 +50,7 @@
       [strip]="statStrip()"
       [membershipAvailable]="membershipAvailable()"
       [openable]="openableTiles()"
+      [governance]="governanceState()"
       (tileOpen)="openTilePanel($event)" />
 
     @if (isEmpty()) {

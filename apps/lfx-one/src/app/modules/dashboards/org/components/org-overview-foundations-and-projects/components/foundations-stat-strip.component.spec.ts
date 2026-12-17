@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import type { OrgLensFoundationsStatStrip, OrgLensTilePanelKind } from '@lfx-one/shared/interfaces';
+import type { OrgLensFoundationsStatStrip, OrgLensGovernancePanelRow, OrgLensTilePanelKind } from '@lfx-one/shared/interfaces';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { FoundationsStatStripComponent } from './foundations-stat-strip.component';
@@ -46,5 +46,50 @@ describe('FoundationsStatStripComponent', () => {
     expect(tile('governance').tagName).toBe('DIV');
     expect(tile('foundations').tagName).toBe('DIV');
     expect(tile('projects').tagName).toBe('BUTTON');
+  });
+
+  describe('Governance Roles tile', () => {
+    const seat = (kind: 'Board' | 'Committee', n: number): OrgLensGovernancePanelRow => ({
+      key: `${kind}${n}`,
+      personKey: `p${n}`,
+      personName: `P${n}`,
+      foundationName: 'F',
+      committeeName: 'C',
+      role: '',
+      votingStatus: '',
+      kind,
+    });
+    const total = (): string =>
+      fixture.nativeElement.querySelector('[data-testid="org-overview-foundations-and-projects-stat-strip-governance-total"]').textContent.trim();
+    const detail = (): string => tile('governance').textContent ?? '';
+
+    it('keeps the warehouse figure while the named seats are off', () => {
+      fixture.componentRef.setInput('governance', { status: 'off', seats: [] });
+      fixture.detectChanges();
+      expect(total()).toBe('486');
+      expect(detail()).toContain('Board members (53)');
+    });
+
+    it('shows a dash while the named seats load', () => {
+      fixture.componentRef.setInput('governance', { status: 'loading', seats: [] });
+      fixture.detectChanges();
+      expect(total()).toBe('—');
+    });
+
+    it('counts the named seats, and their Board and Committee split, once read', () => {
+      fixture.componentRef.setInput('governance', { status: 'ready', seats: [seat('Board', 1), seat('Committee', 2), seat('Committee', 3)] });
+      fixture.detectChanges();
+      expect(total()).toBe('3');
+      expect(detail()).toContain('Board members (1)');
+      expect(detail()).toContain('Committee members (2)');
+      expect(fixture.nativeElement.querySelector('[data-testid="org-overview-foundations-and-projects-stat-strip-governance-not-available"]')).toBeNull();
+    });
+
+    it('falls back to the warehouse figure with the Not available tag when the read fails', () => {
+      fixture.componentRef.setInput('governance', { status: 'error', seats: [] });
+      fixture.detectChanges();
+      expect(total()).toBe('486');
+      expect(fixture.nativeElement.querySelector('[data-testid="org-overview-foundations-and-projects-stat-strip-governance-not-available"]')).not.toBeNull();
+    });
   });
 });

@@ -6,7 +6,7 @@ import { Component, computed, input, output } from '@angular/core';
 
 import { TagComponent } from '@components/tag/tag.component';
 import { MEMBERSHIP_TIER_ORDER, ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG, ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP } from '@lfx-one/shared/constants';
-import type { OrgLensFoundationsStatStrip, OrgLensTilePanelKind } from '@lfx-one/shared/interfaces';
+import type { OrgLensFoundationsStatStrip, OrgLensGovernanceSeatsState, OrgLensTilePanelKind } from '@lfx-one/shared/interfaces';
 
 /** Foundations / Projects / Governance / Meetings stat strip; zero-bucket entries suppressed, single em-dash detail when a tile is fully zero. */
 @Component({
@@ -21,10 +21,13 @@ export class FoundationsStatStripComponent {
 
   /** The tiles that open a detail panel: a tile whose destination is hidden (all employee view) or whose figure is unavailable stays a plain figure. */
   public readonly openable = input<Record<OrgLensTilePanelKind, boolean>>({ foundations: true, projects: true, governance: true, meetings: true });
+  /** The section's named Governance seats: once read, the Governance Roles tile counts them instead of the warehouse figure. */
+  public readonly governance = input<OrgLensGovernanceSeatsState>({ status: 'off', seats: [] });
   /** A tile was activated; the parent opens that tile's panel. */
   public readonly tileOpen = output<OrgLensTilePanelKind>();
 
   protected readonly membershipUnavailableTag = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG;
+  protected readonly governanceFallbackTooltip = 'The named seat count could not be read, so this is the reporting count.';
   protected readonly membershipUnavailableTooltip = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP;
 
   protected readonly tiles = computed(() => this.initTiles());
@@ -34,7 +37,14 @@ export class FoundationsStatStripComponent {
   /** `null` (membership not known) renders the non-member default, 0; the tag beside it says it was not measured. */
   protected readonly foundationsTotal = computed(() => this.strip().foundations.total ?? 0);
   protected readonly projectsTotal = computed(() => this.strip().projects.total);
-  protected readonly governanceTotal = computed(() => this.strip().governanceRoles.total);
+  /** `null` while the named seats load: the tile shows a dash. A failed read falls back to the warehouse figure, tagged. */
+  protected readonly governanceTotal = computed<number | null>(() => {
+    const g = this.governance();
+    if (g.status === 'loading') return null;
+    return g.status === 'ready' ? g.seats.length : this.strip().governanceRoles.total;
+  });
+  protected readonly governanceFallback = computed(() => this.governance().status === 'error');
+
   protected readonly meetingsTotal = computed(() => this.strip().meetingsThisWeek.total);
 
   protected readonly foundationsDetail = computed<string>(() => this.initFoundationsDetail());
@@ -65,10 +75,15 @@ export class FoundationsStatStripComponent {
   }
 
   private initGovernanceDetail(): string {
-    const g = this.strip().governanceRoles;
+    const named = this.governance();
+    if (named.status === 'loading') return FoundationsStatStripComponent.emptyDetail;
+    const warehouse = this.strip().governanceRoles;
+    const ready = named.status === 'ready';
+    const board = ready ? named.seats.filter((seat) => seat.kind === 'Board').length : warehouse.boardMembers;
+    const committee = ready ? named.seats.length - board : warehouse.committeeMembers;
     const parts: string[] = [];
-    if (g.boardMembers > 0) parts.push(`Board members (${g.boardMembers})`);
-    if (g.committeeMembers > 0) parts.push(`Committee members (${g.committeeMembers})`);
+    if (board > 0) parts.push(`Board members (${board})`);
+    if (committee > 0) parts.push(`Committee members (${committee})`);
     return parts.length > 0 ? parts.join('\u00A0\u00A0\u00A0') : FoundationsStatStripComponent.emptyDetail;
   }
 
@@ -90,6 +105,7 @@ export class FoundationsStatStripComponent {
         kind: 'foundations',
         label: 'Foundations',
         total: this.foundationsTotal(),
+        notAvailable: !this.membershipAvailable(),
         detail: this.foundationsDetail(),
         icon: 'fa-light fa-building-columns',
         iconClass: 'bg-violet-100 text-violet-700',
@@ -100,6 +116,7 @@ export class FoundationsStatStripComponent {
         kind: 'projects',
         label: 'Projects',
         total: this.projectsTotal(),
+        notAvailable: false,
         detail: this.projectsDetail(),
         icon: 'fa-light fa-code',
         iconClass: 'bg-blue-100 text-blue-700',
@@ -110,6 +127,7 @@ export class FoundationsStatStripComponent {
         kind: 'governance',
         label: 'Governance Roles',
         total: this.governanceTotal(),
+        notAvailable: this.governanceFallback(),
         detail: this.governanceDetail(),
         icon: 'fa-light fa-users',
         iconClass: 'bg-emerald-100 text-emerald-700',
@@ -120,6 +138,7 @@ export class FoundationsStatStripComponent {
         kind: 'meetings',
         label: 'Meetings This Week',
         total: this.meetingsTotal(),
+        notAvailable: false,
         detail: this.meetingsDetail(),
         icon: 'fa-light fa-calendar',
         iconClass: 'bg-gray-200 text-gray-600',
@@ -134,7 +153,9 @@ export class FoundationsStatStripComponent {
 interface FoundationsStatTile {
   kind: OrgLensTilePanelKind;
   label: string;
-  total: number;
+  total: number | null;
+  /** Shows the "Not available" tag beside the number. */
+  notAvailable: boolean;
   detail: string;
   icon: string;
   iconClass: string;

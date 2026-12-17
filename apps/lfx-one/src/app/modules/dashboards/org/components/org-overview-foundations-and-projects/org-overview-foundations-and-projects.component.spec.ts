@@ -16,6 +16,9 @@ import { PlausibleService } from '@services/plausible.service';
 import { Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { BoardMembersService } from '@modules/dashboards/org/org-people/services/board-members.service';
+import { CommitteeMembersService } from '@modules/dashboards/org/org-people/services/committee-members.service';
+
 import { FoundationRowComponent } from './components/foundation-row.component';
 import { FoundationsStatStripComponent } from './components/foundations-stat-strip.component';
 import { OrgOverviewFoundationsAndProjectsComponent } from './org-overview-foundations-and-projects.component';
@@ -75,6 +78,8 @@ async function render(projects: OrgLensFoundationProject[]): Promise<ComponentFi
       { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
       { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
       { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+      { provide: BoardMembersService, useValue: { getBoardMembers: () => of({ assignments: [] }) } },
+      { provide: CommitteeMembersService, useValue: { getCommitteeMembers: () => of({ assignments: [] }) } },
     ],
   }).compileComponents();
   // The foundation row and stat strip are not under test; only the expanded project table is.
@@ -209,6 +214,8 @@ describe('OrgOverviewFoundationsAndProjectsComponent for a company with no linke
         { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } },
         { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
         { provide: PlausibleService, useValue: { trackEvent } },
+        { provide: BoardMembersService, useValue: { getBoardMembers: () => of({ assignments: [] }) } },
+        { provide: CommitteeMembersService, useValue: { getCommitteeMembers: () => of({ assignments: [] }) } },
       ],
     }).compileComponents();
     const cdpContext = TestBed.inject(CdpCompanyContextService);
@@ -280,6 +287,8 @@ describe('OrgOverviewFoundationsAndProjectsComponent for one company of a family
         { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } },
         { provide: OrgOverviewRollUpService, useValue: { reportSection } },
         { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+        { provide: BoardMembersService, useValue: { getBoardMembers: () => of({ assignments: [] }) } },
+        { provide: CommitteeMembersService, useValue: { getCommitteeMembers: () => of({ assignments: [] }) } },
       ],
     }).compileComponents();
     TestBed.overrideComponent(OrgOverviewFoundationsAndProjectsComponent, {
@@ -334,5 +343,84 @@ describe('OrgOverviewFoundationsAndProjectsComponent for one company of a family
     await renderSection(() => throwError(() => new Error('boom')));
 
     expect(reportSection).toHaveBeenCalledExactlyOnceWith(ZETA.key, null);
+  });
+});
+
+describe('OrgOverviewFoundationsAndProjectsComponent Governance Roles seats', () => {
+  const person = (first: string) => ({ email: `${first}@x.com`, firstName: first, lastName: 'L', fullName: `${first} L`, personKey: null });
+  const assignment = (id: string, first: string) => ({
+    seatId: id,
+    memberUid: id,
+    committeeName: 'C',
+    foundationName: 'F',
+    foundationSlug: 'f',
+    role: '',
+    votingStatus: '',
+    person: person(first),
+  });
+
+  async function build(boardRead: () => Observable<unknown>, committeeRead: () => Observable<unknown>, employee = false) {
+    TestBed.resetTestingModule();
+    employeeView.set(employee);
+    await TestBed.configureTestingModule({
+      imports: [OrgOverviewFoundationsAndProjectsComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AccountContextService,
+          useValue: {
+            selectedAccount: signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1', slug: 'acme' }),
+          },
+        },
+        { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects: () => of(response([project('k8s')])) } },
+        { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
+        { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
+        { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+        { provide: BoardMembersService, useValue: { getBoardMembers: boardRead } },
+        { provide: CommitteeMembersService, useValue: { getCommitteeMembers: committeeRead } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(OrgOverviewFoundationsAndProjectsComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const strip = (fixture: ComponentFixture<OrgOverviewFoundationsAndProjectsComponent>) =>
+    fixture.debugElement.query((d) => d.componentInstance instanceof FoundationsStatStripComponent).componentInstance as FoundationsStatStripComponent;
+
+  it('reads the named seats once and hands them to the tile', async () => {
+    const board = vi.fn(() => of({ assignments: [assignment('1', 'Ada')] }));
+    const committee = vi.fn(() =>
+      of({
+        assignments: [
+          assignment('2', 'Bo'),
+          { ...assignment('3', ''), person: { ...person(''), firstName: '', lastName: '', fullName: 'x@x.com', email: 'x@x.com' } },
+        ],
+      })
+    );
+    const fixture = await build(board, committee);
+
+    const seats = strip(fixture).governance();
+    expect(seats.status).toBe('ready');
+    expect(seats.seats.map((s) => s.kind)).toEqual(['Board', 'Committee']);
+    expect(board).toHaveBeenCalledTimes(1);
+    expect(committee).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks the read as failed so the tile falls back to the warehouse figure', async () => {
+    const fixture = await build(
+      () => throwError(() => new Error('down')),
+      () => of({ assignments: [] })
+    );
+    expect(strip(fixture).governance().status).toBe('error');
+  });
+
+  it('does not read the seats in the all employee view', async () => {
+    const board = vi.fn(() => of({ assignments: [] }));
+    const fixture = await build(board, () => of({ assignments: [] }), true);
+    expect(strip(fixture).governance().status).toBe('off');
+    expect(board).not.toHaveBeenCalled();
   });
 });
