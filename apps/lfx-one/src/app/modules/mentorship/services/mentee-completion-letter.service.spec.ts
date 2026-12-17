@@ -103,8 +103,24 @@ describe('MenteeCompletionLetterService', () => {
     expect(clearMenteeCaches).not.toHaveBeenCalled();
   });
 
-  it.each([0, 500, 503])('shows the fallback for a %i and lets the mentee try again', (status) => {
-    sendMenteeCompletionLetter.mockReturnValueOnce(throwError(() => httpError(status)));
+  it('shows the server message for the 429 cooldown and lets the mentee try again', () => {
+    const message = 'too many requests: the completion letter was sent in the last 10 minutes; try again later';
+    sendMenteeCompletionLetter.mockReturnValueOnce(throwError(() => httpError(429, { error: message, code: 'TOO_MANY_REQUESTS' })));
+
+    service.send(APPLICATION_ID);
+
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: message }));
+    expect(clearMenteeCaches).not.toHaveBeenCalled();
+    expect(service.sentIds().size).toBe(0);
+  });
+
+  it.each([
+    [0, null],
+    [500, null],
+    [500, { error: 'internal server error', code: 'INTERNAL_ERROR' }],
+    [503, { error: 'upstream unavailable', code: 'SERVICE_UNAVAILABLE' }],
+  ])('shows the fallback for a %i with no message a person wrote and lets the mentee try again', (status, body) => {
+    sendMenteeCompletionLetter.mockReturnValueOnce(throwError(() => httpError(status, body)));
 
     service.send(APPLICATION_ID);
 
