@@ -1533,6 +1533,19 @@ export interface GroupDetailChannel {
   isPublic?: boolean;
 }
 
+/** One metric row of the Engagement section in the redesigned group page's right column. */
+export interface GroupDetailEngagementRow {
+  key: 'attendance' | 'active' | 'at-risk';
+  label: string;
+  icon: string;
+  /** Explains the metric in the label's tooltip. */
+  tip: string;
+  /** Null when there is no real value to show. */
+  value: string | null;
+  /** At Risk above 0 reads amber. */
+  warn: boolean;
+}
+
 /** Configuration entry for a committee view tab. Visibility and badge are closures so each consumer can wire its own signals/state. */
 export interface TabConfigEntry {
   key: CommitteeTab;

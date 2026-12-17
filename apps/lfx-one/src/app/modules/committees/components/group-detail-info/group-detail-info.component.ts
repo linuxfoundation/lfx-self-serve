@@ -4,17 +4,36 @@
 import { _IdGenerator } from '@angular/cdk/a11y';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, Signal } from '@angular/core';
-import { BEHAVIORAL_CLASS_CONFIG, GROUP_JOIN_MODE_CHOICES, GROUP_LEADERSHIP_ROLES } from '@lfx-one/shared/constants';
-import { Committee, CommitteeMember, GroupDetailChannel, GroupsIOMailingList, Meeting } from '@lfx-one/shared/interfaces';
+import {
+  BEHAVIORAL_CLASS_CONFIG,
+  COMMITTEE_ENGAGEMENT_DEFAULT_WINDOW,
+  COMMITTEE_ENGAGEMENT_WINDOW_OPTIONS,
+  GROUP_ENGAGEMENT_ROWS,
+  GROUP_JOIN_MODE_CHOICES,
+  GROUP_LEADERSHIP_ROLES,
+} from '@lfx-one/shared/constants';
+import {
+  Committee,
+  CommitteeEngagementResponse,
+  CommitteeEngagementWindow,
+  CommitteeMember,
+  GroupDetailChannel,
+  GroupDetailEngagementRow,
+  GroupsIOMailingList,
+  Meeting,
+} from '@lfx-one/shared/interfaces';
 import {
   buildCommitteeCadenceSummary,
   canViewCommitteeRoster,
   getChatPlatformIcon,
   getChatPlatformLabel,
+  getCommitteeEngagementActiveMembersLabel,
+  getCommitteeEngagementAttendanceRateLabel,
   getGroupBehavioralClass,
   getMailingListEmail,
   getRepoPlatformIcon,
   getRepoPlatformLabel,
+  toCommitteeEngagementWindow,
 } from '@lfx-one/shared/utils';
 import { JoinModeLabelPipe } from '@pipes/join-mode-label.pipe';
 import { SafeUrlPipe } from '@pipes/safe-url.pipe';
@@ -22,12 +41,25 @@ import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
+import { UiSwitchOptionComponent } from '@shared/uikit/switch/switch-option.component';
+import { UiSwitchComponent } from '@shared/uikit/switch/switch.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
-/** The group page's right column: Channels, Leadership and Group details. Also the content of the info drawer at narrow widths. */
+/** The group page's right column: Channels, Leadership, Engagement and Group details. Also the content of the info drawer at narrow widths. */
 @Component({
   selector: 'lfx-group-detail-info',
-  imports: [DatePipe, NgTemplateOutlet, JoinModeLabelPipe, UiAvatarComponent, UiBadgeComponent, UiButtonComponent, UiSkeletonComponent, UiTooltipDirective],
+  imports: [
+    DatePipe,
+    NgTemplateOutlet,
+    JoinModeLabelPipe,
+    UiAvatarComponent,
+    UiBadgeComponent,
+    UiButtonComponent,
+    UiSkeletonComponent,
+    UiSwitchComponent,
+    UiSwitchOptionComponent,
+    UiTooltipDirective,
+  ],
   templateUrl: './group-detail-info.component.html',
   styleUrl: './group-detail-info.component.scss',
   host: { class: 'flex flex-col gap-[26px]' },
@@ -52,6 +84,11 @@ export class GroupDetailInfoComponent {
   public readonly subGroupsLoading = input(false);
   public readonly meetings = input<Meeting[]>([]);
   public readonly meetingsLoading = input(false);
+  /** Managers and auditors with the engagement flag on; the page decides. */
+  public readonly showEngagement = input(false);
+  public readonly engagement = input<CommitteeEngagementResponse | null>(null);
+  public readonly engagementLoading = input(false);
+  public readonly engagementWindow = input<CommitteeEngagementWindow>(COMMITTEE_ENGAGEMENT_DEFAULT_WINDOW);
 
   /** The page runs Edit Chairs, so a save outlives this column or drawer. */
   public readonly editChairsRequested = output<void>();
@@ -59,6 +96,9 @@ export class GroupDetailInfoComponent {
   public readonly projectNavigationRequested = output<void>();
   public readonly parentGroupNavigationRequested = output<void>();
   public readonly subGroupNavigationRequested = output<Committee>();
+  public readonly engagementWindowChange = output<CommitteeEngagementWindow>();
+
+  protected readonly windowOptions = COMMITTEE_ENGAGEMENT_WINDOW_OPTIONS;
 
   /** Keys of the labels that are cut off; only those get a tooltip. */
   protected readonly truncated = signal<ReadonlySet<string>>(new Set());
@@ -70,6 +110,8 @@ export class GroupDetailInfoComponent {
     () => GROUP_JOIN_MODE_CHOICES.find((choice) => choice.value === this.group().join_mode)?.icon ?? 'fa-light fa-door-open'
   );
   protected readonly cadence: Signal<string> = computed(() => buildCommitteeCadenceSummary(this.meetings()));
+  protected readonly engagementAvailable: Signal<boolean> = computed(() => this.engagement()?.data_available === true);
+  protected readonly engagementRows: Signal<GroupDetailEngagementRow[]> = this.initEngagementRows();
   protected readonly parentProjectName: Signal<string> = computed(() => this.group().project_name || this.group().foundation_name || '');
 
   public constructor() {
@@ -86,6 +128,25 @@ export class GroupDetailInfoComponent {
       const observer = new ResizeObserver(() => this.measureTruncation());
       observer.observe(this.host);
       this.destroyRef.onDestroy(() => observer.disconnect());
+    });
+  }
+
+  protected onWindowChange(value: string | null): void {
+    const window = value ? toCommitteeEngagementWindow(value) : null;
+    if (window) this.engagementWindowChange.emit(window);
+  }
+
+  private initEngagementRows(): Signal<GroupDetailEngagementRow[]> {
+    return computed(() => {
+      const engagement = this.engagement();
+      if (!engagement) return [];
+      const atRisk = engagement.summary.at_risk_count;
+      const values = {
+        attendance: getCommitteeEngagementAttendanceRateLabel(engagement),
+        active: getCommitteeEngagementActiveMembersLabel(engagement.summary),
+        'at-risk': String(atRisk),
+      };
+      return GROUP_ENGAGEMENT_ROWS.map((row) => ({ ...row, value: values[row.key], warn: row.key === 'at-risk' && atRisk > 0 }));
     });
   }
 
