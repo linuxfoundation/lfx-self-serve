@@ -425,6 +425,11 @@
   </lfx-ui-menu>
 </ng-template>
 
+<!-- Keyed by group, so a group switch destroys the drawer and its form instead of saving them to the new group. -->
+@for (group of settingsGroup(); track group.uid) {
+  <lfx-group-settings-drawer [group]="group" (saved)="onSettingsSaved()" (deleteRequested)="confirmDelete()" (committeeUpdated)="onSettingsSaved()" />
+}
+
 <ng-template #actionsMenu>
   <lfx-ui-menu ariaLabel="Group actions" data-testid="group-detail-menu">
     @if (editLink()) {

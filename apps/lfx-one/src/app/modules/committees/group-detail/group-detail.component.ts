@@ -56,6 +56,7 @@ import { CommitteeOverviewComponent } from '../components/committee-overview/com
 import { CommitteeSettingsTabComponent } from '../components/committee-settings-tab/committee-settings-tab.component';
 import { CommitteeSurveysComponent } from '../components/committee-surveys/committee-surveys.component';
 import { CommitteeVotesComponent } from '../components/committee-votes/committee-votes.component';
+import { GroupSettingsDrawerComponent } from '../groups-redesign/components/group-settings-drawer/group-settings-drawer.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
 import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
 import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-chairs.util';
@@ -96,6 +97,7 @@ import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-ch
     CommitteeVotesComponent,
     GroupMeetingSpotlightComponent,
     GroupDetailInfoComponent,
+    GroupSettingsDrawerComponent,
   ],
   providers: [DialogService],
   templateUrl: './group-detail.component.html',
@@ -124,12 +126,15 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
   private readonly infoDrawer = viewChild.required<TemplateRef<unknown>>('infoDrawer');
   private readonly infoButton = viewChild<string, ElementRef<HTMLElement>>('infoButton', { read: ElementRef });
+  private readonly settingsDrawer = viewChild(GroupSettingsDrawerComponent);
   private dialogRef: DialogRef | null = null;
   /** The Add/Create dialog, closed with the page or on a group switch. */
   private addDialogRef: DynamicDialogRef | null = null;
   private infoRef: DialogRef | null = null;
   /** Edit Chairs waiting for the drawer to close; dropped if the page or group goes away first. */
   private pendingChairs: Subscription | null = null;
+  /** Add channel waiting for the info drawer to close; dropped on a group switch. */
+  private pendingChannels: Subscription | null = null;
   /** Bumped whenever the dialog goes away, so a delete still in flight from before stops touching the page. */
   private deleteRun = 0;
 
@@ -160,6 +165,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly typeBadge: Signal<GroupDetailTypeBadge | null> = this.initTypeBadge();
   /** The role tooltip's bullets, one per line. */
   protected readonly roleTooltipText: Signal<string> = computed(() => (this.membershipTooltip()?.bullets ?? []).map((b) => `• ${b}`).join('\n'));
+  protected readonly settingsGroup: Signal<Committee[]> = computed(() => {
+    const group = this.committee();
+    return group ? [group] : [];
+  });
   protected readonly tabItems: Signal<UiTabItem[]> = this.initTabItems();
   /** Visitors see meetings only on a public calendar, as on the Meetings tab; a silent refresh keeps the cards. */
   protected readonly showMeetingSpotlight: Signal<boolean> = computed(
@@ -189,6 +198,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         this.addDialogRef = null;
         this.pendingChairs?.unsubscribe();
         this.pendingChairs = null;
+        this.pendingChannels?.unsubscribe();
+        this.pendingChannels = null;
         this.closeInfo();
       });
     // Leaving for another page mid-delete: the delete still completes, but it no longer navigates.
@@ -210,8 +221,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   }
 
   protected openGroupSettings(): void {
-    const edit = this.editLink();
-    if (edit) void this.navigator.navigate(edit.commands, { queryParams: edit.queryParams });
+    this.settingsDrawer()?.open();
   }
 
   /** At 1080px and below the right column is hidden; the info button shows it in a drawer. */
@@ -232,9 +242,21 @@ export class GroupDetailComponent extends CommitteeViewComponent {
 
   /** Committee-only writers can't open the edit wizard, so they get the Settings tab instead. */
   protected addChannel(): void {
+    if (!this.editLink()) {
+      this.closeInfo();
+      this.activeTab.set('settings');
+      return;
+    }
+    // Opened once the info drawer has gone, so its scroll-lock release can't unlock the page under Settings.
+    if (!this.infoRef) {
+      this.settingsDrawer()?.open('channels');
+      return;
+    }
+    this.pendingChannels = this.infoRef.closed.pipe(take(1), takeUntilDestroyed(this.pageDestroyRef)).subscribe(() => {
+      this.pendingChannels = null;
+      this.settingsDrawer()?.open('channels');
+    });
     this.closeInfo();
-    if (this.editLink()) this.openGroupSettings();
-    else this.activeTab.set('settings');
   }
 
   /** The drawer closes first, since the PrimeNG editor would open beneath its overlay. */

@@ -1649,3 +1649,6 @@ export interface GroupMemberRow {
   /** Missing a name or a company, which only the member form can add. */
   needsDetails: boolean;
 }
+
+/** A Group settings drawer save: the changed fields plus a typed or removed Slack webhook. */
+export interface GroupSettingsUpdate extends CommitteeUpdateData, Pick<CommitteeSettingsData, 'chat_webhook_url'> {}

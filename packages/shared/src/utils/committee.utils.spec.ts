@@ -1126,12 +1126,15 @@ describe('seedGroupSettings', () => {
       join_mode: 'invite_only',
       enable_voting: true,
       public: false,
+      chat_channel: '',
+      repository: '',
+      website: '',
     });
   });
 });
 
 describe('buildGroupSettingsChanges', () => {
-  const seeded = seedGroupSettings({ uid: 'g1', name: 'Docs', category: 'Working Group', parent_uid: 'p1' } as Committee);
+  const seeded = seedGroupSettings({ uid: 'g1', name: 'Docs', category: 'Working Group', parent_uid: 'p1', website: 'https://docs.example.org' } as Committee);
   const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
     ['nothing changed', {}, {}],
     ['a padded rename, trimmed', { name: '  Docs WG ' }, { name: 'Docs WG' }],
@@ -1140,6 +1143,8 @@ describe('buildGroupSettingsChanges', () => {
     ['an empty type is never sent', { category: '' }, {}],
     ['a toggled feature', { enable_voting: true }, { enable_voting: true }],
     ['social listening is off for a non-Board type', { members_can_view_social_listening: true }, {}],
+    ['a padded link, trimmed with a lowercase scheme', { chat_channel: ' HTTPS://chat.example.org/c ' }, { chat_channel: 'https://chat.example.org/c' }],
+    ['an emptied link clears it', { website: ' ' }, { website: null }],
   ];
 
   it.each(cases)('%s', (_name, edits, expected) => {

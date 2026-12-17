@@ -9,7 +9,9 @@ import { Router } from '@angular/router';
 import { environment } from '@environments/environment';
 import { Committee, GroupsPageGroup, MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { PersonaService } from '@services/persona.service';
+import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
@@ -89,6 +91,8 @@ describe('GroupActionsComponent', () => {
         { provide: Router, useValue: { navigate } },
         { provide: DialogService, useValue: { open: openDialog } },
         { provide: PersonaService, useValue: { currentPersona: signal('contributor') } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
+        { provide: UserService, useValue: { impersonating: signal(false) } },
         { provide: UiToastService, useValue: { show } },
         { provide: Clipboard, useValue: { copy } },
       ],
