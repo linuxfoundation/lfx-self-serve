@@ -20,6 +20,7 @@ import type {
   OrgEmploymentFilter,
   OrgLensRowOrganization,
   OrgLensTimeRange,
+  OrgMaintainersFilter,
   OrgProjectScope,
   OrgScopeFilter,
 } from '@lfx-one/shared/interfaces';
@@ -151,14 +152,16 @@ export function describeRollUpScopeNote(organizations: readonly OrgLensRowOrgani
 /**
  * Who the People -> Contributors tab counts, worded like {@link describeContributionsCaption}. The Employment filter
  * (lfx-self-serve#4627) narrows it to the people who still work at the company or to those who have left; the
- * organization scope (lfx-self-serve-ops#1219) to the Insights organization's code.
+ * organization scope (lfx-self-serve-ops#1219) to the Insights organization's code; the Maintainers filter
+ * (lfx-self-serve#7359) to the people who hold a maintainer role.
  */
 export function describeContributorsTooltip(
   projectScope: OrgProjectScope,
   companyName: string,
   window: string,
   employment: OrgEmploymentFilter,
-  orgScope: OrgScopeFilter
+  orgScope: OrgScopeFilter,
+  maintainers: OrgMaintainersFilter = 'all'
 ): string {
   const employmentRule: Record<OrgEmploymentFilter, string> = {
     all: 'so people who have since left are included.',
@@ -169,6 +172,7 @@ export function describeContributorsTooltip(
     `People with at least one code contribution (commit, pull request, review or comment) credited to ${companyName}` +
     `${CONTRIBUTIONS_PROJECT_SCOPE_PHRASE[projectScope]}, ${window}. ` +
     `Each contribution is credited to the employer the person had at the time, ${employmentRule[employment]} ` +
-    `${ORG_SCOPE_CAPTION_PHRASE[orgScope]} Maintainers with code are counted here too. Bots excluded.`
+    `${ORG_SCOPE_CAPTION_PHRASE[orgScope]} ` +
+    `${maintainers === 'only' ? 'Only people who hold a maintainer role are counted.' : 'Maintainers with code are counted here too.'} Bots excluded.`
   );
 }

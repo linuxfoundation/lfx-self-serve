@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import type { WritableSignal } from '@angular/core';
 import type { FormControl } from '@angular/forms';
 import type { ActivatedRoute, Router } from '@angular/router';
 import {
@@ -11,9 +12,16 @@ import {
   ORG_EVENTS_FOUNDATION_QUERY_PARAM,
   ORG_EVENTS_PARTICIPATION_QUERY_PARAM,
   ORG_EVENTS_SCOPE_QUERY_PARAM,
+  ORG_EVENTS_STATUS_QUERY_PARAM,
 } from '@lfx-one/shared/constants';
 import type { OrgEventsParticipation, OrgEventsScope } from '@lfx-one/shared/interfaces';
-import { orgEventsParticipationUrlParam, orgEventsScopeUrlParam, parseOrgEventsParticipation, parseOrgEventsScope } from '@lfx-one/shared/utils';
+import {
+  orgEventsParticipationUrlParam,
+  orgEventsScopeUrlParam,
+  parseOrgEventsParticipation,
+  parseOrgEventsScope,
+  parseOrgEventsStatus,
+} from '@lfx-one/shared/utils';
 import { distinctUntilChanged, map } from 'rxjs';
 
 /** The "Count" a route's `?participation=` selects (the default when absent or unknown). */
@@ -24,6 +32,11 @@ export function readOrgEventsParticipation(route: ActivatedRoute): OrgEventsPart
 /** The "Show" a route's `?eventScope=` selects (the default when absent or unknown). */
 export function readOrgEventsScope(route: ActivatedRoute): OrgEventsScope {
   return parseOrgEventsScope(route.snapshot.queryParamMap.get(ORG_EVENTS_SCOPE_QUERY_PARAM)) ?? DEFAULT_ORG_EVENTS_SCOPE;
+}
+
+/** The status a route's `?status=` selects (`null`, All Statuses, when absent or unknown). */
+export function readOrgEventsStatus(route: ActivatedRoute): string | null {
+  return parseOrgEventsStatus(route.snapshot.queryParamMap.get(ORG_EVENTS_STATUS_QUERY_PARAM));
 }
 
 /** The foundation id a route's `?foundation=` selects (`''`, All Foundations, when absent). */
@@ -51,6 +64,29 @@ export function syncOrgEventsScopeWithUrl(control: FormControl<OrgEventsScope>, 
     fromUrl: (value) => parseOrgEventsScope(value) ?? DEFAULT_ORG_EVENTS_SCOPE,
     toUrl: orgEventsScopeUrlParam,
   });
+}
+
+/**
+ * Keeps the status filter (a signal, not a form control) and `?status=` in step: a pick is written to the URL (dropped at the
+ * default), and a query-only navigation sets the signal. Each side acts only when the other differs. Call from an injection context.
+ */
+export function syncOrgEventsStatusWithUrl(status: WritableSignal<string | null>, route: ActivatedRoute, router: Router): void {
+  toObservable(status)
+    .pipe(distinctUntilChanged(), takeUntilDestroyed())
+    .subscribe((value) => {
+      if (value === readOrgEventsStatus(route)) return;
+      void router.navigate([], { relativeTo: route, queryParams: { [ORG_EVENTS_STATUS_QUERY_PARAM]: value }, queryParamsHandling: 'merge', replaceUrl: true });
+    });
+
+  route.queryParamMap
+    .pipe(
+      map((params) => parseOrgEventsStatus(params.get(ORG_EVENTS_STATUS_QUERY_PARAM))),
+      distinctUntilChanged(),
+      takeUntilDestroyed()
+    )
+    .subscribe((value) => {
+      if (value !== status()) status.set(value);
+    });
 }
 
 /** Keeps a foundation picker and `?foundation=` in step (see {@link syncOrgEventsParamWithUrl}). Call from an injection context. */

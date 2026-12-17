@@ -6,6 +6,7 @@ import type {
   OrgLensFoundationsAndProjectsResponse,
   OrgLensFoundationsSectionState,
   OrgLensMembershipAvailability,
+  OrgOverviewCardLink,
 } from '../interfaces/org-lens.interface';
 
 /** Canonical 13-class membership tier order — used for breakdown rendering and any rank-aware comparator. */
@@ -73,6 +74,59 @@ export const ORG_CONTRIBUTORS_MONTHLY_VIEW = 'ORG_CONTRIBUTORS_MONTHLY';
 export const ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW = 'ORG_CONTRIBUTORS_MONTHLY_PEOPLE';
 
 export const ORG_OVERVIEW_COMPANY_QUERY_PARAM = 'company';
+
+/** The panel note of the Event Attendees card: the Events page counts events, and its Registered status leaves out events attended without a registration. */
+export const ORG_OVERVIEW_ATTENDEES_PAGE_NOTE =
+  'The Events page lists events, not people, and its Registered status leaves out events people attended without registering, so its totals differ from this number.';
+
+/** The panel note of the Event Speakers card: the Events page counts events, not people. */
+export const ORG_OVERVIEW_EVENTS_PAGE_NOTE = 'The Events page lists events, not people, so its totals differ from this number.';
+
+/** The panel note of a CDP company's Events and Training cards: its page covers a longer period and does not show the card's figure. */
+export const ORG_OVERVIEW_CDP_PAGE_NOTE = "This company's page covers a longer period and does not show this figure, so its totals differ from this number.";
+
+/**
+ * Where each Overview involvement card opens (epic #7355, story #7356), keyed by the card's testId: the Company Lens page, the
+ * query that lands on the tab or filter behind the number, and whether a CDP company's section of that name reads the query.
+ * No `?range=`: the cards count in the Past 2 years window, every destination's default, so the page's headline matches.
+ * `maintainers=only` is read by the People Contributors tab once the Maintainers filter lands (#7359); until then it is ignored.
+ */
+export const ORG_OVERVIEW_CARD_LINKS: Readonly<Record<string, OrgOverviewCardLink>> = {
+  'org-overview-involvement-card-active-contributors': {
+    page: 'people',
+    query: { tab: 'contributors' },
+    cdpReadsQuery: true,
+    footerLabel: 'View contributors',
+  },
+  'org-overview-involvement-card-maintainers': {
+    page: 'people',
+    query: { tab: 'contributors', maintainers: 'only' },
+    cdpReadsQuery: true,
+    footerLabel: 'View maintainers',
+  },
+  'org-overview-involvement-card-event-attendees': {
+    page: 'events',
+    query: { tab: 'past', status: 'registered' },
+    cdpReadsQuery: false,
+    footerLabel: 'View past events',
+    note: ORG_OVERVIEW_ATTENDEES_PAGE_NOTE,
+  },
+  'org-overview-involvement-card-event-speakers': {
+    page: 'events',
+    query: { tab: 'past', status: 'speaker-accepted' },
+    cdpReadsQuery: false,
+    footerLabel: 'View past events',
+    note: ORG_OVERVIEW_EVENTS_PAGE_NOTE,
+  },
+  'org-overview-involvement-card-certified-employees': {
+    page: 'training',
+    query: { tab: 'certifications' },
+    cdpReadsQuery: false,
+    footerLabel: 'View certifications',
+  },
+  'org-overview-involvement-card-training-enrollments': { page: 'training', query: { tab: 'trainings' }, cdpReadsQuery: false, footerLabel: 'View trainings' },
+  'org-overview-involvement-card-people-with-training-activity': { page: 'training', query: {}, cdpReadsQuery: false, footerLabel: 'View training' },
+};
 
 export const ORG_OVERVIEW_ROLL_UP_SCOPE_LOCALS_KEY = 'orgOverviewRollUpScope';
 

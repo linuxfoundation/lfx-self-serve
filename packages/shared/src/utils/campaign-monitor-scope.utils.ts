@@ -110,6 +110,18 @@ export function campaignMonitorProvenance(recordedProjectId: string | null | und
 }
 
 /**
+ * True when a Google Monitor read covered the project's OWN connected Google Ads account (#7380): adoption reads
+ * the campaign under that account only, so a campaign on any other account, or on a read that names either
+ * account not at all, cannot be adopted from its row. Customer ids compare by digits, so `123-456-7890` and
+ * `1234567890` are the same account.
+ */
+export function googleMonitorReadsOwnConnection(readAccountId: string | null | undefined, ownConnectionAccountId: string | null | undefined): boolean {
+  const digits = (id: string | null | undefined): string => (id ?? '').replace(/\D/g, '');
+  const read = digits(readAccountId);
+  return read !== '' && read === digits(ownConnectionAccountId);
+}
+
+/**
  * A system-account read (#5889) that was account-wide: its empty state and note must stop saying only the project's
  * campaigns are shown. A response with no `systemAccountRead` is returned as is.
  */
