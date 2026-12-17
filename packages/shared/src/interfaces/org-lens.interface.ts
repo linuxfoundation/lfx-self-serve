@@ -160,3 +160,17 @@ export interface OrgLensFoundationsSectionState {
   status: OrgLensFoundationsSectionStatus;
   data: OrgLensFoundationsAndProjectsResponse | null;
 }
+
+/** Where an Overview involvement card opens: a Company Lens page and the query that selects the tab or filter behind its number. */
+export interface OrgOverviewCardLink {
+  page: 'people' | 'events' | 'training';
+  query: Readonly<Record<string, string>>;
+  /** A CDP company's section of that name reads the query (the People page does; its Events and Training sections have no tabs or filters). */
+  cdpReadsQuery: boolean;
+}
+
+/** An Overview card's link resolved for the selected company: router commands plus the query that selects the tab or filter. */
+export interface ResolvedOrgOverviewCardLink {
+  commands: string[];
+  queryParams: Record<string, string>;
+}

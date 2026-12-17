@@ -6,6 +6,7 @@ import type {
   OrgLensFoundationsAndProjectsResponse,
   OrgLensFoundationsSectionState,
   OrgLensMembershipAvailability,
+  OrgOverviewCardLink,
 } from '../interfaces/org-lens.interface';
 
 /** Canonical 13-class membership tier order — used for breakdown rendering and any rank-aware comparator. */
@@ -73,6 +74,22 @@ export const ORG_CONTRIBUTORS_MONTHLY_VIEW = 'ORG_CONTRIBUTORS_MONTHLY';
 export const ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW = 'ORG_CONTRIBUTORS_MONTHLY_PEOPLE';
 
 export const ORG_OVERVIEW_COMPANY_QUERY_PARAM = 'company';
+
+/**
+ * Where each Overview involvement card opens (epic #7355, story #7356), keyed by the card's testId: the Company Lens page, the
+ * query that lands on the tab or filter behind the number, and whether a CDP company's section of that name reads the query.
+ * No `?range=`: the cards count in the Past 2 years window, every destination's default, so the page's headline matches.
+ * `maintainers=only` is read by the People Contributors tab once the Maintainers filter lands (#7359); until then it is ignored.
+ */
+export const ORG_OVERVIEW_CARD_LINKS: Readonly<Record<string, OrgOverviewCardLink>> = {
+  'org-overview-involvement-card-active-contributors': { page: 'people', query: { tab: 'contributors' }, cdpReadsQuery: true },
+  'org-overview-involvement-card-maintainers': { page: 'people', query: { tab: 'contributors', maintainers: 'only' }, cdpReadsQuery: true },
+  'org-overview-involvement-card-event-attendees': { page: 'events', query: { tab: 'past', status: 'registered' }, cdpReadsQuery: false },
+  'org-overview-involvement-card-event-speakers': { page: 'events', query: { tab: 'past', status: 'speaker-accepted' }, cdpReadsQuery: false },
+  'org-overview-involvement-card-certified-employees': { page: 'training', query: { tab: 'certifications' }, cdpReadsQuery: false },
+  'org-overview-involvement-card-training-enrollments': { page: 'training', query: { tab: 'trainings' }, cdpReadsQuery: false },
+  'org-overview-involvement-card-people-with-training-activity': { page: 'training', query: {}, cdpReadsQuery: false },
+};
 
 export const ORG_OVERVIEW_ROLL_UP_SCOPE_LOCALS_KEY = 'orgOverviewRollUpScope';
 

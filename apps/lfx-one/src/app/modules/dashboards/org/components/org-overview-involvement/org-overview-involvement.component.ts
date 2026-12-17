@@ -16,6 +16,7 @@ import {
   DEFAULT_ORG_EVENTS_PARTICIPATION,
   lfxColors,
   ORG_INVOLVEMENT_METRICS,
+  ORG_OVERVIEW_CARD_LINKS,
   ORG_MAINTAINER_ROLES_LABEL,
   ORG_DEFAULT_PROJECT_SCOPE_LABEL,
   ORG_EVENTS_ALL_COMPANIES_LABEL,
@@ -30,7 +31,6 @@ import {
   ORG_OVERVIEW_COMPANY_QUERY_PARAM,
   ORG_OVERVIEW_MAINTAINER_ROLES_DEFINITION,
   ORG_OVERVIEW_ROLL_UP_TOTALS_NOTE,
-  ORG_TRAINING_COMPANY_QUERY_PARAM,
   ORG_TRAINING_STAT_DEFINITIONS,
 } from '@lfx-one/shared/constants';
 import { buildOrgTrainingStatTiles, hexToRgba, orgTrainingStatCaptionParts, orgTrainingStatsQuery, parseOrgTrainingViewState } from '@lfx-one/shared/utils';
@@ -39,6 +39,7 @@ import { OrgOverviewCompanyService } from '@services/org-overview-company.servic
 import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { ScrollShadowDirective } from '@shared/directives/scroll-shadow.directive';
 import { OrgLensNavigationService } from '@shared/services/org-lens-navigation.service';
+import { OrgLensViewModeService } from '@shared/services/org-lens-view-mode.service';
 import { OrgLensTrainingService } from '@shared/services/org-lens-training.service';
 import { catchError, distinctUntilChanged, finalize, Observable, of, startWith, switchMap, tap } from 'rxjs';
 
@@ -51,6 +52,7 @@ import type {
   OrgInvolvementEventAttendanceMonthlyResponse,
   OrgInvolvementMaintainersMonthlyResponse,
   OrgOverviewRollUpFields,
+  ResolvedOrgOverviewCardLink,
   OrgTrainingStats,
   OrgTrainingStatsQuery,
 } from '@lfx-one/shared/interfaces';
@@ -75,6 +77,7 @@ export class OrgOverviewInvolvementComponent {
   private readonly router = inject(Router);
   private readonly orgLensNavigation = inject(OrgLensNavigationService);
   private readonly rollUp = inject(OrgOverviewRollUpService);
+  private readonly viewMode = inject(OrgLensViewModeService);
 
   public readonly scrollShadowDirective = viewChild(ScrollShadowDirective);
 
@@ -143,19 +146,18 @@ export class OrgOverviewInvolvementComponent {
     this.selectedFilter.set(filter);
   }
 
+  /** The address a card opens, or null when it has none (no link for the card, the page hidden in the all employee view, or a roll-up's People page). */
+  public readonly cardLinks: Signal<Record<string, ResolvedOrgOverviewCardLink | null>> = computed(() => this.initCardLinks());
+
   /**
-   * The Education tiles open Training & Certification in its default state: no query, so the page shows the same numbers. A roll-up
-   * narrowed to one company carries that company, as the tiles do. A CDP company's opens its own Training section.
+   * A card opens the page and tab behind its number (`ORG_OVERVIEW_CARD_LINKS`): the Company Lens address under the selection, with
+   * the Company pick a narrowed roll-up carries. A CDP company's opens its own section (`/company/{CDP id}/{section}`).
    */
-  public openTraining(): void {
-    const company = this.overviewCompany.company();
-    if (company.kind === 'cdp') {
-      if (company.key) void this.router.navigate([`/${CDP_COMPANY_ROUTE_PREFIX}`, company.key, 'training']);
-      return;
-    }
-    const link = this.orgLensNavigation.orgLensLink('training');
-    const picked = this.rollUp.company();
-    void (picked ? this.router.navigate(link, { queryParams: { [ORG_TRAINING_COMPANY_QUERY_PARAM]: picked } }) : this.router.navigate(link));
+  public openCard(testId: string): void {
+    const link = this.cardLinks()[testId];
+    if (!link) return;
+    const hasQuery = Object.keys(link.queryParams).length > 0;
+    void (hasQuery ? this.router.navigate(link.commands, { queryParams: link.queryParams }) : this.router.navigate(link.commands));
   }
 
   private navigateCompany(company: string): void {
@@ -302,6 +304,32 @@ export class OrgOverviewInvolvementComponent {
     }
 
     return allCards.filter((item) => item.category === filter).map((item) => item.card);
+  }
+
+  private initCardLinks(): Record<string, ResolvedOrgOverviewCardLink | null> {
+    const company = this.overviewCompany.company();
+    const hiddenPages = this.viewMode.hiddenPages();
+    const isRollUp = this.isRollUp();
+    const picked = this.rollUp.company();
+    const links: Record<string, ResolvedOrgOverviewCardLink | null> = {};
+    for (const [testId, link] of Object.entries(ORG_OVERVIEW_CARD_LINKS)) {
+      if (hiddenPages.includes(link.page)) {
+        links[testId] = null;
+      } else if (company.kind === 'cdp') {
+        links[testId] = company.key
+          ? { commands: [`/${CDP_COMPANY_ROUTE_PREFIX}`, company.key, link.page], queryParams: link.cdpReadsQuery ? { ...link.query } : {} }
+          : null;
+      } else if (isRollUp && link.page === 'people') {
+        // A family roll-up's People page is one list with no tabs, so a contributors link would not land on the number it was clicked for.
+        links[testId] = null;
+      } else {
+        links[testId] = {
+          commands: this.orgLensNavigation.orgLensLink(link.page),
+          queryParams: picked ? { ...link.query, [ORG_OVERVIEW_COMPANY_QUERY_PARAM]: picked } : { ...link.query },
+        };
+      }
+    }
+    return links;
   }
 
   /** Skip HTTP on empty accountId, echo accountId in the empty envelope, and rely on the service's catchError. */
