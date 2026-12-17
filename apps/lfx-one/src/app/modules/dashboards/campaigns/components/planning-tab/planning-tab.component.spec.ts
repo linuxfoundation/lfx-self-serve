@@ -1001,6 +1001,17 @@ describe('PlanningTabComponent brief read-back', () => {
         expect(live?.textContent).toContain("Proceeding adds this brief's platforms to it.");
       });
 
+      it('offers no actions when the saved brief lacks a ticked platform, and says Proceed adds to it (#7313, rule 1)', async () => {
+        (fixture.componentInstance as unknown as { togglePlatform(platform: string): void }).togglePlatform('linkedin-ads');
+        await foundBeforeGenerating(loadedUnderGenerated);
+
+        const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
+        expect(banner?.textContent).toContain('It lacks a platform ticked here');
+        expect(fixture.nativeElement.querySelector('[data-testid="planning-review-restore-brief"]')).toBeNull();
+        const live = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]') as HTMLElement | null;
+        expect(live?.textContent).toContain("Proceeding adds this brief's platforms to it.");
+      });
+
       // The rule is table-tested in campaign-brief-merge.utils.spec.ts (`briefCombinedWithSaved`); this pins the wiring
       // (#7313): the offer under the generated slug in, the combined brief out on Proceed.
       it('hands Implement the saved platforms with the generated one on Proceed', async () => {

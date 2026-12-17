@@ -419,8 +419,9 @@
             </div>
           }
 
-          <!-- Amber, not blue: unlike the offer above, this one says generating will REPLACE something. -->
-          @if (savedBriefWarning(); as warning) {
+          <!-- Amber, not blue: unlike the offer above, this one says generating will REPLACE something.
+               Not for a brief found but not offered (#7313, rule 1): its warnings speak of restoring it. -->
+          @if ((savedBrief() === null || offeredBrief()) && savedBriefWarning(); as warning) {
             <p class="text-xs text-amber-700" data-testid="planning-saved-brief-warning">
               <i class="fa-light fa-triangle-exclamation mr-1" aria-hidden="true"></i>{{ warning }}
             </p>
@@ -979,9 +980,11 @@
           <p class="text-xs text-blue-900">
             A brief was already saved for <span class="font-medium">{{ saved.eventDetails.name || saved.eventDetails.slug }}</span
             >.
-            @if (!offeredBrief()) {
+            @if (!offeredBrief() && notOfferedSavedBriefMerges()) {
               It lacks a platform ticked here, so if you proceed with this one, its platforms are added to the saved brief and the saved platforms keep their
               copy.
+            } @else if (!offeredBrief()) {
+              It is saved under another event address and lacks a platform ticked here, so if you proceed with this one it is saved separately.
             } @else if (!savedBriefBlocksSave()) {
               @if (isEmailLike()) {
                 Restore it if you want it instead of this one.
@@ -995,7 +998,7 @@
               already has is not saved over: open the saved brief to edit it instead.
             }
           </p>
-          @if (savedBriefWarning(); as warning) {
+          @if (offeredBrief() && savedBriefWarning(); as warning) {
             <p class="text-xs text-amber-700" data-testid="planning-review-saved-brief-warning">
               <i class="fa-light fa-triangle-exclamation mr-1" aria-hidden="true"></i>{{ warning }}
             </p>

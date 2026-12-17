@@ -180,6 +180,23 @@ export function savedBriefTileSeed(saved: CampaignBriefOutput, selectable: Reado
 }
 
 /**
+ * What untouched Plan tab tiles do when the saved brief on screen changes (#7313, rule 8): start on its platforms
+ * (`savedBriefTileSeed`); go back to `defaults` when the tiles were seeded from a brief that is gone or seeds nothing,
+ * so one event's platforms never carry into the next; otherwise stay as they are (`tiles: null`). `seeded` says whether
+ * the tiles now come from a saved brief.
+ */
+export function savedBriefTileReseed(
+  saved: CampaignBriefOutput | null,
+  selectable: ReadonlySet<CampaignPlatform>,
+  seededBefore: boolean,
+  defaults: readonly CampaignPlatform[]
+): { tiles: CampaignPlatform[] | null; seeded: boolean } {
+  const seed = saved === null ? null : savedBriefTileSeed(saved, selectable);
+  if (seed !== null) return { tiles: seed, seeded: true };
+  return { tiles: seededBefore ? [...defaults] : null, seeded: false };
+}
+
+/**
  * The platforms among `take` whose section `incoming` would write over in `base`: the ones `base` already covers. For
  * Google, only when a Google block `incoming` holds is also in `base`, so adding Demand Gen to a saved Search brief is
  * an add, not an overwrite. These need the user's confirm (rule 4) before a merge may replace them.

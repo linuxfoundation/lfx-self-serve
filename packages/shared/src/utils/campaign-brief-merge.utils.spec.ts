@@ -28,6 +28,7 @@ import {
   mergeBriefPlatforms,
   parseBriefMergeQuery,
   savedBriefCoversSelection,
+  savedBriefTileReseed,
   savedBriefTileSeed,
 } from './campaign-brief-merge.utils';
 
@@ -165,6 +166,19 @@ describe('savedBriefTileSeed (#7313, rule 8)', () => {
       redditCopy: redditCopy('kubernetes'),
     });
     expect(savedBriefTileSeed(saved, new Set([...selectable, 'microsoft-ads']))).toEqual(expected);
+  });
+});
+
+describe('savedBriefTileReseed (#7313, rule 8)', () => {
+  const selectable = new Set<CampaignPlatform>(['google-ads', 'reddit-ads']);
+  const saved = brief({ selectedPlatforms: ['reddit-ads'], redditCopy: redditCopy('kubernetes') });
+  it.each<[string, CampaignBriefOutput | null, boolean, { tiles: CampaignPlatform[] | null; seeded: boolean }]>([
+    ['seeds from a saved brief', saved, false, { tiles: ['reddit-ads'], seeded: true }],
+    ['goes back to the defaults when the seeding brief is gone', null, true, { tiles: ['google-ads'], seeded: false }],
+    ['goes back to the defaults when the next brief seeds nothing', brief({ selectedPlatforms: ['meta-ads'] }), true, { tiles: ['google-ads'], seeded: false }],
+    ['leaves unseeded tiles alone when there is no brief', null, false, { tiles: null, seeded: false }],
+  ])('%s', (_label, current, seededBefore, expected) => {
+    expect(savedBriefTileReseed(current, selectable, seededBefore, ['google-ads'])).toEqual(expected);
   });
 });
 
