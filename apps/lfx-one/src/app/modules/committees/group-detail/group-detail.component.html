@@ -293,12 +293,7 @@
                 [hasPendingApplication]="hasPendingApplication()"
                 [meetings]="upcomingMeetings()"
                 [upcomingMeetingsLoading]="meetingsLoading()"
-                [engagementEnabled]="engagementMetricsEnabled()"
-                [engagement]="engagement()"
-                [engagementLoading]="engagementLoading()"
-                [engagementWindow]="engagementWindow()"
                 [engagementAccessible]="canAccessEngagement()"
-                (engagementWindowChange)="onEngagementWindowChange($event)"
                 (joinRequested)="handleJoinRequest()"
                 (tabNavigated)="handleTabNavigation($event)"
                 (committeeUpdated)="refreshMembers()" />

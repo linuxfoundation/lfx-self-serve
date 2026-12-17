@@ -938,7 +938,7 @@ export const GROUP_ENGAGEMENT_ROWS: Pick<GroupDetailEngagementRow, 'key' | 'labe
     key: 'active',
     label: 'Active Members',
     icon: 'fa-light fa-user-check',
-    tip: 'Members who attended at least one meeting in the selected period, out of all rate-eligible members. Excludes Emeritus and non-voting LF Staff seats.',
+    tip: 'Members who attended at least one meeting in the selected period, out of all members who count toward it. Excludes Emeritus and non-voting LF Staff seats.',
   },
   {
     key: 'at-risk',
