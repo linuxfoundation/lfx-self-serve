@@ -18,6 +18,7 @@ import {
   EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH,
   EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH,
   EVENT_REGISTER_CANCEL_ERROR_MESSAGES,
+  EVENT_REGISTER_CANCEL_REFUSAL_CODES,
   EVENT_REGISTER_CONTACT_FIELDS,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
@@ -234,8 +235,8 @@ export class EventRegisterComponent {
       this.confirmingCancel.set(false);
       const body = error instanceof HttpErrorResponse && error.error && typeof error.error === 'object' ? (error.error as Record<string, unknown>) : {};
       const code = typeof body['code'] === 'string' ? body['code'] : '';
-      if (code === 'cancel_in_cvent' || code === 'not_cancellable') {
-        // Asking again would be refused again.
+      if (EVENT_REGISTER_CANCEL_REFUSAL_CODES.includes(code)) {
+        // A permanent refusal: asking again would be refused again.
         this.canCancel.set(false);
       }
       if (typeof body['fallback_url'] === 'string') {

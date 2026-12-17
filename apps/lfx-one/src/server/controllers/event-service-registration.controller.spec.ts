@@ -158,23 +158,15 @@ describe('EventServiceRegistrationController', () => {
       expect(service.eventSiteUrl).not.toHaveBeenCalled();
     });
 
-    it('links a refusal without fallback_url (not_cancellable) to the event site', async () => {
-      service.cancel.mockRejectedValueOnce(new MicroserviceError('conflict', 409, 'CONFLICT', { errorBody: { code: 'not_cancellable' } }));
+    // cancel_in_cvent carries the service's fallback_url only when the event has one configured; not_cancellable never does.
+    it.each(['not_cancellable', 'cancel_in_cvent'])('links a %s refusal that came without fallback_url to the event site', async (code) => {
+      service.cancel.mockRejectedValueOnce(new MicroserviceError('conflict', 409, 'CONFLICT', { errorBody: { code } }));
       service.eventSiteUrl.mockResolvedValueOnce('https://cvent.example/summit');
       const c = call({ params: { registrationUid: UID } });
       await controller.cancel(c.req, c.res as never, c.next);
       expect(service.eventSiteUrl).toHaveBeenCalledWith(c.req, 'summit');
       expect(c.res.status).toHaveBeenCalledWith(409);
-      expect(c.res.json.mock.calls[0][0]).toMatchObject({ code: 'not_cancellable', fallback_url: 'https://cvent.example/summit' });
-    });
-
-    it('links a cancel_in_cvent refusal that came without fallback_url (the event has none configured) to the event site', async () => {
-      service.cancel.mockRejectedValueOnce(new MicroserviceError('conflict', 409, 'CONFLICT', { errorBody: { code: 'cancel_in_cvent' } }));
-      service.eventSiteUrl.mockResolvedValueOnce('https://cvent.example/summit');
-      const c = call({ params: { registrationUid: UID } });
-      await controller.cancel(c.req, c.res as never, c.next);
-      expect(service.eventSiteUrl).toHaveBeenCalledWith(c.req, 'summit');
-      expect(c.res.json.mock.calls[0][0]).toMatchObject({ code: 'cancel_in_cvent', fallback_url: 'https://cvent.example/summit' });
+      expect(c.res.json.mock.calls[0][0]).toMatchObject({ code, fallback_url: 'https://cvent.example/summit' });
     });
 
     it('adds no link to a 409 that is worth retrying here (edit_in_progress)', async () => {
