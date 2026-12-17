@@ -352,7 +352,8 @@ export const MENTORSHIP_MENTEE_COMPLETION_LETTER_TOAST_LIFE = 5000;
  * Completion letter failures that mean the mentee's view of the application is out of date, keyed
  * by status: 404 is an application that is no longer theirs or no longer exists, and 409 is
  * upstream refusing an application that is no longer graduated. The page shows this copy and
- * re-reads the applications; any other status shows the fallback and keeps them.
+ * re-reads the applications; any other status shows the message the BFF sent (or the fallback when
+ * it sent none a person wrote) and keeps them.
  */
 export const MENTORSHIP_MENTEE_COMPLETION_LETTER_STALE_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   404: 'This application no longer exists. Your applications have been refreshed.',
