@@ -306,7 +306,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
               }),
           },
         },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats, getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     TestBed.overrideComponent(OrgOverviewInvolvementComponent, { set: { template: '', imports: [] } });
@@ -611,7 +611,7 @@ describe('OrgOverviewInvolvementComponent in a family roll-up', () => {
           },
         },
         { provide: OrgInvolvementAnalyticsService, useValue: analytics },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats, getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     if (template) {
