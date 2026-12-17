@@ -177,6 +177,30 @@ describe('meetingToCalendarEvents', () => {
 
       expect(event.start).toBe(meeting.start_time);
     });
+
+    it('expands every future occurrence from the recurrence rule when the server sends an empty occurrences array', () => {
+      // Regression for the project-lens calendar missing occurrences (e.g. Jan 1 and Jan 8) that the
+      // public calendar still showed: a valid recurrence with occurrences: [] must expand the whole
+      // series via expandRecurrenceDates, not fall through to the single-event branch.
+      const start = new Date(Date.now() - 400 * 24 * 60 * 60_000).toISOString();
+      const recurrence: MeetingRecurrence = {
+        type: RecurrenceType.WEEKLY,
+        repeat_interval: 1,
+        weekly_days: String(new Date().getUTCDay() + 1),
+      } as MeetingRecurrence;
+      const meeting = buildMeeting({
+        start_time: start,
+        next_occurrence_start_time: undefined,
+        recurrence,
+        occurrences: [],
+      });
+
+      const events = meetingToCalendarEvents(meeting);
+      const expected = expandRecurrenceDates(start, recurrence, meeting.duration, meeting.cancelled_occurrences, new Date(), meeting.timezone);
+
+      expect(expected.length).toBeGreaterThan(1);
+      expect(events.map((e) => e.start)).toEqual(expected.map((o) => o.start_time));
+    });
   });
 });
 
