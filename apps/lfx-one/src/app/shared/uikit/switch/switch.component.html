@@ -1,6 +1,30 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<div role="radiogroup" [class]="trackClasses()" [attr.aria-label]="ariaLabel()" (focusout)="onFocusOut($event)" data-testid="ui-switch-track">
+<!-- Collapsed, the track is invisible (out of the accessibility tree and tab order) and only measured; inert keeps its tooltips shut. -->
+<div
+  #track
+  role="radiogroup"
+  [class]="trackClasses()"
+  [attr.aria-label]="ariaLabel()"
+  [attr.inert]="collapsed() ? '' : null"
+  (focusout)="onFocusOut($event)"
+  data-testid="ui-switch-track">
   <ng-content />
 </div>
+@if (collapsed()) {
+  <lfx-ui-select
+    class="w-fit max-w-full"
+    [size]="size()"
+    [ariaLabel]="ariaLabel()"
+    [disabled]="isDisabled()"
+    [placeholder]="ariaLabel()"
+    [value]="selectValue()"
+    (valueChange)="onSelectChange($event)"
+    (focusout)="onFocusOut($event)"
+    data-testid="ui-switch-select">
+    @for (option of options(); track option.value()) {
+      <lfx-ui-option [value]="option.value()" [label]="option.label()" [icon]="option.icon()" [disabled]="option.disabled()" />
+    }
+  </lfx-ui-select>
+}
