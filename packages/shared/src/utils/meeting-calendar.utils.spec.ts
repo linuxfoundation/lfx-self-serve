@@ -229,8 +229,8 @@ describe('publicMeetingToCalendarEvents', () => {
       vi.useRealTimers();
     });
 
-    const weeklyOnMonday = (): MeetingRecurrence =>
-      ({ type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2', end_times: null, end_date_time: null }) as unknown as MeetingRecurrence;
+    const weeklyOnMonday = (): MeetingRecurrence => ({ type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2' });
+    ({ type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2', end_times: null, end_date_time: null }) as unknown as MeetingRecurrence;
 
     // Series start is 10:00 America/New_York but the real (cancelled) occurrences are at 10:30, so the expanded
     // ids never equal the cancelled ids.
@@ -261,6 +261,26 @@ describe('publicMeetingToCalendarEvents', () => {
       const events = publicMeetingToCalendarEvents({ ...driftedWeekly(), start_time: '2026-05-04T15:00:00Z' });
 
       expect(events.filter((e) => !e.extendedProps?.cancelled && String(e.start).startsWith('2026-12-21'))).toEqual([]);
+    });
+
+    it('keeps a cancelled final date cancelled rather than falling back to the live series start', () => {
+      // Last date of the series: drifted 11:00 ET start, cancelled 10:30 ET already started at 10:45.
+      const now = new Date('2026-12-21T15:45:00Z');
+      vi.useFakeTimers({ now, toFake: ['Date'] });
+      const lastDate = (): PublicCalendarMeeting => ({
+        ...driftedWeekly(),
+        start_time: '2026-12-21T16:00:00Z',
+        cancelled_occurrences: ['1797867000'],
+        recurrence: { ...weeklyOnMonday(), end_date_time: '2026-12-21T23:00:00Z' },
+      });
+
+      const events = publicMeetingToCalendarEvents(lastDate());
+
+      expect(events).toHaveLength(1);
+      expect(events[0].extendedProps?.cancelled).toBe(true);
+      expect(events[0].start).toBe('2026-12-21T15:30:00.000Z');
+      expect(publicMeetingToCalendarGridEntries(lastDate(), now)).toEqual([]);
+      expect(buildPublicMeetingIcs(lastDate(), now)).not.toContain('DTSTART:20261221');
     });
 
     it('leaves cancelled dates out of the grid entries and the ics', () => {

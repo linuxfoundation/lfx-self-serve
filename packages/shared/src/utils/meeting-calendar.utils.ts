@@ -529,18 +529,22 @@ function resolvePublicMeetingOccurrences(meeting: PublicCalendarMeeting, now = n
 
   // Days of every cancelled id, past ones included: a drifted expanded date can still be upcoming on a day whose
   // cancelled occurrence has already started.
-  const cancelledDays = new Set(cancelledDates.map((date) => getLocalDayKey(date, meeting.timezone)));
+  const dayOf = (iso: string | Date): string => getLocalDayKey(new Date(iso), meeting.timezone);
+  const cancelledDays = new Set(cancelledDates.map(dayOf));
+  const kept = expanded.filter((occ) => !cancelledDays.has(dayOf(occ.start_time)));
+  const droppedDays = new Set(expanded.filter((occ) => cancelledDays.has(dayOf(occ.start_time))).map((occ) => dayOf(occ.start_time)));
+
+  // A cancelled id is emitted when upcoming, or when it replaces an expanded date dropped from its day. The second case
+  // keeps a series whose last date was cancelled non-empty, so callers do not fall back to the live series start.
   const cancelled = cancelledDates
-    .filter((date) => date >= now)
+    .filter((date) => date >= now || droppedDays.has(dayOf(date)))
     .map((date) => ({
       occurrence_id: String(Math.floor(date.getTime() / 1000)),
       start_time: date.toISOString(),
       duration: meeting.duration,
       status: 'cancel',
     }));
-  return [...expanded.filter((occ) => !cancelledDays.has(getLocalDayKey(new Date(occ.start_time), meeting.timezone))), ...cancelled].sort(
-    (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time)
-  );
+  return [...kept, ...cancelled].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
 }
 
 /** Cancelled occurrence ids (Unix seconds, the Zoom convention) as valid dates; unparseable ids are skipped. */
