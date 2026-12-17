@@ -168,6 +168,15 @@ describe('EventServiceRegistrationController', () => {
       expect(c.res.json.mock.calls[0][0]).toMatchObject({ code: 'not_cancellable', fallback_url: 'https://cvent.example/summit' });
     });
 
+    it('links a cancel_in_cvent refusal that came without fallback_url (the event has none configured) to the event site', async () => {
+      service.cancel.mockRejectedValueOnce(new MicroserviceError('conflict', 409, 'CONFLICT', { errorBody: { code: 'cancel_in_cvent' } }));
+      service.eventSiteUrl.mockResolvedValueOnce('https://cvent.example/summit');
+      const c = call({ params: { registrationUid: UID } });
+      await controller.cancel(c.req, c.res as never, c.next);
+      expect(service.eventSiteUrl).toHaveBeenCalledWith(c.req, 'summit');
+      expect(c.res.json.mock.calls[0][0]).toMatchObject({ code: 'cancel_in_cvent', fallback_url: 'https://cvent.example/summit' });
+    });
+
     it('adds no link to a 409 that is worth retrying here (edit_in_progress)', async () => {
       service.cancel.mockRejectedValueOnce(new MicroserviceError('conflict', 409, 'CONFLICT', { errorBody: { code: 'edit_in_progress' } }));
       const c = call({ params: { registrationUid: UID } });

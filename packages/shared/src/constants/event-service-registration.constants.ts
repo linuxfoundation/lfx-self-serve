@@ -76,6 +76,9 @@ export const EVENT_REGISTER_CANCEL_ERROR_MESSAGES: Record<string, string> = {
   edit_in_progress: 'Your registration is being updated. Please try again in a moment.',
 };
 
+/** The permanent cancel refusals (asking again here is refused again): the person is sent to the event site, with the warehouse link when the service sent none. */
+export const EVENT_REGISTER_CANCEL_REFUSAL_CODES: readonly string[] = ['cancel_in_cvent', 'not_cancellable'];
+
 /** Text for a submit_again outcome, by the service's error_code. */
 export const EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES: Record<string, string> = {
   upstream_unavailable: 'Registration is temporarily unavailable. Please try again.',
