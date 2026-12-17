@@ -225,21 +225,32 @@ test.describe('Org Overview — Education tiles', () => {
   });
 
   for (const tile of tiles) {
-    test(`${tile.name}: click and Enter open the Training page`, async ({ page }) => {
+    test(`${tile.name}: click and Enter open the card panel, whose link opens the Training page`, async ({ page }) => {
       guard = await gotoOrgPageWithTrainees(page, '/company/overview');
       const card = page.getByTestId(tile.testId);
       await expect(card).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
+      const overviewUrl = page.url();
+      const panel = page.getByTestId('org-overview-card-drawer');
 
+      // Selecting the card opens the panel and stays on the Overview.
       await card.click();
+      await expect(panel).toBeVisible();
+      await expect(page).toHaveURL(overviewUrl);
+
+      // The panel's link opens the intended Training tab and closes the panel.
+      await panel.getByTestId('org-overview-card-drawer-link').click();
       await expect(page).toHaveURL(/\/company\/(?:[^/]+\/)?training(?:\?.*)?$/);
       await expect(page.getByTestId('org-training-page')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
 
+      // Back returns to the Overview with the panel closed; the keyboard entry point opens it again.
       await page.goBack();
+      await expect(panel).toBeHidden();
       const action = page.getByTestId(`${tile.testId}-action`);
       await expect(action).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
       await action.focus();
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(/\/company\/(?:[^/]+\/)?training(?:\?.*)?$/);
+      await expect(panel).toBeVisible();
+      await expect(page).toHaveURL(overviewUrl);
     });
   }
 });

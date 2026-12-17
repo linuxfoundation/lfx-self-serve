@@ -26,6 +26,7 @@ function render(overrides: Partial<OrgOverviewCardDrawerData> = {}) {
     card: CARD,
     link: { commands: ['/company', 'acme', 'events'], queryParams: { tab: 'past', status: 'speaker-accepted' } },
     footerLabel: 'View past events',
+    note: 'The Events page lists events, not people.',
     ...overrides,
   };
   TestBed.configureTestingModule({
@@ -43,8 +44,13 @@ describe('OrgOverviewCardDrawerComponent', () => {
 
     expect(el.querySelector('[data-testid="org-overview-card-drawer-value"]')?.textContent).toContain('12');
     expect(el.querySelector('[data-testid="org-overview-card-drawer-definition"]')?.textContent).toContain('Distinct people who spoke');
-    const rows = Array.from(el.querySelectorAll('[data-testid="org-overview-card-drawer-month"]')).map((row) => row.textContent?.replace(/\s+/g, ' ').trim());
-    expect(rows).toEqual(['Jan 3', 'Feb 9']);
+    const rows = Array.from(el.querySelectorAll('[data-testid="org-overview-card-drawer-month"]')).map((row) =>
+      Array.from(row.querySelectorAll('span')).map((span) => span.textContent?.trim())
+    );
+    expect(rows).toEqual([
+      ['Jan', '3'],
+      ['Feb', '9'],
+    ]);
   });
 
   it('links the footer to the full page, with its tab and filter', () => {
@@ -56,6 +62,12 @@ describe('OrgOverviewCardDrawerComponent', () => {
 
   it('omits the link where the card has none in this view', () => {
     expect(render({ link: null }).querySelector('[data-testid="org-overview-card-drawer-link"]')).toBeNull();
+  });
+
+  it('shows the note on why the page differs, and omits it when there is none', () => {
+    expect(render().querySelector('[data-testid="org-overview-card-drawer-note"]')?.textContent).toContain('lists events, not people');
+    TestBed.resetTestingModule();
+    expect(render({ note: null }).querySelector('[data-testid="org-overview-card-drawer-note"]')).toBeNull();
   });
 
   it('omits the monthly breakdown for a stat-only card', () => {

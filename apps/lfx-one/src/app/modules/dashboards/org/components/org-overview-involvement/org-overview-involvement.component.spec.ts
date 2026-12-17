@@ -13,6 +13,9 @@ import {
   ORG_EVENTS_SPEAKERS_CAPTION_PHRASE,
   ORG_LENS_DEFAULT_VIEW_PHRASE,
   ORG_OVERVIEW_ACTIVE_CONTRIBUTORS_DEFINITION,
+  ORG_OVERVIEW_ATTENDEES_PAGE_NOTE,
+  ORG_OVERVIEW_CDP_PAGE_NOTE,
+  ORG_OVERVIEW_EVENTS_PAGE_NOTE,
   ORG_OVERVIEW_EVENT_ATTENDEES_SUBTITLE,
   ORG_OVERVIEW_EVENTS_DISTINCT_PEOPLE_NOTE,
   ORG_OVERVIEW_MAINTAINER_ROLES_DEFINITION,
@@ -253,6 +256,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
     await buildMetrics();
     const fixture = TestBed.createComponent(OrgOverviewInvolvementComponent);
+    await fixture.whenStable();
     fixture.componentInstance.openCard('org-overview-involvement-card-people-with-training-activity');
 
     expect(open).toHaveBeenCalledWith(
@@ -388,12 +392,18 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     await fixture.whenStable();
 
     expect(peopleCard(fixture.componentInstance.primaryMetrics())).toMatchObject({ loading: true, value: '—' });
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
+    fixture.componentInstance.openCard('org-overview-involvement-card-people-with-training-activity');
+    expect(open).not.toHaveBeenCalled();
 
     pending.next(TRAINING_STATS);
     pending.complete();
     await fixture.whenStable();
 
     expect(peopleCard(fixture.componentInstance.primaryMetrics())).toMatchObject({ loading: false, value: '1,830' });
+    fixture.componentInstance.openCard('org-overview-involvement-card-people-with-training-activity');
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockRestore();
   });
 });
 
@@ -420,6 +430,34 @@ describe('OrgOverviewInvolvementComponent Education tooltips of a CDP company', 
     });
     expect(links['org-overview-involvement-card-event-speakers']).toEqual({ commands: ['/company', CDP_ID, 'events'], queryParams: {} });
     expect(links['org-overview-involvement-card-certified-employees']).toEqual({ commands: ['/company', CDP_ID, 'training'], queryParams: {} });
+  });
+
+  it("tells a CDP company's Events and Training panels that the page's totals differ, and People's panels nothing", async () => {
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
+    await buildMetrics(undefined, of(TRAINING_STATS), true);
+    const fixture = TestBed.createComponent(OrgOverviewInvolvementComponent);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+
+    component.openCard('org-overview-involvement-card-certified-employees');
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ note: ORG_OVERVIEW_CDP_PAGE_NOTE }));
+    component.openCard('org-overview-involvement-card-active-contributors');
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ note: null }));
+    open.mockRestore();
+  });
+
+  it('explains on the Events panels that the Events page lists events, not people', async () => {
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
+    await buildMetrics();
+    const fixture = TestBed.createComponent(OrgOverviewInvolvementComponent);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+
+    component.openCard('org-overview-involvement-card-event-attendees');
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ note: ORG_OVERVIEW_ATTENDEES_PAGE_NOTE }));
+    component.openCard('org-overview-involvement-card-event-speakers');
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ note: ORG_OVERVIEW_EVENTS_PAGE_NOTE }));
+    open.mockRestore();
   });
 
   it("keeps the account definitions on an account company's Education tiles", async () => {

@@ -339,7 +339,7 @@ export class OrgEventsDashboardComponent {
   /** Every filter back to its default; the URL-backed ones reset through one URL write and the pickers follow it, `tab` is kept. */
   public clearFilters(): void {
     this.searchTerm.set('');
-    this.selectedStatus.set(null);
+    // The navigation below drops ?status=, and the address subscription then clears the picker, so no status-only navigation races it.
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {

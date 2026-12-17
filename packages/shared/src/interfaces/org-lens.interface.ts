@@ -171,6 +171,8 @@ export interface OrgOverviewCardLink {
   cdpReadsQuery: boolean;
   /** The card panel's footer link text. */
   footerLabel: string;
+  /** Why the page's figures can differ from the card's, shown in the panel. */
+  note?: string;
 }
 
 /** An Overview card's link resolved for the selected company: router commands plus the query that selects the tab or filter. */
@@ -184,4 +186,6 @@ export interface OrgOverviewCardDrawerData {
   card: DashboardMetricCard;
   link: ResolvedOrgOverviewCardLink | null;
   footerLabel: string;
+  /** Why the linked page's figures can differ from the card's, or null when they match. */
+  note: string | null;
 }

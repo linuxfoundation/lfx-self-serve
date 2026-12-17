@@ -32,6 +32,10 @@
     </section>
   }
 
+  @if (data.note) {
+    <p class="text-xs text-gray-500" data-testid="org-overview-card-drawer-note">{{ data.note }}</p>
+  }
+
   @if (data.link) {
     <a
       drawerFooter

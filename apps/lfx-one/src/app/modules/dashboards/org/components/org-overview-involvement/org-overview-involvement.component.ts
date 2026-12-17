@@ -17,6 +17,7 @@ import {
   lfxColors,
   ORG_INVOLVEMENT_METRICS,
   ORG_OVERVIEW_CARD_LINKS,
+  ORG_OVERVIEW_CDP_PAGE_NOTE,
   ORG_MAINTAINER_ROLES_LABEL,
   ORG_DEFAULT_PROJECT_SCOPE_LABEL,
   ORG_EVENTS_ALL_COMPANIES_LABEL,
@@ -166,8 +167,11 @@ export class OrgOverviewInvolvementComponent {
   public openCard(testId: string): void {
     const card = this.primaryMetrics().find((metric) => metric.testId === testId);
     const config = ORG_OVERVIEW_CARD_LINKS[testId];
-    if (!card || !config) return;
-    OrgOverviewCardDrawerComponent.open(this.drawer, { card, link: this.cardLinks()[testId] ?? null, footerLabel: config.footerLabel });
+    // The panel holds a snapshot of the card, so a card still loading (or reloading for a new selection) opens nothing rather than stale figures.
+    if (!card || !config || card.loading) return;
+    const link = this.cardLinks()[testId] ?? null;
+    const note = this.isCdpCompany() && link && !config.cdpReadsQuery ? ORG_OVERVIEW_CDP_PAGE_NOTE : (config.note ?? null);
+    OrgOverviewCardDrawerComponent.open(this.drawer, { card, link, footerLabel: config.footerLabel, note });
   }
 
   private navigateCompany(company: string): void {
