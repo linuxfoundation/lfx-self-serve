@@ -156,8 +156,21 @@
         @for (hint of menuHints(); track hint) {
           <span class="text-[12px] text-ui-neutral-500" data-testid="group-weekly-brief-hint">{{ hint }}</span>
         }
+        @if (committee().has_mailing_list && shareAccessFailed()) {
+          <span class="flex flex-wrap items-center gap-[8px] text-[12px] text-ui-neutral-500" data-testid="group-weekly-brief-access-error">
+            Unable to verify sharing access. Please retry.
+            <lfx-ui-button size="tiny" variant="tertiary-accent" (click)="shareAccessRetryRequested.emit()" data-testid="group-weekly-brief-access-retry"
+              >Retry</lfx-ui-button
+            >
+          </span>
+        }
       }
     </section>
+  }
+  @if (hasArchiveBriefs()) {
+    <div class="flex justify-center">
+      <lfx-ui-button size="small" variant="secondary" (click)="onOpenArchive()" data-testid="group-weekly-brief-past">View past briefs</lfx-ui-button>
+    </div>
   }
 </div>
 
@@ -202,7 +215,8 @@
 </ng-template>
 
 <ng-template #briefMenu>
-  <lfx-ui-menu ariaLabel="Brief actions" data-testid="group-weekly-brief-menu">
+  <!-- The design menu is 220px wide, so "Email Group Members" fits. -->
+  <lfx-ui-menu class="!w-[220px]" ariaLabel="Brief actions" data-testid="group-weekly-brief-menu">
     <lfx-ui-menu-item
       icon="fa-light fa-arrows-rotate"
       [disabled]="!canRegenerate()"
@@ -211,7 +225,74 @@
       data-testid="group-weekly-brief-menu-regenerate"
       >Regenerate</lfx-ui-menu-item
     >
+    <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="onEdit()" data-testid="group-weekly-brief-menu-edit">Edit</lfx-ui-menu-item>
     <lfx-ui-menu-separator />
     <lfx-ui-menu-item icon="fa-light fa-copy" (triggered)="onCopyAndShare()" data-testid="group-weekly-brief-menu-copy">Copy &amp; Share</lfx-ui-menu-item>
+    <lfx-ui-menu-item
+      icon="fa-light fa-paper-plane"
+      [disabled]="emailBlocked() || sharing()"
+      [disabledReason]="emailHint()"
+      (triggered)="onShareToMailingList()"
+      data-testid="group-weekly-brief-menu-email"
+      >Email Group Members</lfx-ui-menu-item
+    >
+    @if (slackShareEnabled()) {
+      <lfx-ui-menu-item
+        icon="fa-brands fa-slack"
+        [disabled]="slackBlocked() || sharingSlack()"
+        [disabledReason]="slackHint()"
+        (triggered)="onShareToSlack()"
+        data-testid="group-weekly-brief-menu-slack"
+        >Share to Slack</lfx-ui-menu-item
+      >
+    }
   </lfx-ui-menu>
+</ng-template>
+
+<ng-template #editDialog let-ref="dialogRef">
+  <lfx-ui-modal heading="Edit weekly brief" [subtitle]="weekLabel()" [width]="640" closable data-testid="group-weekly-brief-edit-dialog">
+    <lfx-ui-textarea
+      data-autofocus
+      class="[&_textarea]:min-h-[240px]"
+      ariaLabel="Edit weekly brief"
+      [maxlength]="briefTextMaxLength"
+      [error]="draftError()"
+      [disabled]="saving()"
+      [value]="draft()"
+      (valueChange)="draft.set($event); draftError.set('')"
+      data-testid="group-weekly-brief-edit-text" />
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="ref.close()" data-testid="group-weekly-brief-edit-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button [loading]="saving()" (click)="saveDraft()" data-testid="group-weekly-brief-edit-save">Save</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>
+
+<ng-template #shareDialog let-ref="dialogRef">
+  @if (pendingShare(); as share) {
+    <lfx-ui-modal
+      [heading]="share.channel === 'email' ? 'Email Group Members' : 'Share to Slack'"
+      size="sm"
+      closable
+      data-testid="group-weekly-brief-share-dialog">
+      <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-ui-neutral-700">
+        @if (share.channel === 'email') {
+          Send the current brief by email to {{ shareAudienceLabel() }}? This goes to the group's members, not the mailing list's subscribers, and won't appear
+          in the mailing list's history.
+        } @else {
+          Send the current brief to this committee’s Slack channel?
+        }
+      </p>
+      <ng-container modalActions>
+        <lfx-ui-button data-autofocus variant="secondary" (click)="ref.close()" data-testid="group-weekly-brief-share-cancel">Cancel</lfx-ui-button>
+        <lfx-ui-button (click)="sendShare()" data-testid="group-weekly-brief-share-send">Send</lfx-ui-button>
+      </ng-container>
+    </lfx-ui-modal>
+  }
+</ng-template>
+
+<ng-template #pastBriefsDrawer>
+  <lfx-ui-drawer heading="Past Briefs" subtitle="Previously generated weekly briefs for this group" data-testid="group-weekly-brief-past-drawer">
+    <lfx-group-past-briefs [committeeId]="committee().uid" [visible]="true" />
+  </lfx-ui-drawer>
 </ng-template>

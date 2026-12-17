@@ -742,6 +742,15 @@ export class WeeklyBriefCardComponent {
     });
   }
 
+  // Lets the redesigned group brief send after its own confirm modal instead of the PrimeNG one.
+  protected sendConfirmedShare(channel: 'email' | 'slack', committeeUid: string, revision: number): void {
+    if (channel === 'email') {
+      this.performShare(committeeUid, revision);
+    } else {
+      this.performShareToSlack(committeeUid, revision);
+    }
+  }
+
   // Private initializer functions
   // Groups sourceChips() into the fixed-order kind-sections defined by WEEKLY_BRIEF_SOURCE_SECTIONS
   // (LFXV2-3335), appending a trailing "Other" section for any chip whose kind isn't one of the
