@@ -8999,7 +8999,7 @@ export class CampaignsComponent {
           // A merge that wrote returns the row as it now is (`CampaignBriefPersistResult.mergedBrief`), adopted only while
           // this save's brief is still the one on Implement. Ownership is recorded either way below: the row was written,
           // and a superseded brief is never saved again, so no stale view of the other platforms is sent as the owner's.
-          const adopted = briefAfterSave(brief, result);
+          const adopted = briefAfterSave(brief, result, merge === null ? body : undefined);
           const adoptable = adopted === brief || (generation === this.briefPersistenceGeneration && this.briefOutput() === brief);
           // Latched BEFORE the generation check, unlike everything below it. The check exists to
           // stop a superseded save writing brief-specific state — a `saved` status and a

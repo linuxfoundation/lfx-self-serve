@@ -563,7 +563,7 @@ describe('CampaignsComponent brief persistence', () => {
       const combined = {
         ...brief,
         selectedPlatforms: ['linkedin-ads', 'google-ads'],
-        mergeAdds: { platforms: ['google-ads'], copyKeys: [] },
+        mergeAdds: { platforms: ['google-ads'], copyKeys: [], inherited: {} },
       } as CampaignBriefOutput;
       const merged = { ...brief, selectedPlatforms: ['linkedin-ads', 'google-ads'] } as CampaignBriefOutput;
       persistBrief.mockReturnValueOnce(of({ enabled: true, briefId: 'b-1', etag: '"2"', created: false, approved: true, mergedBrief: merged }));

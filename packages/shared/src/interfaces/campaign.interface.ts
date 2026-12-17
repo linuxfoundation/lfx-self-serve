@@ -1357,6 +1357,12 @@ export interface CampaignBriefMergeAdds {
   platforms: CampaignPlatform[];
   /** Its structured-copy keys, top level after `flatBriefCopy`. */
   copyKeys: string[];
+  /**
+   * The fields several platforms share (search keywords, negatives, Google extensions) that the combined brief took from
+   * the saved one, as they were then. A save leaves one out while it still holds that value, so a reading the loader
+   * trimmed, or one a newer save has since changed, is never written back; a generated, carried or edited value goes.
+   */
+  inherited: Partial<Pick<CampaignBriefOutput, 'keywords' | 'negativeKeywords' | 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'>>;
 }
 
 export interface CampaignBriefOutput {

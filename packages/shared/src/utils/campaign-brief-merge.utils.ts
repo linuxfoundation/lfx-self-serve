@@ -3,6 +3,7 @@
 
 import { CAMPAIGN_BRIEF_COPY_KEY_PLATFORM, CAMPAIGN_BRIEF_TYPED_COPY, CAMPAIGN_PLATFORMS } from '../constants/campaign.constants';
 import type {
+  CampaignBriefMergeAdds,
   CampaignBriefMergeRefusal,
   CampaignBriefMergeRequest,
   CampaignBriefOutput,
@@ -21,6 +22,9 @@ import type {
 
 /** The platforms whose ads read the brief's shared search keywords and negative keywords. */
 const SEARCH_PLATFORMS: readonly CampaignPlatform[] = ['google-ads', 'microsoft-ads'];
+
+/** The fields several platforms share, which a combined brief takes from the saved one (`CampaignBriefMergeAdds.inherited`). */
+const INHERITABLE_FIELDS = ['keywords', 'negativeKeywords', 'googleCallouts', 'googleSitelinks', 'googleStructuredSnippets'] as const;
 
 /**
  * Google keys that name ONE section. Older briefs store the Demand Gen copy as `demand_gen`, the generator writes
@@ -378,11 +382,19 @@ export function briefSaveBody(brief: CampaignBriefOutput, merge: CampaignBriefMe
   if (merge === null) return shown;
   const keys = new Set(adds.copyKeys);
   const copy = flatBriefCopy(shown.structuredCopy);
-  return {
+  const body: CampaignBriefOutput = {
     ...shown,
     selectedPlatforms: [...adds.platforms],
     structuredCopy: copy && Object.fromEntries(Object.entries(copy).filter(([key]) => copyKeyPlatform(key) === undefined || keys.has(key))),
   };
+  // A shared field still as it was taken from the saved brief is left out: no keywords and no list is "none brought",
+  // which keeps the saved value (`mergeBriefPlatforms`).
+  for (const field of INHERITABLE_FIELDS) {
+    if (!(field in adds.inherited) || JSON.stringify(shown[field]) !== JSON.stringify(adds.inherited[field])) continue;
+    if (field === 'keywords') body.keywords = [];
+    else delete body[field];
+  }
+  return body;
 }
 
 /**
@@ -401,7 +413,13 @@ export function briefCombinedWithSaved(saved: CampaignBriefOutput, generated: Ca
   if (request === null || briefMergeRefusal(saved, generated, request, false) !== null) return generated;
   if (briefPlatformOverlap(saved, generated, request.take).length > 0) return generated;
   const copyKeys = Object.keys(flatBriefCopy(generated.structuredCopy) ?? {}).filter((key) => copyKeyPlatform(key) !== undefined);
-  return { ...mergeBriefPlatforms(saved, generated, request), mergeAdds: { platforms: request.take, copyKeys } };
+  const combined = mergeBriefPlatforms(saved, generated, request);
+  const held = definedFields(saved);
+  const inherited: CampaignBriefMergeAdds['inherited'] = {};
+  for (const field of INHERITABLE_FIELDS) {
+    if (held.has(field) && JSON.stringify(combined[field]) === JSON.stringify(saved[field])) Object.assign(inherited, { [field]: saved[field] });
+  }
+  return { ...combined, mergeAdds: { platforms: request.take, copyKeys, inherited } };
 }
 
 /**
@@ -433,11 +451,17 @@ function mergeRequestFor(
 
 /**
  * The brief a save leaves on screen (#7313): the merged brief when a merge wrote one, since the row now holds every
- * platform's section and the Implement tab splits the event's total across all of them; otherwise the brief sent.
- * The caller adopts it before treating the saved row's id as its own.
+ * platform's section and the Implement tab splits the event's total across all of them; after a full replace that wrote
+ * (`replacedWith`, the body it sent), that body, which carries no `mergeAdds`, so the next save of the brief, now the
+ * caller's, is a whole one; otherwise the brief on screen. The caller adopts it before treating the row's id as its own.
  */
-export function briefAfterSave(sent: CampaignBriefOutput, result: Pick<CampaignBriefPersistResult, 'conflict' | 'mergedBrief'>): CampaignBriefOutput {
-  return result.conflict === undefined && result.mergedBrief !== undefined ? result.mergedBrief : sent;
+export function briefAfterSave(
+  shown: CampaignBriefOutput,
+  result: Pick<CampaignBriefPersistResult, 'conflict' | 'mergedBrief'>,
+  replacedWith?: CampaignBriefOutput
+): CampaignBriefOutput {
+  if (result.conflict !== undefined) return shown;
+  return result.mergedBrief ?? replacedWith ?? shown;
 }
 
 /**
