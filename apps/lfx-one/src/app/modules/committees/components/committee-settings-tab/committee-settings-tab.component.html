@@ -44,13 +44,13 @@
             <label class="text-sm font-semibold text-gray-900">Associated Mailing Lists</label>
             <p class="text-xs text-gray-600">Members are automatically subscribed when they join this group</p>
           </div>
-          @if (showAutoSyncButton()) {
+          @if (mailingLists.showAutoSyncButton()) {
             <lfx-button
               label="Auto Sync"
               icon="fa-light fa-arrows-rotate"
               severity="secondary"
               [outlined]="true"
-              [disabled]="autoSyncButtonDisabled()"
+              [disabled]="mailingLists.autoSyncButtonDisabled()"
               size="small"
               styleClass="flex-shrink-0"
               (onClick)="openAutoSyncDrawer()"
@@ -63,19 +63,19 @@
               [outlined]="true"
               size="small"
               styleClass="flex-shrink-0"
-              [disabled]="mailingListLinkBlocked()"
-              (onClick)="openMailingListPicker()"
+              [disabled]="mailingLists.mailingListLinkBlocked()"
+              (onClick)="mailingLists.openMailingListPicker()"
               data-testid="settings-add-mailing-list-btn"></lfx-button>
           }
         </div>
 
-        @if (mlLoading()) {
+        @if (mailingLists.mlLoading()) {
           <div class="flex items-center gap-2 text-xs text-gray-400">
             <i class="fa-light fa-spinner-third fa-spin"></i>
             <span>Loading mailing lists…</span>
           </div>
         } @else {
-          @if (mlRefreshFailed()) {
+          @if (mailingLists.mlRefreshFailed()) {
             <!-- Shown independently of whether any rows render below — a pending add-override row can
                  keep the list non-empty even while the committee refetch that would confirm it keeps
                  failing, and that pending row carries no refresh/retry affordance of its own (cursor
@@ -83,18 +83,20 @@
                  last-good or pending rows below mean the fetch is stale, not missing — "couldn't load"
                  would contradict the rows the user can still see (cursor bugbot, dealako #4899 review). -->
             <lfx-ui-note variant="error" announce data-testid="settings-ml-refresh-failed-notice">
-              @if (associatedMailingLists().length > 0) {
+              @if (mailingLists.associatedMailingLists().length > 0) {
                 Couldn't refresh mailing lists for this group. What you see below may be out of date.
               } @else {
                 Couldn't load mailing lists for this group.
               }
-              <lfx-ui-button note-action variant="secondary" (click)="retryMlRefresh()" data-testid="settings-ml-refresh-retry-button">Retry</lfx-ui-button>
+              <lfx-ui-button note-action variant="secondary" (click)="mailingLists.retryMlRefresh()" data-testid="settings-ml-refresh-retry-button"
+                >Retry</lfx-ui-button
+              >
             </lfx-ui-note>
           }
-          @if (associatedMailingLists().length === 0) {
-            @if (!mlRefreshFailed()) {
+          @if (mailingLists.associatedMailingLists().length === 0) {
+            @if (!mailingLists.mlRefreshFailed()) {
               <div class="text-[12.5px] text-gray-400 py-2">
-                @if (canEdit() && mailingListLinkBlocked()) {
+                @if (canEdit() && mailingLists.mailingListLinkBlocked()) {
                   No mailing lists associated. You need Manage access to a mailing list to link it to this group.
                 } @else if (canEdit()) {
                   No mailing lists associated. Click "+ Add List" to link one.
@@ -104,7 +106,7 @@
               </div>
             }
           } @else {
-            @for (ml of associatedMailingListRows(); track ml.uid) {
+            @for (ml of mailingLists.associatedMailingListRows(); track ml.uid) {
               <div
                 class="bg-gray-50 border border-gray-200 rounded-lg px-3.5 py-3 flex items-center justify-between gap-3"
                 [attr.data-testid]="'settings-associated-ml-' + ml.uid">
@@ -133,7 +135,7 @@
                 </div>
                 @if (canEdit()) {
                   <div class="flex items-center gap-1 flex-shrink-0">
-                    @if (syncPreviewEnabled()) {
+                    @if (mailingLists.syncPreviewEnabled()) {
                       <lfx-button
                         label="Sync Now"
                         icon="fa-light fa-arrows-rotate"
@@ -144,20 +146,20 @@
                         [disabled]="!ml.removable"
                         [ariaLabel]="'Sync mailing list ' + ml.group_name"
                         [tooltip]="ml.syncTooltip"
-                        (onClick)="openSyncPreviewDialog(ml)"
+                        (onClick)="mailingLists.openSyncPreviewDialog(ml)"
                         [attr.data-testid]="'settings-sync-now-ml-' + ml.uid"></lfx-button>
                     }
                     <lfx-button
-                      [icon]="removingMlUid() === ml.uid ? 'fa-light fa-spinner-third fa-spin' : 'fa-light fa-xmark'"
+                      [icon]="mailingLists.removingMlUid() === ml.uid ? 'fa-light fa-spinner-third fa-spin' : 'fa-light fa-xmark'"
                       [text]="true"
                       [rounded]="true"
                       size="small"
                       severity="secondary"
                       styleClass="!text-gray-400 hover:!text-red-500"
-                      [disabled]="!!removingMlUid() || !ml.removable"
+                      [disabled]="!!mailingLists.removingMlUid() || !ml.removable"
                       [ariaLabel]="'Remove mailing list ' + ml.group_name"
                       [tooltip]="ml.removeTooltip"
-                      (onClick)="removeMailingList(ml)"
+                      (onClick)="mailingLists.removeMailingList(ml)"
                       [attr.data-testid]="'settings-remove-ml-' + ml.uid"></lfx-button>
                   </div>
                 }
@@ -214,13 +216,15 @@
 <ng-template #autoSyncDrawer let-ref="dialogRef">
   <lfx-ui-drawer heading="Auto Sync" [subtitle]="committee().name" data-testid="settings-auto-sync-drawer">
     <div class="flex flex-col gap-4">
-      @if (mlRefreshFailed()) {
+      @if (mailingLists.mlRefreshFailed()) {
         <lfx-ui-note variant="error" announce data-testid="auto-sync-refresh-failed-notice">
           Couldn't refresh the latest sync settings. What you see here may be out of date.
-          <lfx-ui-button note-action variant="secondary" (click)="retryMlRefresh()" data-testid="auto-sync-refresh-retry-button">Retry</lfx-ui-button>
+          <lfx-ui-button note-action variant="secondary" (click)="mailingLists.retryMlRefresh()" data-testid="auto-sync-refresh-retry-button"
+            >Retry</lfx-ui-button
+          >
         </lfx-ui-note>
       }
-      @for (ml of associatedMailingLists(); track ml.uid) {
+      @for (ml of mailingLists.associatedMailingLists(); track ml.uid) {
         <!-- List name/email identifies which card controls which list — needed once a committee has
              more than one linked list, since the child component's own title/description are
              committee-scoped, not list-scoped (#4899 review). -->
@@ -236,11 +240,11 @@
             <lfx-mailing-list-sync-settings
               [mailingList]="ml"
               [committeeUid]="committee().uid"
-              [siblingCandidates]="associatedMailingLists()"
-              [lockedBySibling]="refreshingMl() || (drawerSavingCount() > 0 && !savingMlUids().has(ml.uid))"
-              (updated)="onSyncSettingsUpdated($event)"
-              (savingChange)="onSyncSettingsSavingChange(ml.uid, $event)"
-              (syncApplied)="onSyncApplied($event)" />
+              [siblingCandidates]="mailingLists.associatedMailingLists()"
+              [lockedBySibling]="mailingLists.refreshingMl() || (mailingLists.drawerSavingCount() > 0 && !mailingLists.savingMlUids().has(ml.uid))"
+              (updated)="mailingLists.onSyncSettingsUpdated($event)"
+              (savingChange)="mailingLists.onSyncSettingsSavingChange(ml.uid, $event)"
+              (syncApplied)="mailingLists.onSyncApplied($event)" />
           } @else {
             <span class="text-xs text-gray-500">You don't have permission to manage this list's sync settings.</span>
           }
@@ -251,7 +255,12 @@
       <!-- Disabled, not hidden, while a save is in flight (#4899 review) — `ref.close()` bypasses the
            drawer's `canClose` gate (see UiDrawerService.open doc comment), so this is the only thing
            stopping Done from tearing down a child mid-save. -->
-      <lfx-ui-button variant="primary" size="small" [disabled]="drawerSavingCount() > 0" (click)="ref.close()" data-testid="settings-auto-sync-done-button"
+      <lfx-ui-button
+        variant="primary"
+        size="small"
+        [disabled]="mailingLists.drawerSavingCount() > 0"
+        (click)="ref.close()"
+        data-testid="settings-auto-sync-done-button"
         >Done</lfx-ui-button
       >
     </ng-container>
