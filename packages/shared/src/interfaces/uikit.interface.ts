@@ -247,6 +247,10 @@ export interface UiTableColumn {
   muted?: boolean;
   /** Turns the header into a button that asks for the table to be sorted by this column. */
   sortable?: boolean;
+  /** CSS width of the column, such as `120px`, so a column such as an action column lines up across tables. */
+  width?: string;
+  /** CSS minimum width of the column, such as `150px`. */
+  minWidth?: string;
 }
 
 /** The column and direction a uikit table is sorted by. */

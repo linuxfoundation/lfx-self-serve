@@ -98,3 +98,15 @@ export const Sortable: Story = {
   },
 };
 export const Empty: Story = { args: { bordered: true, rows: [], emptyLabel: 'No contributors yet' } };
+/** `width` and `minWidth` take any CSS length, so a fixed column lines up across tables. */
+export const ColumnWidths: Story = {
+  args: {
+    bordered: true,
+    columns: [
+      { key: 'name', header: 'Name' },
+      { key: 'project', header: 'Project', muted: true },
+      { key: 'role', header: 'Role', minWidth: '150px' },
+      { key: 'contributions', header: 'Contributions', align: 'end', width: '120px' },
+    ],
+  },
+};

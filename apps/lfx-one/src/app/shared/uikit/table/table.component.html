@@ -10,7 +10,13 @@
   <thead>
     <tr>
       @for (view of columnViews(); track view.column.key) {
-        <th scope="col" [class]="view.headClasses" [attr.aria-sort]="view.ariaSort" data-testid="ui-table-header">
+        <th
+          scope="col"
+          [class]="view.headClasses"
+          [style.width]="view.column.width ?? null"
+          [style.min-width]="view.column.minWidth ?? null"
+          [attr.aria-sort]="view.ariaSort"
+          data-testid="ui-table-header">
           @if (view.column.sortable) {
             <!-- Exact px: 6px gap and 12px arrow are library steps below the ui spacing and type scale. -->
             <button
