@@ -6,6 +6,7 @@ import type {
   OrgLensFoundationPanelRow,
   OrgLensFoundationRow,
   OrgLensGovernancePanelRow,
+  OrgLensMeetingPanelRow,
   OrgLensProjectPanelRow,
 } from '@lfx-one/shared/interfaces';
 
@@ -29,6 +30,23 @@ export function toFoundationPanelRows(rows: OrgLensFoundationRow[]): OrgLensFoun
     });
   }
   return result;
+}
+
+/** Foundations with meetings this week, busiest first: the rows add up to the Meetings This Week tile. */
+export function toMeetingPanelRows(rows: OrgLensFoundationRow[]): OrgLensMeetingPanelRow[] {
+  const result: OrgLensMeetingPanelRow[] = [];
+  for (const row of rows) {
+    const counts = row.meetingsThisWeek;
+    if (!counts || counts.total <= 0) continue;
+    result.push({
+      foundationId: row.foundationId,
+      foundationName: row.foundationName,
+      foundationSlug: row.foundationSlug,
+      foundationLogoUrl: row.foundationLogoUrl,
+      counts,
+    });
+  }
+  return result.sort((a, b) => b.counts.total - a.counts.total || a.foundationName.localeCompare(b.foundationName));
 }
 
 /** Every project of every row, the rows the Projects tile counts (including Outside LF). */

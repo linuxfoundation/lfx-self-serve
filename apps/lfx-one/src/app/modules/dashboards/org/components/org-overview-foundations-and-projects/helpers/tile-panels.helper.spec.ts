@@ -6,6 +6,7 @@ import type { CommitteeMemberAssignment, OrgLensFoundationRow } from '@lfx-one/s
 
 import {
   matchesSearch,
+  toMeetingPanelRows,
   pageOf,
   countPeople,
   countSeatKind,
@@ -117,5 +118,17 @@ describe('list helpers', () => {
     expect(matchesSearch('  KUBE ', 'Kubernetes', null)).toBe(true);
     expect(matchesSearch('x', 'Kubernetes')).toBe(false);
     expect(matchesSearch('', 'anything')).toBe(true);
+  });
+});
+
+describe('toMeetingPanelRows', () => {
+  const counts = (board: number, other = 0) => ({ total: board + other, board, technical: 0, marketing: 0, workingGroup: 0, other });
+  const row = (id: string, name: string, meetings?: ReturnType<typeof counts>) =>
+    ({ foundationId: id, foundationSlug: id, foundationName: name, foundationLogoUrl: null, meetingsThisWeek: meetings }) as unknown as OrgLensFoundationRow;
+
+  it('keeps foundations with meetings, busiest first, and sums to the tile', () => {
+    const result = toMeetingPanelRows([row('a', 'Alpha', counts(1)), row('b', 'Beta', counts(2, 3)), row('c', 'Gamma', counts(0)), row('d', 'Delta')]);
+    expect(result.map((r) => r.foundationName)).toEqual(['Beta', 'Alpha']);
+    expect(result.reduce((n, r) => n + r.counts.total, 0)).toBe(6);
   });
 });

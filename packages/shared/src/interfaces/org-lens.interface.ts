@@ -109,7 +109,19 @@ export interface OrgLensFoundationRow {
     boardMember: boolean;
     committeeMember: boolean;
   };
+  /** Meetings this week on the foundation by type; zero on Outside LF rows. These add up to the Meetings This Week tile. Absent is the same as zero. */
+  meetingsThisWeek?: OrgLensMeetingTypeCounts;
   projects: OrgLensFoundationProject[];
+}
+
+/** Meetings by type, as the Meetings This Week tile and each foundation row carry them. */
+export interface OrgLensMeetingTypeCounts {
+  total: number;
+  board: number;
+  technical: number;
+  marketing: number;
+  workingGroup: number;
+  other: number;
 }
 
 export interface OrgLensFoundationsStatStrip {
@@ -190,6 +202,15 @@ export interface OrgLensFoundationPanelRow {
   tierClass: MembershipTierClass;
   votingStatus: string;
   boardSeat: boolean;
+}
+
+/** One row of the Meetings panel: a foundation with meetings scheduled this week, which is what the Meetings This Week tile counts. */
+export interface OrgLensMeetingPanelRow {
+  foundationId: string;
+  foundationName: string;
+  foundationSlug: string;
+  foundationLogoUrl: string | null;
+  counts: OrgLensMeetingTypeCounts;
 }
 
 /** One row of the Projects panel: a project of the company on one foundation, which is what the Projects tile counts. */

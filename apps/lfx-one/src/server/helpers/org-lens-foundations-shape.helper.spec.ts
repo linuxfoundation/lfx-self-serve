@@ -99,4 +99,15 @@ describe('shapeOrgLensFoundationsResponse', () => {
     expect(emptyOrgLensFoundationsResponse('cdp', ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT).statStrip.foundations.total).toBeNull();
     expect(emptyOrgLensFoundationsResponse('acct', ORG_LENS_MEMBERSHIP_AVAILABLE).statStrip.foundations.total).toBe(0);
   });
+
+  it("carries each foundation's meetings this week, which add up to the tile, and none for Outside LF", () => {
+    const rows = [
+      raw({ FOUNDATION_ID: 'f1', MEETINGS_THIS_WEEK_BOARD: 2, MEETINGS_THIS_WEEK_OTHER: 1 }),
+      raw({ FOUNDATION_ID: 'f2', MEETINGS_THIS_WEEK_TECHNICAL: 4 }),
+      raw({ FOUNDATION_ID: 'out', ROW_KIND: 'outside_lf', MEETINGS_THIS_WEEK_BOARD: 9 }),
+    ];
+    const result = shapeOrgLensFoundationsResponse('key', rows, null, ORG_LENS_MEMBERSHIP_AVAILABLE);
+    expect(result.rows.map((r) => r.meetingsThisWeek?.total)).toEqual([3, 4, 0]);
+    expect(result.statStrip.meetingsThisWeek.total).toBe(7);
+  });
 });
