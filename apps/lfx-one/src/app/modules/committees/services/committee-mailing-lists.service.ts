@@ -108,6 +108,8 @@ export class CommitteeMailingListsService {
   public mlRefreshFailed = signal(false);
   /** A picker or Sync Now dialog is open; Escape reaches the drawer behind it, which must not close. */
   public readonly dialogOpen = signal(false);
+  /** Add List is checking access before its picker opens. */
+  public readonly checkingPickerAccess = signal(false);
   // Keyed by mailing list uid. Holds a sync-settings save result between the moment a drawer card
   // emits it and the next real refresh — lets the drawer and settings card reflect a just-saved
   // sync_mode immediately instead of racing the query index's eventual-consistency window via the
@@ -432,9 +434,14 @@ export class CommitteeMailingListsService {
     const committeeUid = committee.uid;
     const projectUid = committee.project_uid;
 
+    this.checkingPickerAccess.set(true);
     this.committeeService
       .getCommittee(committeeUid)
-      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        take(1),
+        finalize(() => this.checkingPickerAccess.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
       .subscribe({
         next: (fresh) => {
           if (fresh?.writer !== true) {

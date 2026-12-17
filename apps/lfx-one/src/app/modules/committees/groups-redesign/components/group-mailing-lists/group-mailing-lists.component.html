@@ -23,7 +23,7 @@
             variant="secondary"
             size="small"
             icon="fa-light fa-arrows-rotate"
-            [disabled]="mailingLists.autoSyncButtonDisabled()"
+            [disabled]="locked() || mailingLists.autoSyncButtonDisabled()"
             (click)="openAutoSyncDrawer()"
             data-testid="group-mailing-lists-auto-sync"
             >Auto Sync</lfx-ui-button
@@ -34,7 +34,7 @@
             variant="secondary-accent"
             size="small"
             icon="fa-light fa-plus"
-            [disabled]="mailingLists.mailingListLinkBlocked()"
+            [disabled]="locked() || busy() || mailingLists.mailingListLinkBlocked()"
             (click)="mailingLists.openMailingListPicker()"
             data-testid="group-mailing-lists-add"
             >Add List</lfx-ui-button
@@ -92,7 +92,7 @@
                   variant="secondary"
                   size="small"
                   icon="fa-light fa-arrows-rotate"
-                  [disabled]="!ml.removable"
+                  [disabled]="locked() || !ml.removable"
                   [ariaLabel]="'Sync mailing list ' + ml.group_name"
                   (click)="mailingLists.openSyncPreviewDialog(ml)"
                   [attr.data-testid]="'group-mailing-lists-sync-' + ml.uid"
@@ -105,7 +105,7 @@
                 iconOnly
                 icon="fa-light fa-link-slash"
                 [loading]="mailingLists.removingMlUid() === ml.uid"
-                [disabled]="!!mailingLists.removingMlUid() || !ml.removable"
+                [disabled]="locked() || !!mailingLists.removingMlUid() || !ml.removable"
                 [ariaLabel]="'Remove mailing list ' + ml.group_name"
                 (click)="mailingLists.removeMailingList(ml)"
                 [attr.data-testid]="'group-mailing-lists-remove-' + ml.uid" />

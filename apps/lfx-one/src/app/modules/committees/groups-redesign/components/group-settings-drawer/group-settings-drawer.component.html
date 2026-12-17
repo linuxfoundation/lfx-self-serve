@@ -126,7 +126,7 @@
                 class="self-start"
                 variant="danger-tertiary"
                 icon="fa-light fa-trash"
-                [disabled]="saving()"
+                [disabled]="saving() || listsBusy()"
                 (click)="requestDelete()"
                 data-testid="group-settings-delete"
                 >Delete Group</lfx-ui-button
@@ -163,7 +163,7 @@
                 <h3 id="group-settings-lists-title" class="m-0 text-[16px] font-medium leading-[24px] text-gray-900">Mailing lists</h3>
                 <p class="m-0 text-[12px] leading-[16px] text-gray-500">Members are auto-subscribed to every associated list.</p>
               </div>
-              <lfx-group-mailing-lists [group]="group" />
+              <lfx-group-mailing-lists [group]="group" [locked]="saving()" />
             </section>
 
             <section class="flex flex-col gap-[20px] border-t border-gray-200 pt-[24px]" aria-labelledby="group-settings-links-title">

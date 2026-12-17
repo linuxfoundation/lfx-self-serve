@@ -39,11 +39,14 @@ export class GroupMailingListsComponent {
 
   /** The group as loaded by the settings drawer. */
   public readonly group = input.required<Committee>();
+  /** The drawer is saving, so no list change may start under it. */
+  public readonly locked = input(false);
 
   protected readonly mailingLists = inject(CommitteeMailingListsService);
   /** A mailing-list dialog is open or a link change is saving, so the settings drawer must stay. */
   public readonly busy: Signal<boolean> = computed(
-    () => this.mailingLists.dialogOpen() || this.mailingLists.savingMl() || this.mailingLists.removingMlUid() !== null
+    () =>
+      this.mailingLists.dialogOpen() || this.mailingLists.checkingPickerAccess() || this.mailingLists.savingMl() || this.mailingLists.removingMlUid() !== null
   );
   protected readonly canEdit: Signal<boolean> = computed(() => this.group().writer === true);
 

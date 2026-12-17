@@ -13,10 +13,11 @@ import { GroupMailingListsComponent } from './group-mailing-lists.component';
 @Component({
   selector: 'lfx-test-mailing-lists-host',
   imports: [GroupMailingListsComponent],
-  template: '<lfx-group-mailing-lists [group]="group" />',
+  template: '<lfx-group-mailing-lists [group]="group" [locked]="locked()" />',
 })
 class HostComponent {
   public readonly group = { uid: 'g1', name: 'Docs WG', writer: true } as Committee;
+  public readonly locked = signal(false);
 }
 
 const list = {
@@ -45,6 +46,9 @@ describe('GroupMailingListsComponent', () => {
     mailingListLinkBlocked: signal(false),
     syncPreviewEnabled: signal(true),
     removingMlUid: signal<string | null>(null),
+    dialogOpen: signal(false),
+    checkingPickerAccess: signal(false),
+    savingMl: signal(false),
     openMailingListPicker: vi.fn(),
     openSyncPreviewDialog: vi.fn(),
     removeMailingList: vi.fn(),
@@ -58,7 +62,7 @@ describe('GroupMailingListsComponent', () => {
     const fixture = TestBed.createComponent(HostComponent);
     fixture.detectChanges();
     const query = (testId: string) => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null;
-    return { service, query, canEdit: () => canEdit?.() };
+    return { fixture, service, query, canEdit: () => canEdit?.() };
   }
 
   it('lists each linked list with its actions', () => {
@@ -76,6 +80,16 @@ describe('GroupMailingListsComponent', () => {
     expect(service.openMailingListPicker).toHaveBeenCalled();
     expect(service.openSyncPreviewDialog).toHaveBeenCalledWith(list);
     expect(service.removeMailingList).toHaveBeenCalledWith(list);
+  });
+
+  it('locks every list action while the drawer saves', () => {
+    const { fixture, query } = render([list]);
+    fixture.componentInstance.locked.set(true);
+    fixture.detectChanges();
+
+    for (const testId of ['group-mailing-lists-add', 'group-mailing-lists-sync-ml1', 'group-mailing-lists-remove-ml1']) {
+      expect(query(testId)?.querySelector('button')?.disabled).toBe(true);
+    }
   });
 
   it('shows the empty state when no list is linked', () => {

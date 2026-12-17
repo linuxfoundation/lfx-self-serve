@@ -25,6 +25,7 @@ import { GroupSettingsDrawerComponent } from './group-settings-drawer.component'
 class MailingListsStubComponent {
   public static readonly busy = signal(false);
   public readonly group = input.required<Committee>();
+  public readonly locked = input(false);
   public readonly busy = MailingListsStubComponent.busy;
 }
 
@@ -321,7 +322,7 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(query('group-settings-chat')?.textContent).toContain('Please enter a valid URL');
   });
 
-  it('stays open, and keeps Save off, while a mailing-list dialog or link change is in progress', async () => {
+  it('stays open, and keeps Save and Delete off, while a mailing-list dialog or link change is in progress', async () => {
     const { query, open, type, click } = await render();
     await open();
     await click('ui-tab-channels');
@@ -332,6 +333,8 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(query('group-settings-discard')).toBeNull();
     expect(query('group-settings-drawer')).not.toBeNull();
     expect(query('group-settings-save')?.querySelector('button')?.disabled).toBe(true);
+    await click('ui-tab-general');
+    expect(query('group-settings-delete')?.querySelector('button')?.disabled).toBe(true);
     MailingListsStubComponent.busy.set(false);
   });
 });
