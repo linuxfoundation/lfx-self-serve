@@ -30,7 +30,7 @@ import type {
   StagedCommitteeMemberRequest,
   StagedMemberBatch,
 } from '../interfaces/member.interface';
-import type { UiToastConfig, UiTone } from '../interfaces/uikit.interface';
+import type { UiToastConfig } from '../interfaces/uikit.interface';
 import type { CommitteeMemberEngagementRowView } from '../interfaces/committee-engagement.interface';
 import type { BadgeSeverity, TagSeverity } from '../interfaces/components.interface';
 import type { PersonaType } from '../interfaces/persona.interface';
@@ -41,6 +41,7 @@ import {
   COMMITTEE_SETTINGS_FEATURES,
   FILTERED_COMMITTEE_CATEGORIES,
   FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL,
+  GROUP_PERMISSION_TONE,
   GROUP_SETTINGS_GENERAL_KEYS,
   GROUP_SETTINGS_LINK_KEYS,
   GROUPS_ENGAGEMENT_ICON_CLASS,
@@ -963,8 +964,6 @@ export function withFollowedDisplayName(changes: CommitteeUpdateData, current: C
 }
 
 // ── Redesigned group Members table ──────────────────────────────────────────
-
-const GROUP_PERMISSION_TONE: Record<CommitteePermissionLevel, UiTone> = { manage: 'success', review: 'accent', member: 'neutral' };
 
 /** Builds a redesigned Members table row; the engagement tag shows only with real (non-degraded) engagement data. */
 export function toGroupRosterRow(

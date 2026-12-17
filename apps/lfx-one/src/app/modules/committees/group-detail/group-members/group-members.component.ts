@@ -92,9 +92,17 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
     return sort ? { key: sort.field, direction: sort.direction } : null;
   });
   protected readonly rosterRows: Signal<GroupRosterRow[]> = this.initRosterRows();
-  /** Back to the first page whenever the view, search, filters or sort change. */
+  /** Back to the first page whenever the view, search, filters, period or sort change. */
   protected readonly page = linkedSignal({
-    source: () => [this.memberFilterChip(), this.searchTerm(), this.roleFilter(), this.votingStatusFilter(), this.organizationFilter(), this.effectiveSort()],
+    source: () => [
+      this.memberFilterChip(),
+      this.searchTerm(),
+      this.roleFilter(),
+      this.votingStatusFilter(),
+      this.organizationFilter(),
+      this.engagementWindow(),
+      this.effectiveSort(),
+    ],
     computation: () => 0,
   });
   protected readonly pageRows: Signal<GroupRosterRow[]> = computed(() => {

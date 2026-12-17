@@ -7,6 +7,7 @@ import type {
   BehavioralClassDisplayConfig,
   CommitteeCategoryInfo,
   CommitteeMemberFilterChip,
+  CommitteePermissionLevel,
   CommitteeSettingsFeature,
   CommitteeTab,
   GroupBehavioralClass,
@@ -976,6 +977,9 @@ export const GROUPS_HOME_FILTERS_PANEL_WIDTH = 344;
 
 /** Rows per page of the redesigned group Members table. */
 export const GROUP_MEMBERS_PAGE_SIZE = 10;
+
+/** Badge tone per permission on the redesigned group Members table. */
+export const GROUP_PERMISSION_TONE: Record<CommitteePermissionLevel, UiTone> = { manage: 'success', review: 'accent', member: 'neutral' };
 
 /** Switch options of the redesigned group Members table; At Risk shows only with engagement data. */
 export const GROUP_MEMBER_VIEWS: CommitteeMemberFilterChip[] = ['all', 'voting', 'observers', 'chairs', 'atRisk'];

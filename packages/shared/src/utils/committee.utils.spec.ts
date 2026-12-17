@@ -14,7 +14,15 @@ import { describe, expect, it } from 'vitest';
 
 import { CommitteeMemberVisibility } from '../enums/committee.enum';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import type { Committee, CommitteeInvite, CommitteeMember, CommitteeTableRow, CreateCommitteeMemberRequest, GroupsEngagementStats } from '../interfaces';
+import type {
+  Committee,
+  CommitteeInvite,
+  CommitteeMember,
+  CommitteeMemberEngagementRowView,
+  CommitteeTableRow,
+  CreateCommitteeMemberRequest,
+  GroupsEngagementStats,
+} from '../interfaces';
 import { FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL, SSO_GROUP_NAME_PENDING_LABEL } from '../constants/committees.constants';
 import { CommitteeMemberRole } from '../enums/committee-member.enum';
 import {
@@ -1177,12 +1185,12 @@ describe('withFollowedDisplayName', () => {
 });
 
 describe('toGroupRosterRow', () => {
-  const engagement = {
-    row: { classification: 'Low', attended: 1, invited: 4 },
+  const engagement: CommitteeMemberEngagementRowView = {
+    row: { uid: 'mem-1', attended: 1, invited: 4, rate: 0.25, classification: 'Low', role: 'Chair', voting_status: 'Voting Rep', committee_meetings: 4 },
     meetingsLabel: '1/4',
     context: 'Chair — attended 1 of 4 invited meetings',
     severity: 'warn',
-  } as unknown as Parameters<typeof toGroupRosterRow>[2];
+  };
 
   it('maps a voting rep with a company site, real engagement and a direct manager grant', () => {
     const row = toGroupRosterRow(
