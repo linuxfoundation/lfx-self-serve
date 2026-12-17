@@ -149,7 +149,8 @@ export const VOTE_LIST_OUTCOME_STATE = {
 } as const;
 
 /**
- * Outcome tag of a closed votes-list row (#6221): Passed or Did not pass for a single-question Majority vote, Decided for
+ * Outcome tag of a closed votes-list row (#6221): Passed or Did not pass for a single-question Majority Yes/No vote; for a
+ * single-question Majority vote with other choices, Decided when a choice wins and Did not pass otherwise; Decided for
  * every other method and for multi-question votes, and Results pending while results are held. `GET /api/votes/outcomes`
  * sends only the first three, on `final` entries; the votes-list rows that consume it (#7338) derive Results pending from a
  * `held` entry.
@@ -166,9 +167,6 @@ export const VOTE_LIST_OUTCOMES_MAX = 50;
 
 /** How many votes' results `GET /api/votes/outcomes` reads at a time (#6221). */
 export const VOTE_LIST_OUTCOMES_CONCURRENCY = 5;
-
-/** Most options a closed votes-list row's tally names before "+N more" (#6221). */
-export const VOTE_LIST_OUTCOME_TALLY_OPTIONS_MAX = 3;
 
 /** Sentinel thrown by `submitMyResponse` when the user has no pre-allocated vote_response row. */
 export const INVITATION_NOT_FOUND = 'INVITATION_NOT_FOUND';

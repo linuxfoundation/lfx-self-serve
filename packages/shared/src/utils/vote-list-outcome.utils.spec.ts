@@ -70,14 +70,30 @@ describe('buildVoteListOutcome (#6221)', () => {
       ['Yes and No tie', majority(50), results([countQuestion({ Yes: 5, No: 5 })]), 'did_not_pass', '5 Yes · 5 No'],
       ['the quorum is missed', majority(80), results([countQuestion({ Yes: 3, No: 0 })], 3, 10), 'did_not_pass', '3 Yes'],
       ['the threshold is missed', majority(null, 67), results([countQuestion({ Yes: 6, No: 4 })]), 'did_not_pass', '6 Yes · 4 No'],
-      ['a non-Yes/No option wins', majority(50), results([countQuestion({ 'Option A': 6, 'Option B': 2 })]), 'passed', '6 Option A · 2 Option B'],
       ['Yes wins with padded, mixed-case choices', majority(), results([countQuestion({ ' yes ': 4, NO: 1 })]), 'passed', '4  yes  · 1 NO'],
       ['no option gets a vote', majority(), results([countQuestion({ Yes: 0, No: 0 })], 2, 10, 2), 'did_not_pass', '2 abstain'],
     ])('reads %s', (_case, vote, payload, tag, tally) => {
       expect(buildVoteListOutcome(vote, payload)).toEqual({ state: 'final', tag, tally });
     });
 
-    it('agrees with the detail page verdict on a non-Yes/No question', () => {
+    it.each([
+      ['a choice wins as Decided, naming the winner', majority(50), results([countQuestion({ 'Option A': 6, 'Option B': 2 })]), 'decided', 'Winner: Option A'],
+      [
+        'a rejecting sentence choice wins as Decided, never Passed',
+        majority(50),
+        results([countQuestion({ 'Yes, adopt the six-month cadence': 2, 'No, keep the three-month cadence': 7 })]),
+        'decided',
+        'Winner: No, keep the three-month cadence',
+      ],
+      ['a tie as Did not pass', majority(50), results([countQuestion({ 'Option A': 4, 'Option B': 4 })]), 'did_not_pass', 'Tied: Option A and Option B'],
+      ['a missed threshold as Did not pass', majority(null, 67), results([countQuestion({ 'Option A': 6, 'Option B': 4 })]), 'did_not_pass', 'No winner'],
+      ['a missed quorum as Did not pass', majority(80), results([countQuestion({ 'Option A': 3, 'Option B': 0 })], 3, 10), 'did_not_pass', 'No winner'],
+      ['no option votes as Did not pass', majority(), results([countQuestion({ 'Option A': 0, 'Option B': 0 })], 2, 10, 2), 'did_not_pass', '2 abstain'],
+    ])('reads a non-Yes/No question with %s', (_case, vote, payload, tag, tally) => {
+      expect(buildVoteListOutcome(vote, payload)).toEqual({ state: 'final', tag, tally });
+    });
+
+    it('agrees with the detail page Overview on a non-Yes/No question', () => {
       for (const counts of [
         { 'Option A': 6, 'Option B': 2 },
         { 'Option A': 4, 'Option B': 4 },
@@ -87,8 +103,10 @@ describe('buildVoteListOutcome (#6221)', () => {
         const payload = results([countQuestion(counts)]);
         const [question] = buildVoteResultsQuestions(payload, true);
         const [verdict] = buildMajorityQuestionOutcomes(payload, toMajorityRules(vote), true);
-        const detailWinner = buildMajorityOverviewOutcome(question, verdict).result === 'winner';
-        expect(buildVoteListOutcome(vote, payload).tag === 'passed').toBe(detailWinner);
+        const overview = buildMajorityOverviewOutcome(question, verdict);
+        const outcome = buildVoteListOutcome(vote, payload);
+        expect(outcome.tag === 'decided').toBe(overview.result === 'winner');
+        if (overview.winnerTexts.length) expect(outcome.tally).toBe(`${overview.label}: ${overview.winnerTexts.join(' and ')}`);
       }
     });
   });
@@ -97,25 +115,28 @@ describe('buildVoteListOutcome (#6221)', () => {
     const plurality: OutcomeVote = { poll_type: PollType.GENERIC };
 
     it.each([
-      ['options by count, ballot order breaking ties', { 'Option A': 3, 'Option B': 5, 'Option C': 3 }, 0, '5 Option B · 3 Option A · 3 Option C'],
+      ['the winner', { 'Option A': 3, 'Option B': 5, 'Option C': 3 }, 0, 'Winner: Option B'],
+      ['a tie for the most votes', { 'Option A': 4, 'Option B': 4, 'Option C': 1 }, 2, 'Tied: Option A and Option B'],
       [
-        'at most three options, then +N more and abstentions',
-        { 'Option A': 5, 'Option B': 3, 'Option C': 3, 'Option D': 1, 'Option E': 1, 'Option F': 0 },
-        2,
-        '5 Option A · 3 Option B · 3 Option C · +2 more · 2 abstain',
+        'a winning sentence choice, never its count',
+        { 'Adopt the revised 2027 budget with a 10% contingency': 12, 'Keep the 2026 budget': 3 },
+        1,
+        'Winner: Adopt the revised 2027 budget with a 10% contingency',
       ],
+      ['Yes/No counts by count, ballot order breaking ties, then abstentions', { Yes: 3, No: 3 }, 1, '3 Yes · 3 No · 1 abstain'],
       ['no votes cast', { 'Option A': 0, 'Option B': 0 }, 0, 'No votes cast'],
-    ])('lists %s', (_case, counts, abstained, tally) => {
+      ['abstentions only', { 'Option A': 0, 'Option B': 0 }, 2, '2 abstain'],
+    ])('names %s', (_case, counts, abstained, tally) => {
       expect(buildVoteListOutcome(plurality, results([countQuestion(counts)], 10, 10, abstained))).toEqual({ state: 'final', tag: 'decided', tally });
     });
 
     it('keeps a Yes/No Plurality vote Decided, as the detail page never declares it passed', () => {
-      expect(buildVoteListOutcome(plurality, results([countQuestion({ Yes: 9, No: 1 })])).tag).toBe('decided');
+      expect(buildVoteListOutcome(plurality, results([countQuestion({ Yes: 9, No: 1 })]))).toEqual({ state: 'final', tag: 'decided', tally: '9 Yes · 1 No' });
     });
 
     it('treats a missing abstention count as none', () => {
-      const payload = { ...results([countQuestion({ 'Option A': 2 })]), num_abstained: undefined };
-      expect(buildVoteListOutcome(plurality, payload).tally).toBe('2 Option A');
+      const payload = { ...results([countQuestion({ Yes: 2, No: 0 })]), num_abstained: undefined };
+      expect(buildVoteListOutcome(plurality, payload).tally).toBe('2 Yes');
     });
   });
 

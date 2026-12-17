@@ -1380,7 +1380,7 @@ describe('VoteService', () => {
       poll_end_time: '2026-10-10T18:00:00Z',
       ...overrides,
     });
-    const finalEntry = (uid: string) => ({ uid, state: 'final', tag: 'decided', tally: '3 Option A · 1 Option B' });
+    const finalEntry = (uid: string) => ({ uid, state: 'final', tag: 'decided', tally: 'Winner: Option A' });
     const unavailable = (uid: string) => ({ uid, state: 'unavailable', tag: null, tally: null });
     /** Routes each vote's lookup and results read by uid; an Error value is thrown. */
     const mockVotes = (byUid: Record<string, { vote: unknown; results: unknown }>) =>
