@@ -226,6 +226,25 @@ describe('EventServiceRegistrationLookup.findAcceptedRegistration', () => {
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 
+  it('forget drops the cached registrations of that subject only, so a cancelled registration is read again', async () => {
+    const { lookup, proxyRequest } = setup(() => accepted());
+    const mine = { username: 'me', req: asSubject('auth0|me') };
+    const theirs = { username: 'them', req: asSubject('auth0|them') };
+    await lookup.findAcceptedRegistration('s', 'me@b.example', mine);
+    await lookup.findAcceptedRegistration('s', 'them@b.example', theirs);
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+
+    lookup.forget(asSubject('auth0|me'));
+    await lookup.findAcceptedRegistration('s', 'me@b.example', mine);
+    expect(proxyRequest).toHaveBeenCalledTimes(3);
+    await lookup.findAcceptedRegistration('s', 'them@b.example', theirs);
+    expect(proxyRequest).toHaveBeenCalledTimes(3);
+
+    lookup.forget(asSubject()); // no subject: nothing to match, nothing dropped
+    await lookup.findAcceptedRegistration('s', 'them@b.example', theirs);
+    expect(proxyRequest).toHaveBeenCalledTimes(3);
+  });
+
   it('caches an Accepted result per person and event for five minutes, then reads again', async () => {
     const { lookup, proxyRequest, advance } = setup(() => accepted());
     await lookup.findAcceptedRegistration('s', 'a@b.example', context);

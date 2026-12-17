@@ -95,8 +95,9 @@ export class EventServiceRegistrationController {
   public async cancel(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'event_register_cancel', {});
     this.noStore(res);
+    let slug = '';
     try {
-      this.slug(req, 'event_register_cancel');
+      slug = this.slug(req, 'event_register_cancel');
       await this.requireOffered(req, 'event_register_cancel');
       const uid = String(req.params['registrationUid'] ?? '');
       if (!EVENT_REGISTER_REGISTRATION_UID_PATTERN.test(uid)) {
@@ -106,8 +107,20 @@ export class EventServiceRegistrationController {
       res.status(status.status === 'cancelled' ? 200 : 202).json(status);
       logger.success(req, 'event_register_cancel', startTime, { status: status.status });
     } catch (error) {
-      this.fail(req, res, next, error, 'event_register_cancel', startTime);
+      this.fail(req, res, next, error, 'event_register_cancel', startTime, await this.refusalLink(req, slug, error));
     }
+  }
+
+  /**
+   * A refused cancellation (409) sends the person to the event site, but the service sends its `fallback_url` for some refusals only
+   * (`cancel_in_cvent`, not `not_cancellable`): without one, the event's own page from the warehouse stands in. The page keeps https links only.
+   */
+  private async refusalLink(req: Request, slug: string, error: unknown): Promise<Record<string, unknown>> {
+    if (!slug || !(error instanceof MicroserviceError) || error.statusCode !== 409 || typeof error.errorBody?.fallback_url === 'string') {
+      return {};
+    }
+    const url = await this.service.eventSiteUrl(req, slug);
+    return url ? { fallback_url: url } : {};
   }
 
   /**
@@ -156,7 +169,15 @@ export class EventServiceRegistrationController {
   }
 
   /** Event-service errors keep their stable `code` (and `reason`, `next_action`, `fallback_url`) so the page never parses a message. */
-  private fail(req: Request, res: Response, next: NextFunction, error: unknown, operation: string, startTime: number): void {
+  private fail(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+    error: unknown,
+    operation: string,
+    startTime: number,
+    extra: Record<string, unknown> = {}
+  ): void {
     if (error instanceof MicroserviceError && error.statusCode >= 400 && error.statusCode < 600) {
       logger.error(req, operation, startTime, error, { status: error.statusCode });
       const body: Record<string, unknown> = {};
@@ -169,7 +190,7 @@ export class EventServiceRegistrationController {
       if (error.statusCode === 429 && error.retryAfter) {
         res.setHeader('Retry-After', error.retryAfter);
       }
-      res.status(error.statusCode).json({ error: this.safeMessage(error.statusCode), ...body });
+      res.status(error.statusCode).json({ error: this.safeMessage(error.statusCode), ...extra, ...body });
       return;
     }
     next(error);

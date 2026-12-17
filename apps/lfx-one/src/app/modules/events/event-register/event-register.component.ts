@@ -465,6 +465,7 @@ export class EventRegisterComponent {
       if (this.isFinal(status)) {
         this.confirmationNumber.set(status.confirmation_number ?? null);
         this.setView('confirmed');
+        void this.offerCancel(generation);
         return;
       }
       // failed_needs_attention with next_action check_status is still being established by the service: keep polling.
@@ -507,6 +508,21 @@ export class EventRegisterComponent {
           return;
         }
       }
+    }
+  }
+
+  /**
+   * A registration just confirmed here can be cancelled without a reload: the setup says whether the service offers it, and when it does the
+   * page switches to the registered view, which carries the button. Best effort: on any failure the confirmation stays as it is.
+   */
+  private async offerCancel(generation: number): Promise<void> {
+    try {
+      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug())}/register/setup`));
+      if (generation === this.generation && this.view() === 'confirmed' && state.kind === 'registered' && state.canCancel === true && state.registrationUid) {
+        this.applyState(state);
+      }
+    } catch {
+      // The registration is confirmed either way; cancelling is offered on the next visit.
     }
   }
 

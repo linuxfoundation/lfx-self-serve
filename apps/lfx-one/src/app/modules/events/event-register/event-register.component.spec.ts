@@ -121,6 +121,11 @@ describe('EventRegisterComponent', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    // A confirmation asks the setup once more, whether cancelling is offered (offerCancel); the tests in "cancelling a registration" assert
+    // that read, the others end on it.
+    for (const request of http?.match((r) => r.method === 'GET' && r.url.endsWith('/register/setup')) ?? []) {
+      request.flush({ kind: 'unavailable' });
+    }
     http?.verify();
   });
 
@@ -617,6 +622,34 @@ describe('EventRegisterComponent', () => {
       await settle();
       return page;
     }
+
+    it('offers cancelling right after a registration confirms, when the service says it can be cancelled', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
+      await submit;
+      expect(page.view()).toBe('confirmed');
+
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-1', registrationUid: 'reg-1', canCancel: true });
+      await settle();
+      expect(page.view()).toBe('registered');
+      expect(page.canCancel()).toBe(true);
+      expect(page.confirmationNumber()).toBe('CONF-1');
+    });
+
+    it('keeps the confirmation as it is when the service does not offer cancelling', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
+      await submit;
+
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-1', registrationUid: 'reg-1', canCancel: false });
+      await settle();
+      expect(page.view()).toBe('confirmed');
+      expect(page.canCancel()).toBe(false);
+    });
 
     it('asks first, then cancels and shows the cancelled view; "Register again" reloads the page', async () => {
       const page = await registered();

@@ -30,9 +30,11 @@ function make(responses: Record<string, unknown>, resolved: Resolved = { eventUi
     if (links instanceof Error) throw links;
     return links;
   });
+  const forgetPasses = vi.fn();
   return {
-    service: new EventServiceRegistrationService({ proxyRequest } as never, { resolveDetailed } as never, { getEventLinksBySlug } as never),
+    service: new EventServiceRegistrationService({ proxyRequest } as never, { resolveDetailed } as never, { getEventLinksBySlug } as never, forgetPasses),
     proxyRequest,
+    forgetPasses,
   };
 }
 
@@ -123,9 +125,28 @@ describe('EventServiceRegistrationService', () => {
   });
 
   it('cancels with DELETE /registrations/{uid}, the uid encoded', async () => {
-    const { service, proxyRequest } = make({ '/registrations/reg-1': { registration_uid: 'reg-1', status: 'cancelled', next_action: 'none' } });
+    const { service, proxyRequest, forgetPasses } = make({ '/registrations/reg-1': { registration_uid: 'reg-1', status: 'cancelled', next_action: 'none' } });
     expect(await service.cancel(req, 'reg-1')).toMatchObject({ status: 'cancelled' });
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/registrations/reg-1', 'DELETE', undefined, undefined, undefined);
+    expect(forgetPasses).toHaveBeenCalledWith(req);
+  });
+
+  it('keeps the cached passes when the service refuses the cancellation', async () => {
+    const refusal = Object.assign(new Error('conflict'), { statusCode: 409 });
+    const { service, forgetPasses } = make({ '/registrations/reg-1': refusal });
+    await expect(service.cancel(req, 'reg-1')).rejects.toBe(refusal);
+    expect(forgetPasses).not.toHaveBeenCalled();
+  });
+
+  it('eventSiteUrl is the registration page, else the event page, else undefined (also when the read fails)', async () => {
+    expect(
+      await make({}, undefined, { registrationUrl: 'https://cvent.example/r', eventUrl: 'https://e.example' } as never).service.eventSiteUrl(req, 's')
+    ).toBe('https://cvent.example/r');
+    expect(await make({}, undefined, { registrationUrl: null, eventUrl: 'https://e.example' } as never).service.eventSiteUrl(req, 's')).toBe(
+      'https://e.example'
+    );
+    expect(await make({}, undefined, null).service.eventSiteUrl(req, 's')).toBeUndefined();
+    expect(await make({}, undefined, new Error('warehouse down') as never).service.eventSiteUrl(req, 's')).toBeUndefined();
   });
 
   it('sends the Idempotency-Key header and the service body shape on register', async () => {

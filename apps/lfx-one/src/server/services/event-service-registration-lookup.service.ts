@@ -41,7 +41,7 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
  * Nothing personal is logged: only the operation, the HTTP status and flags.
  */
 export class EventServiceRegistrationLookup implements RegistrationLookup {
-  private readonly cache = new Map<string, { expires: number; value: WalletPassRegistration }>();
+  private readonly cache = new Map<string, { expires: number; value: WalletPassRegistration; subject: string }>();
   private readonly settingsCache = new Map<string, { expires: number; serves: boolean }>();
 
   public constructor(
@@ -144,9 +144,22 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
 
     const registration: WalletPassRegistration = { ...parsed, eventUid: resolved.eventUid };
     if (key) {
-      this.remember(key, registration);
+      this.remember(key, registration, subjectHash(req) ?? '');
     }
     return { ...registration };
+  }
+
+  /** Drops every cached registration of the signed-in subject, e.g. after they cancel one, so the next pass read asks the service again. */
+  public forget(req: Request): void {
+    const subject = subjectHash(req);
+    if (!subject) {
+      return;
+    }
+    for (const [key, entry] of this.cache) {
+      if (entry.subject === subject) {
+        this.cache.delete(key);
+      }
+    }
   }
 
   /**
@@ -196,7 +209,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
     };
   }
 
-  private remember(key: string, value: WalletPassRegistration): void {
+  private remember(key: string, value: WalletPassRegistration, subject: string): void {
     const now = this.now();
     for (const [existing, entry] of this.cache) {
       if (entry.expires <= now) {
@@ -210,7 +223,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       }
       this.cache.delete(oldest);
     }
-    this.cache.set(key, { expires: now + WALLET_PASS_REGISTRATION_CACHE_TTL_MS, value });
+    this.cache.set(key, { expires: now + WALLET_PASS_REGISTRATION_CACHE_TTL_MS, value, subject });
   }
 }
 
@@ -229,4 +242,10 @@ function unavailableError(): MicroserviceError {
     service: 'registration_lookup',
     clientMessage: 'Wallet passes are temporarily unavailable. Please try again later.',
   });
+}
+
+/** The signed-in subject, hashed: what `forget` matches cache entries on. Null without a subject (nothing is cached then). */
+function subjectHash(req: Request): string | null {
+  const sub = req.oidc?.user?.['sub'];
+  return typeof sub === 'string' && sub !== '' ? createHash('sha256').update(sub).digest('hex') : null;
 }

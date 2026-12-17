@@ -3,13 +3,14 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const service = vi.hoisted(() => ({ getPageState: vi.fn(), register: vi.fn(), getStatus: vi.fn(), cancel: vi.fn() }));
+const service = vi.hoisted(() => ({ getPageState: vi.fn(), register: vi.fn(), getStatus: vi.fn(), cancel: vi.fn(), eventSiteUrl: vi.fn() }));
 vi.mock('../services/event-service-registration.service', () => ({
   EventServiceRegistrationService: class {
     public getPageState = service.getPageState;
     public register = service.register;
     public getStatus = service.getStatus;
     public cancel = service.cancel;
+    public eventSiteUrl = service.eventSiteUrl;
   },
 }));
 const flag = vi.hoisted(() => ({ enabled: true }));
@@ -154,6 +155,25 @@ describe('EventServiceRegistrationController', () => {
       const sent = c.res.json.mock.calls[0][0];
       expect(sent).toMatchObject({ code: 'cancel_in_cvent', fallback_url: 'https://cvent.example/e' });
       expect(JSON.stringify(sent)).not.toContain('internal');
+      expect(service.eventSiteUrl).not.toHaveBeenCalled();
+    });
+
+    it('links a refusal without fallback_url (not_cancellable) to the event site', async () => {
+      service.cancel.mockRejectedValueOnce(new MicroserviceError('conflict', 409, 'CONFLICT', { errorBody: { code: 'not_cancellable' } }));
+      service.eventSiteUrl.mockResolvedValueOnce('https://cvent.example/summit');
+      const c = call({ params: { registrationUid: UID } });
+      await controller.cancel(c.req, c.res as never, c.next);
+      expect(service.eventSiteUrl).toHaveBeenCalledWith(c.req, 'summit');
+      expect(c.res.status).toHaveBeenCalledWith(409);
+      expect(c.res.json.mock.calls[0][0]).toMatchObject({ code: 'not_cancellable', fallback_url: 'https://cvent.example/summit' });
+    });
+
+    it('adds no link to a failure that is not a refusal', async () => {
+      service.cancel.mockRejectedValueOnce(new MicroserviceError('unavailable', 503, 'UNAVAILABLE', { errorBody: { code: 'cancellation_unconfirmed' } }));
+      const c = call({ params: { registrationUid: UID } });
+      await controller.cancel(c.req, c.res as never, c.next);
+      expect(service.eventSiteUrl).not.toHaveBeenCalled();
+      expect(c.res.json.mock.calls[0][0]).not.toHaveProperty('fallback_url');
     });
   });
 
