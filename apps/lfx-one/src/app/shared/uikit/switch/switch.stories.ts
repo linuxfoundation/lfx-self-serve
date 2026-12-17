@@ -73,7 +73,7 @@ export const WithIconAndLabel: Story = {
       </lfx-ui-switch>`,
   }),
 };
-/** Options too wide for the host turn into a select of the same size; drag the frame's edge to see it switch back. */
+/** Options too wide for the host turn into a select of the same size; drag the frame's edge to see it switch back. Counts read `Active (3)` in the select. */
 export const CollapseToSelect: Story = {
   args: { ariaLabel: 'Status', size: 'small', value: 'active', collapseToSelect: true },
   render: (args) => ({
@@ -81,10 +81,10 @@ export const CollapseToSelect: Story = {
     template: `
       <div class="w-[200px] resize-x overflow-hidden">
         <lfx-ui-switch ${argsToTemplate(args)}>
-          <lfx-ui-switch-option value="all" label="All" />
-          <lfx-ui-switch-option value="active" label="Active" />
-          <lfx-ui-switch-option value="ended" label="Ended" />
-          <lfx-ui-switch-option value="archived" label="Archived" />
+          <lfx-ui-switch-option value="all" label="All" [count]="9" />
+          <lfx-ui-switch-option value="active" label="Active" [count]="3" />
+          <lfx-ui-switch-option value="ended" label="Ended" [count]="6" />
+          <lfx-ui-switch-option value="archived" label="Archived" [count]="0" />
         </lfx-ui-switch>
       </div>`,
   }),

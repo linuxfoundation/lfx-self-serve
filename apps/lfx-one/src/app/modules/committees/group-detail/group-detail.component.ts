@@ -51,15 +51,16 @@ import { AddMemberDialogComponent } from '../components/add-member-dialog/add-me
 import { CommitteeAboutComponent } from '../components/committee-about/committee-about.component';
 import { CommitteeDocumentsComponent } from '../components/committee-documents/committee-documents.component';
 import { CommitteeMeetingsComponent } from '../components/committee-meetings/committee-meetings.component';
-import { CommitteeMembersComponent } from '../components/committee-members/committee-members.component';
 import { CommitteeOverviewComponent } from '../components/committee-overview/committee-overview.component';
 import { CommitteeSettingsTabComponent } from '../components/committee-settings-tab/committee-settings-tab.component';
 import { CommitteeSurveysComponent } from '../components/committee-surveys/committee-surveys.component';
 import { CommitteeVotesComponent } from '../components/committee-votes/committee-votes.component';
 import { GroupSettingsDrawerComponent } from '../groups-redesign/components/group-settings-drawer/group-settings-drawer.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
+import { GroupMembersComponent } from './group-members/group-members.component';
 import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
 import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-chairs.util';
+import { waitForMemberCount } from '../utils/committee-member-poll.util';
 
 /**
  * The redesigned group page behind `GROUPS_REDESIGN_FLAG`: header, badges, tabs and "…" menu over the legacy page's data,
@@ -90,7 +91,7 @@ import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-ch
     CommitteeAboutComponent,
     CommitteeDocumentsComponent,
     CommitteeMeetingsComponent,
-    CommitteeMembersComponent,
+    GroupMembersComponent,
     CommitteeOverviewComponent,
     CommitteeSettingsTabComponent,
     CommitteeSurveysComponent,
@@ -119,7 +120,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly meetingComposer = inject(MeetingComposerService);
   private readonly lens = inject(LensService);
   private readonly pageRoute = inject(ActivatedRoute);
-  private readonly membersTab = viewChild(CommitteeMembersComponent);
+  private readonly membersTab = viewChild(GroupMembersComponent);
   private readonly documentsTab = viewChild(CommitteeDocumentsComponent);
   private readonly drawer = inject(UiDrawerService);
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
@@ -335,6 +336,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       return;
     }
     if (!this.membersReady()) return;
+    const countBefore = this.members().length;
     this.addDialogRef = this.addDialogs.open(AddMemberDialogComponent, {
       header: 'Add Member',
       width: '540px',
@@ -343,8 +345,13 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       data: { committee, existingMembers: this.members(), existingInvites: this.invites(), mode: 'direct-add' },
     });
     this.addDialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.pageDestroyRef)).subscribe((added: number | undefined) => {
-      // shortcut: no index-lag poll here, unlike the Members tab. revisit: when T2 replaces the Members tab.
-      if (typeof added === 'number' && added > 0) this.refreshMembers();
+      if (typeof added !== 'number' || added <= 0) return;
+      this.refreshMembers();
+      waitForMemberCount(this.groupService, committee.uid, countBefore + added)
+        .pipe(takeUntilDestroyed(this.pageDestroyRef))
+        .subscribe(() => {
+          if (this.committee()?.uid === committee.uid) this.refreshMembers();
+        });
     });
   }
 

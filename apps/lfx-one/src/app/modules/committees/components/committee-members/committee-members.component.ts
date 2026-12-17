@@ -106,6 +106,7 @@ import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { AddMemberDialogComponent } from '../add-member-dialog/add-member-dialog.component';
 import { MemberFormComponent } from '../member-form/member-form.component';
 import { RejectApplicationDialogComponent } from '../reject-application-dialog/reject-application-dialog.component';
+import { waitForMemberCount } from '../../utils/committee-member-poll.util';
 
 @Component({
   selector: 'lfx-committee-members',
@@ -744,7 +745,7 @@ export class CommitteeMembersComponent implements OnInit {
     });
   }
 
-  private editMember(): void {
+  protected editMember(): void {
     const member = this.selectedMember();
     if (member) {
       const dialogRef = this.dialogService.open(MemberFormComponent, {
@@ -771,7 +772,7 @@ export class CommitteeMembersComponent implements OnInit {
     }
   }
 
-  private deleteMember(): void {
+  protected deleteMember(): void {
     const member = this.selectedMember();
     if (!member) return;
 
@@ -923,27 +924,9 @@ export class CommitteeMembersComponent implements OnInit {
     const committeeUid = this.committee()?.uid;
     if (!committeeUid) return;
 
-    let pollSucceeded = false;
-
-    timer(400, 400)
-      .pipe(
-        exhaustMap(() => this.committeeService.getCommitteeMembers(committeeUid).pipe(catchError(() => of(null as CommitteeMember[] | null)))),
-        take(6),
-        filter((members): members is CommitteeMember[] => Array.isArray(members) && members.length >= countBefore + expected),
-        take(1),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe({
-        next: () => {
-          pollSucceeded = true;
-          this.refreshMembers();
-        },
-        complete: () => {
-          if (!pollSucceeded) {
-            this.refreshMembers();
-          }
-        },
-      });
+    waitForMemberCount(this.committeeService, committeeUid, countBefore + expected)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refreshMembers());
   }
 
   /**
