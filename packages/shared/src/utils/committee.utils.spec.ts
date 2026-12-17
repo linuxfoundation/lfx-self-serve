@@ -39,6 +39,7 @@ import {
   getGroupRoleLabel,
   seedGroupSettings,
   splitGroupName,
+  withFollowedDisplayName,
   getMissingCommitteeMemberRequirements,
   getSelectableMeetingCommittees,
   getMissingStagedMemberDetails,
@@ -1133,7 +1134,7 @@ describe('buildGroupSettingsChanges', () => {
   const seeded = seedGroupSettings({ uid: 'g1', name: 'Docs', category: 'Working Group', parent_uid: 'p1' } as Committee);
   const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
     ['nothing changed', {}, {}],
-    ['a padded rename, trimmed, with the display name following', { name: '  Docs WG ' }, { name: 'Docs WG', display_name: 'Docs WG' }],
+    ['a padded rename, trimmed', { name: '  Docs WG ' }, { name: 'Docs WG' }],
     ['whitespace-only description edits as no change', { description: '   ' }, {}],
     ['an empty parent detaches the group', { parent_uid: '' }, { parent_uid: null }],
     ['an empty type is never sent', { category: '' }, {}],
@@ -1145,13 +1146,26 @@ describe('buildGroupSettingsChanges', () => {
     expect(buildGroupSettingsChanges({ ...seeded, ...edits }, seeded)).toEqual(expected);
   });
 
-  it('keeps a display name that differs from the name on a rename', () => {
-    const aliased = seedGroupSettings({ uid: 'g1', name: 'Docs', display_name: 'Documentation' } as Committee);
-    expect(buildGroupSettingsChanges({ ...aliased, name: 'Docs WG' }, aliased)).toEqual({ name: 'Docs WG' });
-  });
-
   it('keeps social listening for a Board group', () => {
     const board = seedGroupSettings({ uid: 'g1', name: 'Board', category: 'Board' } as Committee);
     expect(buildGroupSettingsChanges({ ...board, members_can_view_social_listening: true }, board)).toEqual({ members_can_view_social_listening: true });
+  });
+});
+
+describe('withFollowedDisplayName', () => {
+  const cases: [string, Partial<Committee>, Record<string, unknown>, Record<string, unknown>][] = [
+    [
+      'follows a rename when the display name mirrors the name',
+      { name: 'Docs', display_name: 'Docs' },
+      { name: 'Docs WG' },
+      { name: 'Docs WG', display_name: 'Docs WG' },
+    ],
+    ['follows a rename when there is no display name', { name: 'Docs' }, { name: 'Docs WG' }, { name: 'Docs WG', display_name: 'Docs WG' }],
+    ['keeps a distinct display name', { name: 'Docs', display_name: 'Documentation' }, { name: 'Docs WG' }, { name: 'Docs WG' }],
+    ['leaves changes without a rename alone', { name: 'Docs', display_name: 'Docs' }, { public: true }, { public: true }],
+  ];
+
+  it.each(cases)('%s', (_name, current, changes, expected) => {
+    expect(withFollowedDisplayName(changes, current as Committee)).toEqual(expected);
   });
 });

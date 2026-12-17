@@ -46,8 +46,10 @@ import {
   merge,
   Observable,
   of,
+  skip,
   switchMap,
   take,
+  takeUntil,
   tap,
   timer,
 } from 'rxjs';
@@ -59,14 +61,6 @@ import {
  * viewer's groups; the project and foundation lenses load every group of the active context, with the viewer's role on the
  * ones they belong to. Tab counts cover every group. The card or list view is kept in local storage, like the existing groups page.
  */
-/** A loaded group with fields saved here; a saved type also updates its class. */
-function withEdit(group: GroupsPageGroup, edit: Partial<GroupsPageGroup>): GroupsPageGroup {
-  const next = { ...group, ...edit };
-  if (edit.category === undefined) return next;
-  const behavioralClass = getGroupBehavioralClass(next.category);
-  return { ...next, behavioralClass, classDisplay: BEHAVIORAL_CLASS_CONFIG[behavioralClass] };
-}
-
 @Injectable()
 export class GroupsHomeStore {
   private readonly committeeService = inject(CommitteeService);
@@ -92,8 +86,6 @@ export class GroupsHomeStore {
   private readonly leftTotalsState: WritableSignal<ReadonlyMap<string, number>> = signal(new Map());
   /** Groups deleted here; they stay hidden while the index catches up. */
   private readonly deletedUidsState: WritableSignal<ReadonlySet<string>> = signal(new Set());
-  /** Fields saved here per group; each stays over the loaded rows until a fetch returns it. */
-  private readonly editsState: WritableSignal<ReadonlyMap<string, Partial<GroupsPageGroup>>> = signal(new Map());
   /** The context the groups were last requested for; `null` before the first request. */
   private contextUid: string | null = null;
   private readonly visibleCountState: WritableSignal<number> = linkedSignal({
@@ -109,18 +101,12 @@ export class GroupsHomeStore {
   public readonly filters: Signal<GroupsHomeFilters> = this.filtersState.asReadonly();
   public readonly view: Signal<GroupsViewMode> = this.viewState.asReadonly();
   private readonly loadedGroups: Signal<GroupsPageGroup[]> = this.initGroups();
+  private readonly loadedGroups$ = toObservable(this.loadedGroups);
   /** Every group on the page, A–Z, with `behavioralClass` and `classDisplay` set. */
   public readonly groups: Signal<GroupsPageGroup[]> = computed(() => {
     const left = this.leftUidsState();
     const deleted = this.deletedUidsState();
-    const edits = this.editsState();
-    const edited = edits.size
-      ? this.loadedGroups().map((group) => {
-          const edit = edits.get(group.uid);
-          return edit ? withEdit(group, edit) : group;
-        })
-      : this.loadedGroups();
-    const loaded = deleted.size ? edited.filter((group) => !deleted.has(group.uid)) : edited;
+    const loaded = deleted.size ? this.loadedGroups().filter((group) => !deleted.has(group.uid)) : this.loadedGroups();
     if (!left.size) return loaded;
     // A project page keeps a group the viewer left, without their role or their member-only mailing lists.
     if (this.scope === 'project') {
@@ -198,10 +184,21 @@ export class GroupsHomeStore {
     this.dropEmptyTabAndScope();
   }
 
-  /** Shows the fields just saved for a group at once, then refreshes the groups. */
-  public updateGroup(uid: string, changes: Partial<GroupsPageGroup>): void {
-    this.editsState.update((edits) => new Map(edits).set(uid, { ...edits.get(uid), ...changes }));
-    this.refresh();
+  /** The index lags a settings save, so refreshes until the group's row shows `changes`, then drops a tab or scope left empty. */
+  public refreshAfterUpdate(uid: string, changes: Partial<GroupsPageGroup>): void {
+    const settled = (groups: GroupsPageGroup[]) => {
+      const group = groups.find((row) => row.uid === uid);
+      return !group || Object.entries(changes).every(([key, value]) => (group[key as keyof GroupsPageGroup] ?? null) === (value ?? null));
+    };
+    timer(0, 1000)
+      .pipe(
+        take(6),
+        tap(() => this.refresh()),
+        takeUntil(this.loadedGroups$.pipe(skip(1), filter(settled))),
+        finalize(() => this.dropEmptyTabAndScope()),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
   }
 
   /** The membership index lags a join, so polls until the group is listed as the viewer's, then refreshes the groups in place. */
@@ -324,7 +321,6 @@ export class GroupsHomeStore {
             this.leftUidsState.set(new Set());
             this.leftTotalsState.set(new Map());
             this.deletedUidsState.set(new Set());
-            this.editsState.set(new Map());
             this.resetFilters();
             this.visibleCountState.set(GROUPS_HOME_PAGE_SIZE);
           }
@@ -348,7 +344,6 @@ export class GroupsHomeStore {
             tap((groups) => {
               this.failedState.set(false);
               this.dropChangedLeftTotals(groups);
-              this.dropSettledEdits(groups);
             }),
             catchError((error: HttpErrorResponse) => {
               console.error('Failed to load groups:', error.status, error.message);
@@ -379,21 +374,6 @@ export class GroupsHomeStore {
     const next = new Map(totals);
     for (const group of groups) if (next.has(group.uid) && next.get(group.uid) !== group.total_members) next.delete(group.uid);
     if (next.size !== totals.size) this.leftTotalsState.set(next);
-  }
-
-  /** A fetch that returns a saved field means the index caught up, so the field stops overriding later changes. */
-  private dropSettledEdits(groups: readonly GroupsPageGroup[]): void {
-    const edits = this.editsState();
-    if (!edits.size) return;
-    const next = new Map(edits);
-    for (const group of groups) {
-      const edit = next.get(group.uid);
-      if (!edit) continue;
-      const pending = Object.entries(edit).filter(([key, value]) => (group[key as keyof GroupsPageGroup] ?? null) !== (value ?? null));
-      if (pending.length) next.set(group.uid, Object.fromEntries(pending));
-      else next.delete(group.uid);
-    }
-    this.editsState.set(next);
   }
 
   /** Retained reports cover settlements before the page loads; refreshes never replay notifications or restart an attempt. */

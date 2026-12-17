@@ -173,7 +173,7 @@ export class GroupActionsComponent {
   }
 
   protected onSettingsSaved(changes: CommitteeUpdateData): void {
-    this.store.updateGroup(this.group().uid, changes as Partial<GroupsPageGroup>);
+    this.store.refreshAfterUpdate(this.group().uid, changes as Partial<GroupsPageGroup>);
   }
 
   protected addMember(): void {

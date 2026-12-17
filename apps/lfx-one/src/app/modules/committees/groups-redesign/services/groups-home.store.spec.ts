@@ -7,7 +7,6 @@ import { ActivatedRoute } from '@angular/router';
 import { GROUPS_VIEW_MODE_STORAGE_KEY } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole } from '@lfx-one/shared/enums';
 import { Committee, MemberImportRunSummary, MemberImportSettlement, MyCommittee } from '@lfx-one/shared/interfaces';
-import { getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -377,21 +376,28 @@ describe('GroupsHomeStore', () => {
     expect(store.tab()).toBe('all');
   });
 
-  it('keeps saved fields over a stale refresh, with the new type class, until a fetch returns them', () => {
+  it('refreshes after a settings save until the row shows it, then leaves a tab it emptied', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     groups$ = of([group('a', 'Board'), group('b', 'Working Group')]);
     const store = create();
+    TestBed.tick();
+    store.setTab('governing-board');
+    getGroups.mockClear();
 
-    store.updateGroup('a', { name: 'Renamed', category: 'Working Group' });
+    store.refreshAfterUpdate('a', { category: 'Working Group' });
+    vi.advanceTimersByTime(0);
     TestBed.tick();
-    expect(store.groups().find((g) => g.uid === 'a')).toMatchObject({ name: 'Renamed', behavioralClass: getGroupBehavioralClass('Working Group') });
+    expect(getGroups).toHaveBeenCalledTimes(1);
+    expect(store.tab()).toBe('governing-board');
 
-    groups$ = of([group('a', 'Working Group', { name: 'Renamed' })]);
-    store.refresh();
+    groups$ = of([group('a', 'Working Group'), group('b', 'Working Group')]);
+    vi.advanceTimersByTime(1000);
     TestBed.tick();
-    groups$ = of([group('a', 'Board', { name: 'Changed elsewhere' })]);
-    store.refresh();
+    expect(getGroups).toHaveBeenCalledTimes(2);
+    expect(store.tab()).toBe('all');
+    vi.advanceTimersByTime(5000);
     TestBed.tick();
-    expect(store.groups().find((g) => g.uid === 'a')).toMatchObject({ name: 'Changed elsewhere', category: 'Board' });
+    expect(getGroups).toHaveBeenCalledTimes(2);
   });
 
   it('refreshes after a join once the membership index lists the group', () => {

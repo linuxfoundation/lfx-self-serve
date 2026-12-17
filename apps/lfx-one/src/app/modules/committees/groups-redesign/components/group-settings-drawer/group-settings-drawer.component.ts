@@ -14,7 +14,13 @@ import {
   GROUP_SETTINGS_TABS,
 } from '@lfx-one/shared/constants';
 import { Committee, CommitteeUpdateData, ParentCommitteeOption } from '@lfx-one/shared/interfaces';
-import { buildGroupSettingsChanges, buildParentCommitteeOptions, getEditableCommitteeCategories, seedGroupSettings } from '@lfx-one/shared/utils';
+import {
+  buildGroupSettingsChanges,
+  buildParentCommitteeOptions,
+  getEditableCommitteeCategories,
+  seedGroupSettings,
+  withFollowedDisplayName,
+} from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { PersonaService } from '@services/persona.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -193,17 +199,21 @@ export class GroupSettingsDrawerComponent {
   private persist(changes: CommitteeUpdateData): void {
     const group = this.group();
     this.saving.set(true);
-    this.committeeService
-      .updateCommittee(group.uid, changes)
+    // A rename reads the group again, so the display name rule sees another writer's latest alias.
+    const update$ = changes.name
+      ? this.committeeService.getCommitteeDetail(group.uid, { skipCache: true }).pipe(map((current) => withFollowedDisplayName(changes, current)))
+      : of(changes);
+    update$
       .pipe(
+        switchMap((update) => this.committeeService.updateCommittee(group.uid, update).pipe(map(() => update))),
         finalize(() => this.saving.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: () => {
+        next: (update) => {
           this.toast.show({ variant: 'dark', message: 'Settings saved' });
           this.drawerRef?.close();
-          this.saved.emit(changes);
+          this.saved.emit(update);
         },
         // The drawer stays open so the edits can be saved again.
         error: (error: HttpErrorResponse) => {
