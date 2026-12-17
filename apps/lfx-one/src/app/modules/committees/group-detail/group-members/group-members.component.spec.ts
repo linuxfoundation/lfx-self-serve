@@ -94,10 +94,17 @@ describe('GroupMembersComponent', () => {
   beforeEach(() => {
     importSummary = undefined;
     dialogOpen = vi.fn(() => ({ onClose: new Subject() }));
+    committeeService = {
+      getCommitteeMembers: vi.fn(() => of(MEMBERS)),
+      getCommitteeApplications: vi.fn(() => of([])),
+      approveApplication: vi.fn(() => of({})),
+      rejectApplication: vi.fn(() => of({})),
+    };
   });
   let windows: CommitteeEngagementWindow[];
   let importSummary: MemberImportRunSummary | undefined;
   let dialogOpen: ReturnType<typeof vi.fn>;
+  let committeeService: Record<string, ReturnType<typeof vi.fn>>;
 
   async function setup(
     committee: Committee,
@@ -109,7 +116,7 @@ describe('GroupMembersComponent', () => {
       providers: [
         provideNoopAnimations(),
         MessageService,
-        { provide: CommitteeService, useValue: { getCommitteeMembers: vi.fn(() => of(MEMBERS)) } },
+        { provide: CommitteeService, useValue: committeeService },
         { provide: CommitteeMemberImportDialogService, useValue: { openNew: vi.fn(), openRun: vi.fn() } },
         {
           provide: CommitteeMemberImportService,
@@ -280,13 +287,39 @@ describe('GroupMembersComponent', () => {
     expect(resend()).not.toBeNull();
   });
 
-  it('shows pending applications with their message, and Reject opens the reviewer-notes dialog', async () => {
+  it('shows pending applications, confirms an approval and rejects with reviewer notes in uikit modals', async () => {
     await setup({ ...VOTING_GROUP, join_mode: 'application' } as Committee, { applications: APPLICATIONS });
     expect(q('group-members-application')[0].textContent).toContain('Cy Sample');
     expect(q('group-members-application-message')[0].textContent).toContain('I lead docs.');
+    const inDialog = (id: string): HTMLElement | null => document.querySelector(`[data-testid="${id}"]`);
 
+    (q('group-members-application-approve')[0].querySelector('button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(inDialog('group-members-confirm-message')?.textContent).toContain("Approve cy@example.com's request");
+    (inDialog('group-members-confirm-accept')?.querySelector('button') as HTMLButtonElement).click();
+    expect(committeeService['approveApplication']).toHaveBeenCalledWith('committee-1', 'app-1');
+
+    fixture.componentInstance.processingApplicationUid.set(null);
     (q('group-members-application-reject')[0].querySelector('button') as HTMLButtonElement).click();
-    expect(dialogOpen).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ header: 'Reject Application' }));
+    await fixture.whenStable();
+    const notes = inDialog('group-members-reject-notes')?.querySelector('textarea') as HTMLTextAreaElement;
+    notes.value = '  Please reapply next quarter. ';
+    notes.dispatchEvent(new Event('input'));
+    (inDialog('group-members-reject-submit')?.querySelector('button') as HTMLButtonElement).click();
+    expect(committeeService['rejectApplication']).toHaveBeenCalledWith('committee-1', 'app-1', 'Please reapply next quarter.');
+    expect(dialogOpen).not.toHaveBeenCalled();
+  });
+
+  it('asks before removing a member and closes an open confirmation when the group changes', async () => {
+    const page = await setup(VOTING_GROUP);
+    page.selectedMember.set(MEMBERS[0]);
+    (page as unknown as { deleteMember: () => void }).deleteMember();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="group-members-confirm-message"]')?.textContent).toContain('Remove Ada Example from this group?');
+
+    fixture.componentRef.setInput('committee', { ...VOTING_GROUP, uid: 'committee-2' });
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="group-members-confirm"]')).toBeNull();
   });
 
   it('reports a finished CSV import with View report and Dismiss report', async () => {

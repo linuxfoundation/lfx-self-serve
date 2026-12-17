@@ -2,9 +2,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
-<!-- shortcut: PrimeNG confirm for the inherited remove flow. revisit: when member dialogs move to the uikit modal. -->
-<p-confirmDialog />
-
 @if (!showMembersSection()) {
   <lfx-ui-empty-state
     icon="fa-light fa-lock"
@@ -492,4 +489,43 @@
       }
     </lfx-ui-select>
   </div>
+</ng-template>
+
+<ng-template #confirmDialog let-ref="dialogRef">
+  @if (confirming(); as action) {
+    <!-- data-dd-privacy="mask": the message names the member, invitee or applicant. -->
+    <lfx-ui-modal size="sm" closable data-dd-privacy="mask" [heading]="action.heading" data-testid="group-members-confirm">
+      <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700" data-testid="group-members-confirm-message">{{ action.message }}</p>
+      <ng-container modalActions>
+        <lfx-ui-button data-autofocus variant="secondary" (click)="closeDialog()" data-testid="group-members-confirm-cancel">Cancel</lfx-ui-button>
+        <lfx-ui-button [variant]="action.danger ? 'danger' : 'primary'" [icon]="action.icon" (click)="confirm()" data-testid="group-members-confirm-accept">{{
+          action.confirmLabel
+        }}</lfx-ui-button>
+      </ng-container>
+    </lfx-ui-modal>
+  }
+</ng-template>
+
+<ng-template #rejectDialog let-ref="dialogRef">
+  @if (rejecting(); as application) {
+    <lfx-ui-modal closable data-dd-privacy="mask" heading="Reject Application" data-testid="group-members-reject">
+      <div class="flex flex-col gap-[16px]">
+        <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700">
+          Reject the join request from <strong class="font-semibold text-gray-900">{{ application.applicant_email }}</strong
+          >. You can add a note for the applicant.
+        </p>
+        <lfx-ui-textarea
+          label="Reviewer notes"
+          placeholder="Optional note to the applicant…"
+          [(value)]="rejectNotes"
+          data-testid="group-members-reject-notes" />
+      </div>
+      <ng-container modalActions>
+        <lfx-ui-button variant="secondary" (click)="closeDialog()" data-testid="group-members-reject-cancel">Cancel</lfx-ui-button>
+        <lfx-ui-button variant="danger" icon="fa-light fa-xmark" (click)="submitReject()" data-testid="group-members-reject-submit"
+          >Reject Application</lfx-ui-button
+        >
+      </ng-container>
+    </lfx-ui-modal>
+  }
 </ng-template>
