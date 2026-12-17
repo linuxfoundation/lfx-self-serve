@@ -6,6 +6,7 @@ import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingS
 import type {
   BehavioralClassDisplayConfig,
   CommitteeCategoryInfo,
+  CommitteeMemberFilterChip,
   CommitteeSettingsFeature,
   CommitteeTab,
   GroupBehavioralClass,
@@ -13,11 +14,13 @@ import type {
   GroupDetailTabDisplay,
   GroupComposerChoice,
   GroupComposerStep,
+  GroupMemberFilterKey,
   GroupsHomeFilters,
   GroupTypeOption,
   JoinMode,
 } from '../interfaces/committee.interface';
 import type { MeetingAllowedVotingStatus } from '../interfaces/meeting.interface';
+import type { CommitteeMemberSortField } from '../interfaces/member.interface';
 import type { UiChoiceboxIconTone, UiTabItem, UiTone } from '../interfaces/uikit.interface';
 import { lfxColors } from './colors.constants';
 import { SOCIAL_LISTENING_GROUP_CATEGORIES } from './social-listening.constants';
@@ -970,6 +973,23 @@ export const GROUPS_JOIN_MODE_FILTER_ORDER: JoinMode[] = ['open', 'application',
 
 /** Width of the redesigned Groups page Filters popover above phone width, in px. */
 export const GROUPS_HOME_FILTERS_PANEL_WIDTH = 344;
+
+/** Rows per page of the redesigned group Members table. */
+export const GROUP_MEMBERS_PAGE_SIZE = 10;
+
+/** Switch options of the redesigned group Members table; At Risk shows only with engagement data. */
+export const GROUP_MEMBER_VIEWS: CommitteeMemberFilterChip[] = ['all', 'voting', 'observers', 'chairs', 'atRisk'];
+
+/** Columns the redesigned group Members table sorts by; Meetings and Engagement don't sort. */
+export const GROUP_MEMBER_SORT_FIELDS: CommitteeMemberSortField[] = ['name', 'organization', 'role', 'votingStatus', 'permission'];
+
+/** Chip prefix per Members filter. */
+export const GROUP_MEMBER_FILTER_PREFIX: Record<GroupMemberFilterKey, string> = {
+  role: 'Role:',
+  votingStatus: 'Voting Status:',
+  organization: 'Company:',
+  period: 'Period:',
+};
 
 /** Navigation state for links from the redesigned Groups page, so the group page shows "Groups" as its back link. */
 export const GROUPS_HOME_LINK_STATE = { backLabel: 'Groups', fromMeLens: true } as const;

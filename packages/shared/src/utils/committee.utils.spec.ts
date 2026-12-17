@@ -52,6 +52,7 @@ import {
   resolveTypeDisplay,
   selfMemberNeedsDetails,
   sortCommitteeTableRows,
+  toGroupRosterRow,
 } from './committee.utils';
 
 /** Minimal committee builder — only the fields the resolver reads. */
@@ -1172,5 +1173,63 @@ describe('withFollowedDisplayName', () => {
 
   it.each(cases)('%s', (_name, current, changes, expected) => {
     expect(withFollowedDisplayName(changes, current as Committee)).toEqual(expected);
+  });
+});
+
+describe('toGroupRosterRow', () => {
+  const engagement = {
+    row: { classification: 'Low', attended: 1, invited: 4 },
+    meetingsLabel: '1/4',
+    context: 'Chair — attended 1 of 4 invited meetings',
+    severity: 'warn',
+  } as unknown as Parameters<typeof toGroupRosterRow>[2];
+
+  it('maps a voting rep with a company site, real engagement and a direct manager grant', () => {
+    const row = toGroupRosterRow(
+      committee({ writers: [grantee] }),
+      member({
+        organization: { name: 'Acme', website: 'https://acme.example' },
+        role: { name: CommitteeMemberRole.CHAIR },
+        voting: { status: CommitteeMemberVotingStatus.VOTING_REP },
+      } as Partial<CommitteeMember>),
+      engagement,
+      true
+    );
+    expect(row).toMatchObject({
+      name: 'Jordan Doe',
+      email: 'jdoe@example.com',
+      company: 'Acme',
+      companyUrl: 'https://acme.example',
+      role: 'Chair',
+      votingStatus: 'Voting Rep',
+      votingTone: 'success',
+      meetings: '1/4',
+      engagement: 'Low',
+      engagementTone: 'warning',
+      engagementContext: 'Chair — attended 1 of 4 invited meetings',
+      permission: 'Manager',
+      permissionTone: 'success',
+    });
+  });
+
+  it('blanks the None role, falls back for missing data and drops the tag when engagement is degraded', () => {
+    const row = toGroupRosterRow(
+      committee(),
+      member({ first_name: '', last_name: '', role: { name: CommitteeMemberRole.NONE } } as Partial<CommitteeMember>),
+      engagement,
+      false
+    );
+    expect(row).toMatchObject({
+      name: '-',
+      company: '',
+      companyUrl: null,
+      role: '',
+      votingStatus: '—',
+      votingTone: 'neutral',
+      engagement: null,
+      engagementTone: 'neutral',
+      permission: 'Member',
+      permissionTone: 'neutral',
+    });
   });
 });

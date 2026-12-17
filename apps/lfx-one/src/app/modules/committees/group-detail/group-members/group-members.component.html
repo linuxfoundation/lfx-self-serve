@@ -1,0 +1,291 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<p-confirmDialog />
+
+@if (!showMembersSection()) {
+  <lfx-ui-empty-state
+    icon="fa-light fa-lock"
+    heading="Member list is private"
+    description="Member list is not publicly visible for this group."
+    data-testid="group-members-hidden" />
+} @else if (!showMemberRoster()) {
+  <lfx-ui-empty-state
+    icon="fa-light fa-user-plus"
+    heading="Invite people to this group"
+    description="The member list is not visible for this group, but you can invite people to join."
+    data-testid="group-members-invite-only">
+    <lfx-ui-button empty-state-action icon="fa-light fa-user-plus" (click)="openInviteMemberDialog()" data-testid="group-members-invite-only-btn"
+      >Invite Someone</lfx-ui-button
+    >
+  </lfx-ui-empty-state>
+} @else {
+  @if (membersError()) {
+    <lfx-ui-note variant="error" data-testid="group-members-load-error">
+      We couldn't load the complete member list. Add Member and Import CSV are unavailable until loading succeeds. Retry the load; if the loading limit is
+      reached again, contact support.
+      <lfx-ui-button note-action size="small" variant="secondary" [disabled]="membersLoading()" (click)="retryMembers.emit()" data-testid="group-members-retry"
+        >Retry</lfx-ui-button
+      >
+    </lfx-ui-note>
+  }
+
+  <lfx-group-list-toolbar
+    viewLabel="Members view"
+    searchPlaceholder="Search members..."
+    [views]="views()"
+    [view]="memberFilterChip()"
+    (viewChange)="onView($event)"
+    [search]="searchText()"
+    (searchChange)="onSearch($event)"
+    [filters]="filtersPanel"
+    [filterCount]="filterChips().length"
+    [chips]="filterChips()"
+    (chipRemoved)="removeFilter($event)"
+    (filtersReset)="resetFilters()">
+    <ng-container toolbarActions>
+      @if (canManageMembers()) {
+        <lfx-ui-button
+          variant="secondary"
+          icon="fa-light fa-file-arrow-up"
+          iconOnly
+          [ariaLabel]="importTooltip()"
+          [lfxUiTooltip]="importTooltip()"
+          [disabled]="importDisabled()"
+          (click)="openImportMembersDialog()"
+          data-testid="group-members-import" />
+        <lfx-ui-button
+          variant="secondary-accent"
+          icon="fa-light fa-plus"
+          iconOnly
+          ariaLabel="Add Member"
+          lfxUiTooltip="Add Member"
+          [disabled]="addDisabled()"
+          (click)="openAddMemberDialog()"
+          data-testid="group-members-add" />
+      } @else if (canSendMemberInvites()) {
+        <lfx-ui-button
+          variant="secondary-accent"
+          icon="fa-light fa-user-plus"
+          iconOnly
+          ariaLabel="Invite Someone"
+          lfxUiTooltip="Invite Someone"
+          (click)="openInviteMemberDialog()"
+          data-testid="group-members-invite" />
+      }
+    </ng-container>
+  </lfx-group-list-toolbar>
+
+  @if (membersLoading()) {
+    <div class="flex flex-col gap-[12px] py-[8px]" aria-busy="true" data-testid="group-members-loading">
+      @for (_ of [1, 2, 3, 4]; track $index) {
+        <lfx-ui-skeleton height="40px" />
+      }
+    </div>
+  } @else if (!rosterRows().length) {
+    @if (isFiltered()) {
+      <lfx-ui-empty-state
+        icon="fa-light fa-eyes"
+        heading="No results found"
+        description="Try changing your search or filters, or reset filters to see all members."
+        data-testid="group-members-no-results">
+        <lfx-ui-button empty-state-action variant="secondary" icon="fa-light fa-arrow-rotate-left" (click)="clearAll()" data-testid="group-members-clear"
+          >Reset Filters</lfx-ui-button
+        >
+      </lfx-ui-empty-state>
+    } @else if (!membersError()) {
+      <lfx-ui-empty-state
+        icon="fa-light fa-users"
+        heading="No members found"
+        description="Members of this group will appear here."
+        data-testid="group-members-empty">
+        @if (canManageMembers() && membersReady()) {
+          <lfx-ui-button empty-state-action icon="fa-light fa-user-plus" (click)="openAddMemberDialog()" data-testid="group-members-add-first"
+            >Add the first member</lfx-ui-button
+          >
+        }
+      </lfx-ui-empty-state>
+    }
+  } @else {
+    <lfx-ui-table
+      class="[&_table]:min-w-[720px]"
+      label="Members"
+      rowKey="uid"
+      [columns]="columns()"
+      [rows]="pageRows()"
+      [sort]="tableSort()"
+      (sortChange)="onSort($event)"
+      data-testid="group-members-table">
+      <ng-template lfxUiTableCell="name" let-row>
+        @let item = row | groupRosterRow;
+        <span class="flex min-w-0 max-w-[280px] flex-col gap-[2px]">
+          <span class="truncate font-semibold text-gray-900" data-testid="group-members-name">{{ item.name | titlecase }}</span>
+          @if (!isVisitor() && item.email) {
+            <span class="truncate text-[12px] text-gray-500" data-testid="group-members-email">{{ item.email }}</span>
+          }
+        </span>
+      </ng-template>
+      <ng-template lfxUiTableCell="organization" let-row>
+        @let item = row | groupRosterRow;
+        @if (item.companyUrl) {
+          <a
+            class="text-gray-700 underline-offset-2 hover:text-blue-600 hover:underline"
+            [href]="item.companyUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="group-members-company-link"
+            >{{ item.company }}</a
+          >
+        } @else {
+          <span class="text-gray-700">{{ item.company || '—' }}</span>
+        }
+      </ng-template>
+      <ng-template lfxUiTableCell="role" let-row>
+        @let item = row | groupRosterRow;
+        <span [class]="item.role ? 'text-gray-700' : 'text-gray-400'">{{ item.role || '—' }}</span>
+      </ng-template>
+      <ng-template lfxUiTableCell="votingStatus" let-row>
+        @let item = row | groupRosterRow;
+        <lfx-ui-badge [tone]="item.votingTone" data-testid="group-members-voting">{{ item.votingStatus }}</lfx-ui-badge>
+      </ng-template>
+      <ng-template lfxUiTableCell="meetings" let-row>
+        @let item = row | groupRosterRow;
+        @if (engagementLoading()) {
+          <lfx-ui-skeleton width="40px" height="14px" />
+        } @else {
+          <span class="text-gray-700" data-testid="group-members-meetings">{{ item.meetings }}</span>
+        }
+      </ng-template>
+      <ng-template lfxUiTableCell="engagement" let-row>
+        @let item = row | groupRosterRow;
+        @if (engagementLoading()) {
+          <lfx-ui-skeleton shape="pill" width="64px" />
+        } @else if (item.engagement) {
+          <lfx-ui-badge
+            [tone]="item.engagementTone"
+            [lfxUiTooltip]="item.engagementContext"
+            [attr.tabindex]="item.engagementContext ? 0 : null"
+            data-testid="group-members-engagement"
+            >{{ item.engagement }}</lfx-ui-badge
+          >
+        } @else {
+          <span class="text-gray-400" data-testid="group-members-engagement">—</span>
+        }
+      </ng-template>
+      <ng-template lfxUiTableCell="permission" let-row>
+        @let item = row | groupRosterRow;
+        <lfx-ui-badge [tone]="item.permissionTone" data-testid="group-members-permission">{{ item.permission }}</lfx-ui-badge>
+      </ng-template>
+      <ng-template lfxUiTableCell="actions" let-row>
+        @let item = row | groupRosterRow;
+        @if (canManageMembers()) {
+          <lfx-ui-button
+            variant="tertiary"
+            size="small"
+            icon="fa-light fa-ellipsis"
+            iconOnly
+            menuAlign="end"
+            [ariaLabel]="'More actions for ' + item.name"
+            [menu]="rowMenu"
+            data-testid="group-members-row-menu" />
+          <ng-template #rowMenu>
+            <lfx-ui-menu [ariaLabel]="'Actions for ' + item.name">
+              @if (item.email) {
+                <lfx-ui-menu-item icon="fa-light fa-envelope" (triggered)="sendMessage(item.member)" data-testid="group-members-menu-message"
+                  >Send Message</lfx-ui-menu-item
+                >
+                <lfx-ui-menu-separator />
+              }
+              <lfx-ui-menu-item icon="fa-light fa-pen-to-square" (triggered)="edit(item.member)" data-testid="group-members-menu-edit">Edit</lfx-ui-menu-item>
+              <lfx-ui-menu-separator />
+              <lfx-ui-menu-item
+                variant="danger"
+                icon="fa-light fa-trash"
+                [disabled]="isDeleting()"
+                (triggered)="remove(item.member)"
+                data-testid="group-members-menu-remove"
+                >Remove</lfx-ui-menu-item
+              >
+            </lfx-ui-menu>
+          </ng-template>
+        } @else if (item.email) {
+          <lfx-ui-button
+            variant="tertiary"
+            size="small"
+            icon="fa-light fa-envelope"
+            iconOnly
+            target="_self"
+            [href]="'mailto:' + item.email"
+            [ariaLabel]="'Send message to ' + item.name"
+            lfxUiTooltip="Send Message"
+            data-testid="group-members-message" />
+        }
+      </ng-template>
+    </lfx-ui-table>
+
+    <div class="flex flex-wrap items-center justify-between gap-[8px]">
+      @if (showEngagement() && engagementDataAvailable()) {
+        <span class="flex items-center gap-[8px] text-[12px] text-gray-500" data-testid="group-members-freshness">
+          @if (isMockEngagement()) {
+            <lfx-ui-badge tone="warning" size="sm">Sample data</lfx-ui-badge>
+          }
+          {{ engagementFreshnessLabel() }}
+        </span>
+      }
+      @if (rosterRows().length > pageSize) {
+        <lfx-ui-pagination class="ml-auto" [pageSize]="pageSize" [total]="rosterRows().length" [(page)]="page" data-testid="group-members-pagination" />
+      }
+    </div>
+  }
+}
+
+<ng-template #filtersPanel>
+  @if (showEngagement()) {
+    <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+      <lfx-ui-select
+        label="Period"
+        size="small"
+        [value]="engagementWindow()"
+        (valueChange)="onEngagementWindowChange($event ?? '')"
+        data-testid="group-members-filter-period">
+        @for (option of windowOptions; track option.id) {
+          <lfx-ui-option [value]="option.id" [label]="option.fullLabel ?? option.label" />
+        }
+      </lfx-ui-select>
+    </div>
+  }
+  <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+    <lfx-ui-select label="Role" size="small" [value]="roleFilter() ?? ''" (valueChange)="setFilter('role', $event)" data-testid="group-members-filter-role">
+      @for (option of roleOptions(); track option.value) {
+        <lfx-ui-option [value]="option.value ?? ''" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  </div>
+  @if (committee()?.enable_voting) {
+    <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+      <lfx-ui-select
+        label="Voting Status"
+        size="small"
+        [value]="votingStatusFilter() ?? ''"
+        (valueChange)="setFilter('votingStatus', $event)"
+        data-testid="group-members-filter-voting">
+        @for (option of votingStatusOptions(); track option.value) {
+          <lfx-ui-option [value]="option.value ?? ''" [label]="option.label" />
+        }
+      </lfx-ui-select>
+    </div>
+  }
+  <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+    <lfx-ui-select
+      label="Company"
+      size="small"
+      [value]="organizationFilter() ?? ''"
+      (valueChange)="setFilter('organization', $event)"
+      data-testid="group-members-filter-company">
+      @for (option of organizationOptions(); track option.value) {
+        <lfx-ui-option [value]="option.value ?? ''" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  </div>
+</ng-template>

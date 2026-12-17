@@ -4,10 +4,11 @@
 import type { CommitteeMemberVisibility } from '../enums/committee.enum';
 import type { CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import type { MailingListSyncMode } from '../enums/mailing-list.enum';
+import type { CommitteeEngagementClassification } from './committee-engagement.interface';
 import type { BadgeSeverity, TagSeverity } from './components.interface';
 import type { GroupsIOMailingList } from './mailing-list.interface';
 import type { MeetingAttachment } from './meeting-attachment.interface';
-import type { StagedCommitteeMemberRequest } from './member.interface';
+import type { CommitteeMember, StagedCommitteeMemberRequest } from './member.interface';
 import type { UserSearchResult } from './search.interface';
 import type { UiChoiceboxIconTone, UiTone } from './uikit.interface';
 
@@ -1652,3 +1653,43 @@ export interface GroupMemberRow {
 
 /** A Group settings drawer save: the changed fields plus a typed or removed Slack webhook. */
 export interface GroupSettingsUpdate extends CommitteeUpdateData, Pick<CommitteeSettingsData, 'chat_webhook_url'> {}
+
+/** One option of the group page's list toolbar switch, such as "Active" with its count. */
+export interface GroupListToolbarView {
+  value: string;
+  label: string;
+  /** Shown after the label; omit for none. */
+  count?: number;
+}
+
+/** A filter of the redesigned group Members tab; `period` is the engagement window. */
+export type GroupMemberFilterKey = 'role' | 'votingStatus' | 'organization' | 'period';
+
+/** An applied filter shown as a removable chip under the group page's list toolbar. */
+export interface GroupListFilterChip {
+  key: string;
+  /** Filter name with its colon, e.g. "Company:". */
+  prefix: string;
+  label: string;
+}
+
+/** Row of the redesigned group Members table, precomputed for the template. */
+export interface GroupRosterRow extends Record<string, unknown> {
+  uid: string;
+  member: CommitteeMember;
+  name: string;
+  email: string;
+  company: string;
+  /** Null when the company has no website. */
+  companyUrl: string | null;
+  role: string;
+  votingStatus: string;
+  votingTone: UiTone;
+  meetings: string;
+  engagement: CommitteeEngagementClassification | null;
+  engagementTone: UiTone;
+  /** Tooltip of the engagement tag; empty for none. */
+  engagementContext: string;
+  permission: string;
+  permissionTone: UiTone;
+}
