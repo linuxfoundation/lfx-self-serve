@@ -376,6 +376,23 @@ describe('OrgLensEmployerAffiliationService', () => {
     expect(h.service.employerName()).toBe('Vendor Corp');
   });
 
+  // Copilot (PR #4319): `toObservable` drives the probe from an effect, so a work-history edit moves
+  // the revision a tick before the pipeline that re-asks on it has run at all. The `scan` guards the
+  // pipeline; this guards the window before it. Note there is deliberately no `flush()` here.
+  it('treats an answer from a superseded revision as pending, before the re-ask pipeline runs', () => {
+    h = setup();
+    h.answers[0].next(affiliation({ employerName: 'Delta Harbour', membership: 'non-member' }));
+    expect(h.service.affiliatedToNonMember()).toBe(true);
+    expect(h.service.employerName()).toBe('Delta Harbour');
+
+    h.workExperienceRevision.set(1);
+
+    expect(h.service.pending()).toBe(true);
+    expect(h.service.refreshing()).toBe(false);
+    expect(h.service.affiliatedToNonMember()).toBe(false);
+    expect(h.service.employerName()).toBeNull();
+  });
+
   // The carry is what keeps Retry's state and its control on screen, so it must survive a Retry even
   // though an edit drops it — same question, re-asked, versus a new question about a new employer.
   it('keeps the previous answer across a Retry of the same question', () => {

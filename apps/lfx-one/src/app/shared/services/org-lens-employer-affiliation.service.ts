@@ -187,31 +187,48 @@ export class OrgLensEmployerAffiliationService {
   );
 
   /**
+   * The probe's answer, but only when it answers the question being asked *now*.
+   *
+   * `probe` is driven by `toObservable`, which runs in an effect, so a work-history edit moves
+   * `workExperienceRevision` a tick before the pipeline that re-asks on it has run at all. In that
+   * window the probe still holds the previous employer's answer, and every signal derived from it
+   * would speak for the employer the caller has just replaced — rule 7 rendering
+   * `affiliated-non-member` under the old name (Copilot, PR #4319).
+   *
+   * The `scan` already refuses to carry an answer across an edit, but that is the pipeline, and this
+   * is the window before the pipeline. Comparing the answer's own revision against the current one
+   * closes it without waiting for any effect. A Retry moves `refreshCount`, not the revision, so the
+   * answer it is re-asking is still current and stays on screen.
+   */
+  private readonly currentAnswer: Signal<AffiliationAnswer | null> = computed(() => {
+    const probe = this.probe();
+    return probeQuestion(probe.key) === String(this.userService.workExperienceRevision()) ? probe.answer : null;
+  });
+
+  /**
    * The probe is owed an answer and has not given one — hold the page on its skeleton until it has.
    *
    * Anything that is not an answer counts, `idle` included: `toObservable` drives the probe from an
    * effect, so between `needed` turning true and that effect running the probe is still `idle`. Reading
    * that as settled would let `no-organization` — the "add an affiliation" copy this state exists to
-   * replace — render for a tick before the skeleton.
+   * replace — render for a tick before the skeleton. An answer from a superseded work-history revision
+   * counts too, for the same reason: see {@link currentAnswer}.
    */
-  public readonly pending: Signal<boolean> = computed(() => this.needed() && this.probe().answer === null);
+  public readonly pending: Signal<boolean> = computed(() => this.needed() && this.currentAnswer() === null);
 
   /**
    * A re-ask is out and a previous answer is still on screen — the shared Retry's employer half.
    * Distinct from {@link pending}, which is the first answer and holds the page on its skeleton:
    * here the state is already rendered, so the Retry control binds to this and stays put.
    */
-  public readonly refreshing: Signal<boolean> = computed(() => {
-    const probe = this.probe();
-    return this.needed() && probe.answer !== null && probe.inFlight;
-  });
+  public readonly refreshing: Signal<boolean> = computed(() => this.needed() && this.currentAnswer() !== null && this.probe().inFlight);
 
   /** The request did not land, so "no membership" is unknown rather than false. */
-  public readonly lookupFailed: Signal<boolean> = computed(() => this.needed() && this.probe().answer?.status === 'failed');
+  public readonly lookupFailed: Signal<boolean> = computed(() => this.needed() && this.currentAnswer()?.status === 'failed');
 
   /** The caller's current employer from their own profile; `null` when they have none, or nothing was asked. */
   public readonly employerName: Signal<string | null> = computed(() => {
-    const answer = this.probe().answer;
+    const answer = this.currentAnswer();
     return answer?.status === 'answered' ? answer.affiliation.employerName : null;
   });
 
@@ -222,7 +239,7 @@ export class OrgLensEmployerAffiliationService {
    * not render copy stating a company is not a member.
    */
   public readonly affiliatedToNonMember: Signal<boolean> = computed(() => {
-    const answer = this.probe().answer;
+    const answer = this.currentAnswer();
     return answer?.status === 'answered' && !!answer.affiliation.employerName && answer.affiliation.membership === 'non-member';
   });
 
