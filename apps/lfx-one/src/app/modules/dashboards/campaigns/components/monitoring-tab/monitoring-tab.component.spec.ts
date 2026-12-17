@@ -214,6 +214,17 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
     expect(csv).toContain('Spend (USD)');
   });
 
+  it('labels a truncated keyword export partial, and withholds it after a failed reload (#7382)', () => {
+    const button = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="keyword-export-csv"]');
+    render(keywordsResponse({ truncated: true }));
+    expect(button()?.textContent).toContain('Export CSV (top');
+
+    // A failed reload keeps the previous rows behind the error state; exporting them would mislabel the window.
+    (fixture.componentInstance as unknown as { keywordsError: { set(v: string): void } }).keywordsError.set('Failed to load keywords');
+    fixture.detectChanges();
+    expect(button()).toBeNull();
+  });
+
   it("keeps the legacy read's dollar amounts and no currency note", () => {
     render(keywordsResponse());
     expect((fixture.nativeElement.querySelector('[data-testid="keyword-row-0"]') as HTMLElement).textContent).toContain('$25.00');

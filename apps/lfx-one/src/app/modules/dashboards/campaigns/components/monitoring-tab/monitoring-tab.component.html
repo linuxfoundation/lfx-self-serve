@@ -1022,15 +1022,22 @@
             <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">{{ keywords().length }} keywords</span>
           }
         </div>
-        @if (hasKeywords()) {
+        <!-- Only while the rows on screen are the rows it would write: hidden during a reload and after a failed or refused one (#7382). -->
+        @if (keywordExportAvailable()) {
           <button
             type="button"
             (click)="exportKeywordsCsv()"
-            aria-label="Export CSV of Google Ads keywords"
+            [attr.aria-label]="
+              keywordTotalsPartial() ? 'Export CSV of the top ' + keywords().length + ' Google Ads keywords' : 'Export CSV of Google Ads keywords'
+            "
             class="flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
             data-testid="keyword-export-csv">
             <i class="fa-light fa-file-csv" aria-hidden="true"></i>
-            Export CSV
+            @if (keywordTotalsPartial()) {
+              Export CSV (top {{ keywords().length }})
+            } @else {
+              Export CSV
+            }
           </button>
         }
       </div>

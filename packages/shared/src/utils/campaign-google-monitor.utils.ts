@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GOOGLE_CAMPAIGN_NAME_TOKENS, GOOGLE_DISPLAY_TABLE_CHANNELS, GOOGLE_LEGACY_ACTION_ADVICE } from '../constants/campaign.constants';
+import {
+  GOOGLE_CAMPAIGN_NAME_TOKENS,
+  GOOGLE_DISPLAY_TABLE_CHANNELS,
+  GOOGLE_KEYWORD_CSV_PARTIAL_NOTE,
+  GOOGLE_LEGACY_ACTION_ADVICE,
+} from '../constants/campaign.constants';
 import type { CampaignMetrics, GoogleCampaignChannel, GoogleLegacyAdviceRule, KeywordMetrics } from '../interfaces/campaign.interface';
 import { campaignMonitorProvenance } from './campaign-monitor-scope.utils';
 
@@ -77,7 +82,9 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
   const rows = campaigns.map((c) => {
     const unread = c.fetchFailed === true;
     const figure = (value: number): number | string => (unread ? '' : value);
-    let conversions: number | string = twoDecimals(c.conversions);
+    // Conversions are written unrounded: Google credits fractions below 0.01, and rounding them
+    // away would undercount any total summed from the file.
+    let conversions: number | string = c.conversions;
     if (unread || c.conversionsMeasured === false) {
       conversions = '';
     }
@@ -104,9 +111,11 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
 
 /**
  * The Monitor tab's Google keyword table as CSV rows (#7382), header first: EVERY keyword the read
- * returned, not only the page on screen. A keyword with no quality score is an empty cell, never 0.
+ * returned, not only the page on screen. A keyword with no quality score is an empty cell, never 0, and
+ * conversions are unrounded. When the read was `truncated` (top keywords only), a closing note row says
+ * so, so the file never passes for the full report.
  */
-export function buildGoogleKeywordCsvRows(keywords: readonly KeywordMetrics[], amountsInAccountCurrency: boolean): (string | number)[][] {
+export function buildGoogleKeywordCsvRows(keywords: readonly KeywordMetrics[], amountsInAccountCurrency: boolean, truncated = false): (string | number)[][] {
   const unit = amountUnit(amountsInAccountCurrency);
   const header = [
     'Keyword',
@@ -136,12 +145,15 @@ export function buildGoogleKeywordCsvRows(keywords: readonly KeywordMetrics[], a
     twoDecimals(k.ctr),
     twoDecimals(k.avgCpc),
     twoDecimals(k.spend),
-    twoDecimals(k.conversions),
+    k.conversions,
   ]);
-  return [header, ...rows];
+  return truncated ? [header, ...rows, [GOOGLE_KEYWORD_CSV_PARTIAL_NOTE]] : [header, ...rows];
 }
 
-/** The file name of a Google Monitor CSV export (#7382), naming the table and the window read. */
-export function googleMonitorCsvFilename(table: 'campaigns' | 'keywords', days: number): string {
-  return `google-ads-${table}-last-${days}-days.csv`;
+/**
+ * The file name of a Google Monitor CSV export (#7382), naming the table and the window read, and
+ * marked `-partial` when the rows are only the top of a truncated read.
+ */
+export function googleMonitorCsvFilename(table: 'campaigns' | 'keywords', days: number, partial = false): string {
+  return `google-ads-${table}-last-${days}-days${partial ? '-partial' : ''}.csv`;
 }

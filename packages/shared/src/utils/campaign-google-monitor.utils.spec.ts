@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { GOOGLE_KEYWORD_CSV_PARTIAL_NOTE } from '../constants/campaign.constants';
 import type { CampaignMetrics, KeywordMetrics } from '../interfaces/campaign.interface';
 import {
   buildGoogleKeywordCsvRows,
@@ -101,37 +102,51 @@ describe('buildGoogleMonitorCampaignCsvRows (#7382)', () => {
     expect(unpaced[13]).toBe('');
     expect(unmeasured[12]).toBe('');
   });
+
+  it('writes conversions unrounded, so fractional credit below 0.01 survives', () => {
+    expect(buildGoogleMonitorCampaignCsvRows([campaign({ conversions: 0.004 })], false)[1][12]).toBe(0.004);
+  });
 });
 
 describe('buildGoogleKeywordCsvRows (#7382)', () => {
+  const keyword: KeywordMetrics = {
+    keyword: 'kubernetes conference',
+    matchType: 'PHRASE',
+    qualityScore: null,
+    status: 'ENABLED',
+    adGroup: 'Core',
+    adGroupId: '1',
+    criterionId: '2',
+    campaign: 'KubeCon Search',
+    campaignId: '24183781329',
+    googleAdsUrl: '',
+    impressions: 900,
+    clicks: 45,
+    ctr: 5,
+    avgCpc: 1.111,
+    spend: 50,
+    conversions: 2,
+  };
+
   it('writes every keyword, a missing quality score as an empty cell', () => {
-    const keyword: KeywordMetrics = {
-      keyword: 'kubernetes conference',
-      matchType: 'PHRASE',
-      qualityScore: null,
-      status: 'ENABLED',
-      adGroup: 'Core',
-      adGroupId: '1',
-      criterionId: '2',
-      campaign: 'KubeCon Search',
-      campaignId: '24183781329',
-      googleAdsUrl: '',
-      impressions: 900,
-      clicks: 45,
-      ctr: 5,
-      avgCpc: 1.111,
-      spend: 50,
-      conversions: 2,
-    };
     const rows = buildGoogleKeywordCsvRows([keyword, { ...keyword, qualityScore: 7 }], true);
 
     expect(rows).toHaveLength(3);
     expect(rows[0]).toContain('Spend (ad account currency)');
     expect(rows[1]).toEqual(['kubernetes conference', 'PHRASE', '', 'ENABLED', 'KubeCon Search', '24183781329', 'Core', 900, 45, 5, 1.11, 50, 2]);
     expect(rows[2][2]).toBe(7);
+    expect(buildGoogleKeywordCsvRows([{ ...keyword, conversions: 0.004 }], true)[1][12]).toBe(0.004);
   });
 
-  it('names the file by table and window', () => {
+  it('closes a truncated export with a note row saying it covers only the top keywords', () => {
+    expect(buildGoogleKeywordCsvRows([keyword], false)).toHaveLength(2);
+    const rows = buildGoogleKeywordCsvRows([keyword], false, true);
+    expect(rows).toHaveLength(3);
+    expect(rows[2]).toEqual([GOOGLE_KEYWORD_CSV_PARTIAL_NOTE]);
+  });
+
+  it('names the file by table and window, marking a truncated one partial', () => {
     expect(googleMonitorCsvFilename('keywords', 30)).toBe('google-ads-keywords-last-30-days.csv');
+    expect(googleMonitorCsvFilename('keywords', 30, true)).toBe('google-ads-keywords-last-30-days-partial.csv');
   });
 });

@@ -7252,6 +7252,13 @@ export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
 export const GOOGLE_DISPLAY_TABLE_CHANNELS: ReadonlySet<GoogleCampaignChannel> = new Set<GoogleCampaignChannel>(['demand-gen', 'display']);
 
 /**
+ * The closing row of a Google keyword CSV export when the read returned only the top keywords
+ * (`KeywordMetricsResponse.truncated === true`, #7382), so the file never reads as the full report.
+ */
+export const GOOGLE_KEYWORD_CSV_PARTIAL_NOTE =
+  'Partial export: Google Ads returned only the top keywords by impressions for this window, so these rows and their totals do not cover every keyword.';
+
+/**
  * The legacy Google monitor's advice for the rules whose Search advice is about keywords (#7379). A Display,
  * Demand Gen, Performance Max or Video campaign has no keywords to change, so it gets advice without them.
  */

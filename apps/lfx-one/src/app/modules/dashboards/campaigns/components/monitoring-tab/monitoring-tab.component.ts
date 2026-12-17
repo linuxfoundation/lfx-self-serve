@@ -416,6 +416,14 @@ export class MonitoringTabComponent implements OnInit {
    */
   protected readonly keywordTotalsUnverified = computed(() => this.keywordsData()?.truncated === undefined);
   protected readonly hasKeywords = computed(() => this.keywords().length > 0);
+  /**
+   * Keyword Export CSV is offered only while the rows on screen are the rows it would write: never
+   * during a reload, and never after a failed or refused one, which keeps the previous window's
+   * `keywordsData` behind the error state (#7382).
+   */
+  protected readonly keywordExportAvailable = computed(
+    () => this.hasKeywords() && !this.keywordsLoading() && this.keywordsError() === null && !this.keywordsRestricted()
+  );
   protected readonly keywordTotalPages = computed(() => Math.max(1, Math.ceil(this.keywords().length / MONITOR_KEYWORD_PAGE_SIZE)));
   protected readonly hasKeywordPrevPage = computed(() => this.keywordPage() > 1);
   protected readonly hasKeywordNextPage = computed(() => this.keywordPage() < this.keywordTotalPages());
@@ -671,12 +679,16 @@ export class MonitoringTabComponent implements OnInit {
     );
   }
 
-  /** Downloads EVERY keyword the read returned as CSV (#7382), not only the page on screen. */
+  /**
+   * Downloads EVERY keyword the read returned as CSV (#7382), not only the page on screen. A truncated
+   * read (top keywords only) is named `-partial` and closes with a note row saying so.
+   */
   protected exportKeywordsCsv(): void {
     const data = this.keywordsData();
+    const partial = this.keywordTotalsPartial();
     downloadCsv(
-      googleMonitorCsvFilename('keywords', data?.days ?? this.selectedDays()),
-      buildGoogleKeywordCsvRows(this.keywords(), data?.amountsInAccountCurrency === true)
+      googleMonitorCsvFilename('keywords', data?.days ?? this.selectedDays(), partial),
+      buildGoogleKeywordCsvRows(this.keywords(), data?.amountsInAccountCurrency === true, partial)
     );
   }
 
