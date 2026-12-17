@@ -223,7 +223,13 @@
                     </p>
                   }
                   @if (webhookConfigured()) {
-                    <lfx-ui-button class="self-start" variant="secondary" size="small" (click)="cancelWebhookEdit()" data-testid="group-settings-webhook-cancel"
+                    <lfx-ui-button
+                      class="self-start"
+                      variant="secondary"
+                      size="small"
+                      [disabled]="saving()"
+                      (click)="cancelWebhookEdit()"
+                      data-testid="group-settings-webhook-cancel"
                       >Cancel</lfx-ui-button
                     >
                   }
@@ -234,7 +240,7 @@
                       <lfx-ui-button
                         variant="secondary"
                         size="small"
-                        [disabled]="impersonating()"
+                        [disabled]="impersonating() || saving()"
                         (click)="webhookEditing.set(true)"
                         data-testid="group-settings-webhook-replace"
                         >Replace</lfx-ui-button
@@ -242,7 +248,7 @@
                       <lfx-ui-button
                         variant="danger-tertiary"
                         size="small"
-                        [disabled]="impersonating()"
+                        [disabled]="impersonating() || saving()"
                         (click)="removeWebhook()"
                         data-testid="group-settings-webhook-remove"
                         >Remove</lfx-ui-button

@@ -93,6 +93,7 @@ export class GroupSettingsDrawerComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly content = viewChild.required<TemplateRef<unknown>>('content');
   private readonly typeDialog = viewChild.required<TemplateRef<unknown>>('typeDialog');
+  private readonly mailingListsPanel = viewChild(GroupMailingListsComponent);
   private drawerRef: DialogRef | null = null;
   private loadSubscription: Subscription | null = null;
   /** The values the form was seeded with, which a save compares against. */
@@ -181,7 +182,11 @@ export class GroupSettingsDrawerComponent {
     this.activeTab.set('general');
     this.channelsShown.set(false);
     this.load();
-    const ref = this.drawerService.open(this.content(), { width: 720, describedBy: true, canClose: () => !this.saving() });
+    const ref = this.drawerService.open(this.content(), {
+      width: 720,
+      describedBy: true,
+      canClose: () => !this.saving() && !this.mailingListsPanel()?.dialogOpen(),
+    });
     this.drawerRef = ref;
     ref.closed.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.drawerRef = null;
@@ -246,9 +251,9 @@ export class GroupSettingsDrawerComponent {
   protected requestDelete(): void {
     const ref = this.drawerRef;
     if (!ref) return;
-    // Hands off once the drawer has slid out and returned focus, so the confirmation returns focus to the menu trigger.
     // A delete is not a settings change, so the opener isn't refreshed on this close.
     this.channelsShown.set(false);
+    // Hands off once the drawer has slid out and returned focus, so the confirmation returns focus to the menu trigger.
     ref.closed.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.deleteRequested.emit());
     ref.close();
   }
