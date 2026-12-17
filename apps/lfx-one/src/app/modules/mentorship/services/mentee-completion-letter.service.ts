@@ -5,7 +5,6 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { serverAuthoredMessage } from '@app/shared/utils/http-error.utils';
 import {
-  MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
   MENTORSHIP_MENTEE_COMPLETION_LETTER_ERROR_FALLBACK,
   MENTORSHIP_MENTEE_COMPLETION_LETTER_ERROR_SUMMARY,
   MENTORSHIP_MENTEE_COMPLETION_LETTER_STALE_ERROR_MESSAGES,
@@ -23,9 +22,10 @@ import { finalize } from 'rxjs';
  *
  * A success toasts and marks the application sent, which keeps its button disabled for the rest of
  * the page's life. A failure that means the page is out of date (see
- * `MENTORSHIP_MENTEE_COMPLETION_LETTER_STALE_ERROR_MESSAGES`) toasts that copy and re-reads the list;
- * the impersonation guard's 403 shows the server's message; any other failure leaves the button
- * enabled so the mentee can try again.
+ * `MENTORSHIP_MENTEE_COMPLETION_LETTER_STALE_ERROR_MESSAGES`) toasts that copy and re-reads the list.
+ * Any other failure toasts the message the BFF sent (the impersonation guard's 403, upstream's 429
+ * cooldown, ...), or the fallback when it sent none a person wrote, and leaves the button enabled so
+ * the mentee can try again.
  */
 @Injectable()
 export class MenteeCompletionLetterService {
@@ -66,16 +66,11 @@ export class MenteeCompletionLetterService {
   }
 
   private showSendError(err: HttpErrorResponse): void {
-    const code = (err.error as { code?: string } | null | undefined)?.code;
     const staleMessage = MENTORSHIP_MENTEE_COMPLETION_LETTER_STALE_ERROR_MESSAGES[err.status];
-    let detail = MENTORSHIP_MENTEE_COMPLETION_LETTER_ERROR_FALLBACK;
-
-    if (err.status === 403 && code === MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE) {
-      detail = serverAuthoredMessage(err, MENTORSHIP_MENTEE_COMPLETION_LETTER_ERROR_FALLBACK);
-    } else if (staleMessage) {
-      detail = staleMessage;
+    if (staleMessage) {
       this.menteeService.clearMenteeCaches();
     }
+    const detail = staleMessage ?? serverAuthoredMessage(err, MENTORSHIP_MENTEE_COMPLETION_LETTER_ERROR_FALLBACK);
 
     this.messageService.add({
       severity: 'error',
