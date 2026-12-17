@@ -214,6 +214,7 @@ describe('redditCreateRefusal', () => {
     budgetFloorWarning: null,
     noAdWarning: null,
     creativeAvailable: true,
+    imageSizeRefusal: null,
   };
 
   it.each([
@@ -248,6 +249,12 @@ describe('redditCreateRefusal', () => {
     ['no ad', { noAdWarning: 'No post.' }, 'Reddit Ads: add a post or an image, or the campaign has no ad.'],
     ['no ad, with no image control offered', { noAdWarning: 'No post.', creativeAvailable: false }, 'Reddit Ads: add a post, or the campaign has no ad.'],
     ['no ad, after the Video Views post error', { videoPostError: 'x', noAdWarning: 'No post.' }, 'Reddit Ads: Video Views needs a video post.'],
+    ['an image Reddit ads do not work in', { imageSizeRefusal: 'Vertical.' }, 'Reddit Ads: Vertical.'],
+    [
+      'an image size, after no ad',
+      { noAdWarning: 'No post.', imageSizeRefusal: 'Vertical.' },
+      'Reddit Ads: add a post or an image, or the campaign has no ad.',
+    ],
   ])('%s', (_name, over, expected) => {
     expect(redditCreateRefusal({ ...ok, ...over })).toBe(expected);
   });
