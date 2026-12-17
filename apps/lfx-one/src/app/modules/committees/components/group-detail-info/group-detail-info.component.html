@@ -76,7 +76,7 @@
   <section class="flex flex-col gap-[12px]" aria-labelledby="gd-info-leadership" data-testid="group-detail-info-leadership">
     <div class="flex items-center justify-between gap-[8px]">
       <h3 id="gd-info-leadership" class="gd-info-title">Leadership</h3>
-      @if (canEdit() && !membersLoading()) {
+      @if (canEdit() && !membersLoading() && !membersError()) {
         <lfx-ui-button
           class="-my-[4px]"
           size="tiny"
@@ -92,17 +92,32 @@
     @if (membersLoading()) {
       <lfx-ui-skeleton height="28px" />
       <lfx-ui-skeleton height="28px" />
+    } @else if (membersError()) {
+      <p class="text-[12px] text-gray-400" data-testid="group-detail-info-leadership-error">Leadership couldn't be loaded.</p>
     } @else {
       @for (leader of leaders(); track leader.uid) {
+        @let leaderName = leader.first_name + ' ' + leader.last_name;
         <div class="flex min-w-0 items-center gap-[10px]" data-testid="group-detail-info-leader">
-          <lfx-ui-avatar class="flex-none" [size]="28" [name]="leader.first_name + ' ' + leader.last_name" />
+          <lfx-ui-avatar class="flex-none" [size]="28" [name]="leaderName" />
           <span class="flex min-w-0 flex-1 flex-col">
             <span class="flex min-w-0 items-center gap-[6px]">
-              <span class="min-w-0 truncate text-[13px] font-medium text-gray-900">{{ leader.first_name }} {{ leader.last_name }}</span>
+              <span
+                class="min-w-0 truncate text-[13px] font-medium text-gray-900"
+                [lfxUiTooltip]="leaderName"
+                [lfxUiTooltipDisabled]="!truncated().has(leader.uid + '-name')"
+                [attr.data-truncate-key]="leader.uid + '-name'"
+                >{{ leaderName }}</span
+              >
               <lfx-ui-badge class="flex-none" variant="line" size="sm">{{ leader.role?.name }}</lfx-ui-badge>
             </span>
             @if (leader.organization?.name) {
-              <span class="truncate text-[11px] text-gray-400">{{ leader.organization?.name }}</span>
+              <span
+                class="truncate text-[11px] text-gray-400"
+                [lfxUiTooltip]="leader.organization?.name ?? ''"
+                [lfxUiTooltipDisabled]="!truncated().has(leader.uid + '-org')"
+                [attr.data-truncate-key]="leader.uid + '-org'"
+                >{{ leader.organization?.name }}</span
+              >
             }
           </span>
         </div>

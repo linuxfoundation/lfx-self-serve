@@ -49,6 +49,7 @@ export class GroupDetailInfoComponent {
   public readonly group = input.required<Committee>();
   public readonly members = input<CommitteeMember[]>([]);
   public readonly membersLoading = input(false);
+  public readonly membersError = input(false);
   public readonly mailingLists = input<GroupsIOMailingList[]>([]);
   /** Visitors see public mailing lists only. */
   public readonly isVisitor = input(false);
@@ -65,7 +66,7 @@ export class GroupDetailInfoComponent {
   public readonly parentGroupNavigationRequested = output<void>();
   public readonly subGroupNavigationRequested = output<Committee>();
 
-  /** Keys of the channel labels that are cut off; only those get a tooltip. */
+  /** Keys of the labels that are cut off; only those get a tooltip. */
   protected readonly truncated = signal<ReadonlySet<string>>(new Set());
   protected readonly channels: Signal<GroupDetailChannel[]> = this.initChannels();
   protected readonly canViewRoster: Signal<boolean> = computed(() => canViewCommitteeRoster(this.group()));
@@ -81,6 +82,7 @@ export class GroupDetailInfoComponent {
     // Measured before any hover, so the first pointer over a cut-off label already gets its tooltip.
     afterRenderEffect(() => {
       this.channels();
+      this.leaders();
       this.measureTruncation();
     });
     afterNextRender(() => {
@@ -105,15 +107,6 @@ export class GroupDetailInfoComponent {
           this.toast.show({ variant: 'error', message: 'Unable to Save', description: getHttpErrorDetail(err, 'Failed to update chairs. Please try again.') });
         },
       });
-  }
-
-  private measureTruncation(): void {
-    const keys = new Set<string>();
-    for (const el of Array.from(this.host.querySelectorAll<HTMLElement>('[data-truncate-key]'))) {
-      if (el.scrollWidth > el.clientWidth) keys.add(el.dataset['truncateKey'] ?? '');
-    }
-    const current = this.truncated();
-    if (keys.size !== current.size || [...keys].some((key) => !current.has(key))) this.truncated.set(keys);
   }
 
   private initChannels(): Signal<GroupDetailChannel[]> {
@@ -159,5 +152,14 @@ export class GroupDetailInfoComponent {
         .filter((member) => rank(member) >= 0)
         .sort((a, b) => rank(a) - rank(b))
     );
+  }
+
+  private measureTruncation(): void {
+    const keys = new Set<string>();
+    for (const el of Array.from(this.host.querySelectorAll<HTMLElement>('[data-truncate-key]'))) {
+      if (el.scrollWidth > el.clientWidth) keys.add(el.dataset['truncateKey'] ?? '');
+    }
+    const current = this.truncated();
+    if (keys.size !== current.size || [...keys].some((key) => !current.has(key))) this.truncated.set(keys);
   }
 }

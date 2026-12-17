@@ -103,6 +103,17 @@ describe('GroupDetailInfoComponent', () => {
     expect(testIds('group-detail-info-edit-chairs')).toHaveLength(1);
   });
 
+  it('says when leadership failed to load instead of reporting no chairs', () => {
+    render({ canEdit: true, membersError: true });
+    expect(testIds('group-detail-info-leadership-error')).toHaveLength(1);
+    expect(testIds('group-detail-info-leadership-empty')).toHaveLength(0);
+    expect(testIds('group-detail-info-edit-chairs')).toHaveLength(0);
+
+    fixture.componentRef.setInput('membersError', false);
+    fixture.detectChanges();
+    expect(testIds('group-detail-info-leadership-empty')).toHaveLength(1);
+  });
+
   it('hides Leadership when the roster is hidden from the viewer', () => {
     render({ group: { ...group, member_visibility: 'hidden' }, members: [person('c', CommitteeMemberRole.CHAIR)] });
     expect(testIds('group-detail-info-leadership')).toHaveLength(0);

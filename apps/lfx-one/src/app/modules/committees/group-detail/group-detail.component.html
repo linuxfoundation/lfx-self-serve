@@ -157,16 +157,18 @@
                   [loading]="preparingAdd()"
                   data-testid="group-detail-add-icon" />
               }
-              <lfx-ui-button
-                class="gd-info-btn"
-                variant="secondary"
-                icon="fa-light fa-info"
-                iconOnly
-                ariaLabel="Group info"
-                ariaHaspopup="dialog"
-                [ariaExpanded]="infoOpen()"
-                (click)="openInfo()"
-                data-testid="group-detail-info-button" />
+              @if (activeTab() !== 'about') {
+                <lfx-ui-button
+                  class="gd-info-btn"
+                  variant="secondary"
+                  icon="fa-light fa-info"
+                  iconOnly
+                  ariaLabel="Group info"
+                  ariaHaspopup="dialog"
+                  [ariaExpanded]="infoOpen()"
+                  (click)="openInfo()"
+                  data-testid="group-detail-info-button" />
+              }
               @if (hasMenu()) {
                 <lfx-ui-button
                   variant="secondary"
@@ -386,8 +388,8 @@
     </div>
   </div>
 
-  <!-- Right column; at 1080px and below it moves into the info drawer. -->
-  @if (!accessFinalizing() && !error() && !loading()) {
+  <!-- Right column; at 1080px and below it moves into the info drawer. About shows the same channels and details itself. -->
+  @if (!accessFinalizing() && !error() && !loading() && activeTab() !== 'about') {
     @if (committee(); as group) {
       <aside
         class="gd-aside w-[360px] flex-[0_0_360px] p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
@@ -453,6 +455,7 @@
     [group]="group"
     [members]="members()"
     [membersLoading]="membersLoading()"
+    [membersError]="membersError()"
     [mailingLists]="associatedMailingLists()"
     [isVisitor]="isVisitorForPrivacy()"
     [canEdit]="canEdit()"

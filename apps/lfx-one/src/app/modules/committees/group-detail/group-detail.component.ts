@@ -208,7 +208,12 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   /** At 1080px and below the right column is hidden; the info button shows it in a drawer. */
   protected openInfo(): void {
     if (this.infoRef) return;
-    const ref = this.drawer.open(this.infoDrawer(), { width: GROUP_DETAIL_INFO_DRAWER_WIDTH, bare: true });
+    const ref = this.drawer.open(this.infoDrawer(), {
+      width: GROUP_DETAIL_INFO_DRAWER_WIDTH,
+      bare: true,
+      // Escape in the Edit Chairs dialog above the drawer closes only that dialog.
+      canClose: () => this.addDialogs.dialogComponentRefMap.size === 0,
+    });
     this.infoRef = ref;
     this.infoOpen.set(true);
     ref.closed.subscribe(() => {
