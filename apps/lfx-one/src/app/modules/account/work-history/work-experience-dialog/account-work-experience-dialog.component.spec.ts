@@ -3,9 +3,13 @@
 
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { OrganizationSearchComponent } from '@components/organization-search/organization-search.component';
 import { ACCOUNT_WORK_HISTORY_COPY } from '@lfx-one/shared/constants';
 import { WorkExperienceFormDialogData } from '@lfx-one/shared/interfaces';
+import { OrganizationService } from '@services/organization.service';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountWorkExperienceDialogComponent } from './account-work-experience-dialog.component';
@@ -101,5 +105,21 @@ describe('AccountWorkExperienceDialogComponent', () => {
     expect(dialog.form.getRawValue()).toEqual(expect.objectContaining({ organization: 'Acme Motors', startMonth: '03', startYear: '2020', endYear: '2022' }));
     dialog.onSubmit();
     expect(close).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org-1', role: 'Engineer' }));
+  });
+
+  // Full render: the binding to the company search is DOM, so the state-only subclass can't prove it.
+  it('opts its company search in to CDP partial-name matches', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: DynamicDialogRef, useValue: { close: vi.fn() } },
+        { provide: DynamicDialogConfig, useValue: { data: { mode: 'add' } } },
+        { provide: OrganizationService, useValue: { searchOrganizations: () => of([]), registerSessionOrg: () => undefined } },
+      ],
+    });
+    const fixture = TestBed.createComponent(AccountWorkExperienceDialogComponent);
+    await fixture.whenStable();
+
+    const search = fixture.debugElement.query(By.directive(OrganizationSearchComponent)).componentInstance as OrganizationSearchComponent;
+    expect(search.includeCdpPartial()).toBe(true);
   });
 });

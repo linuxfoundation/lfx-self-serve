@@ -12,9 +12,21 @@ export interface OrganizationSuggestion {
   domain: string;
   /** Organization logo URL */
   logo?: string;
-  /** CDP organization ID, present only for suggestions sourced from an exact CDP match.
+  /** CDP organization ID, present only for suggestions sourced from CDP: an exact name or domain match, or (with
+   *  `cdp_partial=true`) a partial-name match, which carries an empty `domain`.
    *  When set, the org is already resolved — selecting it can skip POST /organizations/resolve. */
   id?: string;
+  /** True only for a warehouse partial-name hit; the picker remembers it only for opted-in searches. */
+  cdpPartial?: boolean;
+}
+
+/**
+ * Options of the company search (`GET /api/organizations/search`)
+ * @description Opt-ins a caller sends with its search term; every option defaults off
+ */
+export interface OrganizationSearchOptions {
+  /** Also list CDP companies matched on part of their name (`cdp_partial=true`). Rows carry a CDP id and no domain. */
+  includeCdpPartial?: boolean;
 }
 
 /**

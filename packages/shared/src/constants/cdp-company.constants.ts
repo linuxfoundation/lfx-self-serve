@@ -23,7 +23,10 @@ export const CDP_COMPANY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 /** The CDP id shape in any letter case — what an organization slug may never be, since slugs are matched after lowercasing. */
 export const CDP_COMPANY_ID_RESERVED_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Valkey namespace of every CDP cache entry (`cdp-company:v1:<cdp id>:<section>`, `cdp-company:v1:search:<digest>`). */
+/**
+ * Valkey namespace of every CDP cache entry (`cdp-company:v1:<cdp id>:<section>`, `cdp-company:v1:search:<digest>` for the
+ * LF-staff search, `cdp-company:v1:typeahead:<digest>` for the all-users work-history typeahead).
+ */
 export const CDP_COMPANY_CACHE_NAMESPACE = 'cdp-company:v1';
 
 /** Server deadline of one CDP search read, tuned from measurement. */
@@ -41,8 +44,34 @@ export const CDP_COMPANY_SEARCH_MAX_LIST_AGE_MS = 48 * 60 * 60 * 1000;
 /** Most CDP rows one search returns. */
 export const CDP_COMPANY_SEARCH_MAX_ROWS = 20;
 
-/** Longest search term the CDP search accepts; longer terms are refused with 400 (no company name needs more). */
+/**
+ * Longest search term the CDP search accepts (no company name needs more). `GET /api/companies/search` refuses a longer
+ * one with 400; the work-history typeahead (`CdpCompanySearchService.searchTypeahead`) answers a longer normalized term
+ * with no rows and no read.
+ */
 export const CDP_COMPANY_SEARCH_MAX_CHARS = 100;
+
+/**
+ * Most CDP rows one work-history typeahead read returns (`CdpCompanySearchService.searchTypeahead`): kept below the
+ * staff search's cap so CDP rows don't push the Clearbit suggestions far down the company search list.
+ */
+export const CDP_COMPANY_TYPEAHEAD_MAX_ROWS = 8;
+
+/**
+ * Opt-in query flag of `GET /api/organizations/search`: `cdp_partial=true` adds CDP companies matched on part of their
+ * name. Only the work-history dialogs send it; every other caller keeps the exact-match-only answer.
+ */
+export const ORG_SEARCH_CDP_PARTIAL_PARAM = 'cdp_partial';
+
+/**
+ * Per-user budget for the warehouse-backed opt-in, per pod. Over budget, the search still answers, without the CDP
+ * partial matches (`orgSearchCdpPartialRateLimiter` marks the request; the controller drops the opt-in).
+ */
+export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX = 60;
+
+/** `res.locals` flag `orgSearchCdpPartialRateLimiter` sets on an over-budget opted-in search. */
+export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY = 'orgSearchCdpPartialRateLimited';
 
 /**
  * Pages a CDP company can offer, in navigation order. `overview`, `projects` and `people` are the Company Lens Overview,

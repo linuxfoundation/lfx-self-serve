@@ -20,6 +20,7 @@
         domainControl="domain"
         idControl="organizationId"
         [domainRequired]="true"
+        [includeCdpPartial]="true"
         dataTestId="we-form-organization"
         (onOrganizationResolved)="onOrganizationResolved($event)" />
       @if (resolveError()) {

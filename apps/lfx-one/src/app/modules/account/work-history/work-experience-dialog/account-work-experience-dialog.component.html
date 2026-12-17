@@ -20,6 +20,7 @@
         idControl="organizationId"
         [placeholder]="copy.companyPlaceholder"
         [domainRequired]="true"
+        [includeCdpPartial]="true"
         inputId="account-work-experience-company"
         [describedBy]="resolveError() ? 'account-work-experience-company-error' : undefined"
         [invalid]="resolveError()"
