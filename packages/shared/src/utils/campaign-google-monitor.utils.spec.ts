@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GOOGLE_KEYWORD_CSV_PARTIAL_NOTE } from '../constants/campaign.constants';
+import { GOOGLE_KEYWORD_CSV_PARTIAL_NOTE, GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE } from '../constants/campaign.constants';
 import type { CampaignMetrics, KeywordMetrics } from '../interfaces/campaign.interface';
 import {
   buildGoogleKeywordCsvRows,
@@ -129,20 +129,23 @@ describe('buildGoogleKeywordCsvRows (#7382)', () => {
   };
 
   it('writes every keyword, a missing quality score as an empty cell', () => {
-    const rows = buildGoogleKeywordCsvRows([keyword, { ...keyword, qualityScore: 7 }], true);
+    const rows = buildGoogleKeywordCsvRows([keyword, { ...keyword, qualityScore: 7 }], true, false);
 
     expect(rows).toHaveLength(3);
     expect(rows[0]).toContain('Spend (ad account currency)');
     expect(rows[1]).toEqual(['kubernetes conference', 'PHRASE', '', 'ENABLED', 'KubeCon Search', '24183781329', 'Core', 900, 45, 5, 1.11, 50, 2]);
     expect(rows[2][2]).toBe(7);
-    expect(buildGoogleKeywordCsvRows([{ ...keyword, conversions: 0.004 }], true)[1][12]).toBe(0.004);
+    expect(buildGoogleKeywordCsvRows([{ ...keyword, conversions: 0.004 }], true, false)[1][12]).toBe(0.004);
   });
 
-  it('closes a truncated export with a note row saying it covers only the top keywords', () => {
-    expect(buildGoogleKeywordCsvRows([keyword], false)).toHaveLength(2);
-    const rows = buildGoogleKeywordCsvRows([keyword], false, true);
-    expect(rows).toHaveLength(3);
-    expect(rows[2]).toEqual([GOOGLE_KEYWORD_CSV_PARTIAL_NOTE]);
+  it.each([
+    { truncated: false, note: null },
+    { truncated: true, note: GOOGLE_KEYWORD_CSV_PARTIAL_NOTE },
+    { truncated: undefined, note: GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE },
+  ])('closes the export with the completeness note for truncated=$truncated', ({ truncated, note }) => {
+    const rows = buildGoogleKeywordCsvRows([keyword], false, truncated);
+
+    expect(rows.slice(2)).toEqual(note === null ? [] : [[note]]);
   });
 
   it('names the file by table and window, marking a truncated one partial', () => {

@@ -681,14 +681,14 @@ export class MonitoringTabComponent implements OnInit {
 
   /**
    * Downloads EVERY keyword the read returned as CSV (#7382), not only the page on screen. A truncated
-   * read (top keywords only) is named `-partial` and closes with a note row saying so.
+   * read (top keywords only) is named `-partial` and closes with a note row saying so; a read whose
+   * completeness is unknown closes with a not-confirmed note, as the caption above the table does.
    */
   protected exportKeywordsCsv(): void {
     const data = this.keywordsData();
-    const partial = this.keywordTotalsPartial();
     downloadCsv(
-      googleMonitorCsvFilename('keywords', data?.days ?? this.selectedDays(), partial),
-      buildGoogleKeywordCsvRows(this.keywords(), data?.amountsInAccountCurrency === true, partial)
+      googleMonitorCsvFilename('keywords', data?.days ?? this.selectedDays(), this.keywordTotalsPartial()),
+      buildGoogleKeywordCsvRows(this.keywords(), data?.amountsInAccountCurrency === true, data?.truncated)
     );
   }
 

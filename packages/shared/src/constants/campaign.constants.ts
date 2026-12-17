@@ -7259,6 +7259,13 @@ export const GOOGLE_KEYWORD_CSV_PARTIAL_NOTE =
   'Partial export: Google Ads returned only the top keywords by impressions for this window, so these rows and their totals do not cover every keyword.';
 
 /**
+ * The closing row of a Google keyword CSV export when completeness is UNKNOWN (`truncated` absent: the
+ * legacy account-wide read, which may be capped and may hold other foundations' keywords), #7382.
+ */
+export const GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE =
+  "Completeness not confirmed: this read could not say whether every keyword was returned, and it covers the whole ad account, which may include other foundations' campaigns.";
+
+/**
  * The legacy Google monitor's advice for the rules whose Search advice is about keywords (#7379). A Display,
  * Demand Gen, Performance Max or Video campaign has no keywords to change, so it gets advice without them.
  */

@@ -5,6 +5,7 @@ import {
   GOOGLE_CAMPAIGN_NAME_TOKENS,
   GOOGLE_DISPLAY_TABLE_CHANNELS,
   GOOGLE_KEYWORD_CSV_PARTIAL_NOTE,
+  GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE,
   GOOGLE_LEGACY_ACTION_ADVICE,
 } from '../constants/campaign.constants';
 import type { CampaignMetrics, GoogleCampaignChannel, GoogleLegacyAdviceRule, KeywordMetrics } from '../interfaces/campaign.interface';
@@ -112,10 +113,15 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
 /**
  * The Monitor tab's Google keyword table as CSV rows (#7382), header first: EVERY keyword the read
  * returned, not only the page on screen. A keyword with no quality score is an empty cell, never 0, and
- * conversions are unrounded. When the read was `truncated` (top keywords only), a closing note row says
+ * conversions are unrounded. `truncated` is the read's own flag: `true` (top keywords only) closes the file
+ * with a partial note, absent (completeness unknown) with a not-confirmed note, `false` with nothing. Either note says
  * so, so the file never passes for the full report.
  */
-export function buildGoogleKeywordCsvRows(keywords: readonly KeywordMetrics[], amountsInAccountCurrency: boolean, truncated = false): (string | number)[][] {
+export function buildGoogleKeywordCsvRows(
+  keywords: readonly KeywordMetrics[],
+  amountsInAccountCurrency: boolean,
+  truncated: boolean | undefined
+): (string | number)[][] {
   const unit = amountUnit(amountsInAccountCurrency);
   const header = [
     'Keyword',
@@ -147,7 +153,13 @@ export function buildGoogleKeywordCsvRows(keywords: readonly KeywordMetrics[], a
     twoDecimals(k.spend),
     k.conversions,
   ]);
-  return truncated ? [header, ...rows, [GOOGLE_KEYWORD_CSV_PARTIAL_NOTE]] : [header, ...rows];
+  if (truncated === true) {
+    return [header, ...rows, [GOOGLE_KEYWORD_CSV_PARTIAL_NOTE]];
+  }
+  if (truncated === undefined) {
+    return [header, ...rows, [GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE]];
+  }
+  return [header, ...rows];
 }
 
 /**
