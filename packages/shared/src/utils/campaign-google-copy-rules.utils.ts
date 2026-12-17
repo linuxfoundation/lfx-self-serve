@@ -13,8 +13,10 @@ import {
   GOOGLE_COPY_SCHOLARSHIP_PATTERNS,
   GOOGLE_COPY_URGENCY_PATTERNS,
   GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION,
+  GOOGLE_SHARED_CALLS_TO_ACTION,
+  googleAdsTrimSpace,
 } from '../constants/campaign.constants';
-import { GoogleBriefEventFacts, GoogleCopyRuleBreak } from '../interfaces/campaign.interface';
+import { GoogleBriefCallToActionChoices, GoogleBriefEventFacts, GoogleCopyRuleBreak, GoogleCreativeFieldOption } from '../interfaces/campaign.interface';
 
 /**
  * The paid-media reviewer's hard-fail rules for Google event ad copy (#6995, review item A6, "Event Ad Copy Rules for
@@ -136,4 +138,27 @@ export function holdGoogleLinesToCopyRules(lines: readonly unknown[], event: Par
  */
 export function googleEventCallToAction(value: unknown): string {
   return GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.find((option) => option === value) ?? GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION[0];
+}
+
+/**
+ * The calls to action the Plan tab offers for a brief's Demand Gen and Display copy (#7378), and where the saved one
+ * stands among them. An event brief offers {@link GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION}, the registration buttons
+ * its generator writes; any other brief offers {@link GOOGLE_SHARED_CALLS_TO_ACTION}, the ones both ads accept. "None"
+ * (Google chooses the button) comes first, as the Implement tab's own field allows.
+ *
+ * A saved value is matched without regard to case or surrounding space, as the Implement tab's seed matches it, so
+ * "learn more" selects "Learn More". One that matches nothing (the generator's old "Register Now") is kept as an
+ * option of its own and reported as `unlisted`, so the operator sees it and picks a listed one instead of it
+ * vanishing: the Implement tab seeds no call to action from it.
+ */
+export function googleBriefCallToActionChoices(value: unknown, eventBrief: boolean): GoogleBriefCallToActionChoices {
+  const listed: GoogleCreativeFieldOption[] = eventBrief
+    ? GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.map((option) => ({ value: option, label: option }))
+    : GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => ({ value: option.value, label: option.label }));
+  const none: GoogleCreativeFieldOption = { value: '', label: 'None (Google chooses)' };
+  const saved = typeof value === 'string' ? googleAdsTrimSpace(value) : '';
+  if (saved === '') return { selected: '', options: [none, ...listed], unlisted: false };
+  const match = listed.find((option) => option.value.toLowerCase() === saved.toLowerCase());
+  if (match) return { selected: match.value, options: [none, ...listed], unlisted: false };
+  return { selected: saved, options: [none, { value: saved, label: `${saved} (not on the list)` }, ...listed], unlisted: true };
 }

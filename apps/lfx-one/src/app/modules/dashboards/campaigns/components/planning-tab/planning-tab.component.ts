@@ -40,6 +40,7 @@ import {
   CAMPAIGN_SURVEY_SOURCE_TEXT_RAW_MAX_CHARS,
   isGoogleAdsServableUrl,
   CAMPAIGN_NEWSLETTER_PROGRESS_LABELS,
+  GOOGLE_BRIEF_LONG_HEADLINE_COUNT,
 } from '@lfx-one/shared/constants';
 import {
   briefCombinedWithSaved,
@@ -61,7 +62,9 @@ import {
   deriveSurveySlug,
   extractHttpLinks,
   campaignBriefCopyText,
+  googleBriefCallToActionChoices,
   googleBriefCampaignTypesFromCopy,
+  googleCreativeFieldWidth,
   googleBriefTargeting,
   googleBriefTargetingBlock,
   googlePlannedCampaignTypes,
@@ -1131,9 +1134,22 @@ export class PlanningTabComponent implements OnInit {
   protected readonly editSearchHeadlines = signal<string[]>([]);
   protected readonly editSearchDescriptions = signal<string[]>([]);
   protected readonly editDisplayHeadlines = signal<string[]>([]);
+  /** The Demand Gen block's `long_headlines` (#7378): Performance Max's long headlines and the Display ad's one. */
+  protected readonly editDisplayLongHeadlines = signal<string[]>([]);
   protected readonly editDisplayDescriptions = signal<string[]>([]);
   protected readonly editDisplayBusinessName = signal('');
   protected readonly editDisplayCta = signal('');
+  /** The most long headlines the brief keeps; the Add button stops there. */
+  protected readonly maxDisplayLongHeadlines = GOOGLE_BRIEF_LONG_HEADLINE_COUNT;
+  /**
+   * Event copy rules apply to every brief but a course's, as the brief generator applies them
+   * (`programType !== 'education'`), so the call-to-action list follows the same line.
+   */
+  protected readonly isEventBrief = computed(() => this.programTypeConfig().id !== 'education');
+  /** The call-to-action select while editing (#7378): a saved value off the list stays selected and flagged. */
+  protected readonly displayCtaChoices = computed(() => googleBriefCallToActionChoices(this.editDisplayCta(), this.isEventBrief()));
+  /** The same judgment on the saved copy, so the read-only view flags an off-list call to action too. */
+  protected readonly savedDisplayCtaChoices = computed(() => googleBriefCallToActionChoices(this.getDisplayCopy()?.['call_to_action'], this.isEventBrief()));
   protected readonly editKeywords = signal<CampaignKeyword[]>([]);
   protected readonly isEditing = signal(false);
 
@@ -2429,6 +2445,14 @@ export class PlanningTabComponent implements OnInit {
     return Array.isArray(value) ? (value as string[]) : [];
   }
 
+  /**
+   * A Google copy line's width as campaign-service measures it (#7378): a double-width character counts twice, so
+   * the counter matches what Google Ads refuses rather than the string's `length`.
+   */
+  protected googleCopyWidth(control: 'headlines' | 'longHeadline' | 'descriptions', text: string): number {
+    return googleCreativeFieldWidth(control, text);
+  }
+
   protected intentClass(level: string): string {
     switch (level) {
       case 'High':
@@ -2543,9 +2567,11 @@ export class PlanningTabComponent implements OnInit {
     this.editSearchHeadlines.set([...this.asStringArray(search?.['headlines'])]);
     this.editSearchDescriptions.set([...this.asStringArray(search?.['descriptions'])]);
     this.editDisplayHeadlines.set([...this.asStringArray(display?.['headlines'])]);
+    this.editDisplayLongHeadlines.set([...this.asStringArray(display?.['long_headlines'])]);
     this.editDisplayDescriptions.set([...this.asStringArray(display?.['descriptions'])]);
     this.editDisplayBusinessName.set((display?.['business_name'] as string) ?? '');
-    this.editDisplayCta.set((display?.['call_to_action'] as string) ?? '');
+    // The list's own spelling when the saved value matches it; an off-list value is kept as written, for the select to flag.
+    this.editDisplayCta.set(googleBriefCallToActionChoices(display?.['call_to_action'], this.isEventBrief()).selected);
     this.editKeywords.set(this.keywords().map((kw) => ({ ...kw })));
     this.paidEditForm.setValue({ registrationUrl: this.eventDetails()?.registrationUrl ?? '' });
     this.paidEditError.set('');
@@ -2575,6 +2601,10 @@ export class PlanningTabComponent implements OnInit {
     search['headlines'] = this.editSearchHeadlines();
     search['descriptions'] = this.editSearchDescriptions();
     display['headlines'] = this.editDisplayHeadlines();
+    // Only onto a block that had long headlines or now gets some, as the blocks below are written.
+    if (display['long_headlines'] !== undefined || this.editDisplayLongHeadlines().length > 0) {
+      display['long_headlines'] = this.editDisplayLongHeadlines();
+    }
     display['descriptions'] = this.editDisplayDescriptions();
     display['business_name'] = this.editDisplayBusinessName();
     display['call_to_action'] = this.editDisplayCta();
@@ -2590,6 +2620,7 @@ export class PlanningTabComponent implements OnInit {
     if (
       this.getDisplayCopy() !== null ||
       hasText(this.editDisplayHeadlines()) ||
+      hasText(this.editDisplayLongHeadlines()) ||
       hasText(this.editDisplayDescriptions()) ||
       hasText([this.editDisplayBusinessName(), this.editDisplayCta()])
     ) {

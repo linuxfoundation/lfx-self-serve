@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION, GOOGLE_SHARED_CALLS_TO_ACTION } from '../constants/campaign.constants';
 
 import {
+  googleBriefCallToActionChoices,
   googleCopyEventYears,
   googleCopyRuleBreaks,
   googleEventCallToAction,
@@ -137,5 +138,36 @@ describe('googleEventCallToAction (#7079)', () => {
   it('offers only buttons both the Display and the Demand Gen image ad accept', () => {
     const shared = GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => option.value);
     expect(GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.every((option) => shared.includes(option))).toBe(true);
+  });
+});
+
+describe('googleBriefCallToActionChoices (#7378)', () => {
+  it.each([
+    ['an event brief keeps a listed value', 'Book Now', true, 'Book Now', false],
+    ['a listed value is matched without regard to case or space', '  sign up ', true, 'Sign Up', false],
+    ['an empty value selects None', '', true, '', false],
+    ['a missing value selects None', undefined, false, '', false],
+    ['an off-list value stays selected and is flagged', 'Register Now', true, 'Register Now', true],
+    ['a shared-list value is off the event list', 'Learn More', true, 'Learn More', true],
+    ['a shared-list value is on the list for a course', 'learn more', false, 'Learn More', false],
+    ['a Display-only value is off the shared list', 'Install', false, 'Install', true],
+  ])('%s', (_label, value, eventBrief, selected, unlisted) => {
+    const choices = googleBriefCallToActionChoices(value, eventBrief);
+    expect(choices.selected).toBe(selected);
+    expect(choices.unlisted).toBe(unlisted);
+    expect(choices.options.some((option) => option.value === selected)).toBe(true);
+  });
+
+  it('offers None, the flagged saved value, then the list', () => {
+    expect(googleBriefCallToActionChoices('Register Now', true).options).toEqual([
+      { value: '', label: 'None (Google chooses)' },
+      { value: 'Register Now', label: 'Register Now (not on the list)' },
+      ...GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.map((option) => ({ value: option, label: option })),
+    ]);
+    expect(
+      googleBriefCallToActionChoices('', false)
+        .options.slice(1)
+        .map((option) => option.value)
+    ).toEqual(GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => option.value));
   });
 });

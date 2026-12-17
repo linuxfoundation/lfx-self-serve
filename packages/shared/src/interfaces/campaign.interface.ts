@@ -6239,6 +6239,16 @@ export interface GoogleCreativeFieldOption {
   label: string;
 }
 
+/** The Plan tab's Google call-to-action select for one brief (#7378): see `googleBriefCallToActionChoices`. */
+export interface GoogleBriefCallToActionChoices {
+  /** The value to select: the list's own spelling when the saved one matches it, else the saved value as written. */
+  selected: string;
+  /** The select's options, in order: none, the saved value when it is off the list, then the list. */
+  options: GoogleCreativeFieldOption[];
+  /** True when a saved, non-empty call to action is not on the list, so the tab flags it instead of dropping it. */
+  unlisted: boolean;
+}
+
 /**
  * The shape one Google image slot requires: a target aspect ratio, held to
  * `GOOGLE_CREATIVE_IMAGE_RATIO_TOLERANCE`, and a floor on each side with no ceiling.
