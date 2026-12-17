@@ -4,7 +4,8 @@
 import { _IdGenerator } from '@angular/cdk/a11y';
 import { DatePipe, DOCUMENT, TitleCasePipe } from '@angular/common';
 import { DialogRef } from '@angular/cdk/dialog';
-import { Component, computed, DestroyRef, effect, inject, linkedSignal, Signal, signal, TemplateRef, untracked, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, inject, linkedSignal, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
   COMMITTEE_ENGAGEMENT_DEFAULT_WINDOW,
   COMMITTEE_ENGAGEMENT_WINDOW_OPTIONS,
@@ -48,6 +49,7 @@ import { UiTableComponent } from '@shared/uikit/table/table.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { ConfirmationService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
+import { distinctUntilChanged, map, skip } from 'rxjs';
 
 import { CommitteeMembersComponent } from '../../components/committee-members/committee-members.component';
 import { GroupListToolbarComponent } from '../group-list-toolbar/group-list-toolbar.component';
@@ -168,12 +170,14 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
   public constructor() {
     super();
     // A dialog acts on the group it opened for, so a group switch closes it.
-    let shownUid: string | undefined;
-    effect(() => {
-      const uid = this.committee()?.uid;
-      if (uid !== shownUid) untracked(() => this.closeDialog());
-      shownUid = uid;
-    });
+    toObservable(this.committee)
+      .pipe(
+        map((committee) => committee?.uid),
+        distinctUntilChanged(),
+        skip(1),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => this.closeDialog());
     inject(DestroyRef).onDestroy(() => this.closeDialog());
   }
 
@@ -315,12 +319,6 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
     this.deleteMember();
   }
 
-  private openConfirm(confirm: GroupMemberConfirm): void {
-    this.closeDialog();
-    this.confirming.set(confirm);
-    this.dialogRef = this.modal.open(this.confirmDialog(), { role: 'alertdialog', describedBy: true, autoFocus: '[data-autofocus] button' });
-  }
-
   private initInviteRows(): Signal<GroupInviteRow[]> {
     return computed(() => {
       const expiry = this.inviteExpiryByUid();
@@ -391,5 +389,11 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
       }
       return chips;
     });
+  }
+
+  private openConfirm(confirm: GroupMemberConfirm): void {
+    this.closeDialog();
+    this.confirming.set(confirm);
+    this.dialogRef = this.modal.open(this.confirmDialog(), { role: 'alertdialog', describedBy: true, autoFocus: '[data-autofocus] button' });
   }
 }
