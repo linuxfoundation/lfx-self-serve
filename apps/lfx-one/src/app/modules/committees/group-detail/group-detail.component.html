@@ -282,6 +282,7 @@
                 [membersLoading]="membersLoading()"
                 [canEdit]="canEdit()"
                 [redesignBrief]="true"
+                [hideActivityFeed]="true"
                 [canShareWeeklyBriefByEmail]="canShareWeeklyBriefByEmail()"
                 [shareAccessLoading]="shareAccessLoading()"
                 [shareAccessError]="shareAccessError()"
@@ -297,6 +298,13 @@
                 (joinRequested)="handleJoinRequest()"
                 (tabNavigated)="handleTabNavigation($event)"
                 (committeeUpdated)="refreshMembers()" />
+              <lfx-group-recent-activity
+                class="mt-[24px] block"
+                [committee]="group"
+                [visitor]="isVisitor() && !canEdit()"
+                [roleLoading]="myRoleLoading()"
+                [canEdit]="canEdit()"
+                (tabNavigated)="handleTabNavigation($event)" />
             }
             @case ('about') {
               <lfx-committee-about

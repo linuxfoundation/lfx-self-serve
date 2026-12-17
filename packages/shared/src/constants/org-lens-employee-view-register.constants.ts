@@ -752,6 +752,7 @@ export const ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS: readonly OrgLensEmployeeViewEndpo
   { method: 'GET', path: '/:p/lens/roi/value-drivers', page: 'all', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/training/filter-options', page: 'training', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/training/groups', page: 'training', treatment: 'counts' },
+  { method: 'GET', path: '/:p/lens/training/monthly', page: 'training', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/training/groups/employees', page: 'training', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/training/stats', page: 'training', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/workspaces', page: 'projects', treatment: 'redacted' },

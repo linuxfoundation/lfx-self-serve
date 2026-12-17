@@ -132,6 +132,14 @@
           ariaLabel="Count all commits, only main branch commits or all code contributions"
           dataTest="org-people-all-employees-metric-select" />
       </div>
+      <div class="w-full md:w-60">
+        <lfx-org-scope-select
+          [form]="filterForm"
+          [note]="orgScopeNote"
+          [scope]="orgScopeSelectInfo()"
+          [rollUp]="isRollUpFamily()"
+          dataTest="org-people-all-employees-org-scope-filter" />
+      </div>
       <div class="w-full md:w-52" data-testid="org-people-all-employees-team-members-filter">
         <lfx-select
           [form]="filterForm"
@@ -143,14 +151,6 @@
           [tooltip]="teamMembersTooltip"
           tooltipPosition="top"
           dataTest="org-people-all-employees-team-members-select" />
-      </div>
-      <div class="w-full md:w-60">
-        <lfx-org-scope-select
-          [form]="filterForm"
-          [note]="orgScopeNote"
-          [scope]="orgScopeSelectInfo()"
-          [rollUp]="isRollUpFamily()"
-          dataTest="org-people-all-employees-org-scope-filter" />
       </div>
     </div>
   </div>

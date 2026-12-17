@@ -42,6 +42,7 @@ router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(re
 router.get('/:slug/register/setup', blockDuringImpersonation, (req, res, next) => registrationController.getSetup(req, res, next));
 router.post('/:slug/register', blockDuringImpersonation, (req, res, next) => registrationController.register(req, res, next));
 router.get('/:slug/register/status/:registrationUid', blockDuringImpersonation, (req, res, next) => registrationController.getStatus(req, res, next));
+router.delete('/:slug/register/:registrationUid', blockDuringImpersonation, (req, res, next) => registrationController.cancel(req, res, next));
 // Stripe test-mode checkout (#7025), flag `event-payments-stripe`. Charging someone else's card on their behalf is not a thing under impersonation.
 router.get('/payments/reconciliation', (req, res, next) => eventPaymentsController.getReconciliation(req, res, next));
 router.post('/:slug/checkout', blockDuringImpersonation, (req, res, next) => eventPaymentsController.createCheckout(req, res, next));

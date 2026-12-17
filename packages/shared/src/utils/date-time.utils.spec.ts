@@ -10,6 +10,7 @@ import {
   detectBrowserTimezoneOption,
   findSameWallClockZone,
   formatAnnouncementDateLabel,
+  formatCompactRelativeTime,
   formatIsoDateLabel,
   formatIsoDateShortLabel,
   formatMemberSince,
@@ -748,5 +749,28 @@ describe('getStartOfNextDayInTimezone (#6220)', () => {
     const midnight = Date.parse('2026-06-01T18:30:00Z');
     expect(getStartOfNextDayInTimezone(midnight - 1, 'Asia/Kolkata')).toBe(midnight);
     expect(getStartOfNextDayInTimezone(midnight, 'Asia/Kolkata')).toBe(Date.parse('2026-06-02T18:30:00Z'));
+  });
+});
+
+describe('formatCompactRelativeTime', () => {
+  const now = new Date('2026-12-17T12:00:00Z');
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+
+  it.each([
+    [0, 'Today'],
+    [1, '1d ago'],
+    [6, '6d ago'],
+    [7, '1w ago'],
+    [29, '4w ago'],
+    [30, '1mo ago'],
+    [364, '12mo ago'],
+    [365, '1y ago'],
+    [800, '2y ago'],
+  ])('%i days ago reads %s', (days, expected) => {
+    expect(formatCompactRelativeTime(daysAgo(days), now)).toBe(expected);
+  });
+
+  it('returns an empty label for an invalid date', () => {
+    expect(formatCompactRelativeTime(new Date('nope'), now)).toBe('');
   });
 });

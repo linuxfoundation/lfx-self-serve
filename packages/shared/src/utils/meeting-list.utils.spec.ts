@@ -211,6 +211,23 @@ describe('expandMeetingOccurrences', () => {
     expect(days.every((d) => d === new Date(local(1, 1)).getDay())).toBe(true);
   });
 
+  it('expands at the time of the next occurrence when the series was moved after its start', () => {
+    // Series started 10:00 ET; an "all following" edit moved it to 10:30 ET, which only next_occurrence_start_time reflects.
+    const meeting = buildMeeting({
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2' },
+      occurrences: [],
+      cancelled_occurrences: [],
+      timezone: 'America/New_York',
+      start_time: '2026-05-04T14:00:00Z',
+      next_occurrence_start_time: '2026-10-05T14:30:00Z',
+    });
+    expect(
+      expandMeetingOccurrences([meeting], NOW)
+        .slice(0, 2)
+        .map((r) => r.startTime)
+    ).toEqual(['2026-10-05T14:30:00.000Z', '2026-10-12T14:30:00.000Z']);
+  });
+
   it('lists a one-time meeting once, wherever it falls, and drops it once ended', () => {
     const later = buildMeeting({ id: 'later', start_time: local(3, 1, 10, 0, 2027).toISOString() });
     const ended = buildMeeting({ id: 'ended', start_time: local(9, 30).toISOString() });

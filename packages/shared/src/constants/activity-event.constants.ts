@@ -18,3 +18,9 @@ export const ACTIVITY_FEED_MAX_PAGE_SIZE = 50;
  * per source, not just `page_size`.
  */
 export const ACTIVITY_FEED_MIN_SOURCE_FETCH_SIZE = 25;
+
+/** Rows in the group page's Recent activity section. */
+export const GROUP_RECENT_ACTIVITY_LIMIT = 10;
+
+/** Rows per lazy-loaded page in the group page's All activity drawer. */
+export const GROUP_ALL_ACTIVITY_PAGE_SIZE = 20;

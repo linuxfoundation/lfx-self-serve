@@ -89,6 +89,29 @@ export class OrgLensTrainingController {
     }
   }
 
+  /** GET /api/orgs/:orgUid/lens/training/monthly?range&…: the Overview Education charts' 24-month trend over the same pairs as `stats`, plus company in a roll-up */
+  public async getTrainingMonthly(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const orgUid = req.params['orgUid'];
+    const operation = 'get_org_lens_training_monthly';
+    const startTime = logger.startOperation(req, operation, { org_uid: orgUid });
+
+    try {
+      const target = await this.readTarget(req, orgUid, operation);
+      const query = orgTrainingStatsQuery(parseOrgTrainingViewStateQuery(req, operation));
+      const response =
+        'family' in target
+          ? await this.service.getFamilyTrainingMonthly(target.family, query)
+          : await this.service.getTrainingMonthly(target.orgUid, query, target.qualification);
+
+      logger.success(req, operation, startTime, { org_uid: orgUid, time_range: query.range, month_count: response.monthlyLabels.length });
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /** GET /api/orgs/:orgUid/lens/training/filter-options?range */
   public async getFilterOptions(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];

@@ -39,7 +39,7 @@ export const ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS_BY_PAGE: Readonly<Record<strin
   // events
   events: [/^\/events(\/(summary|foundations))?\/?$/i],
   // training
-  training: [/^\/training\/(stats|filter-options|groups)\/?$/i],
+  training: [/^\/training\/(stats|monthly|filter-options|groups)\/?$/i],
   // meetings
   meetings: [/^\/meetings\/(kpi|spend|influence)\/?$/i],
   // roi — #6682. The ROI Metrics page is open to every caller the lens admits, employees included:

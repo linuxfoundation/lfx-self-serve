@@ -174,6 +174,9 @@ describe('PlatformAudienceComponent', () => {
       expect(cell.textContent).toContain('≈');
     }
     expect(text()).toContain('Spend (USD)');
+    // The seniority URN is shown by its LinkedIn name (#7383).
+    expect(q('platform-audience-row-seniority-0')!.textContent).toContain('Manager');
+    expect(text()).not.toContain('urn:li:seniority:5');
   });
 
   it.each([
