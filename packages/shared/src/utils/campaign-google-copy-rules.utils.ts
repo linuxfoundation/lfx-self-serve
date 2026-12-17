@@ -12,6 +12,8 @@ import {
   GOOGLE_COPY_PROJECT_EVENT_NAMES,
   GOOGLE_COPY_SCHOLARSHIP_PATTERNS,
   GOOGLE_COPY_URGENCY_PATTERNS,
+  GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION,
+  GOOGLE_DISPLAY_CALLS_TO_ACTION,
   GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION,
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsTrimSpace,
@@ -149,7 +151,8 @@ export function googleEventCallToAction(value: unknown): string {
  * A saved value is matched without regard to case or surrounding space, as the Implement tab's seed matches it, so
  * "learn more" selects "Learn More". One that matches nothing (the generator's old "Register Now") is kept as an
  * option of its own and reported as `unlisted`, so the operator sees it and picks a listed one instead of it
- * vanishing: the Implement tab seeds no call to action from it.
+ * vanishing. `acceptedByGoogle` then says whether the Implement tab still seeds it: it matches each ad's own list,
+ * so an event brief's "Learn More" is off this list but still used, and "Register Now" is used nowhere.
  */
 export function googleBriefCallToActionChoices(value: unknown, eventBrief: boolean): GoogleBriefCallToActionChoices {
   const listed: GoogleCreativeFieldOption[] = eventBrief
@@ -157,8 +160,14 @@ export function googleBriefCallToActionChoices(value: unknown, eventBrief: boole
     : GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => ({ value: option.value, label: option.label }));
   const none: GoogleCreativeFieldOption = { value: '', label: 'None (Google chooses)' };
   const saved = typeof value === 'string' ? googleAdsTrimSpace(value) : '';
-  if (saved === '') return { selected: '', options: [none, ...listed], unlisted: false };
-  const match = listed.find((option) => option.value.toLowerCase() === saved.toLowerCase());
-  if (match) return { selected: match.value, options: [none, ...listed], unlisted: false };
-  return { selected: saved, options: [none, { value: saved, label: `${saved} (not on the list)` }, ...listed], unlisted: true };
+  if (saved === '') return { selected: '', options: [none, ...listed], unlisted: false, acceptedByGoogle: true };
+  const same = (option: GoogleCreativeFieldOption): boolean => option.value.toLowerCase() === saved.toLowerCase();
+  const match = listed.find(same);
+  if (match) return { selected: match.value, options: [none, ...listed], unlisted: false, acceptedByGoogle: true };
+  return {
+    selected: saved,
+    options: [none, { value: saved, label: `${saved} (not on the list)` }, ...listed],
+    unlisted: true,
+    acceptedByGoogle: GOOGLE_DISPLAY_CALLS_TO_ACTION.some(same) || GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION.some(same),
+  };
 }

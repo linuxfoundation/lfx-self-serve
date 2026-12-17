@@ -143,18 +143,19 @@ describe('googleEventCallToAction (#7079)', () => {
 
 describe('googleBriefCallToActionChoices (#7378)', () => {
   it.each([
-    ['an event brief keeps a listed value', 'Book Now', true, 'Book Now', false],
-    ['a listed value is matched without regard to case or space', '  sign up ', true, 'Sign Up', false],
-    ['an empty value selects None', '', true, '', false],
-    ['a missing value selects None', undefined, false, '', false],
-    ['an off-list value stays selected and is flagged', 'Register Now', true, 'Register Now', true],
-    ['a shared-list value is off the event list', 'Learn More', true, 'Learn More', true],
-    ['a shared-list value is on the list for a course', 'learn more', false, 'Learn More', false],
-    ['a Display-only value is off the shared list', 'Install', false, 'Install', true],
-  ])('%s', (_label, value, eventBrief, selected, unlisted) => {
+    ['an event brief keeps a listed value', 'Book Now', true, 'Book Now', false, true],
+    ['a listed value is matched without regard to case or space', '  sign up ', true, 'Sign Up', false, true],
+    ['an empty value selects None', '', true, '', false, true],
+    ['a missing value selects None', undefined, false, '', false, true],
+    ['a value no ad takes stays selected, flagged as dropped', 'Register Now', true, 'Register Now', true, false],
+    ['a shared-list value is off the event list but still used', 'Learn More', true, 'Learn More', true, true],
+    ['a shared-list value is on the list for a course', 'learn more', false, 'Learn More', false, true],
+    ['a Display-only value is off the shared list but still used', 'Install', false, 'Install', true, true],
+  ])('%s', (_label, value, eventBrief, selected, unlisted, acceptedByGoogle) => {
     const choices = googleBriefCallToActionChoices(value, eventBrief);
     expect(choices.selected).toBe(selected);
     expect(choices.unlisted).toBe(unlisted);
+    expect(choices.acceptedByGoogle).toBe(acceptedByGoogle);
     expect(choices.options.some((option) => option.value === selected)).toBe(true);
   });
 

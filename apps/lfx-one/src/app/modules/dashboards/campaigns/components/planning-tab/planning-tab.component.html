@@ -1190,7 +1190,7 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 @for (h of editSearchHeadlines(); track $index) {
-                  @let hWidth = googleCopyWidth('headlines', h);
+                  @let hWidth = h | googleCopyWidth: 'headlines';
                   <div class="flex items-center gap-2">
                     <div class="relative flex-1">
                       <input
@@ -1229,7 +1229,7 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 @for (d of editSearchDescriptions(); track $index) {
-                  @let dWidth = googleCopyWidth('descriptions', d);
+                  @let dWidth = d | googleCopyWidth: 'descriptions';
                   <div class="flex items-center gap-2">
                     <div class="relative flex-1">
                       <input
@@ -1281,7 +1281,7 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 @for (h of editDisplayHeadlines(); track $index) {
-                  @let hWidth = googleCopyWidth('headlines', h);
+                  @let hWidth = h | googleCopyWidth: 'headlines';
                   <div class="flex items-center gap-2">
                     <div class="relative flex-1">
                       <input
@@ -1326,7 +1326,7 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 @for (lh of editDisplayLongHeadlines(); track $index) {
-                  @let lhWidth = googleCopyWidth('longHeadline', lh);
+                  @let lhWidth = lh | googleCopyWidth: 'longHeadline';
                   <div class="flex items-center gap-2">
                     <div class="relative flex-1">
                       <input
@@ -1350,6 +1350,7 @@
                       type="button"
                       (click)="removeEditItem(editDisplayLongHeadlines, $index)"
                       aria-label="Remove long headline"
+                      data-testid="planning-display-long-headline-remove"
                       class="shrink-0 text-gray-400 hover:text-red-500">
                       <i class="fa-light fa-trash-can text-xs" aria-hidden="true"></i>
                     </button>
@@ -1367,7 +1368,7 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 @for (d of editDisplayDescriptions(); track $index) {
-                  @let dWidth = googleCopyWidth('descriptions', d);
+                  @let dWidth = d | googleCopyWidth: 'descriptions';
                   <div class="flex items-center gap-2">
                     <div class="relative flex-1">
                       <input
@@ -1401,6 +1402,7 @@
               <div class="flex flex-col gap-1">
                 <label for="planning-display-cta" class="text-xs font-medium text-gray-500">Call to Action</label>
                 @let ctaChoices = displayCtaChoices();
+                <!-- Raw select, like the rest of this signal-driven copy editor: lfx-select needs a FormGroup this editor does not have. -->
                 <select
                   id="planning-display-cta"
                   [value]="ctaChoices.selected"
@@ -1415,7 +1417,12 @@
                 </select>
                 @if (ctaChoices.unlisted) {
                   <p class="text-xs text-amber-700" data-testid="planning-display-cta-unlisted">
-                    "{{ ctaChoices.selected }}" is not a call to action Google Ads accepts here, so Implement will not use it. Choose one from the list.
+                    @if (ctaChoices.acceptedByGoogle) {
+                      "{{ ctaChoices.selected }}" is not on the list for this brief{{ isEventBrief() ? ': event ads use a registration button' : '' }}. Choose
+                      one from the list.
+                    } @else {
+                      "{{ ctaChoices.selected }}" is not a call to action Google Ads accepts, so Implement will not use it. Choose one from the list.
+                    }
                   </p>
                 }
               </div>
@@ -1548,7 +1555,7 @@
               <h4 class="mb-2 text-xs font-medium text-gray-500">Headlines (max 30 chars each)</h4>
               <div class="flex flex-wrap gap-1.5">
                 @for (h of asStringArray(search['headlines']); track $index) {
-                  @let hWidth = googleCopyWidth('headlines', h);
+                  @let hWidth = h | googleCopyWidth: 'headlines';
                   <span
                     class="rounded-md border px-2.5 py-1 text-xs"
                     [class]="hWidth > 30 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
@@ -1563,7 +1570,7 @@
               <h4 class="mb-2 text-xs font-medium text-gray-500">Descriptions (max 90 chars each)</h4>
               <div class="flex flex-col gap-1.5">
                 @for (d of asStringArray(search['descriptions']); track $index) {
-                  @let dWidth = googleCopyWidth('descriptions', d);
+                  @let dWidth = d | googleCopyWidth: 'descriptions';
                   <div
                     class="flex items-start justify-between rounded-md border px-3 py-2 text-xs"
                     [class]="dWidth > 90 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
@@ -1590,7 +1597,7 @@
               <h4 class="mb-2 text-xs font-medium text-gray-500">Headlines (max 30 chars each)</h4>
               <div class="flex flex-wrap gap-1.5">
                 @for (h of asStringArray(display['headlines']); track $index) {
-                  @let hWidth = googleCopyWidth('headlines', h);
+                  @let hWidth = h | googleCopyWidth: 'headlines';
                   <span
                     class="rounded-md border px-2.5 py-1 text-xs"
                     [class]="hWidth > 30 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
@@ -1606,7 +1613,7 @@
                 <h4 class="mb-2 text-xs font-medium text-gray-500">Long headlines (max 90 chars each, used on the Display ad)</h4>
                 <div class="flex flex-col gap-1.5">
                   @for (lh of asStringArray(display['long_headlines']); track $index) {
-                    @let lhWidth = googleCopyWidth('longHeadline', lh);
+                    @let lhWidth = lh | googleCopyWidth: 'longHeadline';
                     <div
                       class="flex items-start justify-between rounded-md border px-3 py-2 text-xs"
                       [class]="lhWidth > 90 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
@@ -1622,7 +1629,7 @@
               <h4 class="mb-2 text-xs font-medium text-gray-500">Descriptions (max 90 chars each)</h4>
               <div class="flex flex-col gap-1.5">
                 @for (d of asStringArray(display['descriptions']); track $index) {
-                  @let dWidth = googleCopyWidth('descriptions', d);
+                  @let dWidth = d | googleCopyWidth: 'descriptions';
                   <div
                     class="flex items-start justify-between rounded-md border px-3 py-2 text-xs"
                     [class]="dWidth > 90 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
@@ -1639,7 +1646,11 @@
                 <span class="rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-700">{{ display['call_to_action'] }}</span>
                 @if (savedDisplayCtaChoices().unlisted) {
                   <p class="mt-1.5 text-xs text-amber-700" data-testid="planning-display-cta-unlisted-saved">
-                    Not a call to action Google Ads accepts here, so Implement will not use it. Edit the copy to choose one.
+                    @if (savedDisplayCtaChoices().acceptedByGoogle) {
+                      Not on the list for this brief{{ isEventBrief() ? ': event ads use a registration button' : '' }}. Edit the copy to choose one.
+                    } @else {
+                      Not a call to action Google Ads accepts, so Implement will not use it. Edit the copy to choose one.
+                    }
                   </p>
                 }
               </div>

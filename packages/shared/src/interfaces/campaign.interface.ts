@@ -6247,6 +6247,11 @@ export interface GoogleBriefCallToActionChoices {
   options: GoogleCreativeFieldOption[];
   /** True when a saved, non-empty call to action is not on the list, so the tab flags it instead of dropping it. */
   unlisted: boolean;
+  /**
+   * True when the value is one Google Ads takes on the Display or the Demand Gen image ad, so the Implement tab still
+   * seeds it on that ad; false for an off-list value no ad takes, which Implement drops. True for an empty value.
+   */
+  acceptedByGoogle: boolean;
 }
 
 /**

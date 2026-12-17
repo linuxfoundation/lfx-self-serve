@@ -26,6 +26,7 @@ import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 
+import { GoogleCopyWidthPipe } from '@pipes/google-copy-width.pipe';
 import { CampaignEventPickerComponent } from '../campaign-event-picker/campaign-event-picker.component';
 import {
   CAMPAIGN_EVENT_URL_MAX_LENGTH,
@@ -64,7 +65,6 @@ import {
   campaignBriefCopyText,
   googleBriefCallToActionChoices,
   googleBriefCampaignTypesFromCopy,
-  googleCreativeFieldWidth,
   googleBriefTargeting,
   googleBriefTargetingBlock,
   googlePlannedCampaignTypes,
@@ -185,6 +185,7 @@ type PlanningStep = 'input' | 'generating' | 'review';
     CampaignEventPickerComponent,
     CampaignBriefTargetingComponent,
     NewsletterProgressComponent,
+    GoogleCopyWidthPipe,
   ],
   templateUrl: './planning-tab.component.html',
   styleUrl: './planning-tab.component.scss',
@@ -2443,14 +2444,6 @@ export class PlanningTabComponent implements OnInit {
 
   protected asStringArray(value: unknown): string[] {
     return Array.isArray(value) ? (value as string[]) : [];
-  }
-
-  /**
-   * A Google copy line's width as campaign-service measures it (#7378): a double-width character counts twice, so
-   * the counter matches what Google Ads refuses rather than the string's `length`.
-   */
-  protected googleCopyWidth(control: 'headlines' | 'longHeadline' | 'descriptions', text: string): number {
-    return googleCreativeFieldWidth(control, text);
   }
 
   protected intentClass(level: string): string {
