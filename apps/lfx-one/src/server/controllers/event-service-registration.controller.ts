@@ -91,6 +91,25 @@ export class EventServiceRegistrationController {
     }
   }
 
+  /** DELETE /api/events/:slug/register/:registrationUid */
+  public async cancel(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'event_register_cancel', {});
+    this.noStore(res);
+    try {
+      this.slug(req, 'event_register_cancel');
+      await this.requireOffered(req, 'event_register_cancel');
+      const uid = String(req.params['registrationUid'] ?? '');
+      if (!EVENT_REGISTER_REGISTRATION_UID_PATTERN.test(uid)) {
+        throw ServiceValidationError.forField('registrationUid', 'Invalid registration id', { operation: 'event_register_cancel' });
+      }
+      const status = this.forViewer(req, await this.service.cancel(req, uid));
+      res.status(status.status === 'cancelled' ? 200 : 202).json(status);
+      logger.success(req, 'event_register_cancel', startTime, { status: status.status });
+    } catch (error) {
+      this.fail(req, res, next, error, 'event_register_cancel', startTime);
+    }
+  }
+
   /**
    * Backstop behind `blockDuringImpersonation` on the routes: a confirmation number is a check-in credential, so an impersonated response never carries
    * one (nor the QR data the page derives from it), even if a route were ever left unguarded.
@@ -102,7 +121,7 @@ export class EventServiceRegistrationController {
       return body;
     }
     if ('kind' in body) {
-      return body.kind === 'registered' ? { ...body, confirmationNumber: '' } : body;
+      return body.kind === 'registered' ? { ...body, confirmationNumber: '', canCancel: false } : body;
     }
     const redacted = { ...body };
     delete redacted.confirmation_number;

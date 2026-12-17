@@ -17,6 +17,7 @@ import {
   EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES,
   EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH,
   EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH,
+  EVENT_REGISTER_CANCEL_ERROR_MESSAGES,
   EVENT_REGISTER_CONTACT_FIELDS,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
@@ -72,6 +73,14 @@ export class EventRegisterComponent {
   protected readonly fallbackUrl = signal<string | null>(null);
   protected readonly confirmationNumber = signal<string | null>(null);
   protected readonly registeredTicketName = signal<string | null>(null);
+  /** The registration shown as "You're registered", when it was made in LFX and the service offers cancelling it here. */
+  protected readonly registrationUid = signal<string | null>(null);
+  protected readonly canCancel = signal(false);
+  /** Cancelling asks first: the first click shows "Yes, cancel registration" / "Keep registration". */
+  protected readonly confirmingCancel = signal(false);
+  protected readonly cancelling = signal(false);
+  /** What happened to a cancellation that did not end in the cancelled view: still being confirmed, or refused. */
+  protected readonly cancelNotice = signal<string | null>(null);
   protected readonly contactFields = EVENT_REGISTER_CONTACT_FIELDS;
 
   /**
@@ -174,6 +183,77 @@ export class EventRegisterComponent {
     this.answersGroup.controls[this.qKey(index)]?.setValue(null);
   }
 
+  protected askToCancel(): void {
+    if (this.view() === 'registered' && this.canCancel() && !this.cancelling()) {
+      this.cancelNotice.set(null);
+      this.confirmingCancel.set(true);
+    }
+  }
+
+  protected keepRegistration(): void {
+    if (!this.cancelling()) {
+      this.confirmingCancel.set(false);
+    }
+  }
+
+  /**
+   * Cancels the registration shown. 200 `cancelled` shows the cancelled view; 202 (Cvent accepted it but does not show it yet) keeps the
+   * registration on screen and says it is being confirmed, since the service keeps it confirmed until Cvent shows the cancellation. A refusal
+   * says why, with the event site's link for one that is cancelled there.
+   */
+  protected async cancelRegistration(): Promise<void> {
+    const uid = this.registrationUid();
+    if (this.view() !== 'registered' || !this.canCancel() || !this.confirmingCancel() || !uid || this.cancelling()) {
+      return;
+    }
+    this.cancelling.set(true);
+    this.cancelNotice.set(null);
+    const generation = this.generation;
+    try {
+      const result = await firstValueFrom(
+        this.http.delete<EventServiceRegistrationStatus>(`/api/events/${encodeURIComponent(this.slug())}/register/${encodeURIComponent(uid)}`)
+      );
+      if (generation !== this.generation) {
+        return;
+      }
+      this.confirmingCancel.set(false);
+      if (result.status === 'cancelled') {
+        this.confirmationNumber.set(null);
+        this.registeredTicketName.set(null);
+        this.registrationUid.set(null);
+        this.canCancel.set(false);
+        this.setView('cancelled');
+        return;
+      }
+      this.canCancel.set(false);
+      this.cancelNotice.set('Your cancellation was sent and is being confirmed. Check this page again in a few minutes.');
+    } catch (error) {
+      if (generation !== this.generation) {
+        return;
+      }
+      this.confirmingCancel.set(false);
+      const body = error instanceof HttpErrorResponse && error.error && typeof error.error === 'object' ? (error.error as Record<string, unknown>) : {};
+      const code = typeof body['code'] === 'string' ? body['code'] : '';
+      if (code === 'cancel_in_cvent' || code === 'not_cancellable') {
+        // Asking again would be refused again.
+        this.canCancel.set(false);
+      }
+      if (typeof body['fallback_url'] === 'string') {
+        this.fallbackUrl.set(this.withTracking(body['fallback_url']));
+      }
+      this.cancelNotice.set(EVENT_REGISTER_CANCEL_ERROR_MESSAGES[code] ?? this.messageFor(error));
+    } finally {
+      if (generation === this.generation) {
+        this.cancelling.set(false);
+      }
+    }
+  }
+
+  /** From the cancelled view: the page starts over for the same event, which shows the form when registration is open. */
+  protected registerAgain(): void {
+    this.openEvent(this.slug());
+  }
+
   protected async submit(): Promise<void> {
     const form = this.form();
     const ticket = this.selectedTicket();
@@ -271,6 +351,11 @@ export class EventRegisterComponent {
     this.fallbackUrl.set(null);
     this.confirmationNumber.set(null);
     this.registeredTicketName.set(null);
+    this.registrationUid.set(null);
+    this.canCancel.set(false);
+    this.confirmingCancel.set(false);
+    this.cancelling.set(false);
+    this.cancelNotice.set(null);
     this.idempotencyKey = null;
     this.setView('loading');
     void this.load(this.generation);
@@ -296,6 +381,8 @@ export class EventRegisterComponent {
       case 'registered':
         this.confirmationNumber.set(state.confirmationNumber);
         this.registeredTicketName.set(state.ticketName ?? null);
+        this.registrationUid.set(state.registrationUid ?? null);
+        this.canCancel.set(state.canCancel === true && !!state.registrationUid);
         this.setView('registered');
         return;
       case 'unavailable':

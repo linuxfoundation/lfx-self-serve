@@ -63,6 +63,8 @@ export class EventServiceRegistrationService {
           ticketName: existing.ticket_name,
           eventName: existing.event_name ?? '',
           confirmationNumber: existing.confirmation_number,
+          // Only a registration made in LFX has a uid; the service says whether cancelling it here is on.
+          ...(existing.registration_uid ? { registrationUid: existing.registration_uid, canCancel: existing.can_cancel === true } : {}),
         };
       }
     }
@@ -107,6 +109,11 @@ export class EventServiceRegistrationService {
     return this.call<EventServiceRegistrationStatus>(req, `/registrations/${encodeURIComponent(registrationUid)}/status`, 'GET');
   }
 
+  /** Cancels the person's registration: the service answers the owner only, `cancelled` (200) or `confirmed` + `check_status` (202) while Cvent shows it. */
+  public async cancel(req: Request, registrationUid: string): Promise<EventServiceRegistrationStatus> {
+    return this.call<EventServiceRegistrationStatus>(req, `/registrations/${encodeURIComponent(registrationUid)}`, 'DELETE');
+  }
+
   /**
    * "Not open in LFX". The link is the service's `fallback_url` when it sent one, else the event's own registration (Cvent) page from the
    * warehouse. Best effort: with no link the page still says it is not open. Never throws for an event the service does not know.
@@ -146,7 +153,7 @@ export class EventServiceRegistrationService {
     return resolution.value.eventUid;
   }
 
-  private async call<T>(req: Request, path: string, method: 'GET' | 'POST', data?: unknown, headers?: Record<string, string>): Promise<T> {
+  private async call<T>(req: Request, path: string, method: 'GET' | 'POST' | 'DELETE', data?: unknown, headers?: Record<string, string>): Promise<T> {
     try {
       return await this.proxy.proxyRequest<T>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, method, undefined, data, headers);
     } catch (error) {

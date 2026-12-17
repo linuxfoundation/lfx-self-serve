@@ -100,6 +100,34 @@ describe('EventServiceRegistrationService', () => {
     }
   });
 
+  it('passes the uid and can_cancel of a registration made in LFX, and offers no cancel without a uid', async () => {
+    let { service } = make({
+      '/events/uid-1/settings': { native_registration: true, registration_lookup: true },
+      '/events/uid-1/registration': { status: 'Accepted', confirmation_number: 'ABC123', event_name: 'Summit', registration_uid: 'reg-1', can_cancel: true },
+    });
+    expect(await service.getPageState(req, 'summit')).toMatchObject({ kind: 'registered', registrationUid: 'reg-1', canCancel: true });
+
+    ({ service } = make({
+      '/events/uid-1/settings': { native_registration: true, registration_lookup: true },
+      '/events/uid-1/registration': { status: 'Accepted', confirmation_number: 'ABC123', event_name: 'Summit', registration_uid: 'reg-1' },
+    }));
+    expect(await service.getPageState(req, 'summit')).toMatchObject({ registrationUid: 'reg-1', canCancel: false });
+
+    ({ service } = make({
+      '/events/uid-1/settings': { native_registration: true, registration_lookup: true },
+      '/events/uid-1/registration': { status: 'Accepted', confirmation_number: 'ABC123', event_name: 'Summit', can_cancel: true },
+    }));
+    const state = await service.getPageState(req, 'summit');
+    expect(state).not.toHaveProperty('registrationUid');
+    expect(state).not.toHaveProperty('canCancel');
+  });
+
+  it('cancels with DELETE /registrations/{uid}, the uid encoded', async () => {
+    const { service, proxyRequest } = make({ '/registrations/reg-1': { registration_uid: 'reg-1', status: 'cancelled', next_action: 'none' } });
+    expect(await service.cancel(req, 'reg-1')).toMatchObject({ status: 'cancelled' });
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/registrations/reg-1', 'DELETE', undefined, undefined, undefined);
+  });
+
   it('sends the Idempotency-Key header and the service body shape on register', async () => {
     const { service, proxyRequest } = make({ '/events/uid-1/registrations': { registration_uid: 'r', status: 'confirmed', next_action: 'none' } });
     await service.register(req, 's', 'key-1234567890123456', { registrationTypeId: 't', admissionItemId: 'a', formRevision: 'r1', answers: [] });

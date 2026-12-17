@@ -3,12 +3,13 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const service = vi.hoisted(() => ({ getPageState: vi.fn(), register: vi.fn(), getStatus: vi.fn() }));
+const service = vi.hoisted(() => ({ getPageState: vi.fn(), register: vi.fn(), getStatus: vi.fn(), cancel: vi.fn() }));
 vi.mock('../services/event-service-registration.service', () => ({
   EventServiceRegistrationService: class {
     public getPageState = service.getPageState;
     public register = service.register;
     public getStatus = service.getStatus;
+    public cancel = service.cancel;
   },
 }));
 const flag = vi.hoisted(() => ({ enabled: true }));
@@ -104,6 +105,50 @@ describe('EventServiceRegistrationController', () => {
     expect(c.next).toHaveBeenCalled();
   });
 
+  describe('cancel', () => {
+    const UID = '0b9f6a1e-4c1d-4e0a-9d7e-333333333333';
+
+    it('answers 200 once cancelled and 202 while Cvent does not show it yet', async () => {
+      service.cancel.mockResolvedValueOnce({ registration_uid: UID, status: 'cancelled', next_action: 'none' });
+      let c = call({ params: { registrationUid: UID } });
+      await controller.cancel(c.req, c.res as never, c.next);
+      expect(service.cancel).toHaveBeenCalledWith(c.req, UID);
+      expect(c.res.status).toHaveBeenCalledWith(200);
+      expect(c.res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+
+      service.cancel.mockResolvedValueOnce({ registration_uid: UID, status: 'confirmed', next_action: 'check_status' });
+      c = call({ params: { registrationUid: UID } });
+      await controller.cancel(c.req, c.res as never, c.next);
+      expect(c.res.status).toHaveBeenCalledWith(202);
+    });
+
+    it('rejects a malformed registration id, and is 404 without the event-registration flag, before calling the service', async () => {
+      let c = call({ params: { registrationUid: 'bad id!' } });
+      await controller.cancel(c.req, c.res as never, c.next);
+      expect(c.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+
+      flag.enabled = false;
+      c = call({ params: { registrationUid: UID } });
+      await controller.cancel(c.req, c.res as never, c.next);
+      expect(c.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
+      expect(service.cancel).not.toHaveBeenCalled();
+    });
+
+    it('keeps the service code and fallback_url of a refusal, so the page can send the person to the event site', async () => {
+      service.cancel.mockRejectedValueOnce(
+        new MicroserviceError('conflict', 409, 'CONFLICT', {
+          errorBody: { code: 'cancel_in_cvent', message: 'internal', fallback_url: 'https://cvent.example/e' },
+        })
+      );
+      const c = call({ params: { registrationUid: UID } });
+      await controller.cancel(c.req, c.res as never, c.next);
+      expect(c.res.status).toHaveBeenCalledWith(409);
+      const sent = c.res.json.mock.calls[0][0];
+      expect(sent).toMatchObject({ code: 'cancel_in_cvent', fallback_url: 'https://cvent.example/e' });
+      expect(JSON.stringify(sent)).not.toContain('internal');
+    });
+  });
+
   describe('while impersonating', () => {
     it('setup never carries the confirmation number of an already-registered target', async () => {
       service.getPageState.mockResolvedValueOnce({ kind: 'registered', eventName: 'Summit', ticketName: 'General', confirmationNumber: 'CONF-1' });
@@ -113,6 +158,19 @@ describe('EventServiceRegistrationController', () => {
       expect(sent).toMatchObject({ kind: 'registered', eventName: 'Summit' });
       expect(sent.confirmationNumber).toBe('');
       expect(JSON.stringify(sent)).not.toContain('CONF-1');
+    });
+
+    it('setup never offers cancelling the target’s registration', async () => {
+      service.getPageState.mockResolvedValueOnce({
+        kind: 'registered',
+        eventName: 'Summit',
+        confirmationNumber: 'CONF-1',
+        registrationUid: 'r1',
+        canCancel: true,
+      });
+      const c = call({ impersonating: true });
+      await controller.getSetup(c.req, c.res as never, c.next);
+      expect(c.res.json.mock.calls[0][0].canCancel).toBe(false);
     });
 
     it('status never carries the confirmation number', async () => {
