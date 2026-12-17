@@ -205,7 +205,7 @@ export class ContributorsComponent {
     initialValue: this.filterForm.controls.employment.value,
   });
   // The maintainers filter refetches too (the BFF keeps people holding a maintainer role), undebounced like the range (lfx-self-serve#7359).
-  private readonly maintainers: Signal<OrgMaintainersFilter> = toSignal(this.filterForm.controls.maintainers.valueChanges, {
+  protected readonly maintainers: Signal<OrgMaintainersFilter> = toSignal(this.filterForm.controls.maintainers.valueChanges, {
     initialValue: this.filterForm.controls.maintainers.value,
   });
   // The team members filter refetches too (the BFF drops CDP team members), undebounced like the range.
@@ -355,6 +355,12 @@ export class ContributorsComponent {
       .subscribe((employment) => {
         if (employment !== this.filterForm.controls.employment.value) this.filterForm.controls.employment.setValue(employment);
       });
+  }
+
+  /** The Maintainer roles tile narrows the list to people holding those roles (lfx-self-serve#7359); a no-op when the roles are unavailable. */
+  protected showMaintainersOnly(): void {
+    if (this.maintainerRolesUnavailable()) return;
+    this.filterForm.controls.maintainers.setValue('only');
   }
 
   protected onSort(column: OrgContributorSortColumn): void {

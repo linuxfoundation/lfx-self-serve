@@ -397,6 +397,26 @@ describe('ContributorsComponent — commit filters (lfx-self-serve#4164)', () =>
     expect(TestBed.inject(Router).url).toBe('/?tab=contributors');
   });
 
+  it('sets the maintainers filter, and the URL, when the Maintainer roles tile is clicked', async () => {
+    await mount('/?tab=contributors');
+
+    (el().querySelector('[data-testid="org-people-contributors-stat-maintainers"]') as HTMLElement).click();
+    await settle();
+
+    expect(form().getRawValue()).toMatchObject({ maintainers: 'only' });
+    expect(getContributors).toHaveBeenLastCalledWith(ORG, '730d', DEFAULT_ORG_COMMIT_FILTERS, 'all', 'exclude', 'insights', 'only');
+    expect(TestBed.inject(Router).url).toBe('/?tab=contributors&maintainers=only');
+  });
+
+  it('does not set the filter from the tile info button', async () => {
+    await mount('/?tab=contributors');
+
+    (el().querySelector('[data-testid="org-people-contributors-stat-maintainers-info"]') as HTMLElement).click();
+    await settle();
+
+    expect(form().getRawValue()).toMatchObject({ maintainers: 'all' });
+  });
+
   it('clears the maintainers filter with Clear filters', async () => {
     await mount('/?tab=contributors&maintainers=only');
     (el().querySelector('[data-testid="org-people-contributors-clear-filters"]') as HTMLButtonElement).click();
