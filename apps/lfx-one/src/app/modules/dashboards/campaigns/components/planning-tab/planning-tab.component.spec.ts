@@ -792,7 +792,7 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(campaignService.loadBrief).toHaveBeenLastCalledWith(generated, 'foundation-a', 'paid-marketing', '');
       expect(savedBrief()?.eventDetails.slug).toBe(generated);
       const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
-      expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+      expect(banner?.textContent).toContain('its platforms are added to the saved brief');
 
       // Open to edit acts on it from the review step.
       const component = fixture.componentInstance as unknown as Generating;
@@ -824,7 +824,7 @@ describe('PlanningTabComponent brief read-back', () => {
 
       expect(savedBrief()?.eventDetails.slug).toBe(generated);
       const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
-      expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+      expect(banner?.textContent).toContain('its platforms are added to the saved brief');
     });
 
     it('does not claim an offer under another slug blocks the save', async () => {
@@ -914,7 +914,7 @@ describe('PlanningTabComponent brief read-back', () => {
 
       expect(savedBrief()?.eventDetails.slug).toBe(generated);
       const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
-      expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+      expect(banner?.textContent).toContain('its platforms are added to the saved brief');
     });
 
     describe('a brief the year guess found under the generated slug', () => {
@@ -955,15 +955,37 @@ describe('PlanningTabComponent brief read-back', () => {
         expect(live?.textContent).toContain('A saved brief was found for');
       });
 
-      it('says the generated brief cannot be saved over it when someone else owns it', async () => {
+      it('says Proceed adds this brief to it when someone else owns it (#7313)', async () => {
         // The usual #5492 path: the year guess finds the stored edition before Generate is pressed.
         await foundBeforeGenerating(loadedUnderGenerated);
 
         const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
-        expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+        expect(banner?.textContent).toContain('its platforms are added to the saved brief');
         const live = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]') as HTMLElement | null;
         expect(live?.textContent).toContain('A saved brief was found for');
-        expect(live?.textContent).toContain("The generated brief can't be saved over it as it is.");
+        expect(live?.textContent).toContain("Proceeding adds this brief's platforms to it.");
+      });
+
+      // The rule is table-tested in campaign-brief-merge.utils.spec.ts (`briefCombinedWithSaved`); this pins the wiring
+      // (#7313): the offer under the generated slug in, the combined brief out on Proceed.
+      it('hands Implement the saved platforms with the generated one on Proceed', async () => {
+        await foundBeforeGenerating({
+          ...loadedUnderGenerated,
+          brief: {
+            ...exampleBrief,
+            eventDetails: { ...exampleBrief.eventDetails, slug: generated },
+            keywords: [],
+            selectedPlatforms: ['linkedin-ads'],
+            structuredCopy: { linkedin_sponsored: { introText: 'Saved' } },
+          } as unknown as CampaignBriefOutput,
+        });
+        const proceeded: CampaignBriefOutput[] = [];
+        fixture.componentInstance.proceedToImplementation.subscribe((b) => proceeded.push(b));
+        (fixture.componentInstance as unknown as { onProceedToImplementation(): void }).onProceedToImplementation();
+
+        expect(proceeded).toHaveLength(1);
+        expect(proceeded[0].selectedPlatforms).toEqual(['linkedin-ads', 'google-ads']);
+        expect(proceeded[0].structuredCopy).toHaveProperty('linkedin_sponsored');
       });
 
       it('does not claim it blocks the save when this session owns it, as after a Proceed', async () => {

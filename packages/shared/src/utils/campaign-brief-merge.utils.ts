@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { CAMPAIGN_BRIEF_COPY_KEY_PLATFORM, CAMPAIGN_BRIEF_TYPED_COPY, CAMPAIGN_PLATFORMS } from '../constants/campaign.constants';
-import type { CampaignBriefMergeRefusal, CampaignBriefMergeRequest, CampaignBriefOutput, CampaignPlatform } from '../interfaces/campaign.interface';
+import type {
+  CampaignBriefMergeRefusal,
+  CampaignBriefMergeRequest,
+  CampaignBriefOutput,
+  CampaignBriefPersistResult,
+  CampaignPlatform,
+} from '../interfaces/campaign.interface';
 
 /**
  * One paid brief per event, with platforms as sections inside it (#7313).
@@ -331,4 +337,67 @@ export function parseBriefMergeQuery(
   if (take.some((platform) => !planned.includes(platform))) return 'invalid';
   if ((brief.deliveryType ?? 'paid-marketing') !== 'paid-marketing') return 'invalid';
   return { take, replace, eventFields };
+}
+
+/**
+ * The merge a paid brief's save asks for (#7313), or `null` for an ordinary save. One paid brief per event holds every
+ * platform as a section, so a save adds the brief's platforms to whatever is stored and never removes one: a platform
+ * unticked while editing stays saved, only hidden.
+ *
+ * - The caller's own current brief (`known` names it with a validator): its platforms are the ones it was shown and
+ *   edited, so they replace their saved sections, and its event fields are taken.
+ * - Anyone else: its platforms are added, a platform the saved brief already covers comes back as `platform-exists`
+ *   for the user to confirm, and the saved event fields are kept. With no stored brief the BFF creates one.
+ * - `null` for a brief that is not paid (email briefs have no platform sections), one with no platforms, and a save the
+ *   user already allowed to replace whatever is stored (`absence: 'overwrite'`): that save keeps its replace.
+ */
+export function briefSaveMergeRequest(
+  brief: Pick<CampaignBriefOutput, 'deliveryType' | 'selectedPlatforms'>,
+  known: { id: string; etag: string | null; absence?: 'overwrite' | 'unknown' } | null
+): CampaignBriefMergeRequest | null {
+  if (known?.absence === 'overwrite') return null;
+  return mergeRequestFor(brief, known !== null && known.id !== '' && known.etag !== null);
+}
+
+/**
+ * The brief the Plan tab hands to Implement at Proceed (#7313): `generated` combined with the event's saved brief by
+ * the same merge the save will ask for (`briefSaveMergeRequest`), so Implement opens on every platform the brief holds
+ * and splits the event's total across all of them. `owned` is whether this session saved `saved` itself.
+ *
+ * `generated` as it is when there is nothing to combine: not a paid brief, no platforms, a merge the BFF would refuse
+ * (`briefMergeRefusal`), or, for a brief this session does not own, a platform the saved brief already covers. That
+ * save comes back as `platform-exists` for the user to confirm, and Implement keeps showing what was generated.
+ */
+export function briefCombinedWithSaved(saved: CampaignBriefOutput, generated: CampaignBriefOutput, owned: boolean): CampaignBriefOutput {
+  if ((saved.deliveryType ?? 'paid-marketing') !== 'paid-marketing') return generated;
+  const request = mergeRequestFor(generated, owned);
+  if (request === null || briefMergeRefusal(saved, generated, request, owned) !== null) return generated;
+  if (!owned && briefPlatformOverlap(saved, generated, request.take).length > 0) return generated;
+  return mergeBriefPlatforms(saved, generated, request);
+}
+
+/** The merge for a paid brief's platforms: an owner's replaces its own sections and takes its event fields; anyone else's adds. */
+function mergeRequestFor(brief: Pick<CampaignBriefOutput, 'deliveryType' | 'selectedPlatforms'>, owned: boolean): CampaignBriefMergeRequest | null {
+  if ((brief.deliveryType ?? 'paid-marketing') !== 'paid-marketing') return null;
+  const take = [...new Set(brief.selectedPlatforms ?? [])].filter((id) => CAMPAIGN_PLATFORMS.some((platform) => platform.id === id));
+  if (take.length === 0) return null;
+  return owned ? { take, replace: [...take], eventFields: 'incoming' } : { take, replace: [], eventFields: 'base' };
+}
+
+/**
+ * The brief a save leaves on screen (#7313): the merged brief when a merge wrote one, since the row now holds every
+ * platform's section and the Implement tab splits the event's total across all of them; otherwise the brief sent.
+ * The caller adopts it before treating the saved row's id as its own.
+ */
+export function briefAfterSave(sent: CampaignBriefOutput, result: Pick<CampaignBriefPersistResult, 'conflict' | 'mergedBrief'>): CampaignBriefOutput {
+  return result.conflict === undefined && result.mergedBrief !== undefined ? result.mergedBrief : sent;
+}
+
+/**
+ * Whether a refused paid save leaves "Replace saved brief" as the way out (#7313): another brief is saved for the event
+ * (`unowned-brief-exists`), or the merge found platforms that brief already holds (`platform-exists`). Proceeding with
+ * the same brief is refused again on both, so Edit brief is not offered there either.
+ */
+export function briefRefusalOffersReplace(conflict: CampaignBriefPersistResult['conflict']): boolean {
+  return conflict === 'unowned-brief-exists' || conflict === 'platform-exists';
 }

@@ -493,6 +493,7 @@ import type {
   GoogleSearchKeywordGroups,
 } from '@lfx-one/shared/interfaces';
 import {
+  briefRefusalOffersReplace,
   campaignBiddingError,
   campaignBiddingPayload,
   campaignBudgetOverview,
@@ -2015,23 +2016,23 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly canEditBrief = computed(() => this.step() !== 'creating');
 
   /**
-   * Whether Edit brief is offered at all (#4983). Not on the `unowned-brief-exists` refusal: the brief
-   * here was refused because another brief is saved for the event, so editing THIS one and proceeding
-   * is refused again. Open to edit and Replace saved brief, in the banner, are the ways out there.
+   * Whether Edit brief is offered at all (#4983). Not on a refusal `briefRefusalOffersReplace` names: the brief here was
+   * refused because the event's saved brief holds it or its platforms (#7313), so editing THIS one and proceeding is
+   * refused again. Open to edit and Replace saved brief, in the banner, are the ways out there.
    */
   protected readonly showEditBrief = computed(
-    () => this.briefData() !== null && !(this.briefPersistence().status === 'error' && this.briefPersistence().conflict === 'unowned-brief-exists')
+    () => this.briefData() !== null && !(this.briefPersistence().status === 'error' && briefRefusalOffersReplace(this.briefPersistence().conflict))
   );
 
   /**
    * Whether the save banner offers "Replace saved brief".
    *
-   * Only on `unowned-brief-exists`: that is the one refusal Retry cannot clear, and Restore or Open
-   * to edit (#4983) escape it only by discarding this brief. Hidden while a save is in flight, so a
-   * second click cannot queue a second replace behind the first.
+   * Only on the refusals `briefRefusalOffersReplace` names (another brief saved for the event, or platforms it already
+   * holds, #7313): Retry cannot clear them, and Restore or Open to edit (#4983) escape them only by discarding this
+   * brief. Hidden while a save is in flight, so a second click cannot queue a second replace behind the first.
    */
   protected readonly canReplaceSavedBrief = computed(
-    () => this.briefPersistence().status === 'error' && this.briefPersistence().conflict === 'unowned-brief-exists' && !this.briefSaveInFlight()
+    () => this.briefPersistence().status === 'error' && briefRefusalOffersReplace(this.briefPersistence().conflict) && !this.briefSaveInFlight()
   );
 
   /**

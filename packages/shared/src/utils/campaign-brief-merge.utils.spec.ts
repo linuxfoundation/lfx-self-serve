@@ -5,10 +5,14 @@ import { describe, expect, it } from 'vitest';
 
 import type { CampaignBriefOutput, CampaignEventDetails, CampaignKeyword, CampaignPlatform, RedditBriefCopy } from '../interfaces/campaign.interface';
 import {
+  briefAfterSave,
+  briefCombinedWithSaved,
   briefCoversPlatform,
   briefMergeRefusal,
   briefPlatformOverlap,
+  briefRefusalOffersReplace,
   flatBriefCopy,
+  briefSaveMergeRequest,
   mergeBriefPlatforms,
   parseBriefMergeQuery,
 } from './campaign-brief-merge.utils';
@@ -332,5 +336,90 @@ describe('parseBriefMergeQuery', () => {
     ['copy that is not an object', { keywords: [], structuredCopy: 'text' }],
   ])('refuses a brief with %s', (_label, fields) => {
     expect(parseBriefMergeQuery({ merge_take: 'reddit-ads' }, { selectedPlatforms: ['reddit-ads'], ...fields })).toBe('invalid');
+  });
+});
+
+describe('briefSaveMergeRequest (#7313)', () => {
+  const paid = { deliveryType: 'paid-marketing' as const, selectedPlatforms: ['google-ads', 'reddit-ads'] as CampaignPlatform[] };
+
+  it.each<[string, Parameters<typeof briefSaveMergeRequest>[0], Parameters<typeof briefSaveMergeRequest>[1], ReturnType<typeof briefSaveMergeRequest>]>([
+    ['adds its platforms for a caller who does not hold the saved brief', paid, null, { take: ['google-ads', 'reddit-ads'], replace: [], eventFields: 'base' }],
+    [
+      'replaces its own sections for the current owner',
+      paid,
+      { id: 'b1', etag: '"3"' },
+      { take: ['google-ads', 'reddit-ads'], replace: ['google-ads', 'reddit-ads'], eventFields: 'incoming' },
+    ],
+    [
+      'treats an owner with no validator as anyone else',
+      paid,
+      { id: 'b1', etag: null, absence: 'unknown' },
+      { take: ['google-ads', 'reddit-ads'], replace: [], eventFields: 'base' },
+    ],
+    ['keeps a save allowed to replace the stored brief a replace', paid, { id: 'b1', etag: null, absence: 'overwrite' }, null],
+    ['is an ordinary save for an email brief', { deliveryType: 'email', selectedPlatforms: [] }, null, null],
+    ['is an ordinary save with no platforms', { deliveryType: 'paid-marketing' }, null, null],
+    [
+      'treats a brief with no delivery type as paid, without repeats',
+      { selectedPlatforms: ['meta-ads', 'meta-ads'] },
+      null,
+      { take: ['meta-ads'], replace: [], eventFields: 'base' },
+    ],
+  ])('%s', (_label, brief, known, expected) => {
+    expect(briefSaveMergeRequest(brief, known)).toEqual(expected);
+  });
+});
+
+describe('briefAfterSave (#7313)', () => {
+  const sent = { selectedPlatforms: ['reddit-ads'] } as CampaignBriefOutput;
+  const merged = { selectedPlatforms: ['google-ads', 'reddit-ads'] } as CampaignBriefOutput;
+
+  it.each<[string, Parameters<typeof briefAfterSave>[1], CampaignBriefOutput]>([
+    ['adopts the merged brief a merge wrote', { mergedBrief: merged }, merged],
+    ['keeps the sent brief after an ordinary save', {}, sent],
+    ['keeps the sent brief when the merge was refused', { conflict: 'platform-exists', mergedBrief: merged }, sent],
+  ])('%s', (_label, result, expected) => {
+    expect(briefAfterSave(sent, result)).toBe(expected);
+  });
+});
+
+describe('briefCombinedWithSaved (#7313)', () => {
+  it('opens Implement on the saved platforms and the added one, keeping the saved event fields', () => {
+    const combined = briefCombinedWithSaved(savedSearch(), generatedReddit(), false);
+    expect(combined.selectedPlatforms).toEqual(['google-ads', 'microsoft-ads', 'reddit-ads']);
+    expect(combined.totalBudget).toBe(5000);
+    expect(combined.structuredCopy).toHaveProperty('google_search');
+    expect(combined.structuredCopy).toHaveProperty('reddit_promoted');
+  });
+
+  it('takes an owner’s event fields and sections', () => {
+    const combined = briefCombinedWithSaved(savedSearch(), generatedReddit(), true);
+    expect([combined.totalBudget, combined.hsUtm]).toEqual([900, 'new-token']);
+    expect(combined.selectedPlatforms).toEqual(['google-ads', 'microsoft-ads', 'reddit-ads']);
+  });
+
+  it.each<[string, CampaignBriefOutput, CampaignBriefOutput]>([
+    [
+      'a platform the saved brief already covers, for the user to confirm',
+      savedSearch(),
+      brief({ selectedPlatforms: ['google-ads'], structuredCopy: { google_search: { headlines: ['new'] } } }),
+    ],
+    ['a different program, which the save refuses', savedSearch(), { ...generatedReddit(), programType: 'education' }],
+    ['a generated brief with no platforms', savedSearch(), brief({})],
+    ['an email brief', { ...savedSearch(), deliveryType: 'email' }, { ...generatedReddit(), deliveryType: 'email' }],
+  ])('hands over the generated brief as it is for %s', (_label, saved, generated) => {
+    expect(briefCombinedWithSaved(saved, generated, false)).toBe(generated);
+  });
+});
+
+describe('briefRefusalOffersReplace (#7313)', () => {
+  it.each<[Parameters<typeof briefRefusalOffersReplace>[0], boolean]>([
+    ['unowned-brief-exists', true],
+    ['platform-exists', true],
+    ['merge-refused', false],
+    ['stale-brief', false],
+    [undefined, false],
+  ])('%s: %s', (conflict, expected) => {
+    expect(briefRefusalOffersReplace(conflict)).toBe(expected);
   });
 });

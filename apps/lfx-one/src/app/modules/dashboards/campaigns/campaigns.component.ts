@@ -124,6 +124,8 @@ import type {
   NewsletterProgressStep,
 } from '@lfx-one/shared/interfaces';
 import {
+  briefAfterSave,
+  briefSaveMergeRequest,
   campaignEmailHeroImageFileError,
   canonicalHttpUrl,
   classifyEmailTemplate,
@@ -581,10 +583,10 @@ export class CampaignsComponent {
     // The `stale-brief` message already names the consequence; this one now does too.
     'unverified-validator':
       'This brief could not be saved safely because its last saved version is unconfirmed. Proceed again to replace whatever is currently saved.',
-    // Merge saves (#7313). No caller sends one yet; the Plan tab's confirm for `platform-exists` comes with the screen
-    // that sends merge saves, and these are the banner wording until then and for any refusal that reaches it.
+    // Merge saves (#7313): a Proceed adds its platforms to the event's saved brief, and one it already holds is not saved
+    // over unconfirmed. Replace saved brief, in the banner, writes over the whole brief (`briefRefusalOffersReplace`).
     'platform-exists':
-      'The saved brief for this event already has these platforms, so the new copy was not saved over them. Confirm replacing them from the Plan tab.',
+      'The saved brief for this event already has these platforms, so the new copy was not saved over them. Open the saved brief from the Plan tab to edit them, or replace the saved brief with this one.',
     'merge-refused':
       'This brief could not be added to the saved brief for this event. Open the saved brief from the Plan tab to see what it holds now, then try again.',
   };
@@ -6710,7 +6712,8 @@ export class CampaignsComponent {
             });
             this.savedBriefRefreshToken.update((token) => token + 1);
           }
-          this.persistBrief(brief);
+          // A full replace, not a merge: this is the one action that writes over every saved platform (#7313).
+          this.persistBrief(brief, 'replace');
         },
         error: (err: unknown) => {
           console.error('[campaigns] Failed to read the saved brief to replace it', err);
@@ -8889,7 +8892,7 @@ export class CampaignsComponent {
    * The chain is per-component and never awaited by the caller, so this stays background work.
    * `.catch()` on each link keeps one failed save from poisoning the chain for the next.
    */
-  private persistBrief(brief: CampaignBriefOutput): void {
+  private persistBrief(brief: CampaignBriefOutput, mode: 'merge' | 'replace' = 'merge'): void {
     const generation = ++this.briefPersistenceGeneration;
     // NOT incremented — a save does not discard what the page owns. Captured so the response can
     // tell "nothing was discarded during this request" from "a sibling save queued behind it".
@@ -8981,8 +8984,18 @@ export class CampaignsComponent {
       // `allowFallback` says the caller has no validator BY CHOICE — see `knownBriefIds` for the
       // reasons that earn `absence: 'overwrite'`. Without it, an absent validator means
       // "unknown", and the server refuses rather than substituting one it read itself.
-      return firstValueFrom(this.campaignService.persistBrief(brief, projectSlug, known?.id ?? null, known?.etag ?? null, known?.absence === 'overwrite')).then(
+      // Every Proceed merges into the event's one paid brief (#7313): its platforms are added, a saved one is never
+      // removed, and only Replace saved brief writes over the whole row (`briefSaveMergeRequest`).
+      const merge = mode === 'merge' ? briefSaveMergeRequest(brief, known) : null;
+      return firstValueFrom(
+        this.campaignService.persistBrief(brief, projectSlug, known?.id ?? null, known?.etag ?? null, known?.absence === 'overwrite', merge)
+      ).then(
         (result) => {
+          // A merge that wrote returns the row as it now is. Adopted before its id is recorded as ours, and only while
+          // this save's brief is still the one on Implement: a session that kept a stale view of the other platforms
+          // would write them back on its next save as their owner (`CampaignBriefPersistResult.mergedBrief`).
+          const adopted = briefAfterSave(brief, result);
+          const adoptable = adopted === brief || (generation === this.briefPersistenceGeneration && this.briefOutput() === brief);
           // Latched BEFORE the generation check, unlike everything below it. The check exists to
           // stop a superseded save writing brief-specific state — a `saved` status and a
           // `briefId` — over a brief the page no longer holds. `enabled` is not brief-specific:
@@ -9034,7 +9047,7 @@ export class CampaignsComponent {
           // `brief_id`, found the row, and was permanently refused as unowned — the same
           // stranding the create reconciliation exists to prevent, reached by a different door.
           const wroteTheRow = result.conflict === undefined || result.conflict === 'superseded-after-write';
-          if (ownershipAtSend === this.ownershipGeneration && result.enabled && wroteTheRow && result.briefId !== '' && ownershipKey !== null) {
+          if (ownershipAtSend === this.ownershipGeneration && result.enabled && wroteTheRow && adoptable && result.briefId !== '' && ownershipKey !== null) {
             // The ETag goes with the id: it is this caller's LAST-SEEN version, and sending it
             // on the next save is what makes the If-Match a real precondition rather than a
             // header the save re-derives from its own read.
@@ -9058,9 +9071,13 @@ export class CampaignsComponent {
           }
 
           if (generation !== this.briefPersistenceGeneration) return;
+          if (adopted !== brief && adoptable) {
+            // Implement reseeds from it and re-applies its draft over it, so the operator's edits stay (#7313).
+            this.briefOutput.set(adopted);
+          }
           // The row now holds exactly the bytes on Implement (Replace saved brief included), so the
           // epoch an earlier read or replace bumped no longer means "newer than Implement" (#4983).
-          if (result.enabled && wroteTheRow && ownershipKey !== null && this.briefOutput() === brief) {
+          if (result.enabled && wroteTheRow && ownershipKey !== null && this.briefOutput() === adopted) {
             this.briefOutputEpoch = this.ownershipEpochs.get(ownershipKey) ?? 0;
           }
           if (!result.enabled) {

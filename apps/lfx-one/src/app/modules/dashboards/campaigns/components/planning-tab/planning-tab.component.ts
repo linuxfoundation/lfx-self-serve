@@ -42,6 +42,7 @@ import {
   CAMPAIGN_NEWSLETTER_PROGRESS_LABELS,
 } from '@lfx-one/shared/constants';
 import {
+  briefCombinedWithSaved,
   briefSlugYearCandidates,
   campaignBriefIsEarlierEdition,
   campaignBriefIsOtherEdition,
@@ -1039,7 +1040,11 @@ export class PlanningTabComponent implements OnInit {
     if (this.step() !== 'review' || this.editingExistingBrief()) return '';
     if (this.savedBrief() === null) return this.savedBriefWarningBlocksSave() ? (this.savedBriefWarning() ?? '') : '';
     const announcement = this.savedBriefAnnouncement();
-    return this.savedBriefBlocksSave() ? `${announcement} The generated brief can't be saved over it as it is.` : announcement;
+    if (!this.savedBriefBlocksSave()) return announcement;
+    // A paid brief is merged into it (#7313); an email brief still can't be saved over it.
+    return this.isEmailLike()
+      ? `${announcement} The generated brief can't be saved over it as it is.`
+      : `${announcement} Proceeding adds this brief's platforms to it.`;
   });
 
   /** The id of the brief `savedBrief` holds. Kept in step with it; see `applySavedBrief`. */
@@ -2389,7 +2394,7 @@ export class PlanningTabComponent implements OnInit {
       // paid — and an email brief saved that way is unopenable from the surface that wrote it.
       deliveryType: this.deliveryType(),
     };
-    this.proceedToImplementation.emit(this.editBase === null ? built : this.briefOverEditBase(this.editBase, built));
+    this.proceedToImplementation.emit(this.editBase === null ? this.briefWithSavedPlatforms(built) : this.briefOverEditBase(this.editBase, built));
   }
 
   protected copyToClipboard(): void {
@@ -2997,6 +3002,19 @@ export class PlanningTabComponent implements OnInit {
     const yearBefore = this.editionYear();
     this.recordSavedBrief(result, readAt, matchedSlug);
     this.rematchEditionMatch(yearBefore);
+  }
+
+  /**
+   * A generated brief combined with the event's saved brief (#7313, `briefCombinedWithSaved`): the save merges its
+   * platforms into that brief, so Implement opens on every platform the brief holds and splits the event's total across
+   * all of them. Only for the brief stored under this brief's own slug, the one the parent's save merges into.
+   */
+  private briefWithSavedPlatforms(built: CampaignBriefOutput): CampaignBriefOutput {
+    const saved = this.savedBrief();
+    const slug = built.eventDetails.slug ?? '';
+    if (saved === null || slug === '' || this.savedBriefSlug() !== slug) return built;
+    const briefId = this.savedBriefIdSignal();
+    return briefCombinedWithSaved(saved, built, briefId !== null && this.ownedBriefIds().has(briefId));
   }
 
   /** `applySavedBrief` without the edition match. */
