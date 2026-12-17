@@ -70,6 +70,7 @@ import {
   parseToInt,
   resolveRsvpOccurrenceId,
   selectApplicableRsvp,
+  selectPreviousRsvp,
   selectPrimaryPastMeetingSummary,
   votePermalinkPath,
 } from '@lfx-one/shared/utils';
@@ -811,6 +812,7 @@ export class UserService {
         const currentRsvps = filterStaleRsvps(meetingRsvps, occurrenceId, meeting.response_resets);
         const candidates = meeting.recurrence && !occurrenceId ? currentRsvps.filter((rsvp) => rsvp.scope === 'all') : currentRsvps;
         meeting.my_rsvp = selectApplicableRsvp(occurrenceId, candidates) ?? selectApplicableRsvp(undefined, currentRsvps);
+        meeting.my_previous_rsvp = meeting.my_rsvp ? null : selectPreviousRsvp(occurrenceId, meetingRsvps, meeting.response_resets);
       }
     } catch (error) {
       logger.warning(req, operation, 'RSVP enrichment failed, continuing without my_rsvp', { err: error });

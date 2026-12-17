@@ -22,6 +22,7 @@ import { RsvpScopeModalComponent } from '@app/modules/meetings/components/rsvp-s
 import { Meeting, MeetingRsvp, MeetingRsvpSubmitError, RsvpResponse, RsvpScope, User } from '@lfx-one/shared/interfaces';
 import {
   formatMeetingOccurrenceLabel,
+  getPreviousRsvpHint,
   isMeetingInviteResponsesEnabled,
   isSameOccurrenceId,
   occurrenceIdToMs,
@@ -98,6 +99,7 @@ export class RsvpButtonGroupComponent {
     const response = this.selectedResponse();
     return response ? this.formatResponse(response) : null;
   });
+  public readonly previousHint: Signal<string> = computed(() => (this.selectedResponse() ? '' : getPreviousRsvpHint(this.meeting().my_previous_rsvp)));
   public readonly responseSaved: Signal<boolean> = computed(() => !!this.confirmedRsvp() && this.currentRsvp() === this.confirmedRsvp());
   public readonly responseScopeLabel: Signal<string | null> = this.initializeResponseScopeLabel();
   public readonly inviteResponsesEnabled: Signal<boolean> = computed(() => isMeetingInviteResponsesEnabled(this.meeting()));

@@ -230,7 +230,7 @@ export interface MeetingOrganizerChipModel {
 }
 
 /** Visible status wording for a guest row. `Invite declined` is a calendar/Zoom invite decline, not an RSVP. */
-export type RegistrantStatusLabel = 'Accepted' | 'Declined' | 'Invite declined' | 'Maybe' | 'Pending';
+export type RegistrantStatusLabel = 'Accepted' | 'Declined' | 'Invite declined' | 'Maybe' | 'Pending' | 'Needs reconfirmation';
 
 /** Role label a guest carries in the guest panel: a listed organizer, a Meeting Host who isn't one, or neither. */
 export type MeetingGuestRole = 'organizer' | 'host' | null;
@@ -460,6 +460,9 @@ export interface Meeting {
    * Null confirms no response; undefined means enrichment was unavailable (or another endpoint).
    * A date-scoped response may not apply to the meeting's current/next occurrence. */
   my_rsvp?: MeetingRsvp | null;
+  /** The viewer's latest answer for the shown date that a schedule change has since made stale. Set only when `my_rsvp` is
+   * null, so the UI can say the answer needs reconfirmation and what it was. */
+  my_previous_rsvp?: MeetingRsvp | null;
   /** Effective viewer's active registration UIDs, enriched by /api/user/meetings only.
    * An empty array confirms no active registration; undefined means enrichment was unavailable. */
   my_registrant_ids?: string[];
@@ -762,6 +765,8 @@ export interface MeetingRegistrant {
   attended: boolean | null;
   /** Registrant's RSVP (only included when include_rsvp=true) */
   rsvp?: MeetingRsvp | null;
+  /** The registrant's latest answer for the requested date that a schedule change has since made stale; set only when `rsvp` is null. */
+  previous_rsvp?: MeetingRsvp | null;
 }
 
 /**
@@ -2146,9 +2151,12 @@ export interface RsvpCounts {
 export interface MeetingResponseReset {
   /** First date covered, as an occurrence id (Unix seconds; milliseconds are accepted) */
   from_occurrence_id: string;
+  /** SEQUENCE of the updated invite that asked guests to confirm again. A response counts only if it answered an invite
+   * with at least this SEQUENCE. Absent on resets recorded before sequences were tracked, which fall back to `reset_at`. */
+  ics_sequence?: number;
   /** When true only `from_occurrence_id` is covered; otherwise that date and every later one */
   single_occurrence?: boolean;
-  /** RFC3339 time the reset was recorded */
+  /** RFC3339 time the reset was recorded; only used to judge resets that carry no `ics_sequence` */
   reset_at: string;
 }
 
@@ -2181,6 +2189,8 @@ export interface MeetingRsvp {
   updated_at?: string;
   /** Timestamp of the RSVP response */
   response_date?: string;
+  /** SEQUENCE of the invite this response answered; absent when unknown (older records, or a reply that did not say) */
+  ics_sequence?: number | null;
 }
 
 /**
@@ -2257,6 +2267,8 @@ export interface ITXMeetingResponseResult {
   created_at: string;
   /** Last update timestamp */
   updated_at: string;
+  /** SEQUENCE of the invite the response answers; absent when unknown */
+  ics_sequence?: number;
 }
 
 // ============================================================================

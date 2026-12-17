@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { MeetingRegistrant, MeetingResponseReset, MeetingRsvp } from '@lfx-one/shared/interfaces';
-import { selectApplicableRsvp } from '@lfx-one/shared/utils';
+import { selectApplicableRsvp, selectPreviousRsvp } from '@lfx-one/shared/utils';
 
 /**
  * Filters RSVPs down to those belonging to a currently-active registrant.
@@ -43,7 +43,7 @@ export function attachRsvpsToRegistrants<T extends MeetingRegistrant>(
   occurrenceId?: string,
   allDatesOnly: boolean = false,
   responseResets: MeetingResponseReset[] = []
-): (T & { rsvp: MeetingRsvp | null })[] {
+): (T & { rsvp: MeetingRsvp | null; previous_rsvp: MeetingRsvp | null })[] {
   const rsvpsByRegistrant = new Map<string, MeetingRsvp[]>();
   for (const rsvp of rsvps) {
     if (allDatesOnly && !occurrenceId && rsvp.scope !== 'all') continue;
@@ -57,8 +57,9 @@ export function attachRsvpsToRegistrants<T extends MeetingRegistrant>(
   return registrants.map((registrant) => {
     const registrantRsvps = rsvpsByRegistrant.get(registrant.uid);
     if (!registrantRsvps || registrantRsvps.length === 0) {
-      return { ...registrant, rsvp: null };
+      return { ...registrant, rsvp: null, previous_rsvp: null };
     }
-    return { ...registrant, rsvp: selectApplicableRsvp(occurrenceId, registrantRsvps, responseResets) };
+    const rsvp = selectApplicableRsvp(occurrenceId, registrantRsvps, responseResets);
+    return { ...registrant, rsvp, previous_rsvp: rsvp ? null : selectPreviousRsvp(occurrenceId, registrantRsvps, responseResets) };
   });
 }

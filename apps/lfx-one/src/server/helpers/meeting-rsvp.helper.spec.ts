@@ -95,4 +95,9 @@ describe('attachRsvpsToRegistrants — response resets', () => {
     expect(attachRsvpsToRegistrants(registrants, [answer], '1796947200', false, resets)[0].rsvp?.id).toBe('a');
     expect(attachRsvpsToRegistrants(registrants, [answer], '1797552000')[0].rsvp?.id).toBe('a');
   });
+
+  it('surfaces the stale answer as previous_rsvp, and nothing when the answer still applies', () => {
+    expect(attachRsvpsToRegistrants(registrants, [answer], '1797552000', false, resets)[0].previous_rsvp?.id).toBe('a');
+    expect(attachRsvpsToRegistrants(registrants, [answer], '1796947200', false, resets)[0].previous_rsvp).toBeNull();
+  });
 });
