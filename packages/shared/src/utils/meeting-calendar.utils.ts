@@ -145,6 +145,10 @@ function resolveMeetingOccurrences(meeting: Meeting | PastMeeting): MeetingOccur
  * {@link hasUpcomingOccurrenceEnded} already works around for the Upcoming list via this same field.
  * Without this, a series the list correctly shows as upcoming today renders no event at all on the
  * calendar, because `meetingToCalendarEvents` otherwise draws exclusively from `occurrences`.
+ *
+ * Skips synthesizing when `next_occurrence_start_time` names a date in `cancelled_occurrences`: upstream
+ * can report that field stale for a date the organizer just cancelled, and nothing else here re-checks it
+ * once it falls outside the resolved `occurrences`/expanded dates (which already filter cancelled dates out).
  */
 function buildMissingNextOccurrenceEvent(
   meeting: Meeting | PastMeeting,
@@ -161,6 +165,10 @@ function buildMissingNextOccurrenceEvent(
   }
   const alreadyCovered = existingEvents.some((event) => typeof event.start === 'string' && Date.parse(event.start) === nextStartMs);
   if (alreadyCovered) {
+    return null;
+  }
+  const nextOccurrenceId = Math.floor(nextStartMs / 1000).toString();
+  if (meeting.cancelled_occurrences?.includes(nextOccurrenceId)) {
     return null;
   }
 

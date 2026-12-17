@@ -170,6 +170,24 @@ describe('meetingToCalendarEvents', () => {
       expect(event.classNames).not.toContain('meeting-event-past');
     });
 
+    it('does not resurrect next_occurrence_start_time as an active event when that date is cancelled', () => {
+      // Regression for the Cursor Bugbot finding on PR #7329: upstream can report
+      // next_occurrence_start_time stale for a date the organizer just cancelled. Nothing else here
+      // re-checks cancelled_occurrences once that date falls outside the resolved occurrences list.
+      const nextOccurrence = new Date(Date.now() + 60 * 60_000).toISOString();
+      const cachedOnly = new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString();
+      const meeting = buildMeeting({
+        next_occurrence_start_time: nextOccurrence,
+        cancelled_occurrences: [Math.floor(new Date(nextOccurrence).getTime() / 1000).toString()],
+        occurrences: [{ occurrence_id: 'occ-1', start_time: cachedOnly, duration: 30 } as MeetingOccurrenceSummary as never],
+      });
+
+      const events = meetingToCalendarEvents(meeting);
+
+      expect(events).toHaveLength(1);
+      expect(events.some((e) => e.start === nextOccurrence)).toBe(false);
+    });
+
     it('falls back to the series start_time when neither occurrences nor next_occurrence_start_time is available', () => {
       const meeting = buildMeeting({ next_occurrence_start_time: undefined, occurrences: [] });
 
@@ -187,7 +205,7 @@ describe('meetingToCalendarEvents', () => {
         type: RecurrenceType.WEEKLY,
         repeat_interval: 1,
         weekly_days: String(new Date().getUTCDay() + 1),
-      } as MeetingRecurrence;
+      };
       const meeting = buildMeeting({
         start_time: start,
         next_occurrence_start_time: undefined,
