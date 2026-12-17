@@ -22,6 +22,8 @@ const {
   changeBallot,
   endVote,
   voteWriteRateLimiter,
+  voteOutcomesRateLimiter,
+  outcomes,
 } = vi.hoisted(() => ({
   summary: vi.fn((_req: unknown, res: Response) => res.json({ active_votes: 2, closing_soon: 1 })),
   statusCounts: vi.fn((_req: unknown, res: Response) => res.json({ all: 3, active: 1, disabled: 1, ended: 1 })),
@@ -44,11 +46,14 @@ const {
   changeBallot: vi.fn((_req: unknown, res: Response) => res.status(204).send()),
   endVote: vi.fn((_req: unknown, res: Response) => res.json({ uid: 'vote-1', status: 'ended' })),
   voteWriteRateLimiter: vi.fn((_req: unknown, _res: unknown, next: NextFunction) => next()),
+  voteOutcomesRateLimiter: vi.fn((_req: unknown, _res: unknown, next: NextFunction) => next()),
+  outcomes: vi.fn((_req: unknown, res: Response) => res.json({ outcomes: [] })),
 }));
 vi.mock('../controllers/vote.controller', () => ({
   VoteController: class {
     public getVotesSummary = summary;
     public getVoteStatusCounts = statusCounts;
+    public getVoteOutcomes = outcomes;
     public getVoteById = byId;
     public getVoteReminderRecipients = reminderRecipients;
     public getVoteSummaryPreview = summaryPreview;
@@ -63,7 +68,7 @@ vi.mock('../controllers/vote.controller', () => ({
     public endVote = endVote;
   },
 }));
-vi.mock('../middleware/rate-limit.middleware', () => ({ voteWriteRateLimiter }));
+vi.mock('../middleware/rate-limit.middleware', () => ({ voteWriteRateLimiter, voteOutcomesRateLimiter }));
 vi.mock('../services/logger.service', () => ({ logger: { warning: vi.fn() } }));
 
 import router from './votes.route';
@@ -106,6 +111,19 @@ describe('votes summary route dispatch', () => {
     expect(await response.json()).toEqual({ all: 3, active: 1, disabled: 1, ended: 1 });
     expect(statusCounts).toHaveBeenCalledOnce();
     expect(byId).not.toHaveBeenCalled();
+  });
+});
+
+describe('vote outcomes route dispatch (#6221)', () => {
+  it('dispatches GET /outcomes through the outcomes rate limiter, not the vote UID handler or the write limiter', async () => {
+    voteOutcomesRateLimiter.mockClear();
+    voteWriteRateLimiter.mockClear();
+    const response = await fetch(`${baseUrl}/api/votes/outcomes?uid=vote-1`);
+    expect(response.status).toBe(200);
+    expect(voteOutcomesRateLimiter).toHaveBeenCalledOnce();
+    expect(outcomes).toHaveBeenCalledOnce();
+    expect(byId).not.toHaveBeenCalled();
+    expect(voteWriteRateLimiter).not.toHaveBeenCalled();
   });
 });
 

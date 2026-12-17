@@ -177,6 +177,23 @@ export const voteWriteRateLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter for the batched closed-vote outcomes read (#6221).
+ *
+ * Applied per-route to `GET /api/votes/outcomes`. One request carries up to `VOTE_LIST_OUTCOMES_MAX` ids and each id costs
+ * about three upstream calls (vote read, voter-response lookup, results read) plus one batched access check, so the global
+ * 500/min/IP `apiRateLimiter` would still allow 25,000+ upstream calls per minute from one session. A list page needs one
+ * request, so 30/min per user is far above human paging. Keyed on the authenticated user with the /56-masked IP as the
+ * fallback. Per-pod MemoryStore, like `voteWriteRateLimiter`.
+ */
+export const voteOutcomesRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute window
+  max: 30, // limit each user to 30 outcome batches per window
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
  * Rate limiter for survey follow-up writes (#4340).
  *
  * Applied per-route to `POST /api/surveys/:uid/reminders` and `POST /api/surveys/:uid/resync`.
