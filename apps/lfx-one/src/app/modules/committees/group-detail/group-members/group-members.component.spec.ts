@@ -221,6 +221,17 @@ describe('GroupMembersComponent', () => {
     expect(page.rosterRows().map((row) => row.uid)).toEqual(['member-2']);
   });
 
+  it('pages pending invitations ten at a time', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...INVITES[0], uid: `invite-${i}`, invitee_email: `p${i}@example.com` }));
+    const page = (await setup(VOTING_GROUP, { invites: many }, STATE_ONLY)) as MembersState & {
+      invitePageRows: () => unknown[];
+      invitePage: { set: (n: number) => void };
+    };
+    expect(page.invitePageRows()).toHaveLength(10);
+    page.invitePage.set(1);
+    expect(page.invitePageRows()).toHaveLength(2);
+  });
+
   it('drops the view counts while the roster loads', async () => {
     const page = await setup(VOTING_GROUP, { membersLoading: true }, STATE_ONLY);
     expect(page.views().every((view) => view.count === undefined)).toBe(true);

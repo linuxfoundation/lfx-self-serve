@@ -105,6 +105,13 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
     { value: 'pending', label: 'Pending', count: this.invitesLoading() ? undefined : this.invites().length },
   ]);
   protected readonly inviteRows: Signal<GroupInviteRow[]> = this.initInviteRows();
+  protected readonly invitePage = signal(0);
+  protected readonly invitePageRows: Signal<GroupInviteRow[]> = computed(() => {
+    const rows = this.inviteRows();
+    const last = Math.max(0, Math.ceil(rows.length / this.pageSize) - 1);
+    const start = Math.min(this.invitePage(), last) * this.pageSize;
+    return rows.slice(start, start + this.pageSize);
+  });
   protected readonly columns: Signal<UiTableColumn[]> = this.initColumns();
   protected readonly tableSort: Signal<UiTableSort | null> = computed(() => {
     const sort = this.effectiveSort();
