@@ -702,7 +702,7 @@ export class PlanningTabComponent implements OnInit {
   private hsUtmAutoMatched = false;
   /**
    * Whether the operator clicked a platform tile for this event (#7313, rule 8). Until then the saved brief on screen
-   * starts the tiles on its platforms (`tileSeed`). Tiles ticked before the event url is typed are the operator's choice
+   * starts the tiles on its platforms (`tileSeed$`). Tiles ticked before the event url is typed are the operator's choice
    * too, so a lookup does not clear it, and the foundation and stage switches carry it across their `reset()`. Only the
    * parent's `reset()` (New Brief, Cancel) clears it. A signal, so `tileSeed$` emits again once it is cleared.
    */
@@ -1105,10 +1105,11 @@ export class PlanningTabComponent implements OnInit {
     const saved = this.savedBrief();
     if (saved === null) return this.savedBriefWarningBlocksSave() ? (this.savedBriefWarning() ?? '') : '';
     // Not offered (#7313, rule 1): the banner only says what Proceed does with it (`notOfferedSavedBriefMerges`).
+    // A ticked platform it already has is left out of the merge (`briefCombinedWithSaved`), so the save asks first.
     if (this.offeredBrief() === null) {
       const name = saved.eventDetails.name || saved.eventDetails.slug;
       const notice = this.notOfferedSavedBriefMerges()
-        ? `A saved brief was found for ${name}. Proceeding adds this brief's platforms to it.`
+        ? `A saved brief was found for ${name}. Proceeding adds this brief's platforms to it. A ticked platform it already has is saved over only after you confirm on Implement, unless you saved the brief in this session.`
         : `A saved brief was found for ${name}, under another event address. Proceeding saves this brief separately.`;
       // Its warnings speak of restoring it, which is not offered, so they are left out as in the banner.
       return notice;

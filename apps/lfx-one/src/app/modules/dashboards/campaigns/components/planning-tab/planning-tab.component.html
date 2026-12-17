@@ -981,8 +981,8 @@
             A brief was already saved for <span class="font-medium">{{ saved.eventDetails.name || saved.eventDetails.slug }}</span
             >.
             @if (!offeredBrief() && notOfferedSavedBriefMerges()) {
-              It lacks a platform ticked here, so if you proceed with this one, its platforms are added to the saved brief and the saved platforms keep their
-              copy.
+              It lacks a platform ticked here, so if you proceed with this one, its platforms are added to the saved brief and its other platforms keep their
+              copy. A ticked platform it already has is saved over only after you confirm on Implement, unless you saved the brief in this session.
             } @else if (!offeredBrief()) {
               It is saved under another event address and lacks a platform ticked here, so if you proceed with this one it is saved separately.
             } @else if (!savedBriefBlocksSave()) {
