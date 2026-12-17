@@ -4,8 +4,10 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, computed, inject, input, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ComponentType } from '@angular/cdk/overlay';
 import { Router, RouterLink } from '@angular/router';
 import { SkeletonModule } from 'primeng/skeleton';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { TooltipModule } from 'primeng/tooltip';
 import { TagComponent } from '@components/tag/tag.component';
 import { OrgLensFoundationsService } from '@services/org-lens-foundations.service';
@@ -29,11 +31,17 @@ import type {
   OrgLensFoundationRow,
   OrgLensFoundationsAndProjectsResponse,
   OrgLensFoundationsSectionState,
+  OrgLensTilePanelData,
+  OrgLensTilePanelKind,
   OrgOverviewCompany,
 } from '@lfx-one/shared/interfaces';
 
 import { FoundationRowComponent } from './components/foundation-row.component';
 import { FoundationsStatStripComponent } from './components/foundations-stat-strip.component';
+import { FoundationsPanelComponent } from './components/tile-panels/foundations-panel.component';
+import { GovernancePanelComponent } from './components/tile-panels/governance-panel.component';
+import { MeetingsPanelComponent } from './components/tile-panels/meetings-panel.component';
+import { ProjectsPanelComponent } from './components/tile-panels/projects-panel.component';
 
 /** Parent for Org Lens "Foundations and Projects" — owns fetch keyed on selected org, status signal, row expansion, retry, and first-render telemetry. */
 @Component({
@@ -50,6 +58,7 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   private readonly viewMode = inject(OrgLensViewModeService);
   private readonly plausibleService = inject(PlausibleService);
   private readonly router = inject(Router);
+  private readonly drawer = inject(UiDrawerService);
 
   public readonly company = input<OrgOverviewCompany | null>(null);
 
@@ -70,6 +79,20 @@ export class OrgOverviewFoundationsAndProjectsComponent {
    * (lfx-self-serve#6609), so its link is not rendered there.
    */
   protected readonly showMembershipsLink: Signal<boolean> = computed(() => !this.viewMode.isEmployeeView() && !this.isCdp());
+
+  /**
+   * Which tiles open a detail panel. All employee view: a tile stays a plain figure where its destination page is hidden (Memberships, People;
+   * epic #5845). A CDP company's Foundations tile is not measured (no linked account), so it does not open either.
+   */
+  protected readonly openableTiles: Signal<Record<OrgLensTilePanelKind, boolean>> = computed(() => {
+    const employee = this.viewMode.isEmployeeView();
+    return {
+      foundations: !employee && this.membershipAvailable(),
+      projects: true,
+      governance: !employee,
+      meetings: true,
+    };
+  });
 
   /** The all employee view shows Board member and Committee member columns (yes or no) in place of the role, voting and governance columns. */
   protected readonly employeeView: Signal<boolean> = this.viewMode.isEmployeeView;
@@ -154,6 +177,27 @@ export class OrgOverviewFoundationsAndProjectsComponent {
     });
   }
 
+  /** Opens the panel of a stat-strip tile in a right-side drawer, from the rows already loaded. */
+  protected openTilePanel(kind: OrgLensTilePanelKind): void {
+    if (!this.openableTiles()[kind]) return;
+    const data: OrgLensTilePanelData = {
+      companyName: this.companyName(),
+      lensKey: this.sectionCompany().lensKey,
+      isCdp: this.isCdp(),
+      strip: this.statStrip(),
+      rows: this.rows(),
+      footerLink: this.panelFooterLink(kind),
+      projectLinkBase: this.isCdp() ? null : this.companyLink('projects'),
+    };
+    const panel: Record<OrgLensTilePanelKind, ComponentType<unknown>> = {
+      foundations: FoundationsPanelComponent,
+      projects: ProjectsPanelComponent,
+      governance: GovernancePanelComponent,
+      meetings: MeetingsPanelComponent,
+    };
+    this.drawer.open(panel[kind], { width: 560, data });
+  }
+
   protected retry(): void {
     this.retryTrigger.update((n) => n + 1);
   }
@@ -204,6 +248,25 @@ export class OrgOverviewFoundationsAndProjectsComponent {
     if (!this.projectOpens(project)) return;
     event.preventDefault();
     this.onProjectRowClick(project);
+  }
+
+  /** The panel footer's page, or `null` where that page is hidden in the all employee view or does not exist for a CDP company. */
+  private panelFooterLink(kind: OrgLensTilePanelKind): string[] | null {
+    if (this.isCdp()) {
+      // A CDP company has a Projects and a People page, and no Memberships or Meetings page.
+      if (kind === 'projects') return this.companyLink('projects');
+      return kind === 'governance' ? this.companyLink('people') : null;
+    }
+    switch (kind) {
+      case 'foundations':
+        return this.showMembershipsLink() ? this.companyLink('memberships') : null;
+      case 'projects':
+        return this.companyLink('projects');
+      case 'governance':
+        return this.employeeView() ? null : this.companyLink('people');
+      case 'meetings':
+        return this.companyLink('meetings');
+    }
   }
 
   /** The company id product analytics may carry: an account company's only. A CDP company's id never leaves the page as telemetry. */

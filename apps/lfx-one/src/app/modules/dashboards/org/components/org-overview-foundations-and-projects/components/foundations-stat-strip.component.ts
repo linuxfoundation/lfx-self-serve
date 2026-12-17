@@ -1,16 +1,17 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, computed, input, output } from '@angular/core';
 
 import { TagComponent } from '@components/tag/tag.component';
 import { MEMBERSHIP_TIER_ORDER, ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG, ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP } from '@lfx-one/shared/constants';
-import type { OrgLensFoundationsStatStrip } from '@lfx-one/shared/interfaces';
+import type { OrgLensFoundationsStatStrip, OrgLensTilePanelKind } from '@lfx-one/shared/interfaces';
 
 /** Foundations / Projects / Governance / Meetings stat strip; zero-bucket entries suppressed, single em-dash detail when a tile is fully zero. */
 @Component({
   selector: 'lfx-foundations-stat-strip',
-  imports: [TagComponent],
+  imports: [NgTemplateOutlet, TagComponent],
   templateUrl: './foundations-stat-strip.component.html',
 })
 export class FoundationsStatStripComponent {
@@ -18,8 +19,15 @@ export class FoundationsStatStripComponent {
   /** False when the member-foundations count is not known (a company with no linked account): the tile shows the default "0" with the "Not available" tag. */
   public readonly membershipAvailable = input<boolean>(true);
 
+  /** The tiles that open a detail panel: a tile whose destination is hidden (all employee view) or whose figure is unavailable stays a plain figure. */
+  public readonly openable = input<Record<OrgLensTilePanelKind, boolean>>({ foundations: true, projects: true, governance: true, meetings: true });
+  /** A tile was activated; the parent opens that tile's panel. */
+  public readonly tileOpen = output<OrgLensTilePanelKind>();
+
   protected readonly membershipUnavailableTag = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG;
   protected readonly membershipUnavailableTooltip = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP;
+
+  protected readonly tiles = computed(() => this.initTiles());
 
   private static readonly emptyDetail = '—';
 
@@ -74,4 +82,62 @@ export class FoundationsStatStripComponent {
     if (m.other > 0) parts.push(`Other (${m.other})`);
     return parts.length > 0 ? parts.join(', ') : FoundationsStatStripComponent.emptyDetail;
   }
+
+  private initTiles(): FoundationsStatTile[] {
+    const open = this.openable();
+    return [
+      {
+        kind: 'foundations',
+        label: 'Foundations',
+        total: this.foundationsTotal(),
+        detail: this.foundationsDetail(),
+        icon: 'fa-light fa-building-columns',
+        iconClass: 'bg-violet-100 text-violet-700',
+        borderClass: 'border-b md:border-r xl:border-b-0',
+        openable: open.foundations,
+      },
+      {
+        kind: 'projects',
+        label: 'Projects',
+        total: this.projectsTotal(),
+        detail: this.projectsDetail(),
+        icon: 'fa-light fa-code',
+        iconClass: 'bg-blue-100 text-blue-700',
+        borderClass: 'border-b xl:border-r xl:border-b-0',
+        openable: open.projects,
+      },
+      {
+        kind: 'governance',
+        label: 'Governance Roles',
+        total: this.governanceTotal(),
+        detail: this.governanceDetail(),
+        icon: 'fa-light fa-users',
+        iconClass: 'bg-emerald-100 text-emerald-700',
+        borderClass: 'border-b md:border-r md:border-b-0',
+        openable: open.governance,
+      },
+      {
+        kind: 'meetings',
+        label: 'Meetings This Week',
+        total: this.meetingsTotal(),
+        detail: this.meetingsDetail(),
+        icon: 'fa-light fa-calendar',
+        iconClass: 'bg-gray-200 text-gray-600',
+        borderClass: '',
+        openable: open.meetings,
+      },
+    ];
+  }
+}
+
+/** One tile of the strip as rendered. */
+interface FoundationsStatTile {
+  kind: OrgLensTilePanelKind;
+  label: string;
+  total: number;
+  detail: string;
+  icon: string;
+  iconClass: string;
+  borderClass: string;
+  openable: boolean;
 }

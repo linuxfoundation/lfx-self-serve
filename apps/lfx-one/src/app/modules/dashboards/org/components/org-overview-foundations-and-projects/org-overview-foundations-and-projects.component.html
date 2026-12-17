@@ -46,7 +46,11 @@
       </button>
     </div>
   } @else {
-    <lfx-foundations-stat-strip [strip]="statStrip()" [membershipAvailable]="membershipAvailable()" />
+    <lfx-foundations-stat-strip
+      [strip]="statStrip()"
+      [membershipAvailable]="membershipAvailable()"
+      [openable]="openableTiles()"
+      (tileOpen)="openTilePanel($event)" />
 
     @if (isEmpty()) {
       <p class="italic text-gray-500 text-sm" data-testid="org-overview-foundations-and-projects-empty">No foundations or projects yet.</p>

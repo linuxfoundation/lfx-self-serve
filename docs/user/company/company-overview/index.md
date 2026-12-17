@@ -49,6 +49,21 @@ The four tiles at the top of the Foundations and Projects section total the sele
 | **Governance Roles**   | Seats held by the company's people, broken down into **Board members** and **Committee members**                                                                                                                                     |
 | **Meetings This Week** | This week's meetings in the company's foundations, broken down into **Board**, **Technical**, **Marketing**, **Working Group** and **Other**                                                                                         |
 
+## What do the tile panels show?
+
+Select a tile to open a panel on the right that lists what its number counts. The panel opens with the same number as the tile. Close it with **Esc**, the **X**, or by selecting outside it; focus returns to the tile.
+
+| Panel                  | What it lists                                                                                                                                                                                                                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Foundations**        | The foundations the company is a member of, with tier, voting status and whether it holds a Board seat. Footer link: **View all on Memberships page ›**                                                                                                                                         |
+| **Projects**           | Every project counted by the tile, with its foundation, influence, maintainer roles (a dash for a project outside LF), contributors and commits over the last 12 months, 50 to a page. An LF project opens its project page. Footer link: **View all on Projects page ›**                       |
+| **Governance Roles**   | One row per seat: person, foundation, committee, role, voting status, and a **Board** or **Committee** label. A seat is counted once, so a person with two seats counts twice; switch on **Group by person** to see each person's seats together. Footer link: **View all on People › Board ›** |
+| **Meetings This Week** | The tile's breakdown by meeting type. Meetings are counted by type only, so the panel has no meeting-by-meeting list yet and says so. Footer link: **View all on Meetings page ›**                                                                                                              |
+
+If the Governance Roles list does not add up to the tile, the panel keeps the tile's number at the top and shows a note with both figures, so the two are never shown unlabelled.
+
+In a company family, each company's section opens its own panels. A tile stays a plain figure, with no panel, where its page is hidden in the all employee view (**Foundations** and **Governance Roles**) or where its figure is not available (**Foundations** for a company with no linked membership account).
+
 ## What does the foundations table show?
 
 The foundations table lists one row per foundation the selected company is involved in, with the company's role in each, plus an **Outside LF** row for its projects that are not part of a Linux Foundation foundation. Each row shows the foundation's logo and name, how many projects the company is involved in there (such as **3 projects involved**), and a membership label: the tier followed by **Member** (such as **Gold Member**), **Non-member**, or **Outside LF**.

@@ -160,3 +160,72 @@ export interface OrgLensFoundationsSectionState {
   status: OrgLensFoundationsSectionStatus;
   data: OrgLensFoundationsAndProjectsResponse | null;
 }
+
+/** The four Foundations and Projects stat-strip tiles; each opens a right-side detail panel. */
+export type OrgLensTilePanelKind = 'foundations' | 'projects' | 'governance' | 'meetings';
+
+/** What a tile panel is opened with: the figures already on screen, so a panel's header is the tile's own number. */
+export interface OrgLensTilePanelData {
+  companyName: string;
+  /** The key the `/api/orgs/:orgUid/lens/*` reads take: the org uid, or a CDP company's CDP id. */
+  lensKey: string;
+  isCdp: boolean;
+  strip: OrgLensFoundationsStatStrip;
+  rows: OrgLensFoundationRow[];
+  /** Router commands of the panel footer's destination page; `null` where that page is hidden or does not exist for the company. */
+  footerLink: string[] | null;
+  /** Base router commands of the company's projects page (a project's slug is appended); `null` where there is none (a CDP company). */
+  projectLinkBase: string[] | null;
+}
+
+/** One row of the Foundations panel: a member foundation, which is what the Foundations tile counts. */
+export interface OrgLensFoundationPanelRow {
+  foundationId: string;
+  foundationName: string;
+  foundationSlug: string;
+  foundationLogoUrl: string | null;
+  tier: string;
+  tierClass: MembershipTierClass;
+  votingStatus: string;
+  boardSeat: boolean;
+}
+
+/** One row of the Projects panel: a project of the company on one foundation, which is what the Projects tile counts. */
+export interface OrgLensProjectPanelRow {
+  key: string;
+  projectId: string;
+  projectSlug: string;
+  projectName: string;
+  foundationName: string;
+  influence: ProjectInfluenceBucket;
+  isLfProject: boolean;
+  /** `null` for a non-LF project or unavailable roles: shown as a dash, never zero. */
+  maintainers: number | null;
+  contributors: number;
+  commits: number;
+}
+
+/** One row of the Governance Roles panel: one committee seat. */
+export interface OrgLensGovernancePanelRow {
+  key: string;
+  personKey: string;
+  personName: string;
+  foundationName: string;
+  committeeName: string;
+  role: string;
+  votingStatus: string;
+  kind: 'Board' | 'Committee';
+}
+
+/** The seat list set against the Governance Roles tile. `matches` is true only when the total and both kinds agree. */
+export interface OrgLensGovernanceReconciliation {
+  tileTotal: number;
+  tileBoard: number;
+  tileCommittee: number;
+  listTotal: number;
+  listBoard: number;
+  listCommittee: number;
+  /** The distinct people the seat list holds. */
+  listPeople: number;
+  matches: boolean;
+}
