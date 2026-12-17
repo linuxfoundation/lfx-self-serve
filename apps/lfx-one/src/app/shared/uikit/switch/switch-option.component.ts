@@ -4,6 +4,7 @@
 import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
 
 import { UiTooltipDirective } from '../tooltip/tooltip.directive';
+import { UiSwitchOptionRef } from './switch-option-ref';
 import { UiSwitchComponent } from './switch.component';
 
 /**
@@ -15,12 +16,13 @@ import { UiSwitchComponent } from './switch.component';
   imports: [UiTooltipDirective],
   templateUrl: './switch-option.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [{ provide: UiSwitchOptionRef, useExisting: UiSwitchOptionComponent }],
   host: {
     class: 'inline-flex',
     'data-testid': 'ui-switch-option',
   },
 })
-export class UiSwitchOptionComponent {
+export class UiSwitchOptionComponent implements UiSwitchOptionRef {
   protected readonly group = inject(UiSwitchComponent);
 
   /** What the switch's value becomes when this option is chosen. */
