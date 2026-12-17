@@ -207,4 +207,17 @@ describe('GroupDetailComponent', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Group deleted' }));
     expect(navigate).not.toHaveBeenCalled();
   });
+
+  it('still returns to the list after a query-only navigation during the delete', () => {
+    const result = new Subject<void>();
+    deleteCommittee.mockReturnValue(result);
+    const page = state(create({ writer: true }));
+
+    page.deleteName.set('Technical Steering');
+    page.delete();
+    routerEvents.next(new NavigationStart(1, '/groups/group-1?tab=members'));
+    result.next();
+
+    expect(navigate).toHaveBeenCalled();
+  });
 });

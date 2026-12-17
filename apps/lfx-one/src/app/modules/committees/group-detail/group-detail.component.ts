@@ -124,10 +124,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     toObservable(computed(() => this.committee()?.uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.pageDestroyRef))
       .subscribe(() => this.closeDialog());
-    // Leaving mid-delete: the delete still completes, but it no longer navigates.
+    // Leaving for another page mid-delete: the delete still completes, but it no longer navigates.
     this.navigator.events
       .pipe(
-        filter((event) => event instanceof NavigationStart && this.deleting()),
+        filter((event) => event instanceof NavigationStart && this.deleting() && this.urlPath(event.url) !== this.urlPath(this.navigator.url)),
         takeUntilDestroyed(this.pageDestroyRef)
       )
       .subscribe(() => this.closeDialog());
@@ -221,5 +221,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     this.deleting.set(false);
     this.dialogRef?.close();
     this.dialogRef = null;
+  }
+
+  /** A URL without its query and fragment. */
+  private urlPath(url: string): string {
+    return url.split(/[?#]/)[0];
   }
 }
