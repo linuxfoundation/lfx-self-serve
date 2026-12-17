@@ -18,7 +18,7 @@ import {
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsTrimSpace,
 } from '../constants/campaign.constants';
-import { googleDemandGenVideoCallToAction } from './campaign-google-demand-gen-video-seed.utils';
+import { googleDemandGenVideoCallToAction } from './campaign-google-demand-gen-video-cta.utils';
 import { GoogleBriefCallToActionChoices, GoogleBriefEventFacts, GoogleCopyRuleBreak, GoogleCreativeFieldOption } from '../interfaces/campaign.interface';
 
 /**
