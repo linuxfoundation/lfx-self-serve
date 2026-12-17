@@ -52,11 +52,59 @@ export interface GroupsIOArtifactQueryResult {
   download_url?: string;
   media_type?: string;
   last_posted_at?: string;
+  /** Groups.io IDs of the messages that carried this artifact; each is the `message_id` of a `groupsio_mailing_list_message`. */
+  message_ids?: number[];
+  /** Groups.io ID of the most recent message that carried this artifact. */
+  last_posted_message_id?: number;
   created_at: string;
   /** Last change in LFX (a rename, for instance); used to tell whether a rename made on this page is newer than the fetched row. */
   updated_at?: string;
   /** Set when the artifact was soft deleted in LFX. Soft-deleted artifacts stay indexed, so lists must skip them. */
   deleted_at?: string;
+}
+
+/** Raw shape returned by query service for `groupsio_mailing_list_message` resource type */
+export interface GroupsIOMessageQueryResult {
+  message_id: string;
+  group_id?: number;
+  subject?: string;
+  sender_name?: string;
+  /** Position of the message within its group; the number in the Groups.io message URL. */
+  msg_num?: number;
+  /** Groups.io host of the list, e.g. `groups.io`; a custom domain for lists hosted on one. */
+  group_domain?: string;
+  /** Groups.io group name of the list; a subgroup is `parent+subgroup`. */
+  group_name?: string;
+  /** When the email was sent (RFC3339). */
+  created_at?: string;
+}
+
+/** The email an emailed file arrived in. Every field is optional: the message record can lag the artifact. */
+export interface MailingListMaterialEmail {
+  subject?: string;
+  sender_name?: string;
+  /** When the email was sent (RFC3339). */
+  sent_at?: string;
+  /** Link to the message on Groups.io; readable only by people who can read that list there. */
+  url?: string;
+}
+
+/**
+ * A file or link emailed to a governing board's mailing list, shown with the meeting occurrence it arrived for.
+ * It is a read-time view of a `groupsio_artifact`, not a copy: deleting the artifact removes it here.
+ */
+export interface MailingListMeetingMaterial {
+  artifact_id: string;
+  name: string;
+  type: 'file' | 'link';
+  /** Where to open the file or link. */
+  url?: string;
+  media_type?: string;
+  /** Title of the mailing list it was sent to. */
+  mailing_list_name?: string;
+  /** When LFX received it (RFC3339), the time the window rule used. */
+  received_at: string;
+  email?: MailingListMaterialEmail;
 }
 
 /** Raw shape returned by query service for `v1_meeting_registrant` resource type */

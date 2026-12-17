@@ -53,6 +53,8 @@ describe('MeetingDetailsAgendaComponent', () => {
   let tab: WritableSignal<MeetingDetailsTab>;
   let getMeetingAttachments: ReturnType<typeof vi.fn>;
   let getPastMeetingAttachments: ReturnType<typeof vi.fn>;
+  let getMeetingMailingListMaterials: ReturnType<typeof vi.fn>;
+  let getPastMeetingMailingListMaterials: ReturnType<typeof vi.fn>;
   let getMeetingAttachmentDownloadUrl: ReturnType<typeof vi.fn>;
   let getPastMeetingAttachmentDownloadUrl: ReturnType<typeof vi.fn>;
   let edit: ReturnType<typeof vi.fn>;
@@ -82,6 +84,8 @@ describe('MeetingDetailsAgendaComponent', () => {
     tab = signal('agenda');
     getMeetingAttachments = vi.fn(() => of([FILE, LINK]));
     getPastMeetingAttachments = vi.fn(() => of([] as PastMeetingAttachment[]));
+    getMeetingMailingListMaterials = vi.fn(() => of([]));
+    getPastMeetingMailingListMaterials = vi.fn(() => of([]));
     getMeetingAttachmentDownloadUrl = vi.fn(() => of({ download_url: 'https://files.example/deck' }));
     getPastMeetingAttachmentDownloadUrl = vi.fn(() => of({ download_url: 'https://files.example/past' }));
     edit = vi.fn();
@@ -117,6 +121,8 @@ describe('MeetingDetailsAgendaComponent', () => {
           useValue: {
             getMeetingAttachments,
             getPastMeetingAttachments,
+            getMeetingMailingListMaterials,
+            getPastMeetingMailingListMaterials,
             getMeetingAttachmentDownloadUrl,
             getPastMeetingAttachmentDownloadUrl,
             attachmentChanges: signal(new Map()),
@@ -208,6 +214,23 @@ describe('MeetingDetailsAgendaComponent', () => {
 
     expect(getPastMeetingAttachments).toHaveBeenCalledWith('synthetic-meeting-2524640400');
     expect(getMeetingAttachments).not.toHaveBeenCalled();
+  });
+
+  it('asks for the mailing list materials of a past meeting by its past record', async () => {
+    pastMeetingId.set('synthetic-meeting-2524640400');
+    state.set('ended');
+    await render();
+
+    expect(getPastMeetingMailingListMaterials).toHaveBeenCalledWith('synthetic-meeting-2524640400');
+    expect(getMeetingMailingListMaterials).not.toHaveBeenCalled();
+  });
+
+  it('asks for the mailing list materials of the shown date of a scheduled meeting', async () => {
+    occurrence.set(OCCURRENCE);
+    await render();
+
+    expect(getMeetingMailingListMaterials).toHaveBeenCalledWith(expect.any(String), OCCURRENCE.occurrence_id);
+    expect(getPastMeetingMailingListMaterials).not.toHaveBeenCalled();
   });
 
   it('reads an upcoming date of a past row from its series', async () => {
@@ -414,6 +437,8 @@ describe('MeetingDetailsAgendaComponent', () => {
       useValue: {
         getMeetingAttachments,
         getPastMeetingAttachments,
+        getMeetingMailingListMaterials,
+        getPastMeetingMailingListMaterials,
         getMeetingAttachmentDownloadUrl,
         getPastMeetingAttachmentDownloadUrl,
         attachmentChanges: changes,

@@ -227,6 +227,104 @@ export class DocumentService {
     return artifacts.map((a) => this.toMailingListDocumentItem(a, listInfo, mailingList.writer === true));
   }
 
+  /**
+   * Fetches the groupsio artifacts matching a tag from the query service, leaving out soft-deleted ones.
+   *
+   * By default failures are logged and give an empty list, and a partial fetch returns the rows read so far, so a broken
+   * source never takes the combined Documents page down. With `strict`, a failure or an incomplete fetch throws instead,
+   * for a caller that can show its own error and must not present a truncated list as complete. A filter no artifact
+   * satisfies (nothing is indexed under the tag yet) is an empty list either way.
+   */
+  public async fetchLiveGroupsIOArtifacts(req: Request, tags: string, options: { strict?: boolean } = {}): Promise<GroupsIOArtifactQueryResult[]> {
+    const { strict = false } = options;
+    logger.debug(req, 'get_my_documents', 'Fetching groupsio artifacts', { tags });
+
+    const indexedArtifacts = await fetchAllQueryResources<GroupsIOArtifactQueryResult>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOArtifactQueryResult>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'groupsio_artifact',
+          tags,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: strict }
+    ).catch((err) => {
+      if (isUnsatisfiableFilterError(err)) {
+        logger.debug(req, 'get_my_documents', 'groupsio_artifact filter is unsatisfiable, no mailing list documents', { tags });
+        return [];
+      }
+      if (strict) {
+        throw err;
+      }
+      logger.warning(req, 'get_my_documents', 'Failed to fetch groupsio artifacts', {
+        tags,
+        error: err instanceof Error ? err.message : 'Unknown error',
+      });
+      return [];
+    });
+
+    // Soft-deleted artifacts stay indexed (so history is kept); the list just doesn't show them.
+    const artifacts = indexedArtifacts.filter((a) => !isArtifactDeleted(a));
+
+    logger.info(req, 'get_my_documents', 'Fetched groupsio artifacts', {
+      tags,
+      artifact_count: artifacts.length,
+      deleted_count: indexedArtifacts.length - artifacts.length,
+    });
+
+    return artifacts;
+  }
+
+  /**
+   * Resolves mailing list display names for a set of groupsio artifacts by batching
+   * groupsio_mailing_list lookups using project_uid tags, then matching on the
+   * numeric group_id field. Returns a map of group_id (number) → mailing list title.
+   */
+  public async fetchMailingLists(req: Request, artifacts: GroupsIOArtifactQueryResult[]): Promise<Map<number, { title: string; uid: string }>> {
+    const projectUids = [...new Set(artifacts.map((a) => a.project_uid).filter(Boolean) as string[])];
+    if (projectUids.length === 0) return new Map();
+
+    logger.debug(req, 'get_my_documents', 'Resolving mailing list names', { project_uid_count: projectUids.length });
+
+    const batches: string[][] = [];
+    for (let i = 0; i < projectUids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
+      batches.push(projectUids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
+    }
+
+    const batchResults = await Promise.allSettled(
+      batches.map((batch) =>
+        fetchAllQueryResources<GroupsIOMailingList>(
+          req,
+          (pageToken) =>
+            this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOMailingList>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+              type: 'groupsio_mailing_list',
+              tags: batch.map((uid) => `project_uid:${uid}`),
+              ...(pageToken && { page_token: pageToken }),
+            }),
+          { failOnPartial: true }
+        )
+      )
+    );
+
+    const listByGroupId = new Map<number, { title: string; uid: string }>();
+    for (const [i, result] of batchResults.entries()) {
+      if (result.status === 'fulfilled') {
+        for (const ml of result.value) {
+          const mailingListName = getMailingListDisplayName(ml);
+          if (ml.group_id != null && mailingListName) {
+            listByGroupId.set(ml.group_id, { title: mailingListName, uid: ml.uid });
+          }
+        }
+      } else {
+        logger.warning(req, 'get_my_documents', 'Failed to resolve mailing list names for batch, names will be omitted', {
+          batch_index: i,
+          error: result.reason instanceof Error ? result.reason.message : 'Unknown error',
+        });
+      }
+    }
+    return listByGroupId;
+  }
+
   /** Runs one source's count; an unsatisfiable filter counts as zero, any other failure fails the total. */
   private async countDocumentSource(req: Request, committeeUid: string, type: string, count: () => Promise<number>): Promise<number> {
     try {
@@ -363,54 +461,6 @@ export class DocumentService {
     });
   }
 
-  /**
-   * Fetches the groupsio artifacts matching a tag from the query service, leaving out soft-deleted ones.
-   *
-   * By default failures are logged and give an empty list, and a partial fetch returns the rows read so far, so a broken
-   * source never takes the combined Documents page down. With `strict`, a failure or an incomplete fetch throws instead,
-   * for a caller that can show its own error and must not present a truncated list as complete. A filter no artifact
-   * satisfies (nothing is indexed under the tag yet) is an empty list either way.
-   */
-  private async fetchLiveGroupsIOArtifacts(req: Request, tags: string, options: { strict?: boolean } = {}): Promise<GroupsIOArtifactQueryResult[]> {
-    const { strict = false } = options;
-    logger.debug(req, 'get_my_documents', 'Fetching groupsio artifacts', { tags });
-
-    const indexedArtifacts = await fetchAllQueryResources<GroupsIOArtifactQueryResult>(
-      req,
-      (pageToken) =>
-        this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOArtifactQueryResult>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-          type: 'groupsio_artifact',
-          tags,
-          ...(pageToken && { page_token: pageToken }),
-        }),
-      { failOnPartial: strict }
-    ).catch((err) => {
-      if (isUnsatisfiableFilterError(err)) {
-        logger.debug(req, 'get_my_documents', 'groupsio_artifact filter is unsatisfiable, no mailing list documents', { tags });
-        return [];
-      }
-      if (strict) {
-        throw err;
-      }
-      logger.warning(req, 'get_my_documents', 'Failed to fetch groupsio artifacts', {
-        tags,
-        error: err instanceof Error ? err.message : 'Unknown error',
-      });
-      return [];
-    });
-
-    // Soft-deleted artifacts stay indexed (so history is kept); the list just doesn't show them.
-    const artifacts = indexedArtifacts.filter((a) => !isArtifactDeleted(a));
-
-    logger.info(req, 'get_my_documents', 'Fetched groupsio artifacts', {
-      tags,
-      artifact_count: artifacts.length,
-      deleted_count: indexedArtifacts.length - artifacts.length,
-    });
-
-    return artifacts;
-  }
-
   /** Maps an indexed artifact to a document row; `mailingList` is the list it was shared on, when it could be resolved. */
   private toMailingListDocumentItem(
     a: GroupsIOArtifactQueryResult,
@@ -435,56 +485,6 @@ export class DocumentService {
       fileType: a.media_type,
       documentKind: a.type === 'link' ? 'link' : 'file',
     };
-  }
-
-  /**
-   * Resolves mailing list display names for a set of groupsio artifacts by batching
-   * groupsio_mailing_list lookups using project_uid tags, then matching on the
-   * numeric group_id field. Returns a map of group_id (number) → mailing list title.
-   */
-  private async fetchMailingLists(req: Request, artifacts: GroupsIOArtifactQueryResult[]): Promise<Map<number, { title: string; uid: string }>> {
-    const projectUids = [...new Set(artifacts.map((a) => a.project_uid).filter(Boolean) as string[])];
-    if (projectUids.length === 0) return new Map();
-
-    logger.debug(req, 'get_my_documents', 'Resolving mailing list names', { project_uid_count: projectUids.length });
-
-    const batches: string[][] = [];
-    for (let i = 0; i < projectUids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
-      batches.push(projectUids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
-    }
-
-    const batchResults = await Promise.allSettled(
-      batches.map((batch) =>
-        fetchAllQueryResources<GroupsIOMailingList>(
-          req,
-          (pageToken) =>
-            this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOMailingList>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-              type: 'groupsio_mailing_list',
-              tags: batch.map((uid) => `project_uid:${uid}`),
-              ...(pageToken && { page_token: pageToken }),
-            }),
-          { failOnPartial: true }
-        )
-      )
-    );
-
-    const listByGroupId = new Map<number, { title: string; uid: string }>();
-    for (const [i, result] of batchResults.entries()) {
-      if (result.status === 'fulfilled') {
-        for (const ml of result.value) {
-          const mailingListName = getMailingListDisplayName(ml);
-          if (ml.group_id != null && mailingListName) {
-            listByGroupId.set(ml.group_id, { title: mailingListName, uid: ml.uid });
-          }
-        }
-      } else {
-        logger.warning(req, 'get_my_documents', 'Failed to resolve mailing list names for batch, names will be omitted', {
-          batch_index: i,
-          error: result.reason instanceof Error ? result.reason.message : 'Unknown error',
-        });
-      }
-    }
-    return listByGroupId;
   }
 
   // ─── Foundation Name Resolution ─────────────────────────────────────────────
