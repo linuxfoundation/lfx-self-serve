@@ -271,7 +271,8 @@
         <p class="text-sm text-gray-500" data-testid="monitoring-empty-list-note">{{ emptyListNote }}</p>
       } @else {
         <!-- Campaign Table -->
-        @if (googleCampaignRows().length > 0) {
+        <!-- Withheld while a new window loads: the rows on screen are still the previous window's, and the file is named by the new one. -->
+        @if (googleCampaignRows().length > 0 && !loading()) {
           <div class="flex justify-end">
             <button
               type="button"
