@@ -39,6 +39,8 @@ import {
   googleMonitorCsvFilename,
   googleMonitorReadsOwnConnection,
   googleMonitorReadWindowDays,
+  linkedInLeadsTotals,
+  linkedInRowLeads,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
@@ -48,6 +50,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import type {
   AccountMonitorCampaignRowView,
   AccountMonitorKpisView,
+  AccountMonitorLeadsKpiView,
   AccountMonitorPanelReadState,
   AccountMonitorPanelView,
   CampaignActDialogData,
@@ -1171,7 +1174,11 @@ export class MonitoringTabComponent implements OnInit {
       const unnamed = this.linkedInAmountsInAccountCurrency()
         ? (n: number): string => this.formatAccountAmount(n, 0)
         : (n: number): string => this.formatLinkedInCurrency(n);
-      return this.buildAccountPanelView(
+      // Cost per lead keeps its cents: a whole-unit $13 would hide a $12.50 lead.
+      const perLead = this.linkedInAmountsInAccountCurrency()
+        ? (this.namedCurrencyFormat(data.currency) ?? ((n: number): string => this.formatAccountAmount(n)))
+        : (n: number): string => this.formatLinkedInCurrency(n);
+      const view = this.buildAccountPanelView(
         data.campaigns,
         data.accountTotals,
         {
@@ -1185,10 +1192,42 @@ export class MonitoringTabComponent implements OnInit {
           creatives:
             camp.creativesMeasured === false
               ? { text: 'Not read', className: 'text-gray-500' }
-              : { text: String(camp.creatives.length), className: 'text-gray-700' },
+              : { text: String(camp.creativeCount ?? camp.creatives.length), className: 'text-gray-700' },
+          ...this.linkedInLeadCells(camp, perLead),
         })
       );
+      return view.kpis ? { ...view, kpis: { ...view.kpis, leads: this.linkedInLeadsKpi(data.campaigns, perLead) } } : view;
     });
+  }
+
+  /**
+   * A LinkedIn row's Leads and cost-per-lead cells (#7397). Unreported leads read "Not measured",
+   * never 0; a row that could not be read is a dash like its other metrics; no leads to divide by is
+   * a dash for cost per lead.
+   */
+  private linkedInLeadCells(camp: LinkedInCampaignMetrics, perLead: (n: number) => string): Pick<AccountMonitorCampaignRowView, 'leads' | 'costPerLead'> {
+    const dash: MonitorCellView = { text: '—', className: 'text-gray-500' };
+    if (camp.fetchFailed) {
+      return { leads: dash, costPerLead: dash };
+    }
+    const { leads, costPerLead } = linkedInRowLeads(camp);
+    return {
+      leads: leads === null ? { text: 'Not measured', className: 'text-gray-500' } : { text: this.formatNumber(leads), className: 'text-gray-700' },
+      costPerLead: costPerLead === null ? dash : { text: perLead(costPerLead), className: 'text-gray-700' },
+    };
+  }
+
+  /** The LinkedIn Leads tile, summed from the rows that reported leads (campaign-service sends no account total). */
+  private linkedInLeadsKpi(campaigns: readonly LinkedInCampaignMetrics[], perLead: (n: number) => string): AccountMonitorLeadsKpiView {
+    const totals = linkedInLeadsTotals(campaigns);
+    if (totals.leads === null) {
+      return { leads: { text: 'Not measured', className: 'text-gray-500' }, costPerLead: null, coverage: null };
+    }
+    return {
+      leads: { text: this.formatNumber(totals.leads), className: 'text-gray-900' },
+      costPerLead: totals.costPerLead === null ? null : `${perLead(totals.costPerLead)} per lead`,
+      coverage: totals.reportedCount < totals.rowCount ? `${totals.reportedCount} of ${totals.rowCount} campaigns reported leads` : null,
+    };
   }
 
   private initRedditView(): Signal<AccountMonitorPanelView | null> {
@@ -1365,6 +1404,7 @@ export class MonitoringTabComponent implements OnInit {
             totals.conversionsMeasured === false
               ? { text: 'Not measured', className: 'text-gray-500' }
               : { text: this.formatNumber(totals.conversions), className: 'text-gray-900' },
+          leads: null,
         }
       : null;
     const unread: MonitorCellView = { text: '—', className: 'text-gray-500' };
@@ -1385,6 +1425,8 @@ export class MonitoringTabComponent implements OnInit {
         // A failed row's budget was not read either (it arrives as 0), so it is a dash, not 0.00.
         budget: camp.fetchFailed ? '—' : formats.currency(camp.totalBudget || camp.dailyBudget),
         creatives: null,
+        leads: null,
+        costPerLead: null,
         // Account-wide reads only (#6209): which project recorded it, or that it was created outside LFX.
         provenance: campaignMonitorProvenance(camp.recordedProjectId),
         // A row another project manages keeps no levers here: they would resolve it within this project.

@@ -129,7 +129,7 @@ export interface CampaignServiceLinkedInAdsAudienceBucket {
   value: string;
   impressions: number;
   clicks: number;
-  /** Micro-units of USD (LinkedIn's `costInUsd`); there is no account currency. */
+  /** Micro-units of the ad account's own currency (`costInLocalCurrency`), named by the read's `account_currency`. */
   cost_micros: number;
   ctr: number;
 }
@@ -139,6 +139,8 @@ export interface CampaignServiceLinkedInAdsAudience {
   window: LinkedInAudienceWindow;
   buckets: CampaignServiceLinkedInAdsAudienceBucket[];
   bucket_count: number;
+  /** The ad account's ISO 4217 code (#825). ABSENT when LinkedIn was not contacted or the currency could not be read. */
+  account_currency?: string;
   /** Always true: every counter is an estimate, privacy-thresholded and delayed 12-24 hours. */
   approximate: boolean;
 }

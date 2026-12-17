@@ -122,6 +122,8 @@ import {
 import {
   campaignActionItemLever,
   campaignBiddingSummary,
+  linkedInBidCurrencyFromSettings,
+  linkedInBidCurrencyWanted,
   campaignMonitorActionItemManagedElsewhere,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
@@ -314,6 +316,16 @@ export class OptimizationTabComponent implements OnInit {
    * offered a form whose every submit is a 409.
    */
   protected readonly budgetPacing = signal<Partial<Record<string, CampaignBudgetPacingRead>>>({});
+
+  /**
+   * The currency each LinkedIn row bids in (#7397), per campaign id: its live `unit_cost_currency`,
+   * read once per session for a row with a bid to label, so the recorded-bidding line names the
+   * campaign's own currency. `null` when the readback reported none or failed: the line then says
+   * "in the ad account currency", never USD by default.
+   */
+  protected readonly linkedInBidCurrency = signal<Partial<Record<string, string | null>>>({});
+  /** The LinkedIn rows whose bid currency has been asked for in this (project, brief). */
+  private linkedInBidCurrencyAsked = new Set<string>();
 
   /**
    * Bid-change state, per campaign id: the budget editor's sibling write on the same row, sharing
@@ -987,6 +999,7 @@ export class OptimizationTabComponent implements OnInit {
     // subscription by hand. Deliberately not `ngOnInit` — `toObservable` would throw there.
     this.initConflictClearOnRefresh();
     this.initBriefMetricsLoad();
+    this.initLinkedInBidCurrencyReads();
 
     // skip(1) drops the emission toObservable fires immediately on subscribe — ngOnInit already
     // runs the initial load, so only later foundation switches should reach
@@ -1679,6 +1692,7 @@ export class OptimizationTabComponent implements OnInit {
           }
           this.bidPending.update((p) => this.omitKeys(p, [id]));
           this.confirmedBid.update((c) => ({ ...c, [id]: { bid: result.bid, version: campaignEtagVersion(result.etag) } }));
+          this.readLinkedInBidCurrency(campaign);
           this.returnFocusToDisclosure(`campaign-bid-edit-${id}`, `campaign-bid-panel-${id}`);
           this.bidEditorOpen.update((open) => this.omitKeys(open, [id]));
           // The change bumped the row's version upstream; the next write on the row needs this one.
@@ -2724,6 +2738,8 @@ export class OptimizationTabComponent implements OnInit {
         this.budgetOutcome.set({});
         this.confirmedBudget.set({});
         this.budgetPacing.set({});
+        this.linkedInBidCurrency.set({});
+        this.linkedInBidCurrencyAsked = new Set<string>();
         this.bidEditorOpen.set({});
         this.bidPending.set({});
         this.bidOutcome.set({});
@@ -3112,9 +3128,9 @@ export class OptimizationTabComponent implements OnInit {
    */
   private biddingSummaryFor(campaign: CampaignIndexDoc, confirmedBidAmount: number | null): string {
     if (confirmedBidAmount !== null) {
-      return campaignBiddingSummary(campaign.platform, 'manual', confirmedBidAmount);
+      return campaignBiddingSummary(campaign.platform, 'manual', confirmedBidAmount, this.linkedInBidCurrency()[campaign.id]);
     }
-    return campaignBiddingSummary(campaign.platform, campaign.bidding_strategy, campaign.max_cpc_bid);
+    return campaignBiddingSummary(campaign.platform, campaign.bidding_strategy, campaign.max_cpc_bid, this.linkedInBidCurrency()[campaign.id]);
   }
 
   /**
@@ -3218,6 +3234,48 @@ export class OptimizationTabComponent implements OnInit {
       .subscribe((pacing) => {
         if (askedIn === this.contextGeneration) {
           this.budgetPacing.update((p) => ({ ...p, [id]: pacing }));
+        }
+      });
+  }
+
+  /**
+   * Reads the bid currency of every delivered LinkedIn row that records a bid (#7397). A bridge from
+   * the input, not an `effect`, per frontend-checklist §5; each row is read once per (project, brief).
+   */
+  private initLinkedInBidCurrencyReads(): void {
+    toObservable(this.briefCampaigns)
+      .pipe(takeUntilDestroyed())
+      .subscribe((campaigns) => {
+        for (const campaign of campaigns ?? []) {
+          if (linkedInBidCurrencyWanted(campaign)) {
+            this.readLinkedInBidCurrency(campaign);
+          }
+        }
+      });
+  }
+
+  /**
+   * One LinkedIn row's bid currency, from its live settings readback: a pure read, once per session.
+   * A failure is `null`, the neutral label, and is not retried until the (project, brief) changes.
+   */
+  private readLinkedInBidCurrency(campaign: CampaignIndexDoc): void {
+    const id = campaign.id;
+    if (campaign.platform !== 'linkedin-ads' || this.linkedInBidCurrencyAsked.has(id)) {
+      return;
+    }
+    this.linkedInBidCurrencyAsked.add(id);
+    const askedIn = this.contextGeneration;
+    this.campaignService
+      .getCampaignSettings(this.projectSlug(), this.briefId(), id)
+      .pipe(
+        take(1),
+        map((readback) => linkedInBidCurrencyFromSettings(readback)),
+        catchError(() => of(null)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((currency) => {
+        if (askedIn === this.contextGeneration) {
+          this.linkedInBidCurrency.update((c) => ({ ...c, [id]: currency }));
         }
       });
   }

@@ -118,6 +118,18 @@ describe('OptimizationTabComponent — pause/resume (LFXV2-3224)', () => {
           provide: CampaignService,
           useValue: {
             updateCampaignStatus,
+            // A LinkedIn row with a bid reads its live bid currency (#7397).
+            getCampaignSettings: vi.fn().mockReturnValue(
+              of({
+                campaign_id: 'c-1',
+                platform_campaign_id: '612',
+                platform: 'linkedin-ads',
+                read_at: '',
+                fields: [{ field: 'unit_cost_currency', upstream: 'EUR', comparison: 'unknown' }],
+                diverged_count: 0,
+                unknown_count: 0,
+              })
+            ),
             // The tab loads its own monitor data on init; stub the reads it makes so the
             // component constructs without reaching the network.
             getMonitorData: vi.fn().mockReturnValue(of(null)),
@@ -172,7 +184,7 @@ describe('OptimizationTabComponent — pause/resume (LFXV2-3224)', () => {
    */
   it('shows the recorded bidding read-only, and nothing when none is recorded', () => {
     render([
-      doc({ id: 'c-1', platform: 'linkedin-ads', bidding_strategy: 'manual', max_cpc_bid: 2.5 }),
+      doc({ id: 'c-1', platform: 'linkedin-ads', platform_campaign_id: '612', bidding_strategy: 'manual', max_cpc_bid: 2.5 }),
       doc({ id: 'c-2', platform: 'meta-ads', bidding_strategy: 'automatic' }),
       doc({ id: 'c-3', platform: 'reddit-ads' }),
       doc({ id: 'c-4', platform: 'meta-ads', bidding_strategy: 'Manual' }),
@@ -180,7 +192,8 @@ describe('OptimizationTabComponent — pause/resume (LFXV2-3224)', () => {
 
     const bidding = (id: string): string | null =>
       (fixture.nativeElement.querySelector(`[data-testid="optimization-campaign-bidding-${id}"]`) as HTMLElement | null)?.textContent?.trim() ?? null;
-    expect(bidding('c-1')).toBe('Bidding: manual · max CPC bid 2.5 USD');
+    // LinkedIn's bid is labelled with the currency its live settings report (#7397).
+    expect(bidding('c-1')).toBe('Bidding: manual · max CPC bid 2.5 EUR');
     expect(bidding('c-2')).toBe('Bidding: automatic');
     expect(bidding('c-3')).toBeNull();
     expect(bidding('c-4')).toBeNull();

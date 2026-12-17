@@ -147,9 +147,9 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     expect(getCampaignMetrics).toHaveBeenCalledTimes(1);
   });
 
-  // LinkedIn reports `costInUsd` whatever the account bills in; every other platform, the account's own.
+  // Without a named currency every platform's cost reads as the account's own; LinkedIn's named one is covered by the shared util (#7397).
   it.each([
-    ['linkedin-ads', 'Cost (USD)'],
+    ['linkedin-ads', 'Cost (ad account currency)'],
     ['meta-ads', 'Cost (ad account currency)'],
     ['reddit-ads', 'Cost (ad account currency)'],
   ])('labels the cost of a %s row %s', (platform, label) => {

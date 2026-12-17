@@ -3817,8 +3817,8 @@ export class CampaignServiceClient {
    * 500/503 for an unusable connection or a failed platform read. They are thrown, not mapped, so
    * the error middleware relays campaign-service's own status and sentence.
    *
-   * A pure read upstream; nothing is persisted. `cost_micros` is USD on LinkedIn and the ad
-   * account's own currency elsewhere; the response names neither.
+   * A pure read upstream; nothing is persisted. `cost_micros` is in the ad account's own currency;
+   * LinkedIn names it in `currency` (lfx-v2-campaign-service#825), every other platform names none.
    *
    * The Optimize tab shows a row's counters from the brief-wide read it already makes, and calls
    * this only when the operator refreshes one row, or asks about a row the brief-wide read could not
