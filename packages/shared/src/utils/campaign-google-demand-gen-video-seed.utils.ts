@@ -1,23 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION, googleAdsToLower, googleAdsTrimSpace } from '../constants/campaign.constants';
 import { GoogleBriefEventFacts, GoogleDemandGenVideoSeedSource } from '../interfaces/campaign.interface';
+import { googleDemandGenVideoCallToAction } from './campaign-google-demand-gen-video-cta.utils';
 import { googleDisplayLongHeadlineFallbacks, googleImageAdHeadlineSource, googlePerformanceMaxLongHeadlineSource } from './campaign-google-brief-check.utils';
 
-/**
- * The brief's call to action as the Demand Gen video ad sends it (#7092): the value from
- * {@link GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION} whose value or label matches it, ignoring case and treating spaces,
- * underscores and hyphens alike, so "Learn More", "learn-more" and "LEARN_MORE" all give `LEARN_MORE`. Anything off
- * the list, such as the generator's "Register" that Google refused, gives '' and the field stays on none.
- */
-export function googleDemandGenVideoCallToAction(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  const key = (text: string): string => googleAdsToLower(googleAdsTrimSpace(text)).replace(/[\s_-]+/g, ' ');
-  const wanted = key(value);
-  if (wanted === '') return '';
-  return GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION.find((option) => key(option.value) === wanted || key(option.label) === wanted)?.value ?? '';
-}
+// Re-exported so callers of the seed keep one import; the matcher lives in a leaf module (#7388).
+export { googleDemandGenVideoCallToAction };
 
 /**
  * The lines the Implement tab fills a Demand Gen video ad from (#7092), from the brief's Demand Gen copy

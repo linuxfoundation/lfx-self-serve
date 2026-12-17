@@ -12,9 +12,14 @@ import {
   GOOGLE_COPY_PROJECT_EVENT_NAMES,
   GOOGLE_COPY_SCHOLARSHIP_PATTERNS,
   GOOGLE_COPY_URGENCY_PATTERNS,
+  GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION,
+  GOOGLE_DISPLAY_CALLS_TO_ACTION,
   GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION,
+  GOOGLE_SHARED_CALLS_TO_ACTION,
+  googleAdsTrimSpace,
 } from '../constants/campaign.constants';
-import { GoogleBriefEventFacts, GoogleCopyRuleBreak } from '../interfaces/campaign.interface';
+import { googleDemandGenVideoCallToAction } from './campaign-google-demand-gen-video-cta.utils';
+import { GoogleBriefCallToActionChoices, GoogleBriefEventFacts, GoogleCopyRuleBreak, GoogleCreativeFieldOption } from '../interfaces/campaign.interface';
 
 /**
  * The paid-media reviewer's hard-fail rules for Google event ad copy (#6995, review item A6, "Event Ad Copy Rules for
@@ -136,4 +141,37 @@ export function holdGoogleLinesToCopyRules(lines: readonly unknown[], event: Par
  */
 export function googleEventCallToAction(value: unknown): string {
   return GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.find((option) => option === value) ?? GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION[0];
+}
+
+/**
+ * The calls to action the Plan tab offers for a brief's Demand Gen and Display copy (#7378), and where the saved one
+ * stands among them. An event brief offers {@link GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION}, the registration buttons
+ * its generator writes; any other brief offers {@link GOOGLE_SHARED_CALLS_TO_ACTION}, the ones both ads accept. "None"
+ * (Google chooses the button) comes first, as the Implement tab's own field allows.
+ *
+ * A saved value is matched without regard to case or surrounding space, as the Implement tab's seed matches it, so
+ * "learn more" selects "Learn More". One that matches nothing (the generator's old "Register Now") is kept as an
+ * option of its own and reported as `unlisted`, so the operator sees it and picks a listed one instead of it
+ * vanishing. `acceptedByGoogle` then says whether the Implement tab still seeds it on some ad, by each matcher it seeds
+ * with: the Display and Demand Gen image lists (`listedCallToAction`, case-insensitive) and the Demand Gen video list
+ * ({@link googleDemandGenVideoCallToAction}, which also reads "LEARN_MORE" or "Watch Now"). So an event brief's
+ * "Learn More" is off this list but still used, and "Register Now" is used nowhere.
+ */
+export function googleBriefCallToActionChoices(value: unknown, eventBrief: boolean): GoogleBriefCallToActionChoices {
+  const listed: GoogleCreativeFieldOption[] = eventBrief
+    ? GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.map((option) => ({ value: option, label: option }))
+    : GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => ({ value: option.value, label: option.label }));
+  const none: GoogleCreativeFieldOption = { value: '', label: 'None (Google chooses)' };
+  const saved = typeof value === 'string' ? googleAdsTrimSpace(value) : '';
+  if (saved === '') return { selected: '', options: [none, ...listed], unlisted: false, acceptedByGoogle: true };
+  const same = (option: GoogleCreativeFieldOption): boolean => option.value.toLowerCase() === saved.toLowerCase();
+  const match = listed.find(same);
+  if (match) return { selected: match.value, options: [none, ...listed], unlisted: false, acceptedByGoogle: true };
+  return {
+    selected: saved,
+    options: [none, { value: saved, label: `${saved} (not on the list)` }, ...listed],
+    unlisted: true,
+    acceptedByGoogle:
+      GOOGLE_DISPLAY_CALLS_TO_ACTION.some(same) || GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION.some(same) || googleDemandGenVideoCallToAction(saved) !== '',
+  };
 }

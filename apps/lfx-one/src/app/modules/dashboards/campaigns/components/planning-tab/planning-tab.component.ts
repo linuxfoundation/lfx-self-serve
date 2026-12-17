@@ -18,7 +18,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
+import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
@@ -26,6 +26,7 @@ import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 
+import { GoogleCopyWidthPipe } from '@pipes/google-copy-width.pipe';
 import { CampaignEventPickerComponent } from '../campaign-event-picker/campaign-event-picker.component';
 import {
   CAMPAIGN_EVENT_URL_MAX_LENGTH,
@@ -40,6 +41,7 @@ import {
   CAMPAIGN_SURVEY_SOURCE_TEXT_RAW_MAX_CHARS,
   isGoogleAdsServableUrl,
   CAMPAIGN_NEWSLETTER_PROGRESS_LABELS,
+  GOOGLE_BRIEF_LONG_HEADLINE_COUNT,
 } from '@lfx-one/shared/constants';
 import {
   briefCombinedWithSaved,
@@ -61,6 +63,7 @@ import {
   deriveSurveySlug,
   extractHttpLinks,
   campaignBriefCopyText,
+  googleBriefCallToActionChoices,
   googleBriefCampaignTypesFromCopy,
   googleBriefTargeting,
   googleBriefTargetingBlock,
@@ -182,6 +185,7 @@ type PlanningStep = 'input' | 'generating' | 'review';
     CampaignEventPickerComponent,
     CampaignBriefTargetingComponent,
     NewsletterProgressComponent,
+    GoogleCopyWidthPipe,
   ],
   templateUrl: './planning-tab.component.html',
   styleUrl: './planning-tab.component.scss',
@@ -665,7 +669,13 @@ export class PlanningTabComponent implements OnInit {
    */
   protected readonly paidEditForm = this.fb.group({
     registrationUrl: [''],
+    /** The Demand Gen copy's call to action (#7378), one of `displayCtaChoices`' options. */
+    callToAction: [''],
+    /** The Demand Gen block's `long_headlines` (#7378), one `{ text }` row each: Performance Max's long headlines and the Display ad's one. */
+    longHeadlines: this.fb.array<FormGroup>([]),
   });
+  /** The call-to-action control's value as a signal, for the choices and their flag to follow the select. */
+  private readonly editDisplayCta = toSignal(this.paidEditForm.controls.callToAction.valueChanges, { initialValue: '' });
 
   /** Why the paid brief edit could not be saved: the Registration URL was changed to something that is not a full https:// address. */
   protected readonly paidEditError = signal<string>('');
@@ -1133,7 +1143,17 @@ export class PlanningTabComponent implements OnInit {
   protected readonly editDisplayHeadlines = signal<string[]>([]);
   protected readonly editDisplayDescriptions = signal<string[]>([]);
   protected readonly editDisplayBusinessName = signal('');
-  protected readonly editDisplayCta = signal('');
+  /** The most long headlines the brief keeps; the Add button stops there. */
+  protected readonly maxDisplayLongHeadlines = GOOGLE_BRIEF_LONG_HEADLINE_COUNT;
+  /**
+   * Event copy rules apply to every brief but a course's, as the brief generator applies them
+   * (`programType !== 'education'`), so the call-to-action list follows the same line.
+   */
+  protected readonly isEventBrief = computed(() => this.programTypeConfig().id !== 'education');
+  /** The call-to-action select while editing (#7378): a saved value off the list stays selected and flagged. */
+  protected readonly displayCtaChoices = computed(() => googleBriefCallToActionChoices(this.editDisplayCta() ?? '', this.isEventBrief()));
+  /** The same judgment on the saved copy, so the read-only view flags an off-list call to action too. */
+  protected readonly savedDisplayCtaChoices = computed(() => googleBriefCallToActionChoices(this.getDisplayCopy()?.['call_to_action'], this.isEventBrief()));
   protected readonly editKeywords = signal<CampaignKeyword[]>([]);
   protected readonly isEditing = signal(false);
 
@@ -2545,9 +2565,15 @@ export class PlanningTabComponent implements OnInit {
     this.editDisplayHeadlines.set([...this.asStringArray(display?.['headlines'])]);
     this.editDisplayDescriptions.set([...this.asStringArray(display?.['descriptions'])]);
     this.editDisplayBusinessName.set((display?.['business_name'] as string) ?? '');
-    this.editDisplayCta.set((display?.['call_to_action'] as string) ?? '');
     this.editKeywords.set(this.keywords().map((kw) => ({ ...kw })));
-    this.paidEditForm.setValue({ registrationUrl: this.eventDetails()?.registrationUrl ?? '' });
+    const longHeadlines = this.paidEditForm.controls.longHeadlines;
+    longHeadlines.clear();
+    for (const text of this.asStringArray(display?.['long_headlines'])) longHeadlines.push(this.longHeadlineRow(text));
+    this.paidEditForm.patchValue({
+      registrationUrl: this.eventDetails()?.registrationUrl ?? '',
+      // The list's own spelling when the saved value matches it; an off-list value is kept as written, for the select to flag.
+      callToAction: googleBriefCallToActionChoices(display?.['call_to_action'], this.isEventBrief()).selected,
+    });
     this.paidEditError.set('');
     this.isEditing.set(true);
   }
@@ -2571,13 +2597,19 @@ export class PlanningTabComponent implements OnInit {
     const copy = { ...(this.structuredCopy() ?? {}) };
     const search = { ...((this.getSearchCopy() as Record<string, unknown>) ?? {}) };
     const display = { ...((this.getDisplayCopy() as Record<string, unknown>) ?? {}) };
+    const editedLongHeadlines = this.paidEditForm.controls.longHeadlines.controls.map((row) => String(row.controls['text'].value ?? ''));
+    const editedCta = this.paidEditForm.controls.callToAction.value ?? '';
 
     search['headlines'] = this.editSearchHeadlines();
     search['descriptions'] = this.editSearchDescriptions();
     display['headlines'] = this.editDisplayHeadlines();
+    // Only onto a block that had long headlines or now gets some, as the blocks below are written.
+    if (display['long_headlines'] !== undefined || editedLongHeadlines.length > 0) {
+      display['long_headlines'] = editedLongHeadlines;
+    }
     display['descriptions'] = this.editDisplayDescriptions();
     display['business_name'] = this.editDisplayBusinessName();
-    display['call_to_action'] = this.editDisplayCta();
+    display['call_to_action'] = editedCta;
 
     // Each block is written only when the brief already had it or the editor now gives it content. The
     // editor shows both, so writing both unconditionally added an empty Google Search or Display block to
@@ -2590,8 +2622,9 @@ export class PlanningTabComponent implements OnInit {
     if (
       this.getDisplayCopy() !== null ||
       hasText(this.editDisplayHeadlines()) ||
+      hasText(editedLongHeadlines) ||
       hasText(this.editDisplayDescriptions()) ||
-      hasText([this.editDisplayBusinessName(), this.editDisplayCta()])
+      hasText([this.editDisplayBusinessName(), editedCta])
     ) {
       copy[displayKey] = display;
     }
@@ -2630,6 +2663,14 @@ export class PlanningTabComponent implements OnInit {
 
   protected addKeyword(): void {
     this.editKeywords.update((kws) => [...kws, { term: '', matchType: 'Broad', intentLevel: 'Medium', notes: '' }]);
+  }
+
+  protected addLongHeadline(): void {
+    this.paidEditForm.controls.longHeadlines.push(this.longHeadlineRow(''));
+  }
+
+  protected removeLongHeadline(index: number): void {
+    this.paidEditForm.controls.longHeadlines.removeAt(index);
   }
 
   protected removeKeyword(index: number): void {
@@ -4159,6 +4200,11 @@ export class PlanningTabComponent implements OnInit {
   private safeNumber(value: unknown): number {
     const n = Number(value);
     return Number.isFinite(n) ? n : 0;
+  }
+
+  /** One long-headline row of `paidEditForm`, a group so `lfx-input-text` can bind its `text` control. */
+  private longHeadlineRow(text: string): FormGroup {
+    return this.fb.group({ text: [text] });
   }
 }
 

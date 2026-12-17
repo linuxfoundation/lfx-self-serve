@@ -2217,6 +2217,59 @@ describe('PlanningTabComponent editing an existing brief', () => {
     });
   });
 
+  // #7378: the Display copy's call to action is a select that keeps and flags an off-list value, its long headlines
+  // are edited and saved with it, and the counters measure Google's width.
+  it('flags an off-list call to action, saves edited long headlines, and counts a double-width line twice', async () => {
+    const displayBrief = {
+      ...storedBrief,
+      structuredCopy: {
+        ...storedBrief.structuredCopy,
+        google_display: {
+          headlines: ['大会'],
+          long_headlines: ['Stored long headline'],
+          descriptions: ['Stored display description'],
+          call_to_action: 'Register Now',
+        },
+      },
+    } as unknown as CampaignBriefOutput;
+    const c = fixture.componentInstance as unknown as {
+      enterEditMode(): void;
+      saveEdits(): void;
+      cancelEdit(): void;
+      paidEditForm: FormGroup;
+      getDisplayCopy(): Record<string, unknown>;
+    };
+    const control = (name: string) => c.paidEditForm.get(name)!;
+    const byTest = (attr: string): HTMLElement | null => (fixture.nativeElement as HTMLElement).querySelector(`[data-test="${attr}"]`);
+    // Opening a brief with Google copy opens the editor, its call to action and long headlines on the paid edit form.
+    fixture.componentRef.setInput('editRequest', { brief: displayBrief, requestId: 21 });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(byTest('planning-display-cta-select'), 'the call to action is not an lfx-select').not.toBeNull();
+    expect(control('callToAction').value, 'the saved off-list call to action was dropped').toBe('Register Now');
+    expect(el('planning-display-cta-unlisted')).not.toBeNull();
+    expect((byTest('planning-display-long-headline-input') as HTMLInputElement | null)?.value).toBe('Stored long headline');
+    expect(el('planning-display-copy-edit')?.textContent).toContain('4/30');
+
+    c.cancelEdit();
+    fixture.detectChanges();
+    expect(el('planning-display-cta-unlisted-saved'), 'the saved off-list call to action was not flagged').not.toBeNull();
+    expect(el('planning-display-long-headlines')?.textContent).toContain('Stored long headline');
+
+    c.enterEditMode();
+    fixture.detectChanges();
+    control('longHeadlines.0.text').setValue('Edited long headline');
+    control('callToAction').setValue('Book Now');
+    fixture.detectChanges();
+    expect(el('planning-display-cta-unlisted')).toBeNull();
+    c.saveEdits();
+    fixture.detectChanges();
+
+    expect(c.getDisplayCopy()['long_headlines']).toEqual(['Edited long headline']);
+    expect(c.getDisplayCopy()['call_to_action']).toBe('Book Now');
+    expect(el('planning-display-cta-unlisted-saved')).toBeNull();
+  });
+
   // Survey too: it rides the email planner's restore, which has no per-send editor to open.
   it.each(['email', 'survey'] as const)('offers no Open to edit on the %s planner', async (deliveryType) => {
     fixture.componentRef.setInput('deliveryType', deliveryType);
