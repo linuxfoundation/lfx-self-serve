@@ -52,10 +52,17 @@ function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
+/** A value a copy reader takes as a block: any non-null object, arrays included (`generatedCopy`). */
+function readerBlock(value: unknown): boolean {
+  return value !== null && typeof value === 'object';
+}
+
 /**
  * The structured copy with its blocks at the top level. Stored copy may nest them under `platforms`; the top level wins
  * where both hold a key, as every reader takes it first, but only with a block: readers pass over a top-level value
- * that is not an object to the nested one, so that nested block is the one kept. `null` stays `null`.
+ * that is not an object to the nested one, so that nested block is the one kept. Readers search the top level for
+ * either Demand Gen alias before the nested ones, so a top-level Demand Gen block drops both nested aliases. `null`
+ * stays `null`.
  */
 export function flatBriefCopy(copy: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
   if (!copy) return null;
@@ -63,8 +70,11 @@ export function flatBriefCopy(copy: Record<string, unknown> | null | undefined):
   const nested = record(platforms);
   if (!nested) return { ...copy };
   const flat: Record<string, unknown> = { ...nested };
+  if (DEMAND_GEN_KEYS_BY_PRECEDENCE.some((alias) => readerBlock(top[alias]))) {
+    for (const alias of DEMAND_GEN_KEYS_BY_PRECEDENCE) delete flat[alias];
+  }
   for (const [key, value] of Object.entries(top)) {
-    if (record(value) !== null || record(nested[key]) === null) flat[key] = value;
+    if (readerBlock(value) || !readerBlock(flat[key])) flat[key] = value;
   }
   return flat;
 }
@@ -229,11 +239,12 @@ export function mergeBriefPlatforms(
   };
   withField(merged, 'negativeKeywords', negativesFromIncoming ? incoming : base);
   for (const [platform, key] of TYPED_COPY) {
-    const source = from(platform, key);
+    // A null typed copy is no copy: the saved value stays, as for an absent one.
+    const source = incoming[key] === undefined || incoming[key] === null ? base : from(platform, key);
     withField(merged, key, source);
     // Typed copy taken alone from the generated brief replaces its platform's section whole: readers prefer a structured
     // block over typed copy, so a saved block left beside it would keep the old ads in force.
-    if (source === incoming && incoming[key] !== undefined && platformCopyKeys(incomingCopy, platform).length === 0 && merged.structuredCopy) {
+    if (source === incoming && platformCopyKeys(incomingCopy, platform).length === 0 && merged.structuredCopy) {
       merged.structuredCopy = Object.fromEntries(Object.entries(merged.structuredCopy).filter(([copyKey]) => copyKeyPlatform(copyKey) !== platform));
     }
   }

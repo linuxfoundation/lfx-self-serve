@@ -83,6 +83,17 @@ describe('flatBriefCopy', () => {
     ['nested blocks', { platforms: { reddit_promoted: 1 } }, { reddit_promoted: 1 }],
     ['top level over nested', { google_search: 'top', platforms: { google_search: 'nested', meta_ads: 2 } }, { google_search: 'top', meta_ads: 2 }],
     ['a nested block over a top-level non-block', { google_search: null, platforms: { google_search: { saved: 1 } } }, { google_search: { saved: 1 } }],
+    ['a top-level array, which readers take as a block', { google_search: [1], platforms: { google_search: { nested: 1 } } }, { google_search: [1] }],
+    [
+      'a top-level Demand Gen block over either nested alias',
+      { demand_gen: { reviewed: 1 }, platforms: { google_display: { older: 1 }, meta_ads: 2 } },
+      { demand_gen: { reviewed: 1 }, meta_ads: 2 },
+    ],
+    [
+      'a nested Demand Gen block past a top-level non-block',
+      { demand_gen: null, platforms: { google_display: { saved: 1 } } },
+      { demand_gen: null, google_display: { saved: 1 } },
+    ],
   ])('flattens %s', (_label, copy, expected) => {
     expect(flatBriefCopy(copy)).toEqual(expected);
   });
@@ -244,6 +255,15 @@ describe('mergeBriefPlatforms', () => {
     const merged = mergeBriefPlatforms(base, brief({ metaCopy }), { take: ['meta-ads'], replace: ['meta-ads'], eventFields: 'base' });
 
     expect([merged.structuredCopy, merged.metaCopy]).toEqual([{ google_search: {} }, metaCopy]);
+  });
+
+  it('keeps the saved Meta block and typed copy when a confirmed replacement brings null typed copy', () => {
+    const metaCopy = { variants: [], recommendedGeos: ['US'] };
+    const base = brief({ selectedPlatforms: ['meta-ads'], metaCopy, structuredCopy: { meta_ads: { old: true } } });
+    const incoming = brief({ metaCopy: null } as unknown as Partial<CampaignBriefOutput>);
+    const merged = mergeBriefPlatforms(base, incoming, { take: ['meta-ads'], replace: ['meta-ads'], eventFields: 'base' });
+
+    expect([merged.structuredCopy, merged.metaCopy]).toEqual([{ meta_ads: { old: true } }, metaCopy]);
   });
 
   it('keeps untaken typed copy from the saved brief, adds only taken platforms and never removes one', () => {
