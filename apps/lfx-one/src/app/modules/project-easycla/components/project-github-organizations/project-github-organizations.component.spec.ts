@@ -39,6 +39,7 @@ function organization(overrides: Partial<ProjectGithubOrganization> = {}): Proje
 }
 
 const PENDING = organization({ organizationName: 'pending-org', installed: false, connectionStatus: 'no_connection', repositoryCount: 0 });
+const UNREADABLE = organization({ organizationName: 'unreadable-org', installed: true, connectionStatus: 'connection_failure', repositoryCount: 0 });
 
 describe('ProjectGithubOrganizationsComponent (#6711)', () => {
   const impersonating = signal(false);
@@ -87,6 +88,31 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
         ['pending-org', '0 repositories'],
       ]);
       expect(component['canAdd']()).toBe(true);
+    });
+
+    it('gives each organization a row state from its connection status', () => {
+      listGithubOrganizations.mockReturnValue(
+        of({
+          projectUid: PROJECT_UID,
+          organizations: [
+            organization({ organizationName: 'connected-org' }),
+            organization({ organizationName: 'partial-org', connectionStatus: 'partial_connection' }),
+            UNREADABLE,
+            PENDING,
+          ],
+        })
+      );
+
+      expect(
+        mount()
+          ['rows']()
+          .map((row) => [row.organizationName, row.rowState])
+      ).toEqual([
+        ['connected-org', 'installed'],
+        ['partial-org', 'installed'],
+        ['unreadable-org', 'unreadable'],
+        ['pending-org', 'not-installed'],
+      ]);
     });
 
     it('names each Install button with its visible label first, then the organization', () => {
@@ -204,6 +230,19 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
 
       expect(listGithubOrganizations).toHaveBeenCalledTimes(2);
     });
+
+    it('keeps the current rows while the list reloads after the install step, and shows loading only on the first load', () => {
+      const component = mount();
+      component['openInstall']('pending-org');
+      listGithubOrganizations.mockReturnValue(NEVER);
+
+      dialogDestroyed.next(null);
+      TestBed.tick();
+
+      expect(listGithubOrganizations).toHaveBeenCalledTimes(2);
+      expect(component['state']().kind).toBe('ready');
+      expect(component['rows']().map((row) => row.organizationName)).toEqual(['synthetic-org', 'pending-org']);
+    });
   });
 
   describe('render', () => {
@@ -232,6 +271,39 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       expect(query('project-github-org-repositories-pending-org')).toBeNull();
       expect(text('project-github-org-not-installed-pending-org')).toContain(PROJECT_GITHUB_ORG_COPY.appNotInstalled);
       expect(text('project-github-org-install-pending-org')).toContain(PROJECT_GITHUB_ORG_COPY.install);
+    });
+
+    it('shows a connection failure as unreadable, explained to screen readers, with Install and no repository count', async () => {
+      listGithubOrganizations.mockReturnValue(of({ projectUid: PROJECT_UID, organizations: [UNREADABLE] }));
+
+      const { query } = await render();
+
+      const tag = query('project-github-org-unreadable-unreadable-org');
+      expect(tag?.textContent?.trim()).toBe(PROJECT_GITHUB_ORG_COPY.unreadable);
+      expect(tag?.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe(
+        `${PROJECT_GITHUB_ORG_COPY.unreadable} — ${PROJECT_GITHUB_ORG_COPY.unreadableDetail}`
+      );
+      expect(tag?.querySelector('[aria-label]')?.getAttribute('tabindex')).toBe('0');
+      expect(query('project-github-org-repositories-unreadable-org')).toBeNull();
+      expect(query('project-github-org-not-installed-unreadable-org')).toBeNull();
+      expect(query('project-github-org-install-unreadable-org')?.textContent).toContain(PROJECT_GITHUB_ORG_COPY.install);
+    });
+
+    it('keeps the focused Install button on screen while the list reloads after the install step', async () => {
+      const { fixture, query } = await render();
+      const button = query('project-github-org-install-pending-org')?.querySelector('button') as HTMLButtonElement;
+      button.focus();
+      button.click();
+      listGithubOrganizations.mockReturnValue(NEVER);
+
+      dialogDestroyed.next(null);
+      TestBed.tick();
+      fixture.detectChanges();
+
+      expect(listGithubOrganizations).toHaveBeenCalledTimes(2);
+      expect(query('project-github-orgs-loading')).toBeNull();
+      expect(query('project-github-org-install-pending-org')?.querySelector('button')).toBe(button);
+      expect(document.activeElement).toBe(button);
     });
 
     it('announces loading while the list is on its way', async () => {

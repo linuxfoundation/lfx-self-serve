@@ -8,14 +8,14 @@ import { FormControl, FormGroup } from '@angular/forms';
 import { environment } from '@environments/environment';
 import { PROJECT_GITHUB_ORG_COPY, PROJECT_GITHUB_ORGS_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
 import type { ProjectGithubOrganizationRow, ProjectGithubOrganizationsState } from '@lfx-one/shared/interfaces';
-import { isValidGithubOrgName } from '@lfx-one/shared/utils';
+import { githubOrgRowState, isValidGithubOrgName } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, combineLatest, map, Observable, of, startWith, switchMap, take } from 'rxjs';
+import { catchError, map, Observable, of, startWith, switchMap, take } from 'rxjs';
 
 import { githubOrgAddErrorCopy } from '../../project-easycla.utils';
 import {
@@ -91,9 +91,14 @@ export class ProjectGithubOrganizationsComponent {
   }
 
   private initState(): Signal<ProjectGithubOrganizationsState> {
-    return toSignal(combineLatest([toObservable(this.projectUid), toObservable(this.reload)]).pipe(switchMap(([projectUid]) => this.load(projectUid))), {
-      initialValue: LOADING,
-    });
+    const reload$ = toObservable(this.reload);
+    return toSignal(
+      toObservable(this.projectUid).pipe(
+        switchMap((projectUid) => reload$.pipe(map((_, index) => ({ projectUid, refresh: index > 0 })))),
+        switchMap(({ projectUid, refresh }) => this.load(projectUid, refresh && this.state().kind === 'ready'))
+      ),
+      { initialValue: LOADING }
+    );
   }
 
   private initRows(): ProjectGithubOrganizationRow[] {
@@ -101,6 +106,7 @@ export class ProjectGithubOrganizationsComponent {
     if (state.kind !== 'ready') return [];
     return state.organizations.map((organization) => ({
       ...organization,
+      rowState: githubOrgRowState(organization),
       repositoryLabel: `${organization.repositoryCount} ${organization.repositoryCount === 1 ? this.copy.repository : this.copy.repositories}`,
       installLabel: `${this.copy.install} ${this.copy.installFor} github.com/${organization.organizationName}`,
     }));
@@ -111,8 +117,8 @@ export class ProjectGithubOrganizationsComponent {
     return state.kind === 'ready' && state.canCreate && !this.userService.impersonating();
   }
 
-  private load(projectUid: string): Observable<ProjectGithubOrganizationsState> {
-    return this.projectEasycla.getAccess(projectUid).pipe(
+  private load(projectUid: string, keepCurrentRows: boolean): Observable<ProjectGithubOrganizationsState> {
+    const state$ = this.projectEasycla.getAccess(projectUid).pipe(
       switchMap(
         (access): Observable<ProjectGithubOrganizationsState> =>
           access.permissions.githubOrganizationsView !== true
@@ -132,9 +138,9 @@ export class ProjectGithubOrganizationsComponent {
         if (httpError?.status === 403) return of<ProjectGithubOrganizationsState>({ kind: 'no-access' });
         console.error('Failed to load GitHub organizations:', httpError?.status ?? 'unknown', httpError?.message ?? String(error));
         return of<ProjectGithubOrganizationsState>({ kind: 'unavailable' });
-      }),
-      startWith(LOADING)
+      })
     );
+    return keepCurrentRows ? state$ : state$.pipe(startWith(LOADING));
   }
 
   private validate(name: string): string {

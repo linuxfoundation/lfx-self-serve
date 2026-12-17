@@ -1241,6 +1241,8 @@ export const PROJECT_GITHUB_ORG_COPY = {
   retry: 'Try again',
   loading: 'Loading GitHub organizations',
   appNotInstalled: 'App not installed',
+  unreadable: "Can't read repositories",
+  unreadableDetail: "EasyCLA can't read this organization's repositories from GitHub. Reinstall the EasyCLA GitHub App to reconnect it.",
   repository: 'repository',
   repositories: 'repositories',
   install: 'Install GitHub EasyCLA App',

@@ -3,10 +3,18 @@
 
 import { PROJECT_GITHUB_ORG_COPY, PROJECT_GITHUB_ORG_REJECTIONS } from '../constants/cla.constants';
 import { GITHUB_ACCOUNT_NAME_PATTERN } from '../constants/regex.constants';
-import type { ProjectGithubInstallInstructionsInput } from '../interfaces/cla.interface';
+import type { ProjectGithubInstallInstructionsInput, ProjectGithubOrganization, ProjectGithubOrganizationRowState } from '../interfaces/cla.interface';
 
 export function isValidGithubOrgName(name: string): boolean {
   return GITHUB_ACCOUNT_NAME_PATTERN.test(name);
+}
+
+export function githubOrgRowState({
+  installed,
+  connectionStatus,
+}: Pick<ProjectGithubOrganization, 'installed' | 'connectionStatus'>): ProjectGithubOrganizationRowState {
+  if (!installed) return 'not-installed';
+  return connectionStatus === 'connection_failure' ? 'unreadable' : 'installed';
 }
 
 export function githubOrgRejectionCopy(message: string | null | undefined): string {

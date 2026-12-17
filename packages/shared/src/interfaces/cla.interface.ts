@@ -1556,7 +1556,10 @@ export interface ProjectGithubOrganizationCreate {
   organizationName: string;
 }
 
+export type ProjectGithubOrganizationRowState = 'installed' | 'not-installed' | 'unreadable';
+
 export interface ProjectGithubOrganizationRow extends ProjectGithubOrganization {
+  rowState: ProjectGithubOrganizationRowState;
   repositoryLabel: string;
   installLabel: string;
 }

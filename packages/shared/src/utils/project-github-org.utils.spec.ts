@@ -4,7 +4,18 @@
 import { describe, expect, it } from 'vitest';
 
 import { PROJECT_GITHUB_ORG_COPY } from '../constants/cla.constants';
-import { buildGithubInstallInstructions, githubOrgRejectionCopy, isValidGithubOrgName } from './project-github-org.utils';
+import { buildGithubInstallInstructions, githubOrgRejectionCopy, githubOrgRowState, isValidGithubOrgName } from './project-github-org.utils';
+
+describe('githubOrgRowState', () => {
+  it.each([
+    ['connected', true, 'installed'],
+    ['partial_connection', true, 'installed'],
+    ['connection_failure', true, 'unreadable'],
+    ['no_connection', false, 'not-installed'],
+  ] as const)('%s (installed: %s) → %s', (connectionStatus, installed, expected) => {
+    expect(githubOrgRowState({ connectionStatus, installed })).toBe(expected);
+  });
+});
 
 describe('isValidGithubOrgName', () => {
   it.each([

@@ -82,19 +82,30 @@
                 <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'project-github-org-name-' + row.organizationName"
                   >github.com/{{ row.organizationName }}</span
                 >
-                @if (row.installed) {
-                  <span class="text-xs text-gray-500" [attr.data-testid]="'project-github-org-repositories-' + row.organizationName">{{
-                    row.repositoryLabel
-                  }}</span>
-                } @else {
-                  <lfx-tag
-                    [value]="copy.appNotInstalled"
-                    severity="warn"
-                    [rounded]="true"
-                    [attr.data-testid]="'project-github-org-not-installed-' + row.organizationName" />
+                @switch (row.rowState) {
+                  @case ('installed') {
+                    <span class="text-xs text-gray-500" [attr.data-testid]="'project-github-org-repositories-' + row.organizationName">{{
+                      row.repositoryLabel
+                    }}</span>
+                  }
+                  @case ('unreadable') {
+                    <lfx-tag
+                      [value]="copy.unreadable"
+                      severity="warn"
+                      [rounded]="true"
+                      [tooltip]="copy.unreadableDetail"
+                      [attr.data-testid]="'project-github-org-unreadable-' + row.organizationName" />
+                  }
+                  @default {
+                    <lfx-tag
+                      [value]="copy.appNotInstalled"
+                      severity="warn"
+                      [rounded]="true"
+                      [attr.data-testid]="'project-github-org-not-installed-' + row.organizationName" />
+                  }
                 }
               </div>
-              @if (!row.installed && canAdd()) {
+              @if (row.rowState !== 'installed' && canAdd()) {
                 <lfx-button
                   [label]="copy.install"
                   icon="fa-brands fa-github"
