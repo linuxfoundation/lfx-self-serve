@@ -91,6 +91,23 @@ export class EventUidResolver {
     return answer.kind === 'found' ? { kind: 'found', value: answer.value } : { kind: 'none' };
   }
 
+  /**
+   * The event service's answer alone, for list decisions (#7288): slug first, then `linkCode` (taken by the caller from the event's own registration
+   * link) only when the service has no such slug. Never reads the warehouse and never returns an id the service did not give, so a caller that needs
+   * "the service serves this event" cannot be fooled by the warehouse fallback in `resolveDetailed`. Null means no usable answer (400, 503, outage,
+   * malformed): fail closed, never remembered.
+   */
+  public async resolveFromService(req: Request, slug: string, linkCode?: string | null): Promise<EventServiceResolveAnswer | null> {
+    if (!SHARE_KIT_SLUG_PATTERN.test(slug)) {
+      return null;
+    }
+    const bySlug = await this.fromService(req, 'slug', slug);
+    if (bySlug?.kind !== 'not_found' || !linkCode) {
+      return bySlug;
+    }
+    return (await this.fromService(req, 'link_code', linkCode)) ?? bySlug;
+  }
+
   private notServed(answer: Extract<EventServiceResolveAnswer, { kind: 'not_served' }>): EventUidResolution {
     return {
       kind: 'not_served',

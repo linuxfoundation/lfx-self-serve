@@ -4,7 +4,7 @@ description: How to find and view LFX events in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, browse, attendance]
-last_updated: 2026-12-13
+last_updated: 2026-12-16
 intercom_collection: Events
 ---
 
@@ -47,7 +47,7 @@ The **Foundation** and **Role** filters aren't shown on the **Visa Letters** and
 
 ## Recommended for you
 
-Above the list, the card shows up to three upcoming events from projects you contribute to that you have not registered for. Each event shows **Register in LFX**, **Register on Cvent**, **Register** or **View event**, depending on where the event takes registrations. **Discover events** opens the Events page in the Foundation lens if you can open that lens, and otherwise opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab.
+Above the list, the card shows up to three upcoming events from projects you contribute to that you have not registered for. Each event shows **Register in LFX**, **Register on Cvent**, **Register** or **View event**, depending on where the event takes registrations. **Register in LFX** appears only for events that take registrations in LFX; the button reflects what the event supports. **Discover events** opens the Events page in the Foundation lens if you can open that lens, and otherwise opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab.
 
 If the card cannot load, it says **Recommendations are unavailable right now.** Reload the page to try again; **Discover events** still works.
 

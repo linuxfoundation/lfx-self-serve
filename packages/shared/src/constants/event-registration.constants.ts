@@ -88,5 +88,17 @@ export const EVENTS_REGISTER_FALLBACK_PATH = '/events';
 /** How long a list waits for registration modes before falling back to the legacy registration URL (live Cvent reads can be slow). */
 export const REGISTRATION_RESOLVE_TIMEOUT_MS = 2000;
 
+/** Each event's own deadline inside a list (#7288): a slow event falls back alone. A quarter shorter than the whole-list cap, which stays the outer safety net. */
+export const REGISTRATION_RESOLVE_PER_EVENT_TIMEOUT_MS = Math.floor(REGISTRATION_RESOLVE_TIMEOUT_MS * 0.75);
+
+/** Log operation for the per-event Register in LFX check on lists (#7288). */
+export const EVENT_REGISTRATION_MODE_OPERATION = 'event_registration_mode_check';
+
+/** How long one event's `GET /events/{event_uid}/settings` answer is kept for the list check: five minutes, like the `event_uid` resolve answer (#7288). */
+export const EVENT_REGISTRATION_SETTINGS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/** Most events whose settings the list check keeps at once. */
+export const EVENT_REGISTRATION_SETTINGS_CACHE_MAX_ENTRIES = 1000;
+
 /** Longest incoming tracking value copied onto a registration URL; longer values are dropped. */
 export const REGISTRATION_TRACKING_VALUE_MAX_LENGTH = 256;

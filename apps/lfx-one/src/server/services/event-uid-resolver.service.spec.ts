@@ -255,4 +255,44 @@ describe('EventUidResolver', () => {
       expect((capped.resolver as unknown as { serviceCache: Map<string, unknown> }).serviceCache.size).toBe(1000);
     });
   });
+
+  describe('resolveFromService (list decisions: the event service alone, never the warehouse)', () => {
+    it('answers found from the service and never reads the warehouse', async () => {
+      const { resolver, execute } = setup([], () => ({ event_uid: 'svc-1' }));
+      expect(await resolver.resolveFromService(req, 'agntcon')).toEqual({ kind: 'found', eventUid: 'svc-1' });
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('is null on an outage, 503 or error, with no warehouse fallback, and does not remember it', async () => {
+      const { resolver, execute, proxyRequest } = setup([row('wh-1', 'https://events.example/agntcon/')], () => upstream(503));
+      expect(await resolver.resolveFromService(req, 'agntcon')).toBeNull();
+      expect(await resolver.resolveFromService(req, 'agntcon')).toBeNull();
+      expect(proxyRequest).toHaveBeenCalledTimes(2);
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('tries the link code only after not_found, and returns its not_served answer', async () => {
+      const { resolver, proxyRequest } = setup([], (query) =>
+        query['slug'] ? notFound() : upstream(404, { code: 'not_served', registration_url: 'https://cvent.me/x' })
+      );
+      expect(await resolver.resolveFromService(req, 'agntcon', 'abc123')).toEqual({ kind: 'not_served', registrationUrl: 'https://cvent.me/x' });
+      expect(proxyRequest.mock.calls.map((c) => c[4])).toEqual([{ slug: 'agntcon' }, { link_code: 'abc123' }]);
+    });
+
+    it('does not try a link code when the slug is not_found and none is given, and keeps not_found for 5 minutes', async () => {
+      const { resolver, proxyRequest, advance } = setup([], () => notFound());
+      expect(await resolver.resolveFromService(req, 'agntcon')).toEqual({ kind: 'not_found' });
+      expect(await resolver.resolveFromService(req, 'agntcon')).toEqual({ kind: 'not_found' });
+      expect(proxyRequest).toHaveBeenCalledTimes(1);
+      advance(5 * 60 * 1000 + 1);
+      await resolver.resolveFromService(req, 'agntcon');
+      expect(proxyRequest).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects a slug that is not a share-kit slug without a call', async () => {
+      const { resolver, proxyRequest } = setup([], () => ({ event_uid: 'x' }));
+      expect(await resolver.resolveFromService(req, 'Not A Slug!')).toBeNull();
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+  });
 });
