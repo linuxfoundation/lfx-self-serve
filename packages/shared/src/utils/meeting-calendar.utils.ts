@@ -125,12 +125,13 @@ export function meetingToCalendarEvents(meeting: Meeting | PastMeeting, contextP
 /**
  * The instant recurrence expansion starts from. A series' `start_time` is its original start, so it keeps the old time of
  * day after an "all following" edit moves the series; the meeting service's `next_occurrence_start_time` already has such
- * edits applied, so expansion anchors on it when present. Only the time of day and weekday come from the anchor: the rule
- * is still the series' own.
+ * edits applied, so expansion anchors on it when present. The anchor sets the time of day and the cadence phase (day, week
+ * or month the interval counts from); the rule itself is still the series' own.
  *
  * Series that stop after a set number of meetings keep `start_time`, because the remaining count is measured from the
- * original start. Known limit: if the next occurrence alone was rescheduled (not "all following"), its time is carried to
- * the dates after it, since `updated_occurrences` is not available here to tell the two apart.
+ * original start. Known limit: if the next occurrence alone was rescheduled (not "all following"), its time, and for a
+ * multi-interval or weekday-less series its day, is carried to the dates after it, since `updated_occurrences` is not
+ * available here to tell the two apart.
  */
 export function resolveRecurrenceExpansionStart(meeting: {
   start_time: string;
@@ -559,8 +560,9 @@ function getCalendarProjectPrefix(meeting: Pick<Meeting, 'project_uid' | 'projec
  * or dates expanded from the recurrence rule when the query service omitted them. Past-meeting rows
  * (which carry `meeting_and_occurrence_id`) are never expanded — they represent a single archived date.
  *
- * Expansion works from the series `start_time`, which can drift from the times of the real occurrences (e.g. the series
- * time was edited), so a cancelled occurrence id may not equal any expanded date's id. Upcoming cancelled ids are therefore
+ * Expansion works from {@link resolveRecurrenceExpansionStart} (the next occurrence when usable, else the series `start_time`),
+ * which can still drift from the times of the real occurrences (e.g. a `start_time` fallback, or a rescheduled date), so a
+ * cancelled occurrence id may not equal any expanded date's id. Upcoming cancelled ids are therefore
  * emitted as cancelled occurrences in their own right, and any expanded date on the same local day is dropped, so a
  * cancelled date never also renders as a live event at the drifted time.
  */
