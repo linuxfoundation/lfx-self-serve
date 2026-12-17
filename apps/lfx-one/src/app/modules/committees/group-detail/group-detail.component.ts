@@ -7,7 +7,13 @@ import { afterNextRender, Component, computed, DestroyRef, inject, Signal, signa
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationStart, Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
-import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUP_DETAIL_TABS, IMPERSONATION_BANNER_HEIGHT_PX } from '@lfx-one/shared/constants';
+import {
+  BEHAVIORAL_CLASS_CONFIG,
+  BEHAVIORAL_CLASS_TONE,
+  GROUP_DETAIL_INFO_DRAWER_WIDTH,
+  GROUP_DETAIL_TABS,
+  IMPERSONATION_BANNER_HEIGHT_PX,
+} from '@lfx-one/shared/constants';
 import { Committee, CommitteeTab, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
 import { buildCommitteeCreateQueryParams, canManageCommitteeMembers, committeeRouteIdMatches, getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
@@ -18,6 +24,8 @@ import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMenuGroupComponent } from '@shared/uikit/menu/menu-group.component';
@@ -39,7 +47,6 @@ import { distinctUntilChanged, filter, finalize, map, skip, take } from 'rxjs';
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
 import { CommitteeAboutComponent } from '../components/committee-about/committee-about.component';
-import { CommitteeChannelsCardComponent } from '../components/committee-channels-card/committee-channels-card.component';
 import { CommitteeDocumentsComponent } from '../components/committee-documents/committee-documents.component';
 import { CommitteeMeetingsComponent } from '../components/committee-meetings/committee-meetings.component';
 import { CommitteeMembersComponent } from '../components/committee-members/committee-members.component';
@@ -48,6 +55,7 @@ import { CommitteeSettingsTabComponent } from '../components/committee-settings-
 import { CommitteeSurveysComponent } from '../components/committee-surveys/committee-surveys.component';
 import { CommitteeVotesComponent } from '../components/committee-votes/committee-votes.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
+import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
 
 /**
  * The redesigned group page behind `GROUPS_REDESIGN_FLAG`: header, badges, tabs and "…" menu over the legacy page's data,
@@ -64,6 +72,7 @@ import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-
     JoinModeLabelPipe,
     UiBadgeComponent,
     UiButtonComponent,
+    UiDrawerComponent,
     UiEmptyStateComponent,
     UiInputComponent,
     UiMenuComponent,
@@ -75,7 +84,6 @@ import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-
     UiTabsComponent,
     UiTooltipDirective,
     CommitteeAboutComponent,
-    CommitteeChannelsCardComponent,
     CommitteeDocumentsComponent,
     CommitteeMeetingsComponent,
     CommitteeMembersComponent,
@@ -84,6 +92,7 @@ import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-
     CommitteeSurveysComponent,
     CommitteeVotesComponent,
     GroupMeetingSpotlightComponent,
+    GroupDetailInfoComponent,
   ],
   providers: [DialogService],
   templateUrl: './group-detail.component.html',
@@ -107,11 +116,14 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly pageRoute = inject(ActivatedRoute);
   private readonly membersTab = viewChild(CommitteeMembersComponent);
   private readonly documentsTab = viewChild(CommitteeDocumentsComponent);
+  private readonly drawer = inject(UiDrawerService);
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
+  private readonly infoDrawer = viewChild.required<TemplateRef<unknown>>('infoDrawer');
   private dialogRef: DialogRef | null = null;
   /** The Add/Create dialog, closed with the page or on a group switch. */
   private addDialogRef: DynamicDialogRef | null = null;
+  private infoRef: DialogRef | null = null;
   /** Bumped whenever the dialog goes away, so a delete still in flight from before stops touching the page. */
   private deleteRun = 0;
 
@@ -123,6 +135,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   /** The sticky header cancels the column's top padding only when no banner or notice sits above it. */
   protected readonly headerFirst: Signal<boolean> = computed(() => !this.pendingInvitation() && !(this.fromMeLens && this.committee()?.project_name));
   protected readonly deleting = signal(false);
+  protected readonly infoOpen = signal(false);
   /** The name typed in the delete confirmation. */
   protected readonly deleteName = signal('');
   protected readonly deleteMatches: Signal<boolean> = computed(() => this.deleteName().trim() === this.committee()?.name);
@@ -153,7 +166,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     // The page is reused across groups, so a dialog opened for one group closes when another loads.
     toObservable(computed(() => this.committee()?.uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.pageDestroyRef))
-      .subscribe(() => this.closeDialog());
+      .subscribe(() => {
+        this.closeDialog();
+        this.closeInfo();
+      });
     // A header dialog closes as soon as the route leaves its group, before the next group loads.
     this.pageRoute.paramMap
       .pipe(
@@ -174,7 +190,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       )
       .subscribe(() => this.closeDialog());
     // The dialogs live in a body overlay, so close them with the page.
-    this.pageDestroyRef.onDestroy(() => this.closeDialog());
+    this.pageDestroyRef.onDestroy(() => {
+      this.closeDialog();
+      this.closeInfo();
+    });
   }
 
   protected onTabChange(value: string): void {
@@ -184,6 +203,22 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected openGroupSettings(): void {
     const edit = this.editLink();
     if (edit) void this.navigator.navigate(edit.commands, { queryParams: edit.queryParams });
+  }
+
+  /** At 1080px and below the right column is hidden; the info button shows it in a drawer. */
+  protected openInfo(): void {
+    if (this.infoRef) return;
+    const ref = this.drawer.open(this.infoDrawer(), { width: GROUP_DETAIL_INFO_DRAWER_WIDTH, bare: true });
+    this.infoRef = ref;
+    this.infoOpen.set(true);
+    ref.closed.subscribe(() => {
+      if (this.infoRef === ref) this.infoRef = null;
+      this.infoOpen.set(false);
+    });
+  }
+
+  protected closeInfo(): void {
+    this.infoRef?.close();
   }
 
   protected confirmLeave(): void {

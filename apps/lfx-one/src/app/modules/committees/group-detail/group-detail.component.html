@@ -157,6 +157,16 @@
                   [loading]="preparingAdd()"
                   data-testid="group-detail-add-icon" />
               }
+              <lfx-ui-button
+                class="gd-info-btn"
+                variant="secondary"
+                icon="fa-light fa-info"
+                iconOnly
+                ariaLabel="Group info"
+                ariaHaspopup="dialog"
+                [ariaExpanded]="infoOpen()"
+                (click)="openInfo()"
+                data-testid="group-detail-info-button" />
               @if (hasMenu()) {
                 <lfx-ui-button
                   variant="secondary"
@@ -376,18 +386,14 @@
     </div>
   </div>
 
-  <!-- Right column; hidden at 1080px and below, while access finalizes, and on About, which shows the same channels. -->
-  @if (!accessFinalizing() && !error() && !loading() && hasChannels() && activeTab() !== 'about') {
+  <!-- Right column; at 1080px and below it moves into the info drawer. -->
+  @if (!accessFinalizing() && !error() && !loading()) {
     @if (committee(); as group) {
       <aside
-        class="gd-aside flex w-[360px] flex-[0_0_360px] flex-col p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
+        class="gd-aside w-[360px] flex-[0_0_360px] p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
         aria-label="Group info"
         data-testid="group-detail-aside">
-        <lfx-committee-channels-card
-          [committee]="group"
-          [associatedMailingLists]="associatedMailingLists()"
-          [isVisitor]="isVisitorForPrivacy()"
-          testIdPrefix="group-detail" />
+        <ng-container [ngTemplateOutlet]="info" [ngTemplateOutletContext]="{ $implicit: group }" />
       </aside>
     }
   }
@@ -440,6 +446,40 @@
       >
     }
   </lfx-ui-menu>
+</ng-template>
+
+<ng-template #info let-group>
+  <lfx-group-detail-info
+    [group]="group"
+    [members]="members()"
+    [membersLoading]="membersLoading()"
+    [mailingLists]="associatedMailingLists()"
+    [isVisitor]="isVisitorForPrivacy()"
+    [canEdit]="canEdit()"
+    [parentGroup]="parentGroup()"
+    [subGroups]="subGroups()"
+    [subGroupsLoading]="subGroupsLoading()"
+    [meetings]="upcomingMeetings()"
+    [meetingsLoading]="meetingsLoading()"
+    (chairsUpdated)="refreshMembers()"
+    (addChannelRequested)="openGroupSettings()"
+    (projectNavigationRequested)="navigateToParentProject()"
+    (parentGroupNavigationRequested)="navigateToParentGroup()"
+    (subGroupNavigationRequested)="navigateToSubGroup($event)" />
+</ng-template>
+
+<ng-template #infoDrawer>
+  <lfx-ui-drawer bare heading="Group info" data-testid="group-detail-info-drawer">
+    <!-- Only a close button; the fade under it shows once the body scrolls. -->
+    <div class="gd-drawer-hd sticky top-0 z-[2] flex justify-end bg-white px-[16px] pb-[4px] pt-[12px]">
+      <lfx-ui-button variant="tertiary" icon="fa-light fa-xmark" iconOnly ariaLabel="Close" (click)="closeInfo()" data-testid="group-detail-info-close" />
+    </div>
+    @if (committee(); as group) {
+      <div class="px-[24px] pb-[24px] pt-[2px]">
+        <ng-container [ngTemplateOutlet]="info" [ngTemplateOutletContext]="{ $implicit: group }" />
+      </div>
+    }
+  </lfx-ui-drawer>
 </ng-template>
 
 <ng-template #errorState>

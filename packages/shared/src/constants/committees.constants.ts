@@ -905,7 +905,7 @@ export const BEHAVIORAL_CLASS_TONE: Record<GroupBehavioralClass, UiTone> = {
   other: 'neutral',
 };
 
-/** The redesigned group page's label and icon per tab, in its order; About and Settings stay until the right column and drawer ship. */
+/** The redesigned group page's label and icon per tab, in its order; About keeps the charter and calendar subscribe, Settings stays until the drawer ships. */
 export const GROUP_DETAIL_TABS: Record<CommitteeTab, GroupDetailTabDisplay> = {
   overview: { label: 'Activity', icon: 'fa-light fa-wave-pulse' },
   members: { label: 'Members', icon: 'fa-light fa-users' },
@@ -916,6 +916,17 @@ export const GROUP_DETAIL_TABS: Record<CommitteeTab, GroupDetailTabDisplay> = {
   about: { label: 'About', icon: 'fa-light fa-circle-info' },
   settings: { label: 'Settings', icon: 'fa-light fa-gear' },
 };
+
+/** Roles listed under Leadership in the redesigned group page's right column, in order. */
+export const GROUP_LEADERSHIP_ROLES: CommitteeMemberRole[] = [
+  CommitteeMemberRole.CHAIR,
+  CommitteeMemberRole.VICE_CHAIR,
+  CommitteeMemberRole.LEAD,
+  CommitteeMemberRole.SECRETARY,
+];
+
+/** Width of the group page's info drawer, in px. */
+export const GROUP_DETAIL_INFO_DRAWER_WIDTH = 400;
 
 /** Groups shown per batch on the redesigned Groups page; scrolling near the end shows the next batch. */
 export const GROUPS_HOME_PAGE_SIZE = 20;
