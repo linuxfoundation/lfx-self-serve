@@ -40,6 +40,15 @@ export type OrgEmploymentFilter = OrgAllEmployeeEmploymentFilter;
 /** Whether a People tab or the Code Contributions page keeps people marked as CDP team members (lfx-self-serve#4685). */
 export type OrgTeamMembersFilter = 'include' | 'exclude';
 
+/** Whether People → Contributors lists everyone with code (`all`) or only people holding at least one maintainer role (`only`; lfx-self-serve#7359). */
+export type OrgMaintainersFilter = 'all' | 'only';
+
+/** Dropdown option for the maintainers filter. */
+export interface OrgMaintainersOption {
+  label: string;
+  value: OrgMaintainersFilter;
+}
+
 /** Dropdown option for the team members filter. */
 export interface OrgTeamMembersOption {
   label: string;
