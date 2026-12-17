@@ -40,7 +40,7 @@ describe('CdpContributionsService project access', () => {
     getCdpContributions.mockResolvedValue({ accountId: COMPANY.cdpId });
   });
 
-  it('leaves out an LF project the caller cannot view, and keeps an outside-LF project with no LFX project', async () => {
+  it('allows an LF project the caller can view and an outside-LF project with no LFX project, and no other', async () => {
     getCdpProjectSlugs.mockResolvedValue([
       { PROJECT_SLUG: 'kubernetes', IS_OUTSIDE_LF: false },
       { PROJECT_SLUG: 'envoy', IS_OUTSIDE_LF: false },
@@ -52,7 +52,7 @@ describe('CdpContributionsService project access', () => {
 
     expect(result).toEqual({ ok: true, outcome: 'ok', value: { accountId: COMPANY.cdpId } });
     expect(projectViewAccess).toHaveBeenCalledWith(req, ['kubernetes', 'envoy', 'posthog']);
-    expect(getCdpContributions).toHaveBeenCalledWith(COMPANY.cdpId, QUERY, ['envoy']);
+    expect(getCdpContributions).toHaveBeenCalledWith(COMPANY.cdpId, QUERY, ['kubernetes', 'posthog']);
   });
 
   it('needs project#viewer on an outside-LF slug that names an LFX project, and on an unclassified project', async () => {
@@ -64,7 +64,7 @@ describe('CdpContributionsService project access', () => {
 
     await new CdpContributionsService().getContributions(req, COMPANY, QUERY);
 
-    expect(getCdpContributions).toHaveBeenCalledWith(COMPANY.cdpId, QUERY, ['outside-but-known', 'unclassified']);
+    expect(getCdpContributions).toHaveBeenCalledWith(COMPANY.cdpId, QUERY, []);
   });
 
   it('answers SECTION_COULD_NOT_VERIFY when the viewer check fails, reading no counts', async () => {

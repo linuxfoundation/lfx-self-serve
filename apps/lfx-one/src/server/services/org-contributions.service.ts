@@ -163,19 +163,20 @@ export class OrgContributionsService {
   }
 
   /**
-   * A CDP company's Code Contributions (lfx-self-serve#6612): the account reads over its CDP tables, without the rows of
-   * `deniedSlugs` (the projects the caller may not see) and with no person-level read: the Commits feed and the employee
-   * options are never run, as in the all employee view. The company is one crowd.dev organization whose tables hold only
-   * the activity LFX Insights counts, CDP team members left out, so the organization scope is `all`.
+   * A CDP company's Code Contributions (lfx-self-serve#6612): the account reads over its CDP tables, limited to the rows
+   * of `allowedSlugs` (the projects the caller may see; none reads nothing) and with no person-level read: the Commits
+   * feed and the employee options are never run, as in the all employee view. Every read keeps only the listed projects,
+   * so a project the tables gained after the caller's check never shows. The company is one crowd.dev organization whose
+   * tables hold only the activity LFX Insights counts, CDP team members left out, so the organization scope is `all`.
    */
-  public async getCdpContributions(cdpId: string, requested: OrgContributionsQuery, deniedSlugs: readonly string[]): Promise<OrgContributionsResponse> {
+  public async getCdpContributions(cdpId: string, requested: OrgContributionsQuery, allowedSlugs: readonly string[]): Promise<OrgContributionsResponse> {
     const query: OrgContributionsQuery = { ...requested, orgScope: 'all' };
-    const denied = [...new Set(deniedSlugs)].sort();
+    const allowed = [...new Set(allowedSlugs)].sort();
     const raw = await withOrgCache(
       cdpId,
-      `cdp-contributions:v1:${contributionsSignature(query)}:${createHash('sha256').update(JSON.stringify(denied), 'utf8').digest('hex')}`,
+      `cdp-contributions:v2:${contributionsSignature(query)}:${createHash('sha256').update(JSON.stringify(allowed), 'utf8').digest('hex')}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      () => this.readContributionsRaw([{ scope: 'all', accounts: [cdpId] }], query, true, [cdpId], denied),
+      () => this.readContributionsRaw([{ scope: 'all', accounts: [cdpId] }], query, true, [cdpId], allowed),
       isContributionsRaw,
       isStorable
     );
@@ -211,9 +212,14 @@ export class OrgContributionsService {
     return this.source === 'account' ? CODE_ACTIVITY_TABLE : cdpRelation(CDP_CODE_ACTIVITY_TABLE);
   }
 
-  /** A CDP company's tables may not be built yet: a missing one is expected, so it never counts toward the shared breaker. */
-  private scopeContext(deniedSlugs: readonly string[]): ScopeContext {
-    return this.source === 'account' ? { deniedSlugs } : { deniedSlugs, expectMissingObject: [CDP_COMMIT_TABLE, CDP_CODE_ACTIVITY_TABLE], sluggedOnly: true };
+  /**
+   * An account reads every project. A CDP company reads only `allowedSlugs`; its tables may not be built yet, and a missing
+   * one is expected, so it never counts toward the shared breaker.
+   */
+  private scopeContext(allowedSlugs: readonly string[] | undefined): ScopeContext {
+    return this.source === 'account'
+      ? NO_SCOPE_CONTEXT
+      : { allowedSlugs: allowedSlugs ?? [], expectMissingObject: [CDP_COMMIT_TABLE, CDP_CODE_ACTIVITY_TABLE] };
   }
 
   private async readContributionsRaw(
@@ -221,10 +227,10 @@ export class OrgContributionsService {
     query: OrgContributionsQuery,
     employeeView: boolean,
     companyOrder: readonly string[],
-    deniedSlugs: readonly string[] = []
+    allowedSlugs?: readonly string[]
   ): Promise<ContributionsRaw> {
     const read = await readWithOrgTeamMembersFallback(query.teamMembers, 'get_org_lens_contributions', (teamMembers) =>
-      this.fetchContributionsRaw(groups, { ...query, teamMembers }, employeeView, companyOrder, deniedSlugs)
+      this.fetchContributionsRaw(groups, { ...query, teamMembers }, employeeView, companyOrder, allowedSlugs)
     );
     return read.teamMembersUnavailable ? { ...read.value, teamMembersUnavailable: true as const } : read.value;
   }
@@ -235,9 +241,9 @@ export class OrgContributionsService {
     query: OrgContributionsQuery,
     employeeView: boolean,
     companyOrder: readonly string[],
-    deniedSlugs: readonly string[]
+    allowedSlugs: readonly string[] | undefined
   ): Promise<ContributionsRaw> {
-    const context = this.scopeContext(deniedSlugs);
+    const context = this.scopeContext(allowedSlugs);
     const commitScope = buildCommitScopeFilters(query, context);
     const codeScope = query.metric === 'code' ? buildCodeScopeFilters(query, context) : null;
     const repoSearch = buildRepoSearchFilter(query.search);
@@ -551,13 +557,12 @@ interface ScopeFilters {
 }
 
 /**
- * Who the reads are for: the projects to leave out, and the tables a read may find not built yet. `sluggedOnly` keeps
- * only rows with a project slug: a CDP company's project access is checked by slug, so a row without one is never shown.
+ * Who the reads are for: `allowedSlugs`, when set, are the only projects a read keeps (none keeps nothing, and a row
+ * without a project slug is never kept), and the tables a read may find not built yet.
  */
 interface ScopeContext {
-  deniedSlugs: readonly string[];
+  allowedSlugs?: readonly string[];
   expectMissingObject?: string[];
-  sluggedOnly?: true;
 }
 
 interface SearchFilter {
@@ -572,7 +577,7 @@ interface ViewAwarePagination {
 
 const NO_SEARCH: SearchFilter = { predicate: '', binds: [] };
 
-const NO_SCOPE_CONTEXT: ScopeContext = { deniedSlugs: [] };
+const NO_SCOPE_CONTEXT: ScopeContext = {};
 
 /** A CDP company's table under the account key name every query reads; the schema is resolved per read. */
 function cdpRelation(table: string): string {
@@ -759,7 +764,7 @@ function buildScopeFilters(
   datePredicate: string,
   baseScopePredicate: (orgScope: OrgScopeFilter) => string
 ): ScopeFilters {
-  const accessBinds = [...context.deniedSlugs];
+  const accessBinds = [...(context.allowedSlugs ?? [])];
   const teamMembersOptions = orgTeamMembersQueryOptions(query.teamMembers);
   const foundationBinds: string[] = query.foundation ? [query.foundation] : [];
   const foundationPredicate = query.foundation ? 'AND foundation_id = ?' : '';
@@ -774,15 +779,18 @@ function buildScopeFilters(
     projectPredicate,
     employeePredicate,
     binds,
-    accessPredicate: [
-      context.sluggedOnly ? 'AND project_slug IS NOT NULL' : '',
-      accessBinds.length ? `AND project_slug NOT IN (${accessBinds.map(() => '?').join(', ')})` : '',
-    ]
-      .filter(Boolean)
-      .join(' '),
+    accessPredicate: projectAccessPredicate(context.allowedSlugs),
     accessBinds,
     queryOptions: context.expectMissingObject ? { ...teamMembersOptions, expectMissingObject: context.expectMissingObject } : teamMembersOptions,
   };
+}
+
+/** No predicate without an allowlist; with one, only its projects, and nothing for an empty one. */
+function projectAccessPredicate(allowedSlugs: readonly string[] | undefined): string {
+  if (!allowedSlugs) {
+    return '';
+  }
+  return allowedSlugs.length ? `AND project_slug IN (${allowedSlugs.map(() => '?').join(', ')})` : 'AND FALSE';
 }
 
 function buildKpiSearchFilter(query: OrgContributionsQuery): SearchFilter {

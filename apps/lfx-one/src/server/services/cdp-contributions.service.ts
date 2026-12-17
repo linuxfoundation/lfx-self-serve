@@ -22,8 +22,9 @@ const OPERATION = 'get_cdp_contributions';
  * company's CDP tables, with no person-level read. A project is shown only when the caller passes `project#viewer` on it,
  * checked in one strict batch per request; a project the CDP Projects page lists outside the LF (`IS_OUTSIDE_LF`) has no
  * LFX project to check, so it is shown when no v2 project has its slug. Anything else, an unclassified project included,
- * needs `project#viewer`. The left-out projects' rows count nowhere on the page, so the cards, the table and the filter
- * options agree. An authorizer failure answers 503 `SECTION_COULD_NOT_VERIFY`, a failed or not-yet-built table 503
+ * needs `project#viewer`. Every read keeps only the projects that passed (an allowlist, never a list of the ones left
+ * out), so a project the tables gained after this check, or a row with no slug, counts nowhere on the page, and the
+ * cards, the table and the filter options agree. An authorizer failure answers 503 `SECTION_COULD_NOT_VERIFY`, a failed or not-yet-built table 503
  * `SECTION_COULD_NOT_LOAD`.
  */
 export class CdpContributionsService {
@@ -50,12 +51,12 @@ export class CdpContributionsService {
       logger.warning(req, OPERATION, 'Project viewer check failed; CDP Code Contributions cannot be verified', { err: error });
       return { ok: false, status: 503, code: CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY, outcome: 'could_not_verify' };
     }
-    const denied = projects
-      .filter((row) => !(access.viewable.has(row.PROJECT_SLUG) || (row.IS_OUTSIDE_LF === true && access.unresolved.has(row.PROJECT_SLUG))))
+    const allowed = projects
+      .filter((row) => access.viewable.has(row.PROJECT_SLUG) || (row.IS_OUTSIDE_LF === true && access.unresolved.has(row.PROJECT_SLUG)))
       .map((row) => row.PROJECT_SLUG);
 
     try {
-      return { ok: true, outcome: 'ok', value: await this.contributions.getCdpContributions(company.cdpId, query, denied) };
+      return { ok: true, outcome: 'ok', value: await this.contributions.getCdpContributions(company.cdpId, query, allowed) };
     } catch (error) {
       logger.warning(req, OPERATION, 'CDP Code Contributions read failed', { err: error });
       return couldNotLoad();

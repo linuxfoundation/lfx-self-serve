@@ -850,7 +850,7 @@ describe('OrgContributionsService — family roll-up reads', () => {
 describe('OrgContributionsService — CDP company (lfx-self-serve#6612)', () => {
   const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 
-  it('reads the CDP tables by cdp_id, with no person-level read, and leaves out denied and unslugged projects', async () => {
+  it('reads the CDP tables by cdp_id, with no person-level read, keeping only the allowed projects in every read', async () => {
     const cdp = new OrgContributionsService('cdp');
     await cdp.getCdpContributions(CDP_ID, query({ metric: 'code' }), ['envoy', 'envoy', 'cilium']);
 
@@ -861,11 +861,31 @@ describe('OrgContributionsService — CDP company (lfx-self-serve#6612)', () => 
       expect(call.sql).toContain('t.cdp_id AS account_id');
       expect(call.sql).not.toContain(CODE_TABLE);
       expect(call.sql).not.toMatch(/member_display_name|member_id|person/i);
-      expect(call.sql).toContain('AND project_slug IS NOT NULL');
-      expect(call.sql).toContain('AND project_slug NOT IN (?, ?)');
+      // An allowlist, so a project the tables gained after the caller's check is never read.
+      expect(call.sql).toContain('AND project_slug IN (?, ?)');
+      expect(call.sql).not.toContain('NOT IN');
       expect(call.binds).toEqual(expect.arrayContaining([CDP_ID, 'cilium', 'envoy']));
     }
     expect(resolveOrgScope).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing for an empty allowlist', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpContributions(CDP_ID, query({ metric: 'code' }), []);
+
+    expect(calls().length).toBeGreaterThan(0);
+    for (const call of calls()) {
+      expect(call.sql).toContain('AND FALSE');
+      expect(call.sql).not.toMatch(/project_slug (NOT )?IN/);
+    }
+  });
+
+  it('keeps the account reads free of any project allowlist', async () => {
+    await service.getContributions(ACCOUNT, query({ metric: 'code' }));
+
+    for (const call of calls()) {
+      expect(call.sql).not.toMatch(/project_slug (NOT )?IN|AND FALSE/);
+    }
   });
 
   it('reads the CDP commits table under the commits metric', async () => {
@@ -877,7 +897,7 @@ describe('OrgContributionsService — CDP company (lfx-self-serve#6612)', () => 
     expect(kpiCall().sql).not.toContain(`PLATINUM_LFX_ONE.${COMMITS_TABLE}`);
   });
 
-  it('keys the cache by the denied projects, whatever their order', async () => {
+  it('keys the cache by the allowed projects, whatever their order', async () => {
     const cdp = new OrgContributionsService('cdp');
     await cdp.getCdpContributions(CDP_ID, query(), ['b', 'a']);
     await cdp.getCdpContributions(CDP_ID, query(), ['a', 'b']);
