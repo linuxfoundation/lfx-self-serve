@@ -374,3 +374,10 @@ export interface GroupWeeklyBriefStatus {
   action: 'retry' | 'generate';
   footnote: string;
 }
+
+/** A share the redesigned group weekly brief is asking the manager to confirm, fixed to the brief on screen when asked. */
+export interface GroupWeeklyBriefShareRequest {
+  channel: 'email' | 'slack';
+  committeeUid: string;
+  revision: number;
+}
