@@ -2477,7 +2477,7 @@ export class CampaignController {
         // URLs (#7376, #7377): campaign-service refuses each (`validateCreativeText`,
         // `validateImageEntries`) only after dispatch, as the opaque "platform campaign creation
         // failed". The Implement tab flags the field on the same shared judge.
-        const entriesRefusal = googleCreativeEntriesRefusal(body as unknown as Record<string, unknown>, googleChannel);
+        const entriesRefusal = googleCreativeEntriesRefusal(body, googleChannel);
         if (entriesRefusal) {
           next(
             ServiceValidationError.forField(entriesRefusal.field, entriesRefusal.message, {

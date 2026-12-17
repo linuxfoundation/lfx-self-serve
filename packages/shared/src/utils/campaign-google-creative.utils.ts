@@ -293,7 +293,7 @@ export function googleCallToActionRefusal(body: Readonly<Record<string, unknown>
 /**
  * The copy lists campaign-service holds to `validateCreativeText` (`demandgen_creative.go`), which
  * refuses a line repeating an earlier one under Go's `strings.ToLower`. Display, Demand Gen (image and
- * video), Performance Max and Video all route their headlines, long headlines and descriptions through it.
+ * video) and Performance Max route their headlines, long headlines and descriptions through it.
  */
 const GOOGLE_CREATIVE_REPEAT_CHECKED_CONTROLS: readonly string[] = ['headlines', 'longHeadlines', 'descriptions'];
 
@@ -423,7 +423,9 @@ function googleCreativeEntriesRefusalIn(
  * asset group and Search's campaign assets. Demand Gen's video ad has its own judge
  * (`googleDemandGenVideoCreativeRefusal`), which applies the same rules.
  */
-export function googleCreativeEntriesRefusal(body: Readonly<Record<string, unknown>>, channel: unknown): GoogleCreativeFieldRefusal | null {
+export function googleCreativeEntriesRefusal(request: unknown, channel: unknown): GoogleCreativeFieldRefusal | null {
+  if (request === null || typeof request !== 'object' || Array.isArray(request)) return null;
+  const body = request as Readonly<Record<string, unknown>>;
   const entries = (list: unknown): Record<string, unknown>[] =>
     Array.isArray(list) ? list.filter((entry): entry is Record<string, unknown> => entry !== null && typeof entry === 'object' && !Array.isArray(entry)) : [];
   if (channel === 'demand-gen') {

@@ -348,19 +348,25 @@ describe('googleCreativeListEntriesProblem', () => {
   });
 
   it.each([
-    ['a non-https URL', ['https://x.org/a.png', 'http://x.org/b.png'], 'Entry 2 in Marketing images (1.91:1) is not a well-formed https URL'],
-    ['a repeated URL', ['https://x.org/a.png', 'https://x.org/a.png'], 'Entry 2 in Marketing images (1.91:1) repeats an earlier image'],
+    [
+      'a non-https URL',
+      ['https://cdn.example.org/a.png', 'http://cdn.example.org/b.png'],
+      'Entry 2 in Marketing images (1.91:1) is not a well-formed https URL',
+    ],
+    ['a repeated URL', ['https://cdn.example.org/a.png', 'https://cdn.example.org/a.png'], 'Entry 2 in Marketing images (1.91:1) repeats an earlier image'],
     ['a repeated stored image', [{ imageAssetId: 'a1' }, { imageAssetId: 'a1' }], 'Entry 2 in Marketing images (1.91:1) repeats an earlier image'],
   ])('refuses %s in an image slot', (_name, entries, want) => {
     expect(googleCreativeListEntriesProblem(field('marketingImages'), entries)).toContain(want);
   });
 
   it('compares URLs exactly, as upstream compares the entry strings', () => {
-    expect(googleCreativeListEntriesProblem(field('marketingImages'), ['https://x.org/a.png', 'https://x.org/A.png', { imageAssetId: 'a1' }])).toBeNull();
+    expect(
+      googleCreativeListEntriesProblem(field('marketingImages'), ['https://cdn.example.org/a.png', 'https://cdn.example.org/A.png', { imageAssetId: 'a1' }])
+    ).toBeNull();
   });
 
   it('never echoes the entry', () => {
-    expect(googleCreativeListEntriesProblem(field('marketingImages'), ['http://user:secret@x.org/a.png'])).not.toContain('secret');
+    expect(googleCreativeListEntriesProblem(field('marketingImages'), ['http://user:secret@cdn.example.org/a.png'])).not.toContain('secret');
   });
 });
 
@@ -369,7 +375,7 @@ describe('googleCreativeEntriesRefusal', () => {
     ['display', { displayCreative: { headlines: ['Join', 'join'] } }, 'displayCreative.headlines', 'Display ad: Headline 2'],
     [
       'display',
-      { displayAdGroups: [{ name: 'g', creative: { marketingImages: ['ftp://x.org/a.png'] } }] },
+      { displayAdGroups: [{ name: 'g', creative: { marketingImages: ['ftp://cdn.example.org/a.png'] } }] },
       'displayAdGroups.marketingImages',
       'Display ad in ad group 1',
     ],
@@ -377,7 +383,9 @@ describe('googleCreativeEntriesRefusal', () => {
     ['demand-gen', { demandGenAds: [{ name: 'a', creative: { headlines: ['A', 'a'] } }] }, 'demandGenAds.headlines', 'Demand Gen image ad 1'],
     [
       'demand-gen',
-      { demandGenAdGroups: [{ name: 'g', ads: [{ name: 'a', creative: { logoImages: ['https://x.org/l.png', 'https://x.org/l.png'] } }] }] },
+      {
+        demandGenAdGroups: [{ name: 'g', ads: [{ name: 'a', creative: { logoImages: ['https://cdn.example.org/l.png', 'https://cdn.example.org/l.png'] } }] }],
+      },
       'demandGenAdGroups.logoImages',
       'ad group 1, ad 1',
     ],
@@ -396,7 +404,7 @@ describe('googleCreativeEntriesRefusal', () => {
   });
 
   it('passes distinct copy and good URLs, and drops blanks as the wire does', () => {
-    const body = { displayCreative: { headlines: ['A', '  ', 'B'], marketingImages: ['https://x.org/a.png', ''] } };
+    const body = { displayCreative: { headlines: ['A', '  ', 'B'], marketingImages: ['https://cdn.example.org/a.png', ''] } };
     expect(googleCreativeEntriesRefusal(body, 'display')).toBeNull();
   });
 
