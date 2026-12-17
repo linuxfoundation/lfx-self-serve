@@ -5,11 +5,19 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, mentors, invite, approve, decline, requests]
 last_generated: 2026-10-26
-last_updated: 2026-12-01
+last_updated: 2026-12-16
 intercom_collection: Mentorship
 ---
 
 The **Mentors** tab is where you bring mentors onto a program and act on the requests mentors raise themselves. It becomes available once the program is approved — mentors are not invited during enrollment.
+
+## Accept mentor requests
+
+The **Accept mentor requests** switch sits in the tab's toolbar, between **Filter By Status** and **Invite mentor**. It chooses whether mentors can ask to join the program. It is off by default, for new programs and for every program enrolled before the setting existed. Flipping it saves at once, and you see **Mentor requests turned on.** or **Mentor requests turned off.** Hover over or tab to the info icon next to the label for a summary of what it does.
+
+Mentors can ask to join only while the switch is on, the program is approved and visible, and it has a term that has not ended. Requests therefore stop by themselves after the last term ends, and start again when you add the next term. While the switch is on but requests are closed for one of those reasons, the info icon also says **Right now mentors can't ask to join: the program must be approved and visible, with a term that has not ended.**
+
+The switch does not affect invitations: you can always invite mentors. Requests already waiting stay in the list, and you can still approve or decline them after you turn the switch off. You can also set it in the program's form, on the **Program Setup** step.
 
 ## Before you begin
 

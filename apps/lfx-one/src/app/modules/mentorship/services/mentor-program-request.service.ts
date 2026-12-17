@@ -88,7 +88,8 @@ export class MentorProgramRequestService {
       detail = serverAuthoredMessage(err, MENTORSHIP_MENTOR_REQUEST_ERROR_FALLBACK);
     } else if (staleMessage) {
       detail = staleMessage;
-      if (err.status === 404) this.mentorService.markProgramUnavailable(program.id);
+      // A program gone (404) or no longer taking requests (422) cannot be picked again until the list is re-read.
+      if (err.status === 404 || err.status === 422) this.mentorService.markProgramUnavailable(program.id);
       this.mentorService.clearMentorCaches();
     }
 

@@ -1153,6 +1153,32 @@ describe('MentorshipAdminService.setProgramVisibility', () => {
   });
 });
 
+describe('MentorshipAdminService.setMentorRequests', () => {
+  let service: InstanceType<typeof MentorshipAdminService>;
+
+  beforeEach(() => {
+    service = new MentorshipAdminService();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([true, false])('patches the program with accept_mentor_requests %s alone', async (accept) => {
+    const spy = stubProgramReads({ [PROGRAM_PATH]: {} });
+
+    await service.setMentorRequests(buildReq(), PROGRAM_ID, accept);
+
+    expect(spy.mock.calls.map((call) => [call[2], call[3], call[5]])).toEqual([[PROGRAM_PATH, 'PATCH', { accept_mentor_requests: accept }]]);
+  });
+
+  it.each([403, 404])('passes an upstream %s on', async (status) => {
+    stubProgramReads({ [PROGRAM_PATH]: new MicroserviceError('upstream', status, 'UPSTREAM') });
+
+    await expect(service.setMentorRequests(buildReq(), PROGRAM_ID, true)).rejects.toMatchObject({ statusCode: status });
+  });
+});
+
 describe('MentorshipAdminService term writes', () => {
   const TERM_ID = '7a9b1c3d-5e6f-4a8b-9c0d-1e2f3a4b5c6d';
   const TERMS_PATH = `${PROGRAM_PATH}/terms`;

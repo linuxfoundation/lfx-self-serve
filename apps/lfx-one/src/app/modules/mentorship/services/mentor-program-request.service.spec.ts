@@ -57,7 +57,7 @@ describe('MentorProgramRequestService', () => {
       expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', summary: MENTORSHIP_MENTOR_REQUEST_SUCCESS_SUMMARY }));
     });
 
-    it.each([404, 409])('shows the %i copy naming the program, re-reads the requests and emits false', async (status) => {
+    it.each([404, 409, 422])('shows the %i copy naming the program, re-reads the requests and emits false', async (status) => {
       requestToMentor.mockReturnValueOnce(throwError(() => httpError(status, { error: 'upstream text' })));
 
       await expect(firstValueFrom(service.request(ALPHA))).resolves.toBe(false);
@@ -80,6 +80,14 @@ describe('MentorProgramRequestService', () => {
       await firstValueFrom(service.request(BETA));
 
       expect(markProgramUnavailable).toHaveBeenCalledTimes(1);
+      expect(markProgramUnavailable).toHaveBeenCalledWith(ALPHA.id);
+    });
+
+    it('marks the program unavailable on a 422, since it no longer takes mentor requests', async () => {
+      requestToMentor.mockReturnValueOnce(throwError(() => httpError(422)));
+
+      await firstValueFrom(service.request(ALPHA));
+
       expect(markProgramUnavailable).toHaveBeenCalledWith(ALPHA.id);
     });
 

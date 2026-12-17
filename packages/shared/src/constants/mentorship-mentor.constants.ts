@@ -289,12 +289,14 @@ export const MENTORSHIP_MENTOR_REQUEST_TOAST_LIFE = 5000;
 /**
  * Request failures with their own copy, keyed by status. A 404 is upstream no longer finding the
  * program, or no longer showing it. A 409 is upstream finding a request, invitation, membership or
- * declined request of the mentor's for that program already. Both mean the picker is out of date,
- * so the requests are re-read.
+ * declined request of the mentor's for that program already. A 422 is the program no longer
+ * accepting mentor requests: its Program Admin turned them off, or its last term ended. Each means
+ * the picker is out of date, so the requests are re-read.
  */
 export const MENTORSHIP_MENTOR_REQUEST_ERROR_MESSAGES: Readonly<Record<number, string>> = {
   404: 'This program is no longer available.',
   409: 'You already have a request, invitation or membership for this program.',
+  422: 'This program is no longer accepting mentor requests.',
 };
 
 export function createEmptyMentorshipMentorForm(): MentorshipMentorRegisterForm {

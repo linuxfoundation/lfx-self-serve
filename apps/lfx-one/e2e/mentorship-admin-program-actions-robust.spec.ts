@@ -15,7 +15,7 @@
  *   - apps/lfx-one/.env populated with TEST_USERNAME / TEST_PASSWORD (tests skip otherwise)
  */
 
-import { MENTORSHIP_ADMIN_MENTEE_STATUS_FILTERS } from '@lfx-one/shared/constants';
+import { MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL, MENTORSHIP_ADMIN_MENTEE_STATUS_FILTERS } from '@lfx-one/shared/constants';
 import { MentorshipProgramStatus } from '@lfx-one/shared/interfaces';
 import { expect, Page, test } from '@playwright/test';
 
@@ -30,7 +30,7 @@ import {
   stubMenteesExport,
   stubVisibilityWrites,
 } from './helpers/mentorship-admin-actions.helper';
-import { ADMIN_PROGRAM_URL } from './helpers/mentorship-admin-program.helper';
+import { ADMIN_PROGRAM_URL, stubAdminMentors } from './helpers/mentorship-admin-program.helper';
 
 test.beforeEach(() => skipWhenAuthMissing());
 
@@ -88,6 +88,16 @@ test.describe('Admin program header — action structure', () => {
       expect(await entryIds(page, 'mentorship-program-detail-menu-')).toEqual([`mentorship-program-detail-menu-${entry}`]);
     });
   }
+});
+
+test.describe('Admin Mentors tab — Accept mentor requests structure', () => {
+  test('names the switch by its label', async ({ page }) => {
+    await stubAdminMentors(page, []);
+    await open(page);
+    await page.getByTestId('mentorship-program-detail-tab-mentors').click();
+
+    await expect(page.getByTestId('mentorship-mentors-requests').getByRole('switch', { name: MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL })).toBeVisible();
+  });
 });
 
 test.describe('Admin mentees — action structure', () => {

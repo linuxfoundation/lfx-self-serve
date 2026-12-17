@@ -65,6 +65,10 @@ There are two ways onto a program, and they do not work the same:
 
 You cannot request a program from **My Programs** — that tab only lists the programs you already mentor.
 
+### Why can't I find a program to request?
+
+You can ask to join a program only while it accepts mentor requests. Its Program Admin chooses this with the **Accept mentor requests** setting, and requests stop by themselves once every term of the program has ended. Programs that do not accept requests are not listed under **Select LFX Mentorship**. Ask one of the program's Program Admins to invite you instead.
+
 ### Why doesn't my invitation link work?
 
 Invitation links can only be used once, and only by the account the email was sent to. If the page says the invitation is for a different account, sign in with that one. Otherwise, ask the Program Admin to invite you again.

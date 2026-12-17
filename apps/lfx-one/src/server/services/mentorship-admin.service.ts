@@ -636,6 +636,17 @@ export class MentorshipAdminService {
   }
 
   /**
+   * Saves the program's "Accept mentor requests" setting with upstream's partial `PATCH .../programs/{id}`, sending that field
+   * alone, so no other field and no term changes. Upstream's 403 and 404 pass through.
+   */
+  public async setMentorRequests(req: Request, programId: string, accept: boolean): Promise<void> {
+    logger.debug(req, 'mentorship_admin_set_mentor_requests', 'Saving the accept mentor requests setting', { programId, accept });
+    await proxyMentorshipRequest<unknown>(this.microserviceProxy, req, `${MENTORSHIP_PROGRAMS_PATH}/${encodeURIComponent(programId)}`, 'PATCH', undefined, {
+      accept_mentor_requests: accept,
+    });
+  }
+
+  /**
    * Reads the details of an existing program for the enroll wizard's import. Upstream's 403, 404 and 5xx pass through. Nothing
    * in the template is logged.
    */

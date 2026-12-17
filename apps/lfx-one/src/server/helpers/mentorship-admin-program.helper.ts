@@ -18,6 +18,7 @@ import {
 import { isUuid } from '@lfx-one/shared/utils';
 
 import { MENTORSHIP_ADMIN_MENTOR_STATUS_MAP, MENTORSHIP_ADMIN_PROGRAM_STATUS_BY_UPSTREAM, MENTORSHIP_ADMIN_UNPUBLISHED_PROGRAM_STATUS } from '../constants';
+import { ServiceValidationError } from '../errors';
 
 import { toIsoDate } from './date-format.helper';
 
@@ -109,6 +110,15 @@ const publishedStatusFromSummary = (
   return 'in-progress';
 };
 
+/** Validates the body of `PUT /api/mentorship/admin/programs/:programId/mentor-requests` and returns the setting to save. */
+export const parseMentorshipMentorRequestsSetting = (body: unknown, operation: string): boolean => {
+  const accept = typeof body === 'object' && body !== null ? (body as Record<string, unknown>)['accept'] : undefined;
+  if (typeof accept !== 'boolean') {
+    throw ServiceValidationError.forField('accept', 'accept must be true or false.', { operation });
+  }
+  return accept;
+};
+
 /**
  * Builds the page header from the upstream program header. The header route has no `admin_status`, so the status is
  * grouped here the way upstream groups it: a program that is not published reads from its own status, and a published
@@ -139,6 +149,8 @@ export const mapMentorshipAdminHeaderProgram = (
       status: status ?? 'pending-review',
       stats: header.stats,
       ...(item.logo_url ? { logoUrl: item.logo_url } : {}),
+      acceptMentorRequests: item.accept_mentor_requests === true,
+      mentorRequestsOpen: item.mentor_requests_open === true,
       createdOn: item.created_on,
       updatedOn: item.updated_on,
     },
