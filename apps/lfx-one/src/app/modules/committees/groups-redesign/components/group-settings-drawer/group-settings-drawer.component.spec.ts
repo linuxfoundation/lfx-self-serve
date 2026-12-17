@@ -113,6 +113,17 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(host.saved).toHaveBeenCalledWith({ name: 'Docs Working Group', display_name: 'Docs Working Group', enable_voting: true });
   });
 
+  it('reads the group again on a rename and keeps an alias another writer set meanwhile', async () => {
+    const { open, type, click, updateCommittee, getCommitteeDetail } = await render();
+    await open();
+    getCommitteeDetail.mockReturnValue(of({ ...committee, display_name: 'Documentation' }));
+    await type('group-settings-name', 'Docs Working Group');
+    await click('group-settings-save');
+
+    expect(getCommitteeDetail).toHaveBeenCalledTimes(2);
+    expect(updateCommittee).toHaveBeenCalledWith('g1', { name: 'Docs Working Group' });
+  });
+
   it('closes without a request when nothing changed', async () => {
     const { host, open, click, updateCommittee } = await render();
     await open();

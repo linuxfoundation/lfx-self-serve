@@ -315,6 +315,15 @@ export const GROUP_SETTINGS_TABS: UiTabItem[] = [
 /** General fields of the Group settings drawer; the feature toggles follow `COMMITTEE_SETTINGS_FEATURES`. */
 export const GROUP_SETTINGS_GENERAL_KEYS = ['name', 'description', 'category', 'parent_uid', 'member_visibility', 'join_mode'];
 
+/** Group fields stored on the committee settings resource, which list rows never carry. */
+export const GROUP_SETTINGS_ONLY_KEYS = [
+  'business_email_required',
+  'is_audit_enabled',
+  'show_meeting_attendees',
+  'member_visibility',
+  'members_can_view_social_listening',
+];
+
 /** Upstream limit on a group's chat channel URL. */
 export const GROUP_CHAT_CHANNEL_MAX_LENGTH = 500;
 

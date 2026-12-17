@@ -66,7 +66,7 @@ describe('GroupActionsComponent', () => {
     delete$ = new Subject();
     added$ = new Subject();
     removeGroup = vi.fn();
-    store = { scope: 'project', removeGroup, deleteGroup: vi.fn(), refreshAfterJoin: vi.fn(), refreshAfterAdd: vi.fn() };
+    store = { scope: 'project', removeGroup, deleteGroup: vi.fn(), refreshAfterJoin: vi.fn(), refreshAfterAdd: vi.fn(), refreshAfterUpdate: vi.fn() };
     navigate = vi.fn(() => Promise.resolve(true));
     openDialog = vi.fn(() => ({ onClose: added$ }));
     show = vi.fn();
@@ -82,6 +82,7 @@ describe('GroupActionsComponent', () => {
             getCommitteeMembers: vi.fn(() => of([{ email: 'member@example.org' }])),
             getCommitteeInvites: vi.fn(() => of([])),
             getCommitteeDetail: vi.fn(() => of({ uid: 'g1', name: 'Docs WG' })),
+            updateCommittee: vi.fn(() => of({ uid: 'g1', name: 'Docs WG' })),
           },
         },
         { provide: GroupsHomeStore, useValue: store },
@@ -243,6 +244,20 @@ describe('GroupActionsComponent', () => {
 
     expect(navigate).toHaveBeenCalledWith(['/groups', 'g1'], { queryParams: { project: 'prj' }, state: linkState });
     expect(TestBed.inject(CommitteeService).joinCommittee).not.toHaveBeenCalled();
+  });
+
+  it('reloads the groups until they show a save from the settings drawer', async () => {
+    const fixture = await render(group({ writer: true }));
+    await openMenu(fixture);
+    byTestId('group-actions-edit')?.click();
+    await fixture.whenStable();
+    const name = byTestId('group-settings-name')?.querySelector('input') as HTMLInputElement;
+    name.value = 'Docs';
+    name.dispatchEvent(new Event('input'));
+    byTestId('group-settings-save')?.click();
+    await fixture.whenStable();
+
+    expect(store['refreshAfterUpdate']).toHaveBeenCalledWith('g1', { name: 'Docs', display_name: 'Docs' });
   });
 
   it('opens the settings drawer, and the add-member dialog, then refreshes until the count includes the new members', async () => {

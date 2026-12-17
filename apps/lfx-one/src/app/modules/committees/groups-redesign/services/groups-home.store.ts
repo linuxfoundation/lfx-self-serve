@@ -11,6 +11,7 @@ import {
   GROUPS_HOME_DEFAULT_FILTERS,
   GROUPS_HOME_PAGE_SIZE,
   GROUPS_JOIN_MODE_FILTER_ORDER,
+  GROUP_SETTINGS_ONLY_KEYS,
   GROUPS_VIEW_MODE_STORAGE_KEY,
   JOIN_MODE_LABELS,
   MEMBER_IMPORT_RECONCILE_INTERVAL_MS,
@@ -46,10 +47,9 @@ import {
   merge,
   Observable,
   of,
-  skip,
   switchMap,
   take,
-  takeUntil,
+  takeWhile,
   tap,
   timer,
 } from 'rxjs';
@@ -184,21 +184,29 @@ export class GroupsHomeStore {
     this.dropEmptyTabAndScope();
   }
 
-  /** The index lags a settings save, so refreshes until the group's row shows `changes`, then drops a tab or scope left empty. */
+  /**
+   * The index lags a settings save, so reloads the groups, a second apart, until the row shows the saved list fields or six loads land.
+   * A tab or scope the save emptied is dropped once the last load is in.
+   */
   public refreshAfterUpdate(uid: string, changes: Partial<GroupsPageGroup>): void {
+    // Settings-only fields never reach list rows, so only the indexed ones can show the save.
+    const watched = Object.entries(changes).filter(([key]) => !GROUP_SETTINGS_ONLY_KEYS.includes(key));
     const settled = (groups: GroupsPageGroup[]) => {
       const group = groups.find((row) => row.uid === uid);
-      return !group || Object.entries(changes).every(([key, value]) => (group[key as keyof GroupsPageGroup] ?? null) === (value ?? null));
+      return !group || watched.every(([key, value]) => (group[key as keyof GroupsPageGroup] ?? null) === (value ?? null));
     };
-    timer(0, 1000)
+    const before = this.loadedGroups();
+    this.loadedGroups$
       .pipe(
+        filter((groups) => groups !== before),
         take(6),
-        tap(() => this.refresh()),
-        takeUntil(this.loadedGroups$.pipe(skip(1), filter(settled))),
+        takeWhile((groups) => !settled(groups), true),
+        switchMap((groups, index) => (settled(groups) || index === 5 ? EMPTY : timer(1000).pipe(tap(() => this.refresh())))),
         finalize(() => this.dropEmptyTabAndScope()),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe();
+    this.refresh();
   }
 
   /** The membership index lags a join, so polls until the group is listed as the viewer's, then refreshes the groups in place. */

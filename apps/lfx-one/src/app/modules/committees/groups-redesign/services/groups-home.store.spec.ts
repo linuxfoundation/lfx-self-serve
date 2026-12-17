@@ -5,7 +5,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 import { GROUPS_VIEW_MODE_STORAGE_KEY } from '@lfx-one/shared/constants';
-import { CommitteeMemberRole } from '@lfx-one/shared/enums';
+import { CommitteeMemberRole, CommitteeMemberVisibility } from '@lfx-one/shared/enums';
 import { Committee, MemberImportRunSummary, MemberImportSettlement, MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
@@ -376,7 +376,7 @@ describe('GroupsHomeStore', () => {
     expect(store.tab()).toBe('all');
   });
 
-  it('refreshes after a settings save until the row shows it, then leaves a tab it emptied', () => {
+  it('reloads after a settings save until the row shows it, then leaves a tab it emptied', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     groups$ = of([group('a', 'Board'), group('b', 'Working Group')]);
     const store = create();
@@ -384,8 +384,7 @@ describe('GroupsHomeStore', () => {
     store.setTab('governing-board');
     getGroups.mockClear();
 
-    store.refreshAfterUpdate('a', { category: 'Working Group' });
-    vi.advanceTimersByTime(0);
+    store.refreshAfterUpdate('a', { category: 'Working Group', member_visibility: CommitteeMemberVisibility.BASIC_PROFILE });
     TestBed.tick();
     expect(getGroups).toHaveBeenCalledTimes(1);
     expect(store.tab()).toBe('governing-board');
@@ -398,6 +397,20 @@ describe('GroupsHomeStore', () => {
     vi.advanceTimersByTime(5000);
     TestBed.tick();
     expect(getGroups).toHaveBeenCalledTimes(2);
+  });
+
+  it('reloads once after a save of settings-only fields, which list rows never carry', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    groups$ = of([group('a', 'Board')]);
+    const store = create();
+    TestBed.tick();
+    getGroups.mockClear();
+
+    store.refreshAfterUpdate('a', { business_email_required: true });
+    TestBed.tick();
+    vi.advanceTimersByTime(6000);
+    TestBed.tick();
+    expect(getGroups).toHaveBeenCalledTimes(1);
   });
 
   it('refreshes after a join once the membership index lists the group', () => {
