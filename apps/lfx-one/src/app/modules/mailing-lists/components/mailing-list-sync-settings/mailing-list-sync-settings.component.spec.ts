@@ -564,6 +564,19 @@ describe('MailingListSyncSettingsComponent', () => {
     );
   });
 
+  it('reports the Sync Now dialog open until it is destroyed, so a host drawer can hold off closing', async () => {
+    await render(baseList);
+    const onDestroy = new Subject<void>();
+    vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue({ onClose: new Subject(), onDestroy } as never);
+    const states: boolean[] = [];
+    fixture.componentInstance.dialogOpenChange.subscribe((open) => states.push(open));
+
+    fixture.componentInstance['onSyncNow']();
+    onDestroy.next();
+
+    expect(states).toEqual([true, false]);
+  });
+
   it('prefers the just-saved top-level sync_mode over a stale committees[] entry (cursor/greptile/copilot/lfx-one #5790 round 2 review)', async () => {
     // save() patches only the top-level `sync_mode` and never touches `committees[]`, so right after
     // a save the nested entry below is stale (still MANUAL) while the top-level field already carries

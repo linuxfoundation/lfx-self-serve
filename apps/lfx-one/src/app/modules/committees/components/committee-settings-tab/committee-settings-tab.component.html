@@ -244,7 +244,8 @@
               [lockedBySibling]="mailingLists.refreshingMl() || (mailingLists.drawerSavingCount() > 0 && !mailingLists.savingMlUids().has(ml.uid))"
               (updated)="mailingLists.onSyncSettingsUpdated($event)"
               (savingChange)="mailingLists.onSyncSettingsSavingChange(ml.uid, $event)"
-              (syncApplied)="mailingLists.onSyncApplied($event)" />
+              (syncApplied)="mailingLists.onSyncApplied($event)"
+              (dialogOpenChange)="mailingLists.dialogOpen.set($event)" />
           } @else {
             <span class="text-xs text-gray-500">You don't have permission to manage this list's sync settings.</span>
           }
