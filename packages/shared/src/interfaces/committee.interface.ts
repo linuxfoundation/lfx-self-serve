@@ -1520,6 +1520,19 @@ export interface GroupDetailTypeBadge {
   tone: UiTone;
 }
 
+/** One row of the Channels section in the redesigned group page's right column. */
+export interface GroupDetailChannel {
+  key: string;
+  title: string;
+  /** The address, shown under the title. */
+  handle: string;
+  /** Null when the address isn't a safe link. */
+  href: string | null;
+  icon: string;
+  /** Mailing lists only: their visibility badge. */
+  isPublic?: boolean;
+}
+
 /** Configuration entry for a committee view tab. Visibility and badge are closures so each consumer can wire its own signals/state. */
 export interface TabConfigEntry {
   key: CommitteeTab;

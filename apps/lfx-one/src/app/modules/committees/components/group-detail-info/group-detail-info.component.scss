@@ -1,0 +1,50 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+// Exact px from the design: rem undershoots at the 14px root.
+.gd-info-title {
+  @apply text-[11px] font-semibold uppercase leading-[16px] tracking-[0.08em] text-gray-600;
+}
+
+.gd-info-row {
+  @apply grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-baseline gap-[12px] text-[12px];
+}
+
+.gd-info-label {
+  @apply flex min-w-0 items-baseline gap-[6px] font-medium text-gray-500;
+}
+
+.gd-info-icon {
+  @apply w-[14px] flex-[0_0_14px] text-center text-[12px];
+}
+
+.gd-info-value {
+  @apply min-w-0 text-gray-900;
+  text-wrap: pretty;
+}
+
+.gd-info-link {
+  @apply block text-left text-ui-accent-500 hover:underline;
+}
+
+.gd-ch + .gd-ch {
+  @apply border-t border-gray-200;
+}
+
+// The arrow slides in on hover or keyboard focus.
+.gd-ch-arrow {
+  @apply opacity-0 transition duration-ui-fast ease-ui;
+  transform: translate(-3px, 3px);
+}
+
+.gd-ch:hover .gd-ch-arrow,
+.gd-ch:focus-visible .gd-ch-arrow {
+  @apply opacity-100;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gd-ch-arrow {
+    @apply transition-none;
+  }
+}

@@ -3,12 +3,19 @@
 
 import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationStart, Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
-import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUP_DETAIL_TABS, IMPERSONATION_BANNER_HEIGHT_PX } from '@lfx-one/shared/constants';
-import { Committee, CommitteeTab, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
+import {
+  BEHAVIORAL_CLASS_CONFIG,
+  BEHAVIORAL_CLASS_TONE,
+  GROUP_DETAIL_INFO_DRAWER_WIDTH,
+  GROUP_DETAIL_TABS,
+  IMPERSONATION_BANNER_HEIGHT_PX,
+} from '@lfx-one/shared/constants';
+import { Committee, CommitteeMember, CommitteeTab, EditChairsDialogResult, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
 import { buildCommitteeCreateQueryParams, canManageCommitteeMembers, committeeRouteIdMatches, getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { DocumentFormComponent } from '@components/document-form/document-form.component';
@@ -18,6 +25,8 @@ import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMenuGroupComponent } from '@shared/uikit/menu/menu-group.component';
@@ -30,16 +39,16 @@ import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
 import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
+import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { RouteLoadingComponent } from '@components/loading/route-loading.component';
 import { UserService } from '@services/user.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { ToastModule } from 'primeng/toast';
-import { distinctUntilChanged, filter, finalize, map, skip, take } from 'rxjs';
+import { distinctUntilChanged, filter, finalize, map, skip, Subscription, take } from 'rxjs';
 
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
 import { CommitteeAboutComponent } from '../components/committee-about/committee-about.component';
-import { CommitteeChannelsCardComponent } from '../components/committee-channels-card/committee-channels-card.component';
 import { CommitteeDocumentsComponent } from '../components/committee-documents/committee-documents.component';
 import { CommitteeMeetingsComponent } from '../components/committee-meetings/committee-meetings.component';
 import { CommitteeMembersComponent } from '../components/committee-members/committee-members.component';
@@ -48,6 +57,8 @@ import { CommitteeSettingsTabComponent } from '../components/committee-settings-
 import { CommitteeSurveysComponent } from '../components/committee-surveys/committee-surveys.component';
 import { CommitteeVotesComponent } from '../components/committee-votes/committee-votes.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
+import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
+import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-chairs.util';
 
 /**
  * The redesigned group page behind `GROUPS_REDESIGN_FLAG`: header, badges, tabs and "…" menu over the legacy page's data,
@@ -64,6 +75,7 @@ import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-
     JoinModeLabelPipe,
     UiBadgeComponent,
     UiButtonComponent,
+    UiDrawerComponent,
     UiEmptyStateComponent,
     UiInputComponent,
     UiMenuComponent,
@@ -75,7 +87,6 @@ import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-
     UiTabsComponent,
     UiTooltipDirective,
     CommitteeAboutComponent,
-    CommitteeChannelsCardComponent,
     CommitteeDocumentsComponent,
     CommitteeMeetingsComponent,
     CommitteeMembersComponent,
@@ -84,13 +95,14 @@ import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-
     CommitteeSurveysComponent,
     CommitteeVotesComponent,
     GroupMeetingSpotlightComponent,
+    GroupDetailInfoComponent,
   ],
   providers: [DialogService],
   templateUrl: './group-detail.component.html',
   styleUrl: './group-detail.component.scss',
   host: {
     class: 'block -mx-5 -my-6 bg-white md:-mx-8',
-    '(window:resize)': 'measure()',
+    '(window:resize)': 'measure(); closeInfoWhenWide()',
     '(window:scroll)': 'updateScroll()',
   },
 })
@@ -107,11 +119,17 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly pageRoute = inject(ActivatedRoute);
   private readonly membersTab = viewChild(CommitteeMembersComponent);
   private readonly documentsTab = viewChild(CommitteeDocumentsComponent);
+  private readonly drawer = inject(UiDrawerService);
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
+  private readonly infoDrawer = viewChild.required<TemplateRef<unknown>>('infoDrawer');
+  private readonly infoButton = viewChild<string, ElementRef<HTMLElement>>('infoButton', { read: ElementRef });
   private dialogRef: DialogRef | null = null;
   /** The Add/Create dialog, closed with the page or on a group switch. */
   private addDialogRef: DynamicDialogRef | null = null;
+  private infoRef: DialogRef | null = null;
+  /** Edit Chairs waiting for the drawer to close; dropped if the page or group goes away first. */
+  private pendingChairs: Subscription | null = null;
   /** Bumped whenever the dialog goes away, so a delete still in flight from before stops touching the page. */
   private deleteRun = 0;
 
@@ -123,6 +141,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   /** The sticky header cancels the column's top padding only when no banner or notice sits above it. */
   protected readonly headerFirst: Signal<boolean> = computed(() => !this.pendingInvitation() && !(this.fromMeLens && this.committee()?.project_name));
   protected readonly deleting = signal(false);
+  protected readonly infoOpen = signal(false);
   /** The name typed in the delete confirmation. */
   protected readonly deleteName = signal('');
   protected readonly deleteMatches: Signal<boolean> = computed(() => this.deleteName().trim() === this.committee()?.name);
@@ -153,7 +172,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     // The page is reused across groups, so a dialog opened for one group closes when another loads.
     toObservable(computed(() => this.committee()?.uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.pageDestroyRef))
-      .subscribe(() => this.closeDialog());
+      .subscribe(() => {
+        this.closeDialog();
+        this.closeInfo();
+      });
     // A header dialog closes as soon as the route leaves its group, before the next group loads.
     this.pageRoute.paramMap
       .pipe(
@@ -165,6 +187,9 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         if (committeeRouteIdMatches(id, this.committee())) return;
         this.addDialogRef?.close();
         this.addDialogRef = null;
+        this.pendingChairs?.unsubscribe();
+        this.pendingChairs = null;
+        this.closeInfo();
       });
     // Leaving for another page mid-delete: the delete still completes, but it no longer navigates.
     this.navigator.events
@@ -174,7 +199,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       )
       .subscribe(() => this.closeDialog());
     // The dialogs live in a body overlay, so close them with the page.
-    this.pageDestroyRef.onDestroy(() => this.closeDialog());
+    this.pageDestroyRef.onDestroy(() => {
+      this.closeDialog();
+      this.closeInfo();
+    });
   }
 
   protected onTabChange(value: string): void {
@@ -184,6 +212,56 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected openGroupSettings(): void {
     const edit = this.editLink();
     if (edit) void this.navigator.navigate(edit.commands, { queryParams: edit.queryParams });
+  }
+
+  /** At 1080px and below the right column is hidden; the info button shows it in a drawer. */
+  protected openInfo(): void {
+    if (this.infoRef) return;
+    const ref = this.drawer.open(this.infoDrawer(), { width: GROUP_DETAIL_INFO_DRAWER_WIDTH, bare: true });
+    this.infoRef = ref;
+    this.infoOpen.set(true);
+    ref.closed.subscribe(() => {
+      if (this.infoRef === ref) this.infoRef = null;
+      this.infoOpen.set(false);
+    });
+  }
+
+  protected closeInfo(): void {
+    this.infoRef?.close();
+  }
+
+  /** Committee-only writers can't open the edit wizard, so they get the Settings tab instead. */
+  protected addChannel(): void {
+    this.closeInfo();
+    if (this.editLink()) this.openGroupSettings();
+    else this.activeTab.set('settings');
+  }
+
+  /** The drawer closes first, since the PrimeNG editor would open beneath its overlay. */
+  protected editChairs(): void {
+    const groupId = this.committee()?.uid;
+    if (!groupId) return;
+    const members = this.members();
+    const open = (): void => {
+      this.pendingChairs = null;
+      const ref = openEditChairsDialog(this.addDialogs, members);
+      this.addDialogRef = ref;
+      ref?.onClose.pipe(take(1)).subscribe((result: EditChairsDialogResult | undefined) => {
+        if (this.addDialogRef === ref) this.addDialogRef = null;
+        if (result) this.saveChairs(groupId, members, result);
+      });
+    };
+    if (!this.infoRef) {
+      open();
+      return;
+    }
+    this.pendingChairs = this.infoRef.closed.pipe(take(1)).subscribe(open);
+    this.closeInfo();
+  }
+
+  /** Width changes don't reach the drawer, so it closes once the column shows again. */
+  protected closeInfoWhenWide(): void {
+    if (this.infoRef && this.infoButton()?.nativeElement.offsetParent === null) this.closeInfo();
   }
 
   protected confirmLeave(): void {
@@ -374,8 +452,23 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     return committee && committeeRouteIdMatches(this.routeId(), committee) ? committee : null;
   }
 
+  /** Not tied to the page: a cancelled save could leave the old chairs removed and none assigned. */
+  private saveChairs(groupId: string, members: CommitteeMember[], result: EditChairsDialogResult): void {
+    saveCommitteeChairs(this.groupService, groupId, members, result)?.subscribe({
+      next: () => {
+        this.uiToast.show({ variant: 'dark', message: 'Chairs updated' });
+        if (this.committee()?.uid === groupId) this.refreshMembers();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.uiToast.show({ variant: 'error', message: 'Unable to Save', description: getHttpErrorDetail(err, 'Failed to update chairs. Please try again.') });
+      },
+    });
+  }
+
   /** Clears the busy state first, since a running delete otherwise vetoes the close. */
   private closeDialog(): void {
+    this.pendingChairs?.unsubscribe();
+    this.pendingChairs = null;
     this.deleteRun++;
     this.deleting.set(false);
     this.dialogRef?.close();
