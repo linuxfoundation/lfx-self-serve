@@ -230,6 +230,9 @@ describe('GroupMembersComponent', () => {
     expect(page.invitePageRows()).toHaveLength(10);
     page.invitePage.set(1);
     expect(page.invitePageRows()).toHaveLength(2);
+
+    fixture.componentRef.setInput('committee', { ...VOTING_GROUP, uid: 'committee-2' });
+    expect(page.invitePageRows()).toHaveLength(10);
   });
 
   it('drops the view counts while the roster loads', async () => {

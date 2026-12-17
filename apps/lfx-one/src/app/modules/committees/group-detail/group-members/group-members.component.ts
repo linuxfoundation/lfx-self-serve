@@ -105,7 +105,8 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
     { value: 'pending', label: 'Pending', count: this.invitesLoading() ? undefined : this.invites().length },
   ]);
   protected readonly inviteRows: Signal<GroupInviteRow[]> = this.initInviteRows();
-  protected readonly invitePage = signal(0);
+  /** Back to the first page when another group loads. */
+  protected readonly invitePage = linkedSignal({ source: () => this.committee()?.uid, computation: () => 0 });
   protected readonly invitePageRows: Signal<GroupInviteRow[]> = computed(() => {
     const rows = this.inviteRows();
     const last = Math.max(0, Math.ceil(rows.length / this.pageSize) - 1);
@@ -118,9 +119,10 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
     return sort ? { key: sort.field, direction: sort.direction } : null;
   });
   protected readonly rosterRows: Signal<GroupRosterRow[]> = this.initRosterRows();
-  /** Back to the first page whenever the view, search, filters, period or sort change. */
+  /** Back to the first page whenever the group, view, search, filters, period or sort change. */
   protected readonly page = linkedSignal({
     source: () => [
+      this.committee()?.uid,
       this.memberFilterChip(),
       this.searchTerm(),
       this.roleFilter(),
