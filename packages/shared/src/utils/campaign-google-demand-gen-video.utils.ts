@@ -7,10 +7,9 @@ import {
   GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS,
   GOOGLE_DEMAND_GEN_VIDEO_MAX_VIDEOS,
   googleAdsDecodedText,
-  googleAdsToLower,
-  googleAdsUrlParseFlaw,
 } from '../constants/campaign.constants';
 import type { GoogleCreativeFieldSpec } from '../interfaces/campaign.interface';
+import { googleCreativeImageUrlUsable, googleCreativeTextRepeatIndex } from './campaign-google-creative.utils';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 
 /**
@@ -111,19 +110,10 @@ export function googleDemandGenVideoCreativeRefusal(creative: unknown): string |
   return null;
 }
 
-/** `https://` followed by an authority: the scheme case-insensitively, then everything up to the path, query or fragment. */
-const HTTPS_AUTHORITY_PATTERN = /^https:\/\/([^/?#]*)/i;
-
 /**
  * Whether campaign-service would accept this logo entry before fetching it (`validateImageEntries`):
- * a stored library image (`{ imageAssetId }`, resolved upstream) or an `https` URL with a host.
- *
- * Upstream parses with Go's `net/url` and refuses a URL `url.Parse` rejects, then requires `Scheme`
- * to be https and `Host` non-empty. {@link googleAdsUrlParseFlaw} mirrors the parse (a bad port, a
- * bad `%` escape, a control character, a byte Go refuses in the host or userinfo). The pattern reads
- * the other two: the scheme, and the authority with any `user@` part removed (Go's `Host` excludes
- * the userinfo). A scheme-relative, opaque (`https:host`) or host-less (`https:///x`,
- * `https://user@/x`) entry is refused, as upstream refuses it.
+ * a stored library image (`{ imageAssetId }`, resolved upstream) or a pasted URL the shared image-URL
+ * rule accepts ({@link googleCreativeImageUrlUsable}), the one the image creatives are held to too.
  */
 function googleDemandGenVideoLogoUsable(entry: unknown): boolean {
   if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
@@ -131,13 +121,7 @@ function googleDemandGenVideoLogoUsable(entry: unknown): boolean {
     return typeof id === 'string' && googleAdsDecodedText(id) !== '';
   }
   if (typeof entry !== 'string') return false;
-  const url = googleAdsDecodedText(entry);
-  if (googleAdsUrlParseFlaw(url)) return false;
-  const match = HTTPS_AUTHORITY_PATTERN.exec(url);
-  if (match === null) return false;
-  const authority = match[1];
-  const host = authority.slice(authority.lastIndexOf('@') + 1);
-  return host !== '';
+  return googleCreativeImageUrlUsable(googleAdsDecodedText(entry));
 }
 
 /**
@@ -160,7 +144,9 @@ function copyListRefusal(field: GoogleCreativeFieldSpec, lines: readonly string[
   if (field.max !== undefined && lines.length > field.max) {
     return `The Demand Gen video ad takes at most ${field.max} ${label}, and ${lines.length} are set. Remove ${lines.length - field.max} and create again.`;
   }
-  const seen = new Set<string>();
+  // The case-insensitive repeat rule the image creatives share (#7376), so the two cannot drift. Judged
+  // inside the walk, after each line's width, so the first bad line wins as upstream reports it.
+  const repeat = googleCreativeTextRepeatIndex(lines);
   for (const [index, line] of lines.entries()) {
     // Named by position, not echoed: copy is free text and can hold a pasted link (see
     // googleDemandGenVideoIdsRefusal).
@@ -168,11 +154,9 @@ function copyListRefusal(field: GoogleCreativeFieldSpec, lines: readonly string[
     if (field.width !== undefined && googleAdsTextWeight(line) > field.width) {
       return `The Demand Gen video ad's ${which} is longer than the ${field.width} characters Google Ads allows; CJK and full-width characters count double. Shorten it and create again.`;
     }
-    const key = googleAdsToLower(line);
-    if (seen.has(key)) {
+    if (index === repeat) {
       return `The Demand Gen video ad's ${which} repeats an earlier one; Google Ads compares them ignoring case. Remove the repeat and create again.`;
     }
-    seen.add(key);
   }
   if (field.min !== undefined && lines.length < field.min) {
     return `The Demand Gen video ad needs at least ${field.min} ${field.min === 1 ? singular(label) : label}.`;

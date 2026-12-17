@@ -15,7 +15,11 @@ import {
   GOOGLE_CREATIVE_WIRE_FIELDS,
   GOOGLE_DEMAND_GEN_VIDEO_WIRE_FIELDS,
   googleCallToActionRefusal,
+  googleCreativeEntriesRefusal,
   googleCreativeFieldWidth,
+  googleCreativeImageUrlUsable,
+  googleCreativeListEntriesProblem,
+  googleCreativeTextRepeatIndex,
   googleCreativeImageFit,
   googleCreativeImageRequirement,
   googlePerformanceMaxSearchThemesRefusal,
@@ -291,5 +295,114 @@ describe('googleCallToActionRefusal (#1614, F13)', () => {
     const body = { displayCreative: { callToActionText: 'Register' }, demandGenCreative: { callToActionText: 'Register' } };
     expect(googleCallToActionRefusal(body, 'performance-max')).toBeNull();
     expect(googleCallToActionRefusal(body, 'search')).toBeNull();
+  });
+});
+
+describe('googleCreativeTextRepeatIndex', () => {
+  it.each([
+    ['no repeat', ['Join us', 'Register'], -1],
+    ['an exact repeat', ['Join us', 'Join us'], 1],
+    ['a repeat differing only in case', ['Join us', 'Register', 'JOIN US'], 2],
+    // Go lower-cases rune by rune: a final sigma is not special.
+    ['a Greek word-final sigma', ['ΟΔΟΣ', 'οδοσ'], 1],
+    // JS trim() keeps U+0085; Go's TrimSpace strips it before the compare.
+    ['a trailing U+0085', ['Join us', 'Join us\u0085'], 1],
+    ['an empty list', [], -1],
+  ])('%s', (_name, lines, want) => {
+    expect(googleCreativeTextRepeatIndex(lines)).toBe(want);
+  });
+});
+
+describe('googleCreativeImageUrlUsable', () => {
+  it.each([
+    ['an https URL', 'https://cdn.example.org/a.png', true],
+    ['an upper-case scheme', 'HTTPS://cdn.example.org/a.png', true],
+    ['userinfo before the host', 'https://u:p@cdn.example.org/a.png', true],
+    ['http', 'http://cdn.example.org/a.png', false],
+    ['no scheme', 'cdn.example.org/a.png', false],
+    ['scheme-relative', '//cdn.example.org/a.png', false],
+    ['opaque', 'https:cdn.example.org/a.png', false],
+    ['no host', 'https:///a.png', false],
+    ['userinfo and no host', 'https://user@/a.png', false],
+    ['a bad port', 'https://cdn.example.org:x/a.png', false],
+    ['a bad escape in the path', 'https://cdn.example.org/%zz.png', false],
+  ])('%s', (_name, url, want) => {
+    expect(googleCreativeImageUrlUsable(url)).toBe(want);
+  });
+});
+
+describe('googleCreativeListEntriesProblem', () => {
+  const fields: readonly GoogleCreativeFieldSpec[] = GOOGLE_CREATIVE_FIELD_SPECS['performance-max'];
+  const field = (control: string): GoogleCreativeFieldSpec => fields.find((f) => f.control === control) as GoogleCreativeFieldSpec;
+
+  it.each([
+    ['headlines', ['A', 'B', 'a'], 'Headline 3 repeats an earlier one'],
+    ['longHeadlines', ['Long one', 'LONG ONE'], 'Long headline 2 repeats an earlier one'],
+    ['descriptions', ['Short', 'short'], 'Description 2 repeats an earlier one'],
+  ])('refuses a case-insensitive repeat in %s', (control, lines, want) => {
+    expect(googleCreativeListEntriesProblem(field(control), lines)).toContain(want);
+  });
+
+  it('passes distinct copy', () => {
+    expect(googleCreativeListEntriesProblem(field('headlines'), ['A', 'B', 'C'])).toBeNull();
+  });
+
+  it.each([
+    ['a non-https URL', ['https://x.org/a.png', 'http://x.org/b.png'], 'Entry 2 in Marketing images (1.91:1) is not a well-formed https URL'],
+    ['a repeated URL', ['https://x.org/a.png', 'https://x.org/a.png'], 'Entry 2 in Marketing images (1.91:1) repeats an earlier image'],
+    ['a repeated stored image', [{ imageAssetId: 'a1' }, { imageAssetId: 'a1' }], 'Entry 2 in Marketing images (1.91:1) repeats an earlier image'],
+  ])('refuses %s in an image slot', (_name, entries, want) => {
+    expect(googleCreativeListEntriesProblem(field('marketingImages'), entries)).toContain(want);
+  });
+
+  it('compares URLs exactly, as upstream compares the entry strings', () => {
+    expect(googleCreativeListEntriesProblem(field('marketingImages'), ['https://x.org/a.png', 'https://x.org/A.png', { imageAssetId: 'a1' }])).toBeNull();
+  });
+
+  it('never echoes the entry', () => {
+    expect(googleCreativeListEntriesProblem(field('marketingImages'), ['http://user:secret@x.org/a.png'])).not.toContain('secret');
+  });
+});
+
+describe('googleCreativeEntriesRefusal', () => {
+  it.each([
+    ['display', { displayCreative: { headlines: ['Join', 'join'] } }, 'displayCreative.headlines', 'Display ad: Headline 2'],
+    [
+      'display',
+      { displayAdGroups: [{ name: 'g', creative: { marketingImages: ['ftp://x.org/a.png'] } }] },
+      'displayAdGroups.marketingImages',
+      'Display ad in ad group 1',
+    ],
+    ['demand-gen', { demandGenCreative: { descriptions: ['Come', ' COME '] } }, 'demandGenCreative.descriptions', 'Demand Gen image ad: Description 2'],
+    ['demand-gen', { demandGenAds: [{ name: 'a', creative: { headlines: ['A', 'a'] } }] }, 'demandGenAds.headlines', 'Demand Gen image ad 1'],
+    [
+      'demand-gen',
+      { demandGenAdGroups: [{ name: 'g', ads: [{ name: 'a', creative: { logoImages: ['https://x.org/l.png', 'https://x.org/l.png'] } }] }] },
+      'demandGenAdGroups.logoImages',
+      'ad group 1, ad 1',
+    ],
+    [
+      'performance-max',
+      { performanceMaxCreative: { longHeadlines: ['L', 'l'] } },
+      'performanceMaxCreative.longHeadlines',
+      'Performance Max asset group: Long headline 2',
+    ],
+    ['search', { searchAssets: { adImages: ['https:///a.png'] } }, 'searchAssets.adImages', 'Search campaign assets: Entry 1'],
+  ])('refuses on %s, naming the field', (channel, body, field, message) => {
+    const refusal = googleCreativeEntriesRefusal(body, channel);
+    expect(refusal?.field).toBe(field);
+    expect(refusal?.message).toContain(message);
+    expect(refusal?.message).toMatch(/create again\.$/);
+  });
+
+  it('passes distinct copy and good URLs, and drops blanks as the wire does', () => {
+    const body = { displayCreative: { headlines: ['A', '  ', 'B'], marketingImages: ['https://x.org/a.png', ''] } };
+    expect(googleCreativeEntriesRefusal(body, 'display')).toBeNull();
+  });
+
+  it('reads only the channel being created', () => {
+    const body = { displayCreative: { headlines: ['A', 'a'] } };
+    expect(googleCreativeEntriesRefusal(body, 'performance-max')).toBeNull();
+    expect(googleCreativeEntriesRefusal(body, 'video')).toBeNull();
   });
 });

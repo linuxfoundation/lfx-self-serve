@@ -196,6 +196,26 @@ describe('ImplementationTabComponent google creative minimums', () => {
       display['campaignForm'].controls.displayCreative.patchValue({ ...DISPLAY_COMPLETE, descriptions: wide(90) });
       expect(display['googleCreativeError']()).toBeNull();
     });
+
+    /** #7376, #7377: a case-insensitive repeat and a non-https pasted image URL flag their fields and hold Create, untouched. */
+    it('flags a repeated headline and a non-https image URL under their fields', STATE_ONLY, () => {
+      const c = seedChannel(fixture, { includePerformanceMax: true });
+      const group = c['campaignForm'].controls.performanceMaxCreative;
+      group.patchValue({
+        ...PMAX_COMPLETE,
+        descriptions: 'Short one\nShort two',
+        headlines: 'Join us\nRegister\nJOIN US',
+        marketingImages: 'http://example.com/a.png',
+      });
+
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.headlines']).toContain('Headline 3 repeats an earlier one');
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.marketingImages']).toContain('is not a well-formed https URL');
+      expect(c['canSubmit']()).toBe(false);
+
+      group.patchValue({ headlines: PMAX_COMPLETE.headlines, marketingImages: PMAX_COMPLETE.marketingImages });
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.headlines']).toBeUndefined();
+      expect(c['canSubmit']()).toBe(true);
+    });
   });
 
   /** Demand Gen's pair stays reciprocal: either shape alone satisfies it. */

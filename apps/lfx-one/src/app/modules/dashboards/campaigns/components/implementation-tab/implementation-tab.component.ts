@@ -529,6 +529,7 @@ import {
   googleCreateNegativeKeywords,
   googleCreateNegativeKeywordsRefusal,
   googleCreativeFieldWidth,
+  googleCreativeListEntriesProblem,
   googleCreativeImageDrift,
   googleCreativeImageFit,
   googleCreativeImageRequirement,
@@ -16271,6 +16272,9 @@ export class ImplementationTabComponent implements OnInit {
     // draft), the select cannot display it, and without the line Create would be held unexplained.
     const option = control?.errors?.['creativeOption'] as { message: string } | undefined;
     if (option !== undefined) return option.message;
+    // Shown untouched too: a restored draft or seeded copy can carry the repeat (#7376, #7377).
+    const entry = control?.errors?.['creativeListEntry'] as { message: string } | undefined;
+    if (entry !== undefined) return entry.message;
     if (!control?.touched) return null;
     const errors = control.errors;
     if (!errors) return null;
@@ -16344,7 +16348,9 @@ export class ImplementationTabComponent implements OnInit {
       if (field.width !== undefined && lines.some((line) => googleCreativeFieldWidth(field.control, line) > (field.width as number))) {
         return { creativeListWidth: { label: field.label, width: field.width } };
       }
-      return null;
+      // A repeated line or a malformed/repeated pasted image URL (#7376, #7377): the BFF's shared judge.
+      const problem = googleCreativeListEntriesProblem(field, lines);
+      return problem === null ? null : { creativeListEntry: { message: problem } };
     };
   }
 

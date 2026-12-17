@@ -91,6 +91,7 @@ import {
   GOOGLE_CREATIVE_WIRE_FIELDS,
   GOOGLE_DEMAND_GEN_VIDEO_WIRE_FIELDS,
   googleCallToActionRefusal,
+  googleCreativeEntriesRefusal,
   googlePerformanceMaxSearchThemesRefusal,
   googlePerformanceMaxShortDescriptionMissing,
 } from '@lfx-one/shared/utils/campaign-google-creative.utils';
@@ -2465,6 +2466,21 @@ export class CampaignController {
         if (videoRefusal) {
           next(
             ServiceValidationError.forField(this.googleCallToActionField(GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY, videoRefusal), videoRefusal, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
+          return;
+        }
+
+        // Repeated headlines, long headlines and descriptions, and malformed or repeated pasted image
+        // URLs (#7376, #7377): campaign-service refuses each (`validateCreativeText`,
+        // `validateImageEntries`) only after dispatch, as the opaque "platform campaign creation
+        // failed". The Implement tab flags the field on the same shared judge.
+        const entriesRefusal = googleCreativeEntriesRefusal(body as unknown as Record<string, unknown>, googleChannel);
+        if (entriesRefusal) {
+          next(
+            ServiceValidationError.forField(entriesRefusal.field, entriesRefusal.message, {
               operation: 'campaign_create',
               service: 'campaign_controller',
             })

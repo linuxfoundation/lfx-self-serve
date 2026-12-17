@@ -16,13 +16,16 @@ import {
   GOOGLE_ADS_MAX_PERFORMANCE_MAX_SEARCH_THEMES,
   GOOGLE_ADS_MAX_SEARCH_THEME_RUNES,
   GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH,
+  googleAdsDecodedText,
   googleAdsEchoed,
   googleAdsToLower,
   googleAdsTrimSpace,
+  googleAdsUrlParseFlaw,
 } from '../constants/campaign.constants';
 import type {
   GoogleCreativeFieldRefusal,
   GoogleCreativeFieldSpec,
+  GoogleCreativeImageRef,
   GoogleCreativeImageShape,
   GoogleCreativeWireFields,
   StoredCreativeAsset,
@@ -283,6 +286,186 @@ export function googleCallToActionRefusal(body: Readonly<Record<string, unknown>
       const refusal = googleCreativeOptionsRefusal(displayFields, group['creative']);
       if (refusal !== null) return refusal;
     }
+  }
+  return null;
+}
+
+/**
+ * The copy lists campaign-service holds to `validateCreativeText` (`demandgen_creative.go`), which
+ * refuses a line repeating an earlier one under Go's `strings.ToLower`. Display, Demand Gen (image and
+ * video), Performance Max and Video all route their headlines, long headlines and descriptions through it.
+ */
+const GOOGLE_CREATIVE_REPEAT_CHECKED_CONTROLS: readonly string[] = ['headlines', 'longHeadlines', 'descriptions'];
+
+/**
+ * The position (from 0) of the first copy line repeating an earlier one, or -1, keyed as
+ * `validateCreativeText` keys it: Go's `strings.ToLower` ({@link googleAdsToLower}) of the line trimmed
+ * by Go's `strings.TrimSpace` ({@link googleAdsTrimSpace}). The Go trim is applied even to lines the
+ * caller already trimmed, because JS `trim()` keeps a U+0085 Go strips. The caller drops blanks.
+ */
+export function googleCreativeTextRepeatIndex(lines: readonly string[]): number {
+  const seen = new Set<string>();
+  for (const [index, line] of lines.entries()) {
+    const key = googleAdsToLower(googleAdsTrimSpace(line));
+    if (seen.has(key)) return index;
+    seen.add(key);
+  }
+  return -1;
+}
+
+/** `https://` followed by an authority: the scheme case-insensitively, then everything up to the path, query or fragment. */
+const HTTPS_AUTHORITY_PATTERN = /^https:\/\/([^/?#]*)/i;
+
+/**
+ * Whether campaign-service would accept this pasted image URL before fetching it (`validateImageEntries`):
+ * an `https` URL with a host, which Go's `net/url` parses.
+ *
+ * Upstream parses with `url.Parse` and refuses a URL it rejects, then requires `Scheme` to be https and
+ * `Host` non-empty. {@link googleAdsUrlParseFlaw} mirrors the parse (a bad port, a bad `%` escape, a
+ * control character, a byte Go refuses in the host or userinfo). The pattern reads the other two: the
+ * scheme, and the authority with any `user@` part removed (Go's `Host` excludes the userinfo). A
+ * scheme-relative, opaque (`https:host`) or host-less (`https:///x`, `https://user@/x`) entry is refused,
+ * as upstream refuses it. The caller trims.
+ */
+export function googleCreativeImageUrlUsable(url: string): boolean {
+  if (googleAdsUrlParseFlaw(url)) return false;
+  const match = HTTPS_AUTHORITY_PATTERN.exec(url);
+  if (match === null) return false;
+  const authority = match[1];
+  return authority.slice(authority.lastIndexOf('@') + 1) !== '';
+}
+
+/**
+ * Why campaign-service would refuse one creative list's entries, as one sentence about the field, or
+ * `null` (#7376, #7377). One judge for the Implement tab, which flags the field and holds Create on it,
+ * and the BFF, which refuses the create with the same sentence; upstream refuses both only after Create,
+ * as the opaque "platform campaign creation failed".
+ *
+ * - A copy list (headlines, long headlines, descriptions): a line repeating an earlier one, compared
+ *   under Go's `strings.ToLower` as `validateCreativeText` compares them.
+ * - An image slot (`validateImageEntries`): a pasted URL that is not a well-formed https URL with a
+ *   host, or a repeat within the slot. URLs are compared exactly, as upstream compares the entry
+ *   strings; a stored image (`{ imageAssetId }`) repeated in one slot is refused too, because upstream
+ *   resolves both to the same stored-asset entry.
+ *
+ * The caller drops blanks; each entry is trimmed with Go's rules before it is judged. An entry
+ * is named by its position from 1, never echoed: a pasted link can carry credentials in its userinfo
+ * or query, which the BFF's refusal would otherwise put into the logged validation error.
+ */
+export function googleCreativeListEntriesProblem(field: GoogleCreativeFieldSpec, entries: readonly GoogleCreativeImageRef[]): string | null {
+  if (field.image !== undefined) {
+    const seen = new Set<string>();
+    for (const [index, entry] of entries.entries()) {
+      const which = `Entry ${index + 1} in ${field.label}`;
+      let key: string;
+      if (typeof entry === 'string') {
+        const url = googleAdsTrimSpace(entry);
+        if (!googleCreativeImageUrlUsable(url)) return `${which} is not a well-formed https URL with a host.`;
+        key = `url:${url}`;
+      } else {
+        key = `asset:${entry.imageAssetId}`;
+      }
+      if (seen.has(key)) return `${which} repeats an earlier image.`;
+      seen.add(key);
+    }
+    return null;
+  }
+  if (!GOOGLE_CREATIVE_REPEAT_CHECKED_CONTROLS.includes(field.control)) return null;
+  const index = googleCreativeTextRepeatIndex(entries.filter((entry): entry is string => typeof entry === 'string'));
+  if (index === -1) return null;
+  const label = field.label.endsWith('s') ? field.label.slice(0, -1) : field.label;
+  return `${label} ${index + 1} repeats an earlier one; Google Ads compares them ignoring case.`;
+}
+
+/** One list field of a raw creative as upstream reads it: strings decoded and trimmed as Go does, blanks and other shapes dropped. */
+function googleCreativeRawEntries(value: unknown): GoogleCreativeImageRef[] {
+  if (!Array.isArray(value)) return [];
+  const entries: GoogleCreativeImageRef[] = [];
+  for (const entry of value) {
+    if (typeof entry === 'string') {
+      const text = googleAdsDecodedText(entry);
+      if (text !== '') entries.push(text);
+      continue;
+    }
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const id = (entry as Record<string, unknown>)['imageAssetId'];
+    const trimmed = typeof id === 'string' ? googleAdsTrimSpace(id) : '';
+    if (trimmed !== '') entries.push({ imageAssetId: trimmed });
+  }
+  return entries;
+}
+
+/** The first list field of one raw creative {@link googleCreativeListEntriesProblem} refuses, named, or `null`. */
+function googleCreativeEntriesRefusalIn(
+  fields: readonly GoogleCreativeFieldSpec[],
+  creative: unknown,
+  owner: string,
+  path: string
+): GoogleCreativeFieldRefusal | null {
+  if (creative === null || typeof creative !== 'object' || Array.isArray(creative)) return null;
+  const raw = creative as Record<string, unknown>;
+  for (const field of fields) {
+    if (field.kind !== 'list') continue;
+    const problem = googleCreativeListEntriesProblem(field, googleCreativeRawEntries(raw[field.control]));
+    if (problem !== null) return { field: `${path}.${field.control}`, message: `${owner}: ${problem} Correct it and create again.` };
+  }
+  return null;
+}
+
+/**
+ * Why a create's Google creative entries would be refused, or `null` (#7376, #7377): the first image
+ * creative on the request with a repeated headline, long headline or description, or a pasted image URL
+ * that is malformed or repeated in its slot ({@link googleCreativeListEntriesProblem}).
+ *
+ * Read on the RAW body, as {@link googleCallToActionRefusal} reads it and for the same reason: only the
+ * channel being created, and each place that channel carries an image creative — Display's single ad and
+ * named ad groups, Demand Gen's image ad alone, as several ads or in named ad groups, Performance Max's
+ * asset group and Search's campaign assets. Demand Gen's video ad has its own judge
+ * (`googleDemandGenVideoCreativeRefusal`), which applies the same rules.
+ */
+export function googleCreativeEntriesRefusal(body: Readonly<Record<string, unknown>>, channel: unknown): GoogleCreativeFieldRefusal | null {
+  const entries = (list: unknown): Record<string, unknown>[] =>
+    Array.isArray(list) ? list.filter((entry): entry is Record<string, unknown> => entry !== null && typeof entry === 'object' && !Array.isArray(entry)) : [];
+  if (channel === 'demand-gen') {
+    const fields = GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'];
+    const key = GOOGLE_CREATIVE_REQUEST_KEYS['demand-gen'];
+    const owner = 'Demand Gen image ad';
+    const single = googleCreativeEntriesRefusalIn(fields, body[key], owner, key);
+    if (single !== null) return single;
+    for (const [index, ad] of entries(body[GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY]).entries()) {
+      const refusal = googleCreativeEntriesRefusalIn(fields, ad['creative'], `${owner} ${index + 1}`, GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY);
+      if (refusal !== null) return refusal;
+    }
+    for (const [index, group] of entries(body[GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY]).entries()) {
+      const where = `${owner} in ad group ${index + 1}`;
+      const refusal =
+        googleCreativeEntriesRefusalIn(fields, group['creative'], where, GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY) ??
+        entries(group['ads'])
+          .map((ad, adIndex) => googleCreativeEntriesRefusalIn(fields, ad['creative'], `${where}, ad ${adIndex + 1}`, GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY))
+          .find((found) => found !== null) ??
+        null;
+      if (refusal !== null) return refusal;
+    }
+    return null;
+  }
+  if (channel === 'display') {
+    const fields = GOOGLE_CREATIVE_FIELD_SPECS['display'];
+    const key = GOOGLE_CREATIVE_REQUEST_KEYS['display'];
+    const single = googleCreativeEntriesRefusalIn(fields, body[key], 'Display ad', key);
+    if (single !== null) return single;
+    for (const [index, group] of entries(body[GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY]).entries()) {
+      const refusal = googleCreativeEntriesRefusalIn(fields, group['creative'], `Display ad in ad group ${index + 1}`, GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY);
+      if (refusal !== null) return refusal;
+    }
+    return null;
+  }
+  if (channel === 'performance-max') {
+    const key = GOOGLE_CREATIVE_REQUEST_KEYS['performance-max'];
+    return googleCreativeEntriesRefusalIn(GOOGLE_CREATIVE_FIELD_SPECS['performance-max'], body[key], 'Performance Max asset group', key);
+  }
+  if (channel === 'search') {
+    const key = GOOGLE_CREATIVE_REQUEST_KEYS['search'];
+    return googleCreativeEntriesRefusalIn(GOOGLE_CREATIVE_FIELD_SPECS['search'], body[key], 'Search campaign assets', key);
   }
   return null;
 }
