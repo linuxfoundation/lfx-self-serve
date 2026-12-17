@@ -202,6 +202,29 @@ export const CAMPAIGN_TACTIC_OPTIONS: readonly CampaignLabelOption<CampaignTacti
 ];
 
 /**
+ * A funnel stage's token in the names campaign-service composes for Reddit, Meta, LinkedIn and X campaigns (#7303):
+ * campaign-service's `FunnelStage.NameToken` (`internal/domain/model/campaign.go`).
+ */
+export const CAMPAIGN_FUNNEL_STAGE_NAME_TOKENS: Readonly<Record<CampaignFunnelStage, string>> = {
+  top: 'ToFU',
+  mid: 'MoFU',
+  lower: 'BoFU',
+};
+
+/**
+ * A tactic's token in those names (#7303): campaign-service's `Tactic.NameToken`. The slug, except `content-promotion`,
+ * which is `content-promo` so the data pipeline does not read "motion" as an ad format.
+ */
+export const CAMPAIGN_TACTIC_NAME_TOKENS: Readonly<Record<CampaignTactic, string>> = {
+  prospecting: 'prospecting',
+  retargeting: 'retargeting',
+  lookalike: 'lookalike',
+  keyword: 'keyword',
+  competitor: 'competitor',
+  'content-promotion': 'content-promo',
+};
+
+/**
  * Statuses of a row campaign-service does NOT hand back on a repeat create. Its `isReusableCampaign`
  * (`internal/service/orchestrator.go`) reuses only a row with a platform id that is past `pending` and
  * not a partial orphan: a `pending` claim is reported as skipped, and `group_created` / `unconfirmed`
@@ -7086,6 +7109,98 @@ export const CAMPAIGN_NAME_REGION_BY_COUNTRY: Readonly<Record<string, string>> =
   CN: 'APAC',
   BR: 'LATAM',
 };
+
+/**
+ * The Region segment of the names campaign-service composes for Reddit, Meta and LinkedIn campaigns (#7303), by ISO
+ * 3166-1 alpha-2 code. A copy of campaign-service's `internal/platform/nameregion/nameregion.go` table, row for row and
+ * in its order, so the Reddit name the Implement tab previews is the one campaign-service creates. Not
+ * {@link CAMPAIGN_NAME_REGION_BY_COUNTRY}: that is Google's convention, which lists fewer countries and names Japan
+ * `Japan` where this table says `APAC`. A code not listed is passed over ({@link campaignPlatformNameRegion}).
+ */
+export const CAMPAIGN_PLATFORM_NAME_REGION_BY_COUNTRY: Readonly<Record<string, string>> = {
+  US: 'NA',
+  CA: 'NA',
+  MX: 'NA',
+  CR: 'NA',
+  PA: 'NA',
+  BR: 'LATAM',
+  AR: 'LATAM',
+  CL: 'LATAM',
+  CO: 'LATAM',
+  PE: 'LATAM',
+  UY: 'LATAM',
+  GB: 'EMEA',
+  DE: 'EMEA',
+  FR: 'EMEA',
+  NL: 'EMEA',
+  SE: 'EMEA',
+  CH: 'EMEA',
+  IE: 'EMEA',
+  ES: 'EMEA',
+  IT: 'EMEA',
+  AT: 'EMEA',
+  FI: 'EMEA',
+  NO: 'EMEA',
+  DK: 'EMEA',
+  BE: 'EMEA',
+  PL: 'EMEA',
+  CZ: 'EMEA',
+  PT: 'EMEA',
+  GR: 'EMEA',
+  HU: 'EMEA',
+  RO: 'EMEA',
+  BG: 'EMEA',
+  HR: 'EMEA',
+  SI: 'EMEA',
+  SK: 'EMEA',
+  LT: 'EMEA',
+  LV: 'EMEA',
+  EE: 'EMEA',
+  LU: 'EMEA',
+  IS: 'EMEA',
+  MT: 'EMEA',
+  CY: 'EMEA',
+  RS: 'EMEA',
+  UA: 'EMEA',
+  IL: 'EMEA',
+  AE: 'EMEA',
+  SA: 'EMEA',
+  QA: 'EMEA',
+  TR: 'EMEA',
+  JO: 'EMEA',
+  ZA: 'EMEA',
+  NG: 'EMEA',
+  KE: 'EMEA',
+  EG: 'EMEA',
+  MA: 'EMEA',
+  GH: 'EMEA',
+  IN: 'India',
+  PK: 'APAC',
+  BD: 'APAC',
+  LK: 'APAC',
+  JP: 'APAC',
+  KR: 'APAC',
+  CN: 'APAC',
+  TW: 'APAC',
+  HK: 'APAC',
+  SG: 'APAC',
+  AU: 'APAC',
+  NZ: 'APAC',
+  MY: 'APAC',
+  TH: 'APAC',
+  ID: 'APAC',
+  PH: 'APAC',
+  VN: 'APAC',
+};
+
+/** The Region segment campaign-service names a campaign with when none of its countries is listed (`nameregion.Global`). */
+export const CAMPAIGN_PLATFORM_NAME_REGION_GLOBAL = 'Global';
+
+/**
+ * The longest Reddit campaign name campaign-service sends, in characters (`redditMaxNameRunes`, client.go). A longer
+ * composed name is refused before anything is created.
+ */
+export const REDDIT_CAMPAIGN_NAME_MAX_LENGTH = 200;
 
 /**
  * The channel token the generated campaign NAME carries, per Google channel.

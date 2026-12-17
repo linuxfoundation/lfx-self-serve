@@ -6,7 +6,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { REDDIT_CALL_TO_ACTIONS } from '@lfx-one/shared/constants';
-import type { CampaignBriefOutput, CampaignCreateResult } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignCreateResult, ProjectContext } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
@@ -525,5 +525,57 @@ describe('ImplementationTabComponent reddit results notice', () => {
     atResults(1);
 
     expect(notice()).toBeNull();
+  });
+});
+
+/**
+ * The Reddit name and final-URL preview (#7303). The rules are table-tested in campaign-reddit-name.utils.spec.ts and
+ * campaign-reddit-utm.utils.spec.ts; these pin the wiring: the saved brief, token, project and Reddit values in, the
+ * preview out and on screen.
+ */
+describe('ImplementationTabComponent reddit create preview', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+
+  interface PreviewHost {
+    redditPreview(): { campaignName: string; nameKnown: boolean; finalUrls: string[] };
+    redditGeoTargets: { set(v: string[]): void };
+    redditObjective: { set(v: string): void };
+    briefHsToken: { set(v: string | null): void };
+    selectedPlatforms: { set(v: string[]): void };
+  }
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    const ctx = TestBed.inject(ProjectContextService);
+    ctx.setRouteLensKind('foundation');
+    ctx.setFoundation({ uid: 'uid-cncf', slug: 'cncf', name: 'CNCF' } as ProjectContext, false);
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.componentRef.setInput('briefData', {
+      eventDetails: { name: 'KubeCon | EU 2027', slug: 'kubecon-eu-2027', countryCode: 'DE', registrationUrl: 'https://events.example.com/register/' },
+      selectedPlatforms: ['reddit-ads'],
+    } as unknown as CampaignBriefOutput);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('composes the name and URLs from the saved brief, token, project and Reddit values', STATE_ONLY, () => {
+    const c = fixture.componentInstance as unknown as PreviewHost;
+    c.redditGeoTargets.set(['JP']);
+    c.redditObjective.set('traffic');
+    c.briefHsToken.set('123-Kube%20Con');
+    const preview = c.redditPreview();
+    expect(preview.nameKnown).toBe(true);
+    expect(preview.campaignName).toBe('Events | KubeCon - EU 2027 | APAC | Traffic | Intent | Social | cncf | ToFU');
+    expect(preview.finalUrls[0]).toBe(
+      'https://events.example.com/register?utm_campaign=123-Kube%20Con&utm_content=variant-1&utm_medium=paid-social&utm_source=reddit&utm_term=kubecon-%7C-eu-2027'
+    );
+  });
+
+  it('shows the preview in the Reddit section', () => {
+    (fixture.componentInstance as unknown as PreviewHost).selectedPlatforms.set(['reddit-ads']);
+    fixture.detectChanges();
+    const text = (id: string): string => (fixture.nativeElement.querySelector(`[data-testid="${id}"]`)?.textContent ?? '').trim();
+    expect(text('implementation-reddit-preview-name')).toBe('Events | KubeCon - EU 2027 | EMEA | Conversions | Intent | Social | cncf | ToFU');
+    expect(text('implementation-reddit-preview-url-0')).toContain('https://events.example.com/register?utm_campaign=kubecon-eu-2027');
   });
 });

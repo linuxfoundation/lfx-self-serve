@@ -6762,6 +6762,38 @@
               </div>
             </div>
           }
+
+          <!-- What campaign-service will create (#7303): the campaign name and each ad's final URL, composed by the same
+               shared helpers that mirror its rules (redditCreatePreview), from the saved brief and the values above. -->
+          @if (redditPreview(); as preview) {
+            <div class="mt-4 flex flex-col gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2" data-testid="implementation-reddit-preview">
+              <div class="flex flex-col gap-1">
+                <span class="text-xs font-medium text-gray-500">Reddit campaign name</span>
+                @if (preview.nameKnown) {
+                  <span class="font-mono text-xs break-all text-gray-700" data-testid="implementation-reddit-preview-name">{{ preview.campaignName }}</span>
+                  @if (preview.campaignNameTooLong) {
+                    <p class="text-xs text-red-600" role="status" data-testid="implementation-reddit-preview-name-too-long">
+                      This name is longer than {{ redditCampaignNameMaxLength }} characters, so the create will be refused. Shorten the event name in the brief.
+                    </p>
+                  }
+                } @else {
+                  <span class="text-xs text-gray-600" data-testid="implementation-reddit-preview-name-pending">Choose a funnel stage to see the name.</span>
+                }
+              </div>
+              <div class="flex flex-col gap-1">
+                <span class="text-xs font-medium text-gray-500">{{ preview.finalUrls.length > 1 ? 'Final URL for each ad' : 'Final URL' }}</span>
+                @for (url of preview.finalUrls; track $index; let i = $index) {
+                  <span class="font-mono text-xs break-all text-gray-700" [attr.data-testid]="'implementation-reddit-preview-url-' + i">
+                    @if (preview.finalUrls.length > 1) {
+                      <span class="font-sans text-gray-500">Variant {{ i + 1 }}:</span>
+                    }
+                    {{ url }}
+                  </span>
+                }
+              </div>
+              <p class="text-xs text-gray-500">From the saved brief's event name and registration URL.</p>
+            </div>
+          }
         </div>
       }
 
