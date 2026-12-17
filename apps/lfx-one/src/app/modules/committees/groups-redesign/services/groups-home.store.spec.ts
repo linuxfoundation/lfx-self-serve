@@ -7,6 +7,7 @@ import { ActivatedRoute } from '@angular/router';
 import { GROUPS_VIEW_MODE_STORAGE_KEY } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole } from '@lfx-one/shared/enums';
 import { Committee, MemberImportRunSummary, MemberImportSettlement, MyCommittee } from '@lfx-one/shared/interfaces';
+import { getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -376,14 +377,21 @@ describe('GroupsHomeStore', () => {
     expect(store.tab()).toBe('all');
   });
 
-  it('keeps the fields saved for a group over a refresh that still returns the old row', () => {
+  it('keeps saved fields over a stale refresh, with the new type class, until a fetch returns them', () => {
     groups$ = of([group('a', 'Board'), group('b', 'Working Group')]);
     const store = create();
 
-    store.updateGroup('a', { name: 'Renamed', public: true });
+    store.updateGroup('a', { name: 'Renamed', category: 'Working Group' });
     TestBed.tick();
-    expect(store.groups().find((g) => g.uid === 'a')).toMatchObject({ name: 'Renamed', public: true });
-    expect(store.groups().find((g) => g.uid === 'b')?.name).toBe('Group b');
+    expect(store.groups().find((g) => g.uid === 'a')).toMatchObject({ name: 'Renamed', behavioralClass: getGroupBehavioralClass('Working Group') });
+
+    groups$ = of([group('a', 'Working Group', { name: 'Renamed' })]);
+    store.refresh();
+    TestBed.tick();
+    groups$ = of([group('a', 'Board', { name: 'Changed elsewhere' })]);
+    store.refresh();
+    TestBed.tick();
+    expect(store.groups().find((g) => g.uid === 'a')).toMatchObject({ name: 'Changed elsewhere', category: 'Board' });
   });
 
   it('refreshes after a join once the membership index lists the group', () => {

@@ -918,10 +918,11 @@ export function getSelectableMeetingCommittees<T extends Pick<Committee, 'uid' |
   return options.filter((committee) => committee.writer === true || kept.has(committee.uid));
 }
 
-/** The Group settings drawer's form values for a saved group: General fields trimmed, then every feature toggle. */
+/** The Group settings drawer's form values for a saved group, plus its display name: General fields trimmed, then every feature toggle. */
 export function seedGroupSettings(committee: Committee): Record<string, unknown> {
   return {
     name: (committee.name ?? '').trim(),
+    display_name: (committee.display_name ?? '').trim(),
     description: (committee.description ?? '').trim(),
     category: committee.category ?? '',
     parent_uid: committee.parent_uid ?? '',
@@ -942,5 +943,7 @@ export function buildGroupSettingsChanges(values: Record<string, unknown>, seede
   const changes: Record<string, unknown> = Object.fromEntries(keys.filter((key) => next[key] !== seeded[key]).map((key) => [key, next[key]]));
   if (!changes['category']) delete changes['category'];
   if ('parent_uid' in changes) changes['parent_uid'] = changes['parent_uid'] || null;
+  // A display name that mirrored the name follows a rename; a distinct one is kept.
+  if (changes['name'] && (!seeded['display_name'] || seeded['display_name'] === seeded['name'])) changes['display_name'] = changes['name'];
   return changes as CommitteeUpdateData;
 }

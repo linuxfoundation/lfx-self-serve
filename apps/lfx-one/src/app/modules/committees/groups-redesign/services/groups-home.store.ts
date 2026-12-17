@@ -59,6 +59,14 @@ import {
  * viewer's groups; the project and foundation lenses load every group of the active context, with the viewer's role on the
  * ones they belong to. Tab counts cover every group. The card or list view is kept in local storage, like the existing groups page.
  */
+/** A loaded group with fields saved here; a saved type also updates its class. */
+function withEdit(group: GroupsPageGroup, edit: Partial<GroupsPageGroup>): GroupsPageGroup {
+  const next = { ...group, ...edit };
+  if (edit.category === undefined) return next;
+  const behavioralClass = getGroupBehavioralClass(next.category);
+  return { ...next, behavioralClass, classDisplay: BEHAVIORAL_CLASS_CONFIG[behavioralClass] };
+}
+
 @Injectable()
 export class GroupsHomeStore {
   private readonly committeeService = inject(CommitteeService);
@@ -84,7 +92,7 @@ export class GroupsHomeStore {
   private readonly leftTotalsState: WritableSignal<ReadonlyMap<string, number>> = signal(new Map());
   /** Groups deleted here; they stay hidden while the index catches up. */
   private readonly deletedUidsState: WritableSignal<ReadonlySet<string>> = signal(new Set());
-  /** Fields saved here per group; they stay over the loaded rows while the index catches up. */
+  /** Fields saved here per group; each stays over the loaded rows until a fetch returns it. */
   private readonly editsState: WritableSignal<ReadonlyMap<string, Partial<GroupsPageGroup>>> = signal(new Map());
   /** The context the groups were last requested for; `null` before the first request. */
   private contextUid: string | null = null;
@@ -107,7 +115,10 @@ export class GroupsHomeStore {
     const deleted = this.deletedUidsState();
     const edits = this.editsState();
     const edited = edits.size
-      ? this.loadedGroups().map((group) => (edits.has(group.uid) ? { ...group, ...edits.get(group.uid) } : group))
+      ? this.loadedGroups().map((group) => {
+          const edit = edits.get(group.uid);
+          return edit ? withEdit(group, edit) : group;
+        })
       : this.loadedGroups();
     const loaded = deleted.size ? edited.filter((group) => !deleted.has(group.uid)) : edited;
     if (!left.size) return loaded;
@@ -337,6 +348,7 @@ export class GroupsHomeStore {
             tap((groups) => {
               this.failedState.set(false);
               this.dropChangedLeftTotals(groups);
+              this.dropSettledEdits(groups);
             }),
             catchError((error: HttpErrorResponse) => {
               console.error('Failed to load groups:', error.status, error.message);
@@ -367,6 +379,21 @@ export class GroupsHomeStore {
     const next = new Map(totals);
     for (const group of groups) if (next.has(group.uid) && next.get(group.uid) !== group.total_members) next.delete(group.uid);
     if (next.size !== totals.size) this.leftTotalsState.set(next);
+  }
+
+  /** A fetch that returns a saved field means the index caught up, so the field stops overriding later changes. */
+  private dropSettledEdits(groups: readonly GroupsPageGroup[]): void {
+    const edits = this.editsState();
+    if (!edits.size) return;
+    const next = new Map(edits);
+    for (const group of groups) {
+      const edit = next.get(group.uid);
+      if (!edit) continue;
+      const pending = Object.entries(edit).filter(([key, value]) => (group[key as keyof GroupsPageGroup] ?? null) !== (value ?? null));
+      if (pending.length) next.set(group.uid, Object.fromEntries(pending));
+      else next.delete(group.uid);
+    }
+    this.editsState.set(next);
   }
 
   /** Retained reports cover settlements before the page loads; refreshes never replay notifications or restart an attempt. */

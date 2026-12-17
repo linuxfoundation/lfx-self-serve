@@ -108,9 +108,9 @@ describe('GroupSettingsDrawerComponent', () => {
     query('group-settings-feature-enable_voting')?.querySelector<HTMLInputElement>('input')?.click();
     await click('group-settings-save');
 
-    expect(updateCommittee).toHaveBeenCalledWith('g1', { name: 'Docs Working Group', enable_voting: true });
+    expect(updateCommittee).toHaveBeenCalledWith('g1', { name: 'Docs Working Group', display_name: 'Docs Working Group', enable_voting: true });
     expect(show).toHaveBeenCalledWith({ variant: 'dark', message: 'Settings saved' });
-    expect(host.saved).toHaveBeenCalledWith({ name: 'Docs Working Group', enable_voting: true });
+    expect(host.saved).toHaveBeenCalledWith({ name: 'Docs Working Group', display_name: 'Docs Working Group', enable_voting: true });
   });
 
   it('closes without a request when nothing changed', async () => {

@@ -1133,7 +1133,7 @@ describe('buildGroupSettingsChanges', () => {
   const seeded = seedGroupSettings({ uid: 'g1', name: 'Docs', category: 'Working Group', parent_uid: 'p1' } as Committee);
   const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
     ['nothing changed', {}, {}],
-    ['only a padded edit, trimmed', { name: '  Docs WG ' }, { name: 'Docs WG' }],
+    ['a padded rename, trimmed, with the display name following', { name: '  Docs WG ' }, { name: 'Docs WG', display_name: 'Docs WG' }],
     ['whitespace-only description edits as no change', { description: '   ' }, {}],
     ['an empty parent detaches the group', { parent_uid: '' }, { parent_uid: null }],
     ['an empty type is never sent', { category: '' }, {}],
@@ -1143,6 +1143,11 @@ describe('buildGroupSettingsChanges', () => {
 
   it.each(cases)('%s', (_name, edits, expected) => {
     expect(buildGroupSettingsChanges({ ...seeded, ...edits }, seeded)).toEqual(expected);
+  });
+
+  it('keeps a display name that differs from the name on a rename', () => {
+    const aliased = seedGroupSettings({ uid: 'g1', name: 'Docs', display_name: 'Documentation' } as Committee);
+    expect(buildGroupSettingsChanges({ ...aliased, name: 'Docs WG' }, aliased)).toEqual({ name: 'Docs WG' });
   });
 
   it('keeps social listening for a Board group', () => {
