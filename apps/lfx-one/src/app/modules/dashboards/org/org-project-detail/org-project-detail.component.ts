@@ -1165,4 +1165,11 @@ export class OrgProjectDetailComponent {
       },
     };
   }
+
+  /** Opens the project's LFX Insights page (health score details) in a new tab. */
+  protected openInsights(url: string | null): void {
+    if (url && typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  }
 }
