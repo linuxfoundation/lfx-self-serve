@@ -220,6 +220,15 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   return out;
 }
 
+/** Whether the draft holds a control the page has no answer on yet: the only case a capability Retry can change. */
+export function metaCreateControlsUnanswered(draft: MetaCreateControlsDraft, enabled: MetaCreateControlsEnabled): boolean {
+  const requested = metaCreateControlsRequested(draft);
+  return CONTROL_KEYS.some((key) => {
+    const held = key === 'advantageCreative' ? requested.advantageCreative === true : requested[key] !== undefined;
+    return held && enabled[key] === null;
+  });
+}
+
 /**
  * Why the draft's spend cap, brand safety or Advantage+ creative holds Create, or `null`: one the page is still checking, one this
  * deployment answered no to (never dropped; clear it), else the create route's own rules ({@link metaCreateControlsRefusal}).
@@ -230,11 +239,11 @@ export function metaCreateControlsDraftRefusal(
   check: MetaCreateControlsCheck = 'pending'
 ): string | null {
   const requested = metaCreateControlsRequested(draft);
-  for (const key of CONTROL_KEYS) {
+  const unanswered = CONTROL_KEYS.find((key) => {
     const held = key === 'advantageCreative' ? requested.advantageCreative === true : requested[key] !== undefined;
-    if (!held || enabled[key] !== null) continue;
-    return CHECK_MESSAGES[check][key];
-  }
+    return held && enabled[key] === null;
+  });
+  if (unanswered !== undefined) return CHECK_MESSAGES[check][unanswered];
   const flags = { spendCap: enabled.spendCap === true, brandSafety: enabled.brandSafety === true, advantageCreative: enabled.advantageCreative === true };
   return metaCreateControlsRefusal(requested, flags)?.message ?? null;
 }

@@ -151,6 +151,23 @@ describe('ImplementationTabComponent meta create controls', () => {
     f.detectChanges();
     await f.whenStable();
     expect(c(f)['metaCreateControls']()).toEqual(controls);
+
+    // Re-bound to b-9 by that keep, so another saved brief for the same event starts empty.
+    f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-10', message: null, approved: true });
+    f.componentRef.setInput('briefData', brief());
+    f.detectChanges();
+    await f.whenStable();
+    expect(c(f)['metaCreateControls']()).toEqual(emptyMetaCreateControlsDraft());
+  });
+
+  it('offers Retry only for an unanswered control, never beside a value error', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), spendCap: '50' });
+    expect(c(f)['metaCreateControlsError']()).not.toBeNull();
+    expect(c(f)['metaCreateControlsRetry']()).toBe(false);
+    f.componentRef.setInput('metaCreateCapabilities', { ...ALL_ON, spendCap: null });
+    f.componentRef.setInput('createCapabilityRead', 'failed');
+    expect(c(f)['metaCreateControlsRetry']()).toBe(true);
   });
 
   it('offers Retry for a check cleared with no read in flight, not only a failed one', STATE_ONLY, async () => {

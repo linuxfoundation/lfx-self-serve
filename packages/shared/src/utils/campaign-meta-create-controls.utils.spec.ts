@@ -27,6 +27,7 @@ import {
   emptyMetaCreateControlsDraft,
   metaCreateCapabilities,
   metaCreateControlsDraftRefusal,
+  metaCreateControlsUnanswered,
   metaCreateControlsForCreate,
   metaCreateControlsNameBlockLists,
   metaCreateControlsRefusal,
@@ -216,6 +217,16 @@ describe('the Implement tab draft', () => {
     ['a held spend cap on a brief not saved yet', draft({ spendCap: '500' }), ALL_UNANSWERED, META_CREATE_CONTROL_UNSAVED_MESSAGES.spendCap, 'unsaved'],
   ])('%s', (_name, d, enabled, expected, read) => {
     expect(metaCreateControlsDraftRefusal(d, enabled, read)).toBe(expected);
+  });
+
+  it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, boolean]>([
+    ['nothing held', emptyMetaCreateControlsDraft(), ALL_UNANSWERED, false],
+    ['a held cap with no answer', draft({ spendCap: '500' }), ALL_UNANSWERED, true],
+    ['a held cap answered yes, even if its value is refused', draft({ spendCap: '50' }), ALL_YES, false],
+    ['a held cap answered no', draft({ spendCap: '500' }), { ...ALL_YES, spendCap: false }, false],
+    ['Advantage+ off is never held', draft({ advantageCreative: false }), ALL_UNANSWERED, false],
+  ])('unanswered: %s', (_name, d, enabled, expected) => {
+    expect(metaCreateControlsUnanswered(d, enabled)).toBe(expected);
   });
 
   it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, Record<string, boolean>]>([

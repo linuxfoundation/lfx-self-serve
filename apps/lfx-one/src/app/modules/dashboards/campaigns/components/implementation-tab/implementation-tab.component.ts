@@ -773,6 +773,7 @@ import {
   metaCreateControlsDraftRefusal,
   metaCreateControlsForCreate,
   metaCreateControlsShown,
+  metaCreateControlsUnanswered,
   metaAdScheduleRefusal,
   metaDeliveryApplicable,
   metaDeliveryBlock,
@@ -2470,6 +2471,10 @@ export class ImplementationTabComponent implements OnInit {
    * Where the capability check stands for a held control: still running, impossible until the brief is saved, or
    * neither (failed, or cleared with no read in flight), which the tab answers with Retry.
    */
+  /** Retry only where it can help: a failed or idle check, with a held control still unanswered (not a value error). */
+  protected readonly metaCreateControlsRetry = computed<boolean>(
+    () => this.metaCreateControlsCheck() === 'failed' && metaCreateControlsUnanswered(this.metaCreateControls(), this.metaCreateCapabilities())
+  );
   protected readonly metaCreateControlsCheck = computed<MetaCreateControlsCheck>(() => {
     if (this.createCapabilityRead() === 'pending') return 'pending';
     return this.briefPersistence().briefId ? 'failed' : 'unsaved';
@@ -13203,7 +13208,9 @@ export class ImplementationTabComponent implements OnInit {
     this.metaDeviceOs.set(emptyMetaDeviceOsDraft());
     this.metaAdOptions.set({});
     this.metaLeadFormId.set('');
-    if (!this.metaCreateControlsKept()) this.metaCreateControls.set(emptyMetaCreateControlsDraft());
+    // Kept controls are re-bound to the brief as it is now, so a later brief for the same event never inherits them.
+    if (this.metaCreateControlsKept()) this.metaCreateControlsOwner = this.metaCreateControlsOwnerNow();
+    else this.metaCreateControls.set(emptyMetaCreateControlsDraft());
     this.metaBudgetUsd.set(DEFAULT_META_BUDGET_USD);
     this.metaLifetimeBudget.set(false);
     this.metaImageUrl.set('');
