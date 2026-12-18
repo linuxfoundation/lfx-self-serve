@@ -1006,3 +1006,85 @@ describe('recurrence expansion anchored on next_occurrence_start_time', () => {
     });
   });
 });
+
+describe('cancelled occurrences missing from a non-empty occurrences list', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const occ = (start: string, id = String(Math.floor(Date.parse(start) / 1000))): MeetingOccurrenceSummary => ({
+    occurrence_id: id,
+    start_time: start,
+    duration: 30,
+    status: 'available',
+  });
+
+  // Indexed list starts after the cancelled dates, so they are only in `cancelled_occurrences`.
+  const thursdays = (over: Partial<PublicCalendarMeeting> = {}): PublicCalendarMeeting => ({
+    id: 'meeting-2',
+    title: 'Office Hours',
+    start_time: '2026-05-07T15:00:00Z',
+    duration: 30,
+    timezone: 'America/New_York',
+    meeting_type: null,
+    restricted: false,
+    recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '5' },
+    occurrences: [occ('2027-01-07T16:30:00.000Z'), occ('2027-01-14T16:30:00.000Z')],
+    cancelled_occurrences: ['1798129800', '1798734600'],
+    ...over,
+  });
+
+  it('draws upcoming cancelled dates absent from the list as inert cancelled events, in time order', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
+
+    const events = publicMeetingToCalendarEvents(thursdays());
+
+    expect(events.map((e) => e.start)).toEqual([
+      '2026-12-24T16:30:00.000Z',
+      '2026-12-31T16:30:00.000Z',
+      '2027-01-07T16:30:00.000Z',
+      '2027-01-14T16:30:00.000Z',
+    ]);
+    const cancelled = events.filter((e) => e.extendedProps?.cancelled);
+    expect(cancelled).toHaveLength(2);
+    expect(cancelled.every((e) => e.classNames?.includes('cursor-default'))).toBe(true);
+    expect(cancelled.every((e) => resolveMeetingCalendarClickRoute(e.extendedProps!) === null)).toBe(true);
+    expect(events.filter((e) => !e.extendedProps?.cancelled)).toHaveLength(2);
+  });
+
+  it('does not duplicate a cancelled id the list already carries', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
+
+    const events = publicMeetingToCalendarEvents(
+      thursdays({ occurrences: [occ('2026-12-24T16:30:00.000Z'), occ('2027-01-07T16:30:00.000Z')], cancelled_occurrences: ['1798129800'] })
+    );
+
+    expect(events.map((e) => e.start)).toEqual(['2026-12-24T16:30:00.000Z', '2027-01-07T16:30:00.000Z']);
+    expect(events.filter((e) => e.extendedProps?.cancelled)).toHaveLength(1);
+  });
+
+  it('does not add a cancelled date that has already passed', () => {
+    vi.useFakeTimers({ now: new Date('2027-01-01T00:00:00Z'), toFake: ['Date'] });
+
+    const events = publicMeetingToCalendarEvents(thursdays());
+
+    expect(events.map((e) => e.start)).toEqual(['2027-01-07T16:30:00.000Z', '2027-01-14T16:30:00.000Z']);
+  });
+
+  it('leaves a list with no cancelled ids untouched', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
+
+    const events = publicMeetingToCalendarEvents(thursdays({ cancelled_occurrences: [] }));
+
+    expect(events.map((e) => e.start)).toEqual(['2027-01-07T16:30:00.000Z', '2027-01-14T16:30:00.000Z']);
+  });
+
+  it('does the same for the signed-in calendar', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
+
+    const events = meetingToCalendarEvents({ ...thursdays(), project_uid: 'p-1', project_name: 'Podman' } as never);
+
+    expect(events.filter((e) => e.extendedProps?.cancelled).map((e) => e.start)).toEqual(['2026-12-24T16:30:00.000Z', '2026-12-31T16:30:00.000Z']);
+    expect(events.filter((e) => !e.extendedProps?.cancelled)).toHaveLength(2);
+  });
+});
