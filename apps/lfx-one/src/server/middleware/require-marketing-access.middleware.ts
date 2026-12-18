@@ -325,6 +325,22 @@ export async function requireMetaLeadFormsAccess(req: Request, res: Response, ne
 }
 
 /**
+ * Meta pixel read only (#7418; lfx-v2-campaign-service#846): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireMetaPixelsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
+ * Meta Publisher Block List read only (#7418; lfx-v2-campaign-service#848): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireMetaPublisherBlockListsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
  * LinkedIn audience segment read only (#5764 rows 8–11; lfx-v2-campaign-service#585): `deferToControllerMarketingOpsCheck`.
  * Never use for any other route.
  */

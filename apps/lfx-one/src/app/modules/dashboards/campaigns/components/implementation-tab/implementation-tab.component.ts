@@ -346,6 +346,7 @@ import type {
   RedditImageField,
   CampaignCallExtension,
   CampaignCallExtensionDraft,
+  CampaignGoogleLeadForm,
   CampaignPriceExtension,
   CampaignPriceExtensionDraft,
   CampaignPriceOfferingDraft,
@@ -481,6 +482,9 @@ import type {
   MetaDetailedTargetingEnabled,
   MetaDetailedTargetingPicks,
   MetaDeliveryDraft,
+  MetaCreateCapabilities,
+  MetaCreateControlsCheck,
+  MetaCreateControlsDraft,
   MetaDeviceOsDraft,
   MetaAdOptionKey,
   MetaAdOptions,
@@ -528,10 +532,12 @@ import {
   googleConversionGoalNote,
   googleCreateNegativeKeywords,
   googleCreateNegativeKeywordsRefusal,
+  googleCreativeEntriesRefusal,
   googleCreativeFieldWidth,
   googleCreativeImageDrift,
   googleCreativeImageFit,
   googleCreativeImageRequirement,
+  googleCreativeListEntriesProblem,
   googleCreativeOptionMessage,
   googleDemandGenAdGroupsRefusal,
   googleDemandGenAdsRefusal,
@@ -541,6 +547,7 @@ import {
   googleDemandGenDemographicsRefusal,
   googleDemandGenSingleAdGroupName,
   googleDemandGenVideoCreativeRefusal,
+  googleDemandGenVideoListProblem,
   googleDemographicValuesAsOffered,
   googleDeviceAdjustmentNotSentSentence,
   googleDeviceBidModifierRefusal,
@@ -566,6 +573,8 @@ import {
   googlePerformanceMaxSearchThemesRefusal,
   googlePerformanceMaxShortDescriptionMissing,
   googlePickedConversionActionIds,
+  googleLeadFormRefusal,
+  normalizeGoogleLeadForm,
   googlePriceExtensionRefusal,
   googlePromotionRefusal,
   googleRarelyUsedExtensionsOpen,
@@ -769,6 +778,11 @@ import {
   metaDetailedTargetingPicksSendable,
   metaDetailedTargetingRefusal,
   emptyMetaDeliveryDraft,
+  emptyMetaCreateControlsDraft,
+  metaCreateControlsDraftRefusal,
+  metaCreateControlsForCreate,
+  metaCreateControlsShown,
+  metaCreateControlsUnanswered,
   metaAdScheduleRefusal,
   metaDeliveryApplicable,
   metaDeliveryBlock,
@@ -879,6 +893,7 @@ import {
   googleChannelBudgetSplit,
   googleCampaignConventionName,
   googleCopyWarnings,
+  googleDisplayCopyWarnings,
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
@@ -886,6 +901,7 @@ import {
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
+import { googleBriefBusinessNames } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
 import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { isAdStrengthReadable } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
 import {
@@ -922,10 +938,13 @@ import { MetaDeliveryOptionsComponent } from '../meta-delivery-options/meta-deli
 import { MetaDeviceOsOptionsComponent } from '../meta-device-os-options/meta-device-os-options.component';
 import { MetaDetailedTargetingComponent } from '../meta-detailed-targeting/meta-detailed-targeting.component';
 import { MetaLeadFormPickerComponent } from '../meta-lead-form-picker/meta-lead-form-picker.component';
+import { MetaCreateControlsComponent } from '../meta-create-controls/meta-create-controls.component';
+import { MetaPixelPickerComponent } from '../meta-pixel-picker/meta-pixel-picker.component';
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
 import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
+import { CampaignGoogleLeadFormEditorComponent } from '../campaign-google-lead-form-editor/campaign-google-lead-form-editor.component';
 import { CampaignGoogleSearchAdsPanelComponent } from '../campaign-google-search-ads-panel/campaign-google-search-ads-panel.component';
 import { CampaignGoogleTargetingPanelComponent } from '../campaign-google-targeting-panel/campaign-google-targeting-panel.component';
 import { CreativeLibraryUploadComponent } from '../creative-library-upload/creative-library-upload.component';
@@ -1037,10 +1056,13 @@ let linkedInVariantKeySequence = 0;
     MetaDeliveryOptionsComponent,
     MetaDeviceOsOptionsComponent,
     MetaLeadFormPickerComponent,
+    MetaCreateControlsComponent,
+    MetaPixelPickerComponent,
     MetaCarouselEditorComponent,
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
     CampaignGoogleGeoTargetTypeComponent,
+    CampaignGoogleLeadFormEditorComponent,
     CampaignGoogleSearchAdsPanelComponent,
     CampaignGoogleTargetingPanelComponent,
     CreativeLibraryUploadComponent,
@@ -1772,6 +1794,13 @@ export class ImplementationTabComponent implements OnInit {
   public readonly metaAdScheduleEnabled = input<boolean | null>(null);
   /** The same for the Meta frequency cap — `CampaignListResult.metaFrequencyCapEnabled`. */
   public readonly metaFrequencyCapEnabled = input<boolean | null>(null);
+  /**
+   * The Meta pixel list, spend cap, brand safety and Advantage+ creative capabilities (#7418), read together from
+   * `CampaignListResult` (`metaCreateCapabilities`). Deployment-wide; each `null` while unanswered, which hides it.
+   */
+  public readonly metaCreateCapabilities = input<MetaCreateCapabilities>({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null });
+  /** Whether the pixel is a pick from the ad account's pixels (#7418, brief E6) rather than the typed box: an explicit yes. */
+  protected readonly metaPixelListAvailable = computed<boolean>(() => this.metaCreateCapabilities().pixelList === true);
   /** The schedule is offered on its explicit yes and a lifetime budget, which Meta needs for one. */
   protected readonly metaAdScheduleShown = computed<boolean>(() => this.metaAdScheduleEnabled() === true && this.metaLifetimeBudget());
   /** The cap is offered on its explicit yes and the awareness objective, the only one Meta takes it on. */
@@ -2268,7 +2297,7 @@ export class ImplementationTabComponent implements OnInit {
     // Demand Gen's second creative, the video ad (#5226), and the choice between the two. Both groups
     // are kept whichever is chosen, so switching back restores what was typed; only the chosen one
     // renders and is sent (`googleCreativeGroupFor`).
-    demandGenVideoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS),
+    demandGenVideoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS, 'video'),
     demandGenAdFormat: this.fb.nonNullable.control<GoogleDemandGenAdFormat>('image'),
     // The Demand Gen campaign split into named ad groups (#5226), and the groups. Off by default, which
     // sends the single ad above exactly as before. The groups are kept whichever way the split sits,
@@ -2443,6 +2472,35 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaAdOptions = signal<MetaAdOptions>({});
   /** The Meta Instant Form picked or typed in `lfx-meta-lead-form-picker` (#5940); blank is none. Sent only under `leads`. */
   protected readonly metaLeadFormId = signal('');
+  /**
+   * The Meta spend cap, brand safety and Advantage+ creative as edited in `lfx-meta-create-controls` (#7418). Not kept in
+   * the draft: a reload starts them empty, which sends nothing.
+   */
+  protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
+  /** Which of those controls show: each on its explicit yes, or while it still holds a value, so it can be cleared. */
+  protected readonly metaCreateControlsShown = computed(() => metaCreateControlsShown(this.metaCreateControls(), this.metaCreateCapabilities()));
+  protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
+  /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
+  protected readonly metaCreateControlsError = computed<string | null>(() =>
+    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck())
+  );
+  /**
+   * Where the capability check stands for a held control: still running, impossible until the brief is saved, or
+   * neither (failed, or cleared with no read in flight), which the tab answers with Retry.
+   */
+  protected readonly metaCreateControlsCheck = computed<MetaCreateControlsCheck>(() => {
+    if (this.createCapabilityRead() === 'pending') return 'pending';
+    return this.briefPersistence().briefId ? 'failed' : 'unsaved';
+  });
+  /** Retry only where it can help: a failed or idle check, with a held control still unanswered (not a value error). */
+  protected readonly metaCreateControlsRetry = computed<boolean>(
+    () => this.metaCreateControlsCheck() === 'failed' && metaCreateControlsUnanswered(this.metaCreateControls(), this.metaCreateCapabilities())
+  );
+  /**
+   * The brief the controls were entered for. They are not in the draft, so a re-seed of the SAME brief (a save or merge
+   * while Implement stays open) keeps them; another brief's never reach its create (`resetMetaFields`).
+   */
+  private metaCreateControlsOwner: { briefId: string; event: string } = { briefId: '', event: '' };
   /** Why the picker's held form cannot be sent once the Page's forms are read (#6107), or `null`; set by the picker. */
   protected readonly metaLeadFormHeldRefusal = signal<string | null>(null);
   /**
@@ -3647,6 +3705,23 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleMaxPrices = GOOGLE_ADS_MAX_PRICE_EXTENSIONS;
   protected readonly googleMinPriceRows = GOOGLE_ADS_MIN_PRICE_OFFERINGS;
   protected readonly googleMaxPriceRows = GOOGLE_ADS_MAX_PRICE_OFFERINGS;
+  /**
+   * The Search lead form (#7420), as the editor holds it, raw; `null` for none. At most one per campaign,
+   * as campaign-service links one, so it is one value rather than a list. Judged by the shared
+   * `googleLeadFormRefusal`, the one the BFF refuses by; {@link googleLeadFormError} holds Create.
+   */
+  protected readonly googleLeadForm = signal<CampaignGoogleLeadForm | null>(null);
+  /** The lead form as the list the request and the withheld notices count. */
+  private readonly googleLeadForms = computed(() => {
+    const form = this.googleLeadForm();
+    return form ? [form] : [];
+  });
+  /** Why the BFF would refuse the lead form on screen, or `null`; only on Search, where it is sent. */
+  protected readonly googleLeadFormError = computed(() => {
+    const form = this.googleLeadForm();
+    if (!form || !this.googleAssetExtensionsAvailable()) return null;
+    return googleLeadFormRefusal(normalizeGoogleLeadForm(form));
+  });
   /**
    * The price selects' options. Google's own enum names, offered as a closed list for the reason the
    * language select is one — the operator picks rather than spells — while the BFF checks only their
@@ -5531,6 +5606,10 @@ export class ImplementationTabComponent implements OnInit {
         }
       }
     }
+    // A repeated line, a bad or repeated pasted image URL, or a stored image held twice (#7376, #7377):
+    // named by the BFF's own sentence, ahead of the generic invalid-control and minimums lines.
+    const entriesHold = googleSelected ? this.googleCreativeEntriesHold() : null;
+    if (entriesHold !== null) return `Google Ads: ${entriesHold}`;
     if (googleSelected && this.campaignForm.invalid) return `Google Ads: ${this.firstInvalidCampaignControlLabel()} is missing or not valid.`;
     // The bidding plan's own checking, which is a computed rather than control validators — see the
     // form declaration. Scoped to Google because the plan only exists there.
@@ -5563,6 +5642,8 @@ export class ImplementationTabComponent implements OnInit {
     if (googleSelected && this.displayAdGroupsError() !== null) return 'Google Ads: fix the Display ad groups.';
     // Performance Max search themes the BFF would refuse (#5262); the message is under the box.
     if (googleSelected && this.googleSearchThemesError() !== null) return 'Google Ads: fix the Performance Max search themes.';
+    // A Search lead form campaign-service would refuse (#7420); the message is in the lead form section.
+    if (googleSelected && this.googleLeadFormError() !== null) return 'Google Ads: fix the Search lead form.';
     // A Performance Max audience signal campaign-service would refuse (#5262); the message is under the picker.
     if (googleSelected && this.performanceMaxAudienceSignalError() !== null) return 'Google Ads: fix the Performance Max audience signal.';
     // A retained audience signal the request cannot carry (#5262), on the Demand Gen audience's terms: held,
@@ -5682,6 +5763,7 @@ export class ImplementationTabComponent implements OnInit {
           adOptionsBlock: this.metaAdOptionsBlock()?.message ?? null,
           adOptionsError: this.metaAdOptionsError(),
           leadFormError: this.metaLeadFormError(),
+          createControlsError: this.metaCreateControlsError(),
           // A carousel chosen but not offered is held, never sent (#6331); while chosen, its cards replace the variant check.
           carouselUnavailable: metaCarouselUnavailable(this.metaFormat(), this.metaCarouselOfferedState()),
           // The variants' videos (#6332), checked on the variants and lead form the request would carry.
@@ -5959,7 +6041,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleBiddingChannel: Signal<GoogleCampaignChannel | null> = this.initGoogleBiddingChannel();
   protected readonly googleCalloutsAvailable: Signal<boolean> = this.initGoogleCalloutsAvailable();
   /**
-   * Whether the campaign this form will dispatch takes call extensions, promotions and prices: Search
+   * Whether the campaign this form will dispatch takes call extensions, promotions, prices and the lead form: Search
    * alone (`GOOGLE_CHANNELS_WITH_AD_EXTENSIONS`). Narrower than {@link googleCalloutsAvailable}, because
    * upstream's `validateAssetPlan` refuses these three on Performance Max, where it takes callouts and
    * snippets. Their sections render on it and {@link googleAssetExtensionsPayload} sends on it.
@@ -6036,6 +6118,7 @@ export class ImplementationTabComponent implements OnInit {
   );
   protected readonly googlePromotionsWithheldWarning: Signal<string | null> = this.initGoogleAssetWithheldWarning(this.googlePromotions, 'promotions');
   protected readonly googlePricesWithheldWarning: Signal<string | null> = this.initGoogleAssetWithheldWarning(this.googlePrices, 'price extensions');
+  protected readonly googleLeadFormWithheldWarning: Signal<string | null> = this.initGoogleAssetWithheldWarning(this.googleLeadForms, 'lead forms');
   /**
    * Why generated callouts and sitelinks are being withheld because the CAPABILITY is not an
    * explicit yes, or `null`. The warnings above cover the other reason — the channel takes no
@@ -7486,6 +7569,12 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** An edit in the Search lead form editor (#7420), kept in the draft. */
+  protected onGoogleLeadFormChange(form: CampaignGoogleLeadForm | null): void {
+    this.googleLeadForm.set(form);
+    this.emitDraft();
+  }
+
   /** The Text Ads editor's list as edited (#5764 row 19). A removed ad's upload in flight, if any, is cancelled. */
   protected onLinkedInTextAdsChange(textAds: LinkedInTextAdDraft[]): void {
     const slotKey = this.linkedInImageUploadVariantKey();
@@ -8203,8 +8292,18 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   protected onMetaPixelIdInput(event: Event): void {
-    this.metaPixelId.set((event.target as HTMLInputElement).value);
+    this.onMetaPixelIdChange((event.target as HTMLInputElement).value);
+  }
+
+  /** The pixel as picked or typed in `lfx-meta-pixel-picker` (#7418), or typed in the box it replaces. */
+  protected onMetaPixelIdChange(pixelId: string): void {
+    this.metaPixelId.set(pixelId);
     this.emitDraft();
+  }
+
+  protected onMetaCreateControlsChange(controls: MetaCreateControlsDraft): void {
+    this.metaCreateControlsOwner = this.metaCreateControlsOwnerNow();
+    this.metaCreateControls.set(controls);
   }
 
   protected removeMetaGeoTarget(index: number): void {
@@ -9873,6 +9972,8 @@ export class ImplementationTabComponent implements OnInit {
               ...this.metaDeliveryRequested(),
               // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
               ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
+              // The spend cap, brand safety and Advantage+ creative this deployment sends (#7418); any other holds Create.
+              ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
               ...this.biddingField('meta-ads'),
             },
@@ -11929,6 +12030,9 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googlePrices !== undefined) {
       this.googlePrices.set(this.copyGooglePrices(draft.googlePrices));
     }
+    if (draft.googleLeadForm !== undefined) {
+      this.googleLeadForm.set(this.copyGoogleLeadForm(draft.googleLeadForm));
+    }
     // The bidding controls, each on the same present-only rule. One `if` per field rather than a
     // single patch, because a draft saved before this section shipped carries some of these and
     // not others only as the section grows — and a blanket patch of `undefined` would clear a
@@ -12116,7 +12220,7 @@ export class ImplementationTabComponent implements OnInit {
    * brief already holds copy of the right shape: Search headlines fit its headlines (both 30 wide),
    * the brief's long headlines, then its Demand Gen headlines, fit its long headlines (90,
    * `googlePerformanceMaxLongHeadlineSource`, #7086), Search and Demand Gen descriptions fit its
-   * descriptions (90), and Demand Gen's business name is the business name. Images are never
+   * descriptions (90), and the business name is Demand Gen's, or the Search block's when that one does not fit or is missing (#7401). Images are never
    * generated, so they stay the operator's.
    *
    * Every value is held to its field's own catalogue bounds by {@link fittingCreativeCopy} and
@@ -12154,7 +12258,7 @@ export class ImplementationTabComponent implements OnInit {
     if (short !== undefined && !descriptions.some(isShort)) {
       descriptions[descriptions.length - 1] = short;
     }
-    const businessName = this.fittingCreativeCopy(channel, 'businessName', [demandGen?.['business_name']])[0] ?? '';
+    const businessName = this.fittingCreativeCopy(channel, 'businessName', googleBriefBusinessNames(demandGen, search))[0] ?? '';
 
     this.seedGoogleCreative(channel, {
       headlines: headlines.join('\n'),
@@ -12217,7 +12321,7 @@ export class ImplementationTabComponent implements OnInit {
       headlines: headlines.join('\n'),
       longHeadlines: longHeadlines.join('\n'),
       descriptions: list('descriptions', source.descriptions).join('\n'),
-      businessName: this.fittingCreativeLines(specs, 'businessName', [source.businessName])[0] ?? '',
+      businessName: this.fittingCreativeLines(specs, 'businessName', source.businessNames)[0] ?? '',
       callToAction: source.callToAction,
     };
     this.demandGenVideoSeed.set(Object.values(seed).some((value) => value !== '') ? seed : {});
@@ -12255,7 +12359,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Prefill the Search campaign's business name from the brief (#6483), as Demand Gen's is filled: the
-   * Demand Gen copy's name, fitted to the field's 25 units or left empty. Only the name: the images
+   * Demand Gen copy's name, or on a Search-only plan the Search copy's (#7401), fitted to the field's 25 units or left empty. Only the name: the images
    * (#5262) are linked before the ad groups and a refused one leaves the campaign without its ads, so
    * they are sent only when the operator adds them. campaign-service accepts the name on its own and
    * checks its width before any request, so the fitted seed cannot be refused for its width. Google
@@ -12265,7 +12369,12 @@ export class ImplementationTabComponent implements OnInit {
   private seedSearchCreative(brief: CampaignBriefOutput): void {
     const channel = 'search';
     this.seedGoogleCreative(channel, {
-      businessName: this.fittingCreativeCopy(channel, 'businessName', [this.generatedDemandGenCopy(brief)?.['business_name']])[0] ?? '',
+      businessName:
+        this.fittingCreativeCopy(
+          channel,
+          'businessName',
+          googleBriefBusinessNames(this.generatedDemandGenCopy(brief), this.generatedCopy(brief, ['google_search']))
+        )[0] ?? '',
     });
   }
 
@@ -12333,7 +12442,7 @@ export class ImplementationTabComponent implements OnInit {
         googleImageAdHeadlineSource(this.asArray(demandGen?.['headlines']), this.asArray(search?.['headlines']), googleBriefEventFacts(brief.eventDetails))
       ),
       descriptions: list('descriptions', [...this.asArray(demandGen?.['descriptions']), ...this.asArray(search?.['descriptions'])]),
-      businessName: this.fittingCreativeCopy(channel, 'businessName', [demandGen?.['business_name']])[0] ?? '',
+      businessName: this.fittingCreativeCopy(channel, 'businessName', googleBriefBusinessNames(demandGen, search))[0] ?? '',
       callToActionText: this.listedCallToAction(channel, demandGen?.['call_to_action']),
     };
   }
@@ -12618,6 +12727,7 @@ export class ImplementationTabComponent implements OnInit {
       googleCallExtensions: this.googleCallExtensions().map((c) => ({ ...c })),
       googlePromotions: this.googlePromotions().map((p) => ({ ...p })),
       googlePrices: this.copyGooglePrices(this.googlePrices()),
+      googleLeadForm: this.copyGoogleLeadForm(this.googleLeadForm()),
       // The bidding plan as TYPED, not as resolved: the raw strategy the operator picked, not the
       // channel default standing in for it, and the raw text of each number. A draft gives back
       // the form that was left, and resolving here would make a reopened draft claim a choice
@@ -13144,6 +13254,23 @@ export class ImplementationTabComponent implements OnInit {
    */
 
   /** Meta: objective, placements, pixel, Instagram/DSA, budget and its mode, image URL; geos and variants until the brief's Meta copy seeds them. */
+  /** The brief the Meta create controls belong to right now: its saved id, and its event for a brief with none yet. */
+  private metaCreateControlsOwnerNow(): { briefId: string; event: string } {
+    const event = this.briefData()?.eventDetails;
+    return { briefId: this.briefPersistence().briefId ?? '', event: event ? `${event.name}|${event.registrationUrl}` : '' };
+  }
+
+  /**
+   * Whether a re-seed is the SAME brief the controls were entered for: the same saved id, or, when they were entered
+   * before the brief had one (a first save, or one refused as another's), the same event.
+   */
+  private metaCreateControlsKept(): boolean {
+    const owner = this.metaCreateControlsOwner;
+    const now = this.metaCreateControlsOwnerNow();
+    if (owner.briefId !== '') return owner.briefId === now.briefId;
+    return owner.event !== '' && owner.event === now.event;
+  }
+
   private resetMetaFields(): void {
     // A draft still waiting for the foundation belongs to the previous brief (#6107).
     this.pendingMetaDraft = null;
@@ -13159,6 +13286,9 @@ export class ImplementationTabComponent implements OnInit {
     this.metaDeviceOs.set(emptyMetaDeviceOsDraft());
     this.metaAdOptions.set({});
     this.metaLeadFormId.set('');
+    // Kept controls are re-bound to the brief as it is now, so a later brief for the same event never inherits them.
+    if (this.metaCreateControlsKept()) this.metaCreateControlsOwner = this.metaCreateControlsOwnerNow();
+    else this.metaCreateControls.set(emptyMetaCreateControlsDraft());
     this.metaBudgetUsd.set(DEFAULT_META_BUDGET_USD);
     this.metaLifetimeBudget.set(false);
     this.metaImageUrl.set('');
@@ -13288,6 +13418,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleCallExtensions.set([]);
     this.googlePromotions.set([]);
     this.googlePrices.set([]);
+    this.googleLeadForm.set(null);
   }
 
   /** X: the budget, tweet text and locations. */
@@ -13817,8 +13948,8 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Read off {@link googleCreativePayload}, as {@link googleCreativeError} is, so the warnings judge exactly the lines
-   * Create would send. Demand Gen only: the reviewer's rules cover Search and Demand Gen, and its video ad and named ad
-   * groups keep their copy elsewhere.
+   * Create would send. The Demand Gen image ad (its video ad and named ad groups keep their copy elsewhere), and Display
+   * (#7399): the single ad, or each named ad group's ad while split ({@link googleDisplayAdGroupsPayload}).
    */
   private initGoogleCreativeCopyWarnings(): Signal<Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>>> {
     return computed(() => {
@@ -13828,6 +13959,29 @@ export class ImplementationTabComponent implements OnInit {
       const eventName = this.campaignForm.getRawValue().eventName ?? '';
       for (const section of this.googleCreativeSections()) {
         const creative = payload[section.groupName];
+        if (section.channel === 'display') {
+          const groups = this.googleDisplayAdGroupsPayload().displayAdGroups;
+          const ads = groups?.map((group) => ({ groupName: group.name, creative: group.creative })) ?? (creative === undefined ? [] : [{ creative }]);
+          const displayField = (control: string): GoogleCreativeSectionField | undefined =>
+            this.displayAdGroupFields.find((field) => field.control === control);
+          const displayWidth = (control: string, fallback: number): number => displayField(control)?.width ?? fallback;
+          const display = googleDisplayCopyWarnings({
+            programType: this.briefData()?.programType,
+            eventName,
+            ads,
+            widths: {
+              headline: displayWidth('headlines', CAMPAIGN_CHAR_LIMITS.searchHeadline),
+              longHeadline: displayWidth('longHeadline', CAMPAIGN_CHAR_LIMITS.searchDescription),
+              description: displayWidth('descriptions', CAMPAIGN_CHAR_LIMITS.searchDescription),
+            },
+            maxCounts: {
+              headline: displayField('headlines')?.max ?? Number.POSITIVE_INFINITY,
+              description: displayField('descriptions')?.max ?? Number.POSITIVE_INFINITY,
+            },
+          });
+          if (display.length > 0) warningsByChannel.display = display;
+          continue;
+        }
         if (section.channel !== 'demand-gen' || section.format !== 'image' || creative === undefined) continue;
         const width = (control: string, fallback: number): number => section.fields.find((field) => field.control === control)?.width ?? fallback;
         const warnings = googleCopyWarnings({
@@ -14280,7 +14434,7 @@ export class ImplementationTabComponent implements OnInit {
       const payload = this.googleCreativePayload();
       for (const section of this.googleCreativeSections()) {
         for (const field of section.fields) {
-          const message = this.creativeFieldError(section.groupName, field) ?? this.creativeListRuleError(section, field, payload);
+          const message = this.creativeSectionFieldError(section, field, payload);
           if (message !== null) errors[`${section.groupName}.${field.control}`] = message;
         }
       }
@@ -14288,10 +14442,28 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
+  /** One field's line in {@link initCreativeFieldErrors}: its format's own judge on the assembled entries first, as Create names it. */
+  private creativeSectionFieldError(
+    section: GoogleCreativeSection,
+    field: GoogleCreativeFieldSpec,
+    payload: Record<string, Record<string, string | GoogleCreativeImageRef[]>>
+  ): string | null {
+    // The Demand Gen video ad: its judge's sentence for this field (googleDemandGenVideoListProblem, over
+    // pasted URLs and held images together), so the field says what the video judge says.
+    if (section.format === 'video') {
+      return googleDemandGenVideoListProblem(field.control, payload[section.groupName]?.[field.control]) ?? this.creativeFieldError(section.groupName, field);
+    }
+    // An image ad's image slot: the shared slot rule on the assembled entries goes first; the textarea's
+    // own errors see only the pasted lines.
+    if (field.image !== undefined) return this.creativeListRuleError(section, field, payload) ?? this.creativeFieldError(section.groupName, field);
+    return this.creativeFieldError(section.groupName, field) ?? this.creativeListRuleError(section, field, payload);
+  }
+
   /**
    * A rule over a creative list that holds Create, said under the field it is about as well as beneath
-   * the sections, or null. Today only Performance Max's short description (#5219), which the
-   * prefilled copy breaks whenever none of the brief's descriptions is 60 wide or less, so it is
+   * the sections, or null. Two rules: an image slot's assembled entries (#7387: a malformed or repeated
+   * pasted URL, or one stored image held twice), and Performance Max's short description (#5219), which
+   * the prefilled copy breaks whenever none of the brief's descriptions is 60 wide or less. Both are
    * shown without waiting for a blur.
    * Read off {@link googleCreativePayload}, as {@link googleCreativeError} is, so the two agree.
    */
@@ -14300,6 +14472,10 @@ export class ImplementationTabComponent implements OnInit {
     field: GoogleCreativeFieldSpec,
     payload: Record<string, Record<string, string | GoogleCreativeImageRef[]>>
   ): string | null {
+    // An image slot judged on its assembled entries, pasted URLs and held stored images together (#7387):
+    // the control validator sees only the textarea, and a restored draft can hold one image twice.
+    // The image ad's slot rule; the Demand Gen video ad never reaches here (creativeSectionFieldError).
+    if (field.image !== undefined) return googleCreativeListEntriesProblem(field, this.asArray(payload[section.groupName]?.[field.control]));
     if (section.channel !== 'performance-max' || field.control !== 'descriptions') return null;
     return googlePerformanceMaxShortDescriptionMissing(payload[section.groupName]?.['descriptions']) ? GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL : null;
   }
@@ -14971,7 +15147,7 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Why the ad extensions (callouts, sitelinks, structured snippets, calls, promotions and prices) and
+   * Why the ad extensions (callouts, sitelinks, structured snippets, calls, promotions, prices and the lead form) and
    * the Performance Max search themes on this brief are being withheld for want of a capability answer.
    * Search themes ride the same gate ({@link googleSearchThemesAvailable} reads `googleBiddingChannel`),
    * so a restored list is counted here like the extensions, never dropped unannounced.
@@ -15025,6 +15201,7 @@ export class ImplementationTabComponent implements OnInit {
         [this.googleCallExtensions().length, 'call extension', takesExtensions],
         [this.googlePromotions().length, 'promotion', takesExtensions],
         [this.googlePrices().length, 'price extension', takesExtensions],
+        [this.googleLeadForms().length, 'lead form', takesExtensions],
         [this.googleSearchThemes().length, 'search theme', takesSearchThemes],
       ];
       const held = counted.filter(([count, , taken]) => taken && count > 0);
@@ -15559,9 +15736,13 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The first minimum a non-empty creative fails, as a clause, or null when it meets them all.
+   * The first minimum a non-empty creative fails, as a clause, or null when it meets them all — or,
+   * ahead of the floors, an image slot's assembled entries that campaign-service would refuse (#7387).
+   * That one is here, and not only under the field, because a stored image is not on any control: the
+   * section alert is where a slot holding one picked image twice is said. Copy repeats need no such
+   * line; the control validator sees every line of a copy list and says them under the field.
    *
-   * Four rule kinds, every one of them Google's and none of them tighter: the catalogued `min` on
+   * The minimums are four rule kinds, every one of them Google's and none of them tighter: the catalogued `min` on
    * a list, the `requiredOnce` scalars Google marks required, the either-or pairs no per-field
    * bound can state ({@link GOOGLE_CREATIVE_EITHER_OR_RULES}), and the ceilings Google shares
    * across several image fields ({@link GOOGLE_CREATIVE_SHARED_CAPS}, #4848). campaign-service
@@ -15575,6 +15756,14 @@ export class ImplementationTabComponent implements OnInit {
     // `as const` gives each entry a literal type carrying only the keys that entry happens to set,
     // so `field.min` and `field.requiredOnce` are not readable across the union without this.
     const fields: readonly GoogleCreativeFieldSpec[] = GOOGLE_CREATIVE_FIELD_SPECS[channel];
+    // The shared image-slot check on the assembled entries (#7387), as the BFF judges them, in its own
+    // pass ahead of every cap and floor: Create names it first ({@link googleCreativeEntriesHold}), and
+    // so does the field, so the alert does too.
+    for (const field of fields) {
+      const value = creative[field.control];
+      const imageProblem = field.image !== undefined && Array.isArray(value) ? googleCreativeListEntriesProblem(field, value) : null;
+      if (imageProblem !== null) return `cannot be created: ${imageProblem}`;
+    }
     for (const field of fields) {
       const value = creative[field.control];
       if (field.kind === 'text') {
@@ -16024,8 +16213,8 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The call, promotion and price extensions as the request carries them, each key omitted when its
-   * list is empty.
+   * The call, promotion and price extensions and the lead form (#7420) as the request carries them, each
+   * key omitted when its list is empty.
    *
    * Withholding and omit-when-empty are {@link googleCalloutsPayload}'s; the gate is
    * {@link googleAssetExtensionsAvailable}, Search alone. Every entry is COPIED, and a price table's rows with it — the rows are an array inside the entry, as a
@@ -16036,10 +16225,13 @@ export class ImplementationTabComponent implements OnInit {
     const calls = this.googleCallExtensions();
     const promotions = this.googlePromotions();
     const prices = this.googlePrices();
+    const leadForm = this.googleLeadForm();
     return {
       ...(calls.length > 0 ? { callExtensions: calls.map((c) => ({ ...c })) } : {}),
       ...(promotions.length > 0 ? { promotions: promotions.map((p) => ({ ...p })) } : {}),
       ...(prices.length > 0 ? { prices: this.copyGooglePrices(prices) } : {}),
+      // Normalised as upstream judges it: trimmed, blank optional fields omitted (#7420).
+      ...(leadForm ? { leadForms: [normalizeGoogleLeadForm(leadForm)] } : {}),
     };
   }
 
@@ -16161,6 +16353,11 @@ export class ImplementationTabComponent implements OnInit {
     return parts.join(' · ');
   }
 
+  /** The lead form copied with its question list, so the draft never shares an array with the tab. */
+  private copyGoogleLeadForm(form: CampaignGoogleLeadForm | null): CampaignGoogleLeadForm | null {
+    return form ? { ...form, fields: [...form.fields] } : null;
+  }
+
   /** Price tables copied with their rows, so no list shares a row array with another. */
   private copyGooglePrices(prices: readonly CampaignPriceExtension[]): CampaignPriceExtension[] {
     return prices.map((price) => ({ ...price, offerings: price.offerings.map((row) => ({ ...row })) }));
@@ -16220,17 +16417,25 @@ export class ImplementationTabComponent implements OnInit {
     return this.buildCreativeGroupFrom(GOOGLE_CREATIVE_FIELD_SPECS[channel]);
   }
 
-  /** {@link buildCreativeGroup} for any creative catalogue — the Demand Gen video ad's included (#5226). */
-  private buildCreativeGroupFrom(fields: readonly GoogleCreativeFieldSpec[]): FormGroup<Record<string, FormControl<string>>> {
+  /**
+   * {@link buildCreativeGroup} for any creative catalogue — the Demand Gen video ad's included (#5226).
+   * `format` sets the order of the list checks ({@link creativeListBounds}): the image ad's, or the video ad's.
+   */
+  private buildCreativeGroupFrom(
+    fields: readonly GoogleCreativeFieldSpec[],
+    format: GoogleDemandGenAdFormat = 'image'
+  ): FormGroup<Record<string, FormControl<string>>> {
     const controls: Record<string, FormControl<string>> = {};
     for (const field of fields) {
-      controls[field.control] = this.fb.nonNullable.control('', this.creativeFieldValidators(field));
+      controls[field.control] = this.fb.nonNullable.control('', this.creativeFieldValidators(field, format));
     }
     return new FormGroup(controls);
   }
 
   /**
-   * The bounds a creative field is validated against — `max` and `width`, never `min`.
+   * The bounds a creative field is validated against — `max`, `width` and the shared entries rule
+   * (repeats, pasted image URLs), never `min`, in the order `format`'s judge reports them
+   * ({@link creativeListBounds}).
    *
    * `min` is deliberately absent, and so is `requiredOnce`. campaign-service ACCEPTS a channel with
    * no creative at all, and a validator carrying either one would refuse a create that upstream
@@ -16244,12 +16449,12 @@ export class ImplementationTabComponent implements OnInit {
    * refuses only what Google would have refused anyway — after the campaign already exists, which
    * is the expensive place to find out.
    */
-  private creativeFieldValidators(field: GoogleCreativeFieldSpec): ValidatorFn[] {
+  private creativeFieldValidators(field: GoogleCreativeFieldSpec, format: GoogleDemandGenAdFormat): ValidatorFn[] {
     if (field.kind === 'text') {
       const bounds = field.width === undefined ? [] : [this.creativeTextBounds(field.control, field.width)];
       return field.options === undefined ? bounds : [...bounds, this.creativeOptionBound(field)];
     }
-    return [this.creativeListBounds(field)];
+    return [this.creativeListBounds(field, format)];
   }
 
   /**
@@ -16305,6 +16510,9 @@ export class ImplementationTabComponent implements OnInit {
     // draft), the select cannot display it, and without the line Create would be held unexplained.
     const option = control?.errors?.['creativeOption'] as { message: string } | undefined;
     if (option !== undefined) return option.message;
+    // Shown untouched too: a restored draft or seeded copy can carry the repeat (#7376, #7377).
+    const entry = control?.errors?.['creativeListEntry'] as { message: string } | undefined;
+    if (entry !== undefined) return entry.message;
     if (!control?.touched) return null;
     const errors = control.errors;
     if (!errors) return null;
@@ -16368,10 +16576,26 @@ export class ImplementationTabComponent implements OnInit {
    * Per-line bounds for a list field, which `Validators.maxLength` cannot express: the control
    * holds one multi-line string, so its own length is the sum of every entry plus the newlines,
    * and bounding that would refuse five short headlines for being long together.
+   *
+   * Plus the shared entries rule (#7376, #7377): a repeated line, or a malformed or repeated pasted
+   * image URL. The order is the one the format's judge reports, so the field says what Create names.
+   * On an image ad the entries rule comes first, as {@link googleCreativeEntriesHold} names it ahead of
+   * everything. On the Demand Gen video ad the field takes its judge's own sentence
+   * (`googleDemandGenVideoListProblem`: the count, then each line's width before its repeat, on the
+   * judge's normalised lines), so the two cannot order or count differently.
    */
-  private creativeListBounds(field: GoogleCreativeFieldSpec): ValidatorFn {
+  private creativeListBounds(field: GoogleCreativeFieldSpec, format: GoogleDemandGenAdFormat): ValidatorFn {
     return (control: AbstractControl): ValidationErrors | null => {
       const lines = this.splitCreativeLines(control.value as string);
+      // The video ad: its judge's own sentence for the field, on the lines it normalises the same way.
+      // Nothing else: the raw lines keep what Go's trim drops (a lone U+0085), so a raw count or width
+      // here could refuse an ad the judge and the BFF accept.
+      if (format === 'video') {
+        const video = googleDemandGenVideoListProblem(field.control, lines);
+        return video === null ? null : { creativeListEntry: { message: video } };
+      }
+      const problem = googleCreativeListEntriesProblem(field, lines);
+      if (problem !== null) return { creativeListEntry: { message: problem } };
       if (field.max !== undefined && lines.length > field.max) {
         return { creativeListMax: { label: field.label, max: field.max, actual: lines.length } };
       }
@@ -16551,6 +16775,20 @@ export class ImplementationTabComponent implements OnInit {
     if (creative !== undefined && format === 'video') first.videoCreative = creative as GoogleDemandGenAd['videoCreative'];
     else if (creative !== undefined) first.creative = creative as GoogleDemandGenAd['creative'];
     return { demandGenAds: [first, ...extra.map((ad) => this.demandGenAdEntry(ad.controls.name.value, ad))] };
+  }
+
+  /**
+   * The refusal the BFF's `googleCreativeEntriesRefusal` would make on what this create sends, or null
+   * (#7376, #7377): each ticked channel judged on the single creatives, several Demand Gen ads and the
+   * named Demand Gen and Display ad groups, pasted URLs and held stored images together.
+   */
+  private googleCreativeEntriesHold(): string | null {
+    const body = { ...this.googleCreativeWirePayload(), ...this.googleDemandGenAdGroupsPayload(), ...this.googleDisplayAdGroupsPayload() };
+    for (const channel of this.selectedGoogleChannels()) {
+      const refusal = googleCreativeEntriesRefusal(body, channel);
+      if (refusal !== null) return refusal.message;
+    }
+    return null;
   }
 
   /** {@link googleCreativePayload} as the request carries it: with several Demand Gen ads, `demandGenAds` replaces the single ad. */
@@ -17603,7 +17841,7 @@ export class ImplementationTabComponent implements OnInit {
       name: this.fb.nonNullable.control(typeof saved?.name === 'string' ? saved.name : ''),
       format: this.fb.nonNullable.control<GoogleDemandGenAdFormat>(saved?.format === 'video' ? 'video' : 'image'),
       creative: this.buildCreativeGroup('demand-gen'),
-      videoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS),
+      videoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS, 'video'),
     };
     // Field by field, as `restoreGoogleCreatives` replays a draft: persisted JSON can name a field
     // the catalogue no longer has.
