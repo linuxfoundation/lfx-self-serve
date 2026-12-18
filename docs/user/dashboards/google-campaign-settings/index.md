@@ -190,11 +190,11 @@ On a Search campaign, **Google Lead Form (optional)** adds a form that opens fro
 - **Business name** (up to 25 characters), **Headline** (up to 30) and **Description** (up to 200).
 - **Button**, such as **Sign up** or **Register**, and **Button text** (up to 30 characters).
 - **Privacy policy URL**: required by Google. It must be a full `http://` or `https://` address, and it isn't tagged with the campaign's tracking parameters.
-- **Questions**: tick at least one. **Full name** and **Email** start ticked.
+- **Questions**: tick at least one. **Full name** and **Email** start ticked. Google doesn't allow **Full name** together with **First name** or **Last name**, so ticking one of them unticks the other.
 - Optionally, a thank-you screen: fill in both **Thank-you headline** (up to 25 characters) and **Thank-you description** (up to 200), or neither, and a **Thank-you button**. Leave them blank to use Google's default screen.
 - Optionally, a **Lead goal**: **More leads** or **More qualified leads**. Leave it blank to use Google's default.
 
-A line under the form names the first thing Google would refuse, and **Create** waits until it is fixed. Select **Remove lead form** to drop it. You can't set the form's background image yet, so Google shows its default background.
+The first thing Google would refuse is shown under the box it is about, and **Create** waits until it is fixed. Select **Remove lead form** to drop it. You can't set the form's background image yet, so Google shows its default background.
 
 On a Performance Max campaign, **Google Sitelinks**, **Google Callouts** and **Google Structured Snippets** appear, with the same limits as on Search, and apply to the whole campaign. Call extensions, promotions, prices and a lead form you entered on a Search campaign are kept but not sent on Performance Max, and a notice says to switch back to Search to keep them.
 
