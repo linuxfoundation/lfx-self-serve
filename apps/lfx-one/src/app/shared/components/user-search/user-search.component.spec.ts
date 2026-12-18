@@ -608,6 +608,19 @@ describe('UserSearchComponent', () => {
       expect(unlinkedRow.querySelector('[data-testid="user-search-test-option-lf-account"]')).toBeNull();
     });
 
+    it('shows a caller-supplied unlinked note in place of the default', async () => {
+      await render({
+        searchUsers: vi.fn().mockReturnValue(of([buildUserSearchResult({ uid: 'unlinked', email: 'ann@acme.example', first_name: 'Ann', username: null })])),
+      });
+      fixture.componentRef.setInput('unlinkedNote', 'Not linked to an LF account.');
+      await typeAndSettle('an');
+
+      const unlinked = suggestions().find((row) => row.uid === 'unlinked')!;
+      const row = renderRoots(queryAutocomplete().itemTemplate, { $implicit: unlinked });
+
+      expect(row.querySelector('[data-testid="user-search-test-option-unlinked"]')?.textContent?.trim()).toBe('Not linked to an LF account.');
+    });
+
     it('puts no LF account marker on local candidate rows', async () => {
       const candidate = {
         ...buildUserSearchResult({ uid: 'c-1', username: null, type: 'project_member' }),

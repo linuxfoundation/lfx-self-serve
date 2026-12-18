@@ -391,6 +391,11 @@ describe('ProjectApplicationFormComponent organization and legal contact pickers
       expect(legalManualInput()).toBeNull();
     });
 
+    it('marks unlinked rows without the add-by-email remedy, since the answer links no account', () => {
+      const picker = fixture.debugElement.query(By.directive(UserSearchComponent)).componentInstance as UserSearchComponent;
+      expect(picker.unlinkedNote()).toBe('Not linked to an LF account.');
+    });
+
     it('fills the email when a person is picked from the directory', async () => {
       const picker = fixture.debugElement.query(By.directive(UserSearchComponent)).componentInstance as UserSearchComponent;
       picker.onUserSelected({

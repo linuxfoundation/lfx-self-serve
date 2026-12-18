@@ -30,6 +30,7 @@ import { UserSearchComponent } from '@components/user-search/user-search.compone
 import {
   PEOPLE_SEARCH_GROUPS_HELP,
   PEOPLE_SEARCH_PLACEHOLDER,
+  PEOPLE_SEARCH_UNLINKED_MARKER,
   PROJECT_APPLICATION_AGREEMENT_OPTIONS,
   PROJECT_APPLICATION_CANONICAL_KEYS,
   PROJECT_APPLICATION_CHAT_OPTIONS,
@@ -127,6 +128,8 @@ export class ProjectApplicationFormComponent {
   /** Names the index the legal contact search covers (#7346): people in groups the user can see. */
   protected readonly legalSearchGroupsHelp = PEOPLE_SEARCH_GROUPS_HELP;
   protected readonly legalSearchHint = PROJECT_APPLICATION_LEGAL_SEARCH_HINT;
+  /** The marker alone: the answer stores only the contact's email, so the add-by-email remedy would link nothing (#7346). */
+  protected readonly legalUnlinkedNote = PEOPLE_SEARCH_UNLINKED_MARKER;
   protected readonly legalManualEntryLabel = PROJECT_APPLICATION_LEGAL_MANUAL_ENTRY_LABEL;
   protected readonly legalBackToSearchLabel = PROJECT_APPLICATION_LEGAL_BACK_TO_SEARCH_LABEL;
 

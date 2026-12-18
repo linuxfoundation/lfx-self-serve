@@ -8,10 +8,11 @@ import type { CommitteeMember, ComposerGuestRow, Meeting, MeetingRegistrantWithS
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { SearchService } from '@services/search.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, NEVER } from 'rxjs';
+import { BehaviorSubject, NEVER, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingComposerFormService } from '../meeting-composer-form.service';
@@ -1040,5 +1041,53 @@ describe('ComposerGuestsComponent', () => {
         })
       );
     });
+  });
+});
+
+/**
+ * Covers the guest search's shared copy (#7346): the placeholder and the help line it is described by.
+ * @description A full render, unlike the state-only suite above, because the assertions read the DOM.
+ */
+describe('ComposerGuestsComponent — guest search copy', () => {
+  let fixture: ComponentFixture<ComposerGuestsComponent>;
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: LiveAnnouncer, useValue: { announce: vi.fn().mockResolvedValue(undefined) } },
+        MeetingComposerFormService,
+        ConfirmationService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: DialogService, useValue: { open: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: SearchService, useValue: { searchUsers: () => of([]) } },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        { provide: UserService, useValue: { getMeetingSelfGuest: () => of(null) } },
+        {
+          provide: MeetingService,
+          useValue: {
+            createRegistrantFormGroup: () => new FormGroup({ email: new FormControl(''), first_name: new FormControl(''), last_name: new FormControl('') }),
+          },
+        },
+      ],
+    });
+
+    const formService = TestBed.inject(MeetingComposerFormService);
+    formService.initialize({ mode: 'create', projectUid: 'project-1' });
+
+    fixture = TestBed.createComponent(ComposerGuestsComponent);
+    fixture.componentRef.setInput('form', formService.form());
+    await fixture.whenStable();
+    fixture.detectChanges();
+  });
+
+  it('says what the guest search covers and points the input at it', () => {
+    const search = fixture.nativeElement.querySelector('#composer-guest-search') as HTMLInputElement;
+    const help = fixture.nativeElement.querySelector('[data-testid="composer-guest-search-help"]') as HTMLElement;
+
+    expect(search.placeholder).toBe('Search by name, LF username or email…');
+    expect(search.getAttribute('aria-describedby')).toBe('composer-guest-search-help');
+    expect(help.id).toBe('composer-guest-search-help');
+    expect(help.textContent?.trim()).toBe('Searches people in meetings you can see, by name, LF username or email.');
   });
 });

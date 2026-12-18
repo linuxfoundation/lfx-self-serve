@@ -103,6 +103,11 @@ export class UserSearchComponent {
   /** Shows an "Add" cue on the hovered / focused option, for pickers where choosing a person adds them to a list. */
   public showAddHint = input<boolean>(false);
   /**
+   * The note on a directory row with no LF account. Defaults to the marker plus the add-by-email remedy; a picker
+   * whose pick links no account (e.g. the project application's legal contact) passes the marker alone (#7346).
+   */
+  public unlinkedNote = input<string>(PEOPLE_SEARCH_UNLINKED_NOTE);
+  /**
    * Opt-in: keep the dropdown closed until a directory search can actually run.
    * @description Directory search never queries under two characters (see the pipeline below), so without
    * this a one-letter panel can only show the no-results state — and offer manual entry — for a search that never
@@ -155,7 +160,6 @@ export class UserSearchComponent {
 
   /** Shared people-search copy the item and empty templates render (#7346). */
   protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
-  protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_NOTE;
   protected readonly emptyNoAccountNote = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
   protected readonly emptyAddByEmail = PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL;
   protected readonly minQueryHint = PEOPLE_SEARCH_MIN_QUERY_HINT;
