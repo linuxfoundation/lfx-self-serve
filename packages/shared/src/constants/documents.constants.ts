@@ -103,11 +103,18 @@ export const DOCUMENT_PRIMARY_ACTIONS: Record<'folder' | 'link' | 'recording' | 
   preview: { kind: 'preview', label: 'Preview', icon: 'fa-light fa-eye' },
 };
 
-/** Name-column icon colour of a group document by kind; other kinds stay neutral. */
-export const GROUP_DOCUMENT_ICON_CLASS: Partial<Record<DocumentKind, string>> = {
-  link: 'text-blue-600',
-  recording: 'text-blue-600',
-  summary: 'text-violet-600',
+/** Name-column icon colour of a group document, keyed by its icon; other icons stay neutral. */
+export const GROUP_DOCUMENT_ICON_CLASS: Record<string, string> = {
+  'fa-solid fa-folder': 'text-ui-warning-500',
+  'fa-light fa-file-pdf': 'text-ui-danger-600',
+  'fa-light fa-file-excel': 'text-ui-success-600',
+  'fa-light fa-file-word': 'text-ui-accent-600',
+  'fa-light fa-file-lines': 'text-ui-accent-600',
+  'fa-light fa-file-powerpoint': 'text-ui-warning-600',
+  'fa-light fa-image': 'text-ui-warning-600',
+  'fa-light fa-link': 'text-ui-accent-600',
+  'fa-light fa-video': 'text-ui-accent-600',
+  'fa-light fa-list-check': 'text-ui-feature-600',
 };
 
 /** Rows per page of the redesigned group Documents table. */
