@@ -11,6 +11,7 @@ import type {
   VOTE_LIST_ROW_ACTION,
   VOTE_LIST_QUORUM_TONE,
   VOTE_LIST_ROW_MIDDLE_KIND,
+  VOTE_NEXT_STEP_KIND,
   VOTE_STATUS_GROUP,
 } from '../constants/vote.constants';
 import type {
@@ -40,6 +41,15 @@ export interface VoteSummary {
    * @description Only votes the caller can manage (per-vote writer access) are listed, so the next-step banner (#6223) can name them.
    */
   below_quorum_closing_soon: VoteBelowQuorumSummary[];
+  /**
+   * Open votes of every voting type that close within `VOTE_DEADLINE_SOON_DAYS` of `as_of` (deadline not yet passed) and still have
+   * invited voters who haven't voted (#6223), closing soonest first. Only votes the caller can manage (per-vote writer access) are listed.
+   */
+  closing_soon_awaiting_votes: VoteAwaitingVotesSummary[];
+  /** Responses and invited voters summed over the open votes in scope with known counts (#6223), for the average turnout. */
+  open_turnout: VoteTurnoutTotals;
+  /** Earliest deadline after `as_of` among the open votes in scope (#6223), or null when none has one. */
+  next_close_time: string | null;
 }
 
 /** One open vote below its quorum that closes soon (#6781), as listed by `GET /api/votes/summary`. */
@@ -54,6 +64,138 @@ export interface VoteBelowQuorumSummary {
   votes_needed: number;
   /** Invited voters who have not responded yet */
   not_responded: number;
+}
+
+/** One open vote, of any voting type, that closes soon and still has invited voters who haven't voted (#6223), as listed by `GET /api/votes/summary`. */
+export interface VoteAwaitingVotesSummary {
+  uid: string;
+  name: string;
+  /** The vote's deadline as indexed (RFC3339) */
+  end_time: string;
+  /** IANA time zone the deadline was set in, for the extend dialog; absent on legacy votes */
+  end_time_timezone?: string;
+  /** Responses received, abstentions included */
+  responses: number;
+  /** Invited electorate */
+  invited: number;
+  /** Invited voters who have not responded yet */
+  not_responded: number;
+  /** More responses needed for quorum; non-null only for a Majority vote with a quorum that it has not reached */
+  votes_needed_for_quorum: number | null;
+}
+
+/** Responses and invited voters summed over a set of votes (#6223). */
+export interface VoteTurnoutTotals {
+  responses: number;
+  invited: number;
+}
+
+/** What the votes summary needs from the drained vote set for the next-step banner (#6223), before the writer check. */
+export interface VoteSummaryAttention<T extends Vote = Vote> {
+  /** Open votes closing within `VOTE_DEADLINE_SOON_DAYS` with known counts and at least one invited voter who hasn't voted, soonest first */
+  closingSoonCandidates: T[];
+  /** Turnout over open votes with known counts against a positive electorate */
+  openTurnout: VoteTurnoutTotals;
+  /** Earliest future deadline among open votes, as indexed */
+  nextCloseTime: string | null;
+}
+
+/** Kind of the votes list's next-step banner (#6223). */
+export type VoteNextStepKind = (typeof VOTE_NEXT_STEP_KIND)[keyof typeof VOTE_NEXT_STEP_KIND];
+
+/** Me lens: open votes still need the viewer's ballot (#6223). */
+export interface VoteMePendingNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.ME_PENDING;
+  /** The Needs your vote count */
+  needsVote: number;
+  /** The Open count */
+  openCount: number;
+  /** The needs-vote vote with the earliest deadline, or null when none has a parseable deadline */
+  nextVote: Vote | null;
+}
+
+/** Me lens: every open vote has the viewer's ballot (#6223). */
+export interface VoteMeCaughtUpNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP;
+  openCount: number;
+}
+
+/** Managers: votes close soon and still miss voters (#6223). */
+export interface VoteClosingSoonNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.CLOSING_SOON;
+  /** Soonest first; never empty */
+  votes: VoteAwaitingVotesSummary[];
+  /** Turnout summed over `votes` */
+  turnout: VoteTurnoutTotals;
+  /** Voters who haven't voted, summed over `votes` */
+  notResponded: number;
+}
+
+/** Managers: open votes exist and none needs attention (#6223). */
+export interface VoteAllQuietNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.ALL_QUIET;
+  openCount: number;
+  turnout: VoteTurnoutTotals;
+  /** Earliest future deadline, or null when unknown */
+  nextCloseTime: string | null;
+}
+
+/** Managers: the votes summary failed to load (#6223). */
+export interface VoteSummaryErrorNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.SUMMARY_ERROR;
+}
+
+/** One state of the votes list's next-step banner (#6223). */
+export type VoteNextStep = VoteMePendingNextStep | VoteMeCaughtUpNextStep | VoteClosingSoonNextStep | VoteAllQuietNextStep | VoteSummaryErrorNextStep;
+
+/** Ring drawn by the next-step banner (#6223): a turnout or progress gauge. */
+export interface VoteNextStepRing {
+  /** Percentage from 0 to 100 */
+  value: number;
+  /** Accessible name of the gauge */
+  label: string;
+  /** `accent` (blue) or a fixed `level` colour */
+  tone: 'accent' | 'level';
+  level: 'high' | 'mid' | null;
+}
+
+/** A closing-soon vote as the next-step banner shows it (#6223): the summary entry plus its deadline text in lower case. */
+export interface VoteNextStepClosingRow extends VoteAwaitingVotesSummary {
+  /** e.g. "closes in 7h" */
+  deadline: string;
+}
+
+/** One run of the next-step banner's detail line (#6223); vote names are `strong`. */
+export interface VoteNextStepTextPart {
+  text: string;
+  strong: boolean;
+}
+
+/** Custom fields on a next-step banner Remind menu item (#6223), read by its item template. */
+export interface VoteNextStepRemindMenuRow {
+  /** Second line, e.g. "5 haven't voted · closes in 7h" */
+  detail: string;
+  /** `data-testid` for the row */
+  testId: string;
+}
+
+/** Input of `buildVoteManagerNextStep` (#6223). */
+export interface VoteManagerNextStepInput {
+  summary: VoteSummary;
+  /** Evaluation instant in epoch ms */
+  nowMs: number;
+  /** New deadlines of votes extended on this page, by uid, applied until the summary catches up */
+  extendedEndTimes: ReadonlyMap<string, string>;
+}
+
+/** Input of `buildVoteMeNextStep` (#6223); every list comes from the same scope as the tab counts. */
+export interface VoteMeNextStepInput {
+  /** Rows of the Needs your vote tab */
+  needsVote: readonly Vote[];
+  /** Rows of the Open tab */
+  openVotes: readonly Vote[];
+  /** The Open tab count */
+  openCount: number;
 }
 
 /**

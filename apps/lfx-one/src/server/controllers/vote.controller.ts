@@ -81,6 +81,7 @@ export class VoteController {
         active_votes: summary.active_votes,
         closing_soon: summary.closing_soon,
         below_quorum_closing_soon: summary.below_quorum_closing_soon.length,
+        closing_soon_awaiting_votes: summary.closing_soon_awaiting_votes.length,
       });
       res.json(summary);
     } catch (error) {

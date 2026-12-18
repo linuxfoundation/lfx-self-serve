@@ -6,9 +6,9 @@ import { Component, NO_ERRORS_SCHEMA, PLATFORM_ID, signal, WritableSignal } from
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { VOTE_STATUS_COUNT_TRACK_MAX } from '@lfx-one/shared/constants';
+import { VOTE_NEXT_STEP_KIND, VOTE_STATUS_COUNT_TRACK_MAX } from '@lfx-one/shared/constants';
 import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared/enums';
-import { Lens, ProjectContext, Vote } from '@lfx-one/shared/interfaces';
+import { Committee, Lens, ProjectContext, Vote, VoteAwaitingVotesSummary, VoteNextStep, VoteSummary } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
 import { MailingListService } from '@services/mailing-list.service';
@@ -31,6 +31,27 @@ import { feed, NOW, StubVoteCastDrawerComponent, vote } from './votes-dashboard.
 class StateOnlyVotesDashboardComponent extends VotesDashboardComponent {}
 
 const STATE_ONLY = true;
+
+const DAY_MS = 86400000;
+const managerSummary = (overrides: Partial<VoteSummary> = {}): VoteSummary => ({
+  active_votes: 4,
+  closing_soon: 1,
+  as_of: new Date(NOW).toISOString(),
+  below_quorum_closing_soon: [],
+  closing_soon_awaiting_votes: [],
+  open_turnout: { responses: 6, invited: 10 },
+  next_close_time: new Date(NOW + 2 * DAY_MS).toISOString(),
+  ...overrides,
+});
+const awaiting = (uid: string, days: number): VoteAwaitingVotesSummary => ({
+  uid,
+  name: `Ballot ${uid}`,
+  end_time: new Date(NOW + days * DAY_MS).toISOString(),
+  responses: 3,
+  invited: 8,
+  not_responded: 5,
+  votes_needed_for_quorum: null,
+});
 
 describe('VotesDashboardComponent redesigned shell (#6219)', () => {
   let fixture: ComponentFixture<VotesDashboardComponent>;
@@ -91,7 +112,7 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       isAwaitingInvitationCount: () => false,
       hasVotesAwaitingInvitationCount: () => false,
       getVotesCountByProject: vi.fn(() => of(1)),
-      getVotesSummaryByProject: vi.fn(() => of({ active_votes: 4, closing_soon: 1, as_of: new Date(NOW).toISOString() })),
+      getVotesSummaryByProject: vi.fn(() => of(managerSummary())),
       getVoteStatusCountsByProject: vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3 })),
       getVotesByProjectPaginated: vi.fn(() => of({ data: [vote('managed', 1)], page_token: undefined })),
       // Closed-row outcomes (#6221) the rows-chrome table asks for.
@@ -430,10 +451,85 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(lastCall?.[7]).toBeUndefined();
     });
 
-    it('never asks for the summary the redesigned shell does not show', async () => {
+    it('asks for the summary only for a project writer, with the selected groups as repeated params (#6223)', async () => {
       await management();
-
+      expect(read<boolean>('managesVotesInScope')).toBe(false);
       expect(voteService['getVotesSummaryByProject']).not.toHaveBeenCalled();
+      expect(read<VoteNextStep | null>('nextStep')).toBeNull();
+
+      canWrite.set(true);
+      await settle();
+      expect(voteService['getVotesSummaryByProject']).toHaveBeenLastCalledWith('project-a', undefined);
+      expect(read<VoteNextStep | null>('nextStep')).toEqual({
+        kind: VOTE_NEXT_STEP_KIND.ALL_QUIET,
+        openCount: 4,
+        turnout: { responses: 6, invited: 10 },
+        nextCloseTime: new Date(NOW + 2 * DAY_MS).toISOString(),
+      });
+
+      call('onRedesignFiltersChange', { groups: ['Alpha Group', 'Beta Group'] });
+      await settle();
+      expect(voteService['getVotesSummaryByProject']).toHaveBeenLastCalledWith('project-a', ['Alpha Group', 'Beta Group']);
+    });
+
+    it('asks for the summary for a writer of a group in scope (#6223)', async () => {
+      vi.mocked(TestBed.inject(CommitteeService).getCommitteesByProject).mockReturnValue(
+        of([{ uid: 'group-a', name: 'Alpha Group', writer: true } as Committee])
+      );
+      await management('foundation');
+
+      expect(read<boolean>('managesVotesInScope')).toBe(true);
+      expect(voteService['getVotesSummaryByProject']).toHaveBeenCalledWith('project-a', undefined);
+      expect(read<VoteNextStep | null>('nextStep')?.kind).toBe(VOTE_NEXT_STEP_KIND.ALL_QUIET);
+    });
+
+    it('hides the manager banner while the summary loads, and offers a retry when it fails (#6223)', async () => {
+      canWrite.set(true);
+      voteService['getVotesSummaryByProject'] = vi.fn(() => NEVER);
+      await management();
+      expect(read<VoteNextStep | null>('nextStep')).toBeNull();
+
+      voteService['getVotesSummaryByProject'] = vi.fn(() => throwError(() => new Error('summary failed')));
+      call('retryManagementSummary');
+      await settle();
+      expect(read<VoteNextStep | null>('nextStep')).toEqual({ kind: VOTE_NEXT_STEP_KIND.SUMMARY_ERROR });
+      expect(read<Vote[]>('votes').map((row) => row.uid)).toEqual(['managed']);
+
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: [awaiting('soon', 1)] })));
+      call('retryManagementSummary');
+      await settle();
+      expect(voteService['getVotesSummaryByProject']).toHaveBeenCalledTimes(1);
+      expect(read<VoteNextStep | null>('nextStep')?.kind).toBe(VOTE_NEXT_STEP_KIND.CLOSING_SOON);
+    });
+
+    it('keeps an extended vote out of the closing-soon banner until the summary agrees (#6223)', async () => {
+      canWrite.set(true);
+      const listed = [awaiting('extended', 1), awaiting('other', 2)];
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: listed })));
+      await management();
+      const closingUids = (): string[] => {
+        const step = read<VoteNextStep | null>('nextStep');
+        return step?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON ? step.votes.map((entry) => entry.uid) : [];
+      };
+      expect(closingUids()).toEqual(['extended', 'other']);
+
+      call('onVoteExtended', vote('extended', 10));
+      await settle();
+      // The refreshed summary still lags with the old deadline; the override keeps the vote out.
+      expect(closingUids()).toEqual(['other']);
+
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: [listed[1]] })));
+      call('retryManagementSummary');
+      await settle();
+      expect(read<ReadonlyMap<string, string>>('extendedEndTimes').size).toBe(0);
+      expect(closingUids()).toEqual(['other']);
+    });
+
+    it('leaves the legacy summary request unchanged for every viewer (#6223)', async () => {
+      fixture.componentRef.setInput('redesign', false);
+      await management();
+      expect(voteService['getVotesSummaryByProject']).toHaveBeenLastCalledWith('project-a', undefined);
+      expect(read<VoteNextStep | null>('nextStep')).toBeNull();
     });
 
     for (const lens of ['project', 'foundation'] as const) {
@@ -457,6 +553,62 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
 
       call('clearRedesignFilters');
       expect(read<string | null>('redesignEmptyState')).toBeNull();
+    });
+  });
+
+  describe('state, Me lens next-step banner (#6223)', () => {
+    it('counts N and M exactly as the Needs your vote and Open badges, naming the vote that closes soonest', async () => {
+      await setup({ stateOnly: STATE_ONLY });
+      const step = read<VoteNextStep | null>('nextStep');
+
+      expect(step).toMatchObject({ kind: VOTE_NEXT_STEP_KIND.ME_PENDING, needsVote: tabCounts()['needs-vote'], openCount: tabCounts()['active'] });
+      expect(step?.kind === VOTE_NEXT_STEP_KIND.ME_PENDING && step.nextVote?.uid).toBe('beta');
+    });
+
+    it('opens the cast drawer for the named vote, and drops N with the badge once the ballot is cast', async () => {
+      await setup({ stateOnly: STATE_ONLY });
+      const before = tabCounts()['needs-vote'] ?? 0;
+
+      call('onNextStepStartVoting', 'beta');
+      expect(read<boolean>('castDrawerVisible')).toBe(true);
+      expect(read<string | null>('castDrawerVoteId')).toBe('beta');
+
+      call('onCastVoteSubmitted', 'beta');
+      await settle();
+      const step = read<VoteNextStep | null>('nextStep');
+      expect(tabCounts()['needs-vote']).toBe(before - 1);
+      expect(step?.kind === VOTE_NEXT_STEP_KIND.ME_PENDING && step.needsVote).toBe(before - 1);
+      expect(step?.kind === VOTE_NEXT_STEP_KIND.ME_PENDING && step.nextVote?.uid).toBe('outside');
+    });
+
+    it('is caught up only when every open vote is confirmed responded', async () => {
+      myFeed = [vote('done', 2, { response_status: VoteResponseStatus.RESPONDED })];
+      await setup({ stateOnly: STATE_ONLY });
+      expect(read<VoteNextStep | null>('nextStep')).toEqual({ kind: VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP, openCount: 1 });
+    });
+
+    it('claims no caught-up state while filters hide a vote that still needs the ballot', async () => {
+      await setup({ stateOnly: STATE_ONLY });
+      expect(tabCounts()['needs-vote']).toBeGreaterThan(0);
+
+      call('onRedesignFiltersChange', { search: 'no such vote' });
+      expect(read<string | null>('redesignEmptyState')).toBe('no-matches');
+      expect(read<VoteNextStep | null>('nextStep')).toBeNull();
+
+      call('clearRedesignFilters');
+      expect(read<VoteNextStep | null>('nextStep')?.kind).toBe(VOTE_NEXT_STEP_KIND.ME_PENDING);
+    });
+
+    it('shows no banner with an unknown open response', async () => {
+      myFeed = [vote('unknown', 2, { response_status: undefined })];
+      await setup({ stateOnly: STATE_ONLY });
+      expect(read<VoteNextStep | null>('nextStep')).toBeNull();
+    });
+
+    it('shows no banner while the feed is incomplete', async () => {
+      complete = false;
+      await setup({ stateOnly: STATE_ONLY });
+      expect(read<VoteNextStep | null>('nextStep')).toBeNull();
     });
   });
 
@@ -694,6 +846,46 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(row.end_time).toBe(action === 'extend' ? confirmed.end_time : vote('managed', 1).end_time);
     });
 
+    it('renders the next-step banner above the toolbar, and no banner for a viewer who cannot manage votes (#6223)', async () => {
+      await setup();
+      const panel = element('votes-redesign-panel');
+      expect(panel?.firstElementChild?.getAttribute('data-testid')).toBe('votes-next-step-banner');
+      expect(element('votes-next-step-heading')?.textContent).toContain('need your vote');
+
+      await management();
+      expect(element('votes-next-step-banner')).toBeNull();
+    });
+
+    it("reaches the hidden table's reminder and extend dialogs from the banner (#6223)", async () => {
+      voteService['getVotesByProjectPaginated'] = vi.fn(() => of({ data: [], page_token: undefined }));
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() => of({ all: 0, active: 0, disabled: 0, ended: 0 }));
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: [awaiting('soon', 1)] })));
+      canWrite.set(true);
+      await setup();
+      await management();
+      expect(element('votes-redesign-empty')).not.toBeNull();
+      const table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance as VotesTableComponent;
+      const remind = vi.spyOn(table, 'openReminderDialog').mockImplementation(() => undefined);
+      const extend = vi.spyOn(table, 'onExtendDeadline').mockImplementation(() => undefined);
+
+      (element('votes-next-step-remind') as HTMLElement).click();
+      (element('votes-next-step-extend') as HTMLElement).click();
+
+      expect(remind).toHaveBeenCalledWith({ uid: 'soon' });
+      expect(extend).toHaveBeenCalledWith(awaiting('soon', 1));
+    });
+
+    it('keeps the rows when the summary fails, with Retry on the banner (#6223)', async () => {
+      voteService['getVotesSummaryByProject'] = vi.fn(() => throwError(() => new Error('summary failed')));
+      canWrite.set(true);
+      await setup();
+      await management();
+
+      expect(element('votes-next-step-retry')).not.toBeNull();
+      expect(element('votes-redesign-error')).toBeNull();
+      expect(element('votes-redesign-table')?.parentElement?.hidden).toBe(false);
+    });
+
     it('keeps the existing page unchanged with the flag off', async () => {
       await setup({ redesign: false });
 
@@ -701,6 +893,7 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(element('votes-me-stats')).not.toBeNull();
       expect(element('votes-status-tabs')).not.toBeNull();
       expect(element('votes-redesign')).toBeNull();
+      expect(element('votes-next-step-banner')).toBeNull();
     });
 
     it('mounts a single cast drawer in the Me lens with the flag on or off', async () => {
