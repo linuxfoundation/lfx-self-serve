@@ -21,7 +21,7 @@ const cdpCompanyService = new CdpCompanyService();
 
 /**
  * Key resolver of the Company Lens endpoints a CDP company shares with an account (lfx-self-serve#2092): the Overview,
- * the Projects page and the People page. Each is keyed by a company id the caller supplies, and the id's shape decides which company it
+ * the Projects page, the People page and the Code Contributions page. Each is keyed by a company id the caller supplies, and the id's shape decides which company it
  * names and which check authorizes it:
  *
  * - an account id (or anything that is not a CDP id) is passed on untouched, to the route's own access check and its
@@ -97,6 +97,11 @@ export function cdpPeopleByOrgUidParam(handler: RequestHandler): RequestHandler 
   return cdpKeyGate((req) => req.params['orgUid'], 'people', handler);
 }
 
+/** The resolver for `/api/orgs/:orgUid/lens/contributions`, the Code Contributions page, keyed by the `:orgUid` path parameter. */
+export function cdpContributionsByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'contributions', handler);
+}
+
 /**
  * The resolver for `/api/orgs/:orgUid/lens/training/stats`, read by the Overview tile and by the People → Trainees cards:
  * the Trainees tab asks for its people-list view (`?view=people`), anything else is the Overview's read.
@@ -110,7 +115,7 @@ export function cdpTrainingStatsByOrgUidParam(overview: RequestHandler, people: 
   );
 }
 
-/** The CDP company the key resolver admitted for this request (Overview, Projects or People). Throws when the resolver did not run: a handler is never reached without it. */
+/** The CDP company the key resolver admitted for this request (Overview, Projects, People or Code Contributions). Throws when the resolver did not run: a handler is never reached without it. */
 export function cdpOverviewCompanyOf(res: Response): CdpOverviewCompany {
   const company = res.locals[CDP_OVERVIEW_COMPANY_LOCALS_KEY] as CdpOverviewCompany | undefined;
   if (!company) {
