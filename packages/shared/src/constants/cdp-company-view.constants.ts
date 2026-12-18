@@ -5,12 +5,7 @@
 // User-facing copy says "company" (copy-terminology).
 
 import type { CdpSectionKey } from '../interfaces/cdp-company.interface';
-import type {
-  CdpCompanyNoAccountPage,
-  CdpCompanyNoAccountPageKey,
-  CdpCompanyNavItem,
-  CdpCompanySectionMeta,
-} from '../interfaces/cdp-company-view.interface';
+import type { CdpCompanyNoAccountPage, CdpCompanyNoAccountPageKey, CdpCompanyNavItem, CdpCompanySectionMeta } from '../interfaces/cdp-company-view.interface';
 
 import { ORG_CONTRIBUTIONS_PAGE_DESCRIPTION } from './org-contributions.constants';
 import { ORG_EVENTS_PAGE_COPY } from './org-events.constants';
