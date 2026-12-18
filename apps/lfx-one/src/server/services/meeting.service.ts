@@ -1597,9 +1597,11 @@ export class MeetingService {
       past_meeting_id: pastMeetingUid,
     });
 
+    // 1000 per page, so a meeting of up to 1,000 records takes one request instead of one per 50 (#6979).
     const params = {
       type: 'v1_past_meeting_participant',
       tags: `meeting_and_occurrence_id:${pastMeetingUid}`,
+      page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
     };
 
     const raw = await fetchAllQueryResources<PastMeetingParticipant>(

@@ -1813,6 +1813,21 @@ describe('MeetingService.getPastMeetingParticipants', () => {
     service = new MeetingService();
   });
 
+  // The default page of 50 made a large roster one request per 50 people (#6979).
+  it('sends page_size 1000 on the first and continued pages of the walk', async () => {
+    proxyRequest
+      .mockResolvedValueOnce({ resources: [participantRecord('a', { username: 'user-a' })], page_token: 'next' })
+      .mockResolvedValueOnce({ resources: [participantRecord('b', { username: 'user-b' })] });
+
+    const result = await service.getPastMeetingParticipants(req, 'meeting-1-occ-1', true);
+
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    const [first, second] = proxyRequest.mock.calls.map((call) => call[4]);
+    expect(first).toEqual({ type: 'v1_past_meeting_participant', tags: 'meeting_and_occurrence_id:meeting-1-occ-1', page_size: 1000 });
+    expect(second).toEqual({ type: 'v1_past_meeting_participant', tags: 'meeting_and_occurrence_id:meeting-1-occ-1', page_size: 1000, page_token: 'next' });
+    expect(result).toHaveLength(2);
+  });
+
   it('merges two records sharing the same LFID username, even with different emails', async () => {
     proxyRequest.mockResolvedValueOnce({
       resources: [
