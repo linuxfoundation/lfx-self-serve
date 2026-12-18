@@ -21,6 +21,7 @@ describe('gitlabGroupPathFromUrl', () => {
     ['  https://gitlab.com/synthetic-group/sub.team/deep_one  ', 'synthetic-group/sub.team/deep_one'],
     ['https://GitLab.com/Synthetic-Group', 'Synthetic-Group'],
     ['https://gitlab.com/groups/synthetic-group/sub', 'synthetic-group/sub'],
+    ['https://gitlab.com/synthetic-group/my-team.v2', 'synthetic-group/my-team.v2'],
   ])('reads %s as %s', (value, expected) => {
     expect(gitlabGroupPathFromUrl(value)).toBe(expected);
   });
@@ -34,6 +35,10 @@ describe('gitlabGroupPathFromUrl', () => {
     'https://gitlab.com/synthetic group',
     'https://gitlab.com/synthetic-group?tab=projects',
     'https://gitlab.com//synthetic-group',
+    'https://gitlab.com/synthetic-group/-/settings',
+    'https://gitlab.com/synthetic-group/../other-group',
+    'https://gitlab.com/./synthetic-group',
+    'https://gitlab.com/groups/..',
     '',
   ])('rejects %s', (value) => {
     expect(gitlabGroupPathFromUrl(value)).toBeNull();

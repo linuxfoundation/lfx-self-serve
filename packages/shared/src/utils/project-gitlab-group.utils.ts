@@ -12,7 +12,8 @@ export function gitlabGroupPathFromUrl(value: string): string | null {
   const match = GITLAB_GROUP_URL_PATTERN.exec(trimmed);
   if (!match) return null;
   const path = match[1].replace(/^groups\//i, '');
-  return path || null;
+  if (!path || path.split('/').some((segment) => segment === '-' || /^\.+$/.test(segment))) return null;
+  return path;
 }
 
 export function gitlabGroupUrl(fullPath: string): string {

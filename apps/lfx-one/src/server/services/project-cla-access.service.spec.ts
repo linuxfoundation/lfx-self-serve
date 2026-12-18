@@ -128,6 +128,19 @@ describe('ProjectClaAccessService', () => {
       await expect(service.canConnectGitlabGroups(req, PROJECT_SFID)).resolves.toBe(false);
       expect(loggerWarning).toHaveBeenCalled();
     });
+
+    it('reads view and create from one ACS answer', async () => {
+      answer({ [`gitlab_organizations:view_all:project:${PROJECT_SFID}`]: true, [GITLAB_CREATE]: false }, { Permissions: [] });
+
+      await expect(service.gitlabGroupPermissions(req, PROJECT_SFID)).resolves.toEqual({ view: true, create: false });
+      expect(gatewayFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails closed on both when ACS cannot answer', async () => {
+      answer(new Error('down'), { Permissions: [] });
+
+      await expect(service.gitlabGroupPermissions(req, PROJECT_SFID)).resolves.toEqual({ view: false, create: false });
+    });
   });
 
   it('never answers for the impersonator when the target token is missing', async () => {

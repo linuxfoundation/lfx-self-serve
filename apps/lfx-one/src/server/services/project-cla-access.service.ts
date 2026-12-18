@@ -47,11 +47,16 @@ export class ProjectClaAccessService {
   }
 
   public async canConnectGitlabGroups(req: Request, projectSfid: string): Promise<boolean> {
+    return (await this.gitlabGroupPermissions(req, projectSfid)).create;
+  }
+
+  public async gitlabGroupPermissions(req: Request, projectSfid: string): Promise<{ view: boolean; create: boolean }> {
     try {
-      return (await this.checkPermissions(req, projectSfid)).gitlabOrganizationsCreate === true;
+      const permissions = await this.checkPermissions(req, projectSfid);
+      return { view: permissions.gitlabOrganizationsView === true, create: permissions.gitlabOrganizationsCreate === true };
     } catch (error: unknown) {
-      logger.warning(req, 'check_project_gitlab_connect', 'GitLab connect permission read failed closed', { reason: (error as Error)?.message ?? 'unknown' });
-      return false;
+      logger.warning(req, 'check_project_gitlab_permissions', 'GitLab group permission read failed closed', { reason: (error as Error)?.message ?? 'unknown' });
+      return { view: false, create: false };
     }
   }
 

@@ -268,6 +268,33 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       expect(component['connectingPath']()).toBe(status === 504 ? 'new-group/team' : null);
     });
 
+    it('does not take another project’s group with the same path as this connect succeeding', () => {
+      addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      const component = mount();
+      listGitlabGroups.mockReturnValue(
+        of({ projectUid: PROJECT_UID, groups: [group({ fullPath: 'new-group/team', ownedByProject: false, installUrl: null })] })
+      );
+
+      connectWith(component, 'https://gitlab.com/new-group/team');
+
+      expect(open).not.toHaveBeenCalled();
+      expect(component['addError']()).toBe(PROJECT_GITLAB_GROUP_COPY.stillConnecting);
+    });
+
+    it('keeps the list and Check again on screen when the lookup after a timeout fails', () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      const component = mount();
+      listGitlabGroups.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 502 })));
+
+      connectWith(component, 'https://gitlab.com/new-group/team');
+      TestBed.tick();
+
+      expect(listGitlabGroups).toHaveBeenCalledTimes(2);
+      expect(component['state']().kind).toBe('ready');
+      expect(component['connectingPath']()).toBe('new-group/team');
+    });
+
     it('checks again for a timed-out group, and opens the install step once EasyCLA has added it', () => {
       addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
       const component = mount();
@@ -368,7 +395,7 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       expect(query('project-gitlab-group-install-unreadable-group')?.textContent).toContain(PROJECT_GITLAB_GROUP_COPY.install);
     });
 
-    it('offers no Install for a group owned by another project, and says whose it is', async () => {
+    it('offers no Install for a group this project does not own, and says it is not managed here', async () => {
       const sibling = group({ fullPath: 'sibling-group', installed: false, connectionStatus: 'no_connection', ownedByProject: false, installUrl: null });
       listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [sibling] }));
 

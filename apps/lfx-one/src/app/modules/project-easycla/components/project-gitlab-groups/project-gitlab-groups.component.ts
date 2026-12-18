@@ -112,11 +112,11 @@ export class ProjectGitlabGroupsComponent {
     this.projectEasycla
       .listGitlabGroups(this.projectUid())
       .pipe(
-        map((list) => list.groups.find((group) => isSameGitlabGroupPath(group.fullPath, fullPath)) ?? null),
-        catchError(() => of(null)),
+        map((list) => ({ listed: true, group: list.groups.find((group) => group.ownedByProject && isSameGitlabGroupPath(group.fullPath, fullPath)) ?? null })),
+        catchError(() => of({ listed: false, group: null })),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((group) => {
+      .subscribe(({ listed, group }) => {
         if (group) {
           this.connected(group);
           return;
@@ -124,7 +124,7 @@ export class ProjectGitlabGroupsComponent {
         this.adding.set(false);
         this.connectingPath.set(timedOut ? fullPath : null);
         this.addError.set(timedOut ? this.copy.stillConnecting : this.copy.addFailed);
-        this.retry();
+        if (listed) this.retry();
       });
   }
 
