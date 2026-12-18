@@ -54,8 +54,9 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use('/api/orgs', orgsRouter);
-  app.use((error: { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
-    res.sendStatus(error.status ?? 500);
+  app.use((error: { status?: number }, _req: Request, res: Response, next: NextFunction) => {
+    if (!error.status) return next(error);
+    res.sendStatus(error.status);
   });
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);
@@ -108,8 +109,8 @@ const call = (method: string, path: string) =>
 
 describe('governance counts', () => {
   it('counts each group independently and never serves the first caller’s counts after a seat refusal', async () => {
-    const seat = (uid: string, email: string, committee_category: string, project_uid: string) =>
-      ({ uid, email, committee_category, project_uid }) as CommitteeServiceOrgSeat;
+    const seat = (uid: string, email: string, committeeCategory: string, projectUid: string) =>
+      ({ uid, email, committee_category: committeeCategory, project_uid: projectUid }) as CommitteeServiceOrgSeat;
     const read = vi.spyOn(OrgLensBoardCommitteeService.prototype, 'fetchAllOrgSeats');
     try {
       read
