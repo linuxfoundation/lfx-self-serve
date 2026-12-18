@@ -32,13 +32,25 @@ const choice = (id: string, texts: string[], required = false): EventServiceForm
   required,
 });
 const text = (id: string, required = false): EventServiceFormQuestion => ({ id, text: id, type: 'OpenEndedTextOneLine', choices: [], required });
+// A consent, as the event service lists one: a MultiChoice question whose only choice is the agreement.
+const consent = (id: string, label: string, required = false, link?: string): EventServiceFormQuestion => ({
+  id,
+  text: label,
+  type: 'MultiChoice',
+  choices: [{ text: 'I agree' }],
+  required,
+  ...(link ? { link } : {}),
+});
 
 // The component keeps its state in protected members; the spec drives it the way the template does (through the form controls).
 interface Page {
   view: () => string;
   contactGroup: FormGroup;
   answersGroup: FormGroup;
+  consentGroup: FormGroup;
   ticketGroup: FormGroup;
+  questionViews: () => { question: EventServiceFormQuestion }[];
+  consentView: () => { links: { id: string; text: string; link: string }[]; invalid: boolean; errorText: string } | null;
   fieldErrors: () => Set<string>;
   fieldMessages: () => Record<string, string>;
   errorMessage: () => string | null;
@@ -402,6 +414,108 @@ describe('EventRegisterComponent', () => {
     expect(page.answersGroup.controls['q1'].value).toBe('typed'); // same type, still valid
     expect(page.answersGroup.controls['q2'].value).toBe(''); // type changed: starts empty
     expect(page.view()).toBe('form');
+  });
+
+  describe('one confirmation box for the required consents', () => {
+    const consentForm = (questions: EventServiceFormQuestion[] = []) =>
+      baseForm({
+        questions: [
+          consent('coc', 'Code of\r\nConduct', true, 'https://e.example/coc'),
+          text('q-company'),
+          consent('app', 'Event App\r\nConsent', true),
+          ...questions,
+        ],
+      });
+
+    it('shows the required consents as one box, with their https links; an optional one-choice question keeps its own checkbox', async () => {
+      const page = await open(consentForm([consent('news', 'Newsletter'), consent('bad', 'Photo release', true, 'javascript:alert(1)')]));
+
+      expect(page.questionViews().map((v) => v.question.id)).toEqual(['q-company', 'news']);
+      expect(page.consentView()).toEqual({
+        links: [{ id: 'coc', text: 'Code of Conduct', link: 'https://e.example/coc' }],
+        invalid: false,
+        errorText: "Please agree to the event's terms to register.",
+      });
+    });
+
+    it('requires the box before registering', async () => {
+      const page = await open(baseForm({ questions: [consent('app', 'Event App Consent', true)] }));
+
+      await page.submit();
+
+      http.expectNone(SUBMIT);
+      expect(page.fieldErrors().has('consent')).toBe(true);
+      expect(page.consentView()?.invalid).toBe(true);
+      expect(page.fieldErrors().has('app')).toBe(false);
+      expect(page.view()).toBe('form');
+    });
+
+    it('agrees to every required consent when the box is ticked, and leaves an optional one to its own checkbox', async () => {
+      const page = await open(consentForm([consent('news', 'Newsletter')]));
+      page.answersGroup.controls['q1'].setValue('Example');
+      page.consentGroup.controls['agree'].setValue(true);
+
+      const submit = page.submit();
+      await settle();
+      const request = http.expectOne(SUBMIT);
+      expect(request.request.body.answers).toEqual([
+        { question_id: 'coc', values: ['I agree'] },
+        { question_id: 'q-company', values: ['Example'] },
+        { question_id: 'app', values: ['I agree'] },
+      ]);
+      request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await submit;
+    });
+
+    it('shows no box on a form without a required consent', async () => {
+      const page = await open(
+        baseForm({ questions: [consent('news', 'Newsletter'), { ...consent('topics', 'Topics', true), choices: [{ text: 'A' }, { text: 'B' }] }] })
+      );
+
+      expect(page.consentView()).toBeNull();
+      expect(page.questionViews().map((v) => v.question.id)).toEqual(['news', 'topics']);
+    });
+
+    it('after form_changed keeps the box ticked while the consents are the same, and asks again when one changes, its link included', async () => {
+      const page = await open(consentForm());
+      page.consentGroup.controls['agree'].setValue(true);
+
+      const reload = async (form: EventServiceRegistrationForm) => {
+        const submit = page.submit();
+        await settle();
+        http.expectOne(SUBMIT).flush({ code: 'form_changed' }, { status: 409, statusText: 'Conflict' });
+        await submit;
+        await settle();
+        http.expectOne(SETUP).flush({ kind: 'form', form });
+        await settle();
+      };
+
+      await reload({ ...consentForm([text('q-new')]), form_revision: 'rev-2' });
+      expect(page.consentGroup.controls['agree'].value).toBe(true);
+
+      const moved = consentForm();
+      moved.questions[0] = { ...moved.questions[0], link: 'https://e.example/coc-2027' };
+      await reload({ ...moved, form_revision: 'rev-3' });
+      expect(page.consentGroup.controls['agree'].value).toBe(false);
+    });
+
+    it("after form_changed a consent that turns optional shows its own checkbox unticked, not the box's agreement", async () => {
+      const page = await open(consentForm());
+      page.consentGroup.controls['agree'].setValue(true);
+
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ code: 'form_changed' }, { status: 409, statusText: 'Conflict' });
+      await submit;
+      await settle();
+      const optional = consentForm();
+      optional.questions[2] = { ...optional.questions[2], required: false };
+      http.expectOne(SETUP).flush({ kind: 'form', form: { ...optional, form_revision: 'rev-2' } });
+      await settle();
+
+      expect(page.questionViews().map((v) => v.question.id)).toEqual(['q-company', 'app']);
+      expect(page.answersGroup.controls['q2_c0'].value).toBe(false);
+    });
   });
 
   describe('next_action from the service', () => {
