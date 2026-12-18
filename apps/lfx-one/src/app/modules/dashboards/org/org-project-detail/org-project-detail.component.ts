@@ -296,6 +296,11 @@ export class OrgProjectDetailComponent {
       development: this.hero()?.healthDevelopment ?? null,
     })
   );
+  // Appends the click action so assistive tech announces that the chip opens Insights in a new tab.
+  protected readonly heroHealthBadgeAriaLabel = computed(() => {
+    const label = this.heroHealthAriaLabel();
+    return this.hero()?.lfxInsightsUrl ? `${label} Opens LFX Insights in a new tab.` : label;
+  });
   protected readonly firstCommitLabel = computed(() => this.formatMonthYear(this.hero()?.firstCommit ?? null));
   protected readonly softwareValueLabel = computed(() => this.formatCompactUsd(this.hero()?.softwareValueUsd ?? null));
   protected readonly logoInitials = computed(() => this.initialsFor(this.hero()?.projectName ?? ''));
@@ -476,6 +481,13 @@ export class OrgProjectDetailComponent {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
+  }
+
+  /** Opens the project's LFX Insights page (health score details) in a new tab. */
+  protected openInsights(url: string | null): void {
+    if (url && typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
   }
 
   protected retryHero(): void {
