@@ -367,7 +367,9 @@
                   @let permission = getMemberPermissionInfo(row.data);
                   <lfx-tag
                     [value]="getMemberPermissionLabel(permission.level, permission.inherited)"
-                    [severity]="getMemberPermissionSeverity(permission.level)">
+                    [severity]="getMemberPermissionSeverity(permission.level)"
+                    [tooltip]="getMemberPermissionTooltip(permission)"
+                    data-testid="committee-members-permission-tag">
                   </lfx-tag>
                 } @else {
                   <span class="text-sm font-inter text-gray-400">—</span>

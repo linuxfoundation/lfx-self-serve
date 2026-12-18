@@ -12,6 +12,7 @@ import {
   QUERY_SERVICE_MAX_PAGE_SIZE,
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
   UUID_REGEX,
+  COMMITTEE_INVITE_CONCURRENCY,
 } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberStatus } from '@lfx-one/shared/enums';
 import {
@@ -21,6 +22,7 @@ import {
   CommitteeCreateData,
   CommitteeDocument,
   CommitteeInvite,
+  CommitteeInviteAccountReconcileResponse,
   CommitteeJoinApplication,
   CommitteeMember,
   CommitteeMemberBulkCreateResult,
@@ -1262,6 +1264,104 @@ export class CommitteeService {
       committee_uid: committeeId,
       invite_uid: inviteId,
     });
+  }
+
+  /**
+   * Revokes this group's pending invites that belong to the same LF account as a member the Add Member
+   * dialog just added under a different email (#7277). The caller must already have passed the committee
+   * write gate.
+   *
+   * Only invites in `inviteUids` that the query index still lists as `pending` for this committee are
+   * considered. Each member email and each candidate invite email resolves to an LFID through auth-service
+   * `email_to_username`, which matches only verified primary or linked addresses, and an invite is revoked
+   * only when its username exactly equals a member's. A directory miss is skipped; any other lookup error
+   * counts as `unresolved` and never revokes; a failed revoke counts as `failed`. Returns counts only.
+   */
+  public async reconcileAccountInvites(
+    req: Request,
+    committeeId: string,
+    memberEmails: string[],
+    inviteUids: string[]
+  ): Promise<CommitteeInviteAccountReconcileResponse> {
+    const result: CommitteeInviteAccountReconcileResponse = { revoked: 0, unresolved: 0, failed: 0 };
+    const requestedUids = new Set(inviteUids.map((uid) => uid.trim().toLowerCase()));
+    const invites = await this.getCommitteeInvites(req, committeeId);
+    const candidates = invites.filter(
+      (invite) =>
+        !!invite.uid &&
+        requestedUids.has(invite.uid.toLowerCase()) &&
+        invite.committee_uid === committeeId &&
+        (invite.status ?? '').toLowerCase() === 'pending' &&
+        !!invite.invitee_email?.trim()
+    );
+
+    logger.debug(req, 'reconcile_account_invites', 'Selected pending invites to check', {
+      committee_uid: committeeId,
+      requested: requestedUids.size,
+      candidates: candidates.length,
+    });
+
+    if (candidates.length === 0) {
+      return result;
+    }
+
+    const normalizedMemberEmails = [...new Set(memberEmails.map((email) => email.trim().toLowerCase()))];
+    const memberLookups = await settleInBatches(normalizedMemberEmails, COMMITTEE_INVITE_CONCURRENCY, (email) =>
+      this.projectService.resolveEmailToUsername(req, email)
+    );
+    const memberUsernames = new Set<string>();
+    memberLookups.forEach((lookup, index) => {
+      if (lookup.status === 'fulfilled') {
+        memberUsernames.add(lookup.value);
+      } else if (!(lookup.reason instanceof ResourceNotFoundError)) {
+        result.unresolved += 1;
+        logger.debug(req, 'reconcile_account_invites', 'Could not resolve an added member email', {
+          committee_uid: committeeId,
+          email: maskEmailForLogs(normalizedMemberEmails[index]),
+        });
+      }
+    });
+
+    if (memberUsernames.size === 0) {
+      return result;
+    }
+
+    const inviteLookups = await settleInBatches(candidates, COMMITTEE_INVITE_CONCURRENCY, (invite) =>
+      this.projectService.resolveEmailToUsername(req, invite.invitee_email)
+    );
+    const toRevoke: CommitteeInvite[] = [];
+    inviteLookups.forEach((lookup, index) => {
+      if (lookup.status === 'fulfilled') {
+        if (memberUsernames.has(lookup.value)) {
+          toRevoke.push(candidates[index]);
+        }
+      } else if (!(lookup.reason instanceof ResourceNotFoundError)) {
+        result.unresolved += 1;
+        logger.debug(req, 'reconcile_account_invites', 'Could not resolve a pending invite email', {
+          committee_uid: committeeId,
+          invite_uid: candidates[index].uid,
+          email: maskEmailForLogs(candidates[index].invitee_email),
+        });
+      }
+    });
+
+    const revokes = await settleInBatches(toRevoke, COMMITTEE_INVITE_CONCURRENCY, (invite) => this.revokeCommitteeInvite(req, committeeId, invite.uid));
+    revokes.forEach((revoke, index) => {
+      if (revoke.status === 'fulfilled') {
+        result.revoked += 1;
+      } else {
+        result.failed += 1;
+        logger.warning(req, 'reconcile_account_invites', 'Failed to revoke a pending invite for an added member', {
+          committee_uid: committeeId,
+          invite_uid: toRevoke[index].uid,
+          err: revoke.reason,
+        });
+      }
+    });
+
+    logger.info(req, 'reconcile_account_invites', 'Reconciled pending invites for added members', { committee_uid: committeeId, ...result });
+
+    return result;
   }
 
   // ── My Pending Invitations (invitee-facing) ───────────────────────────────

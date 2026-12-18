@@ -31,6 +31,7 @@ const {
   getEffectiveEmail,
   getEffectiveUsername,
   getUserInfoWithNameParts,
+  resolveEmailToUsername,
 } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
   addAccessToResources: vi.fn(),
@@ -53,6 +54,7 @@ const {
   getEffectiveEmail: vi.fn<() => string | null>(() => 'user@example.com'),
   getEffectiveUsername: vi.fn<() => string | null>(() => 'synthetic-reviewer'),
   getUserInfoWithNameParts: vi.fn(),
+  resolveEmailToUsername: vi.fn(),
 }));
 
 vi.mock('@lfx-one/shared/enums', () => ({
@@ -95,6 +97,8 @@ vi.mock('@lfx-one/shared/constants', async () => {
     // Mirrors packages/shared/src/constants/member-import.constants.ts; that module pulls in the mocked enums barrel.
     MEMBER_IMPORT_BULK_TIMEOUT_MS: 60_000,
     ACCESS_CHECK_BATCH_SIZE: 100,
+    // Mirrors packages/shared/src/constants/committees.constants.ts; that module pulls in the mocked enums barrel.
+    COMMITTEE_INVITE_CONCURRENCY: 5,
     // The real fetchAllQueryResources paginator reads its page cap from this barrel (#4964).
     QUERY_SERVICE_MAX_PAGES: apiConstants.QUERY_SERVICE_MAX_PAGES,
     QUERY_SERVICE_MAX_PAGE_SIZE: apiConstants.QUERY_SERVICE_MAX_PAGE_SIZE,
@@ -126,6 +130,7 @@ vi.mock('./project.service', () => ({
   ProjectService: class {
     public enrichWithProjectData = enrichWithProjectData;
     public getUserInfoWithNameParts = getUserInfoWithNameParts;
+    public resolveEmailToUsername = resolveEmailToUsername;
   },
 }));
 vi.mock('../helpers/query-service.helper', async () => {
@@ -2605,5 +2610,144 @@ describe('CommitteeService.lookupMemberAccountByEmail (#7229)', () => {
     const logged = JSON.stringify(vi.mocked(logger.debug).mock.calls);
     expect(logged).toContain('[masked]@acme-motors.example');
     expect(logged).not.toContain(EMAIL);
+  });
+});
+
+describe('CommitteeService.reconcileAccountInvites (#7277)', () => {
+  const COMMITTEE_UID = 'committee-a';
+  const MEMBER_EMAIL = 'ada@acme-motors.example';
+  const ALT_EMAIL = 'ada.alt@acme-motors.example';
+  const OTHER_EMAIL = 'grace@acme-motors.example';
+  const UNVERIFIED_EMAIL = 'unverified@acme-motors.example';
+  const DOWN_EMAIL = 'down@acme-motors.example';
+
+  /** Directory stub: maps each verified address to its LFID; anything else is an explicit miss. */
+  const DIRECTORY: Record<string, string> = { [MEMBER_EMAIL]: 'ada-lovelace', [ALT_EMAIL]: 'ada-lovelace', [OTHER_EMAIL]: 'grace-hopper' };
+
+  function invite(uid: string, email: string, overrides: Partial<CommitteeInvite> = {}): CommitteeInvite {
+    return { uid, committee_uid: COMMITTEE_UID, invitee_email: email, status: 'pending', created_at: '2026-01-01T00:00:00Z', ...overrides } as CommitteeInvite;
+  }
+
+  /** Answers the invites query with `invites`, then the revoke DELETEs with `revoke`. */
+  function mockUpstream(invites: CommitteeInvite[], revoke: (path: string) => Promise<void> = () => Promise.resolve()): void {
+    proxyRequest.mockImplementation((_req: unknown, _service: string, path: string, method: string) => {
+      if (method === 'DELETE') return revoke(path);
+      return Promise.resolve({ resources: invites.map((data) => ({ data })) });
+    });
+  }
+
+  const revokedPaths = (): string[] => proxyRequest.mock.calls.filter((call) => call[3] === 'DELETE').map((call) => call[2] as string);
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    resolveEmailToUsername.mockReset().mockImplementation((_req: unknown, email: string) => {
+      if (email === DOWN_EMAIL)
+        return Promise.reject(new MicroserviceError('The directory lookup could not be completed. Please try again.', 503, 'SERVICE_UNAVAILABLE'));
+      const username = DIRECTORY[email];
+      return username ? Promise.resolve(username) : Promise.reject(new ResourceNotFoundError('User', '[masked]@acme-motors.example'));
+    });
+    vi.mocked(logger.debug).mockClear();
+    vi.mocked(logger.info).mockClear();
+    vi.mocked(logger.warning).mockClear();
+  });
+
+  it('revokes a pending invite sent to another verified email of the same LF account', async () => {
+    mockUpstream([invite('invite-alt', ALT_EMAIL)]);
+
+    const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-alt']);
+
+    expect(result).toEqual({ revoked: 1, unresolved: 0, failed: 0 });
+    expect(revokedPaths()).toEqual([`/committees/${COMMITTEE_UID}/invites/invite-alt`]);
+  });
+
+  it('keeps an invite that belongs to a different account', async () => {
+    mockUpstream([invite('invite-other', OTHER_EMAIL)]);
+
+    const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-other']);
+
+    expect(result).toEqual({ revoked: 0, unresolved: 0, failed: 0 });
+    expect(revokedPaths()).toEqual([]);
+  });
+
+  it('keeps an invite whose email has no verified account (directory miss)', async () => {
+    mockUpstream([invite('invite-unverified', UNVERIFIED_EMAIL)]);
+
+    const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-unverified']);
+
+    expect(result).toEqual({ revoked: 0, unresolved: 0, failed: 0 });
+    expect(revokedPaths()).toEqual([]);
+  });
+
+  it('returns zeros without checking invites when no added member resolves to an account', async () => {
+    mockUpstream([invite('invite-alt', ALT_EMAIL)]);
+
+    const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [UNVERIFIED_EMAIL], ['invite-alt']);
+
+    expect(result).toEqual({ revoked: 0, unresolved: 0, failed: 0 });
+    expect(resolveEmailToUsername).toHaveBeenCalledTimes(1);
+    expect(revokedPaths()).toEqual([]);
+  });
+
+  it('counts a directory outage on an invite email as unresolved and keeps the invite', async () => {
+    mockUpstream([invite('invite-down', DOWN_EMAIL), invite('invite-alt', ALT_EMAIL)]);
+
+    const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-down', 'invite-alt']);
+
+    expect(result).toEqual({ revoked: 1, unresolved: 1, failed: 0 });
+    expect(revokedPaths()).toEqual([`/committees/${COMMITTEE_UID}/invites/invite-alt`]);
+  });
+
+  it('counts a directory outage on a member email as unresolved', async () => {
+    mockUpstream([invite('invite-alt', ALT_EMAIL)]);
+
+    const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [DOWN_EMAIL, MEMBER_EMAIL], ['invite-alt']);
+
+    expect(result).toEqual({ revoked: 1, unresolved: 1, failed: 0 });
+  });
+
+  it('counts a failed revoke as failed', async () => {
+    mockUpstream([invite('invite-alt', ALT_EMAIL)], () => Promise.reject(new MicroserviceError('invite has already been processed', 409, 'CONFLICT')));
+
+    const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-alt']);
+
+    expect(result).toEqual({ revoked: 0, unresolved: 0, failed: 1 });
+  });
+
+  it('ignores invites that were not requested, are no longer pending or belong to another committee', async () => {
+    mockUpstream([
+      invite('invite-unrequested', ALT_EMAIL),
+      invite('invite-revoked', ALT_EMAIL, { status: 'revoked' }),
+      invite('invite-elsewhere', ALT_EMAIL, { committee_uid: 'committee-b' }),
+      invite('invite-alt', ALT_EMAIL, { status: 'PENDING' as CommitteeInvite['status'] }),
+    ]);
+
+    const result = await new CommitteeService().reconcileAccountInvites(
+      req,
+      COMMITTEE_UID,
+      [MEMBER_EMAIL],
+      ['invite-revoked', 'invite-elsewhere', 'invite-alt']
+    );
+
+    expect(result).toEqual({ revoked: 1, unresolved: 0, failed: 0 });
+    expect(revokedPaths()).toEqual([`/committees/${COMMITTEE_UID}/invites/invite-alt`]);
+  });
+
+  it('makes no directory lookup when no requested invite is still pending', async () => {
+    mockUpstream([invite('invite-alt', ALT_EMAIL, { status: 'accepted' })]);
+
+    const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-alt']);
+
+    expect(result).toEqual({ revoked: 0, unresolved: 0, failed: 0 });
+    expect(resolveEmailToUsername).not.toHaveBeenCalled();
+  });
+
+  it('logs only masked addresses', async () => {
+    mockUpstream([invite('invite-down', DOWN_EMAIL)]);
+
+    await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-down']);
+
+    const logged = JSON.stringify([vi.mocked(logger.debug).mock.calls, vi.mocked(logger.info).mock.calls, vi.mocked(logger.warning).mock.calls]);
+    expect(logged).toContain('[masked]@acme-motors.example');
+    for (const email of [MEMBER_EMAIL, DOWN_EMAIL]) expect(logged).not.toContain(email);
   });
 });

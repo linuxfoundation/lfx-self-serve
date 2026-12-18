@@ -1075,3 +1075,31 @@ export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX = 30;
  * (same pattern as `FORMATION_PEOPLE_ENRICHMENT_BUDGET_MS`).
  */
 export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS = 4000;
+
+/**
+ * Per-list cap for the Add Member dialog's invite account reconcile (#7277): `member_emails` and
+ * `invite_uids` each hold at most this many entries. Every entry is one auth-service `email_to_username`
+ * lookup, so the cap bounds the Auth0 Management API spend of one call.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS = 100;
+
+/**
+ * Wall-clock budget for one invite account reconcile call (#7277). Past it the dialog stops waiting, warns that
+ * it couldn't check every pending invitation and closes; the members are already added.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS = 15000;
+
+/**
+ * Per-user budget for `POST /api/committees/:id/invites/account-reconcile` (#7277). One call fans out to
+ * several directory lookups, so it has its own, smaller limit than the single-email account lookup.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX = 10;
+
+/**
+ * Tooltip on the Members tab's "Manager (inherited)" and "Reviewer (inherited)" tags (#7277). The permission
+ * comes from the project or foundation permissions (`inherited_writers` / `inherited_auditors`), not from
+ * group membership, so the copy says adding someone to the group did not grant it.
+ */
+export const COMMITTEE_INHERITED_PERMISSION_TOOLTIP =
+  "Comes from this person's project or foundation permissions. Adding someone to a group doesn't grant a permission.";

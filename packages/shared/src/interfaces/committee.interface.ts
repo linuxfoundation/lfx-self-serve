@@ -441,6 +441,31 @@ export interface CommitteeMemberAccountLookupResponse {
 }
 
 /**
+ * Body of `POST /api/committees/:id/invites/account-reconcile` (#7277). After a direct add, the Add Member
+ * dialog sends the emails it added and the pending invites whose email matched none of the submitted
+ * members, so the server can revoke invites that belong to the same LF account under another verified email.
+ */
+export interface CommitteeInviteAccountReconcileRequest {
+  /** Emails of the members the dialog just added (successful adds only). */
+  member_emails: string[];
+  /** UIDs of this group's pending invites whose email matched none of the submitted members. */
+  invite_uids: string[];
+}
+
+/**
+ * Response of `POST /api/committees/:id/invites/account-reconcile` (#7277). Counts only: it never names an
+ * email address or username, so a manager learns no address linked to an account.
+ */
+export interface CommitteeInviteAccountReconcileResponse {
+  /** Invites revoked because they belong to the same LF account as an added member. */
+  revoked: number;
+  /** Lookups the directory could not answer (outage or unusable reply); those invites are kept. */
+  unresolved: number;
+  /** Matching invites whose upstream revoke failed; those invites are kept. */
+  failed: number;
+}
+
+/**
  * Parsed valid invite emails partitioned by what the add-member submit will do with each.
  */
 export interface CategorizedCommitteeEmails {

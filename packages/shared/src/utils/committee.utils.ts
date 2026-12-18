@@ -38,6 +38,7 @@ import type { StatCardItem } from '../interfaces/stat-card.interface';
 import {
   CATEGORY_BEHAVIORAL_CLASS,
   COMMITTEE_CATEGORIES,
+  COMMITTEE_INHERITED_PERMISSION_TOOLTIP,
   COMMITTEE_SETTINGS_FEATURES,
   FILTERED_COMMITTEE_CATEGORIES,
   FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL,
@@ -433,6 +434,15 @@ export function getCommitteeMemberPermissionLabel(permission: CommitteePermissio
   if (permission === 'manage') return `Manager${suffix}`;
   if (permission === 'review') return `Reviewer${suffix}`;
   return 'Member';
+}
+
+/**
+ * Members table tooltip for a roster permission (#7277): the inherited-permission explanation for an
+ * inherited Manager or Reviewer, and `''` (no tooltip, so the tag stays unfocusable) for a direct role
+ * or a plain member.
+ */
+export function getCommitteeMemberPermissionTooltip(info: CommitteeMemberPermissionInfo): string {
+  return info.inherited ? COMMITTEE_INHERITED_PERMISSION_TOOLTIP : '';
 }
 
 // ── Members table sorting (#6987) ───────────────────────────────────────────

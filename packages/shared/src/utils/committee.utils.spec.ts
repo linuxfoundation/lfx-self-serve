@@ -23,7 +23,7 @@ import type {
   CreateCommitteeMemberRequest,
   GroupsEngagementStats,
 } from '../interfaces';
-import { FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL, SSO_GROUP_NAME_PENDING_LABEL } from '../constants/committees.constants';
+import { COMMITTEE_INHERITED_PERMISSION_TOOLTIP, FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL, SSO_GROUP_NAME_PENDING_LABEL } from '../constants/committees.constants';
 import { CommitteeMemberRole } from '../enums/committee-member.enum';
 import {
   buildCommitteeCreateQueryParams,
@@ -39,6 +39,7 @@ import {
   countVotingReps,
   getCommitteeMailingListLink,
   getCommitteeMemberPermissionLabel,
+  getCommitteeMemberPermissionTooltip,
   getEditableCommitteeCategories,
   getGroupChannels,
   getGroupCommands,
@@ -1032,6 +1033,23 @@ describe('getCommitteeMemberPermissionLabel', () => {
     ['member', true, 'Member'],
   ] as const)('labels %s (inherited: %s) as %s', (level, inherited, expected) => {
     expect(getCommitteeMemberPermissionLabel(level, inherited)).toBe(expected);
+  });
+});
+
+describe('getCommitteeMemberPermissionTooltip', () => {
+  it.each([
+    ['manage', true, COMMITTEE_INHERITED_PERMISSION_TOOLTIP],
+    ['review', true, COMMITTEE_INHERITED_PERMISSION_TOOLTIP],
+    ['manage', false, ''],
+    ['review', false, ''],
+    ['member', false, ''],
+  ] as const)('explains %s (inherited: %s) with %j', (level, inherited, expected) => {
+    expect(getCommitteeMemberPermissionTooltip({ level, inherited })).toBe(expected);
+  });
+
+  it('explains that the permission comes from the project or foundation, not the group', () => {
+    expect(COMMITTEE_INHERITED_PERMISSION_TOOLTIP).toContain('project or foundation permissions');
+    expect(COMMITTEE_INHERITED_PERMISSION_TOOLTIP).toContain("doesn't grant a permission");
   });
 });
 
