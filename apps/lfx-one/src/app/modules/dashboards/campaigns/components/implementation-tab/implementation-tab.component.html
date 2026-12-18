@@ -6701,18 +6701,16 @@
             }
           </div>
 
-          <!-- Targeting, all AI-recommended from the brief. Rendered read-only so the operator can
-               REVIEW what will dispatch; editing them is a separate change. -->
-          @if (redditSentGeoTargets().length > 0) {
-            <div class="mb-4">
-              <label class="mb-2 block text-xs font-medium text-gray-700">Geo Targets</label>
-              <div class="flex flex-wrap gap-2">
-                @for (geo of redditSentGeoTargets(); track geo) {
-                  <span class="inline-flex items-center rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">{{ geo }}</span>
-                }
-              </div>
-            </div>
-          }
+          <!-- Target countries (#7423): editable, seeded from the brief's recommended countries, else the form's country.
+               Listed before the sub-country rule; a country a location replaces is marked and not sent (`redditSentGeoTargets`). -->
+          <div class="mb-4">
+            <lfx-reddit-geo-targets
+              [geoTargets]="redditEffectiveGeoTargets()"
+              (geoTargetsChange)="onRedditGeoTargetsChange($event)"
+              [sent]="redditSentGeoTargets()"
+              [locationsSent]="redditLocationsSent()"
+              [excluded]="redditTargetingExclusions().excludedGeoTargets" />
+          </div>
 
           <!-- Regions, cities and DMAs (#6108 row 7): only while this deployment sends them
                (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO); each one replaces its country in the geo targets above. -->
