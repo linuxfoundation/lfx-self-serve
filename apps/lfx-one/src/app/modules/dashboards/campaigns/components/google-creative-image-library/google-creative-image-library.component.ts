@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, inject, input, output, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, inject, input, OnInit, output, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { FileUploadComponent } from '@components/file-upload/file-upload.component';
@@ -34,7 +34,7 @@ import { GOOGLE_IMAGE_CROP_CANVAS } from './google-image-crop.browser';
   imports: [ReactiveFormsModule, ButtonComponent, FileUploadComponent, RadioButtonComponent, SelectComponent],
   templateUrl: './google-creative-image-library.component.html',
 })
-export class GoogleCreativeImageLibraryComponent {
+export class GoogleCreativeImageLibraryComponent implements OnInit {
   // === Private Injections / Queries ===
   private readonly document = inject(DOCUMENT);
   private readonly canvas = inject(GOOGLE_IMAGE_CROP_CANVAS);
@@ -100,6 +100,15 @@ export class GoogleCreativeImageLibraryComponent {
       this.destroyed = true;
       this.closeCrop();
     });
+  }
+
+  /**
+   * Clear any pending mark the host holds for this slot. A control destroyed with its crop open cannot
+   * emit, so the mark it set outlives it; a control mounted for the same slot again (the section
+   * ticked again, or its format chosen again) has no crop, and says so before the hold can bite.
+   */
+  public ngOnInit(): void {
+    this.cropPending.emit(false);
   }
 
   // === Protected Methods ===
@@ -211,7 +220,7 @@ export class GoogleCreativeImageLibraryComponent {
     this.cropChoices.set(
       options.map((option) => ({
         ...option,
-        preview: this.canvas.drawCrop(this.document, bitmap, option.rect, GOOGLE_CREATIVE_CROP_PREVIEW_EDGE).toDataURL('image/jpeg', 0.8),
+        preview: this.canvas.drawCrop(this.document, bitmap, option.rect, GOOGLE_CREATIVE_CROP_PREVIEW_EDGE).toDataURL('image/png'),
       }))
     );
     this.cropForm.controls.target.setValue(options[0].target.key);

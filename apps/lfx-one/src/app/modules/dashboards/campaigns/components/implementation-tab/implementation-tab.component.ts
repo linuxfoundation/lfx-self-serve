@@ -8108,6 +8108,8 @@ export class ImplementationTabComponent implements OnInit {
   /** A slot's library control opened or closed a crop (#7459). */
   protected onGoogleImageCropPending(slotKey: string, pending: boolean): void {
     this.googleImageCropPending.update((keys) => {
+      // A mounting control reports `false` for a slot that holds no mark: leave the set as it is.
+      if (keys.has(slotKey) === pending) return keys;
       const next = new Set(keys);
       if (pending) next.add(slotKey);
       else next.delete(slotKey);

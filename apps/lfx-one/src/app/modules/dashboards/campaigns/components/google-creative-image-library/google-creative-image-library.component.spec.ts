@@ -118,6 +118,13 @@ describe('GoogleCreativeImageLibraryComponent', () => {
       return file;
     };
 
+    it('clears a pending mark left by an earlier control for the same slot when it mounts', () => {
+      const pending: boolean[] = [];
+      fixture.componentInstance.cropPending.subscribe((p) => pending.push(p));
+      render(dgView);
+      expect(pending).toEqual([false]);
+    });
+
     it('offers a misfit 1920x1080 file as a crop with previews, and emits the chosen crop for its slot', async () => {
       render(dgView);
       const uploads: File[] = [];
