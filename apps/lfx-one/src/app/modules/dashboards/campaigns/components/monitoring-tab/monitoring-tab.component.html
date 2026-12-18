@@ -92,24 +92,26 @@
   -->
   <div role="status" aria-live="polite" class="sr-only" data-testid="monitoring-ad-panel-live">{{ adPanelAnnouncement() }}</div>
 
+  <!-- The read window, for every platform's panel: each platform's read sends selectedDays() (#7412). -->
+  <div class="flex items-center gap-2" data-testid="monitoring-date-range">
+    @for (days of dateRangeOptions; track days) {
+      <button
+        type="button"
+        (click)="setDateRange(days)"
+        [class]="
+          selectedDays() === days
+            ? 'rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white'
+            : 'rounded-md bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-200'
+        "
+        [attr.data-testid]="'monitoring-range-' + days">
+        {{ days }}d
+      </button>
+    }
+  </div>
+
   @if (selectedPlatform() === 'google') {
     <!-- Controls -->
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-2" data-testid="monitoring-date-range">
-        @for (days of dateRangeOptions; track days) {
-          <button
-            type="button"
-            (click)="setDateRange(days)"
-            [class]="
-              selectedDays() === days
-                ? 'rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white'
-                : 'rounded-md bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-200'
-            "
-            [attr.data-testid]="'monitoring-range-' + days">
-            {{ days }}d
-          </button>
-        }
-      </div>
+    <div class="flex items-center justify-end">
       <div class="flex items-center gap-3">
         @if (pulledAt()) {
           <span class="text-xs text-gray-400" data-testid="monitoring-pulled-at">Last pulled: {{ pulledAt() }}</span>
@@ -943,6 +945,8 @@
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Impr.</th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Clicks</th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">CTR</th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500"><abbr title="Cost per click">CPC</abbr></th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500"><abbr title="Cost per 1,000 impressions">CPM</abbr></th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
                 @if (panel === 'linkedin') {
                   <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Creatives</th>
@@ -990,6 +994,8 @@
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.impressions.className">{{ row.impressions.text }}</td>
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.clicks.className">{{ row.clicks.text }}</td>
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.ctr.className">{{ row.ctr.text }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.cpc.className" [attr.data-testid]="panel + '-campaign-cpc'">{{ row.cpc.text }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.cpm.className" [attr.data-testid]="panel + '-campaign-cpm'">{{ row.cpm.text }}</td>
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.conversions.className" [attr.data-testid]="panel + '-campaign-conversions'">
                     {{ row.conversions.text }}
                   </td>

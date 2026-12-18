@@ -1586,6 +1586,17 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('meta-kpi-spend')).toBe('$100.00');
       expect(el('meta-currency-note')).toBeNull();
     });
+
+    it.each([
+      ['legacy dollars', { viaCampaignService: false, platforms: {} }, ['$1.11', '$11.11']],
+      ["a connection's unnamed currency", allConnected, ['—', '—']],
+    ] as const)('prints CPC and CPM for %s (#7412)', async (_case, connections, expected) => {
+      await setup(connections);
+      service['getMetaMonitorData'].mockReturnValue(of(euroAccount));
+      select('meta');
+
+      expect([text('meta-campaign-cpc'), text('meta-campaign-cpm')]).toEqual(expected);
+    });
   });
 
   describe('Microsoft Ads (report-backed)', () => {
@@ -1936,6 +1947,16 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
   });
 
   describe('date-range change', () => {
+    it('shows the range buttons on a non-Google panel and re-reads that panel with the picked window (#7412)', async () => {
+      await setup(allConnected);
+      select('meta');
+
+      (el('monitoring-range-7') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(service['getMetaMonitorData'].mock.lastCall?.[2]).toBe(7);
+    });
+
     it.each([
       ['hubspot', 'getHubSpotMonitorData', 'hubspot-email-table', 'hubspot-loading'],
       ['microsoft', 'getMicrosoftMonitorData', 'microsoft-campaign-table', 'microsoft-loading'],

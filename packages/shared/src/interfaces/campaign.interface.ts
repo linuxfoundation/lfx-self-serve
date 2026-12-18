@@ -9110,6 +9110,9 @@ export interface AccountMonitorCampaignRowView {
   impressions: MonitorCellView;
   clicks: MonitorCellView;
   ctr: MonitorCellView;
+  /** Cost per click and per thousand impressions (`campaignMonitorCostRates`); a dash when not computable. */
+  cpc: MonitorCellView;
+  cpm: MonitorCellView;
   conversions: MonitorCellView;
   /** LinkedIn only: the creative count, or "Not read". Null on every other platform. */
   creatives: MonitorCellView | null;

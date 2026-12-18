@@ -30,6 +30,7 @@ import {
   campaignMonitorGoogleAccountNote,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
+  campaignMonitorCostRates,
   buildGoogleKeywordCsvRows,
   buildGoogleMonitorCampaignCsvRows,
   campaignMonitorSystemAccountNote,
@@ -1153,6 +1154,7 @@ export class MonitoringTabComponent implements OnInit {
             currency: this.namedCurrencyFormat(data.currency) ?? ((n) => this.formatAccountAmount(n)),
             pct: (n) => this.formatPct(n),
             statusBadges: false,
+            rate: this.namedCurrencyFormat(data.currency),
           })
         : null;
     });
@@ -1178,6 +1180,8 @@ export class MonitoringTabComponent implements OnInit {
           currency: this.linkedInNamedCurrencyFormat() ?? unnamed,
           pct: (n) => this.formatLinkedInPct(n),
           statusBadges: true,
+          // CPC/CPM keep their cents; a connection's unnamed currency is unknown, so its rates are dashes.
+          rate: this.linkedInAmountsInAccountCurrency() ? this.namedCurrencyFormat(data.currency) : this.standardFormats.currency,
         },
         (camp: LinkedInCampaignMetrics) => ({
           title: camp.eventName,
@@ -1198,7 +1202,7 @@ export class MonitoringTabComponent implements OnInit {
       // In the account's currency when campaign-service names it (only its path can); otherwise the
       // `$` the panel has always shown.
       const currency = this.namedCurrencyFormat(data.currency) ?? this.standardFormats.currency;
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true });
+      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate: currency });
     });
   }
 
@@ -1212,7 +1216,9 @@ export class MonitoringTabComponent implements OnInit {
       // currency-neutral, as Microsoft/X are, with the panel stating the unit once.
       const unnamed = this.metaAmountsInAccountCurrency() ? (n: number): string => this.formatAccountAmount(n) : this.standardFormats.currency;
       const currency = this.metaNamedCurrencyFormat() ?? unnamed;
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true });
+      // A connection's unnamed currency is unknown, so its CPC/CPM are dashes.
+      const rate = this.metaAmountsInAccountCurrency() ? this.metaNamedCurrencyFormat() : this.standardFormats.currency;
+      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate });
     });
   }
 
@@ -1347,12 +1353,13 @@ export class MonitoringTabComponent implements OnInit {
    * render the same conventions — "Couldn't read" rows dashed, "Unknown" pacing, "Not measured"
    * conversions. `formats` carries what differs per panel: the currency formatter (the account's
    * named currency when campaign-service names one, else the panel's unnamed format — LinkedIn's
-   * in whole units) and LinkedIn's own percentage formatter.
+   * in whole units) and LinkedIn's own percentage formatter. `rate` prints CPC and CPM: null when the
+   * amounts' currency is unknown, so both read as a dash.
    */
   private buildAccountPanelView<T extends RedditCampaignMetrics | LinkedInCampaignMetrics | MetaCampaignMetrics>(
     campaigns: readonly T[] | null | undefined,
     totals: RedditAccountTotals | null | undefined,
-    formats: { currency: (n: number) => string; pct: (n: number) => string; statusBadges: boolean },
+    formats: { currency: (n: number) => string; pct: (n: number) => string; statusBadges: boolean; rate: ((n: number) => string) | null },
     extendRow?: (camp: T) => Partial<AccountMonitorCampaignRowView>
   ): AccountMonitorPanelView {
     const kpis: AccountMonitorKpisView | null = totals
@@ -1393,7 +1400,18 @@ export class MonitoringTabComponent implements OnInit {
       // Metrics that could not be read are not zeros: every metric cell is a dash.
       const extension = extendRow?.(camp) ?? {};
       if (camp.fetchFailed) {
-        return { ...base, spend: unread, pacing: unread, impressions: unread, clicks: unread, ctr: unread, conversions: unread, ...extension };
+        return {
+          ...base,
+          spend: unread,
+          pacing: unread,
+          impressions: unread,
+          clicks: unread,
+          ctr: unread,
+          cpc: unread,
+          cpm: unread,
+          conversions: unread,
+          ...extension,
+        };
       }
       const pacing: MonitorCellView =
         camp.pacingUnknown || !camp.pacingLabel
@@ -1406,6 +1424,7 @@ export class MonitoringTabComponent implements OnInit {
         impressions: measured(this.formatNumber(camp.impressions)),
         clicks: measured(this.formatNumber(camp.clicks)),
         ctr: measured(formats.pct(camp.ctr)),
+        ...campaignMonitorCostRates(camp.spend, camp.clicks, camp.impressions, formats.rate),
         conversions: camp.conversionsMeasured === false ? { text: 'Not measured', className: 'text-gray-500' } : measured(String(camp.conversions)),
         ...extension,
       };
