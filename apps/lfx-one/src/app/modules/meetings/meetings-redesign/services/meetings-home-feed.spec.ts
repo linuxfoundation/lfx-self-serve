@@ -218,6 +218,21 @@ describe('MeetingsHomeFeed', () => {
     expect(feed.showsProject()).toBe(true);
   });
 
+  it('names the project when past pages span projects, and forgets them on another project', async () => {
+    meetingService.getRollupFilterOptions.mockReturnValue(of({ projects: [], groups: [], complete: false }));
+    meetingService.getProjectPastMeetingsForHome.mockReturnValueOnce(of({ meetings: [{ ...ended('m-1:1'), project_uid: 'project-1' }] }));
+    meetingService.getProjectPastMeetingsForHome.mockReturnValueOnce(of({ meetings: [{ ...ended('m-3:1'), project_uid: 'project-3' }] }));
+    const feed = inject();
+
+    await firstValueFrom(feed.past('', MEETINGS_HOME_NO_PAST_FILTERS));
+    expect(feed.showsProject()).toBe(false);
+    await firstValueFrom(feed.past('', MEETINGS_HOME_NO_PAST_FILTERS, 'next'));
+    expect(feed.showsProject()).toBe(true);
+
+    projectUid.set('project-9');
+    expect(feed.showsProject()).toBe(false);
+  });
+
   it('leaves meetings still running out of the past feed', async () => {
     const feed = inject();
 

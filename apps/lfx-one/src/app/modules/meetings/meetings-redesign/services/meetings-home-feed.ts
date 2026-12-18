@@ -87,17 +87,20 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
   public readonly scope = 'project';
   /** Projects in the active tree, from its roll-up filter options; 0 until they load or when they fail. */
   private readonly treeSize = signal(0);
-  /** Projects on the loaded upcoming meetings, so a failed roll-up still shows sub-project names. */
-  private readonly rowProjects = signal(0);
+  /** Projects on the loaded upcoming and past meetings of one feed key, so a failed roll-up still shows sub-project names. */
+  private readonly rowProjects = signal<{ key: string; uids: ReadonlySet<string> }>({ key: '', uids: new Set() });
   /** Rows name their project on a foundation, or on a project with sub-projects. */
-  public readonly showsProject: Signal<boolean> = computed(() => this.projectContext.isFoundationContext() || this.treeSize() > 1 || this.rowProjects() > 1);
+  public readonly showsProject: Signal<boolean> = computed(() => {
+    const seen = this.rowProjects();
+    return this.projectContext.isFoundationContext() || this.treeSize() > 1 || (seen.key === this.key() && seen.uids.size > 1);
+  });
   public readonly pagedPast = true;
   public readonly upcomingRefresh$: Observable<void> = this.userService.meetingsRefresh$;
   public readonly pastRefresh$: Observable<void> = this.userService.pastMeetingsRefresh$;
 
   public upcoming(): Observable<Meeting[]> {
     return this.followRefresh(this.upcomingRefresh$, (projectUid, options) => this.meetingService.getProjectMeetingsForHome(projectUid, options), []).pipe(
-      tap((meetings) => this.rowProjects.set(new Set(meetings.map((meeting) => meeting.project_uid)).size))
+      tap((meetings) => this.noteProjects(meetings))
     );
   }
 
@@ -105,9 +108,10 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
     const projectUid = this.projectContext.activeContextUid();
     if (!projectUid) return of({ meetings: [] });
     const clauses = filters.meetingType ? [`meeting_type:${filters.meetingType}`] : [];
-    return this.meetingService
-      .getProjectPastMeetingsForHome(projectUid, search, pageToken, undefined, this.pastScopeOptions(filters), clauses)
-      .pipe(map((page) => ({ ...page, meetings: endedPastMeetings(page.meetings) })));
+    return this.meetingService.getProjectPastMeetingsForHome(projectUid, search, pageToken, undefined, this.pastScopeOptions(filters), clauses).pipe(
+      map((page) => ({ ...page, meetings: endedPastMeetings(page.meetings) })),
+      tap((page) => this.noteProjects(page.meetings))
+    );
   }
 
   // shortcut: the project lens has no Last meeting card, so nothing loads. revisit: when its right column shows one.
@@ -131,6 +135,13 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
   /** The roll-up query, narrowed to the picked project, group and group type. */
   private pastScopeOptions({ projectUid, committeeUid, groupType }: MeetingsHomePastFilters): MeetingProjectQueryOptions {
     return { includeSubProjects: true, ...(projectUid && { projectUids: [projectUid] }), committeeUid, groupType };
+  }
+
+  /** Adds the meetings' projects to those seen under the current feed key, starting afresh when the key changed. */
+  private noteProjects(meetings: Pick<Meeting, 'project_uid'>[]): void {
+    const key = this.key();
+    const uids = meetings.map((meeting) => meeting.project_uid).filter((uid): uid is string => !!uid);
+    this.rowProjects.update((seen) => ({ key, uids: new Set([...(seen.key === key ? seen.uids : []), ...uids]) }));
   }
 
   /** Loads now and again on every refresh, as the user feed's shared streams do. */
