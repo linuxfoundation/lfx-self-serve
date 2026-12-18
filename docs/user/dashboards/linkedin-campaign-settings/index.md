@@ -1,6 +1,6 @@
 ---
 title: LinkedIn budget, targeting and ad variants
-description: Set a LinkedIn budget and an optional daily cap beside a lifetime budget, search for the locations a LinkedIn campaign targets, see and narrow what a LinkedIn targeting profile targets, edit each ad variant's intro text, headline, name and description, add or remove variants, and give each variant its own image on the Campaigns page's Implement tab.
+description: Set a LinkedIn budget and an optional daily cap beside a lifetime budget, search for the locations a LinkedIn campaign targets, see and narrow what a LinkedIn targeting profile targets, edit each ad variant's intro text, headline, name and description, add or remove variants, give each variant its own image on the Campaigns page's Implement tab, and change a live campaign's targeting on the Optimize tab.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -29,8 +29,9 @@ tags:
     description,
     images,
     implement,
+    optimize,
   ]
-last_updated: 2026-12-15
+last_updated: 2026-12-18
 intercom_collection: Dashboards
 ---
 
@@ -182,3 +183,16 @@ When targeting changes are available on your deployment, each group and skill ha
 Your removals are kept when you switch to another tab and back on the same event. Generating a brief for another event starts from the full profile.
 
 If targeting changes aren't available, the lists are shown without remove buttons. **Create** stays disabled while removals you made earlier can't be sent: "LinkedIn Ads: targeting changes are not available right now. Reset the targeting profile." If the profile's details didn't load, the section says so, and **Create** stays disabled while you hold removals until you reload the page or select **Reset to profile**.
+
+## Change targeting after launch
+
+Once a LinkedIn campaign is live, you can change who it targets from the **Optimize** tab, where your deployment sends custom LinkedIn targeting.
+
+1. On **Optimize**, find the LinkedIn campaign in the campaign list and select **Change targeting**.
+2. Build the audience with the same editor as custom targeting at create: add clauses (people must match every clause, and any value within one), add exclusions, and pick ad segments if you are in global marketing ops.
+3. Under **Locations**, search for and add each country, region or city the campaign should target. At least one is required.
+4. Select **Save targeting**.
+
+The change replaces the campaign's whole audience on LinkedIn: every clause, exclusion and location in the panel, and nothing else. It does not start from the campaign's current targeting, so add everything the campaign should keep. After a save, reopening the panel in the same session starts from what you saved. Status, budget and bid are not changed, and the campaign keeps its language: if no clause names an interface language, LinkedIn keeps English (US). With all 10 clauses used, one must name an interface language.
+
+**Change targeting** is unavailable, with the reason beside it, for a campaign that is not created on LinkedIn yet, one that was adopted, or one that was removed. Change those in LinkedIn Campaign Manager. If the change can't be confirmed, the panel says it may have been applied: check the targeting in LinkedIn Campaign Manager before you try again. If someone else changed the campaign while you were viewing it, refresh the campaign list and make the change again.
