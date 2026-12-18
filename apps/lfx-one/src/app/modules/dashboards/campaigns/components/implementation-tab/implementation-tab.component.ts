@@ -482,6 +482,7 @@ import type {
   MetaDetailedTargetingPicks,
   MetaDeliveryDraft,
   MetaCreateCapabilities,
+  MetaCreateControlsCheck,
   MetaCreateControlsDraft,
   MetaDeviceOsDraft,
   MetaAdOptionKey,
@@ -2463,13 +2464,21 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
   /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
   protected readonly metaCreateControlsError = computed<string | null>(() =>
-    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.createCapabilityRead())
+    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck())
   );
+  /**
+   * Where the capability check stands for a held control: still running, impossible until the brief is saved, or
+   * neither (failed, or cleared with no read in flight), which the tab answers with Retry.
+   */
+  protected readonly metaCreateControlsCheck = computed<MetaCreateControlsCheck>(() => {
+    if (this.createCapabilityRead() === 'pending') return 'pending';
+    return this.briefPersistence().briefId ? 'failed' : 'unsaved';
+  });
   /**
    * The brief the controls were entered for. They are not in the draft, so a re-seed of the SAME brief (a save or merge
    * while Implement stays open) keeps them; another brief's never reach its create (`resetMetaFields`).
    */
-  private metaCreateControlsBriefId = '';
+  private metaCreateControlsOwner: { briefId: string; event: string } = { briefId: '', event: '' };
   /** Why the picker's held form cannot be sent once the Page's forms are read (#6107), or `null`; set by the picker. */
   protected readonly metaLeadFormHeldRefusal = signal<string | null>(null);
   /**
@@ -8225,7 +8234,7 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   protected onMetaCreateControlsChange(controls: MetaCreateControlsDraft): void {
-    this.metaCreateControlsBriefId = this.briefPersistence().briefId ?? '';
+    this.metaCreateControlsOwner = this.metaCreateControlsOwnerNow();
     this.metaCreateControls.set(controls);
   }
 
@@ -13162,6 +13171,23 @@ export class ImplementationTabComponent implements OnInit {
    */
 
   /** Meta: objective, placements, pixel, Instagram/DSA, budget and its mode, image URL; geos and variants until the brief's Meta copy seeds them. */
+  /** The brief the Meta create controls belong to right now: its saved id, and its event for a brief with none yet. */
+  private metaCreateControlsOwnerNow(): { briefId: string; event: string } {
+    const event = this.briefData()?.eventDetails;
+    return { briefId: this.briefPersistence().briefId ?? '', event: event ? `${event.name}|${event.registrationUrl}` : '' };
+  }
+
+  /**
+   * Whether a re-seed is the SAME brief the controls were entered for: the same saved id, or, when they were entered
+   * before the brief had one (a first save, or one refused as another's), the same event.
+   */
+  private metaCreateControlsKept(): boolean {
+    const owner = this.metaCreateControlsOwner;
+    const now = this.metaCreateControlsOwnerNow();
+    if (owner.briefId !== '') return owner.briefId === now.briefId;
+    return owner.event !== '' && owner.event === now.event;
+  }
+
   private resetMetaFields(): void {
     // A draft still waiting for the foundation belongs to the previous brief (#6107).
     this.pendingMetaDraft = null;
@@ -13177,7 +13203,7 @@ export class ImplementationTabComponent implements OnInit {
     this.metaDeviceOs.set(emptyMetaDeviceOsDraft());
     this.metaAdOptions.set({});
     this.metaLeadFormId.set('');
-    if (this.metaCreateControlsBriefId !== (this.briefPersistence().briefId ?? '')) this.metaCreateControls.set(emptyMetaCreateControlsDraft());
+    if (!this.metaCreateControlsKept()) this.metaCreateControls.set(emptyMetaCreateControlsDraft());
     this.metaBudgetUsd.set(DEFAULT_META_BUDGET_USD);
     this.metaLifetimeBudget.set(false);
     this.metaImageUrl.set('');

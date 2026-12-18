@@ -25,12 +25,16 @@
       </lfx-ui-select>
     }
     @case ('text') {
+      <!-- Apart from the field's hint, which its error replaces: why the list is not offered stays visible. -->
+      @if (view().note; as note) {
+        <p class="text-xs text-gray-600" data-testid="meta-pixel-picker-note">{{ note }}</p>
+      }
       <lfx-ui-input
         label="Meta Pixel ID"
         size="small"
         inputmode="numeric"
         placeholder="e.g. 123456789012345"
-        [hint]="view().note ?? typedHint"
+        [hint]="typedHint"
         [error]="valid() ? '' : errorText"
         [value]="pixelId()"
         (valueChange)="onType($event)"

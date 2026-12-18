@@ -5392,6 +5392,9 @@ export interface MetaLeadFormDraft {
 }
 
 /** The Meta create controls of #7418 (brief E7 and E8), each a `metaConfig` key of its own. */
+/** Where the capability check stands for a held #7418 control: running, impossible until the brief is saved, or failed. */
+export type MetaCreateControlsCheck = 'pending' | 'unsaved' | 'failed';
+
 export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative';
 /** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its two siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;

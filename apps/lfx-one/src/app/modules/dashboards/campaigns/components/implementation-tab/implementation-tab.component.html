@@ -5583,7 +5583,7 @@
               [controls]="metaCreateControls()"
               (controlsChange)="onMetaCreateControlsChange($event)"
               data-testid="implementation-meta-create-controls" />
-            @if (metaCreateControlsError() && createCapabilityRead() === 'failed') {
+            @if (metaCreateControlsError() && metaCreateControlsCheck() === 'failed') {
               <div class="-mt-2 mb-4">
                 <lfx-button
                   label="Retry"

@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { META_PIXEL_PICKER_REASONS } from '@lfx-one/shared/constants';
+import { META_PIXEL_ID_REQUIRED, META_PIXEL_PICKER_REASONS } from '@lfx-one/shared/constants';
 import type { MetaPixelsResult } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { Observable, of, throwError } from 'rxjs';
@@ -50,13 +50,15 @@ describe('MetaPixelPickerComponent', () => {
     expect(fixture.componentInstance.pixelId()).toBe('111');
   });
 
-  it('offers the typed box, with why, when the list is refused', () => {
+  it('offers the typed box, with why kept beside the required-ID error, when the list is refused', () => {
     getMetaPixels.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    fixture.componentRef.setInput('valid', false);
     render();
 
     expect(query('meta-pixel-picker-select')).toBeNull();
-    expect(query('meta-pixel-picker-id')?.textContent).toContain(META_PIXEL_PICKER_REASONS.restricted);
+    expect(query('meta-pixel-picker-note')?.textContent).toContain(META_PIXEL_PICKER_REASONS.restricted);
+    expect(query('meta-pixel-picker-id')?.textContent).toContain(META_PIXEL_ID_REQUIRED);
     emit('meta-pixel-picker-id', 'valueChange', '222');
     expect(fixture.componentInstance.pixelId()).toBe('222');
   });

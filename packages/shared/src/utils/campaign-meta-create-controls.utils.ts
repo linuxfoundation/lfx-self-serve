@@ -8,6 +8,7 @@ import {
   META_CREATE_CONTROL_OFF_MESSAGES,
   META_CREATE_CONTROL_FAILED_MESSAGES,
   META_CREATE_CONTROL_PENDING_MESSAGES,
+  META_CREATE_CONTROL_UNSAVED_MESSAGES,
   META_MAX_EXCLUDED_PUBLISHER_LISTS,
   META_NUMERIC_ID_PATTERN,
   META_PUBLISHER_BLOCK_LISTS_REASONS,
@@ -15,7 +16,6 @@ import {
   META_SPEND_CAP_MIN_USD,
 } from '../constants/campaign.constants';
 import type {
-  CampaignCapabilityReadState,
   MetaBrandSafety,
   MetaBrandSafetyLevel,
   MetaBrandSafetyTier,
@@ -23,6 +23,7 @@ import type {
   MetaConfigRefusal,
   MetaCreateCapabilities,
   MetaCreateControlKey,
+  MetaCreateControlsCheck,
   MetaCreateControls,
   MetaCreateControlsDraft,
   MetaCreateControlsEnabled,
@@ -40,6 +41,13 @@ import type {
 
 /** Every control, from the record the compiler holds complete, so a new one cannot slip past the present-while-off refusal. */
 const CONTROL_KEYS = Object.keys(META_CREATE_CONTROL_OFF_MESSAGES) as MetaCreateControlKey[];
+
+/** What holds Create for a control the page has no answer on, by where the check stands. */
+const CHECK_MESSAGES: Readonly<Record<MetaCreateControlsCheck, Readonly<Record<MetaCreateControlKey, string>>>> = {
+  pending: META_CREATE_CONTROL_PENDING_MESSAGES,
+  unsaved: META_CREATE_CONTROL_UNSAVED_MESSAGES,
+  failed: META_CREATE_CONTROL_FAILED_MESSAGES,
+};
 
 /** A typed spend cap: digits, then at most two decimals. */
 const SPEND_CAP_TEXT_PATTERN = /^\d+(\.\d{1,2})?$/;
@@ -219,13 +227,13 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
 export function metaCreateControlsDraftRefusal(
   draft: MetaCreateControlsDraft,
   enabled: MetaCreateControlsEnabled,
-  read: CampaignCapabilityReadState = 'pending'
+  check: MetaCreateControlsCheck = 'pending'
 ): string | null {
   const requested = metaCreateControlsRequested(draft);
   for (const key of CONTROL_KEYS) {
     const held = key === 'advantageCreative' ? requested.advantageCreative === true : requested[key] !== undefined;
     if (!held || enabled[key] !== null) continue;
-    return read === 'failed' ? META_CREATE_CONTROL_FAILED_MESSAGES[key] : META_CREATE_CONTROL_PENDING_MESSAGES[key];
+    return CHECK_MESSAGES[check][key];
   }
   const flags = { spendCap: enabled.spendCap === true, brandSafety: enabled.brandSafety === true, advantageCreative: enabled.advantageCreative === true };
   return metaCreateControlsRefusal(requested, flags)?.message ?? null;

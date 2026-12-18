@@ -1773,7 +1773,13 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   brandSafety: 'Checking whether Meta brand safety can be sent.',
   advantageCreative: 'Checking whether Meta Advantage+ creative can be sent.',
 };
-/** Held when that check failed: the tab offers Retry beside it, so the operator keeps the values entered. */
+/** Held while the brief is unsaved, since the check reads the saved brief. */
+export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: "A Meta spend cap can't be checked until this brief is saved. Save the brief, or clear it.",
+  brandSafety: "Meta brand safety can't be checked until this brief is saved. Save the brief, or clear it.",
+  advantageCreative: "Meta Advantage+ creative can't be checked until this brief is saved. Save the brief, or turn it off.",
+};
+/** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
   spendCap: 'Could not confirm that a Meta spend cap can be sent. Retry the check, or clear it.',
   brandSafety: 'Could not confirm that Meta brand safety can be sent. Retry the check, or clear it.',

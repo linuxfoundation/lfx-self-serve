@@ -8,13 +8,14 @@ import {
   META_CREATE_CONTROL_OFF_MESSAGES,
   META_CREATE_CONTROL_FAILED_MESSAGES,
   META_CREATE_CONTROL_PENDING_MESSAGES,
+  META_CREATE_CONTROL_UNSAVED_MESSAGES,
   META_LEAD_FORM_CALL_TO_ACTIONS,
   META_PUBLISHER_BLOCK_LISTS_REASONS,
 } from '../constants/campaign.constants';
 import type {
-  CampaignCapabilityReadState,
   MetaConfigRefusal,
   MetaCreateControls,
+  MetaCreateControlsCheck,
   MetaCreateControlsDraft,
   MetaCreateControlsEnabled,
   MetaPublisherBlockListPickerState,
@@ -177,7 +178,7 @@ describe('the Implement tab draft', () => {
     expect(metaCreateControlsForCreate(d, enabled)).toEqual(expected);
   });
 
-  it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, string | null, CampaignCapabilityReadState?]>([
+  it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, string | null, MetaCreateControlsCheck?]>([
     ['an empty draft, nothing answered', emptyMetaCreateControlsDraft(), ALL_UNANSWERED, null],
     ['a full draft, every control on', full, ALL_YES, null],
     ['a held spend cap while the page is still checking', draft({ spendCap: '500' }), ALL_UNANSWERED, META_CREATE_CONTROL_PENDING_MESSAGES.spendCap],
@@ -212,6 +213,7 @@ describe('the Implement tab draft', () => {
     ['a cap with three decimals', draft({ spendCap: '100.001' }), ALL_YES, 'The spend cap must be an amount above 0.'],
     ['a plain cap with cents', draft({ spendCap: ' 150.25 ' }), ALL_YES, null],
     ['a held spend cap whose check failed', draft({ spendCap: '500' }), ALL_UNANSWERED, META_CREATE_CONTROL_FAILED_MESSAGES.spendCap, 'failed'],
+    ['a held spend cap on a brief not saved yet', draft({ spendCap: '500' }), ALL_UNANSWERED, META_CREATE_CONTROL_UNSAVED_MESSAGES.spendCap, 'unsaved'],
   ])('%s', (_name, d, enabled, expected, read) => {
     expect(metaCreateControlsDraftRefusal(d, enabled, read)).toBe(expected);
   });

@@ -140,4 +140,27 @@ describe('ImplementationTabComponent meta create controls', () => {
     await f.whenStable();
     expect(c(f)['metaCreateControls']()).toEqual(emptyMetaCreateControlsDraft());
   });
+
+  it('keeps controls entered before the brief had an id once it gets one for the same event', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('briefPersistence', { status: 'error', briefId: null, message: null, approved: false });
+    const controls = { ...emptyMetaCreateControlsDraft(), spendCap: '500' };
+    c(f)['onMetaCreateControlsChange'](controls);
+    f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-9', message: null, approved: true });
+    f.componentRef.setInput('briefData', brief());
+    f.detectChanges();
+    await f.whenStable();
+    expect(c(f)['metaCreateControls']()).toEqual(controls);
+  });
+
+  it('offers Retry for a check cleared with no read in flight, not only a failed one', STATE_ONLY, async () => {
+    const f = await mount({ ...ALL_ON, spendCap: null });
+    f.componentRef.setInput('createCapabilityRead', 'unknown');
+    expect(c(f)['metaCreateControlsCheck']()).toBe('failed');
+    f.componentRef.setInput('createCapabilityRead', 'pending');
+    expect(c(f)['metaCreateControlsCheck']()).toBe('pending');
+    f.componentRef.setInput('briefPersistence', { status: 'off', briefId: null, message: null, approved: false });
+    f.componentRef.setInput('createCapabilityRead', 'unknown');
+    expect(c(f)['metaCreateControlsCheck']()).toBe('unsaved');
+  });
 });
