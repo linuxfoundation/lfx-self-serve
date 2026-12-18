@@ -656,7 +656,7 @@
                   (submitTargeting)="changeLinkedInTargeting(row, $event)"
                   (cancelEdit)="cancelLinkedInTargetingEditor(row.campaign.id)" />
               }
-              @if (linkedInScheduleEditorOpen()[row.campaign.id]) {
+              @if (row.linkedInScheduleOffered && linkedInScheduleEditorOpen()[row.campaign.id]) {
                 <lfx-linkedin-end-date-form
                   [id]="'campaign-li-end-date-panel-' + row.campaign.id"
                   [campaignId]="row.campaign.id"

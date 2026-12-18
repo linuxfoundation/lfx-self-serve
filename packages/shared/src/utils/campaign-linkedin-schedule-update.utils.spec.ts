@@ -16,6 +16,7 @@ import {
 } from '../constants/campaign-linkedin-schedule.constants';
 import {
   linkedInScheduleEndDateRefusal,
+  linkedInScheduleEndDateShapeRefusal,
   linkedInScheduleUpdateBlockedReason,
   linkedInScheduleUpdateReadableMessage,
   linkedInScheduleUpdateTodayUtc,
@@ -53,6 +54,24 @@ describe('linkedInScheduleEndDateRefusal', () => {
     ['last year', '2025-12-31', LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE],
   ])('%s', (_label, raw, expected) => {
     expect(linkedInScheduleEndDateRefusal(raw, TODAY)).toBe(expected);
+  });
+
+  it.each<[string, string, string | null, string | null]>([
+    ['the retried date, though past: campaign-service repairs its record', '2026-12-17', '2026-12-17', null],
+    ['another past date while retrying', '2026-12-16', '2026-12-17', LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE],
+    ['a retried date that is not a date', '2026-02-30', '2026-02-30', LINKEDIN_SCHEDULE_UPDATE_INVALID_MESSAGE],
+  ])('retry: %s', (_label, raw, retryOf, expected) => {
+    expect(linkedInScheduleEndDateRefusal(raw, TODAY, retryOf)).toBe(expected);
+  });
+});
+
+describe('linkedInScheduleEndDateShapeRefusal', () => {
+  it.each<[string, unknown, string | null]>([
+    ['a past date is left to campaign-service', '2020-01-01', null],
+    ['empty', '', LINKEDIN_SCHEDULE_UPDATE_REQUIRED_MESSAGE],
+    ['a day that does not exist', '2027-02-30', LINKEDIN_SCHEDULE_UPDATE_INVALID_MESSAGE],
+  ])('%s', (_label, raw, expected) => {
+    expect(linkedInScheduleEndDateShapeRefusal(raw)).toBe(expected);
   });
 });
 

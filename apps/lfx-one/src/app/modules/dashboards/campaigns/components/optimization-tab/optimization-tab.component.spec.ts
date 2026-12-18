@@ -4091,6 +4091,11 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     fixture.detectChanges();
 
     expect(q('optimization-campaign-li-end-date-outcome-c-1')!.textContent!.trim()).toBe(LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE);
+
+    // The flag going off takes the open panel with its button, rather than leaving a Save that does nothing.
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', false);
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-end-date-form-c-1')).toBeNull();
   });
 
   it('drops a targeting 412 message once a refresh shows the row moved on', () => {

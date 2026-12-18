@@ -79,9 +79,16 @@ describe('CampaignController.updateCampaignSchedule', () => {
     expect(res.json).toHaveBeenCalledWith({ campaignId: CAMPAIGN_ID, endDate: '2099-03-31', etag: '"4"', serviceStatus: 'active' });
   });
 
+  it('forwards a past end date, which campaign-service accepts when LinkedIn already holds it (a retry)', async () => {
+    svcUpdate.mockResolvedValueOnce({ id: CAMPAIGN_ID, platform: 'linkedin-ads', status: 'active', etag: '"4"' });
+
+    await new CampaignController().updateCampaignSchedule(buildReq({ ...BODY, endDate: '2020-01-01' }), buildRes(), vi.fn());
+
+    expect(svcUpdate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ endDate: '2020-01-01' }));
+  });
+
   it.each<[string, Request, string]>([
     ['a non-UUID id', buildReq(BODY, 'abc'), 'campaignId'],
-    ['a past end date', buildReq({ ...BODY, endDate: '2020-01-01' }), 'endDate'],
     ['a day that does not exist', buildReq({ ...BODY, endDate: '2099-02-30' }), 'endDate'],
     ['no etag', buildReq({ ...BODY, etag: '' }), 'etag'],
     ['no brief', buildReq({ ...BODY, briefId: ' ' }), 'briefId'],

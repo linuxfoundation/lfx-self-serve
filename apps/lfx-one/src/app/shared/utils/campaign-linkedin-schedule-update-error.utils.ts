@@ -5,6 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
   CAMPAIGN_BID_DEFINITE_FAILURE_MARKER,
   LINKEDIN_SCHEDULE_UPDATE_CS_DEFINITE_500,
+  LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE,
   LINKEDIN_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_FAILURE_FALLBACK,
   LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
@@ -32,7 +33,7 @@ export function linkedInScheduleUpdateFailureOutcome(error: unknown): LinkedInSc
     if (error.status === 500 && message?.toLowerCase() === LINKEDIN_SCHEDULE_UPDATE_CS_DEFINITE_500) {
       return { state: 'failed', message: linkedInScheduleUpdateReadableMessage(message) };
     }
-    return { state: 'unconfirmed', message: linkedInScheduleUpdateReadableMessage(message ?? LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED) };
+    return { state: 'unconfirmed', message: withVerifyAdvice(linkedInScheduleUpdateReadableMessage(message ?? LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED)) };
   }
   const outcome = classifyCampaignWriteFailure(error, {
     conflict: LINKEDIN_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
@@ -40,5 +41,12 @@ export function linkedInScheduleUpdateFailureOutcome(error: unknown): LinkedInSc
     failureFallback: LINKEDIN_SCHEDULE_UPDATE_FAILURE_FALLBACK,
     definiteFailureMarker: CAMPAIGN_BID_DEFINITE_FAILURE_MARKER,
   });
-  return outcome.state === 'conflict' ? outcome : { state: outcome.state, message: linkedInScheduleUpdateReadableMessage(outcome.message) };
+  if (outcome.state === 'conflict') return outcome;
+  const message = linkedInScheduleUpdateReadableMessage(outcome.message);
+  return { state: outcome.state, message: outcome.state === 'unconfirmed' ? withVerifyAdvice(message) : message };
+}
+
+/** An unconfirmed message with the verify advice, added once, so the toast says it when the panel is gone. */
+function withVerifyAdvice(message: string): string {
+  return message.toLowerCase().includes('verify') ? message : `${message} ${LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE}`;
 }

@@ -45,7 +45,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-linkedin-targeting-lookup.utils';
 import { linkedInConfigNamesLeadGenForm, linkedInLeadForms, linkedInLeadGenRefusal } from '@lfx-one/shared/utils/campaign-linkedin-lead-gen.utils';
 import { linkedInConfigNamesConversions, linkedInConversionRules, linkedInObjectiveRefusal } from '@lfx-one/shared/utils/campaign-linkedin-objective.utils';
-import { linkedInScheduleEndDateRefusal, linkedInScheduleUpdateTodayUtc } from '@lfx-one/shared/utils/campaign-linkedin-schedule-update.utils';
+import { linkedInScheduleEndDateShapeRefusal } from '@lfx-one/shared/utils/campaign-linkedin-schedule-update.utils';
 import { linkedInTargetingNamesSegments, linkedInTargetingRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting.utils';
 import { linkedInTargetingUpdateGeoUrns, linkedInTargetingUpdateRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting-update.utils';
 import { redditCreateConfigRefusal } from '@lfx-one/shared/utils/campaign-reddit-create.utils';
@@ -6952,10 +6952,10 @@ export class CampaignController {
    * (linuxfoundation/lfx-v2-campaign-service#877, LinkedIn brief row L20, #7462), for the Optimize tab.
    *
    * Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE` (404 while off), validated like the bid change. The
-   * end date is refused here only for what is wrong on its face, the rules campaign-service checks before reading the
-   * campaign (`linkedInScheduleEndDateRefusal`: a `YYYY-MM-DD` calendar date, not before today in UTC). A past date is
-   * refused even though campaign-service would record one LinkedIn already holds without a write: that reconcile is for
-   * a retry of a confirmed change, and a campaign whose end has passed is changed in Campaign Manager. Everything that
+   * end date is refused here only when it is not a date (`linkedInScheduleEndDateShapeRefusal`: a `YYYY-MM-DD` calendar
+   * date), as campaign-service refuses it before resolving credentials. A past date is NOT refused here: campaign-service
+   * records an end LinkedIn already holds without a write, even once it has passed, which is how a retry repairs its
+   * record after an unconfirmed change, and it refuses any other past date itself. Everything that
    * depends on the campaign (LinkedIn only, its start, the lifetime floor, an ended or adopted campaign, its own gate)
    * is decided upstream, and its status and message reach the caller unchanged through `apiErrorHandler`.
    */
@@ -6978,7 +6978,7 @@ export class CampaignController {
     }
 
     const body = req.body as Partial<LinkedInScheduleUpdateRequest>;
-    const endDateRefusal = linkedInScheduleEndDateRefusal(body.endDate, linkedInScheduleUpdateTodayUtc(new Date()));
+    const endDateRefusal = linkedInScheduleEndDateShapeRefusal(body.endDate);
     if (endDateRefusal !== null) {
       next(ServiceValidationError.forField('endDate', endDateRefusal, context));
       return;

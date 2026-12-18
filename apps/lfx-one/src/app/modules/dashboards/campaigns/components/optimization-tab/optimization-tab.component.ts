@@ -126,6 +126,7 @@ import {
   campaignToggleAction,
   LINKEDIN_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_NOT_INDEXED_MESSAGE,
+  LINKEDIN_SCHEDULE_UPDATE_NOT_OFFERED_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
   LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
   LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK,
@@ -1959,7 +1960,10 @@ export class OptimizationTabComponent implements OnInit {
       return;
     }
     if (!row.linkedInScheduleOffered || row.linkedInScheduleUnavailableReason !== '') {
-      this.linkedInScheduleOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: row.linkedInScheduleUnavailableReason } }));
+      this.linkedInScheduleOutcome.update((o) => ({
+        ...o,
+        [id]: { state: 'failed', message: row.linkedInScheduleUnavailableReason || LINKEDIN_SCHEDULE_UPDATE_NOT_OFFERED_MESSAGE },
+      }));
       return;
     }
     if (row.conflicted) {
@@ -1994,7 +1998,10 @@ export class OptimizationTabComponent implements OnInit {
             return;
           }
           this.linkedInSchedulePending.update((p) => this.omitKeys(p, [id]));
-          this.returnFocusToDisclosure(`campaign-li-end-date-edit-${id}`, `campaign-li-end-date-panel-${id}`);
+          // A save can land after a tab switch destroyed this view; there is then no disclosure to focus.
+          if (!this.destroyRef.destroyed) {
+            this.returnFocusToDisclosure(`campaign-li-end-date-edit-${id}`, `campaign-li-end-date-panel-${id}`);
+          }
           this.linkedInScheduleEditorOpen.update((open) => this.omitKeys(open, [id]));
           // The change bumped the row's version upstream; the next write on the row needs this one.
           if (result.etag) {
@@ -2917,8 +2924,6 @@ export class OptimizationTabComponent implements OnInit {
       const items = this.briefMetrics()?.action_items ?? [];
       const rowsById = new Map((this.campaignRows() ?? []).map((row) => [row.campaign.id, row]));
       const budgetPending = this.budgetPending();
-      const togglePending = this.togglePending();
-      const bidPending = this.bidPending();
       return items.map((item) => {
         const row = rowsById.get(item.campaign_id) ?? null;
         // The row's platform when the row is known: it is what the control itself is gated on.
@@ -2945,10 +2950,8 @@ export class OptimizationTabComponent implements OnInit {
           // `pause`, or `unavailable` (shown disabled with the row's reason): the label is always
           // Pause, never the row's toggle word.
           leverLabel = CAMPAIGN_TOGGLE_LABELS.pause;
-          leverBlockedReason = this.toggleBlockedReasonFor(
-            row,
-            !!togglePending[row.campaign.id] || !!budgetPending[row.campaign.id] || !!bidPending[row.campaign.id]
-          );
+          // Any write on the row blocks Pause, the same one-write-at-a-time rule `resolveFinding` enforces.
+          leverBlockedReason = this.toggleBlockedReasonFor(row, this.rowWriteInFlight(row.campaign.id));
         } else if (lever === 'keywords') {
           leverLabel = CAMPAIGN_OPTIMIZE_LEVER_LABELS.keywords;
         }

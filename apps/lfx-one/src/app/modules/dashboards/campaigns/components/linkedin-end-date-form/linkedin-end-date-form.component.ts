@@ -37,8 +37,10 @@ export class LinkedInEndDateFormComponent {
   public readonly form = new FormGroup({ endDate: new FormControl<string>('', { nonNullable: true }) });
 
   protected readonly note = LINKEDIN_SCHEDULE_UPDATE_NOTE;
-  /** The earliest date the picker offers: today in UTC, the day campaign-service counts in. */
-  protected readonly minDate = linkedInScheduleUpdateTodayUtc(new Date());
+  /** The earliest date the picker offers: today in UTC, the day campaign-service counts in. Refreshed on focus, so a panel left open past UTC midnight does not offer yesterday. */
+  protected readonly minDate = signal(linkedInScheduleUpdateTodayUtc(new Date()));
+  /** The date last sent: when its change came back unconfirmed, re-sending it is a retry, allowed even once past. */
+  private readonly lastSubmitted = signal<string | null>(null);
   /** The field's refusal, shown once a save was tried. */
   protected readonly fieldError = signal('');
 
@@ -64,16 +66,23 @@ export class LinkedInEndDateFormComponent {
   protected readonly visibleBlockedReason = computed(() => (this.outcome()?.state === 'conflict' ? '' : this.blockedReason()));
   protected readonly submitLabel = computed(() => `Save end date for ${this.campaignName()}`);
 
+  protected refreshMinDate(): void {
+    this.minDate.set(linkedInScheduleUpdateTodayUtc(new Date()));
+  }
+
   protected submit(): void {
     if (this.pending() || this.blockedReason() !== '') {
       return;
     }
     const value = this.form.controls.endDate.value;
-    const refusal = linkedInScheduleEndDateRefusal(value, linkedInScheduleUpdateTodayUtc(new Date()));
+    this.refreshMinDate();
+    const retryOf = this.outcome()?.state === 'unconfirmed' ? this.lastSubmitted() : null;
+    const refusal = linkedInScheduleEndDateRefusal(value, this.minDate(), retryOf);
     this.fieldError.set(refusal ?? '');
     if (refusal !== null) {
       return;
     }
+    this.lastSubmitted.set(value.trim());
     this.submitEndDate.emit({ endDate: value.trim() });
   }
 }

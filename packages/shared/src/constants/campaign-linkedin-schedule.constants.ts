@@ -47,6 +47,12 @@ export const LINKEDIN_SCHEDULE_UPDATE_BLOCKED_STALE_REASON =
 export const LINKEDIN_SCHEDULE_UPDATE_BLOCKED_BUSY_REASON = 'Another change to this campaign is still in progress. Change the end date once it finishes.';
 
 /** The BFF's wording for an end-date change nobody answered: it may already be live on LinkedIn. */
+/** Why a LinkedIn row's end-date panel refuses a save once the row no longer offers the change (the flag went off). */
+export const LINKEDIN_SCHEDULE_UPDATE_NOT_OFFERED_MESSAGE = 'Changing the end date is not available for this campaign right now.';
+
+/** The advice every unconfirmed end-date outcome ends with, so the toast carries it when the panel is gone. */
+export const LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE = 'Verify the end date in LinkedIn Campaign Manager before retrying.';
+
 export const LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED =
   'The end date change could not be confirmed and may already have been applied. Verify the end date in LinkedIn Campaign Manager before retrying.';
 

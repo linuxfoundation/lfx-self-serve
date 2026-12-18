@@ -40,13 +40,26 @@ export function isLinkedInScheduleCalendarDate(value: string): boolean {
  * `YYYY-MM-DD` calendar date whose last moment (23:59:59.999 UTC) has not passed, so `today` (UTC) is the earliest. The
  * rules that need the campaign as LinkedIn reports it (after its start, the lifetime floor, ended or archived campaigns)
  * are left to campaign-service, whose 400 or 409 the panel shows.
+ *
+ * `retryOf` is the date of an UNCONFIRMED change being retried. It is not refused as past: campaign-service records an
+ * end LinkedIn already holds without writing, even once it has passed, so the retry can repair its record.
  */
-export function linkedInScheduleEndDateRefusal(raw: unknown, today: string): string | null {
-  if (typeof raw !== 'string' || raw.trim() === '') return LINKEDIN_SCHEDULE_UPDATE_REQUIRED_MESSAGE;
-  const endDate = raw.trim();
-  if (!isLinkedInScheduleCalendarDate(endDate)) return LINKEDIN_SCHEDULE_UPDATE_INVALID_MESSAGE;
+export function linkedInScheduleEndDateRefusal(raw: unknown, today: string, retryOf: string | null = null): string | null {
+  const shapeRefusal = linkedInScheduleEndDateShapeRefusal(raw);
+  if (shapeRefusal !== null) return shapeRefusal;
+  const endDate = (raw as string).trim();
   // Both are YYYY-MM-DD, so string order is date order.
-  if (endDate < today) return LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE;
+  if (endDate < today && endDate !== retryOf) return LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE;
+  return null;
+}
+
+/**
+ * Why `endDate` is not a date at all (missing, not `YYYY-MM-DD`, not a calendar day), or `null`: the BFF's check. Whether
+ * it is past is left to campaign-service there, which accepts a past end LinkedIn already holds (a retry's repair).
+ */
+export function linkedInScheduleEndDateShapeRefusal(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.trim() === '') return LINKEDIN_SCHEDULE_UPDATE_REQUIRED_MESSAGE;
+  if (!isLinkedInScheduleCalendarDate(raw.trim())) return LINKEDIN_SCHEDULE_UPDATE_INVALID_MESSAGE;
   return null;
 }
 

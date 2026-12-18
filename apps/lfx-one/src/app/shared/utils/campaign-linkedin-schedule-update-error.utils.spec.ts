@@ -6,6 +6,7 @@ import {
   LINKEDIN_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
+  LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE,
 } from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
@@ -48,7 +49,7 @@ describe('linkedInScheduleUpdateFailureOutcome', () => {
     [
       "campaign-service's 500 after the LinkedIn write",
       httpError(500, { error: 'Internal server error', code: 'INTERNAL_ERROR' }),
-      { state: 'unconfirmed', message: 'Internal server error.' },
+      { state: 'unconfirmed', message: `Internal server error. ${LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE}` },
     ],
     [
       "campaign-service's 500 before LinkedIn was written",
