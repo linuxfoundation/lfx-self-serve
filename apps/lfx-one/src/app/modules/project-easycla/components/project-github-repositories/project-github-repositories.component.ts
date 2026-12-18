@@ -56,11 +56,11 @@ export class ProjectGithubRepositoriesComponent {
   protected readonly pageSize = PROJECT_GITHUB_REPOS_PAGE_SIZE;
   protected readonly busy = signal(false);
   private readonly revision = signal(0);
-  private readonly staleOrg = signal<ProjectGithubOrganization | null>(null);
+  private readonly staleOrgs = signal<ReadonlyMap<string, ProjectGithubOrganization>>(new Map());
   private destroyed = false;
   protected readonly switchVersion = this.revision.asReadonly();
   // Rows sent before a reload lands can lack the repository ID EasyCLA just created.
-  protected readonly locked = computed((): boolean => this.busy() || this.staleOrg() === this.githubOrg());
+  protected readonly locked = computed((): boolean => this.busy() || this.staleOrgs().get(orgKey(this.githubOrg())) === this.githubOrg());
 
   protected readonly rows = computed((): ProjectGithubRepositoryRow[] => this.initRows());
   protected readonly enforceAll = computed((): ProjectGithubEnforceAllPlan => githubOrgEnforceAllPlan(this.rows(), this.claGroupId()));
@@ -194,7 +194,7 @@ export class ProjectGithubRepositoriesComponent {
     const repositoryIds = requestedIds.filter((repositoryId) => repositoryId !== '');
     if (repositoryIds.length === 0) {
       this.resetSwitches();
-      this.emitChanged();
+      this.emitChanged(this.githubOrg());
       return;
     }
     const total = repositoryIds.length;
@@ -211,6 +211,7 @@ export class ProjectGithubRepositoriesComponent {
       this.resetSwitches();
       return;
     }
+    const written = this.githubOrg();
     this.busy.set(true);
     let done = 0;
     from(writes)
@@ -221,23 +222,24 @@ export class ProjectGithubRepositoriesComponent {
           this.busy.set(false);
           this.resetSwitches();
           this.messageService.add({ severity: 'error', summary: this.copy.enforceColumn, detail: failure(done) });
-          this.emitChanged();
+          this.emitChanged(written);
         },
         complete: () => {
           this.busy.set(false);
           this.messageService.add({ severity: 'success', summary: this.copy.enforceColumn, detail: success });
-          this.emitChanged();
+          this.emitChanged(written);
         },
       });
   }
 
   private runDisassociate(organizationName: string): void {
+    const written = this.githubOrg();
     this.busy.set(true);
     this.projectEasycla.disassociateGithubOrganization(this.projectUid(), organizationName).subscribe({
       next: () => {
         this.busy.set(false);
         this.messageService.add({ severity: 'success', summary: this.copy.disassociateTitle, detail: this.copy.disassociated });
-        this.emitChanged();
+        this.emitChanged(written);
       },
       error: (failure: unknown) => {
         this.busy.set(false);
@@ -247,14 +249,14 @@ export class ProjectGithubRepositoriesComponent {
           summary: this.copy.disassociateTitle,
           detail: blocked ? this.copy.disassociateBlocked : this.copy.disassociateFailed,
         });
-        this.emitChanged();
+        this.emitChanged(written);
       },
     });
   }
 
-  private emitChanged(): void {
+  private emitChanged(written: ProjectGithubOrganization): void {
     if (this.destroyed) return;
-    this.staleOrg.set(this.githubOrg());
+    this.staleOrgs.update((stale) => new Map(stale).set(orgKey(written), written));
     this.changed.emit();
   }
 
@@ -287,4 +289,8 @@ export class ProjectGithubRepositoriesComponent {
       ? `${this.copy.autoEnableChip}: ${this.copy.onForGroup} ${autoEnabledClaGroupName}`
       : `${this.copy.autoEnableChip}: ${this.copy.on}`;
   }
+}
+
+function orgKey(organization: ProjectGithubOrganization): string {
+  return organization.organizationName.toLowerCase();
 }

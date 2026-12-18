@@ -172,6 +172,32 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       expect(unenforceGithubRepository).toHaveBeenCalledWith(PROJECT_UID, 'r-free');
     });
 
+    it('keeps the organization written to locked across a switch to another organization and back, until its own rows reload', () => {
+      const pending = new Subject<void>();
+      enforceGithubRepositories.mockReturnValueOnce(pending);
+      const orgA = organization({ repositories: [FREE] });
+      const orgB = organization({ organizationName: 'synthetic-other', repositories: [HERE] });
+      const { component, fixture } = mount(orgA);
+
+      component['onToggle'](component['rows']()[0], true);
+      lastConfirmation().accept?.();
+      fixture.componentRef.setInput('githubOrg', orgB);
+      pending.next();
+      pending.complete();
+
+      expect(component['locked']()).toBe(false);
+
+      fixture.componentRef.setInput('githubOrg', orgA);
+      confirm.mockClear();
+      expect(component['locked']()).toBe(true);
+      component['onToggle'](component['rows']()[0], false);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(unenforceGithubRepository).not.toHaveBeenCalled();
+
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [{ ...FREE, repositoryId: 'r-free', enforced: true }] }));
+      expect(component['locked']()).toBe(false);
+    });
+
     it('never sends an unenforce without a repository id, and asks for a reload instead', () => {
       const pending = repo({ enforced: true, ownership: 'this-project', claGroupId: CLA_GROUP_ID });
       const { component, changed } = mount(organization({ repositories: [pending] }));
