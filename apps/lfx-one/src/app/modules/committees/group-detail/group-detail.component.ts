@@ -5,7 +5,20 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { CdkMenuTrigger } from '@angular/cdk/menu';
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  afterRenderEffect,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Signal,
+  signal,
+  TemplateRef,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationStart, Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
@@ -225,6 +238,11 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         takeUntilDestroyed(this.pageDestroyRef)
       )
       .subscribe(() => this.measure());
+    // The Meetings list comes and goes with the tab without a scroll, so re-check the stuck day heading then.
+    afterRenderEffect(() => {
+      this.meetingsTab()?.list();
+      untracked(() => this.updateScroll());
+    });
     // The page is reused across groups, so a dialog opened for one group closes when another loads.
     toObservable(computed(() => this.committee()?.uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.pageDestroyRef))
