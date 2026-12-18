@@ -1579,9 +1579,6 @@ export interface ProjectGithubOrganizationRow extends ProjectGithubOrganization 
   rowState: ProjectGithubOrganizationRowState;
   repositoryLabel: string;
   installLabel: string;
-  autoEnableLabel: string;
-  branchProtectionLabel: string;
-  repositoryRows: ProjectGitlabRepositoryRow[];
 }
 
 export interface ProjectGithubOrganizationsReadyState {
@@ -1685,6 +1682,9 @@ export interface ProjectGitlabGroupRow extends ProjectGitlabGroup {
   rowState: ProjectGithubOrganizationRowState;
   repositoryLabel: string;
   installLabel: string;
+  autoEnableLabel: string;
+  branchProtectionLabel: string;
+  repositoryRows: ProjectGitlabRepositoryRow[];
 }
 
 export interface ProjectGitlabGroupsReadyState {

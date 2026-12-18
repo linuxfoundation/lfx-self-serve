@@ -632,7 +632,7 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
 
       component['openSettings'](firstRow(component));
 
-      const data = (open.mock.calls.at(-1)?.[1] as { data: ProjectGithubOrgSettingsDialogData }).data;
+      const data = ((open.mock.calls.at(-1) as unknown[] | undefined)?.[1] as { data: ProjectGithubOrgSettingsDialogData }).data;
       expect(data).toMatchObject({ organizationName: 'synthetic-group', host: 'gitlab.com', config: { autoEnabled: false, branchProtectionEnabled: false } });
       data.save({ autoEnabled: true, branchProtectionEnabled: true }).subscribe();
       expect(updateGitlabGroupConfig).toHaveBeenCalledWith(PROJECT_UID, CLA_GROUP_ID, 101, { autoEnabled: true, branchProtectionEnabled: true });

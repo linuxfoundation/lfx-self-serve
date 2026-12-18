@@ -923,7 +923,11 @@ describe('ProjectClaService', () => {
       const GITLAB_URL = `https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/gitlab`;
       const OTHER_GROUP = '00000000-0000-4000-8000-0000000000c2';
       const writes = (): [unknown, string, { method: string; body?: unknown }][] =>
-        gatewayFetch.mock.calls.filter(([, , options]) => options.method === 'PUT' || options.method === 'DELETE');
+        gatewayFetch.mock.calls.filter(([, , options]) => options.method === 'PUT' || options.method === 'DELETE') as [
+          unknown,
+          string,
+          { method: string; body?: unknown },
+        ][];
 
       function listWith(org: Record<string, unknown>): void {
         gatewayFetch.mockImplementation(async (_req: unknown, _url: string, options: { method?: string }) =>
