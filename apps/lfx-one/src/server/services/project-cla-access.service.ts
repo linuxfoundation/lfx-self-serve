@@ -46,6 +46,16 @@ export class ProjectClaAccessService {
     }
   }
 
+  /** Whether ACS lets the caller connect GitLab groups on the project; false when ACS can't answer. */
+  public async canConnectGitlabGroups(req: Request, projectSfid: string): Promise<boolean> {
+    try {
+      return (await this.checkPermissions(req, projectSfid)).gitlabOrganizationsCreate === true;
+    } catch (error: unknown) {
+      logger.warning(req, 'check_project_gitlab_connect', 'GitLab connect permission read failed closed', { reason: (error as Error)?.message ?? 'unknown' });
+      return false;
+    }
+  }
+
   private async checkPermissions(req: Request, projectSfid: string): Promise<ProjectClaPermissions> {
     const operation = 'check_project_cla_permissions';
     try {

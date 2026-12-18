@@ -111,6 +111,25 @@ describe('ProjectClaAccessService', () => {
     expect(gatewayFetch).toHaveBeenCalledWith(req, STAFF_ROLE_URL, expect.objectContaining({ bearerToken: 'target-token' }));
   });
 
+  describe('canConnectGitlabGroups (#6712)', () => {
+    const GITLAB_CREATE = `gitlab_organizations:create:project:${PROJECT_SFID}`;
+
+    it('is true only when ACS allows creating GitLab groups on the project', async () => {
+      answer({ [GITLAB_CREATE]: true }, { Permissions: [] });
+      await expect(service.canConnectGitlabGroups(req, PROJECT_SFID)).resolves.toBe(true);
+
+      answer({ [GITLAB_CREATE]: false }, { Permissions: [] });
+      await expect(service.canConnectGitlabGroups(req, PROJECT_SFID)).resolves.toBe(false);
+    });
+
+    it('fails closed when ACS cannot answer', async () => {
+      answer(new Error('down'), { Permissions: [] });
+
+      await expect(service.canConnectGitlabGroups(req, PROJECT_SFID)).resolves.toBe(false);
+      expect(loggerWarning).toHaveBeenCalled();
+    });
+  });
+
   it('never answers for the impersonator when the target token is missing', async () => {
     isImpersonating.mockReturnValue(true);
     answer({ [VIEW]: true }, { Permissions: [{ Resource: 'lf' }] });
