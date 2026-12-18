@@ -3421,9 +3421,13 @@ export class OptimizationTabComponent implements OnInit {
    * the input, not an `effect`, per frontend-checklist §5; each campaign is read once while the page stays on its project.
    */
   private initLinkedInBidCurrencyReads(): void {
+    // Queued reads for a brief this tab no longer shows are dropped, so they neither run after the tab
+    // closes nor hold up the next brief's rows.
+    this.destroyRef.onDestroy(() => this.linkedInBidCurrencyService.setVisibleBrief(null));
     toObservable(this.briefCampaigns)
       .pipe(takeUntilDestroyed())
       .subscribe((campaigns) => {
+        this.linkedInBidCurrencyService.setVisibleBrief(this.briefId());
         for (const campaign of campaigns ?? []) {
           if (linkedInBidCurrencyWanted(campaign)) {
             this.readLinkedInBidCurrency(campaign);

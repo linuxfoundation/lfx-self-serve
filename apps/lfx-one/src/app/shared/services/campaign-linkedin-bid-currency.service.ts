@@ -51,6 +51,24 @@ export class CampaignLinkedInBidCurrencyService {
     this.drain();
   }
 
+  /**
+   * Called by the Optimize tab with the brief it shows, and with `null` when it closes. Queued reads
+   * for any other brief are dropped before they start, and their campaigns released, so returning to
+   * that brief asks for them again and a newly opened brief's rows don't wait behind them. Reads
+   * already in flight keep running, and their results are kept.
+   */
+  public setVisibleBrief(briefId: string | null): void {
+    const kept: CampaignLinkedInBidCurrencyRead[] = [];
+    for (const queued of this.queue) {
+      if (queued.briefId === briefId) {
+        kept.push(queued);
+      } else {
+        this.asked.delete(queued.campaignId);
+      }
+    }
+    this.queue = kept;
+  }
+
   /** Called by the campaigns page whenever its project changes; a change forgets everything. */
   public setScope(projectSlug: string): void {
     if (projectSlug === this.activeProject) {

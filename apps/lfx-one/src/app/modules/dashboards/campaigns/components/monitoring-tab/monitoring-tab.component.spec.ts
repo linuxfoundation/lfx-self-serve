@@ -689,7 +689,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
     };
   }
 
-  function render(campaigns: Record<string, unknown>[], totalsOver: Record<string, unknown> = {}): void {
+  function render(campaigns: Record<string, unknown>[], totalsOver: Record<string, unknown> = {}, dataOver: Record<string, unknown> = {}): void {
     fixture.detectChanges();
     const instance = fixture.componentInstance as unknown as {
       selectedPlatform: { set(v: string): void };
@@ -705,6 +705,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
       campaigns,
       accountTotals: { spend: 412.5, impressions: 52000, clicks: 610, conversions: 14, campaignCount: campaigns.length, ...totalsOver },
       actionItems: [],
+      ...dataOver,
     };
     const target = { linkedin: instance.linkedInData, reddit: instance.redditData, meta: instance.metaData }[platform];
     target.set(data);
@@ -748,6 +749,14 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
     expect(text('linkedin-kpi-leads')).toBe('5');
     expect(text('linkedin-kpi-cost-per-lead')).toBe('$20 per lead');
     expect(text('linkedin-kpi-leads-coverage')).toBe('1 of the 2 campaigns listed reported leads');
+  });
+
+  it.runIf(platform === 'linkedin')("prints a connected account's cost per lead in its named currency, cents kept (#7397)", () => {
+    (fixture.componentInstance as unknown as { linkedInAmountsInAccountCurrency: { set(v: boolean): void } }).linkedInAmountsInAccountCurrency.set(true);
+    render([campaign({ leads: 33 })], {}, { currency: 'EUR' });
+
+    expect(text('linkedin-campaign-cost-per-lead')).toBe('â‚¬12.50');
+    expect(text('linkedin-kpi-cost-per-lead')).toBe('â‚¬12.50 per lead');
   });
 
   it.runIf(platform === 'linkedin')('shows no Leads tile when no campaign is listed beside account totals (#7397)', () => {

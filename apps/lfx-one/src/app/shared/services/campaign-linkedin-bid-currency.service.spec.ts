@@ -61,6 +61,25 @@ describe('CampaignLinkedInBidCurrencyService', () => {
     expect(service.currencies()['c-1']).toBe('EUR');
   });
 
+  it('drops queued reads for a brief no longer shown, keeps the running ones, and asks again on return', () => {
+    const replies = Array.from({ length: 3 }, () => new Subject<ReturnType<typeof readback>>());
+    replies.forEach((reply) => getCampaignSettings.mockReturnValueOnce(reply));
+    for (const id of ['c-1', 'c-2', 'c-3', 'c-4', 'c-5']) {
+      service.read('tlf', 'b-1', id);
+    }
+    service.setVisibleBrief('b-2');
+    service.read('tlf', 'b-2', 'c-9');
+    replies[0].next(readback('EUR'));
+
+    // c-4 and c-5 never started; the freed slot goes to the brief now shown.
+    expect(getCampaignSettings.mock.calls.map((call) => call[2])).toEqual(['c-1', 'c-2', 'c-3', 'c-9']);
+    expect(service.currencies()['c-1']).toBe('EUR');
+
+    service.setVisibleBrief('b-1');
+    service.read('tlf', 'b-1', 'c-4');
+    expect(getCampaignSettings.mock.calls.map((call) => call[2])).toContain('c-4');
+  });
+
   it('forgets everything on a project change and reads again', () => {
     service.read('tlf', 'b-1', 'c-1');
     service.setScope('cncf');

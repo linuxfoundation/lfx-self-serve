@@ -457,4 +457,40 @@ describe('ApiClientService — a caller abort signal', () => {
     expect(await pending).toBeInstanceOf(MicroserviceError);
     expect(fetchSignal?.aborted).toBe(true);
   });
+
+  it('still times out with the caller signal attached and never aborted', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms);
+      return controller.signal;
+    });
+    let fetchSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: RequestInit) => {
+        fetchSignal = init.signal ?? undefined;
+        return new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true }));
+      })
+    );
+    const caller = new AbortController();
+
+    const pending = new ApiClientService({ retryAttempts: 1, timeout: 50 }).request(
+      'GET',
+      'https://example.invalid/x',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { signal: caller.signal }
+    );
+    const result = expect(pending).rejects.toMatchObject({ statusCode: 408, code: 'TIMEOUT' });
+    await vi.advanceTimersByTimeAsync(60);
+    await result;
+
+    expect(fetchSignal?.aborted).toBe(true);
+    expect(caller.signal.aborted).toBe(false);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 });
