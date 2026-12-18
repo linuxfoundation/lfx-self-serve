@@ -235,6 +235,31 @@
               </div>
             }
 
+            @if (consentView(); as consent) {
+              <div class="flex flex-col gap-1" data-testid="event-register-consent">
+                <div [class.text-red-700]="consent.invalid" [attr.aria-describedby]="consent.invalid ? 'event-register-consent-error' : null">
+                  <lfx-checkbox
+                    [form]="consentGroup"
+                    control="agree"
+                    inputId="event-register-consent-agree"
+                    label="I agree to this event's terms and policies. *" />
+                </div>
+                @if (consent.invalid) {
+                  <p class="text-xs text-red-700" id="event-register-consent-error" role="alert">{{ consent.errorText }}</p>
+                }
+                @for (item of consent.links; track item.id) {
+                  <a
+                    [href]="item.link"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="w-fit text-xs text-blue-600 hover:underline"
+                    [attr.data-testid]="'event-register-consent-link-' + item.id"
+                    >{{ item.text }}</a
+                  >
+                }
+              </div>
+            }
+
             @if (errorMessage()) {
               <p class="text-sm text-red-700" role="alert" data-testid="event-register-error">{{ errorMessage() }}</p>
             }

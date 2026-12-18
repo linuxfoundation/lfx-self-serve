@@ -58,7 +58,7 @@ On the **Recommended for you** card, select **Register in LFX** to register in t
 **Register in LFX** opens a registration page in LFX:
 
 1. Choose a ticket if there is more than one. Free tickets show **Free**; paid tickets show their price.
-2. Check **Your details**, which are filled in from your LFX profile, and answer the event's questions. Required questions are marked with an asterisk.
+2. Check **Your details**, which are filled in from your LFX profile, and answer the event's questions. Required questions are marked with an asterisk. If the event has terms to agree to, such as a code of conduct, tick **I agree to this event's terms and policies** before you register; the links below it open the terms.
 3. Select **Register**. When the registration is confirmed you see a confirmation number and a QR code to use at check-in. If confirmation takes a moment, keep the page open or come back to it later.
 
 For a paid ticket the page shows the price and **Continue to registration and payment**, which opens the event's registration site in a new tab; you pay and finish there. If you're already registered, the page shows your confirmation number instead of the form. See [Cancel a registration](#cancel-a-registration). If an event can't be registered for in LFX yet, the page says **Registration in LFX isn't available for this event yet** and, when the event has one, links to its registration site.
