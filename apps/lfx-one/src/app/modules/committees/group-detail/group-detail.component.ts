@@ -160,6 +160,12 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   /** Add/Create shows its progress while it re-checks access or loads folders. */
   protected readonly preparingAdd = signal(false);
   protected readonly deletingSurvey = signal(false);
+  /** Drafts deleted here; the eventually consistent survey index may still return them for a while. */
+  private readonly deletedSurveyUids = signal<ReadonlySet<string>>(new Set());
+  protected readonly shownSurveys: Signal<Survey[]> = computed(() => {
+    const deleted = this.deletedSurveyUids();
+    return deleted.size ? this.surveys().filter((survey) => !deleted.has(survey.uid)) : this.surveys();
+  });
   /** The route's group id; the loaded group lags it on a switch, so Add/Create checks against it. */
   private readonly routeId: Signal<string | null> = toSignal(this.pageRoute.paramMap.pipe(map((params) => params.get('id'))), {
     initialValue: this.pageRoute.snapshot?.paramMap.get('id') ?? null,
@@ -386,6 +392,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       .subscribe({
         next: () => {
           this.uiToast.show({ variant: 'dark', message: 'Survey deleted' });
+          this.deletedSurveyUids.update((uids) => new Set(uids).add(survey.uid));
           this.onSurveysRefreshed();
         },
         error: () => this.uiToast.show({ variant: 'error', message: 'Unable to Delete', description: 'Failed to delete the survey. Please try again.' }),
@@ -464,7 +471,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     return computed(() =>
       this.visibleTabs()
         .map((tab) => {
-          const count = tab.badge?.() ?? null;
+          const count = tab.key === 'surveys' && !this.surveysLoading() ? this.shownSurveys().length : (tab.badge?.() ?? null);
           return { value: tab.key, ...GROUP_DETAIL_TABS[tab.key], ...(count ? { count } : {}) };
         })
         .sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value))

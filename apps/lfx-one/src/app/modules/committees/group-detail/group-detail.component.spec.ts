@@ -44,6 +44,7 @@ interface GroupDetailState {
   addDocument: (mode: 'file' | 'link') => void;
   deleteSurvey: (survey: Survey) => void;
   deletingSurvey: () => boolean;
+  shownSurveys: () => Survey[];
 }
 
 /** State-only: builds the page in an injection context, without rendering the v1 tabs it embeds. */
@@ -259,14 +260,17 @@ describe('GroupDetailComponent', () => {
     expect(navigate).toHaveBeenCalled();
   });
 
-  it('deletes a draft survey at page level, then reloads the surveys list once', () => {
+  it('deletes a draft survey at page level, reloads the list once and hides the draft while the index catches up', () => {
     const page = state(create({ writer: true }));
     const loads = getSurveys.mock.calls.length;
 
+    // The index can still return the deleted draft on the reload.
+    getSurveys.mockReturnValue(of([{ uid: 'survey-1' }, { uid: 'survey-2' }]));
     page.deleteSurvey({ uid: 'survey-1' } as Survey);
     TestBed.tick();
 
     expect(deleteSurvey).toHaveBeenCalledWith('survey-1');
+    expect(page.shownSurveys().map((survey) => survey.uid)).toEqual(['survey-2']);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Survey deleted' }));
     expect(getSurveys.mock.calls.length).toBe(loads + 1);
     expect(page.deletingSurvey()).toBe(false);

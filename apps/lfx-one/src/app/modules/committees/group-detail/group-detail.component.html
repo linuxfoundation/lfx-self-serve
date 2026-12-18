@@ -374,7 +374,7 @@
             }
             @case ('surveys') {
               <lfx-group-surveys
-                [surveys]="surveys()"
+                [surveys]="shownSurveys()"
                 [hasPMOAccess]="canEdit()"
                 [loading]="surveysLoading()"
                 [committeeUid]="group.uid"
