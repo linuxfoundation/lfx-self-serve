@@ -132,6 +132,7 @@ describe('ProjectGerritInstancesComponent (#7435)', () => {
     );
     expect(unlinkGerritInstance).toHaveBeenCalledWith(PROJECT_UID, CLA_GROUP_ID, GERRIT_ID);
     expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GERRIT_INSTANCE_COPY.unlinked }));
+    TestBed.tick();
     expect(listGerritInstances).toHaveBeenCalledTimes(2);
   });
 
@@ -161,6 +162,7 @@ describe('ProjectGerritInstancesComponent (#7435)', () => {
 
     expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: PROJECT_GERRIT_INSTANCE_COPY.unlinkFailed }));
     expect(component['unlinkingId']()).toBeNull();
+    TestBed.tick();
     expect(listGerritInstances).toHaveBeenCalledTimes(2);
   });
 });
