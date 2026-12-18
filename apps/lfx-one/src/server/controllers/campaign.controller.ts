@@ -2473,8 +2473,8 @@ export class CampaignController {
           return;
         }
 
-        // Repeated headlines, long headlines and descriptions, and malformed or repeated pasted image
-        // URLs (#7376, #7377): campaign-service refuses each (`validateCreativeText`,
+        // Repeated headlines, long headlines and descriptions, malformed or repeated pasted image URLs,
+        // and one stored image held twice in a slot (#7376, #7377): campaign-service refuses each (`validateCreativeText`,
         // `validateImageEntries`) only after dispatch, as the opaque "platform campaign creation
         // failed". The Implement tab flags the field on the same shared judge.
         const entriesRefusal = googleCreativeEntriesRefusal(body, googleChannel);

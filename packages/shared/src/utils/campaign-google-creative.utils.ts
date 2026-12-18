@@ -430,8 +430,9 @@ function googleCreativeEntriesRefusalIn(
 
 /**
  * Why a create's Google creative entries would be refused, or `null` (#7376, #7377): the first image
- * creative on the request with a repeated headline, long headline or description, or a pasted image URL
- * that is malformed or repeated in its slot ({@link googleCreativeListEntriesProblem}).
+ * creative on the request with a repeated headline, long headline or description, a pasted image URL
+ * that is malformed or repeated in its slot, or one stored image held twice in a slot
+ * ({@link googleCreativeListEntriesProblem}).
  *
  * Read on the RAW body, as {@link googleCallToActionRefusal} reads it and for the same reason: only the
  * channel being created, and each place that channel carries an image creative — Display's single ad and

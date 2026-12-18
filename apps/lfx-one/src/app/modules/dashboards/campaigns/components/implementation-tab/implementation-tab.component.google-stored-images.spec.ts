@@ -604,6 +604,7 @@ describe('ImplementationTabComponent google stored images', () => {
       logos.markAsTouched();
       expect(c['createBlockedReason']()).toContain('repeats an earlier image');
       expect(c['creativeFieldErrors']()['displayCreative.logoImages']).toContain('repeats an earlier image');
+      expect(c['googleCreativeError']()).toContain('repeats an earlier image');
     });
 
     /** Pasted URLs fill a slot whatever the library answers; held images count only where the request would send them. */

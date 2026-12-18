@@ -530,11 +530,12 @@ import {
   googleCreateNegativeKeywordsRefusal,
   googleCreativeEntriesRefusal,
   googleCreativeFieldWidth,
-  googleCreativeListEntriesProblem,
   googleCreativeImageDrift,
   googleCreativeImageFit,
   googleCreativeImageRequirement,
+  googleCreativeListEntriesProblem,
   googleCreativeOptionMessage,
+  googleCreativeTextRepeatIndex,
   googleDemandGenAdGroupsRefusal,
   googleDemandGenAdsRefusal,
   googleDemandGenAudiencesRefusal,
@@ -2263,7 +2264,7 @@ export class ImplementationTabComponent implements OnInit {
     // Demand Gen's second creative, the video ad (#5226), and the choice between the two. Both groups
     // are kept whichever is chosen, so switching back restores what was typed; only the chosen one
     // renders and is sent (`googleCreativeGroupFor`).
-    demandGenVideoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS),
+    demandGenVideoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS, 'video'),
     demandGenAdFormat: this.fb.nonNullable.control<GoogleDemandGenAdFormat>('image'),
     // The Demand Gen campaign split into named ad groups (#5226), and the groups. Off by default, which
     // sends the single ad above exactly as before. The groups are kept whichever way the split sits,
@@ -14252,10 +14253,11 @@ export class ImplementationTabComponent implements OnInit {
       const payload = this.googleCreativePayload();
       for (const section of this.googleCreativeSections()) {
         for (const field of section.fields) {
-          // An image slot's assembled-entries rule (pasted URLs and held images together) goes first, as
-          // Create names it first (#7387): the textarea's own count error sees only the pasted lines.
+          // An image ad's slot rule on its assembled entries (pasted URLs and held images together) goes
+          // first, as Create names it first (#7387): the textarea's own count error sees only the pasted
+          // lines. The Demand Gen video ad keeps its count first, as its own judge does.
           const message =
-            field.image !== undefined
+            field.image !== undefined && section.format === 'image'
               ? (this.creativeListRuleError(section, field, payload) ?? this.creativeFieldError(section.groupName, field))
               : (this.creativeFieldError(section.groupName, field) ?? this.creativeListRuleError(section, field, payload));
           if (message !== null) errors[`${section.groupName}.${field.control}`] = message;
@@ -14280,7 +14282,11 @@ export class ImplementationTabComponent implements OnInit {
   ): string | null {
     // An image slot judged on its assembled entries, pasted URLs and held stored images together (#7387):
     // the control validator sees only the textarea, and a restored draft can hold one image twice.
-    if (field.image !== undefined) return googleCreativeListEntriesProblem(field, this.asArray(payload[section.groupName]?.[field.control]));
+    // Not on the Demand Gen video ad: its one-logo slot is judged by count first
+    // (googleDemandGenVideoCreativeRefusal), so a logo held twice is "2 are set", never a repeat.
+    if (field.image !== undefined && section.format === 'image') {
+      return googleCreativeListEntriesProblem(field, this.asArray(payload[section.groupName]?.[field.control]));
+    }
     if (section.channel !== 'performance-max' || field.control !== 'descriptions') return null;
     return googlePerformanceMaxShortDescriptionMissing(payload[section.groupName]?.['descriptions']) ? GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL : null;
   }
@@ -15560,6 +15566,14 @@ export class ImplementationTabComponent implements OnInit {
     // `as const` gives each entry a literal type carrying only the keys that entry happens to set,
     // so `field.min` and `field.requiredOnce` are not readable across the union without this.
     const fields: readonly GoogleCreativeFieldSpec[] = GOOGLE_CREATIVE_FIELD_SPECS[channel];
+    // The shared image-slot check on the assembled entries (#7387), as the BFF judges them, in its own
+    // pass ahead of every cap and floor: Create names it first ({@link googleCreativeEntriesHold}), and
+    // so does the field, so the alert does too.
+    for (const field of fields) {
+      const value = creative[field.control];
+      const imageProblem = field.image !== undefined && Array.isArray(value) ? googleCreativeListEntriesProblem(field, value) : null;
+      if (imageProblem !== null) return `cannot be created: ${imageProblem}`;
+    }
     for (const field of fields) {
       const value = creative[field.control];
       if (field.kind === 'text') {
@@ -15575,9 +15589,6 @@ export class ImplementationTabComponent implements OnInit {
       if (field.image && field.max !== undefined && count > field.max) {
         return `has ${count} entries in ${field.label} (pasted URLs and stored images together) — ${count - field.max} over the cap of ${field.max}.`;
       }
-      // The shared image-slot check on the assembled entries (#7387), as the BFF judges them.
-      const imageProblem = field.image !== undefined && Array.isArray(value) ? googleCreativeListEntriesProblem(field, value) : null;
-      if (imageProblem !== null) return `cannot be created: ${imageProblem}`;
       if (field.min === undefined) continue;
       if (count < field.min) {
         const entries = field.min === 1 ? 'entry' : 'entries';
@@ -16208,18 +16219,25 @@ export class ImplementationTabComponent implements OnInit {
     return this.buildCreativeGroupFrom(GOOGLE_CREATIVE_FIELD_SPECS[channel]);
   }
 
-  /** {@link buildCreativeGroup} for any creative catalogue — the Demand Gen video ad's included (#5226). */
-  private buildCreativeGroupFrom(fields: readonly GoogleCreativeFieldSpec[]): FormGroup<Record<string, FormControl<string>>> {
+  /**
+   * {@link buildCreativeGroup} for any creative catalogue — the Demand Gen video ad's included (#5226).
+   * `format` sets the order of the list checks ({@link creativeListBounds}): the image ad's, or the video ad's.
+   */
+  private buildCreativeGroupFrom(
+    fields: readonly GoogleCreativeFieldSpec[],
+    format: GoogleDemandGenAdFormat = 'image'
+  ): FormGroup<Record<string, FormControl<string>>> {
     const controls: Record<string, FormControl<string>> = {};
     for (const field of fields) {
-      controls[field.control] = this.fb.nonNullable.control('', this.creativeFieldValidators(field));
+      controls[field.control] = this.fb.nonNullable.control('', this.creativeFieldValidators(field, format));
     }
     return new FormGroup(controls);
   }
 
   /**
    * The bounds a creative field is validated against — `max`, `width` and the shared entries rule
-   * (repeats, pasted image URLs), never `min`.
+   * (repeats, pasted image URLs), never `min`, in the order `format`'s judge reports them
+   * ({@link creativeListBounds}).
    *
    * `min` is deliberately absent, and so is `requiredOnce`. campaign-service ACCEPTS a channel with
    * no creative at all, and a validator carrying either one would refuse a create that upstream
@@ -16233,12 +16251,12 @@ export class ImplementationTabComponent implements OnInit {
    * refuses only what Google would have refused anyway — after the campaign already exists, which
    * is the expensive place to find out.
    */
-  private creativeFieldValidators(field: GoogleCreativeFieldSpec): ValidatorFn[] {
+  private creativeFieldValidators(field: GoogleCreativeFieldSpec, format: GoogleDemandGenAdFormat): ValidatorFn[] {
     if (field.kind === 'text') {
       const bounds = field.width === undefined ? [] : [this.creativeTextBounds(field.control, field.width)];
       return field.options === undefined ? bounds : [...bounds, this.creativeOptionBound(field)];
     }
-    return [this.creativeListBounds(field)];
+    return [this.creativeListBounds(field, format)];
   }
 
   /**
@@ -16360,21 +16378,26 @@ export class ImplementationTabComponent implements OnInit {
    * Per-line bounds for a list field, which `Validators.maxLength` cannot express: the control
    * holds one multi-line string, so its own length is the sum of every entry plus the newlines,
    * and bounding that would refuse five short headlines for being long together.
+   *
+   * Plus the shared entries rule (#7376, #7377): a repeated line, or a malformed or repeated pasted
+   * image URL. The order is the one the format's judge reports, so the field says what Create names.
+   * On an image ad the entries rule comes first, as {@link googleCreativeEntriesHold} names it ahead of
+   * everything. The Demand Gen video ad's judge (`googleDemandGenVideoCreativeRefusal`) counts first,
+   * then walks the lines, each line's width before its repeat, and the first bad line wins.
    */
-  private creativeListBounds(field: GoogleCreativeFieldSpec): ValidatorFn {
+  private creativeListBounds(field: GoogleCreativeFieldSpec, format: GoogleDemandGenAdFormat): ValidatorFn {
     return (control: AbstractControl): ValidationErrors | null => {
       const lines = this.splitCreativeLines(control.value as string);
-      // A repeated line or a malformed/repeated pasted image URL (#7376, #7377): the BFF's shared judge.
-      // Checked first because it is shown untouched and is what Create names beside the button, so the
-      // field never shows a different (or no) reason from the one Create gives.
       const problem = googleCreativeListEntriesProblem(field, lines);
-      if (problem !== null) return { creativeListEntry: { message: problem } };
+      const entry = problem === null ? null : { creativeListEntry: { message: problem } };
+      if (entry !== null && format === 'image') return entry;
       if (field.max !== undefined && lines.length > field.max) {
         return { creativeListMax: { label: field.label, max: field.max, actual: lines.length } };
       }
-      if (field.width !== undefined && lines.some((line) => googleCreativeFieldWidth(field.control, line) > (field.width as number))) {
-        return { creativeListWidth: { label: field.label, width: field.width } };
-      }
+      const wide = field.width === undefined ? -1 : lines.findIndex((line) => googleCreativeFieldWidth(field.control, line) > (field.width as number));
+      // The video ad: a repeat on an earlier line than the first over-wide one is what its judge names.
+      if (entry !== null && (wide === -1 || googleCreativeTextRepeatIndex(lines) < wide)) return entry;
+      if (wide !== -1) return { creativeListWidth: { label: field.label, width: field.width } };
       return null;
     };
   }
@@ -17614,7 +17637,7 @@ export class ImplementationTabComponent implements OnInit {
       name: this.fb.nonNullable.control(typeof saved?.name === 'string' ? saved.name : ''),
       format: this.fb.nonNullable.control<GoogleDemandGenAdFormat>(saved?.format === 'video' ? 'video' : 'image'),
       creative: this.buildCreativeGroup('demand-gen'),
-      videoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS),
+      videoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS, 'video'),
     };
     // Field by field, as `restoreGoogleCreatives` replays a draft: persisted JSON can name a field
     // the catalogue no longer has.
