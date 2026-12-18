@@ -62,11 +62,13 @@ const req = { bearerToken: 'user-token' } as unknown as Request;
 const BOARD = 'committee-board';
 const WORKING_GROUP = 'committee-wg';
 
-// Far-future dates keep the "next upcoming occurrence" default stable.
+// Far-future dates keep the "next upcoming occurrence" default stable. Ids are Unix milliseconds, as ITX serves them.
+const ms = (iso: string): string => String(Date.parse(iso));
+const OCC = { jan: ms('2099-01-10T17:00:00Z'), feb: ms('2099-02-14T17:00:00Z'), mar: ms('2099-03-14T17:00:00Z') };
 const OCCURRENCES = [
-  { occurrence_id: 'occ-jan', start_time: '2099-01-10T17:00:00Z' },
-  { occurrence_id: 'occ-feb', start_time: '2099-02-14T17:00:00Z' },
-  { occurrence_id: 'occ-mar', start_time: '2099-03-14T17:00:00Z' },
+  { occurrence_id: OCC.jan, start_time: '2099-01-10T17:00:00Z' },
+  { occurrence_id: OCC.feb, start_time: '2099-02-14T17:00:00Z' },
+  { occurrence_id: OCC.mar, start_time: '2099-03-14T17:00:00Z' },
 ];
 
 const artifact = (id: string, createdAt: string, extra: Record<string, unknown> = {}) => ({
@@ -116,7 +118,7 @@ describe('MailingListMaterialsService', () => {
         artifact('after-window', '2099-02-20T09:00:00Z'),
       ]);
 
-      const result = await service.getForMeeting(req, 'meeting-1', 'occ-feb');
+      const result = await service.getForMeeting(req, 'meeting-1', OCC.feb);
 
       expect(result).toEqual([
         {
@@ -137,7 +139,7 @@ describe('MailingListMaterialsService', () => {
       fetchArtifactsMock.mockResolvedValue([artifact('for-jan', '2099-01-05T09:00:00Z'), artifact('for-feb', '2099-01-20T09:00:00Z')]);
       getMeetingByIdMock.mockResolvedValue({
         committees: [{ uid: BOARD }],
-        occurrences: OCCURRENCES.map((o) => (o.occurrence_id === 'occ-jan' ? { ...o, status: 'cancel' } : o)),
+        occurrences: OCCURRENCES.map((o) => (o.occurrence_id === OCC.jan ? { ...o, status: 'cancel' } : o)),
       });
 
       const result = await service.getForMeeting(req, 'meeting-1');
@@ -150,7 +152,7 @@ describe('MailingListMaterialsService', () => {
       getPastOccurrencesMock.mockResolvedValue([{ meeting_and_occurrence_id: 'm-1', scheduled_start_time: '2099-01-25T17:00:00Z' }]);
       fetchArtifactsMock.mockResolvedValue([artifact('early', '2099-01-20T09:00:00Z'), artifact('late', '2099-02-01T09:00:00Z')]);
 
-      const result = await service.getForMeeting(req, 'meeting-1', 'occ-feb');
+      const result = await service.getForMeeting(req, 'meeting-1', OCC.feb);
 
       expect(result.map((m) => m.artifact_id)).toEqual(['late']);
     });
@@ -158,7 +160,7 @@ describe('MailingListMaterialsService', () => {
     it('answers an empty list, reading nothing, when the flag is off', async () => {
       isFlagEnabledMock.mockResolvedValue(false);
 
-      expect(await service.getForMeeting(req, 'meeting-1', 'occ-feb')).toEqual([]);
+      expect(await service.getForMeeting(req, 'meeting-1', OCC.feb)).toEqual([]);
       expect(getMeetingByIdMock).not.toHaveBeenCalled();
       expect(fetchArtifactsMock).not.toHaveBeenCalled();
     });
@@ -166,7 +168,7 @@ describe('MailingListMaterialsService', () => {
     it('answers an empty list without querying artifacts when no committee is a governing board', async () => {
       getMeetingByIdMock.mockResolvedValue({ committees: [{ uid: WORKING_GROUP }], occurrences: OCCURRENCES });
 
-      expect(await service.getForMeeting(req, 'meeting-1', 'occ-feb')).toEqual([]);
+      expect(await service.getForMeeting(req, 'meeting-1', OCC.feb)).toEqual([]);
       expect(fetchArtifactsMock).not.toHaveBeenCalled();
     });
 
@@ -177,20 +179,66 @@ describe('MailingListMaterialsService', () => {
         return { uid, category: 'Board' };
       });
 
-      const result = await service.getForMeeting(req, 'meeting-1', 'occ-feb');
+      const result = await service.getForMeeting(req, 'meeting-1', OCC.feb);
 
       expect(result).toHaveLength(1);
       expect(fetchArtifactsMock).toHaveBeenCalledTimes(1);
     });
 
+    it('finds the occurrence whether its id is in seconds or milliseconds', async () => {
+      fetchArtifactsMock.mockResolvedValue([artifact('deck', '2099-01-20T09:00:00Z')]);
+
+      const result = await service.getForMeeting(req, 'meeting-1', String(Date.parse('2099-02-14T17:00:00Z') / 1000));
+
+      expect(result.map((m) => m.artifact_id)).toEqual(['deck']);
+    });
+
+    it('answers an empty list for a cancelled occurrence, whose files belong to the next held date', async () => {
+      getMeetingByIdMock.mockResolvedValue({
+        committees: [{ uid: BOARD }],
+        occurrences: OCCURRENCES.map((o) => (o.occurrence_id === OCC.feb ? { ...o, status: 'cancel' } : o)),
+      });
+
+      expect(await service.getForMeeting(req, 'meeting-1', OCC.feb)).toEqual([]);
+      expect(fetchArtifactsMock).not.toHaveBeenCalled();
+    });
+
+    it('uses the meeting start for a one-time meeting, which has no occurrences', async () => {
+      getMeetingByIdMock.mockResolvedValue({ committees: [{ uid: BOARD }], start_time: '2099-02-14T17:00:00Z', occurrences: [] });
+      fetchArtifactsMock.mockResolvedValue([artifact('deck', '2099-01-20T09:00:00Z'), artifact('too-old', '2098-10-01T09:00:00Z')]);
+
+      const result = await service.getForMeeting(req, 'meeting-1');
+
+      expect(result.map((m) => m.artifact_id)).toEqual(['deck']);
+    });
+
+    it('answers an empty list when the series history cannot be read, instead of widening the window', async () => {
+      getPastOccurrencesMock.mockRejectedValue(new Error('query service down'));
+      fetchArtifactsMock.mockResolvedValue([artifact('earlier-meeting', '2099-01-05T09:00:00Z')]);
+
+      expect(await service.getForMeeting(req, 'meeting-1', OCC.feb)).toEqual([]);
+      expect(getPastOccurrencesMock).toHaveBeenCalledWith(req, 'meeting-1', { throwOnFailure: true });
+      expect(fetchArtifactsMock).not.toHaveBeenCalled();
+    });
+
+    it('drops the address of a link that is not http(s), so it cannot reach a click handler', async () => {
+      fetchArtifactsMock.mockResolvedValue([
+        artifact('bad', '2099-01-20T09:00:00Z', { type: 'link', link_url: 'javascript:alert(1)', download_url: undefined, name: 'Pre-read' }),
+      ]);
+
+      const [material] = await service.getForMeeting(req, 'meeting-1', OCC.feb);
+
+      expect(material).toMatchObject({ type: 'link', name: 'Pre-read', url: undefined });
+    });
+
     it('answers an empty list for an occurrence the meeting does not have', async () => {
-      expect(await service.getForMeeting(req, 'meeting-1', 'occ-missing')).toEqual([]);
+      expect(await service.getForMeeting(req, 'meeting-1', '1234567890123')).toEqual([]);
     });
 
     it('still lists the files when the source messages cannot be read', async () => {
       fetchAllMock.mockRejectedValue(new Error('query service down'));
 
-      const result = await service.getForMeeting(req, 'meeting-1', 'occ-feb');
+      const result = await service.getForMeeting(req, 'meeting-1', OCC.feb);
 
       expect(result).toHaveLength(1);
       expect(result[0].email).toBeUndefined();
@@ -200,7 +248,7 @@ describe('MailingListMaterialsService', () => {
       fetchArtifactsMock.mockResolvedValue([artifact('deck', '2099-01-20T09:00:00Z', { message_ids: [1001, 1002] })]);
       fetchAllMock.mockResolvedValue([{ message_id: '1001', subject: 'Agenda', msg_num: 77, group_domain: 'evil.example/x?', group_name: 'acme+board' }]);
 
-      const result = await service.getForMeeting(req, 'meeting-1', 'occ-feb');
+      const result = await service.getForMeeting(req, 'meeting-1', OCC.feb);
 
       expect(result[0].email).toMatchObject({ subject: 'Agenda', url: undefined });
     });
@@ -216,7 +264,7 @@ describe('MailingListMaterialsService', () => {
         }),
       ]);
 
-      const [material] = await service.getForMeeting(req, 'meeting-1', 'occ-feb');
+      const [material] = await service.getForMeeting(req, 'meeting-1', OCC.feb);
 
       expect(material).toMatchObject({ type: 'link', name: 'Pre-read', url: 'https://example.org/pre-read' });
     });
@@ -238,6 +286,28 @@ describe('MailingListMaterialsService', () => {
       const result = await service.getForPastMeeting(req, 'past-1');
 
       expect(result.map((m) => m.artifact_id)).toEqual(['deck']);
+    });
+
+    it('uses start_time when scheduled_start_time is a zero date', async () => {
+      getPastMeetingByIdMock.mockResolvedValue({
+        meeting_id: 'meeting-1',
+        scheduled_start_time: '0001-01-01T00:00:00Z',
+        start_time: '2099-02-14T17:00:00Z',
+        committees: [{ uid: BOARD }],
+      });
+      fetchArtifactsMock.mockResolvedValue([artifact('before', '2099-01-05T09:00:00Z'), artifact('deck', '2099-01-20T09:00:00Z')]);
+
+      const result = await service.getForPastMeeting(req, 'past-1');
+
+      expect(result.map((m) => m.artifact_id)).toEqual(['deck']);
+    });
+
+    it('answers an empty list when the series history cannot be read', async () => {
+      getPastOccurrencesMock.mockRejectedValue(new Error('query service down'));
+
+      expect(await service.getForPastMeeting(req, 'past-1')).toEqual([]);
+      expect(getPastOccurrencesMock).toHaveBeenCalledWith(req, 'meeting-1', { throwOnFailure: true });
+      expect(fetchArtifactsMock).not.toHaveBeenCalled();
     });
 
     it('answers an empty list when the flag is off', async () => {

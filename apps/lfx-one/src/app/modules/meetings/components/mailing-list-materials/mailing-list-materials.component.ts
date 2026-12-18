@@ -2,22 +2,16 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { MailingListMeetingMaterial, MeetingAttachment } from '@lfx-one/shared/interfaces';
+import { MailingListMaterialRow, MailingListMaterialsSource, MailingListMeetingMaterial, MeetingAttachment } from '@lfx-one/shared/interfaces';
+import { toHttpUrl } from '@lfx-one/shared/utils/mailing-list-materials.utils';
 import { FileTypeDisplayPipe } from '@pipes/file-type-display.pipe';
 import { MeetingService } from '@services/meeting.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-import { distinctUntilChanged, of, switchMap } from 'rxjs';
-
-/** What the section reads: a past meeting, or one occurrence of a scheduled meeting. */
-interface MaterialsSource {
-  pastMeetingId?: string;
-  meetingId?: string;
-  occurrenceId?: string;
-}
+import { distinctUntilChanged, of, startWith, switchMap } from 'rxjs';
 
 /**
  * Files emailed to a governing board's mailing lists that belong to one meeting occurrence.
@@ -43,7 +37,10 @@ export class MailingListMaterialsComponent {
   /** Occurrence of the scheduled meeting; omitted, the next upcoming one. */
   public readonly occurrenceId = input<string | null | undefined>();
 
-  private readonly source: Signal<MaterialsSource | null> = computed(() => {
+  /** How many materials the section is showing, so the host can tell whether the mailing list added anything. */
+  public readonly countChange = output<number>();
+
+  private readonly source: Signal<MailingListMaterialsSource | null> = computed(() => {
     const pastMeetingId = this.pastMeetingId();
     if (pastMeetingId) return { pastMeetingId };
     const meetingId = this.meetingId();
@@ -55,19 +52,33 @@ export class MailingListMaterialsComponent {
       distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
       switchMap((source) => {
         if (!source) return of([] as MailingListMeetingMaterial[]);
-        return source.pastMeetingId
+        const request = source.pastMeetingId
           ? this.meetingService.getPastMeetingMailingListMaterials(source.pastMeetingId)
           : this.meetingService.getMeetingMailingListMaterials(source.meetingId!, source.occurrenceId);
+        // Start each lookup empty so the previous date's files are not shown under a newly selected date.
+        return request.pipe(startWith([] as MailingListMeetingMaterial[]));
       })
     ),
     { initialValue: [] as MailingListMeetingMaterial[] }
   );
 
-  protected icon(material: MailingListMeetingMaterial): string {
-    return material.type === 'link' ? 'fa-light fa-link' : this.fileType.transform({ name: material.name } as MeetingAttachment).icon;
+  /** The materials with their icons resolved once per change instead of on every template evaluation. */
+  protected readonly rows: Signal<MailingListMaterialRow[]> = computed(() =>
+    this.materials().map((material) => ({
+      ...material,
+      icon: material.type === 'link' ? 'fa-light fa-link' : this.fileType.transform({ name: material.name } as MeetingAttachment).icon,
+    }))
+  );
+
+  public constructor() {
+    effect(() => this.countChange.emit(this.rows().length));
   }
 
   protected open(url: string): void {
-    window.open(url, '_blank', 'noopener,noreferrer');
+    // The server already limits links to http(s); this keeps any other scheme from reaching window.open.
+    const safeUrl = toHttpUrl(url);
+    if (safeUrl) {
+      window.open(safeUrl, '_blank', 'noopener,noreferrer');
+    }
   }
 }

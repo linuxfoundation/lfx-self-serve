@@ -1,19 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { GroupsIOMessageQueryResult } from '../interfaces/my-document.interface';
+import type { GroupsIOMessageQueryResult, MailingListMaterialsWindow } from '../interfaces/my-document.interface';
 
 /** How far before an occurrence the window reaches when the series has no earlier occurrence on record (60 days). */
 export const MAILING_LIST_MATERIALS_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1000;
 
 const HOSTNAME_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 const GROUP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
-
-/** The span of time, `from` exclusive and `to` inclusive, whose emailed files belong to one occurrence. */
-export interface MailingListMaterialsWindow {
-  from: number;
-  to: number;
-}
 
 /**
  * The window of an occurrence: after the previous occurrence started, up to when this one starts.
@@ -61,4 +55,22 @@ export function buildGroupsIoMessageUrl(message: Pick<GroupsIOMessageQueryResult
     return undefined;
   }
   return `https://${domain}/g/${encodeURIComponent(name).replace(/%2B/gi, '+')}/message/${num}`;
+}
+
+/**
+ * The URL itself if it is an http(s) URL, otherwise undefined.
+ *
+ * A link artifact's address comes from the body of an email, so it is user-controlled: anything that is not plain web
+ * navigation (`javascript:`, `data:`, a malformed value) must never reach a click handler or `window.open`.
+ */
+export function toHttpUrl(url: string | undefined | null): string | undefined {
+  if (!url) {
+    return undefined;
+  }
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:' ? url : undefined;
+  } catch {
+    return undefined;
+  }
 }

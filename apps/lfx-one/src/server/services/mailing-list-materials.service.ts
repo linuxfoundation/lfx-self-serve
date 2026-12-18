@@ -12,7 +12,14 @@ import type {
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import { isGoverningBoard } from '@lfx-one/shared/utils/committee.utils';
-import { buildGroupsIoMessageUrl, getMailingListMaterialsWindow, isInMailingListMaterialsWindow } from '@lfx-one/shared/utils/mailing-list-materials.utils';
+import { firstValidTimestamp } from '@lfx-one/shared/utils/iso-timestamp.utils';
+import {
+  buildGroupsIoMessageUrl,
+  getMailingListMaterialsWindow,
+  isInMailingListMaterialsWindow,
+  toHttpUrl,
+} from '@lfx-one/shared/utils/mailing-list-materials.utils';
+import { isSameOccurrenceId } from '@lfx-one/shared/utils/rsvp-calculator.util';
 import { Request } from 'express';
 
 import { getArtifactDisplayName } from '../helpers/groupsio-artifact.helper';
@@ -45,21 +52,21 @@ export class MailingListMaterialsService {
       return [];
     }
 
-    const [meeting, pastOccurrences] = await Promise.all([
-      this.meetingService.getMeetingById(req, meetingUid),
-      this.meetingService.getPastOccurrencesForMeeting(req, meetingUid),
-    ]);
+    const [meeting, pastStarts] = await Promise.all([this.meetingService.getMeetingById(req, meetingUid), this.pastOccurrenceStarts(req, meetingUid)]);
+    // Without the series' history the previous occurrence is unknown and the window would reach back too far.
+    if (!pastStarts) {
+      return [];
+    }
 
     const occurrences = meeting.occurrences ?? [];
-    const occurrence = occurrenceId ? occurrences.find((o) => o.occurrence_id === occurrenceId) : this.nextUpcomingOccurrence(occurrences);
-    if (!occurrence?.start_time) {
+    const startIso = this.resolveStart(meeting, occurrences, occurrenceId);
+    if (!startIso) {
       return [];
     }
 
     // A cancelled date never happened, so it does not end the previous window: what arrived before it belongs to the next held one.
     const held = occurrences.filter((o) => !this.isCancelled(o));
-    const starts = [...held.map((o) => o.start_time), ...pastOccurrences.map((p) => p.scheduled_start_time)];
-    return this.collect(req, meeting.committees, occurrence.start_time, starts);
+    return this.collect(req, meeting.committees, startIso, [...held.map((o) => o.start_time), ...pastStarts]);
   }
 
   /** The emailed materials of one past meeting occurrence. */
@@ -69,22 +76,59 @@ export class MailingListMaterialsService {
     }
 
     const pastMeeting = await this.meetingService.getPastMeetingById(req, pastMeetingUid);
-    const startIso = pastMeeting.scheduled_start_time || pastMeeting.start_time;
+    // A past meeting can carry a zero-date scheduled start; the first real timestamp is the one that places it.
+    const startIso = firstValidTimestamp(pastMeeting.scheduled_start_time, pastMeeting.start_time);
     if (!startIso) {
       return [];
     }
 
     // The series may be gone; its past occurrences alone still place this one in the timeline.
-    const [pastOccurrences, liveMeeting] = await Promise.all([
-      this.meetingService.getPastOccurrencesForMeeting(req, pastMeeting.meeting_id),
+    const [pastStarts, liveMeeting] = await Promise.all([
+      this.pastOccurrenceStarts(req, pastMeeting.meeting_id),
       this.meetingService.getMeetingById(req, pastMeeting.meeting_id).catch((): Meeting | null => null),
     ]);
+    if (!pastStarts) {
+      return [];
+    }
 
-    const starts = [
-      ...pastOccurrences.map((p) => p.scheduled_start_time),
-      ...(liveMeeting?.occurrences ?? []).filter((o) => !this.isCancelled(o)).map((o) => o.start_time),
-    ];
+    const starts = [...pastStarts, ...(liveMeeting?.occurrences ?? []).filter((o) => !this.isCancelled(o)).map((o) => o.start_time)];
     return this.collect(req, pastMeeting.committees, startIso, starts);
+  }
+
+  /**
+   * The start the section is built for. A requested occurrence must exist and not be cancelled; with none requested a
+   * recurring meeting uses its next upcoming occurrence and a one-time meeting, which has no occurrences, its own start.
+   */
+  private resolveStart(meeting: Meeting, occurrences: Meeting['occurrences'], occurrenceId?: string): string | undefined {
+    const list = occurrences ?? [];
+    if (occurrenceId) {
+      const occurrence = list.find((o) => isSameOccurrenceId(o.occurrence_id, occurrenceId));
+      return occurrence && !this.isCancelled(occurrence) ? occurrence.start_time : undefined;
+    }
+    if (list.length === 0) {
+      return meeting.start_time || undefined;
+    }
+    return this.nextUpcomingOccurrence(list)?.start_time;
+  }
+
+  /**
+   * Start times of the series' past occurrences, or null when that history could not be read completely. A partial or
+   * failed read must not be treated as "no earlier occurrence", which would widen the window to files of earlier meetings.
+   */
+  private async pastOccurrenceStarts(req: Request, meetingUid: string): Promise<string[] | null> {
+    try {
+      const past = await this.meetingService.getPastOccurrencesForMeeting(req, meetingUid, { throwOnFailure: true });
+      return past.map((p) => p.scheduled_start_time);
+    } catch (error) {
+      if (isUnsatisfiableFilterError(error)) {
+        return [];
+      }
+      logger.warning(req, 'get_mailing_list_materials', 'Failed to read past occurrences, showing no mailing list materials', {
+        meeting_id: meetingUid,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+      return null;
+    }
   }
 
   private async isEnabled(req: Request): Promise<boolean> {
@@ -139,7 +183,7 @@ export class MailingListMaterialsService {
           artifact_id: artifact.artifact_id,
           name: getArtifactDisplayName(artifact, artifact.artifact_id),
           type: isLink ? 'link' : 'file',
-          url: isLink ? artifact.link_url : (artifact.download_url ?? artifact.link_url),
+          url: toHttpUrl(isLink ? artifact.link_url : (artifact.download_url ?? artifact.link_url)),
           media_type: artifact.media_type,
           mailing_list_name: mailingListName,
           received_at: artifact.created_at,

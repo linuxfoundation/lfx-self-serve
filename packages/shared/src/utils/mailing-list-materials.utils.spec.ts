@@ -8,6 +8,7 @@ import {
   getMailingListMaterialsWindow,
   isInMailingListMaterialsWindow,
   MAILING_LIST_MATERIALS_LOOKBACK_MS,
+  toHttpUrl,
 } from './mailing-list-materials.utils';
 
 const at = (iso: string): number => Date.parse(iso);
@@ -73,5 +74,22 @@ describe('buildGroupsIoMessageUrl', () => {
     expect(buildGroupsIoMessageUrl({ group_domain: 'lists.example', group_name: 'main', msg_num: 1.5 })).toBeUndefined();
     expect(buildGroupsIoMessageUrl({ group_domain: 'lists.example/x?', group_name: 'main', msg_num: 7 })).toBeUndefined();
     expect(buildGroupsIoMessageUrl({ group_domain: 'lists.example', group_name: '../x', msg_num: 7 })).toBeUndefined();
+  });
+});
+
+describe('toHttpUrl', () => {
+  it('keeps http and https URLs as they are', () => {
+    expect(toHttpUrl('https://example.org/pre-read?x=1')).toBe('https://example.org/pre-read?x=1');
+    expect(toHttpUrl('http://example.org/a')).toBe('http://example.org/a');
+  });
+
+  it('drops anything that is not plain web navigation', () => {
+    expect(toHttpUrl('javascript:alert(1)')).toBeUndefined();
+    expect(toHttpUrl('data:text/html,<script>alert(1)</script>')).toBeUndefined();
+    expect(toHttpUrl('ftp://example.org/file')).toBeUndefined();
+    expect(toHttpUrl('not a url')).toBeUndefined();
+    expect(toHttpUrl('')).toBeUndefined();
+    expect(toHttpUrl(undefined)).toBeUndefined();
+    expect(toHttpUrl(null)).toBeUndefined();
   });
 });

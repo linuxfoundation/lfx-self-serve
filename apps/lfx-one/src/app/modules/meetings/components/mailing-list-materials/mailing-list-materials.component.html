@@ -1,8 +1,10 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-@if (materials().length) {
-  <section class="flex flex-col gap-[8px]" data-testid="mailing-list-materials">
+@if (rows().length) {
+  <!-- data-dd-privacy="mask": file names, email subjects and sender names are board-private and only the mailing list's
+       permissions protect them, so keep them (and the actions that carry them) out of Session Replay. -->
+  <section class="flex flex-col gap-[8px]" data-testid="mailing-list-materials" data-dd-privacy="mask">
     <h4 class="inline-flex items-center gap-[6px] text-[11px] font-semibold uppercase leading-[16px] tracking-[.08em] text-gray-500">
       From the mailing list
       <i
@@ -13,20 +15,20 @@
         lfxUiTooltip="Files emailed to this board's mailing list since the previous meeting. Only people who can see the list see them."></i>
     </h4>
     <ul class="flex flex-col divide-y divide-gray-200">
-      @for (material of materials(); track material.artifact_id) {
+      @for (material of rows(); track material.artifact_id) {
         <li class="flex min-h-[56px] items-center justify-between gap-[16px] py-[12px]" data-testid="mailing-list-materials-item">
           <div class="flex min-w-0 flex-1 items-center gap-[12px]">
-            <lfx-ui-avatar class="flex-none !text-[15px]" [size]="32" [icon]="icon(material)" decorative />
+            <lfx-ui-avatar class="flex-none !text-[15px]" [size]="32" [icon]="material.icon" decorative />
             <div class="flex min-w-0 flex-col">
-              <span class="truncate text-[14px] font-medium leading-[20px] text-gray-900" tabindex="0" [lfxUiTooltip]="material.name">{{ material.name }}</span>
+              <span class="truncate text-[14px] font-medium leading-[20px] text-gray-900" tabindex="0" [attr.title]="material.name">{{ material.name }}</span>
               <span class="truncate text-[12px] leading-[16px] text-gray-500" data-testid="mailing-list-materials-meta">
                 @if (material.mailing_list_name) {
                   {{ material.mailing_list_name }} ·
                 }
-                Emailed {{ material.email?.sent_at || material.received_at | date: 'MMM d, yyyy' }}
+                Emailed {{ material.email?.sent_at || material.received_at | date: 'MMM d, yyyy' : 'UTC' }}
               </span>
               @if (material.email; as email) {
-                @if (email.subject) {
+                @if (email.subject || email.sender_name || email.url) {
                   <span class="truncate text-[12px] leading-[16px] text-gray-500" data-testid="mailing-list-materials-email">
                     @if (email.url) {
                       <a
@@ -34,15 +36,19 @@
                         [href]="email.url"
                         target="_blank"
                         rel="noopener noreferrer"
-                        [attr.aria-label]="'View the email ' + email.subject + ' on Groups.io'"
+                        [attr.aria-label]="email.subject ? 'View the email ' + email.subject + ' on Groups.io' : 'View the original email on Groups.io'"
+                        data-dd-action-name="View original email"
                         data-testid="mailing-list-materials-email-link"
-                        >{{ email.subject }}</a
+                        >{{ email.subject || 'View email' }}</a
                       >
-                    } @else {
+                    } @else if (email.subject) {
                       {{ email.subject }}
                     }
                     @if (email.sender_name) {
-                      · {{ email.sender_name }}
+                      @if (email.subject || email.url) {
+                        ·
+                      }
+                      {{ email.sender_name }}
                     }
                   </span>
                 }
@@ -56,6 +62,7 @@
               [trailingIcon]="material.type === 'link' ? 'fa-light fa-arrow-up-right-from-square' : 'fa-light fa-arrow-down-to-line'"
               [ariaLabel]="(material.type === 'link' ? 'Open ' : 'Download ') + material.name"
               (click)="open(url)"
+              data-dd-action-name="Open mailing list material"
               data-testid="mailing-list-materials-open">
               {{ material.type === 'link' ? 'Open' : 'Download' }}
             </lfx-ui-button>

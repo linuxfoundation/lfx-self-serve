@@ -277,3 +277,21 @@ export interface GroupDocumentRow extends Record<string, unknown> {
   /** "Move to…" is offered. */
   movable: boolean;
 }
+
+/** The span of time, `from` exclusive and `to` inclusive, whose emailed files belong to one meeting occurrence. */
+export interface MailingListMaterialsWindow {
+  from: number;
+  to: number;
+}
+
+/** What the mailing-list materials section reads: a past meeting, or one occurrence of a scheduled meeting. */
+export interface MailingListMaterialsSource {
+  pastMeetingId?: string;
+  meetingId?: string;
+  occurrenceId?: string;
+}
+
+/** One emailed material as the section renders it, with its icon resolved once instead of in the template. */
+export interface MailingListMaterialRow extends MailingListMeetingMaterial {
+  icon: string;
+}

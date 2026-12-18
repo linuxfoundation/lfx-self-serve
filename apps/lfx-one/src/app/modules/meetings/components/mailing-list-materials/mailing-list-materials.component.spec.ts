@@ -4,7 +4,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MailingListMeetingMaterial } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MailingListMaterialsComponent } from './mailing-list-materials.component';
@@ -90,6 +90,61 @@ describe('MailingListMaterialsComponent', () => {
 
     expect(root().querySelector('[data-testid="mailing-list-materials"]')).toBeNull();
     expect(root().textContent?.trim()).toBe('');
+  });
+
+  it('empties the list while the next date loads, so the previous date files are not shown under it', async () => {
+    const next = new Subject<MailingListMeetingMaterial[]>();
+    await render({ meetingId: 'meeting-1', occurrenceId: 'occ-1' });
+    expect(items()).toHaveLength(2);
+
+    getMeeting.mockReturnValue(next);
+    await render({ occurrenceId: 'occ-2' });
+    expect(items()).toHaveLength(0);
+
+    next.next([FILE]);
+    await render({});
+    expect(items()).toHaveLength(1);
+  });
+
+  it('shows the sender and a View email link for an email without a subject', async () => {
+    getMeeting.mockReturnValue(of([{ ...FILE, email: { sender_name: 'The ED', url: 'https://lists.example/g/acme+board/message/77' } }]));
+
+    await render({ meetingId: 'meeting-1' });
+
+    const email = items()[0].querySelector('[data-testid="mailing-list-materials-email"]');
+    expect(email?.querySelector('[data-testid="mailing-list-materials-email-link"]')?.textContent?.trim()).toBe('View email');
+    expect(email?.textContent).toContain('The ED');
+  });
+
+  it('shows the emailed date in UTC and masks the section from Session Replay', async () => {
+    getMeeting.mockReturnValue(of([{ ...FILE, email: undefined, received_at: '2026-12-11T23:30:00Z' }]));
+
+    await render({ meetingId: 'meeting-1' });
+
+    expect(items()[0].querySelector('[data-testid="mailing-list-materials-meta"]')?.textContent).toContain('Emailed Dec 11, 2026');
+    expect(root().querySelector('[data-testid="mailing-list-materials"]')?.getAttribute('data-dd-privacy')).toBe('mask');
+  });
+
+  it('reports how many materials it shows', async () => {
+    const counts: number[] = [];
+    fixture.componentInstance.countChange.subscribe((n) => counts.push(n));
+
+    await render({ meetingId: 'meeting-1' });
+
+    expect(counts.at(-1)).toBe(2);
+  });
+
+  it('opens only http(s) addresses', async () => {
+    getMeeting.mockReturnValue(of([{ ...LINK, url: 'javascript:alert(1)' }, FILE]));
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+
+    await render({ meetingId: 'meeting-1' });
+    const buttons = Array.from(root().querySelectorAll<HTMLElement>('[data-testid="mailing-list-materials-open"]'));
+    buttons.forEach((button) => button.dispatchEvent(new Event('click')));
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith('https://lists.example/dl/a1', '_blank', 'noopener,noreferrer');
+    open.mockRestore();
   });
 
   it('reads nothing without a meeting', async () => {

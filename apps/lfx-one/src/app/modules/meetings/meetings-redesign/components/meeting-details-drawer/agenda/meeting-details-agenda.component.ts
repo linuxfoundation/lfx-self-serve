@@ -121,6 +121,8 @@ export class MeetingDetailsAgendaComponent {
     (this.attachments() ?? []).filter((attachment) => attachment.type === 'file')
   );
   protected readonly links: Signal<MeetingMaterialLink[]> = this.initLinks();
+  /** How many files the mailing-list section is showing; reported by that section. */
+  protected readonly mailingListCount = signal(0);
   protected readonly hasMaterials: Signal<boolean> = computed(() => this.files().length > 0 || this.links().length > 0);
   protected readonly visibleFiles: Signal<(MeetingAttachment | PastMeetingAttachment)[]> = computed(() =>
     this.filesExpanded() ? this.files() : this.files().slice(0, MEETING_DETAILS_VISIBLE_FILES)

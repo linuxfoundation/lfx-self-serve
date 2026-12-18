@@ -192,7 +192,8 @@
           </ul>
         </div>
       }
-    } @else {
+    } @else if (!mailingListCount()) {
+      <!-- Files emailed to the board's list count as materials, so the empty state shows only when there are none of either. -->
       <lfx-ui-empty-state
         size="small"
         icon="fa-light fa-folder-open"
@@ -213,7 +214,11 @@
         }
       </lfx-ui-empty-state>
     }
-    <lfx-mailing-list-materials [pastMeetingId]="pastMeetingId()" [meetingId]="seriesId()" [occurrenceId]="occurrenceId()" />
+    <lfx-mailing-list-materials
+      [pastMeetingId]="pastMeetingId()"
+      [meetingId]="seriesId()"
+      [occurrenceId]="occurrenceId()"
+      (countChange)="mailingListCount.set($event)" />
   </section>
 } @else if (page) {
   <lfx-ui-empty-state

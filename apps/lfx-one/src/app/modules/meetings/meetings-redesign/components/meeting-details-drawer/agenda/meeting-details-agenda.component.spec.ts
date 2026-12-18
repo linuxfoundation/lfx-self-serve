@@ -233,6 +233,17 @@ describe('MeetingDetailsAgendaComponent', () => {
     expect(getPastMeetingMailingListMaterials).not.toHaveBeenCalled();
   });
 
+  it('does not say there are no materials when the only files are the ones emailed to the mailing list', async () => {
+    getMeetingMailingListMaterials.mockReturnValue(
+      of([{ artifact_id: 'a1', name: 'board-deck.pdf', type: 'file', url: 'https://lists.example/dl/a1', received_at: '2026-12-11T09:00:00Z' }])
+    );
+    occurrence.set(OCCURRENCE);
+    await render();
+
+    expect(query('meeting-details-materials-empty')).toBeNull();
+    expect(query('mailing-list-materials')).not.toBeNull();
+  });
+
   it('reads an upcoming date of a past row from its series', async () => {
     meeting.set({
       ...MEETING,
