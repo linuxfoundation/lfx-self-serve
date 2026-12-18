@@ -47,6 +47,8 @@ export class ProjectGithubRepositoriesComponent {
   public readonly projectName = input.required<string>();
   public readonly claGroupId = input.required<string>();
   public readonly githubOrg = input.required<ProjectGithubOrganization>();
+  /** Changes each time the parent receives a fresh organization list. */
+  public readonly listRevision = input<number>(0);
   public readonly canEnforce = input<boolean>(false);
   public readonly canManage = input<boolean>(false);
   public readonly canDisassociate = input<boolean>(false);
@@ -56,11 +58,12 @@ export class ProjectGithubRepositoriesComponent {
   protected readonly pageSize = PROJECT_GITHUB_REPOS_PAGE_SIZE;
   protected readonly busy = signal(false);
   private readonly revision = signal(0);
-  private readonly staleOrgs = signal<ReadonlyMap<string, ProjectGithubOrganization>>(new Map());
+  private readonly staleOrgs = signal<ReadonlyMap<string, number>>(new Map());
   private destroyed = false;
   protected readonly switchVersion = this.revision.asReadonly();
-  // Rows sent before a reload lands can lack the repository ID EasyCLA just created.
-  protected readonly locked = computed((): boolean => this.busy() || this.staleOrgs().get(orgKey(this.githubOrg())) === this.githubOrg());
+  // Rows from before the post-write reload can lack the repository ID EasyCLA just created.
+  // A new reload cancels any older one in flight, so only the post-write list changes the revision.
+  protected readonly locked = computed((): boolean => this.busy() || this.staleOrgs().get(orgKey(this.githubOrg().organizationName)) === this.listRevision());
 
   protected readonly rows = computed((): ProjectGithubRepositoryRow[] => this.initRows());
   protected readonly enforceAll = computed((): ProjectGithubEnforceAllPlan => githubOrgEnforceAllPlan(this.rows(), this.claGroupId()));
@@ -194,7 +197,7 @@ export class ProjectGithubRepositoriesComponent {
     const repositoryIds = requestedIds.filter((repositoryId) => repositoryId !== '');
     if (repositoryIds.length === 0) {
       this.resetSwitches();
-      this.emitChanged(this.githubOrg());
+      this.emitChanged(this.githubOrg().organizationName);
       return;
     }
     const total = repositoryIds.length;
@@ -211,7 +214,7 @@ export class ProjectGithubRepositoriesComponent {
       this.resetSwitches();
       return;
     }
-    const written = this.githubOrg();
+    const written = this.githubOrg().organizationName;
     this.busy.set(true);
     let done = 0;
     from(writes)
@@ -233,13 +236,12 @@ export class ProjectGithubRepositoriesComponent {
   }
 
   private runDisassociate(organizationName: string): void {
-    const written = this.githubOrg();
     this.busy.set(true);
     this.projectEasycla.disassociateGithubOrganization(this.projectUid(), organizationName).subscribe({
       next: () => {
         this.busy.set(false);
         this.messageService.add({ severity: 'success', summary: this.copy.disassociateTitle, detail: this.copy.disassociated });
-        this.emitChanged(written);
+        this.emitChanged(organizationName);
       },
       error: (failure: unknown) => {
         this.busy.set(false);
@@ -249,14 +251,14 @@ export class ProjectGithubRepositoriesComponent {
           summary: this.copy.disassociateTitle,
           detail: blocked ? this.copy.disassociateBlocked : this.copy.disassociateFailed,
         });
-        this.emitChanged(written);
+        this.emitChanged(organizationName);
       },
     });
   }
 
-  private emitChanged(written: ProjectGithubOrganization): void {
+  private emitChanged(organizationName: string): void {
     if (this.destroyed) return;
-    this.staleOrgs.update((stale) => new Map(stale).set(orgKey(written), written));
+    this.staleOrgs.update((stale) => new Map(stale).set(orgKey(organizationName), this.listRevision()));
     this.changed.emit();
   }
 
@@ -291,6 +293,6 @@ export class ProjectGithubRepositoriesComponent {
   }
 }
 
-function orgKey(organization: ProjectGithubOrganization): string {
-  return organization.organizationName.toLowerCase();
+function orgKey(organizationName: string): string {
+  return organizationName.toLowerCase();
 }

@@ -165,6 +165,7 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
 
       const enforcedFree = { ...FREE, repositoryId: 'r-free', enforced: true, ownership: 'this-project' as const, claGroupId: CLA_GROUP_ID };
       fixture.componentRef.setInput('githubOrg', organization({ repositories: [enforcedFree] }));
+      fixture.componentRef.setInput('listRevision', 1);
 
       expect(component['locked']()).toBe(false);
       component['onToggle'](component['rows']()[0], false);
@@ -195,6 +196,26 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       expect(unenforceGithubRepository).not.toHaveBeenCalled();
 
       fixture.componentRef.setInput('githubOrg', organization({ repositories: [{ ...FREE, repositoryId: 'r-free', enforced: true }] }));
+      fixture.componentRef.setInput('listRevision', 1);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('stays locked when a list that was already loading lands during the write, until the reload after the write', () => {
+      const pending = new Subject<void>();
+      enforceGithubRepositories.mockReturnValueOnce(pending);
+      const { component, fixture } = mount(organization({ repositories: [FREE] }));
+
+      component['onToggle'](component['rows']()[0], true);
+      lastConfirmation().accept?.();
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [FREE] }));
+      fixture.componentRef.setInput('listRevision', 1);
+      pending.next();
+      pending.complete();
+
+      expect(component['locked']()).toBe(true);
+
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [{ ...FREE, repositoryId: 'r-free', enforced: true }] }));
+      fixture.componentRef.setInput('listRevision', 2);
       expect(component['locked']()).toBe(false);
     });
 

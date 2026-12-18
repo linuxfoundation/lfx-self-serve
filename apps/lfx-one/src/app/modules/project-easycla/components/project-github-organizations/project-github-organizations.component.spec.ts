@@ -273,6 +273,18 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       expect(component['selected']()?.organizationName).toBe('pending-org');
     });
 
+    it('moves the list revision on each fresh list, but not when another organization is picked', () => {
+      const component = mount();
+      const loaded = component['listRevision']();
+
+      component['select']('pending-org');
+      expect(component['listRevision']()).toBe(loaded);
+
+      component['retry']();
+      TestBed.tick();
+      expect(component['listRevision']()).toBe(loaded + 1);
+    });
+
     it('falls back to the first organization when the picked one is gone', () => {
       const component = mount();
       component['select']('pending-org');
