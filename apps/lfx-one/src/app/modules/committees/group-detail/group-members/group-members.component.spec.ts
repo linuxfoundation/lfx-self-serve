@@ -346,4 +346,21 @@ describe('GroupMembersComponent', () => {
     expect(q('group-members-import-view')[0].textContent?.trim()).toBe('View report');
     expect(q('group-members-import-dismiss')).toHaveLength(1);
   });
+
+  it('makes only an inherited permission badge a focusable tooltip host (#7277)', async () => {
+    const members = [
+      { uid: 'member-inherited', username: 'synthetic-reviewer', email: 'reviewer@example.com', first_name: 'Rae', last_name: 'Example' },
+      { uid: 'member-direct', username: 'synthetic-manager', email: 'manager@example.com', first_name: 'Max', last_name: 'Example' },
+    ] as CommitteeMember[];
+    const committee = {
+      ...VOTING_GROUP,
+      inherited_auditors: [{ username: 'synthetic-reviewer', email: 'reviewer@example.com', name: 'Rae Example' }],
+      writers: [{ username: 'synthetic-manager', email: 'manager@example.com', name: 'Max Example' }],
+    } as Committee;
+    await setup(committee, { members });
+
+    const hosts = new Map(q('group-members-permission').map((badge) => [badge.textContent?.trim() ?? '', badge.parentElement!]));
+    expect(hosts.get('Reviewer (inherited)')?.getAttribute('tabindex')).toBe('0');
+    expect(hosts.get('Manager')?.hasAttribute('tabindex')).toBe(false);
+  });
 });
