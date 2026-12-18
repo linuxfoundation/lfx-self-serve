@@ -30,7 +30,7 @@ const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const next = vi.fn() as unknown as NextFunction;
 
 function makeReq(extra: Partial<Request> = {}): Request {
-  return { query: { name: 'acme' }, params: { cdpId: CDP_ID, section: 'events' }, ...extra } as unknown as Request;
+  return { query: { name: 'acme' }, params: { cdpId: CDP_ID, section: 'profile' }, ...extra } as unknown as Request;
 }
 
 function makeRes(): Response {
@@ -63,7 +63,7 @@ describe('CdpCompanyController reads for the audience the gate admitted, with no
     await controller.getSection(makeReq(), makeRes(), next);
 
     expect(getPage).toHaveBeenCalledWith(expect.anything(), CDP_ID);
-    expect(getSection).toHaveBeenCalledWith(expect.anything(), CDP_ID, 'events');
+    expect(getSection).toHaveBeenCalledWith(expect.anything(), CDP_ID, 'profile');
   });
 
   it.each(['overview', 'projects', 'people', 'contributions'])('section: %s is not a data section and answers 404', async (section) => {

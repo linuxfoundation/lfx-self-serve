@@ -13,8 +13,8 @@ import { catchError, finalize, of, skip, switchMap } from 'rxjs';
 
 import type { OrgEventSpeakerVm } from '@lfx-one/shared/interfaces';
 import { avatarColorClass } from '@lfx-one/shared/utils';
-import { AccountContextService } from '@services/account-context.service';
 import { EventsService } from '@services/events.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { computePersonInitials } from '@shared/utils/person-avatar.util';
 
 @Component({
@@ -24,20 +24,22 @@ import { computePersonInitials } from '@shared/utils/person-avatar.util';
 })
 export class EventSpeakersDrawerComponent {
   private readonly eventsService = inject(EventsService);
-  private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company.
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
 
   public readonly visible = model<boolean>(false);
   public readonly eventId = input<string>('');
   public readonly eventName = input<string>('');
   public readonly acceptedCount = input<number>(0);
-  public readonly submittedCount = input<number>(0);
+  /** `null`: not measured for the company (a CDP company lists accepted speakers only). */
+  public readonly submittedCount = input<number | null>(0);
   public readonly company = input<string>('');
   public readonly companyLabel = input<string>('');
 
   protected readonly searchTerm = signal('');
   protected readonly loading = signal(false);
   protected readonly loadFailed = signal(false);
-  protected readonly companyName = computed(() => this.companyLabel() || (this.accountContext.selectedAccount().accountName ?? ''));
+  protected readonly companyName = computed(() => this.companyLabel() || (this.lensCompany.company().name ?? ''));
 
   // One signal, so a row that changes the event, its company and `visible` together starts one read, never one per input.
   private readonly query = computed(() => ({ isVisible: this.visible(), eventId: this.eventId(), company: this.company() }));
@@ -57,7 +59,7 @@ export class EventSpeakersDrawerComponent {
         skip(1),
         switchMap(({ isVisible, eventId: currentEventId, company }) => {
           if (!isVisible || !currentEventId) return of(null);
-          const accountId = this.accountContext.selectedAccount().accountId;
+          const accountId = this.lensCompany.company().key;
           if (!accountId) return of(null);
           this.searchTerm.set('');
           this.loadFailed.set(false);
