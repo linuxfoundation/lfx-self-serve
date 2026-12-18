@@ -817,7 +817,6 @@ export interface EasyClaProjectGitlabRepository {
   connection_status?: string;
 }
 
-/** EasyCLA calls a GitLab group an organization. */
 export interface EasyClaProjectGitlabOrganization {
   organization_full_path?: string;
   organization_external_id?: number;

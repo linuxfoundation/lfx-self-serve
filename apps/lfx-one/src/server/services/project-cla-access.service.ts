@@ -46,7 +46,6 @@ export class ProjectClaAccessService {
     }
   }
 
-  /** Whether ACS lets the caller connect GitLab groups on the project; false when ACS can't answer. */
   public async canConnectGitlabGroups(req: Request, projectSfid: string): Promise<boolean> {
     try {
       return (await this.checkPermissions(req, projectSfid)).gitlabOrganizationsCreate === true;

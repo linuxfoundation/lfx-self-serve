@@ -1632,7 +1632,6 @@ export interface ProjectGithubInstallInstructionsInput {
 export type ProjectRepositoriesTab = (typeof PROJECT_REPOSITORIES_TABS)[number]['id'];
 
 export interface ProjectGitlabGroup {
-  /** GitLab's own group id; 0 when EasyCLA has not recorded it. */
   groupId: number;
   fullPath: string;
   url: string;

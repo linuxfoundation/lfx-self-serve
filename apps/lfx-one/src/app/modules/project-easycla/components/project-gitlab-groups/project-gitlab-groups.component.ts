@@ -97,7 +97,6 @@ export class ProjectGitlabGroupsComponent {
     this.openInstall(group);
   }
 
-  /** EasyCLA can still add the group after the request fails at the gateway, so look before saying it failed. */
   private findAfterFailure(fullPath: string, timedOut: boolean): void {
     this.projectEasycla
       .listGitlabGroups(this.projectUid())

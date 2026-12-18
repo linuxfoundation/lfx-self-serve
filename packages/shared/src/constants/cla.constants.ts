@@ -1345,7 +1345,6 @@ export const PROJECT_REPOSITORIES_COPY = {
 
 export const PROJECT_GITLAB_GROUPS_LOADING_STATE: ProjectGitlabGroupsState = { kind: 'loading' };
 
-/** EasyCLA stores a group's full path in a 255-character field. */
 export const GITLAB_GROUP_URL_MAX_LENGTH = 'https://gitlab.com/'.length + 255;
 
 export const PROJECT_GITLAB_GROUP_REJECTIONS = [{ match: 'already taken by another project', copy: 'GitLab group already exists in another project' }] as const;

@@ -135,7 +135,6 @@ export function toProjectGithubOrganization(org: EasyClaProjectGithubOrganizatio
   };
 }
 
-/** `canInstall` gates the install link: it carries a one-time GitLab authorization state, so only callers who may connect groups get it. */
 export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, canInstall: boolean): ProjectGitlabGroup {
   const connectionStatus = toGithubConnectionStatus(org.connection_status);
   const fullPath = org.organization_full_path ?? '';
@@ -403,7 +402,6 @@ export class ProjectClaService {
         throw toProjectClaError(error, operation);
       }
     };
-    // Opening the install link authorizes the group, so an impersonator never gets it.
     const [upstream, canInstall] = await Promise.all([
       fetchList(),
       isImpersonating(req) ? Promise.resolve(false) : this.projectClaAccessService.canConnectGitlabGroups(req, projectSfid),
@@ -412,7 +410,6 @@ export class ProjectClaService {
     return this.gitlabListFrom(upstream, operation).map((org) => toProjectGitlabGroup(org, canInstall));
   }
 
-  /** EasyCLA answers the project's whole group list; the lens answers the group it just connected. */
   public async addGitlabGroup(req: Request, projectSfid: string, fullPath: string): Promise<ProjectGitlabGroup> {
     const operation = 'add_project_gitlab_group';
     let upstream: unknown;
