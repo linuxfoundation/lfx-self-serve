@@ -234,6 +234,18 @@ export interface GoogleChannelBudgetSplit {
  */
 export type GoogleBiddingStrategy = (typeof GOOGLE_BIDDING_STRATEGIES)[number];
 
+/** Which list of a responsive search ad a pin is about. */
+export type GoogleRsaPinKind = 'headline' | 'description';
+
+/**
+ * One pinned responsive search ad line as campaign-service takes it (`headlinePins`/`descriptionPins`,
+ * lfx-v2-campaign-service#872): `text` names the line by its exact text after trimming.
+ */
+export interface GoogleRsaTextPin {
+  text: string;
+  pinnedField: string;
+}
+
 /** Who a brief's Google targeting recommends reaching (#6560): new people, known people, or both. */
 export type GoogleBriefAudienceApproach = (typeof GOOGLE_BRIEF_AUDIENCE_APPROACHES)[number];
 
@@ -1384,6 +1396,15 @@ export interface CampaignKeyword {
   matchType: 'Exact' | 'Phrase' | 'Broad';
   intentLevel: 'High' | 'Medium' | 'Low';
   notes: string;
+}
+
+/**
+ * A Search keyword as the create request carries it: the brief's keyword, plus its own manual max CPC
+ * (G8, lfx-v2-campaign-service#872) when the operator set one under Manual CPC. In whole units of the
+ * ad account's currency; absent bids the ad group's bid.
+ */
+export interface CampaignCreateKeyword extends CampaignKeyword {
+  cpcBid?: number;
 }
 
 /** The sections a combined brief adds to the event's saved brief (`CampaignBriefOutput.mergeAdds`, #7313). */
@@ -7714,9 +7735,15 @@ export interface CampaignCreateRequest {
   searchBudgetPct: number;
   startDate: string;
   endDate: string;
-  keywords: CampaignKeyword[];
+  keywords: CampaignCreateKeyword[];
   headlines: string[];
   descriptions: string[];
+  /**
+   * The first responsive search ad's pinned lines (G11, lfx-v2-campaign-service#872), Search only.
+   * Absent when nothing is pinned, so the request is the one sent before pins existed.
+   */
+  headlinePins?: GoogleRsaTextPin[];
+  descriptionPins?: GoogleRsaTextPin[];
   /**
    * The selected Google channel's creative, one key per channel exactly as `googleAdsConfig` names
    * them upstream. At most one is populated per create, because the BFF emits one config carrying
@@ -8336,6 +8363,16 @@ export interface CampaignMetrics {
   pacingUnknown?: boolean;
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
+  /** Campaign-service path only (#7398): the conversions' value in the account's currency. ABSENT when not reported, never 0. */
+  conversionValue?: number;
+  /** Campaign-service path only (#7398): Google's `campaign.primary_status`. ABSENT when not read. */
+  primaryStatus?: GooglePrimaryStatus;
+  /** Campaign-service path only (#7398): Google's primary status reasons, verbatim. ABSENT when Google gave none. */
+  primaryStatusReasons?: string[];
+  /** Campaign-service path, Search campaigns only (#7398): impression share fractions 0–1. ABSENT when not reported. */
+  searchImpressionShare?: number;
+  searchBudgetLostImpressionShare?: number;
+  searchRankLostImpressionShare?: number;
 }
 
 export interface CampaignActionItem {
@@ -8373,6 +8410,8 @@ export interface CampaignAccountTotals {
   conversions: number;
   /** Campaign-service path only: false when no row measured conversions, so `conversions` is a 0 placeholder. */
   conversionsMeasured?: boolean;
+  /** Campaign-service path only (#7398): the conversions' value in the account's currency. ABSENT when not reported, never 0. */
+  conversionValue?: number;
 }
 
 export interface CampaignMonitorResponse {
@@ -8796,13 +8835,91 @@ export interface CampaignServiceAccountMonitorCampaign {
    */
   recorded_project_id?: string;
   /**
+   * Google Ads only (lfx-v2-campaign-service#818): `metrics.conversions_value` over the window, in the account's
+   * currency. ABSENT when not reported — never a measured 0.
+   */
+  conversion_value?: number;
+  /**
+   * Google Ads only (lfx-v2-campaign-service#814): `campaign.primary_status`, Google's verdict on whether and how
+   * the campaign serves (`status` only ever holds ENABLED, PAUSED or REMOVED). A value outside the enum arrives as
+   * `UNKNOWN`. Absent when not read.
+   */
+  primary_status?: GooglePrimaryStatus;
+  /** Google Ads only (#814): Google's `CampaignPrimaryStatusReason` names, verbatim. Absent when Google gave none. */
+  primary_status_reasons?: string[];
+  /**
+   * Google Ads Search campaigns only (lfx-v2-campaign-service#817): fractions 0–1 over the window. Absent on every
+   * other channel and when not reported.
+   */
+  search_impression_share?: number;
+  search_budget_lost_impression_share?: number;
+  search_rank_lost_impression_share?: number;
+  /**
    * LinkedIn only (lfx-v2-campaign-service#825): how many creatives the campaign holds. ABSENT when it was
    * not read (a paused campaign, the creative read off, or a failed listing) — not read, never 0.
    */
   creative_count?: number;
   /** LinkedIn only (#825): lead gen form submissions over the window. ABSENT when LinkedIn did not report the metric — never 0. */
   leads?: number;
+  /**
+   * LinkedIn only (lfx-v2-campaign-service#874): whether the campaign's ads are serving, and why not (LinkedIn's
+   * review status, rejection reasons and serving holds). Present exactly when `creative_count` is above 0; ABSENT
+   * otherwise: not read, never "serving".
+   */
+  creative_review?: CampaignServiceLinkedInCreativeReview;
 }
+
+/**
+ * campaign-service `linkedin-creative-review` (#874): what keeps a LinkedIn campaign's ads off LinkedIn, if anything.
+ * `serving_state` is the first that applies over the campaign's creatives that are not archived: `serving`, `unknown`,
+ * `all_rejected`, `ads_held` (each ad rejected, in review or held by LinkedIn), `campaign_hold` (held only by its
+ * campaign, group or account) and `ads_paused`. Typed as `string` because a later campaign-service may add a state.
+ */
+export interface CampaignServiceLinkedInCreativeReview {
+  serving_state: string;
+  serving: number;
+  rejected: number;
+  in_review: number;
+  held: number;
+  paused: number;
+  campaign_hold: number;
+  archived: number;
+  unknown: number;
+  /** The creatives that are neither serving nor archived, rejected first; at most 20. */
+  creatives?: CampaignServiceLinkedInCreativeStatus[];
+  creatives_truncated: boolean;
+}
+
+/** campaign-service `linkedin-creative-status` (#874): one LinkedIn creative that is not serving. */
+export interface CampaignServiceLinkedInCreativeStatus {
+  creative_id: string;
+  /** `rejected`, `in_review`, `held`, `paused`, `campaign_hold` or `unknown`. */
+  state: string;
+  /** review.status in lower case (`pending`, `approved`, `rejected`, `needs_review`, `other`); ABSENT with no review. */
+  review_status?: string;
+  review_status_raw?: string;
+  /** LinkedIn's rejection reasons as it sent them (e.g. `MISLEADING_CLAIMS`). */
+  rejection_reasons?: string[];
+  is_serving?: boolean;
+  /** servingHoldReasons in lower case (`form_hold`), or `other`, index for index with `serving_hold_reasons_raw`. */
+  serving_hold_reasons?: string[];
+  serving_hold_reasons_raw?: string[];
+  intended_status?: string;
+}
+
+/** Google's `CampaignPrimaryStatus` as campaign-service passes it (lfx-v2-campaign-service#814). */
+export type GooglePrimaryStatus =
+  | 'UNSPECIFIED'
+  | 'UNKNOWN'
+  | 'ELIGIBLE'
+  | 'PAUSED'
+  | 'REMOVED'
+  | 'ENDED'
+  | 'PENDING'
+  | 'MISCONFIGURED'
+  | 'LIMITED'
+  | 'LEARNING'
+  | 'NOT_ELIGIBLE';
 
 /** campaign-service `account-monitor-action-item`, shared by the ad monitors and the HubSpot one. */
 export interface CampaignServiceAccountMonitorActionItem {
@@ -8823,6 +8940,11 @@ export interface CampaignServiceAccountMonitorTotals {
   clicks: number;
   /** ABSENT when no row measured conversions. */
   conversions?: number;
+  /**
+   * Google Ads only (lfx-v2-campaign-service#818): the conversions' value in the account's currency; with
+   * `scope=account`, the account's own figure. ABSENT when not reported — never a measured 0.
+   */
+  conversion_value?: number;
   campaign_count: number;
 }
 
@@ -9432,6 +9554,8 @@ export interface AccountMonitorCampaignRowView {
   managedUnder: string | null;
   /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
   provenance: string | null;
+  /** LinkedIn only (#874): the ad review badge with its classes; null when there is nothing to flag, and on every other platform. */
+  reviewBadge: (LinkedInCreativeReviewBadge & { className: string }) | null;
   campaignId: string;
   /** The row's heading: the event name on LinkedIn, the campaign name elsewhere. */
   title: string;
@@ -9478,6 +9602,22 @@ export interface GoogleMonitorKpisView {
   ctr: string;
   spend: string;
   conversions: string;
+  /** The account's conversion value (#7398), or `null` when campaign-service reported none: the tile is hidden, never 0. */
+  conversionValue: string | null;
+  /** Conversion value over spend (#7398), or `null` when either is missing or nothing was spent. */
+  roas: string | null;
+}
+
+/** How a Google status is shown (#7398): the same four tones as Ad Strength. */
+export type GoogleStatusTone = 'good' | 'warn' | 'bad' | 'neutral';
+
+/** A Google Monitor row's status badge (#7398), from Google's `campaign.primary_status` and its reasons. */
+export interface GoogleCampaignStatusBadge {
+  label: string;
+  tone: GoogleStatusTone;
+  className: string;
+  /** Google's reasons, in words and comma-separated, or empty when it gave none. */
+  reasons: string;
 }
 
 /** Which Google Monitor table a CSV export holds (#7382). */
@@ -9515,6 +9655,15 @@ export interface GoogleMonitorCampaignRowView {
   ctr: string;
   avgCpc: string;
   conversions: string;
+  /** Google's primary status (#7398), or `null` when it was not read: no badge. */
+  statusBadge: GoogleCampaignStatusBadge | null;
+  /** Conversion value and ROAS (#7398): an em dash when not reported, never 0. */
+  conversionValue: string;
+  roas: string;
+  /** Search impression share and the shares lost to budget and rank (#7398): an em dash off Search or when not reported. */
+  impressionShare: string;
+  budgetLostImpressionShare: string;
+  rankLostImpressionShare: string;
   pacingBarClass: string;
   /** Bar width in percent, capped at 100. */
   pacingBarWidth: number;
@@ -9612,23 +9761,6 @@ export interface HubSpotMonitorView {
 }
 
 // ---------------------------------------------------------------------------
-// Optimization Insights
-// ---------------------------------------------------------------------------
-
-// Reserved for the Optimization tab (PR 9 in the Campaigns epic)
-export interface ImpressionShareMetrics {
-  campaignName: string;
-  eventName: string;
-  campaignId: string;
-  googleAdsUrl: string;
-  impressionShare: number | null;
-  budgetLostShare: number | null;
-  rankLostShare: number | null;
-  impressions: number;
-  clicks: number;
-}
-
-// ---------------------------------------------------------------------------
 // Optimization Actions
 // ---------------------------------------------------------------------------
 
@@ -9675,65 +9807,6 @@ export interface BulkKeywordActionResponse {
   results: KeywordActionResponse[];
 }
 
-export interface SearchTermMetrics {
-  searchTerm: string;
-  campaignName: string;
-  eventName: string;
-  campaignId: string;
-  googleAdsUrl: string;
-  impressions: number;
-  clicks: number;
-  ctr: number;
-  avgCpc: number;
-  spend: number;
-  conversions: number;
-}
-
-export interface QualityScoreInsight {
-  keyword: string;
-  matchType: string;
-  qualityScore: number | null;
-  expectedCtr: string;
-  adRelevance: string;
-  landingPage: string;
-  campaignName: string;
-  eventName: string;
-  campaignId: string;
-  googleAdsUrl: string;
-  impressions: number;
-  clicks: number;
-  spend: number;
-}
-
-export interface GeoPerformance {
-  country: string;
-  countryCode: string;
-  impressions: number;
-  clicks: number;
-  ctr: number;
-  spend: number;
-  conversions: number;
-}
-
-export interface DayOfWeekPerformance {
-  day: string;
-  impressions: number;
-  clicks: number;
-  ctr: number;
-  spend: number;
-  conversions: number;
-}
-
-export interface OptimizationInsightsResponse {
-  pulledAt: string;
-  days: number;
-  impressionShare: ImpressionShareMetrics[];
-  searchTerms: SearchTermMetrics[];
-  qualityScores: QualityScoreInsight[];
-  geoPerformance: GeoPerformance[];
-  dayOfWeek: DayOfWeekPerformance[];
-}
-
 // ---------------------------------------------------------------------------
 // LinkedIn Ads Monitoring
 // ---------------------------------------------------------------------------
@@ -9752,12 +9825,51 @@ export interface LinkedInCreativeMetrics {
   status: string;
 }
 
+/** A LinkedIn campaign's ad review and serving status (#874), campaign-service's `creative_review` in this app's vocabulary. */
+export interface LinkedInCreativeReview {
+  /** campaign-service's `serving_state`, verbatim (`serving`, `all_rejected`, `ads_held`, `ads_paused`, `campaign_hold`, `unknown`). */
+  servingState: string;
+  serving: number;
+  rejected: number;
+  inReview: number;
+  held: number;
+  paused: number;
+  campaignHold: number;
+  /** The distinct rejection reasons of the listed creatives, as LinkedIn sent them (`MISLEADING_CLAIMS`), sorted. */
+  rejectionReasons: string[];
+  /** The distinct LinkedIn-own hold reasons of the listed held creatives, lower case (`form_hold`), sorted. */
+  holdReasons: string[];
+  /**
+   * campaign-service lists at most 20 non-serving creatives, rejected first, then held. These say its list left out
+   * some of the rejected (or held) ones, so `rejectionReasons` (or `holdReasons`) may be missing some. The counts still
+   * cover every creative.
+   */
+  rejectionReasonsPartial: boolean;
+  holdReasonsPartial: boolean;
+}
+
+/** How a LinkedIn review badge reads: `danger` LinkedIn will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */
+export type LinkedInCreativeReviewTone = 'danger' | 'warning' | 'info' | 'neutral';
+
+/** The Monitor's review-status badge on a LinkedIn campaign row (#874), from `linkedInCreativeReviewBadge`. */
+export interface LinkedInCreativeReviewBadge {
+  label: string;
+  tone: LinkedInCreativeReviewTone;
+  /** The reason in a sentence, e.g. "All 2 ads rejected by LinkedIn's review: Misleading claims". */
+  detail: string;
+}
+
 export interface LinkedInCampaignMetrics {
   /**
    * Account-wide reads only (#6209): the project campaign-service records the campaign for, or `null`
    * when it was created outside LFX. ABSENT on a project-scoped read, whose rows are all the project's.
    */
   recordedProjectId?: string | null;
+  /**
+   * Campaign-service path only (lfx-v2-campaign-service#874): the campaign's ad review and serving status, mapped
+   * by `linkedInCreativeReviewFromWire`. ABSENT when campaign-service did not read it: the Monitor shows nothing.
+   */
+  creativeReview?: LinkedInCreativeReview;
   campaignId: string;
   campaignName: string;
   eventName: string;
@@ -12329,7 +12441,17 @@ export interface CampaignServiceAdStrengthAd {
   ad_strength?: GoogleAdStrength;
   /** Google's own suggestions for raising the rating, in its order and wording. */
   action_items: string[];
+  /** Google's policy approval of the ad (lfx-v2-campaign-service#814). ABSENT when Google returned none. */
+  approval_status?: GoogleAdApprovalStatus;
+  /** Where Google's policy review of the ad stands (#814). ABSENT when Google returned none. */
+  review_status?: GoogleAdReviewStatus;
 }
+
+/** Google's `PolicyApprovalStatus` as campaign-service passes it; a value outside the enum arrives as `UNKNOWN`. */
+export type GoogleAdApprovalStatus = 'UNSPECIFIED' | 'UNKNOWN' | 'DISAPPROVED' | 'APPROVED_LIMITED' | 'APPROVED' | 'AREA_OF_INTEREST_ONLY';
+
+/** Google's `PolicyReviewStatus` as campaign-service passes it; a value outside the enum arrives as `UNKNOWN`. */
+export type GoogleAdReviewStatus = 'UNSPECIFIED' | 'UNKNOWN' | 'REVIEW_IN_PROGRESS' | 'REVIEWED' | 'UNDER_APPEAL' | 'ELIGIBLE_MAY_SERVE';
 
 /** One Performance Max asset group's rating; Google returns no suggestions for these. */
 export interface CampaignServiceAdStrengthAssetGroup {
@@ -12365,6 +12487,15 @@ export interface AdStrengthSummaryItem {
   name: string;
   verdict: AdStrengthVerdict;
   actionItems: string[];
+  /** Google's policy approval of an ad (#7398), or `null` when Google returned none (and always on an asset group). */
+  approval: GoogleAdApprovalVerdict | null;
+}
+
+/** How an ad's policy approval is shown (#7398). `disapproved` ads do not serve. */
+export interface GoogleAdApprovalVerdict {
+  label: string;
+  tone: GoogleStatusTone;
+  disapproved: boolean;
 }
 
 /** The campaign-level view of a read: its weakest rating, every item, and the suggestions de-duplicated. */
@@ -12373,6 +12504,13 @@ export interface AdStrengthSummary {
   overall: AdStrengthVerdict;
   items: AdStrengthSummaryItem[];
   needsWorkCount: number;
+  /** How many listed ads Google disapproved (#7398): they do not serve. */
+  disapprovedCount: number;
+  /**
+   * The campaign's approval badge (#7398): the worst approval among its ads (Disapproved, then a limited approval,
+   * then Under review, then Approved), or `null` when no ad carried one.
+   */
+  approval: GoogleAdApprovalVerdict | null;
   /** Every suggestion once, in first-seen order (compared trimmed and case-insensitively). */
   actionItems: string[];
   truncated: boolean;

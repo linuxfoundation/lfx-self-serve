@@ -118,8 +118,11 @@ import type {
   GoogleBusinessNameEventFoundation,
   GoogleHeadlineJob,
   GoogleCampaignChannel,
+  GoogleAdApprovalStatus,
   GoogleLegacyAdvice,
   GoogleLegacyAdviceRule,
+  GooglePrimaryStatus,
+  GoogleStatusTone,
 } from '../interfaces/campaign.interface';
 import { lfxColors } from './colors.constants';
 import { COUNTRIES } from './countries.constants';
@@ -1010,6 +1013,22 @@ export const LINKEDIN_CAROUSEL_LIMITS = {
 
 /** The keys one LinkedIn carousel card may carry, spelled exactly (`LinkedInCarouselCard`). */
 export const LINKEDIN_CAROUSEL_CARD_REQUEST_KEYS = ['imageAssetId', 'headline', 'destinationUrl'] as const;
+
+/**
+ * The serving hold reasons LinkedIn holds an ad for on its own account (lfx-v2-campaign-service#874: the creative
+ * state `held`), in campaign-service's lower case, with the words the Monitor's review badge names them by. A hold
+ * of the campaign, group or account (a budget, a date) is not listed: the pacing figures already tell that story.
+ */
+export const LINKEDIN_CREATIVE_HOLD_REASON_LABELS: Readonly<Record<string, string>> = {
+  form_hold: 'Lead form hold',
+  processing_failed: 'Media processing failed',
+  referred_content_quality_hold: 'Content quality hold',
+  job_posting_on_hold: 'Job posting on hold',
+  job_posting_invalid: 'Job posting invalid',
+};
+
+/** How many reasons the LinkedIn review badge names before it says how many more there are. */
+export const LINKEDIN_CREATIVE_REVIEW_MAX_REASONS = 5;
 
 /** The field a LinkedIn carousel card list refusal names (campaign-service#665). */
 export const LINKEDIN_CAROUSEL_CARDS_FIELD = 'linkedInConfig.carouselCards';
@@ -3434,6 +3453,23 @@ export const GOOGLE_ADS_MAX_SEARCH_ADS_PER_AD_GROUP = 3;
  */
 export const GOOGLE_ADS_MAX_SEARCH_HEADLINES = 15;
 export const GOOGLE_ADS_MAX_SEARCH_DESCRIPTIONS = 4;
+
+/**
+ * The positions a responsive search ad line can be pinned to (G11, lfx-v2-campaign-service#872), as
+ * `AdTextAsset.pinnedField` takes them (`ad_pins.go`). Google's other served-field values are
+ * output-only and refused on a create, so they are not offered.
+ */
+export const GOOGLE_RSA_HEADLINE_PIN_FIELDS = ['HEADLINE_1', 'HEADLINE_2', 'HEADLINE_3'] as const;
+export const GOOGLE_RSA_DESCRIPTION_PIN_FIELDS = ['DESCRIPTION_1', 'DESCRIPTION_2'] as const;
+
+/** What the pin picker calls each position. */
+export const GOOGLE_RSA_PIN_FIELD_LABELS = {
+  HEADLINE_1: 'Position 1',
+  HEADLINE_2: 'Position 2',
+  HEADLINE_3: 'Position 3',
+  DESCRIPTION_1: 'Position 1',
+  DESCRIPTION_2: 'Position 2',
+} as const;
 
 /**
  * Most display width each responsive search ad display path takes (`ad_copy.go`'s
@@ -7266,6 +7302,9 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'sharedNegativeKeywordLists', label: 'shared negative keyword lists' },
   // `false` asks for nothing (Google Search only), like an empty list: see `unservedGoogleCriteriaField`.
   { field: 'searchPartners', label: 'Search partners' },
+  // The first ad's pinned headlines and descriptions (G11, linuxfoundation/lfx-v2-campaign-service#872).
+  { field: 'headlinePins', label: 'pinned headlines' },
+  { field: 'descriptionPins', label: 'pinned descriptions' },
   // Display optimized targeting and Performance Max final URL expansion (#7421, cs#843): `false` asks for nothing.
   { field: 'displayOptimizedTargeting', label: 'optimized targeting' },
   { field: 'performanceMaxFinalUrlExpansion', label: 'final URL expansion' },
@@ -7299,6 +7338,9 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'searchAssets', label: 'Search images, logo and business name', normalized: true },
   // The Display audiences outside the named groups (#5262), counted when `googleDisplayAudiences` would send a list.
   { field: 'displayAudiences', label: 'Display audiences', normalized: true },
+  // Each keyword's own bid (G8, #872). The legacy creator reads `keywords` but not `cpcBid` in them, so
+  // the list counts only when a keyword carries a bid the cutover would send (`googleBidAmount`).
+  { field: 'keywords', label: 'keyword bids', normalized: true },
 ] as const satisfies readonly { field: keyof CampaignCreateRequest; label: string; normalized?: true }[];
 
 /**
@@ -7519,6 +7561,58 @@ export const GOOGLE_LEGACY_ACTION_ADVICE: Readonly<Record<GoogleLegacyAdviceRule
     nonSearch: 'Switch to a Target CPA or Maximize Clicks bid strategy, or widen the audience so each click costs less',
   },
 };
+
+/** The tailwind classes of a Google status badge (#7398), by tone. */
+export const GOOGLE_STATUS_TONE_CLASSES: Readonly<Record<GoogleStatusTone, string>> = {
+  good: 'bg-green-50 text-green-700',
+  warn: 'bg-amber-50 text-amber-700',
+  bad: 'bg-red-50 text-red-700',
+  neutral: 'bg-gray-100 text-gray-600',
+};
+
+/**
+ * How Google's `campaign.primary_status` reads on a Monitor row (#7398). UNSPECIFIED and UNKNOWN are not a
+ * verdict on the campaign, so they get no badge, as an absent status does not.
+ */
+export const GOOGLE_PRIMARY_STATUS_BADGES: Readonly<Partial<Record<GooglePrimaryStatus, { label: string; tone: GoogleStatusTone }>>> = {
+  ELIGIBLE: { label: 'Eligible', tone: 'good' },
+  LIMITED: { label: 'Limited', tone: 'warn' },
+  LEARNING: { label: 'Learning', tone: 'neutral' },
+  PENDING: { label: 'Pending', tone: 'neutral' },
+  PAUSED: { label: 'Paused', tone: 'neutral' },
+  ENDED: { label: 'Ended', tone: 'neutral' },
+  REMOVED: { label: 'Removed', tone: 'neutral' },
+  MISCONFIGURED: { label: 'Misconfigured', tone: 'bad' },
+  NOT_ELIGIBLE: { label: 'Not eligible', tone: 'bad' },
+};
+
+/** How an ad's policy approval reads in the Ad Strength panel (#7398). UNSPECIFIED and UNKNOWN say nothing. */
+export const GOOGLE_AD_APPROVAL_LABELS: Readonly<Partial<Record<GoogleAdApprovalStatus, { label: string; tone: GoogleStatusTone }>>> = {
+  APPROVED: { label: 'Approved', tone: 'good' },
+  APPROVED_LIMITED: { label: 'Approved (limited)', tone: 'warn' },
+  AREA_OF_INTEREST_ONLY: { label: 'Approved (area of interest only)', tone: 'warn' },
+  DISAPPROVED: { label: 'Disapproved', tone: 'bad' },
+};
+
+/** The `CampaignPrimaryStatusReason` Google gives a campaign with at least one disapproved ad (#7398). */
+export const GOOGLE_DISAPPROVED_ADS_REASON = 'HAS_ADS_DISAPPROVED';
+
+/** Google's markers for a capped impression share (#7398): a won share under 10%, a lost share over 90%. */
+export const GOOGLE_IMPRESSION_SHARE_FLOOR = 0.0999;
+export const GOOGLE_LOST_IMPRESSION_SHARE_CEILING = 0.9001;
+
+/** Primary statuses of a Google campaign that is not serving anyway, so a disapproved ad on it is no action item (#7398). */
+export const GOOGLE_NOT_SERVING_PRIMARY_STATUSES: ReadonlySet<string> = new Set(['PAUSED', 'REMOVED', 'ENDED']);
+
+/** How campaign-service's Google "limited by Google" action item begins (lfx-v2-campaign-service rules/monitor_google.go). */
+export const GOOGLE_LIMITED_ITEM_ISSUE_PREFIX = 'Campaign limited by Google';
+
+/** The Optimize action item for a Google campaign with a disapproved ad (#7398). */
+export const GOOGLE_DISAPPROVED_ADS_ACTION_ITEM = {
+  issue: 'Google disapproved at least one ad in this campaign, so that ad does not serve',
+  action:
+    "Open the campaign's ads in Google Ads, read the policy reason on the disapproved ad, then fix and resubmit it or appeal. Check Ad Strength on Implement lists each ad's approval.",
+} as const;
 
 /**
  * The Targeting segment of a Google convention campaign name (#7193): the marketing naming doc's list,

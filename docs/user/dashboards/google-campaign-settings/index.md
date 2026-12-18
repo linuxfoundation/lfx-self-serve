@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -16,6 +16,8 @@ tags:
     excluded locations,
     placement exclusions,
     display path,
+    keyword bids,
+    pinning,
     responsive search ads,
     negative keywords,
     shared negative keyword lists,
@@ -280,6 +282,22 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - Each list shows its name and how many keywords it holds.
 - You can attach up to 20 lists. They are attached when the campaign is created, and only to a Search campaign.
 
+## Keyword bids and pinned lines (Search only)
+
+**Keyword bids.** When the bidding strategy is **Manual CPC**, a **Keyword bids** table appears below **Max CPC Bid**, with one row for each of the brief's Search keywords.
+
+- Type a max CPC bid beside a keyword to bid that amount on it, in the ad account's currency, from 0.01 to 100000. Leave it blank to bid the ad group's bid.
+- The table appears only under Manual CPC, because Google Ads ignores a keyword's own bid under every other strategy. Bids are not sent when you choose another strategy.
+- A keyword listed twice with the same match type, even in different capitals, has one row.
+- Bids are cleared when the brief's keywords are filled in again, and are not kept when you leave the tab.
+
+**Pinned lines.** Beside each headline and description of ad 1, a picker pins the line to a position of the ad. Headlines take **Position 1**, **Position 2** or **Position 3**; descriptions take **Position 1** or **Position 2**. **Any position**, the default, lets Google Ads show the line anywhere.
+
+- Several lines can share a position; Google Ads rotates them.
+- Every position must still be fillable: by a line pinned to it, or by a different line left at **Any position**. For example, pinning all three headlines to Position 1 leaves Positions 2 and 3 empty, so a message appears under the section and **Create Campaign** stays unavailable until you unpin a line or add another.
+- The same text pinned to two positions is refused; keep one pin.
+- Pins are cleared when the copy is filled in again from the brief or a draft, and are not kept when you leave the tab. Lines on ads 2 and 3 under **More ads** can't be pinned here.
+
 ## Images, logo and business name (Search only)
 
 A Search campaign can show images, a business logo and a business name beside its ads. The **Search Creative** section appears below **Negative keywords** when Search is the campaign type. Every field in it is optional: leave them empty and the campaign serves on its ads alone.
@@ -382,6 +400,8 @@ If a saved ad holds a call to action outside its list, a message under **Call to
 ### After you create
 
 Each Google Ads campaign in the results has an **Open in Google Ads** link. It opens the campaign in the Google Ads account you are signed in to; if that is a different account, switch to the campaign's account in Google Ads.
+
+In **Already created for this event**, **Check Ad Strength** on a Google Ads campaign also shows Google's policy approval: a badge beside the rating gives the campaign's worst, such as **Disapproved** or **Approved (limited)**, and each ad lists its own. A disapproved ad doesn't serve, so open it in Google Ads, read the policy reason, then fix and resubmit it or appeal. Once the campaign runs, **Monitor** shows Google's status for it, such as **Eligible** or **Limited**, with its conversion value, ROAS and Search impression share, as [Campaigns](../campaigns/) describes.
 
 If a campaign already existed for this brief and campaign type, it is returned instead of a new one being created, and the result says **Existing campaign returned; nothing new was created.** Under that line it says when the campaign was first created, whether it is paused or running, and its budget, each when the brief's campaign list has it. The budget is shown in the ad account's currency. The existing campaign keeps the budget, copy and settings it was created with; nothing set on the **Implement** tab is applied to it. Open it in Google Ads to check it.
 
@@ -508,7 +528,8 @@ A Display campaign can be split into named ad groups, such as Retargeting and Pr
 For each ad group:
 
 - **Name**: required. Google Ads names the ad group by this name, such as "Retargeting". Together with the event name and " - Display Network | ", it can be up to 255 characters. Each ad group needs a different name, and names that differ only in capitals count as the same.
-- **The ad**: the same fields and rules as the campaign's single Display ad. Paste image links; the brief's image library is not offered for ad groups.
+- **The ad**: the same fields and rules as the campaign's single Display ad. Each image field takes pasted image links and, where the brief's image library is available, the same picker as the single ad: pick a stored image that fits the field, or upload one. Removing an ad group takes its images with it; the stored images stay in the brief's library.
+- **Copy the single ad into this group**: shown once the campaign's single Display ad holds text or an image. It replaces the ad group's ad with a copy of the single ad, its text and its images, so you can start each ad group from it, including images placed by **Use suggested images**. When the ad group's ad already has text or images, you're asked to confirm first; select **Replace** to copy or **Cancel** to keep it. An empty ad group is copied into straight away. The ad group's name and audiences stay as they were.
 
 Every ad group needs a complete ad. Until every ad group has a name and a complete ad, a message under the ad groups explains what to fix and **Create Campaign** stays unavailable. The same happens if you remove every ad group while the checkbox is ticked: add one, or untick the checkbox.
 

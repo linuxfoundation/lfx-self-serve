@@ -9,10 +9,17 @@ import {
   buildGoogleKeywordCsvRows,
   buildGoogleMonitorCampaignCsvRows,
   googleCampaignChannelFromAdFormat,
+  googleEnumWords,
+  googleImpressionShareText,
   googleLegacyActionAdvice,
   googleMonitorCsvFilename,
   googleMonitorReadWindowDays,
+  googleMonitorRoas,
+  googleMonitorRoasText,
+  googleMonitorTotalsRoas,
+  googlePrimaryStatusBadge,
   isGoogleDisplayTableCampaign,
+  withGoogleDisapprovedAdsActionItems,
 } from './campaign-google-monitor.utils';
 
 describe('isGoogleDisplayTableCampaign (#7379)', () => {
@@ -88,6 +95,12 @@ describe('buildGoogleMonitorCampaignCsvRows (#7382)', () => {
       1.37,
       0.4,
       82,
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
       'Created outside LFX',
     ]);
     expect(buildGoogleMonitorCampaignCsvRows([], true)[0]).toContain('Spend (ad account currency)');
@@ -209,5 +222,153 @@ describe('Google Monitor export windows (#7382)', () => {
     for (const note of [GOOGLE_KEYWORD_CSV_PARTIAL_NOTE, GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE]) {
       expect(note).not.toMatch(/\d+\s*days?|last \d/i);
     }
+  });
+});
+
+describe('Google Monitor status, value and impression share (#7398)', () => {
+  it.each([
+    ['ELIGIBLE', undefined, { label: 'Eligible', tone: 'good', className: 'bg-green-50 text-green-700', reasons: '' }],
+    [
+      'LIMITED',
+      ['BUDGET_CONSTRAINED', 'HAS_ADS_DISAPPROVED'],
+      { label: 'Limited', tone: 'warn', className: 'bg-amber-50 text-amber-700', reasons: 'Budget constrained, Has ads disapproved' },
+    ],
+    ['NOT_ELIGIBLE', [], { label: 'Not eligible', tone: 'bad', className: 'bg-red-50 text-red-700', reasons: '' }],
+    ['UNKNOWN', ['BUDGET_CONSTRAINED'], null],
+    ['UNSPECIFIED', undefined, null],
+    [undefined, undefined, null],
+  ] as const)('badge for %s', (status, reasons, expected) => {
+    expect(googlePrimaryStatusBadge(status, reasons)).toEqual(expected);
+  });
+
+  it('words an enum name', () => {
+    expect(googleEnumWords('MOST_ADS_UNDER_REVIEW')).toBe('Most ads under review');
+    expect(googleEnumWords('  ')).toBe('');
+  });
+
+  it.each([
+    [1875, 500, 3.75],
+    [0, 500, 0],
+    [undefined, 500, null],
+    [1875, 0, null],
+    [Number.NaN, 500, null],
+  ])('ROAS of %s over %s spend is %s', (value, spend, expected) => {
+    expect(googleMonitorRoas(value, spend)).toBe(expected);
+  });
+
+  it('prints ROAS with its x, and an unknown one as a dash', () => {
+    expect(googleMonitorRoasText(3.754)).toBe('3.75x');
+    expect(googleMonitorRoasText(0)).toBe('0.00x');
+    expect(googleMonitorRoasText(null)).toBe('—');
+  });
+
+  it.each([
+    [0.62, 'won', '62%'],
+    [0, 'won', '0%'],
+    [0.0999, 'won', '< 10%'],
+    [0.9001, 'lost', '> 90%'],
+    [0.0999, 'lost', '10%'],
+    [0.9001, 'won', '90%'],
+    [undefined, 'lost', '—'],
+    [null, 'won', '—'],
+  ] as const)('impression share %s (%s) reads %s', (share, kind, expected) => {
+    expect(googleImpressionShareText(share, kind)).toBe(expected);
+  });
+
+  it('takes totals ROAS from the account on an account-wide read, and from the rows that reported a value otherwise', () => {
+    const rows = [campaign({ conversionValue: 300, spend: 100 }), campaign({ spend: 900 }), campaign({ conversionValue: 999, spend: 1, fetchFailed: true })];
+    expect(googleMonitorTotalsRoas({ conversionValue: 300, spend: 1000 }, rows, true)).toBe(0.3);
+    expect(googleMonitorTotalsRoas({ conversionValue: 300, spend: 1000 }, rows, false)).toBe(3);
+    expect(googleMonitorTotalsRoas({ spend: 1000 }, [campaign({})], false)).toBeNull();
+    // An account-wide read the flag does not mark: its rows carry their recording project, or it lists none.
+    const tagged = rows.map((row) => ({ ...row, recordedProjectId: null }));
+    expect(googleMonitorTotalsRoas({ conversionValue: 300, spend: 1000 }, tagged, false)).toBe(0.3);
+    expect(googleMonitorTotalsRoas({ conversionValue: 300, spend: 1000 }, [], false)).toBe(0.3);
+  });
+
+  it('adds one HIGH item per serving, readable campaign with a disapproved ad', () => {
+    const upstream = {
+      eventName: 'KubeCon',
+      campaigns: ['KubeCon'],
+      campaignUrls: {},
+      priority: 'MED' as const,
+      action: 'a',
+      metrics: { spend: 0, budget: 0, pacingPct: 0, impressions: 0, clicks: 0, conversions: 0 },
+    };
+    const items = withGoogleDisapprovedAdsActionItems(
+      [{ ...upstream, campaignId: '2', issue: 'Only spending 42%' }],
+      [
+        campaign({ primaryStatus: 'ELIGIBLE', primaryStatusReasons: ['HAS_ADS_DISAPPROVED'], googleAdsUrl: 'https://ads.google.com/x' }),
+        campaign({ campaignId: '2', primaryStatusReasons: ['BUDGET_CONSTRAINED'] }),
+        campaign({ campaignId: '3', primaryStatusReasons: ['HAS_ADS_DISAPPROVED'], fetchFailed: true }),
+        campaign({ campaignId: '4', primaryStatus: 'PAUSED', primaryStatusReasons: ['HAS_ADS_DISAPPROVED'] }),
+      ]
+    );
+    expect(items.map((i) => [i.priority, i.campaignId])).toEqual([
+      ['MED', '2'],
+      ['HIGH', '24183781329'],
+    ]);
+    expect(items[1]).toMatchObject({ campaignUrls: { KubeCon: 'https://ads.google.com/x' } });
+    expect(items[1].issue).toMatch(/disapproved/);
+  });
+
+  it("replaces campaign-service's limited item when disapproval is its only reason, and keeps it beside other reasons", () => {
+    const limited = (id: string) => ({
+      eventName: 'KubeCon',
+      campaigns: ['KubeCon'],
+      campaignId: id,
+      campaignUrls: {},
+      priority: 'MED' as const,
+      issue: 'Campaign limited by Google (HAS_ADS_DISAPPROVED)',
+      action: 'Switch bid strategy',
+      metrics: { spend: 0, budget: 0, pacingPct: 0, impressions: 0, clicks: 0, conversions: 0 },
+    });
+    const items = withGoogleDisapprovedAdsActionItems(
+      [limited('1'), limited('2')],
+      [
+        campaign({ campaignId: '1', primaryStatus: 'LIMITED', primaryStatusReasons: ['HAS_ADS_DISAPPROVED'] }),
+        campaign({ campaignId: '2', primaryStatus: 'LIMITED', primaryStatusReasons: ['HAS_ADS_DISAPPROVED', 'BUDGET_CONSTRAINED'] }),
+      ]
+    );
+    expect(items.map((i) => [i.priority, i.campaignId])).toEqual([
+      ['MED', '2'],
+      ['HIGH', '1'],
+      ['HIGH', '2'],
+    ]);
+  });
+
+  it('writes status, value, ROAS and shares to the CSV, and leaves unreported ones empty', () => {
+    const [header, reported, unreported, unread] = buildGoogleMonitorCampaignCsvRows(
+      [
+        campaign({
+          primaryStatus: 'LIMITED',
+          conversionValue: 824.7,
+          searchImpressionShare: 0.62,
+          searchBudgetLostImpressionShare: 0.21,
+          searchRankLostImpressionShare: 0.17,
+        }),
+        campaign({}),
+        campaign({ fetchFailed: true, primaryStatus: 'ELIGIBLE', conversionValue: 10, searchImpressionShare: 0.5 }),
+      ],
+      false
+    );
+    const at = (name: string): number => header.indexOf(name);
+    const cols = [
+      'Google status',
+      'Conversion value (USD)',
+      'ROAS',
+      'Search impression share (%)',
+      'Search IS lost to budget (%)',
+      'Search IS lost to rank (%)',
+    ];
+    expect(cols.map((c) => reported[at(c)])).toEqual(['LIMITED', 824.7, 2, 62, 21, 17]);
+    expect(cols.map((c) => unreported[at(c)])).toEqual(['', '', '', '', '', '']);
+    expect(cols.map((c) => unread[at(c)])).toEqual(['', '', '', '', '', '']);
+    // Google's capped shares are bounds, written as such.
+    const [, capped] = buildGoogleMonitorCampaignCsvRows(
+      [campaign({ searchImpressionShare: 0.0999, searchBudgetLostImpressionShare: 0.9001, searchRankLostImpressionShare: 0.0999 })],
+      false
+    );
+    expect(cols.slice(3).map((c) => capped[at(c)])).toEqual(['< 10', '> 90', 9.99]);
   });
 });

@@ -36,10 +36,16 @@ import {
   campaignMonitorSystemAccountNote,
   downloadCsv,
   formatPercent,
+  googleImpressionShareText,
   googleInsightsWindowNote,
   googleMonitorCsvFilename,
+  googleMonitorRoas,
+  googleMonitorRoasText,
+  googleMonitorTotalsRoas,
+  googlePrimaryStatusBadge,
   googleMonitorReadsOwnConnection,
   googleMonitorReadWindowDays,
+  linkedInCreativeReviewBadge,
   linkedInLeadsTotals,
   linkedInRowLeads,
   monitorAccountPickerOptions,
@@ -72,6 +78,7 @@ import type {
   KeywordTotalsView,
   LinkedInAccount,
   LinkedInCampaignMetrics,
+  LinkedInCreativeReviewTone,
   LinkedInMonitorResponse,
   LinkedInPacingLabel,
   GoogleAdsAccountOption,
@@ -486,6 +493,16 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly metaView: Signal<AccountMonitorPanelView | null> = this.initMetaView();
   protected readonly googleKpisView: Signal<GoogleMonitorKpisView | null> = this.initGoogleKpisView();
   protected readonly googleCampaignRows: Signal<GoogleMonitorCampaignRowView[]> = this.initGoogleCampaignRows();
+  /** #7398: the value/ROAS and Search impression share columns show only when some row carries them (never on the legacy read). */
+  protected readonly googleShowsConversionValue: Signal<boolean> = computed(() => this.campaigns().some((c) => typeof c.conversionValue === 'number'));
+  protected readonly googleShowsImpressionShare: Signal<boolean> = computed(() =>
+    this.campaigns().some(
+      (c) =>
+        typeof c.searchImpressionShare === 'number' ||
+        typeof c.searchBudgetLostImpressionShare === 'number' ||
+        typeof c.searchRankLostImpressionShare === 'number'
+    )
+  );
   protected readonly keywordTotalsView: Signal<KeywordTotalsView | null> = this.initKeywordTotalsView();
   protected readonly visibleKeywordRows: Signal<KeywordRowView[]> = this.initVisibleKeywordRows();
   protected readonly platformButtons: Signal<Record<MonitorTabPlatform, MonitorPlatformButtonView>> = this.initPlatformButtons();
@@ -1204,6 +1221,7 @@ export class MonitoringTabComponent implements OnInit {
         (camp: LinkedInCampaignMetrics) => ({
           title: camp.eventName,
           subtitle: camp.campaignName,
+          reviewBadge: this.linkedInReviewBadge(camp),
           creatives:
             camp.creativesMeasured === false
               ? { text: 'Not read', className: 'text-gray-500' }
@@ -1285,6 +1303,7 @@ export class MonitoringTabComponent implements OnInit {
       const totals = this.accountTotals();
       if (!totals) return null;
       const ctr = this.totalCtr();
+      const roas = googleMonitorTotalsRoas(totals, this.campaigns(), this.monitorData()?.accountWide === true);
       return {
         impressions: this.formatNumber(totals.impressions),
         clicks: this.formatNumber(totals.clicks),
@@ -1292,6 +1311,9 @@ export class MonitoringTabComponent implements OnInit {
         spend: this.googleAmount()(totals.spend),
         // Only the campaign-service path sets the flag; the legacy read always measured conversions.
         conversions: totals.conversionsMeasured === false ? 'Not measured' : this.formatNumber(totals.conversions),
+        // #7398: shown only when campaign-service reported a value; absent is a hidden tile, never 0.
+        conversionValue: typeof totals.conversionValue === 'number' ? this.googleAmount()(totals.conversionValue) : null,
+        roas: roas === null ? null : googleMonitorRoasText(roas),
       };
     });
   }
@@ -1338,6 +1360,13 @@ export class MonitoringTabComponent implements OnInit {
           ctr: unread ? '—' : this.formatPct(campaign.ctr),
           avgCpc: unread ? '—' : amount(campaign.avgCpc),
           conversions,
+          // #7398: what campaign-service did not report reads as an em dash, never 0.
+          statusBadge: unread ? null : googlePrimaryStatusBadge(campaign.primaryStatus, campaign.primaryStatusReasons),
+          conversionValue: unread || typeof campaign.conversionValue !== 'number' ? '—' : amount(campaign.conversionValue),
+          roas: googleMonitorRoasText(unread ? null : googleMonitorRoas(campaign.conversionValue, campaign.spend)),
+          impressionShare: unread ? '—' : googleImpressionShareText(campaign.searchImpressionShare),
+          budgetLostImpressionShare: unread ? '—' : googleImpressionShareText(campaign.searchBudgetLostImpressionShare, 'lost'),
+          rankLostImpressionShare: unread ? '—' : googleImpressionShareText(campaign.searchRankLostImpressionShare, 'lost'),
           pacingBarClass: pacingKnown ? this.pacingClass(campaign) : 'bg-gray-300',
           pacingBarWidth: pacingKnown ? Math.min(campaign.pacingPct, 100) : 0,
           pacingText,
@@ -1457,6 +1486,7 @@ export class MonitoringTabComponent implements OnInit {
         provenance: campaignMonitorProvenance(camp.recordedProjectId),
         // A row another project manages keeps no levers here: they would resolve it within this project.
         managedUnder: campaignMonitorManagedElsewhere(camp.recordedProjectId, this.activeFoundationSlug()),
+        reviewBadge: null,
       };
       // Metrics that could not be read are not zeros: every metric cell is a dash.
       const extension = extendRow?.(camp) ?? {};
@@ -2391,6 +2421,26 @@ export class MonitoringTabComponent implements OnInit {
       return (n: number): string => formatter.format(n);
     } catch {
       return null;
+    }
+  }
+
+  /** A LinkedIn row's ad review badge (#874), with its classes; null when the review is absent or flags nothing. */
+  private linkedInReviewBadge(camp: LinkedInCampaignMetrics): AccountMonitorCampaignRowView['reviewBadge'] {
+    const badge = linkedInCreativeReviewBadge(camp.creativeReview);
+    return badge ? { ...badge, className: this.linkedInReviewBadgeClass(badge.tone) } : null;
+  }
+
+  private linkedInReviewBadgeClass(tone: LinkedInCreativeReviewTone): string {
+    const base = 'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium';
+    switch (tone) {
+      case 'danger':
+        return `${base} bg-red-50 text-red-700`;
+      case 'warning':
+        return `${base} bg-amber-50 text-amber-700`;
+      case 'info':
+        return `${base} bg-blue-50 text-blue-700`;
+      default:
+        return `${base} bg-gray-100 text-gray-600`;
     }
   }
 

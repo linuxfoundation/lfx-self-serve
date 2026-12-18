@@ -3,12 +3,29 @@
 
 import {
   GOOGLE_CAMPAIGN_NAME_TOKENS,
+  GOOGLE_DISAPPROVED_ADS_ACTION_ITEM,
+  GOOGLE_DISAPPROVED_ADS_REASON,
   GOOGLE_DISPLAY_TABLE_CHANNELS,
+  GOOGLE_IMPRESSION_SHARE_FLOOR,
   GOOGLE_KEYWORD_CSV_PARTIAL_NOTE,
   GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE,
   GOOGLE_LEGACY_ACTION_ADVICE,
+  GOOGLE_LIMITED_ITEM_ISSUE_PREFIX,
+  GOOGLE_LOST_IMPRESSION_SHARE_CEILING,
+  GOOGLE_NOT_SERVING_PRIMARY_STATUSES,
+  GOOGLE_PRIMARY_STATUS_BADGES,
+  GOOGLE_STATUS_TONE_CLASSES,
 } from '../constants/campaign.constants';
-import type { CampaignMetrics, GoogleCampaignChannel, GoogleLegacyAdviceRule, GoogleMonitorCsvTable, KeywordMetrics } from '../interfaces/campaign.interface';
+import type {
+  CampaignActionItem,
+  CampaignMetrics,
+  GoogleCampaignChannel,
+  GoogleCampaignStatusBadge,
+  GoogleLegacyAdviceRule,
+  GoogleMonitorCsvTable,
+  GooglePrimaryStatus,
+  KeywordMetrics,
+} from '../interfaces/campaign.interface';
 import { campaignMonitorProvenance } from './campaign-monitor-scope.utils';
 
 /**
@@ -80,6 +97,13 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
     `Avg CPC (${unit})`,
     'Conversions',
     'Pacing (%)',
+    // #7398: added before `Created by`, which keeps its place as the last column.
+    'Google status',
+    `Conversion value (${unit})`,
+    'ROAS',
+    'Search impression share (%)',
+    'Search IS lost to budget (%)',
+    'Search IS lost to rank (%)',
     'Created by',
   ];
   const rows = campaigns.map((c) => {
@@ -91,6 +115,15 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
     if (unread || c.conversionsMeasured === false) {
       conversions = '';
     }
+    // Absent value, ROAS and shares were not reported: empty, never 0 (#7398).
+    const roas = unread ? null : googleMonitorRoas(c.conversionValue, c.spend);
+    // A share at Google's cap is a bound, not a measurement, so it is written as one (`< 10`, `> 90`), never 9.99 or 90.01.
+    const share = (value: number | undefined, kind: 'won' | 'lost'): number | string => {
+      if (unread || typeof value !== 'number' || !Number.isFinite(value)) return '';
+      if (kind === 'won' && value === GOOGLE_IMPRESSION_SHARE_FLOOR) return '< 10';
+      if (kind === 'lost' && value === GOOGLE_LOST_IMPRESSION_SHARE_CEILING) return '> 90';
+      return twoDecimals(value * 100);
+    };
     return [
       c.name,
       c.campaignId,
@@ -107,6 +140,12 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
       c.clicks > 0 ? figure(twoDecimals(c.avgCpc)) : '',
       conversions,
       unread || c.pacingUnknown === true ? '' : c.pacingPct,
+      unread ? '' : (c.primaryStatus ?? ''),
+      unread || typeof c.conversionValue !== 'number' ? '' : twoDecimals(c.conversionValue),
+      roas === null ? '' : twoDecimals(roas),
+      share(c.searchImpressionShare, 'won'),
+      share(c.searchBudgetLostImpressionShare, 'lost'),
+      share(c.searchRankLostImpressionShare, 'lost'),
       campaignMonitorProvenance(c.recordedProjectId) ?? '',
     ];
   });
@@ -183,4 +222,134 @@ export function googleMonitorReadWindowDays(dateRangeMode: string | null | undef
 export function googleMonitorCsvFilename(table: GoogleMonitorCsvTable, days: number | null, partial = false): string {
   const window = days === null ? '' : `-last-${days}-days`;
   return `google-ads-${table}${window}${partial ? '-partial' : ''}.csv`;
+}
+
+/** A Google enum name in words (#7398): `BUDGET_CONSTRAINED` reads `Budget constrained`. */
+export function googleEnumWords(name: string): string {
+  const words = name.trim().toLowerCase().replace(/_+/g, ' ').trim();
+  return words === '' ? '' : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * A Google Monitor row's status badge (#7398), from `campaign.primary_status` and its reasons, or `null` when the
+ * status was not read or is UNSPECIFIED/UNKNOWN: no badge rather than a guessed one.
+ */
+export function googlePrimaryStatusBadge(
+  status: GooglePrimaryStatus | null | undefined,
+  reasons: readonly string[] | null | undefined
+): GoogleCampaignStatusBadge | null {
+  const badge = status ? GOOGLE_PRIMARY_STATUS_BADGES[status] : undefined;
+  if (!badge) {
+    return null;
+  }
+  const words = (reasons ?? []).map(googleEnumWords).filter((reason) => reason !== '');
+  return { label: badge.label, tone: badge.tone, className: GOOGLE_STATUS_TONE_CLASSES[badge.tone], reasons: words.join(', ') };
+}
+
+/**
+ * Return on ad spend (#7398): conversion value over spend, both in the account's currency, or `null` when the value
+ * was not reported or nothing was spent. A reported 0 value over real spend is a measured 0.
+ */
+export function googleMonitorRoas(conversionValue: number | null | undefined, spend: number): number | null {
+  if (typeof conversionValue !== 'number' || !Number.isFinite(conversionValue) || !(spend > 0)) {
+    return null;
+  }
+  return conversionValue / spend;
+}
+
+/** A ROAS to two decimals with its `x` (`3.25x`), as the Optimize live counters print it, or an em dash when unknown. */
+export function googleMonitorRoasText(roas: number | null): string {
+  return roas === null ? '—' : `${roas.toFixed(2)}x`;
+}
+
+/**
+ * A Search impression share fraction as a whole percent (#7398), or an em dash when it was not reported (any channel
+ * but Search, or Google gave none). Google caps what it reports and marks the cap: a won share under 10% arrives as
+ * 0.0999 (`< 10%`), and a share lost to budget or rank over 90% as 0.9001 (`> 90%`). campaign-service passes Google's
+ * value through unchanged, which is what makes the exact comparison safe.
+ */
+export function googleImpressionShareText(share: number | null | undefined, kind: 'won' | 'lost' = 'won'): string {
+  if (typeof share !== 'number' || !Number.isFinite(share)) {
+    return '—';
+  }
+  if (kind === 'won' && share === GOOGLE_IMPRESSION_SHARE_FLOOR) {
+    return '< 10%';
+  }
+  if (kind === 'lost' && share === GOOGLE_LOST_IMPRESSION_SHARE_CEILING) {
+    return '> 90%';
+  }
+  return `${Math.round(share * 100)}%`;
+}
+
+/**
+ * The account totals' ROAS (#7398). An account-wide read's value and spend are both the account's own, so their ratio
+ * stands. A project-scoped value is summed only over the rows that reported one while spend covers every row, so the
+ * ratio is taken over the readable rows that reported a value instead: value over THEIR spend.
+ *
+ * The response's `accountWide` flag is set only on some account-wide reads (not on a picked or connected account), so
+ * the read is also known to be account-wide when its rows carry `recordedProjectId`, which only an account-wide read
+ * sets (`withRecordedProjects`), or when it lists no rows (a project-scoped read with none reports no value at all).
+ */
+export function googleMonitorTotalsRoas(
+  totals: { conversionValue?: number; spend: number },
+  campaigns: readonly CampaignMetrics[],
+  accountWideFlag: boolean
+): number | null {
+  const accountWide = accountWideFlag || campaigns.length === 0 || campaigns.some((c) => c.recordedProjectId !== undefined);
+  if (accountWide) {
+    return googleMonitorRoas(totals.conversionValue, totals.spend);
+  }
+  const valued = campaigns.filter((c) => c.fetchFailed !== true && typeof c.conversionValue === 'number' && Number.isFinite(c.conversionValue));
+  if (valued.length === 0) {
+    return null;
+  }
+  const value = valued.reduce((sum, c) => sum + (c.conversionValue as number), 0);
+  return googleMonitorRoas(
+    value,
+    valued.reduce((sum, c) => sum + c.spend, 0)
+  );
+}
+
+/** A Google monitor action item about one campaign, carrying that campaign's figures (#7398, shared with the mapper). */
+export function googleCampaignActionItem(campaign: CampaignMetrics, item: Pick<CampaignActionItem, 'priority' | 'issue' | 'action'>): CampaignActionItem {
+  return {
+    eventName: campaign.eventName,
+    campaigns: [campaign.shortName],
+    campaignId: campaign.campaignId,
+    campaignUrls: campaign.googleAdsUrl ? { [campaign.shortName]: campaign.googleAdsUrl } : {},
+    priority: item.priority,
+    issue: item.issue,
+    action: item.action,
+    metrics: {
+      spend: campaign.spend,
+      budget: campaign.budgetDay,
+      pacingPct: campaign.pacingPct,
+      impressions: campaign.impressions,
+      clicks: campaign.clicks,
+      conversions: campaign.conversions,
+      pacingUnknown: campaign.pacingUnknown === true || campaign.fetchFailed === true,
+    },
+  };
+}
+
+/**
+ * campaign-service's Google action items plus one HIGH item per campaign with a disapproved ad (#7398): a campaign
+ * whose primary status reasons include `HAS_ADS_DISAPPROVED`, unless it is not serving anyway (paused, removed or
+ * ended) or could not be read. campaign-service raises no item for that reason.
+ *
+ * Its "limited by Google" item names the reason, but advises on bids and keywords, which is the wrong fix for a
+ * disapproved ad. So when disapproval is the campaign's ONLY reason, that item is replaced by this one rather than
+ * shown beside it; with other reasons too, both stay.
+ * TODO(linuxfoundation/lfx-v2-campaign-service#847): move this rule into campaign-service so every consumer gets it.
+ */
+export function withGoogleDisapprovedAdsActionItems(items: readonly CampaignActionItem[], campaigns: readonly CampaignMetrics[]): CampaignActionItem[] {
+  const flagged = campaigns.filter(
+    (campaign) =>
+      campaign.fetchFailed !== true &&
+      !GOOGLE_NOT_SERVING_PRIMARY_STATUSES.has(campaign.primaryStatus ?? '') &&
+      (campaign.primaryStatusReasons ?? []).includes(GOOGLE_DISAPPROVED_ADS_REASON)
+  );
+  const replaced = new Set(flagged.filter((c) => c.primaryStatus === 'LIMITED' && c.primaryStatusReasons?.length === 1).map((c) => c.campaignId));
+  const kept = items.filter((item) => !(item.campaignId && replaced.has(item.campaignId) && item.issue.startsWith(GOOGLE_LIMITED_ITEM_ISSUE_PREFIX)));
+  return [...kept, ...flagged.map((campaign) => googleCampaignActionItem(campaign, { priority: 'HIGH', ...GOOGLE_DISAPPROVED_ADS_ACTION_ITEM }))];
 }

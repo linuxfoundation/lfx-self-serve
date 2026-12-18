@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CampaignServiceAdStrength, CampaignServiceAdStrengthAd } from '../interfaces/campaign.interface';
-import { adStrengthVerdict, isAdStrengthReadable, summariseAdStrength } from './campaign-google-ad-strength.utils';
+import { adStrengthVerdict, googleAdApprovalVerdict, isAdStrengthReadable, summariseAdStrength } from './campaign-google-ad-strength.utils';
 
 function ad(id: string, strength: CampaignServiceAdStrengthAd['ad_strength'], items: string[] = []): CampaignServiceAdStrengthAd {
   return {
@@ -71,7 +71,7 @@ describe('summariseAdStrength', () => {
   it('includes Performance Max asset groups', () => {
     const s = summariseAdStrength(read({ asset_groups: [{ asset_group_id: '21', asset_group_name: 'AG', status: 'ENABLED', ad_strength: 'AVERAGE' }] }));
     expect(s.overall.label).toBe('Average');
-    expect(s.items).toEqual([{ key: 'ag-21', name: 'AG', verdict: adStrengthVerdict('AVERAGE'), actionItems: [] }]);
+    expect(s.items).toEqual([{ key: 'ag-21', name: 'AG', verdict: adStrengthVerdict('AVERAGE'), actionItems: [], approval: null }]);
   });
 
   it('lists each suggestion once, trimmed, in first-seen order', () => {
@@ -89,6 +89,48 @@ describe('summariseAdStrength', () => {
     const second = { ...ad('2', 'EXCELLENT'), ad_group_id: 'g1', ad_group_name: 'Group 1' };
     const s = summariseAdStrength(read({ ads: [ad('1', 'AVERAGE'), second, ad('3', 'GOOD')] }));
     expect(s.items.map((i) => i.name)).toEqual(['Group 1 (ad 1 of 2)', 'Group 1 (ad 2 of 2)', 'Group 3']);
+  });
+});
+
+describe('googleAdApprovalVerdict (#7398)', () => {
+  it.each([
+    ['APPROVED', 'REVIEWED', { label: 'Approved', tone: 'good', disapproved: false }],
+    ['APPROVED_LIMITED', undefined, { label: 'Approved (limited)', tone: 'warn', disapproved: false }],
+    ['AREA_OF_INTEREST_ONLY', 'REVIEWED', { label: 'Approved (area of interest only)', tone: 'warn', disapproved: false }],
+    ['DISAPPROVED', 'REVIEWED', { label: 'Disapproved', tone: 'bad', disapproved: true }],
+    ['DISAPPROVED', 'UNDER_APPEAL', { label: 'Disapproved (under appeal)', tone: 'bad', disapproved: true }],
+    [undefined, 'REVIEW_IN_PROGRESS', { label: 'Under review', tone: 'neutral', disapproved: false }],
+    ['UNKNOWN', 'REVIEW_IN_PROGRESS', { label: 'Under review', tone: 'neutral', disapproved: false }],
+    ['UNSPECIFIED', 'REVIEWED', null],
+    [undefined, undefined, null],
+  ] as const)('%s / %s', (approval, review, expected) => {
+    expect(googleAdApprovalVerdict(approval, review)).toEqual(expected);
+  });
+
+  it('counts the disapproved ads of a read', () => {
+    const s = summariseAdStrength(
+      read({
+        ads: [
+          { ...ad('1', 'EXCELLENT'), approval_status: 'DISAPPROVED' },
+          { ...ad('2', 'GOOD'), approval_status: 'APPROVED' },
+          { ...ad('3', 'POOR'), approval_status: 'DISAPPROVED', review_status: 'UNDER_APPEAL' },
+        ],
+      })
+    );
+    expect(s.disapprovedCount).toBe(2);
+    expect(s.approval?.label).toBe('Disapproved');
+    expect(
+      summariseAdStrength(
+        read({
+          ads: [
+            { ...ad('1', 'GOOD'), approval_status: 'APPROVED' },
+            { ...ad('2', 'GOOD'), approval_status: 'APPROVED_LIMITED' },
+          ],
+        })
+      ).approval?.label
+    ).toBe('Approved (limited)');
+    expect(summariseAdStrength(read({ ads: [ad('1', 'GOOD')] })).approval).toBeNull();
+    expect(s.items.map((i) => i.approval?.label)).toEqual(['Disapproved', 'Approved', 'Disapproved (under appeal)']);
   });
 });
 
