@@ -676,7 +676,10 @@ describe('ImplementationTabComponent google stored images', () => {
       f.detectChanges();
 
       expect(q(f, `google-image-library-${GROUP_SLOT}`)).not.toBeNull();
-      expect(q(f, 'implementation-display-ad-group-copy-single-0')).not.toBeNull();
+      // The accessible name keeps the visible label whole (WCAG 2.5.3) and adds the group.
+      expect(q(f, 'implementation-display-ad-group-copy-single-0')?.querySelector('button')?.getAttribute('aria-label')).toBe(
+        'Copy the single ad into this group (ad group 1)'
+      );
     });
 
     it('sends a group pick as { imageAssetId } in that group, and copies the single ad in', STATE_ONLY, async () => {
