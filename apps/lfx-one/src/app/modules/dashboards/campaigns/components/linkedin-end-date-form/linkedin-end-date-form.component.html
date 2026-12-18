@@ -65,6 +65,17 @@
       [disabled]="pending() || blockedReason() !== ''"
       [loading]="pending()"
       [attr.data-testid]="'optimization-campaign-li-end-date-submit-' + campaignId()" />
+    @if (retryEndDate(); as retryDate) {
+      <!-- The picker offers no past day, so a retry of an unconfirmed date that has since passed is its own button. -->
+      <lfx-button
+        [label]="'Retry ' + retryDate"
+        size="small"
+        severity="secondary"
+        [ariaLabel]="'Retry the unconfirmed end date ' + retryDate + ' for ' + campaignName()"
+        [disabled]="pending() || blockedReason() !== ''"
+        (onClick)="retry()"
+        [attr.data-testid]="'optimization-campaign-li-end-date-retry-' + campaignId()" />
+    }
     <lfx-button
       label="Cancel"
       size="small"

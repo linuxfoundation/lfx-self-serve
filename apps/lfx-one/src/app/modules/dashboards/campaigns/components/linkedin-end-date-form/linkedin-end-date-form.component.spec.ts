@@ -48,6 +48,11 @@ describe('LinkedInEndDateFormComponent', () => {
     fixture.detectChanges();
     enterAndSubmit('2020-01-01');
     expect(submitted).toHaveBeenCalledWith({ endDate: '2020-01-01' });
+
+    // The picker offers no past day, so the retry is also its own button, which sends the kept date as is.
+    submitted.mockClear();
+    (q('optimization-campaign-li-end-date-retry-c-1')!.querySelector('button') as HTMLButtonElement).click();
+    expect(submitted).toHaveBeenCalledWith({ endDate: '2020-01-01' });
   });
 
   it("shows the parent's failed outcome and blocks a save while blocked", () => {

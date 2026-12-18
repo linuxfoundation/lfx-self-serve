@@ -106,7 +106,7 @@ describe('linkedInScheduleUpdateReadableMessage', () => {
       'the requested end date is not accepted: LinkedIn end-date updates are disabled on this deployment (LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED is not "true"); ask an operator to set it, or change the end date in LinkedIn Campaign Manager',
       LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
     ],
-    ['a 400 reason', 'the requested end date is not accepted: end_date 2026-12-01 is in the past', 'End_date 2026-12-01 is in the past.'],
+    ['a 400 reason', 'the requested end date is not accepted: end_date 2026-12-01 is in the past', 'End date 2026-12-01 is in the past.'],
     [
       'a 409 reason',
       "this campaign's end date cannot be changed here: the campaign is ARCHIVED on LinkedIn; reactivate it in LinkedIn Campaign Manager to change its end date",

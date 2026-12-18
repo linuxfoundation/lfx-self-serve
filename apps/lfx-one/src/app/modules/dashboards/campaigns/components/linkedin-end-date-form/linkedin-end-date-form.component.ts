@@ -70,6 +70,16 @@ export class LinkedInEndDateFormComponent {
     this.minDate.set(linkedInScheduleUpdateTodayUtc(new Date()));
   }
 
+  /** Re-send the row's unconfirmed date as is, past or not: campaign-service then records the end LinkedIn holds. */
+  protected retry(): void {
+    const retryDate = this.retryEndDate();
+    if (retryDate === null || this.pending() || this.blockedReason() !== '') {
+      return;
+    }
+    this.fieldError.set('');
+    this.submitEndDate.emit({ endDate: retryDate });
+  }
+
   protected submit(): void {
     if (this.pending() || this.blockedReason() !== '') {
       return;

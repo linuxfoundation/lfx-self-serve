@@ -81,14 +81,15 @@ export function linkedInScheduleUpdateBlockedReason(conflicted: boolean, otherWr
 /**
  * campaign-service's refusal as a sentence for the panel. Its 400 while `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` is off is
  * replaced with plain words; otherwise the lead-in that repeats the panel's heading is dropped, the reason starts with a
- * capital and ends with a full stop. Every other message passes through unchanged apart from that casing.
+ * capital and ends with a full stop, and campaign-service's field name `end_date` reads as words. Every other message passes through unchanged apart from that casing.
  */
 export function linkedInScheduleUpdateReadableMessage(message: string): string {
   const text = message.trim();
   if (text === '') return text;
   if (text.includes(LINKEDIN_SCHEDULE_UPDATE_CS_FLAG)) return LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE;
   const prefix = LINKEDIN_SCHEDULE_UPDATE_CS_PREFIXES.find((p) => text.toLowerCase().startsWith(p));
-  const reason = prefix === undefined ? text : text.slice(prefix.length).trim();
+  // campaign-service names the field (`end_date 2099-03-31 is in the past`); the panel says it in words.
+  const reason = (prefix === undefined ? text : text.slice(prefix.length).trim()).replace(/\bend_date\b/g, 'end date');
   const sentence = reason.charAt(0).toUpperCase() + reason.slice(1);
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 }

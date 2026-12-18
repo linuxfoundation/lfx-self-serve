@@ -2026,8 +2026,9 @@ export class OptimizationTabComponent implements OnInit {
         error: (err: unknown) => {
           const outcome = linkedInScheduleUpdateFailureOutcome(err);
           this.messageService.add({
-            severity: outcome.state === 'unconfirmed' ? 'warn' : 'error',
-            summary: outcome.state === 'unconfirmed' ? `End date change not confirmed for ${campaignName}` : `End date not changed for ${campaignName}`,
+            severity: outcome.state === 'failed' ? 'error' : 'warn',
+            // A 412 can follow a LinkedIn write (campaign-service's row write lost a version race), so it is not "not changed".
+            summary: outcome.state === 'failed' ? `End date not changed for ${campaignName}` : `End date change not confirmed for ${campaignName}`,
             detail: outcome.message,
             sticky: true,
           });
@@ -2036,9 +2037,10 @@ export class OptimizationTabComponent implements OnInit {
           }
           this.linkedInSchedulePending.update((p) => this.omitKeys(p, [id]));
           this.linkedInScheduleOutcome.update((o) => ({ ...o, [id]: outcome }));
-          // Kept through later refusals (a busy 409 during campaign-service's cooldown, a 412): only a success or a
-          // context switch settles it.
-          if (outcome.state === 'unconfirmed') {
+          // Kept through later refusals (a busy 409 during campaign-service's cooldown): only a success or a context
+          // switch settles it.
+          // A 412 may also follow a LinkedIn write, so its date is kept too, unless an earlier unconfirmed one is held.
+          if (outcome.state === 'unconfirmed' || (outcome.state === 'conflict' && this.linkedInScheduleRetryDate()[id] === undefined)) {
             this.linkedInScheduleRetryDate.update((r) => ({ ...r, [id]: change.endDate }));
           }
           if (outcome.state === 'conflict') {
