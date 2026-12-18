@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { googleAdsTrimSpace } from '../constants/campaign.constants';
 import type { GoogleDisplayCopyField, GoogleDisplayCreative } from '../interfaces/campaign.interface';
 
 /**
@@ -67,7 +68,7 @@ export function googleDisplayCopyPolicyProblem(
 ): string | null {
   const check = (field: GoogleDisplayCopyField, lines: readonly (string | undefined)[], numbered: boolean): string | null => {
     for (const [i, raw] of lines.entries()) {
-      const text = typeof raw === 'string' ? raw.trim() : '';
+      const text = typeof raw === 'string' ? googleAdsTrimSpace(raw) : '';
       if (text === '') continue;
       const why = googleDisplayCopyPolicyViolation(field, text);
       if (why !== '') return `${numbered ? `${field} ${i + 1}` : field} "${text}" ${why}. Change the copy before Create.`;

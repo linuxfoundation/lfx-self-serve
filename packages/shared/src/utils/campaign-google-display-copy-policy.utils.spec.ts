@@ -112,6 +112,12 @@ describe('googleDisplayCopyPolicyProblem', () => {
     expect(googleDisplayCopyPolicyProblem({ headlines: ['', '  '] })).toBeNull();
   });
 
+  it("trims with Go's strings.TrimSpace, as campaign-service receives the line", () => {
+    // JS trim keeps U+0085 and strips U+FEFF; Go's TrimSpace does the opposite.
+    expect(googleDisplayCopyPolicyProblem({ headlines: ['Hi!\u0085'] })).toContain('headline 1 "Hi!" uses');
+    expect(googleDisplayCopyPolicyProblem({ headlines: ['\uFEFFHi!'] })).toContain('headline 1 "\uFEFFHi!" uses');
+  });
+
   it('names the first field in campaign-service order', () => {
     expect(googleDisplayCopyPolicyProblem({ ...base, headlines: ['Hi!'], descriptions: ['Talks • Labs'] })).toMatch(/^headline 1 /);
   });
