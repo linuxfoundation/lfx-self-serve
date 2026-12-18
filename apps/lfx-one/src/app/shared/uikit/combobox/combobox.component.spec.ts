@@ -208,6 +208,16 @@ describe('UiComboboxComponent', () => {
     expect(activeLabel()).toBe('Kubernetes');
   });
 
+  it('highlights the first row the page adds after the list opened with none, so Enter picks it', async () => {
+    await set('options', []);
+    (host.querySelector('[data-testid="ui-combobox-chevron"]') as HTMLElement).click();
+    await set('options', OPTIONS);
+
+    expect(activeLabel()).toBe('Kubernetes');
+    await press('Enter');
+    expect(fixture.componentInstance.value()).toBe('k8s');
+  });
+
   it('filters the rows as you type, ignoring case, and highlights the first match', async () => {
     await type('kube');
 

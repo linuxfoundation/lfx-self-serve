@@ -2148,6 +2148,11 @@ export interface CampaignImplementationDraft {
    */
   redditEditedKeywords?: string[];
   /**
+   * The Reddit target countries as the operator edited them (#7423), on the terms of the edited subreddits above:
+   * carried only once edited, and restored over the brief's seed (its recommended countries, else the form's country).
+   */
+  redditEditedGeoTargets?: string[];
+  /**
    * The Reddit ad variants as the operator edited them (#6108 row 6), on the terms of the edited subreddits above: carried
    * only once edited, and restored over the brief's seed. Not the `redditVariants` key an older build wrote: that was a
    * stale copy of the brief's seed, which a restore deliberately ignores. Sent only while one ad per variant is offered.
@@ -4887,6 +4892,7 @@ export type RedditDraftSnapshot = Pick<
   | 'redditEditedSubreddits'
   | 'redditEditedInterests'
   | 'redditEditedKeywords'
+  | 'redditEditedGeoTargets'
   | 'redditEditedVariants'
   | 'redditBudgetType'
   | 'redditPlacements'
@@ -4923,6 +4929,8 @@ export interface RedditDraftState {
   editedTargetingLists: RedditTargetingListsDraft | null;
   /** The keywords once the operator edited them (#7419), else `null`: unedited keywords stay the brief's, out of the draft. */
   editedKeywords: string[] | null;
+  /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
+  editedGeoTargets: string[] | null;
   delivery: RedditDeliveryDraft;
   /** The ad variants once the operator edited them (#6108 row 6), else `null`: unedited variants stay the brief's, out of the draft. */
   editedVariants: RedditAdVariant[] | null;
@@ -4955,6 +4963,8 @@ export interface RedditDraftRestore {
   editedTargetingLists?: RedditTargetingListsDraft;
   /** The keywords as edited (#7419), set over the brief's seed; absent when the draft carries none. */
   editedKeywords?: string[];
+  /** The target countries as edited (#7423), set over the brief's seed; absent when the draft carries none. */
+  editedGeoTargets?: string[];
   /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
   delivery?: RedditDeliveryDraft;
   /** The ad variants as edited, set over the brief's seed; absent when the draft carries none. */

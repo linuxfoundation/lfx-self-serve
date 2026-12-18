@@ -685,6 +685,7 @@ import {
   redditTargetingListsCapability,
   redditTargetingListsInEffect,
   redditKeywordsInEffect,
+  redditGeoTargetsInEffect,
   redditAdPerVariantAuthorsPost,
   redditAdPerVariantRefusal,
   redditAdVariantsCapability,
@@ -909,6 +910,7 @@ import { RedditTargetingExclusionsComponent } from '../reddit-targeting-exclusio
 import { RedditSubCountryGeoComponent } from '../reddit-subcountry-geo/reddit-subcountry-geo.component';
 import { RedditDemographicsComponent } from '../reddit-demographics/reddit-demographics.component';
 import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.component';
+import { RedditGeoTargetsComponent } from '../reddit-geo-targets/reddit-geo-targets.component';
 import { RedditTargetingListsComponent } from '../reddit-targeting-lists/reddit-targeting-lists.component';
 import { RedditDeliveryComponent } from '../reddit-delivery/reddit-delivery.component';
 import { RedditAdVariantsComponent } from '../reddit-ad-variants/reddit-ad-variants.component';
@@ -1023,6 +1025,7 @@ let linkedInVariantKeySequence = 0;
     RedditSubCountryGeoComponent,
     RedditDemographicsComponent,
     RedditKeywordsComponent,
+    RedditGeoTargetsComponent,
     RedditTargetingListsComponent,
     RedditDeliveryComponent,
     RedditAdVariantsComponent,
@@ -3973,15 +3976,17 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly linkedInTargetingEmptyWarning: Signal<boolean> = this.initLinkedInTargetingEmptyWarning();
 
+  /** The target countries as the operator edited them on this brief (#7423), else `null`. Kept apart from the seed, and in the draft only once edited. */
+  protected readonly redditEditedGeoTargets = signal<string[] | null>(null);
+  /** Whether regions, cities or DMAs are sent beside the countries, so an empty country list does not mean the US default. */
+  protected readonly redditLocationsSent = computed<boolean>(() => this.redditSubCountryGeoAvailable() && this.redditSubCountryGeoTargets().length > 0);
   /**
-   * The geo targets a Reddit dispatch will actually carry.
-   *
-   * Mirrors `submit()`'s fallback to the form's country code, so the preview shows the value that
-   * ships rather than an empty list for a request that targets somewhere specific.
+   * The target countries before the sub-country rule: the operator's edits once made (#7423), else
+   * the brief's usable recommendation, else the form's country code (mirroring `submit()`'s fallback).
+   * `redditSentGeoTargets` is what dispatches: it drops a country a region, city or DMA replaces.
    */
   protected readonly redditEffectiveGeoTargets: Signal<string[]> = computed(() =>
-    // The brief's usable recommendation, else the form's country code (`redditEffectiveGeoTargets`, #5980).
-    redditEffectiveGeoTargets(this.redditGeoTargets(), this.countryCodeValue())
+    redditGeoTargetsInEffect(redditEffectiveGeoTargets(this.redditGeoTargets(), this.countryCodeValue()), this.redditEditedGeoTargets())
   );
   /**
    * Subreddit names as they will DISPATCH. A restored brief keeps whatever the generator wrote,
@@ -7214,6 +7219,12 @@ export class ImplementationTabComponent implements OnInit {
   /** The keywords as edited in `lfx-reddit-keywords` (#7419), kept in the draft. */
   protected onRedditKeywordsChange(keywords: string[]): void {
     this.redditEditedKeywords.set(keywords);
+    this.emitDraft();
+  }
+
+  /** The target countries as edited in `lfx-reddit-geo-targets` (#7423), kept in the draft. */
+  protected onRedditGeoTargetsChange(geoTargets: string[]): void {
+    this.redditEditedGeoTargets.set(geoTargets);
     this.emitDraft();
   }
 
@@ -12010,6 +12021,7 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
     if (redditRestore.editedTargetingLists !== undefined) this.redditEditedTargetingLists.set(redditRestore.editedTargetingLists);
     if (redditRestore.editedKeywords !== undefined) this.redditEditedKeywords.set(redditRestore.editedKeywords);
+    if (redditRestore.editedGeoTargets !== undefined) this.redditEditedGeoTargets.set(redditRestore.editedGeoTargets);
     if (redditRestore.editedVariants !== undefined) this.redditEditedVariants.set(redditRestore.editedVariants);
     // The Meta image, on the Reddit image's terms above.
     const metaImageRestore = metaImageDraftRestore(draft);
@@ -12749,6 +12761,7 @@ export class ImplementationTabComponent implements OnInit {
         demographics: this.redditDemographics(),
         editedTargetingLists: this.redditEditedTargetingLists(),
         editedKeywords: this.redditEditedKeywords(),
+        editedGeoTargets: this.redditEditedGeoTargets(),
         delivery: this.redditDelivery(),
         editedVariants: this.redditEditedVariants(),
       }),
@@ -12816,6 +12829,7 @@ export class ImplementationTabComponent implements OnInit {
     this.redditDelivery.set(redditReset.delivery);
     this.redditEditedTargetingLists.set(null);
     this.redditEditedKeywords.set(null);
+    this.redditEditedGeoTargets.set(null);
     this.redditEditedVariants.set(null);
     this.redditBudgetUsd.set(redditReset.budgetUsd);
     this.setRedditBriefLists(redditReset);
