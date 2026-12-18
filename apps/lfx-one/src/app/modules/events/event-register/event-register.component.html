@@ -229,8 +229,8 @@
                 @if (view.invalid) {
                   <p class="text-xs text-red-700" [id]="view.errorId" role="alert">{{ view.errorText }}</p>
                 }
-                @if (view.question.link) {
-                  <a [href]="view.question.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
+                @if (view.link) {
+                  <a [href]="view.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
                 }
               </div>
             }

@@ -416,21 +416,21 @@ describe('EventRegisterComponent', () => {
     expect(page.view()).toBe('form');
   });
 
-  describe('one confirmation box for the consents', () => {
+  describe('one confirmation box for the required consents', () => {
     const consentForm = (questions: EventServiceFormQuestion[] = []) =>
       baseForm({
         questions: [
           consent('coc', 'Code of\r\nConduct', true, 'https://e.example/coc'),
           text('q-company'),
-          consent('app', 'Event App\r\nConsent'),
+          consent('app', 'Event App\r\nConsent', true),
           ...questions,
         ],
       });
 
-    it('shows the consents as one box instead of each question, with the links they carry', async () => {
-      const page = await open(consentForm());
+    it('shows the required consents as one box, with their https links; an optional one-choice question keeps its own checkbox', async () => {
+      const page = await open(consentForm([consent('news', 'Newsletter'), consent('bad', 'Photo release', true, 'javascript:alert(1)')]));
 
-      expect(page.questionViews().map((v) => v.question.id)).toEqual(['q-company']);
+      expect(page.questionViews().map((v) => v.question.id)).toEqual(['q-company', 'news']);
       expect(page.consentView()).toEqual({
         links: [{ id: 'coc', text: 'Code of Conduct', link: 'https://e.example/coc' }],
         invalid: false,
@@ -438,8 +438,8 @@ describe('EventRegisterComponent', () => {
       });
     });
 
-    it('requires the box before registering, even when every consent is optional', async () => {
-      const page = await open(baseForm({ questions: [consent('app', 'Event App Consent')] }));
+    it('requires the box before registering', async () => {
+      const page = await open(baseForm({ questions: [consent('app', 'Event App Consent', true)] }));
 
       await page.submit();
 
@@ -450,8 +450,8 @@ describe('EventRegisterComponent', () => {
       expect(page.view()).toBe('form');
     });
 
-    it('agrees to every consent when the box is ticked', async () => {
-      const page = await open(consentForm());
+    it('agrees to every required consent when the box is ticked, and leaves an optional one to its own checkbox', async () => {
+      const page = await open(consentForm([consent('news', 'Newsletter')]));
       page.answersGroup.controls['q1'].setValue('Example');
       page.consentGroup.controls['agree'].setValue(true);
 
@@ -467,14 +467,14 @@ describe('EventRegisterComponent', () => {
       await submit;
     });
 
-    it('shows no box on a form without consents; a multiple-choice question with several choices is not a consent', async () => {
-      const page = await open(baseForm({ questions: [{ ...consent('topics', 'Topics'), choices: [{ text: 'A' }, { text: 'B' }] }] }));
+    it('shows no box on a form without a required consent', async () => {
+      const page = await open(baseForm({ questions: [consent('news', 'Newsletter'), { ...consent('topics', 'Topics', true), choices: [{ text: 'A' }, { text: 'B' }] }] }));
 
       expect(page.consentView()).toBeNull();
-      expect(page.questionViews().map((v) => v.question.id)).toEqual(['topics']);
+      expect(page.questionViews().map((v) => v.question.id)).toEqual(['news', 'topics']);
     });
 
-    it('after form_changed keeps the box ticked while the consents are the same, and asks again when they change', async () => {
+    it('after form_changed keeps the box ticked while the consents are the same, and asks again when one changes, its link included', async () => {
       const page = await open(consentForm());
       page.consentGroup.controls['agree'].setValue(true);
 
@@ -491,7 +491,9 @@ describe('EventRegisterComponent', () => {
       await reload({ ...consentForm([text('q-new')]), form_revision: 'rev-2' });
       expect(page.consentGroup.controls['agree'].value).toBe(true);
 
-      await reload({ ...consentForm([consent('photo', 'Photo release')]), form_revision: 'rev-3' });
+      const moved = consentForm();
+      moved.questions[0] = { ...moved.questions[0], link: 'https://e.example/coc-2027' };
+      await reload({ ...moved, form_revision: 'rev-3' });
       expect(page.consentGroup.controls['agree'].value).toBe(false);
     });
   });

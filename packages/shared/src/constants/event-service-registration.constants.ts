@@ -79,7 +79,7 @@ export const EVENT_REGISTER_CANCEL_ERROR_MESSAGES: Record<string, string> = {
 /** The permanent cancel refusals (asking again here is refused again): the person is sent to the event site, with the warehouse link when the service sent none. */
 export const EVENT_REGISTER_CANCEL_REFUSAL_CODES: readonly string[] = ['cancel_in_cvent', 'not_cancellable'];
 
-/** Field key of the register form's one confirmation box, which stands for every consent question on the form. */
+/** Field key of the register form's one confirmation box, which stands for every required consent on the form. */
 export const EVENT_REGISTER_CONSENT_KEY = 'consent';
 export const EVENT_REGISTER_CONSENT_REQUIRED_MESSAGE = "Please agree to the event's terms to register.";
 
