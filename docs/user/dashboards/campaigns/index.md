@@ -3,8 +3,8 @@ title: Campaigns
 description: Plan, create, monitor and optimize a foundation's events, education and newsletter marketing campaigns from the Campaigns page.
 audience: [executive-director]
 product_area: Dashboards
-tags: [dashboard, foundation, marketing, campaigns, paid marketing, email, survey, newsletter, brief, google ads, linkedin, meta]
-last_updated: 2026-12-18
+tags: [dashboard, foundation, marketing, campaigns, paid marketing, email, survey, newsletter, brief, google ads, linkedin, meta, reddit]
+last_updated: 2026-12-19
 intercom_collection: Dashboards
 ---
 
@@ -79,6 +79,15 @@ In the LinkedIn campaign table on **Monitor**, a campaign whose ads LinkedIn is 
 - **Ads rejected** (amber): some of the campaign's ads were rejected, with the reasons, but its other ads are serving or held only by the campaign's own budget or dates.
 
 LFX reads the reasons of up to 20 ads that are not serving, rejected ones first. When that leaves out some of the rejected or held ads a badge names, the line ends with **and more**. A campaign that is serving normally has no badge, and neither does one LinkedIn's ad review was not read for, such as a paused campaign or one with no ads. The same findings appear as action items on **Optimize**: fix or replace a rejected ad in LinkedIn Campaign Manager.
+
+In the Reddit campaign table on **Monitor**, a campaign with ads Reddit's review rejected or still holds has a badge under its name:
+
+- **Ads rejected** (red): Reddit's review rejected some of the campaign's ads. The line says how many, how many more are still in review, and the reasons Reddit gives, such as **Broken url**. Fix or replace the rejected ads in Reddit Ads Manager.
+- **In review** (blue): no ad was rejected, but some are still in Reddit's review.
+
+A campaign with nothing rejected or in review has no badge, and neither does one whose ad review LFX did not read.
+
+Reddit's audience breakdown on **Monitor** has four views above the table. **Gender, country, community** is the default. **Placement, region, DMA** shows where the ads ran: in the feed or on comment pages, and by US state or UK country and US designated market area. **Interests** shows Reddit's interest categories. **Daily trend** shows one row per UTC day with delivery in the period, oldest first; a day with no delivery is left out rather than shown as 0. If a view is not turned on for your environment, the panel says Reddit audience insights aren't available instead.
 
 If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
 
