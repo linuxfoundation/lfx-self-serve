@@ -12548,11 +12548,11 @@ export interface CampaignServiceCampaignMetrics {
    *
    * ABSENT means "not measured here", which is NOT a measured 0. X and the email channel never
    * report a campaign-level conversion count; Meta and Reddit report one only for a conversions
-   * campaign campaign-service created, while their deployment flag is on (lfx-v2-campaign-service
-   * #550, #860); and Microsoft omits it whenever the
-   * ConversionsQualified column is missing or any row's cell is blank — that column is only
-   * populated for accounts wired for Universal Event Tracking, and a partial column summed as
-   * though it were complete would understate the campaign. So a consumer must not render an
+   * campaign campaign-service created, while their deployment flag is on
+   * (lfx-v2-campaign-service#550, #860); and Microsoft omits it whenever the ConversionsQualified
+   * column is missing or any row's cell is blank — that column is only populated for accounts
+   * wired for Universal Event Tracking, and a partial column summed as though it were complete
+   * would understate the campaign. So a consumer must not render an
    * absent value as zero or fold it into a conversion total.
    *
    * Present ONLY when `conversions_status` is `reported` (lfx-v2-campaign-service#452). Read the

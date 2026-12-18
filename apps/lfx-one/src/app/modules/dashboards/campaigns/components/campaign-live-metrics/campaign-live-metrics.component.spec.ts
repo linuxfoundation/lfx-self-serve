@@ -416,6 +416,6 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     expect(text('optimization-campaign-live-cpa-c-1')).toBe('321.14');
     expect(text('optimization-campaign-live-reach-c-1')).toBe('41,000');
     expect(text('optimization-campaign-live-frequency-c-1')).toBe('2.50');
-    expect(q('optimization-campaign-live-videoStarted-c-1')).toBeNull();
+    expect(q('optimization-campaign-live-video-started-c-1')).toBeNull();
   });
 });

@@ -1063,7 +1063,7 @@ export interface CampaignLiveCounters {
 
 /** One platform-specific live counter, already formatted for display. */
 export interface CampaignLiveCounterExtra {
-  /** Stable key, used for the counter's test id. */
+  /** Stable kebab-case key, used for the counter's test id (`optimization-campaign-live-<key>-<id>`). */
   key: string;
   label: string;
   value: string;

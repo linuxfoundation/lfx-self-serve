@@ -43,13 +43,13 @@ describe('redditLiveCounterExtras', () => {
       { key: 'cpa', label: 'CPA (ad account currency)', value: '12.50' },
       { key: 'reach', label: 'Reach', value: '41,000' },
       { key: 'frequency', label: 'Frequency', value: '2.46' },
-      { key: 'engagedClicks', label: 'Engaged clicks', value: '120' },
-      { key: 'videoStarted', label: 'Video starts', value: '4,000' },
-      { key: 'videoWatched3Seconds', label: 'Watched 3s', value: '3,100' },
-      { key: 'videoWatched25Percent', label: 'Watched 25%', value: '2,500' },
-      { key: 'videoWatched50Percent', label: 'Watched 50%', value: '2,200' },
-      { key: 'videoWatched75Percent', label: 'Watched 75%', value: '1,500' },
-      { key: 'videoWatched100Percent', label: 'Watched 100%', value: '500' },
+      { key: 'engaged-clicks', label: 'Engaged clicks', value: '120' },
+      { key: 'video-started', label: 'Video starts', value: '4,000' },
+      { key: 'video-watched-3s', label: 'Watched 3s', value: '3,100' },
+      { key: 'video-watched-25', label: 'Watched 25%', value: '2,500' },
+      { key: 'video-watched-50', label: 'Watched 50%', value: '2,200' },
+      { key: 'video-watched-75', label: 'Watched 75%', value: '1,500' },
+      { key: 'video-watched-100', label: 'Watched 100%', value: '500' },
     ]);
   });
 
@@ -61,7 +61,7 @@ describe('redditLiveCounterExtras', () => {
     expect(redditLiveCounterExtras({ ...base, engaged_clicks: 0, reach: 0, frequency: 0 }, 'reddit-ads')).toEqual([
       { key: 'reach', label: 'Reach', value: '0' },
       { key: 'frequency', label: 'Frequency', value: '0.00' },
-      { key: 'engagedClicks', label: 'Engaged clicks', value: '0' },
+      { key: 'engaged-clicks', label: 'Engaged clicks', value: '0' },
     ]);
   });
 

@@ -8,13 +8,13 @@ import type { CampaignServiceCampaignMetrics } from '../interfaces/campaign.inte
 /** The Reddit counters that are plain counts, in display order. */
 const REDDIT_COUNT_FIELDS = [
   ['reach', 'reach'],
-  ['engagedClicks', 'engaged_clicks'],
-  ['videoStarted', 'video_started'],
-  ['videoWatched3Seconds', 'video_watched_3_seconds'],
-  ['videoWatched25Percent', 'video_watched_25_percent'],
-  ['videoWatched50Percent', 'video_watched_50_percent'],
-  ['videoWatched75Percent', 'video_watched_75_percent'],
-  ['videoWatched100Percent', 'video_watched_100_percent'],
+  ['engaged-clicks', 'engaged_clicks'],
+  ['video-started', 'video_started'],
+  ['video-watched-3s', 'video_watched_3_seconds'],
+  ['video-watched-25', 'video_watched_25_percent'],
+  ['video-watched-50', 'video_watched_50_percent'],
+  ['video-watched-75', 'video_watched_75_percent'],
+  ['video-watched-100', 'video_watched_100_percent'],
 ] as const satisfies readonly (readonly [keyof typeof REDDIT_LIVE_COUNTER_LABELS, keyof CampaignServiceCampaignMetrics])[];
 
 /** A value campaign-service may send as a measurement: a finite number that is not negative. */

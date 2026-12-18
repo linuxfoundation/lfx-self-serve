@@ -457,13 +457,13 @@ export const REDDIT_LIVE_COUNTER_LABELS = {
   cpa: 'CPA (ad account currency)',
   reach: 'Reach',
   frequency: 'Frequency',
-  engagedClicks: 'Engaged clicks',
-  videoStarted: 'Video starts',
-  videoWatched3Seconds: 'Watched 3s',
-  videoWatched25Percent: 'Watched 25%',
-  videoWatched50Percent: 'Watched 50%',
-  videoWatched75Percent: 'Watched 75%',
-  videoWatched100Percent: 'Watched 100%',
+  'engaged-clicks': 'Engaged clicks',
+  'video-started': 'Video starts',
+  'video-watched-3s': 'Watched 3s',
+  'video-watched-25': 'Watched 25%',
+  'video-watched-50': 'Watched 50%',
+  'video-watched-75': 'Watched 75%',
+  'video-watched-100': 'Watched 100%',
 } as const;
 
 /** The window a row's live counters cover, in words, keyed by campaign-service's `window`. */
