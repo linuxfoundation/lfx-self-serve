@@ -226,7 +226,7 @@
         have rendered an outage as four measured zeros.
       -->
       @if (googleKpisView(); as kpis) {
-        <div class="grid grid-cols-2 gap-4 md:grid-cols-5" data-testid="monitoring-kpis">
+        <div class="grid grid-cols-2 gap-4" [class]="kpis.conversionValue !== null ? 'md:grid-cols-7' : 'md:grid-cols-5'" data-testid="monitoring-kpis">
           <div class="rounded-lg border border-gray-200 bg-white p-4">
             <p class="text-xs font-medium text-gray-500">Impressions</p>
             <p class="text-lg font-semibold text-gray-900" data-testid="monitoring-kpi-impressions">{{ kpis.impressions }}</p>
@@ -252,6 +252,17 @@
             <p class="text-xs font-medium text-gray-500">Conversions</p>
             <p class="text-lg font-semibold text-gray-900" data-testid="monitoring-kpi-conversions">{{ kpis.conversions }}</p>
           </div>
+          @if (kpis.conversionValue !== null) {
+            <!-- #7398: only when campaign-service reported a value; an unreported one is no tile, never 0. -->
+            <div class="rounded-lg border border-gray-200 bg-white p-4">
+              <p class="text-xs font-medium text-gray-500">Conv. value</p>
+              <p class="text-lg font-semibold text-gray-900" data-testid="monitoring-kpi-conversion-value">{{ kpis.conversionValue }}</p>
+            </div>
+            <div class="rounded-lg border border-gray-200 bg-white p-4">
+              <p class="text-xs font-medium text-gray-500">ROAS</p>
+              <p class="text-lg font-semibold text-gray-900" data-testid="monitoring-kpi-roas">{{ kpis.roas ?? '—' }}</p>
+            </div>
+          }
         </div>
         @if (googleTotalsNote(); as note) {
           <p class="text-xs text-gray-500" data-testid="google-totals-note">{{ note }}</p>
@@ -302,6 +313,15 @@
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">CTR</th>
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Avg CPC</th>
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
+                  @if (googleShowsConversionValue()) {
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv. value</th>
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">ROAS</th>
+                  }
+                  @if (googleShowsImpressionShare()) {
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Search impr. share</th>
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Lost to budget</th>
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Lost to rank</th>
+                  }
                   <th class="px-4 py-3 text-xs font-medium text-gray-500">Pacing</th>
                 </tr>
               </thead>
@@ -321,6 +341,15 @@
                             [class]="copiedName() === row.name ? 'fa-light fa-check text-xs text-green-500' : 'fa-light fa-copy text-xs'"
                             aria-hidden="true"></i>
                         </button>
+                        @if (row.statusBadge; as badge) {
+                          <!-- #7398: Google's primary status, with its reasons as visible text, not a hover-only tooltip. -->
+                          <span
+                            class="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                            [class]="badge.className"
+                            data-testid="monitoring-campaign-status">
+                            <span class="sr-only">Google status: </span>{{ badge.label }}
+                          </span>
+                        }
                         @if (row.provenance) {
                           <span
                             class="inline-flex shrink-0 items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700"
@@ -341,6 +370,9 @@
                         }
                       </div>
                       <p class="text-xs text-gray-400">{{ row.shortName }}</p>
+                      @if (row.statusBadge?.reasons; as reasons) {
+                        <p class="text-xs text-gray-500" data-testid="monitoring-campaign-status-reasons">Google: {{ reasons }}</p>
+                      }
                     </td>
                     <td class="px-4 py-3">
                       <p class="text-xs text-gray-700">{{ row.startDate }}</p>
@@ -353,6 +385,15 @@
                     <td class="px-4 py-3 text-right text-gray-700">{{ row.ctr }}</td>
                     <td class="px-4 py-3 text-right text-gray-700">{{ row.avgCpc }}</td>
                     <td class="px-4 py-3 text-right text-gray-700">{{ row.conversions }}</td>
+                    @if (googleShowsConversionValue()) {
+                      <td class="px-4 py-3 text-right text-gray-700" data-testid="monitoring-campaign-conversion-value">{{ row.conversionValue }}</td>
+                      <td class="px-4 py-3 text-right text-gray-700" data-testid="monitoring-campaign-roas">{{ row.roas }}</td>
+                    }
+                    @if (googleShowsImpressionShare()) {
+                      <td class="px-4 py-3 text-right text-gray-700" data-testid="monitoring-campaign-impression-share">{{ row.impressionShare }}</td>
+                      <td class="px-4 py-3 text-right text-gray-700">{{ row.budgetLostImpressionShare }}</td>
+                      <td class="px-4 py-3 text-right text-gray-700">{{ row.rankLostImpressionShare }}</td>
+                    }
                     <td class="px-4 py-3">
                       <div class="flex items-center gap-2">
                         <div class="h-2 w-16 overflow-hidden rounded-full bg-gray-200">

@@ -8336,6 +8336,16 @@ export interface CampaignMetrics {
   pacingUnknown?: boolean;
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
+  /** Campaign-service path only (#7398): the conversions' value in the account's currency. ABSENT when not reported, never 0. */
+  conversionValue?: number;
+  /** Campaign-service path only (#7398): Google's `campaign.primary_status`. ABSENT when not read. */
+  primaryStatus?: GooglePrimaryStatus;
+  /** Campaign-service path only (#7398): Google's primary status reasons, verbatim. ABSENT when Google gave none. */
+  primaryStatusReasons?: string[];
+  /** Campaign-service path, Search campaigns only (#7398): impression share fractions 0–1. ABSENT when not reported. */
+  searchImpressionShare?: number;
+  searchBudgetLostImpressionShare?: number;
+  searchRankLostImpressionShare?: number;
 }
 
 export interface CampaignActionItem {
@@ -8373,6 +8383,8 @@ export interface CampaignAccountTotals {
   conversions: number;
   /** Campaign-service path only: false when no row measured conversions, so `conversions` is a 0 placeholder. */
   conversionsMeasured?: boolean;
+  /** Campaign-service path only (#7398): the conversions' value in the account's currency. ABSENT when not reported, never 0. */
+  conversionValue?: number;
 }
 
 export interface CampaignMonitorResponse {
@@ -8796,6 +8808,26 @@ export interface CampaignServiceAccountMonitorCampaign {
    */
   recorded_project_id?: string;
   /**
+   * Google Ads only (lfx-v2-campaign-service#818): `metrics.conversions_value` over the window, in the account's
+   * currency. ABSENT when not reported — never a measured 0.
+   */
+  conversion_value?: number;
+  /**
+   * Google Ads only (lfx-v2-campaign-service#814): `campaign.primary_status`, Google's verdict on whether and how
+   * the campaign serves (`status` only ever holds ENABLED, PAUSED or REMOVED). A value outside the enum arrives as
+   * `UNKNOWN`. Absent when not read.
+   */
+  primary_status?: GooglePrimaryStatus;
+  /** Google Ads only (#814): Google's `CampaignPrimaryStatusReason` names, verbatim. Absent when Google gave none. */
+  primary_status_reasons?: string[];
+  /**
+   * Google Ads Search campaigns only (lfx-v2-campaign-service#817): fractions 0–1 over the window. Absent on every
+   * other channel and when not reported.
+   */
+  search_impression_share?: number;
+  search_budget_lost_impression_share?: number;
+  search_rank_lost_impression_share?: number;
+  /**
    * LinkedIn only (lfx-v2-campaign-service#825): how many creatives the campaign holds. ABSENT when it was
    * not read (a paused campaign, the creative read off, or a failed listing) — not read, never 0.
    */
@@ -8803,6 +8835,20 @@ export interface CampaignServiceAccountMonitorCampaign {
   /** LinkedIn only (#825): lead gen form submissions over the window. ABSENT when LinkedIn did not report the metric — never 0. */
   leads?: number;
 }
+
+/** Google's `CampaignPrimaryStatus` as campaign-service passes it (lfx-v2-campaign-service#814). */
+export type GooglePrimaryStatus =
+  | 'UNSPECIFIED'
+  | 'UNKNOWN'
+  | 'ELIGIBLE'
+  | 'PAUSED'
+  | 'REMOVED'
+  | 'ENDED'
+  | 'PENDING'
+  | 'MISCONFIGURED'
+  | 'LIMITED'
+  | 'LEARNING'
+  | 'NOT_ELIGIBLE';
 
 /** campaign-service `account-monitor-action-item`, shared by the ad monitors and the HubSpot one. */
 export interface CampaignServiceAccountMonitorActionItem {
@@ -8823,6 +8869,11 @@ export interface CampaignServiceAccountMonitorTotals {
   clicks: number;
   /** ABSENT when no row measured conversions. */
   conversions?: number;
+  /**
+   * Google Ads only (lfx-v2-campaign-service#818): the conversions' value in the account's currency; with
+   * `scope=account`, the account's own figure. ABSENT when not reported — never a measured 0.
+   */
+  conversion_value?: number;
   campaign_count: number;
 }
 
@@ -9478,6 +9529,22 @@ export interface GoogleMonitorKpisView {
   ctr: string;
   spend: string;
   conversions: string;
+  /** The account's conversion value (#7398), or `null` when campaign-service reported none: the tile is hidden, never 0. */
+  conversionValue: string | null;
+  /** Conversion value over spend (#7398), or `null` when either is missing or nothing was spent. */
+  roas: string | null;
+}
+
+/** How a Google status is shown (#7398): the same four tones as Ad Strength. */
+export type GoogleStatusTone = 'good' | 'warn' | 'bad' | 'neutral';
+
+/** A Google Monitor row's status badge (#7398), from Google's `campaign.primary_status` and its reasons. */
+export interface GoogleCampaignStatusBadge {
+  label: string;
+  tone: GoogleStatusTone;
+  className: string;
+  /** Google's reasons, in words and comma-separated, or empty when it gave none. */
+  reasons: string;
 }
 
 /** Which Google Monitor table a CSV export holds (#7382). */
@@ -9515,6 +9582,15 @@ export interface GoogleMonitorCampaignRowView {
   ctr: string;
   avgCpc: string;
   conversions: string;
+  /** Google's primary status (#7398), or `null` when it was not read: no badge. */
+  statusBadge: GoogleCampaignStatusBadge | null;
+  /** Conversion value and ROAS (#7398): an em dash when not reported, never 0. */
+  conversionValue: string;
+  roas: string;
+  /** Search impression share and the shares lost to budget and rank (#7398): an em dash off Search or when not reported. */
+  impressionShare: string;
+  budgetLostImpressionShare: string;
+  rankLostImpressionShare: string;
   pacingBarClass: string;
   /** Bar width in percent, capped at 100. */
   pacingBarWidth: number;
@@ -9612,23 +9688,6 @@ export interface HubSpotMonitorView {
 }
 
 // ---------------------------------------------------------------------------
-// Optimization Insights
-// ---------------------------------------------------------------------------
-
-// Reserved for the Optimization tab (PR 9 in the Campaigns epic)
-export interface ImpressionShareMetrics {
-  campaignName: string;
-  eventName: string;
-  campaignId: string;
-  googleAdsUrl: string;
-  impressionShare: number | null;
-  budgetLostShare: number | null;
-  rankLostShare: number | null;
-  impressions: number;
-  clicks: number;
-}
-
-// ---------------------------------------------------------------------------
 // Optimization Actions
 // ---------------------------------------------------------------------------
 
@@ -9673,65 +9732,6 @@ export interface BulkKeywordActionResponse {
   succeeded: number;
   failed: number;
   results: KeywordActionResponse[];
-}
-
-export interface SearchTermMetrics {
-  searchTerm: string;
-  campaignName: string;
-  eventName: string;
-  campaignId: string;
-  googleAdsUrl: string;
-  impressions: number;
-  clicks: number;
-  ctr: number;
-  avgCpc: number;
-  spend: number;
-  conversions: number;
-}
-
-export interface QualityScoreInsight {
-  keyword: string;
-  matchType: string;
-  qualityScore: number | null;
-  expectedCtr: string;
-  adRelevance: string;
-  landingPage: string;
-  campaignName: string;
-  eventName: string;
-  campaignId: string;
-  googleAdsUrl: string;
-  impressions: number;
-  clicks: number;
-  spend: number;
-}
-
-export interface GeoPerformance {
-  country: string;
-  countryCode: string;
-  impressions: number;
-  clicks: number;
-  ctr: number;
-  spend: number;
-  conversions: number;
-}
-
-export interface DayOfWeekPerformance {
-  day: string;
-  impressions: number;
-  clicks: number;
-  ctr: number;
-  spend: number;
-  conversions: number;
-}
-
-export interface OptimizationInsightsResponse {
-  pulledAt: string;
-  days: number;
-  impressionShare: ImpressionShareMetrics[];
-  searchTerms: SearchTermMetrics[];
-  qualityScores: QualityScoreInsight[];
-  geoPerformance: GeoPerformance[];
-  dayOfWeek: DayOfWeekPerformance[];
 }
 
 // ---------------------------------------------------------------------------
@@ -12317,7 +12317,17 @@ export interface CampaignServiceAdStrengthAd {
   ad_strength?: GoogleAdStrength;
   /** Google's own suggestions for raising the rating, in its order and wording. */
   action_items: string[];
+  /** Google's policy approval of the ad (lfx-v2-campaign-service#814). ABSENT when Google returned none. */
+  approval_status?: GoogleAdApprovalStatus;
+  /** Where Google's policy review of the ad stands (#814). ABSENT when Google returned none. */
+  review_status?: GoogleAdReviewStatus;
 }
+
+/** Google's `PolicyApprovalStatus` as campaign-service passes it; a value outside the enum arrives as `UNKNOWN`. */
+export type GoogleAdApprovalStatus = 'UNSPECIFIED' | 'UNKNOWN' | 'DISAPPROVED' | 'APPROVED_LIMITED' | 'APPROVED' | 'AREA_OF_INTEREST_ONLY';
+
+/** Google's `PolicyReviewStatus` as campaign-service passes it; a value outside the enum arrives as `UNKNOWN`. */
+export type GoogleAdReviewStatus = 'UNSPECIFIED' | 'UNKNOWN' | 'REVIEW_IN_PROGRESS' | 'REVIEWED' | 'UNDER_APPEAL' | 'ELIGIBLE_MAY_SERVE';
 
 /** One Performance Max asset group's rating; Google returns no suggestions for these. */
 export interface CampaignServiceAdStrengthAssetGroup {
@@ -12353,6 +12363,15 @@ export interface AdStrengthSummaryItem {
   name: string;
   verdict: AdStrengthVerdict;
   actionItems: string[];
+  /** Google's policy approval of an ad (#7398), or `null` when Google returned none (and always on an asset group). */
+  approval: GoogleAdApprovalVerdict | null;
+}
+
+/** How an ad's policy approval is shown (#7398). `disapproved` ads do not serve. */
+export interface GoogleAdApprovalVerdict {
+  label: string;
+  tone: GoogleStatusTone;
+  disapproved: boolean;
 }
 
 /** The campaign-level view of a read: its weakest rating, every item, and the suggestions de-duplicated. */
@@ -12361,6 +12380,13 @@ export interface AdStrengthSummary {
   overall: AdStrengthVerdict;
   items: AdStrengthSummaryItem[];
   needsWorkCount: number;
+  /** How many listed ads Google disapproved (#7398): they do not serve. */
+  disapprovedCount: number;
+  /**
+   * The campaign's approval badge (#7398): the worst approval among its ads (Disapproved, then a limited approval,
+   * then Under review, then Approved), or `null` when no ad carried one.
+   */
+  approval: GoogleAdApprovalVerdict | null;
   /** Every suggestion once, in first-seen order (compared trimmed and case-insensitively). */
   actionItems: string[];
   truncated: boolean;

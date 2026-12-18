@@ -38,6 +38,8 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { linkedInMonitorCount } from '@lfx-one/shared/utils/campaign-linkedin-monitor.utils';
 
+import { googleCampaignActionItem, withGoogleDisapprovedAdsActionItems } from '@lfx-one/shared/utils/campaign-google-monitor.utils';
+
 import { MicroserviceError } from '../errors/microservice.error';
 import { getCodeForStatus, getDefaultMessageForStatus } from '../helpers/http-status.helper';
 import { isCampaignServiceNotFound } from './campaign-service.service';
@@ -243,6 +245,8 @@ export function toGoogleMonitorResponse(payload: CampaignServiceAccountMonitor, 
       pacingUnknown: row.pacing_unknown,
       fetchFailed: row.fetch_failed,
       conversionsMeasured,
+      // #7398: each kept only when campaign-service sent it, so an unread figure stays absent rather than 0.
+      ...googleMonitorRowExtras(row),
     };
   });
 
@@ -250,24 +254,7 @@ export function toGoogleMonitorResponse(payload: CampaignServiceAccountMonitor, 
   const actionItems = (payload.action_items ?? []).map((item): CampaignActionItem => {
     const campaign = item.campaign_id ? byId.get(item.campaign_id) : undefined;
     if (campaign) {
-      return {
-        eventName: campaign.eventName,
-        campaigns: [campaign.shortName],
-        campaignId: campaign.campaignId,
-        campaignUrls: campaign.googleAdsUrl ? { [campaign.shortName]: campaign.googleAdsUrl } : {},
-        priority: item.priority,
-        issue: item.issue,
-        action: item.action,
-        metrics: {
-          spend: campaign.spend,
-          budget: campaign.budgetDay,
-          pacingPct: campaign.pacingPct,
-          impressions: campaign.impressions,
-          clicks: campaign.clicks,
-          conversions: campaign.conversions,
-          pacingUnknown: campaign.pacingUnknown === true || campaign.fetchFailed === true,
-        },
-      };
+      return googleCampaignActionItem(campaign, item);
     }
     const named = item.campaign_name ? parseCampaignName(item.campaign_name).baseName || item.campaign_name : '';
     return {
@@ -292,10 +279,27 @@ export function toGoogleMonitorResponse(payload: CampaignServiceAccountMonitor, 
       clicks: payload.totals.clicks,
       conversions: typeof payload.totals.conversions === 'number' ? payload.totals.conversions : 0,
       conversionsMeasured: typeof payload.totals.conversions === 'number',
+      ...(typeof payload.totals.conversion_value === 'number' && Number.isFinite(payload.totals.conversion_value)
+        ? { conversionValue: payload.totals.conversion_value }
+        : {}),
     },
-    actionItems,
+    // #7398: a disapproved ad's item, replacing campaign-service's "limited" item when disapproval is its only reason.
+    actionItems: withGoogleDisapprovedAdsActionItems(actionItems, campaigns),
     amountsInAccountCurrency: true,
   };
+}
+
+/** The Google-only figures of a monitor row (#7398), each present only when campaign-service sent a usable value. */
+function googleMonitorRowExtras(row: CampaignServiceAccountMonitorCampaign): Partial<CampaignMetrics> {
+  const extras: Partial<CampaignMetrics> = {};
+  const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+  if (number(row.conversion_value)) extras.conversionValue = row.conversion_value;
+  if (row.primary_status) extras.primaryStatus = row.primary_status;
+  if (Array.isArray(row.primary_status_reasons) && row.primary_status_reasons.length > 0) extras.primaryStatusReasons = row.primary_status_reasons;
+  if (number(row.search_impression_share)) extras.searchImpressionShare = row.search_impression_share;
+  if (number(row.search_budget_lost_impression_share)) extras.searchBudgetLostImpressionShare = row.search_budget_lost_impression_share;
+  if (number(row.search_rank_lost_impression_share)) extras.searchRankLostImpressionShare = row.search_rank_lost_impression_share;
+  return extras;
 }
 
 /**

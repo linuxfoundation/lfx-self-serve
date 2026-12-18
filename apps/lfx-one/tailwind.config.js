@@ -18,6 +18,7 @@ import {
   FORMATION_ITEM_SEGMENT_COLORS,
   FORMATION_ITEM_STATUS_GLYPHS,
   FORMATION_ITEM_STATUS_TILE_CLASSES,
+  GOOGLE_STATUS_TONE_CLASSES,
   FORMATION_PROGRESS_RING_SIZE_CLASSES,
   FORMATION_SUB_ITEM_MARKERS,
   FORMATION_SUB_ITEM_UNKNOWN_LABEL_CLASS,
@@ -268,6 +269,8 @@ export default {
     // map so the palette cannot drift from the safelist.
     ...Object.values(ORG_KEY_CONTACT_ROLE_PILL_CLASSES).flatMap((classes) => classes.split(' ')),
     ...ORG_KEY_CONTACT_ROLE_PILL_FALLBACK.split(' '),
+    // Google Monitor status and Ad Strength approval badges (#7398): tone classes picked at runtime from @lfx-one/shared.
+    ...Object.values(GOOGLE_STATUS_TONE_CLASSES).flatMap((classes) => classes.split(' ')),
   ],
   theme: {
     // `container.screens` only sizes the `.container` utility's max-width per breakpoint — it does
