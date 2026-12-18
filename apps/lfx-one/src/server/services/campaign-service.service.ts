@@ -1274,6 +1274,24 @@ export function canSetLinkedInTrafficManualBid(): boolean {
 }
 
 /**
+ * Whether a LinkedIn create may name `objective: "engagement"` for image, video and carousel ads (campaign-service#836).
+ * `cutoverOwnsCreate()` and nothing else, like `canSetLinkedInVariantCopy`: campaign-service takes it with no flag of its
+ * own, and the LEGACY creator ignores the objective and would create a Website visits campaign.
+ */
+export function canSetLinkedInEngagement(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
+ * Whether a LinkedIn create may carry `locationFacet`, permanent location only (campaign-service#837). `cutoverOwnsCreate()`
+ * and nothing else: campaign-service takes it with no flag of its own, and the LEGACY creator ignores it and would target
+ * recent visitors too.
+ */
+export function canSetLinkedInLocationFacet(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
  * Whether a create may select X (`twitter-ads`) and carry a `twitterConfig`.
  *
  * Needs the campaign-service create path to serve the create AND the X-create flag. The cutover
@@ -1635,6 +1653,8 @@ export class CampaignServiceClient {
         linkedInBoostEnabled: canSetLinkedInBoost(),
         linkedInDeliveryOptionsEnabled: canSetLinkedInDeliveryOptions(),
         linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
+        linkedInEngagementEnabled: canSetLinkedInEngagement(),
+        linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -1753,6 +1773,8 @@ export class CampaignServiceClient {
       linkedInBoostEnabled: canSetLinkedInBoost(),
       linkedInDeliveryOptionsEnabled: canSetLinkedInDeliveryOptions(),
       linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
+      linkedInEngagementEnabled: canSetLinkedInEngagement(),
+      linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),

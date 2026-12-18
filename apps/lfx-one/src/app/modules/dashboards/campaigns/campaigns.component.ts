@@ -1271,6 +1271,10 @@ export class CampaignsComponent {
   protected readonly briefCampaignsLinkedInDeliveryOptionsEnabled = signal<boolean | null>(null);
   /** Whether a LinkedIn traffic create may take a manual bid (`CampaignListResult.linkedInTrafficManualBidEnabled`, campaign-service#676). */
   protected readonly briefCampaignsLinkedInTrafficManualBidEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn objective offers Engagement (`CampaignListResult.linkedInEngagementEnabled`, campaign-service#836). */
+  protected readonly briefCampaignsLinkedInEngagementEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn section offers permanent-location targeting (`CampaignListResult.linkedInLocationFacetEnabled`, campaign-service#837). */
+  protected readonly briefCampaignsLinkedInLocationFacetEnabled = signal<boolean | null>(null);
   /** Whether the Microsoft section offers an image upload — `CampaignListResult.microsoftAssetUploadEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMicrosoftAssetUploadEnabled = signal<boolean | null>(null);
   /** Whether the create flow offers the Bidding control (#3299) — `CampaignListResult.biddingEnabled`, read and cleared like the capabilities above. */
@@ -4003,6 +4007,8 @@ export class CampaignsComponent {
         this.briefCampaignsLinkedInTargetCostEnabled.set(null);
         this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
         this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+        this.briefCampaignsLinkedInEngagementEnabled.set(null);
+        this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
         this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
         this.briefCampaignsBiddingEnabled.set(null);
         this.briefCampaignsMicrosoftScheduleEnabled.set(null);
@@ -7370,6 +7376,8 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInTargetCostEnabled.set(result.linkedInTargetCostEnabled);
           this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(result.linkedInDeliveryOptionsEnabled);
           this.briefCampaignsLinkedInTrafficManualBidEnabled.set(result.linkedInTrafficManualBidEnabled);
+          this.briefCampaignsLinkedInEngagementEnabled.set(result.linkedInEngagementEnabled);
+          this.briefCampaignsLinkedInLocationFacetEnabled.set(result.linkedInLocationFacetEnabled);
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
           this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
           this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
@@ -7453,6 +7461,8 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInTargetCostEnabled.set(null);
           this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
           this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+          this.briefCampaignsLinkedInEngagementEnabled.set(null);
+          this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
           this.briefCampaignsBiddingEnabled.set(null);
           this.briefCampaignsMicrosoftScheduleEnabled.set(null);
@@ -7581,6 +7591,8 @@ export class CampaignsComponent {
       this.briefCampaignsLinkedInTargetCostEnabled.set(null);
       this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
       this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+      this.briefCampaignsLinkedInEngagementEnabled.set(null);
+      this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
       this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
       this.briefCampaignsBiddingEnabled.set(null);
       this.briefCampaignsMicrosoftScheduleEnabled.set(null);
@@ -7679,6 +7691,8 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInTargetCostEnabled.set(result.linkedInTargetCostEnabled);
             this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(result.linkedInDeliveryOptionsEnabled);
             this.briefCampaignsLinkedInTrafficManualBidEnabled.set(result.linkedInTrafficManualBidEnabled);
+            this.briefCampaignsLinkedInEngagementEnabled.set(result.linkedInEngagementEnabled);
+            this.briefCampaignsLinkedInLocationFacetEnabled.set(result.linkedInLocationFacetEnabled);
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
             this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
             this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
@@ -7760,6 +7774,8 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInTargetCostEnabled.set(null);
             this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
             this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+            this.briefCampaignsLinkedInEngagementEnabled.set(null);
+            this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
             this.briefCampaignsBiddingEnabled.set(null);
             this.briefCampaignsMicrosoftScheduleEnabled.set(null);

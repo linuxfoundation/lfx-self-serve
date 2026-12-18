@@ -1179,6 +1179,33 @@ export const LINKEDIN_CONVERSIONS_OWNER_MESSAGE = 'Conversion rules were picked 
  */
 export const LINKEDIN_LEAD_GEN_OBJECTIVE = 'lead_generation';
 
+/**
+ * The `linkedInConfig.objective` of a LinkedIn Engagement campaign for image, video and carousel ads
+ * (linuxfoundation/lfx-v2-campaign-service#836): ENGAGEMENT, optimising for engagement clicks with automatic bidding only.
+ * campaign-service's `linkedinObjectiveEngagement`, spelled exactly. Apart from `LINKEDIN_OBJECTIVES`: it rides its own
+ * capability (`linkedInEngagementEnabled`), not the conversions one.
+ */
+export const LINKEDIN_ENGAGEMENT_OBJECTIVE = 'engagement';
+
+/**
+ * The Implement tab's format choices the Engagement objective goes with (campaign-service#836): image, video and
+ * carousel. A document ad is already an engagement ad with the objective omitted, and Text Ads and boosted posts take none.
+ */
+export const LINKEDIN_ENGAGEMENT_FORMAT_CHOICES = ['single_image', 'video', 'carousel'] as const;
+
+/**
+ * The facets `linkedInConfig.locationFacet` may name (linuxfoundation/lfx-v2-campaign-service#837), spelled exactly:
+ * `locations` (a member's recent or permanent location, LinkedIn's default and what an omitted facet sends) or
+ * `profileLocations` (permanent location only).
+ */
+export const LINKEDIN_LOCATION_FACETS = ['locations', 'profileLocations'] as const;
+
+/** The location facet that targets a member's permanent location only (campaign-service#837). */
+export const LINKEDIN_PERMANENT_LOCATION_FACET = 'profileLocations';
+
+/** The field a LinkedIn location facet refusal names (campaign-service#837). */
+export const LINKEDIN_LOCATION_FACET_FIELD = 'linkedInConfig.locationFacet';
+
 /** The fields a LinkedIn lead gen refusal names (campaign-service#664). */
 export const LINKEDIN_LEAD_GEN_FORM_FIELD = 'linkedInConfig.leadGenForm';
 export const LINKEDIN_LEAD_GEN_CALL_TO_ACTION_FIELD = 'linkedInConfig.leadGenCallToAction';

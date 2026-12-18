@@ -216,6 +216,8 @@ export * from './campaign-linkedin-targeting-lookup.utils';
 export * from './campaign-linkedin-targeting-update.utils';
 export * from './campaign-linkedin-objective.utils';
 export * from './campaign-linkedin-lead-gen.utils';
+export * from './campaign-linkedin-engagement.utils';
+export * from './campaign-linkedin-location-facet.utils';
 export * from './campaign-linkedin-carousel.utils';
 export * from './campaign-linkedin-carousel-form.utils';
 export * from './campaign-linkedin-boost.utils';

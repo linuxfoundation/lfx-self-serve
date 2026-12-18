@@ -37,8 +37,10 @@ import type {
   GOOGLE_USER_LIST_TYPE_GROUPS,
   LINKEDIN_AD_FORMAT_CHOICES,
   LINKEDIN_AD_FORMATS,
+  LINKEDIN_ENGAGEMENT_OBJECTIVE,
   LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS,
   LINKEDIN_LEAD_GEN_OBJECTIVE,
+  LINKEDIN_LOCATION_FACETS,
   LINKEDIN_OBJECTIVES,
   LINKEDIN_TARGETING_SEARCH_FACETS,
   META_AD_FORMATS,
@@ -2313,6 +2315,12 @@ export interface CampaignImplementationDraft {
    */
   linkedInDeliveryOptions?: LinkedInDeliveryOptionsDraft;
   /**
+   * The LinkedIn location facet chosen (campaign-service#837): `'profileLocations'` is permanent location only, and
+   * `'locations'` (the default) recent or permanent. Restored only when present; sent only as `'profileLocations'` and
+   * only while `linkedInLocationFacetEnabled` is on.
+   */
+  linkedInLocationFacet?: LinkedInLocationFacet;
+  /**
    * The X section as edited: the daily budget and the authored tweet's copy as RAW text, so a
    * blank budget stays blank rather than turning into 0, and the tweet image upload on the LinkedIn
    * upload fields' terms above. All optional and restored only when present, so a draft written
@@ -3451,6 +3459,8 @@ export interface LinkedInCreateRefusalInput {
   targetCostRefusal?: string | null;
   /** Why the delivery options set cannot be sent yet (campaign-service#667), or `null`; see `linkedInDeliveryOptionsCreateRefusal`. */
   deliveryOptionsRefusal?: string | null;
+  /** Why permanent location only cannot be sent (campaign-service#837), or `null`; see `linkedInLocationFacetCreateRefusal`. */
+  locationFacetRefusal?: string | null;
   /** Why the budget is under LinkedIn's minimum for its type and flight (#6880), or `null`; see `linkedInBudgetPlan`. */
   budgetFloorRefusal?: string | null;
 }
@@ -3561,9 +3571,17 @@ export interface LinkedInCampaignCreateRequest {
   /**
    * The campaign's goal (#5764 row 2, campaign-service #582). Omitted lets `bidding` decide. `'conversions'` on automatic
    * bidding needs `conversions`; `'traffic'` takes automatic bidding, or a manual CPC bid only while
-   * `linkedInTrafficManualBidEnabled` (campaign-service#676). Only while `linkedInConversionsEnabled`.
+   * `linkedInTrafficManualBidEnabled` (campaign-service#676). Only while `linkedInConversionsEnabled`. `'engagement'`
+   * (campaign-service#836) is an image, video or carousel Engagement campaign on automatic bidding with no target cost,
+   * only while `linkedInEngagementEnabled`.
    */
-  objective?: LinkedInObjective | LinkedInLeadGenObjective;
+  objective?: LinkedInObjective | LinkedInLeadGenObjective | LinkedInEngagementObjective;
+  /**
+   * The facet `geoTargets` are sent under (campaign-service#837): `'profileLocations'` targets a member's permanent
+   * location only. Omitted is `'locations'`, recent or permanent, which is what the tab sends by leaving it out. Only
+   * while `linkedInLocationFacetEnabled`.
+   */
+  locationFacet?: LinkedInLocationFacet;
   /**
    * The Lead Gen Form the creatives open (campaign-service#664): its numeric id or `urn:li:adForm:<id>`, from
    * `GET /api/campaigns/linkedin/lead-forms`. Required with the `lead_generation` objective, refused without it. Only
@@ -3585,6 +3603,12 @@ export type LinkedInObjective = (typeof LINKEDIN_OBJECTIVES)[number];
 
 /** The `linkedInConfig.objective` of a Lead Gen Form campaign (`LINKEDIN_LEAD_GEN_OBJECTIVE`, campaign-service#664). */
 export type LinkedInLeadGenObjective = typeof LINKEDIN_LEAD_GEN_OBJECTIVE;
+
+/** The `linkedInConfig.objective` of an image, video or carousel Engagement campaign (`LINKEDIN_ENGAGEMENT_OBJECTIVE`, campaign-service#836). */
+export type LinkedInEngagementObjective = typeof LINKEDIN_ENGAGEMENT_OBJECTIVE;
+
+/** A facet `linkedInConfig.locationFacet` may name (`LINKEDIN_LOCATION_FACETS`, campaign-service#837). */
+export type LinkedInLocationFacet = (typeof LINKEDIN_LOCATION_FACETS)[number];
 
 /** A lead gen creative's button label (`LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS`). */
 export type LinkedInLeadGenCallToAction = (typeof LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS)[number];
@@ -3687,7 +3711,7 @@ export interface LinkedInDeliveryOptionsDraft {
  */
 export interface LinkedInObjectiveDraft {
   /** The objective chosen, or `null`: none is sent, so the bidding decides, as every create did before. */
-  objective: LinkedInObjective | LinkedInLeadGenObjective | null;
+  objective: LinkedInObjective | LinkedInLeadGenObjective | LinkedInEngagementObjective | null;
   /** The conversion rule ids picked, sent only with the `conversions` objective. */
   conversions: string[];
   /**
@@ -3854,6 +3878,8 @@ export interface LinkedInObjectiveCreateInput {
   format?: string;
   /** `linkedInTrafficManualBidEnabled` is an explicit yes (campaign-service#676): traffic may take a manual bid. */
   trafficManualBidAvailable?: boolean;
+  /** `linkedInEngagementEnabled` is an explicit yes (campaign-service#836). */
+  engagementAvailable?: boolean;
 }
 
 /** Which of a LinkedIn variant's optional fields this deployment sends (#5764 rows 16–17). */
@@ -4884,6 +4910,7 @@ export type LinkedInDraftSnapshot = Pick<
   | 'linkedInTargetingDraft'
   | 'linkedInObjectiveDraft'
   | 'linkedInDeliveryOptions'
+  | 'linkedInLocationFacet'
 >;
 
 /** The LinkedIn signals `linkedInDraftFields` snapshots into the draft (#5980): budget, cap, variants and the upload slot. */
@@ -4914,6 +4941,8 @@ export interface LinkedInDraftState {
   objectiveDraft: LinkedInObjectiveDraft;
   /** The Audience Expansion and Audience Network toggles as set (campaign-service#667). */
   deliveryOptions: LinkedInDeliveryOptionsDraft;
+  /** The location facet chosen (campaign-service#837): `'locations'` is the default, recent or permanent location. */
+  locationFacet: LinkedInLocationFacet;
 }
 
 /** What a restored draft does to the LinkedIn section (#5980): values to set, and at most one upload step for the component to run. */
@@ -4937,6 +4966,7 @@ export interface LinkedInDraftRestore {
   targetingDraft?: LinkedInTargetingDraft;
   objectiveDraft?: LinkedInObjectiveDraft;
   deliveryOptions?: LinkedInDeliveryOptionsDraft;
+  locationFacet?: LinkedInLocationFacet;
 }
 
 /** What a brief's LinkedIn copy seeds (#5980): variants, geos and profile, and a lifetime budget when the strategy names one. */
@@ -11101,6 +11131,18 @@ export interface CampaignListResult {
    * `LINKEDIN_ADS_TRAFFIC_MANUAL_BID_ENABLED`.
    */
   linkedInTrafficManualBidEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may name the `engagement` objective for image, video and carousel ads
+   * (linuxfoundation/lfx-v2-campaign-service#836). Needs the campaign-service create path only: campaign-service takes it
+   * with no flag of its own, and the legacy creator ignores it.
+   */
+  linkedInEngagementEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may carry `locationFacet` (linuxfoundation/lfx-v2-campaign-service#837), permanent location
+   * only. Needs the campaign-service create path only: campaign-service takes it with no flag of its own, and the legacy
+   * creator ignores it.
+   */
+  linkedInLocationFacetEnabled: boolean;
   /**
    * Whether the Microsoft section may offer an image UPLOAD, sent as
    * `MicrosoftCampaignCreateRequest.imageAssetId` and attached as an image ad extension.

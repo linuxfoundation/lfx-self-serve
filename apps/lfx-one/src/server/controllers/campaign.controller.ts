@@ -62,6 +62,8 @@ import { linkedInBoostRefusal } from '@lfx-one/shared/utils/campaign-linkedin-bo
 import { linkedInDeliveryOptionsRefusal } from '@lfx-one/shared/utils/campaign-linkedin-delivery-options.utils';
 import { linkedInConfigIsDocument, linkedInDocumentRefusal } from '@lfx-one/shared/utils/campaign-linkedin-document.utils';
 import { linkedInTargetCostRefusal } from '@lfx-one/shared/utils/campaign-linkedin-target-cost.utils';
+import { linkedInEngagementRefusal } from '@lfx-one/shared/utils/campaign-linkedin-engagement.utils';
+import { linkedInLocationFacetRefusal } from '@lfx-one/shared/utils/campaign-linkedin-location-facet.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import {
   googleAdScheduleRefusal,
@@ -552,6 +554,8 @@ import {
   canSetLinkedInBoost,
   canSetLinkedInDeliveryOptions,
   canSetLinkedInTrafficManualBid,
+  canSetLinkedInEngagement,
+  canSetLinkedInLocationFacet,
   canSetLinkedInDocument,
   canSetLinkedInConversions,
   canSetLinkedInLeadGen,
@@ -1743,6 +1747,25 @@ export class CampaignController {
       // `global_marketing_ops` on the project, as campaign-service requires (403), and never on a check that failed (503).
       if (linkedInConfigNamesConversions(body?.linkedInConfig)) {
         await this.requireLinkedInAudienceAccess(req, projectSlug, 'campaign_create', 'the LinkedIn conversion rules', 'conversions');
+      }
+      // The LinkedIn Engagement objective for image, video and carousel ads (campaign-service#836): refused, never dropped,
+      // while this deployment cannot send it, and held to campaign-service's rules (automatic bidding, no target cost, no
+      // Text Ads, boost or document). See `linkedInEngagementRefusal`.
+      const linkedInEngagementRefused = linkedInEngagementRefusal(body?.linkedInConfig, canSetLinkedInEngagement());
+      if (linkedInEngagementRefused !== null) {
+        throw ServiceValidationError.forField(linkedInEngagementRefused.field, linkedInEngagementRefused.message, {
+          operation: 'campaign_create',
+          service: 'campaign_controller',
+        });
+      }
+      // The LinkedIn location facet, permanent location only (campaign-service#837): refused, never dropped, while this
+      // deployment cannot send it, and held to campaign-service's two values. See `linkedInLocationFacetRefusal`.
+      const linkedInLocationFacetRefused = linkedInLocationFacetRefusal(body?.linkedInConfig, canSetLinkedInLocationFacet());
+      if (linkedInLocationFacetRefused !== null) {
+        throw ServiceValidationError.forField(linkedInLocationFacetRefused.field, linkedInLocationFacetRefused.message, {
+          operation: 'campaign_create',
+          service: 'campaign_controller',
+        });
       }
       // LinkedIn Lead Gen Form campaigns (campaign-service#664): refused, never dropped, while this deployment cannot send
       // them, and held to campaign-service's rules. See `linkedInLeadGenRefusal`.
@@ -11470,6 +11493,9 @@ export class CampaignController {
    *
    * 12. The `lead_generation` objective, `leadGenForm` and `leadGenCallToAction` (campaign-service #664) go out as they
    *    came, once `linkedInLeadGenRefusal` passed them: campaign-service trims the form and reads its URN itself.
+   *
+   * 13. The `engagement` objective (campaign-service #836) goes out as it came, once `linkedInEngagementRefusal` passed it,
+   *    and `locationFacet` (campaign-service #837) once `linkedInLocationFacetRefusal` passed it.
    */
   private buildLinkedInConfig(body: CampaignCreateRequest, adAccountId: string | null = null): Record<string, unknown> | null {
     if (!body?.linkedInConfig) return null;
