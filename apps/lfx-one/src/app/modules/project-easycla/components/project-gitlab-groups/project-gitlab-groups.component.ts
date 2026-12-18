@@ -88,13 +88,14 @@ export class ProjectGitlabGroupsComponent {
   }
 
   protected openInstall(group: Pick<ProjectGitlabGroup, 'fullPath' | 'installUrl'>): void {
+    this.installDialog?.close();
     const ref = this.dialogService.open(
       ProjectGitlabInstallDialogComponent,
       projectGitlabInstallDialogConfig({ fullPath: group.fullPath, projectName: this.projectName(), installUrl: group.installUrl })
     ) as DynamicDialogRef | null;
     this.installDialog = ref;
     ref?.onDestroy.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
-      this.installDialog = null;
+      if (this.installDialog === ref) this.installDialog = null;
       this.retry();
     });
   }

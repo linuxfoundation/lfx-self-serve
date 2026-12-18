@@ -240,6 +240,25 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       expect(closeDialog).not.toHaveBeenCalled();
     });
 
+    it('keeps tracking the newest install dialog when an earlier one is destroyed late', () => {
+      const dialogs = [0, 1].map(() => ({ onClose: new Subject<unknown>(), onDestroy: new Subject<null>(), close: vi.fn() }));
+      open.mockImplementationOnce(() => dialogs[0]).mockImplementationOnce(() => dialogs[1]);
+      const fixture = TestBed.createComponent(GitlabGroupsStateComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.detectChanges();
+      const component = fixture.componentInstance;
+
+      component['openInstall'](NEW_GROUP);
+      component['openInstall'](NEW_GROUP);
+      expect(dialogs[0].close).toHaveBeenCalledTimes(1);
+
+      dialogs[0].onDestroy.next(null);
+      fixture.destroy();
+
+      expect(dialogs[1].close).toHaveBeenCalledTimes(1);
+    });
+
     it('shows PCC’s copy when the group is already in another project, and opens no install step', () => {
       addGitlabGroup.mockReturnValue(
         throwError(
