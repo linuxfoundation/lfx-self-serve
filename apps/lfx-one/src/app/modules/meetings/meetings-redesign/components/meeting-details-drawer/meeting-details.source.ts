@@ -41,6 +41,11 @@ export abstract class MeetingDetailsSource {
   public readonly fullAccess?: boolean;
   /** Takes guest details in place to join with another email address; the drawer links to the meeting page instead. */
   public readonly guestJoinInPlace?: boolean;
+  /**
+   * True when the row's meeting is the public past-meeting detail for the row's own date, as on the meeting page (#6979).
+   * @description Its counts then stand for that read even when it withholds the hosts, so the details do not read it again.
+   */
+  public readonly pastDetailSupplied?: boolean;
   /** The server's answer to whether the join window is open, for a passcode guest's copy, which has no start time. */
   public readonly canJoin?: Signal<boolean>;
   /** Marks the viewer invited in the host's list after a self-add there, until its feed lists the new registration. */

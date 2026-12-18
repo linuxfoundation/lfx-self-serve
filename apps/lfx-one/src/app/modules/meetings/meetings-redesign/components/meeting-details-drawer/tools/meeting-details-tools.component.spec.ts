@@ -84,6 +84,7 @@ describe('MeetingDetailsToolsComponent', () => {
   let modalOpen: ReturnType<typeof vi.fn>;
   let participantsVersion: WritableSignal<number>;
   let refreshParticipants: ReturnType<typeof vi.fn>;
+  let refreshList: ReturnType<typeof vi.fn>;
   let startTime: WritableSignal<string>;
   let now: WritableSignal<Date>;
   const pastGuestFacts = signal<Partial<Meeting> | null | undefined>({ participant_count: 0, attended_count: 0 });
@@ -141,6 +142,7 @@ describe('MeetingDetailsToolsComponent', () => {
     modalOpen = vi.fn(() => ({ closed: new Subject<void>(), close: vi.fn() }));
     participantsVersion = signal(0);
     refreshParticipants = vi.fn();
+    refreshList = vi.fn();
     startTime = signal('2026-11-05T18:00:00Z');
     now = signal(new Date());
     const row = computed<MeetingHomeRow>(() => ({
@@ -171,6 +173,7 @@ describe('MeetingDetailsToolsComponent', () => {
       canViewGuests,
       participantsVersion,
       refreshParticipants,
+      refreshList,
       removedRegistrantUids: removedUids,
       savedRsvps: confirmed,
     };
@@ -545,19 +548,71 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(text('meetings-home-attendance-label')).toBe('1 of 2 attended · 50%');
     });
 
-    it('offers Reconcile Attendance to an organizer only, and refreshes the participants on a change', async () => {
-      await render({}, 'ended');
-      expect(find('meeting-details-reconcile')).toBeNull();
-      fixture.destroy();
+    describe('Reconcile Attendance', () => {
+      let dialogClosed: Subject<void>;
 
-      await render({ organizer: true }, 'ended');
-      await click('meeting-details-reconcile');
-      expect(modalOpen).toHaveBeenCalledWith(MeetingDetailsReconcileDialogComponent, {
-        data: { row: expect.objectContaining({ key: 'synthetic-meeting' }), pastMeetingId: 'synthetic-meeting-1762362000000', onChange: expect.any(Function) },
-        describedBy: true,
+      /** Opens the dialog as an organizer; its `close` emits `closed`, as the modal service's does. */
+      const openReconcile = async (): Promise<() => void> => {
+        dialogClosed = new Subject<void>();
+        modalOpen.mockReturnValueOnce({ closed: dialogClosed, close: vi.fn(() => dialogClosed.next()) });
+        await render({ organizer: true }, 'ended');
+        await click('meeting-details-reconcile');
+        return modalOpen.mock.calls[0][1].data.onChange;
+      };
+
+      it('is offered to an organizer only', async () => {
+        await render({}, 'ended');
+        expect(find('meeting-details-reconcile')).toBeNull();
+        fixture.destroy();
+
+        await openReconcile();
+        expect(modalOpen).toHaveBeenCalledWith(MeetingDetailsReconcileDialogComponent, {
+          data: {
+            row: expect.objectContaining({ key: 'synthetic-meeting' }),
+            pastMeetingId: 'synthetic-meeting-1762362000000',
+            onChange: expect.any(Function),
+          },
+          describedBy: true,
+        });
       });
-      modalOpen.mock.calls[0][1].data.onChange();
-      expect(refreshParticipants).toHaveBeenCalled();
+
+      // Each refresh re-reads the detail, the avatar page, the list and the home feed twice, so one per session, not per action (#6979).
+      it('refreshes the participants once when the dialog closes after changes, and at once for a change after close', async () => {
+        const onChange = await openReconcile();
+
+        onChange();
+        onChange();
+        expect(refreshParticipants).not.toHaveBeenCalled();
+
+        dialogClosed.next();
+        expect(refreshParticipants).toHaveBeenCalledTimes(1);
+
+        // The run is not cut on close, so a late change still refreshes, without waiting for another close.
+        onChange();
+        expect(refreshParticipants).toHaveBeenCalledTimes(2);
+        expect(refreshList).not.toHaveBeenCalled();
+      });
+
+      it('does not refresh when the dialog closes without changes', async () => {
+        await openReconcile();
+
+        dialogClosed.next();
+
+        expect(refreshParticipants).not.toHaveBeenCalled();
+        expect(refreshList).not.toHaveBeenCalled();
+      });
+
+      it('reloads only the list behind the drawer when the drawer closes the dialog after changes', async () => {
+        const onChange = await openReconcile();
+        onChange();
+
+        fixture.destroy();
+
+        expect(refreshParticipants).not.toHaveBeenCalled();
+        expect(refreshList).toHaveBeenCalledTimes(1);
+        onChange();
+        expect(refreshList).toHaveBeenCalledTimes(2);
+      });
     });
 
     it('falls back to the past feed’s counts on a past row', async () => {

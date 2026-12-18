@@ -70,6 +70,7 @@ import {
   PresignAttachmentResponse,
   PublicMeetingOccurrencesResponse,
   PublicMeetingInclude,
+  PublicPastMeetingInclude,
   PublicMeetingResponse,
   PublicMeetingRegistrationResponse,
   PublicPastMeetingResponse,
@@ -831,8 +832,10 @@ export class MeetingService {
     return this.http.get<MeetingRegistrant[]>(`/api/meetings/${meetingUid}/my-meeting-registrants`, { params });
   }
 
-  public getPublicPastMeeting(id: string): Observable<PublicPastMeetingResponse> {
-    return this.http.get<PublicPastMeetingResponse>(`/public/api/meetings/past/${id}`);
+  /** An `include` of `hosts` returns only the host participants, without the counts (#6979). */
+  public getPublicPastMeeting(id: string, include: PublicPastMeetingInclude | null = null): Observable<PublicPastMeetingResponse> {
+    const params = include ? { include } : undefined;
+    return this.http.get<PublicPastMeetingResponse>(`/public/api/meetings/past/${id}`, { params });
   }
 
   public getPastMeetingById(pastMeetingUid: string): Observable<PastMeeting> {

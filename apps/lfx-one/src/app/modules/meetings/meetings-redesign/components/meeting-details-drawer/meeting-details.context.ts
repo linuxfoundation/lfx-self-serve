@@ -6,7 +6,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, linkedSignal, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { MEETING_CLOCK_TICK_MS, PUBLIC_MEETING_INCLUDE_GUEST_FACTS } from '@lfx-one/shared/constants';
+import { MEETING_CLOCK_TICK_MS, PUBLIC_MEETING_INCLUDE_GUEST_FACTS, PUBLIC_PAST_MEETING_INCLUDE_HOSTS } from '@lfx-one/shared/constants';
 import {
   Meeting,
   MeetingDetailsState,
@@ -371,14 +371,23 @@ export class MeetingDetailsContext {
         return version$.pipe(
           switchMap((version) => {
             // The row's own date may already carry them, as on the past meeting page, until a change made here makes them stale.
-            const supplied = version === 0 && pastMeetingId === this.rowPastMeetingId ? this.suppliedPastGuestFacts() : undefined;
+            const ownDate = version === 0 && pastMeetingId === this.rowPastMeetingId;
+            const supplied = ownDate ? this.suppliedPastGuestFacts() : undefined;
             if (supplied) return of(supplied);
-            return this.meetingService.getPublicPastMeeting(pastMeetingId).pipe(
+            // A list row carries the counts but never the hosts, so it reads the hosts alone rather than the whole list (#6979).
+            const rowCounts = ownDate ? this.rowPastCounts() : undefined;
+            const read$ = rowCounts
+              ? this.meetingService.getPublicPastMeeting(pastMeetingId, PUBLIC_PAST_MEETING_INCLUDE_HOSTS)
+              : this.meetingService.getPublicPastMeeting(pastMeetingId);
+            return read$.pipe(
               map((response): Pick<PastMeeting, 'roster_hosts' | 'participant_count' | 'attended_count'> | null => {
                 // Only full-access tiers return the record itself rather than its anonymous copy.
                 if (!response.full_access) return null;
                 const past = response.meeting as PastMeeting;
-                return { roster_hosts: past.roster_hosts, participant_count: past.participant_count, attended_count: past.attended_count };
+                return {
+                  roster_hosts: past.roster_hosts,
+                  ...(rowCounts ?? { participant_count: past.participant_count, attended_count: past.attended_count }),
+                };
               }),
               catchError((error: unknown) => {
                 console.error(`Failed to load the hosts and count of past meeting ${pastMeetingId} for its details drawer:`, error);
@@ -393,16 +402,25 @@ export class MeetingDetailsContext {
     return toSignal(facts$, { initialValue: undefined });
   }
 
-  /** Only a past row can seed participant hosts and both counts for its own date; live registrant hosts are not past facts. */
+  /**
+   * Only a past row can seed participant hosts and both counts for its own date; live registrant hosts are not past facts.
+   * @description A row that is the past detail itself, as on the meeting page, stands for that read even when it withholds the hosts (#6979).
+   */
   private suppliedPastGuestFacts(): Pick<PastMeeting, 'roster_hosts' | 'participant_count' | 'attended_count'> | undefined {
     const meeting = this.meeting();
-    if (!isPastMeetingCalendarRow(meeting)) return undefined;
+    const counts = this.rowPastCounts();
+    if (!counts || !isPastMeetingCalendarRow(meeting)) return undefined;
     const { roster_hosts } = meeting;
+    return roster_hosts !== undefined || this.source.pastDetailSupplied ? { roster_hosts, ...counts } : undefined;
+  }
+
+  /** A past row's own participant and attended counts, from the past detail or the past feed's summary; undefined unless both are known. */
+  private rowPastCounts(): Pick<PastMeeting, 'participant_count' | 'attended_count'> | undefined {
+    const meeting = this.meeting();
+    if (!isPastMeetingCalendarRow(meeting)) return undefined;
     const participantCount = meeting.participant_count ?? meeting.attendance_summary?.invited;
     const attendedCount = meeting.attended_count ?? meeting.attendance_summary?.attended;
-    return roster_hosts !== undefined && participantCount !== undefined && attendedCount !== undefined
-      ? { roster_hosts, participant_count: participantCount, attended_count: attendedCount }
-      : undefined;
+    return participantCount !== undefined && attendedCount !== undefined ? { participant_count: participantCount, attended_count: attendedCount } : undefined;
   }
 
   /** The meeting was deleted or the viewer lost access: close, say so and reload the list. */

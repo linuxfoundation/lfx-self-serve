@@ -2052,6 +2052,52 @@ describe('MeetingService.getPastMeetingParticipantsPage', () => {
   });
 });
 
+describe('MeetingService.getPastMeetingHosts', () => {
+  let service: MeetingService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    service = new MeetingService();
+  });
+
+  it('reads only host records, 1000 per page, and returns one host per person', async () => {
+    proxyRequest
+      .mockResolvedValueOnce({
+        resources: [
+          { data: { uid: 'a', host: true, first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host@acme.example', avatar_url: 'a.png' } },
+        ],
+        page_token: 'next',
+      })
+      .mockResolvedValueOnce({
+        resources: [
+          { data: { uid: 'b', host: true, first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host.alt@acme.example' } },
+          // Defensive: a record the filter let through without the host flag is not a host.
+          { data: { uid: 'c', host: false, username: 'guest', email: 'guest@acme.example' } },
+        ],
+      });
+
+    const result = await service.getPastMeetingHosts(req, 'meeting-1-occ-1');
+
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    expect(proxyRequest.mock.calls[0][4]).toEqual({
+      type: 'v1_past_meeting_participant',
+      tags: 'meeting_and_occurrence_id:meeting-1-occ-1',
+      filters: ['host:true'],
+      page_size: 1000,
+    });
+    expect(proxyRequest.mock.calls[1][4]).toMatchObject({ filters: ['host:true'], page_size: 1000, page_token: 'next' });
+    expect(result).toEqual([{ first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host@acme.example', avatar_url: 'a.png', host: true }]);
+  });
+
+  it('throws on a partial walk rather than returning some of the hosts', async () => {
+    proxyRequest
+      .mockResolvedValueOnce({ resources: [{ data: { uid: 'a', host: true, username: 'host-one' } }], page_token: 'same' })
+      .mockResolvedValueOnce({ resources: [], page_token: 'same' });
+
+    await expect(service.getPastMeetingHosts(req, 'meeting-1-occ-1')).rejects.toThrow('Query service pagination stopped');
+  });
+});
+
 describe('MeetingService participant write methods', () => {
   let service: MeetingService;
 

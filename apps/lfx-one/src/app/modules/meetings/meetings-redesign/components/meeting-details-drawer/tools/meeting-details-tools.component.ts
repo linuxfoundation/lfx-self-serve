@@ -167,11 +167,28 @@ export class MeetingDetailsToolsComponent {
   protected openReconcile(): void {
     const pastMeetingId = this.context.pastMeetingId();
     if (!pastMeetingId) return;
-    const data: MeetingReconcileDialogData = { row: this.context.shownRow(), pastMeetingId, onChange: () => this.context.refreshParticipants() };
+    // Changes made in the dialog re-read the drawer behind it once, on close, rather than twice per row action (#6979).
+    // A run the dialog lets finish after close refreshes at once; once the drawer is gone, only the list behind it reloads.
+    let open = true;
+    let changed = false;
+    let drawerGone = false;
+    const refresh = (): void => (drawerGone || this.destroyRef.destroyed ? this.context.refreshList() : this.context.refreshParticipants());
+    const onChange = (): void => {
+      if (open) changed = true;
+      else refresh();
+    };
+    const data: MeetingReconcileDialogData = { row: this.context.shownRow(), pastMeetingId, onChange };
     const ref = this.modal.open<void, MeetingReconcileDialogData>(MeetingDetailsReconcileDialogComponent, { data, describedBy: true });
     // The dialog belongs to the drawer, so it closes with it.
-    const stopClosingOnDestroy = this.destroyRef.onDestroy(() => ref.close());
-    ref.closed.pipe(take(1)).subscribe(() => stopClosingOnDestroy());
+    const stopClosingOnDestroy = this.destroyRef.onDestroy(() => {
+      drawerGone = true;
+      ref.close();
+    });
+    ref.closed.pipe(take(1)).subscribe(() => {
+      stopClosingOnDestroy();
+      open = false;
+      if (changed) refresh();
+    });
   }
 
   protected openTranscript(): void {

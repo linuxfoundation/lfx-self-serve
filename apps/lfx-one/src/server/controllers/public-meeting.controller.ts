@@ -34,6 +34,7 @@ import {
   checkPastMeetingAccess,
   enrichMeetingsWithCreatedBy,
   getPublicMeetingInclude,
+  getPublicPastMeetingInclude,
   resolveInvitedStatusForMeeting,
   resolveFullAccessExtras,
   resolveOrganizerAndHostKey,
@@ -361,26 +362,31 @@ export class PublicMeetingController {
       // are not on them. The read fails on a partial page walk, so a short list leaves the counts out rather
       // than understating them.
       if (fullAccess && isAuthenticated && originalToken !== undefined) {
-        try {
-          const participants = await this.meetingService.getPastMeetingParticipants(req, getPastMeetingResourceId(meeting), true);
-          meeting.participant_count = participants.length;
-          meeting.attended_count = participants.filter((p) => p.is_attended).length;
-          meeting.individual_registrants_count = participants.filter((p) => p.is_invited).length;
-          // Hosts go only to the viewers the participants endpoint would show the rows to.
-          if (isOrganizer || (await this.meetingService.isPastMeetingParticipantViewer(req, participants))) {
-            meeting.roster_hosts = participants
-              .filter((participant) => participant.host)
-              .map((participant) => ({
-                first_name: participant.first_name,
-                last_name: participant.last_name,
-                username: participant.username,
-                email: participant.email,
-                avatar_url: participant.avatar_url,
-                host: true,
-              }));
+        if (getPublicPastMeetingInclude(getStringQueryParam(req, 'include'))) {
+          // The meetings-list drawer already has the counts from its row, so it asks for the hosts alone (#6979).
+          await this.addPastMeetingHosts(req, meeting, id, isOrganizer);
+        } else {
+          try {
+            const participants = await this.meetingService.getPastMeetingParticipants(req, getPastMeetingResourceId(meeting), true);
+            meeting.participant_count = participants.length;
+            meeting.attended_count = participants.filter((p) => p.is_attended).length;
+            meeting.individual_registrants_count = participants.filter((p) => p.is_invited).length;
+            // Hosts go only to the viewers the participants endpoint would show the rows to.
+            if (isOrganizer || (await this.meetingService.isPastMeetingParticipantViewer(req, participants))) {
+              meeting.roster_hosts = participants
+                .filter((participant) => participant.host)
+                .map((participant) => ({
+                  first_name: participant.first_name,
+                  last_name: participant.last_name,
+                  username: participant.username,
+                  email: participant.email,
+                  avatar_url: participant.avatar_url,
+                  host: true,
+                }));
+            }
+          } catch (error) {
+            logger.warning(req, 'get_public_past_meeting_by_id', 'Participant counts unavailable', { past_meeting_id: id, err: error });
           }
-        } catch (error) {
-          logger.warning(req, 'get_public_past_meeting_by_id', 'Participant counts unavailable', { past_meeting_id: id, err: error });
         }
       }
 
@@ -745,6 +751,21 @@ export class PublicMeetingController {
         err: error,
       });
       return null;
+    }
+  }
+
+  /**
+   * Adds only the host participants to a past meeting, for `include=hosts` (#6979), without the full participant walk or the counts.
+   * @description The same viewers get them as from the full read: organizers, and people on the participant rows, found by one
+   * lookup instead of by scanning the list. Runs under the M2M token like the count walk; a failed read leaves `roster_hosts` out.
+   */
+  private async addPastMeetingHosts(req: Request, meeting: PastMeeting, id: string, isOrganizer: boolean): Promise<void> {
+    const pastMeetingUid = getPastMeetingResourceId(meeting);
+    try {
+      if (!isOrganizer && !(await this.meetingService.isCallerPastMeetingParticipant(req, pastMeetingUid))) return;
+      meeting.roster_hosts = await this.meetingService.getPastMeetingHosts(req, pastMeetingUid);
+    } catch (error) {
+      logger.warning(req, 'get_public_past_meeting_by_id', 'Past meeting hosts unavailable', { past_meeting_id: id, err: error });
     }
   }
 

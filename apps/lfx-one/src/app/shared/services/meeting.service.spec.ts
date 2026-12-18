@@ -267,6 +267,32 @@ describe('MeetingService public meeting passcode transport', () => {
   });
 });
 
+describe('MeetingService.getPublicPastMeeting include (#6979)', () => {
+  let service: MeetingService;
+  let get: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    get = vi.fn(() => of({}));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  it('sends no include by default', () => {
+    service.getPublicPastMeeting('past-1').subscribe();
+
+    const [url, options] = get.mock.calls[0];
+    expect(url).toBe('/public/api/meetings/past/past-1');
+    expect(options.params).toBeUndefined();
+  });
+
+  it('asks for the hosts alone when requested', () => {
+    service.getPublicPastMeeting('past-1', 'hosts').subscribe();
+
+    expect(get.mock.calls[0][1].params).toEqual({ include: 'hosts' });
+  });
+});
+
 describe('MeetingService.removeMyMeetingRegistration', () => {
   let service: MeetingService;
   let del: ReturnType<typeof vi.fn>;

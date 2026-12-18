@@ -1022,6 +1022,9 @@ export const PUBLIC_MEETING_INCLUDE_JOIN_PAGE = 'join_page';
 /** `include` value that opts public meeting detail into only the count, hosts and guest-list eligibility, as the meetings-list drawer needs (#6978). */
 export const PUBLIC_MEETING_INCLUDE_GUEST_FACTS = 'guest_facts';
 
+/** `include` value that makes public past meeting detail return only the host participants, without the counts, for a row that already carries them (#6979). */
+export const PUBLIC_PAST_MEETING_INCLUDE_HOSTS = 'hosts';
+
 /** People an ended date's avatar row reads before Participants is opened: the drawer grid's 8 columns by its 2 rows (#6978). */
 export const PAST_MEETING_PARTICIPANT_PREVIEW_SIZE = 16;
 

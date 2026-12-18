@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { MeetingVisibility } from '@lfx-one/shared/enums';
-import { PUBLIC_MEETING_INCLUDE_GUEST_FACTS, PUBLIC_MEETING_INCLUDE_JOIN_PAGE } from '@lfx-one/shared/constants';
+import { PUBLIC_MEETING_INCLUDE_GUEST_FACTS, PUBLIC_MEETING_INCLUDE_JOIN_PAGE, PUBLIC_PAST_MEETING_INCLUDE_HOSTS } from '@lfx-one/shared/constants';
 import {
   Meeting,
   MeetingOccurrenceSummary,
@@ -10,6 +10,7 @@ import {
   PastMeeting,
   PublicMeetingInclude,
   PublicMeetingOccurrencesResponse,
+  PublicPastMeetingInclude,
 } from '@lfx-one/shared/interfaces';
 import {
   isMeetingAttendeeListShared,
@@ -353,6 +354,11 @@ export function getPublicMeetingInclude(value: string | undefined): PublicMeetin
   const values = (value ?? '').split(',');
   if (values.includes(PUBLIC_MEETING_INCLUDE_JOIN_PAGE)) return PUBLIC_MEETING_INCLUDE_JOIN_PAGE;
   return values.includes(PUBLIC_MEETING_INCLUDE_GUEST_FACTS) ? PUBLIC_MEETING_INCLUDE_GUEST_FACTS : null;
+}
+
+/** The opt-in of a comma-separated public past meeting `include` query; unknown values are ignored (#6979). */
+export function getPublicPastMeetingInclude(value: string | undefined): PublicPastMeetingInclude | null {
+  return (value ?? '').split(',').includes(PUBLIC_PAST_MEETING_INCLUDE_HOSTS) ? PUBLIC_PAST_MEETING_INCLUDE_HOSTS : null;
 }
 
 /**
