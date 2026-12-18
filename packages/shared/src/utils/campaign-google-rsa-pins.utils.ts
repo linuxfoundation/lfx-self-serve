@@ -7,7 +7,7 @@ import {
   GOOGLE_RSA_DESCRIPTION_PIN_FIELDS,
   GOOGLE_RSA_HEADLINE_PIN_FIELDS,
   GOOGLE_SEARCH_AD_MIN_LINES,
-  googleAdsTrimSpace,
+  googleAdsDecodedText,
 } from '../constants/campaign.constants';
 import type { GoogleRsaPinKind, GoogleRsaTextPin } from '../interfaces/campaign.interface';
 
@@ -16,7 +16,8 @@ import type { GoogleRsaPinKind, GoogleRsaTextPin } from '../interfaces/campaign.
  * pinned to `HEADLINE_1`..`3`, a description to `DESCRIPTION_1`..`2`, sent as `headlinePins` /
  * `descriptionPins` (`[{text, pinnedField}]`), each naming its line by exact text after trimming.
  *
- * The refusal mirrors `resolvePins` (`ad_pins.go`), judged on the lines campaign-service composes: trimmed,
+ * The refusal mirrors `resolvePins` (`ad_pins.go`), judged on the lines campaign-service composes: decoded
+ * as Go decodes them (a lone surrogate reads as U+FFFD, {@link googleAdsDecodedText}) and trimmed,
  * blanks and exact duplicates dropped, capped at 15 headlines / 4 descriptions, then padded to Google's
  * minimum (3 / 2) with unpinned default lines. One judge for the Implement tab, which holds Create on it,
  * and the BFF, which refuses the create with the same sentence.
@@ -35,7 +36,7 @@ export function googleRsaPinFields(kind: GoogleRsaPinKind): readonly string[] {
 export function googleRsaPinsPayload(lines: readonly string[], pins: readonly string[]): GoogleRsaTextPin[] {
   const out: GoogleRsaTextPin[] = [];
   lines.forEach((line, i) => {
-    const text = googleAdsTrimSpace(typeof line === 'string' ? line : '');
+    const text = googleAdsDecodedText(typeof line === 'string' ? line : '');
     const pinnedField = pins[i] ?? '';
     if (text !== '' && pinnedField !== '') out.push({ text, pinnedField });
   });
@@ -59,13 +60,13 @@ export function googleRsaPinsRefusal(kind: GoogleRsaPinKind, lines: unknown, pin
   const min = kind === 'headline' ? GOOGLE_SEARCH_AD_MIN_LINES.headlines : GOOGLE_SEARCH_AD_MIN_LINES.descriptions;
   const composed: string[] = [];
   for (const raw of Array.isArray(lines) ? lines : []) {
-    const text = typeof raw === 'string' ? googleAdsTrimSpace(raw) : '';
+    const text = typeof raw === 'string' ? googleAdsDecodedText(raw) : '';
     if (text !== '' && !composed.includes(text) && composed.length < max) composed.push(text);
   }
   const pinOf = new Map<string, string>();
   for (const pin of pins) {
     const record = (pin ?? {}) as Record<string, unknown>;
-    const text = typeof record['text'] === 'string' ? googleAdsTrimSpace(record['text']) : '';
+    const text = typeof record['text'] === 'string' ? googleAdsDecodedText(record['text']) : '';
     if (text === '') return `A ${kind} pin names no ${kind}; pin a line that has text.`;
     const field = typeof record['pinnedField'] === 'string' ? record['pinnedField'].trim().toUpperCase() : '';
     if (!fields.includes(field)) return `The ${kind} "${text}" cannot be pinned to ${String(record['pinnedField'])}; a ${kind} takes ${fields.join(', ')}.`;

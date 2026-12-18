@@ -5,8 +5,8 @@ import {
   GOOGLE_ADS_BIDDING_BOUNDS,
   GOOGLE_ADS_DECIMAL_NUMBER_PATTERN,
   GOOGLE_BIDDING_DEFAULT_BY_CHANNEL,
+  googleAdsDecodedText,
   googleAdsTrimSpace,
-  googleAdsWellFormed,
 } from '../constants/campaign.constants';
 import type { CampaignCreateKeyword, CampaignKeyword } from '../interfaces/campaign.interface';
 import { googleEffectiveBiddingStrategy } from './campaign-google-criteria.utils';
@@ -33,7 +33,7 @@ const MANUAL_CPC = GOOGLE_BIDDING_DEFAULT_BY_CHANNEL.search;
  * `toLowerCase`). Two brief rows with one key are one keyword upstream.
  */
 export function googleKeywordBidKey(term: string, matchType: string): string {
-  return `${googleAdsTrimSpace(matchType).toUpperCase()}\u0000${googleAdGroupNameKey(googleAdsTrimSpace(googleAdsWellFormed(term)))}`;
+  return `${googleAdsTrimSpace(matchType).toUpperCase()}\u0000${googleAdGroupNameKey(googleAdsDecodedText(term))}`;
 }
 
 /** The keywords as the bid column lists them: one row per key, in the brief's order. */

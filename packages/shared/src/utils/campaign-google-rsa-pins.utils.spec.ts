@@ -24,6 +24,13 @@ describe('googleRsaPinsRefusal', () => {
   it.each<[string, 'headline' | 'description', unknown, unknown, string | null]>([
     ['no pins', 'headline', h, [], null],
     ['absent or null pins', 'headline', h, null, null],
+    [
+      'two lines Go decodes to one, pinned apart',
+      'headline',
+      ['A\ud800', 'A\ud801', 'B', 'C'],
+      [pin('A\ud800', 'HEADLINE_1'), pin('A\ud801', 'HEADLINE_2')],
+      'The headline "A\ufffd" is pinned to two positions; keep one pin.',
+    ],
     ['pins that are not a list', 'headline', h, pin('A', 'HEADLINE_1'), 'The headline pins must be a list of {text, pinnedField}.'],
     ['one pin', 'headline', h, [pin('A', 'HEADLINE_1')], null],
     ['field case-insensitive', 'headline', h, [pin('A', 'headline_2')], null],
