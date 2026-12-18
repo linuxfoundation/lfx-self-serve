@@ -143,6 +143,22 @@ describe('ProjectEasyclaService', () => {
     expect(request.body).toEqual({ organizationName: 'synthetic-org' });
   });
 
+  it('lists the project’s GitLab groups (#6712)', () => {
+    const service = setUp();
+    service.listGitlabGroups('project/1 a').subscribe();
+
+    expect(http.expectOne('/api/projects/project%2F1%20a/easycla/gitlab/groups').request.method).toBe('GET');
+  });
+
+  it('connects a GitLab group by its URL (#6712)', () => {
+    const service = setUp();
+    service.addGitlabGroup('project/1 a', 'https://gitlab.com/synthetic-group').subscribe();
+
+    const request = http.expectOne('/api/projects/project%2F1%20a/easycla/gitlab/groups').request;
+    expect(request.method).toBe('POST');
+    expect(request.body).toEqual({ groupUrl: 'https://gitlab.com/synthetic-group' });
+  });
+
   it.each([
     [
       'enforces repositories for a CLA Group',

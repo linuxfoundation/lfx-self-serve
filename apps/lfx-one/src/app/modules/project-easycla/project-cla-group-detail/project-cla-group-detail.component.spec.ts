@@ -240,6 +240,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     expect(TestBed.inject(Router).url).toBe(`${DETAIL_URL}?tab=repositories&project=synthetic-project`);
     expect(query('project-cla-group-detail-panel-repositories')).not.toBeNull();
     expect(query('project-github-orgs')).not.toBeNull();
+    expect(query('project-repositories-tab-gitlab')).not.toBeNull();
     expect(query('project-cla-group-detail-panel-template')).toBeNull();
   });
 

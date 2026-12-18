@@ -19,6 +19,8 @@ const {
   unenforceGithubRepository,
   updateGithubOrganizationConfig,
   disassociateGithubOrganization,
+  listGitlabGroups,
+  addGitlabGroup,
   isImpersonating,
   getEffectiveUsername,
   getEffectiveEmail,
@@ -35,6 +37,8 @@ const {
   unenforceGithubRepository: vi.fn(),
   updateGithubOrganizationConfig: vi.fn(),
   disassociateGithubOrganization: vi.fn(),
+  listGitlabGroups: vi.fn(),
+  addGitlabGroup: vi.fn(),
   isImpersonating: vi.fn(),
   getEffectiveUsername: vi.fn(),
   getEffectiveEmail: vi.fn(),
@@ -54,6 +58,8 @@ vi.mock('../services/project-cla.service', () => ({
     public unenforceGithubRepository = unenforceGithubRepository;
     public updateGithubOrganizationConfig = updateGithubOrganizationConfig;
     public disassociateGithubOrganization = disassociateGithubOrganization;
+    public listGitlabGroups = listGitlabGroups;
+    public addGitlabGroup = addGitlabGroup;
   },
 }));
 vi.mock('../services/project-cla-access.service', () => ({
@@ -70,7 +76,14 @@ vi.mock('../services/logger.service', () => ({
 }));
 
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
-import type { ProjectClaAccess, ProjectClaGroup, ProjectClaGroupDetail, ProjectClaPermissions, ProjectGithubOrganization } from '@lfx-one/shared/interfaces';
+import type {
+  ProjectClaAccess,
+  ProjectClaGroup,
+  ProjectClaGroupDetail,
+  ProjectClaPermissions,
+  ProjectGithubOrganization,
+  ProjectGitlabGroup,
+} from '@lfx-one/shared/interfaces';
 
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import type { EasyClaGroupSummary } from '../types/cla.types';
@@ -118,6 +131,19 @@ const ORGANIZATION: ProjectGithubOrganization = {
 };
 
 const REPOSITORY_ID = '00000000-0000-4000-8000-0000000000f1';
+
+const GITLAB_GROUP: ProjectGitlabGroup = {
+  groupId: 101,
+  fullPath: 'synthetic-group/sub',
+  url: 'https://gitlab.com/synthetic-group/sub',
+  installed: false,
+  connectionStatus: 'no_connection',
+  autoEnabled: false,
+  branchProtectionEnabled: false,
+  repositoryCount: 0,
+  ownedByProject: true,
+  installUrl: null,
+};
 
 const ACCESS: ProjectClaAccess = {
   projectUid: PROJECT_UID,
@@ -171,6 +197,8 @@ describe('project lens EasyCLA routes (#6709)', () => {
     unenforceGithubRepository.mockResolvedValue(undefined);
     updateGithubOrganizationConfig.mockResolvedValue(undefined);
     disassociateGithubOrganization.mockResolvedValue(undefined);
+    listGitlabGroups.mockResolvedValue([GITLAB_GROUP]);
+    addGitlabGroup.mockResolvedValue(GITLAB_GROUP);
   });
 
   describe('feature flag (#6710)', () => {
@@ -180,6 +208,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
         [method, '/cla-groups'],
         [method, `/cla-groups/${GROUP_ID}`],
         [method, '/github/organizations'],
+        [method, '/gitlab/groups'],
       ])
     )('answers EASYCLA_PROJECT_LENS_DISABLED to %s %s while the flag is off, before any lookup', async (method, path) => {
       isFlagEnabled.mockResolvedValue(false);
@@ -317,17 +346,19 @@ describe('project lens EasyCLA routes (#6709)', () => {
         [method, `/github/repositories/${REPOSITORY_ID}`],
         [method, `/cla-groups/${GROUP_ID}/github/repositories`],
         [method, `/cla-groups/${GROUP_ID}/github/organizations/synthetic-org/config`],
+        [method, '/gitlab/groups'],
       ])
     )('refuses %s %s before the project lookup', async (method, path) => {
-      const { status, body } = await call(path, method, PROJECT_UID, { organizationName: 'synthetic-org' });
+      const { status, body } = await call(path, method, PROJECT_UID, { organizationName: 'synthetic-org', groupUrl: 'https://gitlab.com/synthetic-group' });
 
       expect(status).toBe(403);
       expect(body['code']).toBe('IMPERSONATION_READ_ONLY');
       expect(resolveProjectSfid).not.toHaveBeenCalled();
       expect(addGithubOrganization).not.toHaveBeenCalled();
+      expect(addGitlabGroup).not.toHaveBeenCalled();
     });
 
-    it.each(['/cla-groups', `/cla-groups/${GROUP_ID}`, '/github/organizations'])('still serves reads on %s', async (path) => {
+    it.each(['/cla-groups', `/cla-groups/${GROUP_ID}`, '/github/organizations', '/gitlab/groups'])('still serves reads on %s', async (path) => {
       const { status } = await call(path);
       expect(status).toBe(200);
     });
@@ -437,6 +468,56 @@ describe('project lens EasyCLA routes (#6709)', () => {
       addGithubOrganization.mockRejectedValue(new MicroserviceError('rejected', 409, PROJECT_CLA_ERROR_CODES.rejected));
 
       const { status, body } = await call('/github/organizations', 'POST', PROJECT_UID, { organizationName: 'synthetic-org' });
+
+      expect(status).toBe(409);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.rejected);
+    });
+  });
+
+  describe('GitLab groups (#6712)', () => {
+    it('lists the project’s GitLab groups for its Salesforce id', async () => {
+      const { status, body } = await call('/gitlab/groups');
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, groups: [GITLAB_GROUP] });
+      expect(listGitlabGroups).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+    });
+
+    it('answers EASYCLA_PROJECT_UNAVAILABLE when the project id lookup fails, without asking EasyCLA', async () => {
+      resolveProjectSfid.mockRejectedValue(new ResourceNotFoundError('EasyCLA project', PROJECT_UID, { code: PROJECT_CLA_ERROR_CODES.projectUnavailable }));
+
+      const { status, body } = await call('/gitlab/groups');
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.projectUnavailable);
+      expect(listGitlabGroups).not.toHaveBeenCalled();
+    });
+
+    it('connects the group by its full path and answers 201 with it', async () => {
+      const { status, body } = await call('/gitlab/groups', 'POST', PROJECT_UID, { groupUrl: ' https://gitlab.com/synthetic-group/sub/ ' });
+
+      expect(status).toBe(201);
+      expect(body).toEqual(GITLAB_GROUP);
+      expect(addGitlabGroup).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, 'synthetic-group/sub');
+    });
+
+    it.each([
+      ['no URL', {}],
+      ['a URL that is not a string', { groupUrl: 42 }],
+      ['a URL on another host', { groupUrl: 'https://example.org/synthetic-group' }],
+      ['a URL with no group', { groupUrl: 'https://gitlab.com/' }],
+      ['a bare path', { groupUrl: 'synthetic-group' }],
+    ])('rejects %s without asking EasyCLA', async (_case, payload) => {
+      const { status } = await call('/gitlab/groups', 'POST', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(addGitlabGroup).not.toHaveBeenCalled();
+    });
+
+    it('relays EasyCLA’s rejection of the group', async () => {
+      addGitlabGroup.mockRejectedValue(new MicroserviceError('rejected', 409, PROJECT_CLA_ERROR_CODES.rejected));
+
+      const { status, body } = await call('/gitlab/groups', 'POST', PROJECT_UID, { groupUrl: 'https://gitlab.com/synthetic-group' });
 
       expect(status).toBe(409);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.rejected);
