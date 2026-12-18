@@ -12,6 +12,7 @@ import {
   QUERY_SERVICE_MAX_PAGE_SIZE,
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
   UUID_REGEX,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_SERVER_BUDGET_MS,
   COMMITTEE_INVITE_CONCURRENCY,
 } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberStatus } from '@lfx-one/shared/enums';
@@ -64,7 +65,7 @@ import { buildDocumentUpdateBody } from '../helpers/document-update.helper';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources, FetchAllQueryResourcesOptions } from '../helpers/query-service.helper';
-import { settleInBatches } from '../helpers/settle-in-batches.helper';
+import { BatchDeadlineExceededError, settleInBatches } from '../helpers/settle-in-batches.helper';
 import { logger } from '../services/logger.service';
 import { generateM2MToken } from '../utils/m2m-token.util';
 import { resolveAuditUserDisplayName, getUsernameFromAuth, isImpersonating, getEffectiveEmail, getEffectiveUsername } from '../utils/auth-helper';
@@ -1276,6 +1277,11 @@ export class CommitteeService {
    * `email_to_username`, which matches only verified primary or linked addresses, and an invite is revoked
    * only when its username exactly equals a member's. A directory miss is skipped; any other lookup error
    * counts as `unresolved` and never revokes; a failed revoke counts as `failed`. Returns counts only.
+   *
+   * The invite list must be complete (`require_complete`), so a dropped page fails the call and the dialog warns
+   * instead of silently checking fewer invites. Once `COMMITTEE_INVITE_ACCOUNT_RECONCILE_SERVER_BUDGET_MS` has
+   * passed, no new lookup or revoke batch starts, and every lookup or revoke it skips counts as `unresolved`, so
+   * nothing is revoked after the dialog has stopped waiting.
    */
   public async reconcileAccountInvites(
     req: Request,
@@ -1283,9 +1289,15 @@ export class CommitteeService {
     memberEmails: string[],
     inviteUids: string[]
   ): Promise<CommitteeInviteAccountReconcileResponse> {
+    const deadlineAt = Date.now() + COMMITTEE_INVITE_ACCOUNT_RECONCILE_SERVER_BUDGET_MS;
     const result: CommitteeInviteAccountReconcileResponse = { revoked: 0, unresolved: 0, failed: 0 };
+    const skipAfterDeadline = (skipped: number, phase: string): CommitteeInviteAccountReconcileResponse => {
+      result.unresolved += skipped;
+      logger.debug(req, 'reconcile_account_invites', 'Server budget ran out; skipped the remaining checks', { committee_uid: committeeId, phase, skipped });
+      return result;
+    };
     const requestedUids = new Set(inviteUids.map((uid) => uid.trim().toLowerCase()));
-    const invites = await this.getCommitteeInvites(req, committeeId);
+    const invites = await this.getCommitteeInvites(req, committeeId, { require_complete: 'true' });
     const candidates = invites.filter(
       (invite) =>
         !!invite.uid &&
@@ -1306,8 +1318,11 @@ export class CommitteeService {
     }
 
     const normalizedMemberEmails = [...new Set(memberEmails.map((email) => email.trim().toLowerCase()))];
-    const memberLookups = await settleInBatches(normalizedMemberEmails, COMMITTEE_INVITE_CONCURRENCY, (email) =>
-      this.projectService.resolveEmailToUsername(req, email)
+    const memberLookups = await settleInBatches(
+      normalizedMemberEmails,
+      COMMITTEE_INVITE_CONCURRENCY,
+      (email) => this.projectService.resolveEmailToUsername(req, email),
+      { deadlineAt }
     );
     const memberUsernames = new Set<string>();
     memberLookups.forEach((lookup, index) => {
@@ -1326,8 +1341,16 @@ export class CommitteeService {
       return result;
     }
 
-    const inviteLookups = await settleInBatches(candidates, COMMITTEE_INVITE_CONCURRENCY, (invite) =>
-      this.projectService.resolveEmailToUsername(req, invite.invitee_email)
+    // settleInBatches always runs its first batch, so check the deadline before each later phase starts.
+    if (Date.now() > deadlineAt) {
+      return skipAfterDeadline(candidates.length, 'invite_lookups');
+    }
+
+    const inviteLookups = await settleInBatches(
+      candidates,
+      COMMITTEE_INVITE_CONCURRENCY,
+      (invite) => this.projectService.resolveEmailToUsername(req, invite.invitee_email),
+      { deadlineAt }
     );
     const toRevoke: CommitteeInvite[] = [];
     inviteLookups.forEach((lookup, index) => {
@@ -1345,10 +1368,18 @@ export class CommitteeService {
       }
     });
 
-    const revokes = await settleInBatches(toRevoke, COMMITTEE_INVITE_CONCURRENCY, (invite) => this.revokeCommitteeInvite(req, committeeId, invite.uid));
+    if (toRevoke.length > 0 && Date.now() > deadlineAt) {
+      return skipAfterDeadline(toRevoke.length, 'revokes');
+    }
+
+    const revokes = await settleInBatches(toRevoke, COMMITTEE_INVITE_CONCURRENCY, (invite) => this.revokeCommitteeInvite(req, committeeId, invite.uid), {
+      deadlineAt,
+    });
     revokes.forEach((revoke, index) => {
       if (revoke.status === 'fulfilled') {
         result.revoked += 1;
+      } else if (revoke.reason instanceof BatchDeadlineExceededError) {
+        result.unresolved += 1;
       } else {
         result.failed += 1;
         logger.warning(req, 'reconcile_account_invites', 'Failed to revoke a pending invite for an added member', {

@@ -99,6 +99,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     ACCESS_CHECK_BATCH_SIZE: 100,
     // Mirrors packages/shared/src/constants/committees.constants.ts; that module pulls in the mocked enums barrel.
     COMMITTEE_INVITE_CONCURRENCY: 5,
+    COMMITTEE_INVITE_ACCOUNT_RECONCILE_SERVER_BUDGET_MS: 8000,
     // The real fetchAllQueryResources paginator reads its page cap from this barrel (#4964).
     QUERY_SERVICE_MAX_PAGES: apiConstants.QUERY_SERVICE_MAX_PAGES,
     QUERY_SERVICE_MAX_PAGE_SIZE: apiConstants.QUERY_SERVICE_MAX_PAGE_SIZE,
@@ -2739,6 +2740,99 @@ describe('CommitteeService.reconcileAccountInvites (#7277)', () => {
 
     expect(result).toEqual({ revoked: 0, unresolved: 0, failed: 0 });
     expect(resolveEmailToUsername).not.toHaveBeenCalled();
+  });
+
+  it('fails instead of checking fewer invites when a later invites page cannot be read', async () => {
+    const pageFailure = new MicroserviceError('query service unavailable', 503, 'SERVICE_UNAVAILABLE');
+    proxyRequest.mockImplementation((_req: unknown, _service: string, _path: string, method: string, query: Record<string, unknown> = {}) => {
+      if (method === 'DELETE') return Promise.resolve();
+      if (query['page_token']) return Promise.reject(pageFailure);
+      return Promise.resolve({ resources: [{ data: invite('invite-unrelated', OTHER_EMAIL) }], page_token: 'page-2' });
+    });
+
+    await expect(new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-alt'])).rejects.toBe(pageFailure);
+    expect(resolveEmailToUsername).not.toHaveBeenCalled();
+    expect(revokedPaths()).toEqual([]);
+  });
+
+  describe('server budget', () => {
+    const BUDGET_MS = 8000;
+    let now = 0;
+
+    beforeEach(() => {
+      now = 1_000_000;
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+    });
+
+    afterEach(() => {
+      vi.mocked(Date.now).mockRestore();
+    });
+
+    /** Directory stub that moves the clock past the budget while it answers `trigger`. */
+    function passBudgetOn(trigger: string): void {
+      const answer = resolveEmailToUsername.getMockImplementation()!;
+      resolveEmailToUsername.mockImplementation((_req: unknown, email: string) => {
+        if (email === trigger) now += BUDGET_MS + 1;
+        return answer(_req, email);
+      });
+    }
+
+    it('skips the invite lookups and revokes nothing when the budget runs out during the member lookups', async () => {
+      mockUpstream([invite('invite-alt', ALT_EMAIL), invite('invite-other', OTHER_EMAIL)]);
+      passBudgetOn(MEMBER_EMAIL);
+
+      const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-alt', 'invite-other']);
+
+      expect(result).toEqual({ revoked: 0, unresolved: 2, failed: 0 });
+      expect(resolveEmailToUsername).toHaveBeenCalledTimes(1);
+      expect(revokedPaths()).toEqual([]);
+    });
+
+    it('counts invite lookups it never started and matches it found as unresolved, and revokes nothing', async () => {
+      const unrelated = Array.from({ length: 5 }, (_, i) => invite(`invite-${i}`, `person-${i}@acme-motors.example`));
+      mockUpstream([...unrelated, invite('invite-alt', ALT_EMAIL)]);
+      passBudgetOn('person-0@acme-motors.example');
+
+      const result = await new CommitteeService().reconcileAccountInvites(
+        req,
+        COMMITTEE_UID,
+        [MEMBER_EMAIL],
+        [...unrelated.map((entry) => entry.uid), 'invite-alt']
+      );
+
+      // Batch one (five unrelated misses) runs; the sixth lookup, the only match, is never started.
+      expect(result).toEqual({ revoked: 0, unresolved: 1, failed: 0 });
+      expect(resolveEmailToUsername).not.toHaveBeenCalledWith(req, ALT_EMAIL);
+      expect(revokedPaths()).toEqual([]);
+    });
+
+    it('skips the revokes when the budget runs out after the invite lookups matched', async () => {
+      mockUpstream([invite('invite-alt', ALT_EMAIL)]);
+      passBudgetOn(ALT_EMAIL);
+
+      const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-alt']);
+
+      expect(result).toEqual({ revoked: 0, unresolved: 1, failed: 0 });
+      expect(revokedPaths()).toEqual([]);
+    });
+
+    it('starts no revoke batch after the budget and counts the skipped revokes as unresolved', async () => {
+      const alts = Array.from({ length: 6 }, (_, i) => invite(`invite-alt-${i}`, ALT_EMAIL));
+      mockUpstream(alts, () => {
+        now += BUDGET_MS + 1;
+        return Promise.resolve();
+      });
+
+      const result = await new CommitteeService().reconcileAccountInvites(
+        req,
+        COMMITTEE_UID,
+        [MEMBER_EMAIL],
+        alts.map((entry) => entry.uid)
+      );
+
+      expect(result).toEqual({ revoked: 5, unresolved: 1, failed: 0 });
+      expect(revokedPaths()).toHaveLength(5);
+    });
   });
 
   it('logs only masked addresses', async () => {

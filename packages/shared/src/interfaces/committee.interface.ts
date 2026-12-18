@@ -459,7 +459,10 @@ export interface CommitteeInviteAccountReconcileRequest {
 export interface CommitteeInviteAccountReconcileResponse {
   /** Invites revoked because they belong to the same LF account as an added member. */
   revoked: number;
-  /** Lookups the directory could not answer (outage or unusable reply); those invites are kept. */
+  /**
+   * Lookups the directory could not answer (outage or unusable reply), plus lookups and revokes skipped once the
+   * server's time budget ran out; those invites are kept.
+   */
   unresolved: number;
   /** Matching invites whose upstream revoke failed; those invites are kept. */
   failed: number;

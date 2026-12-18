@@ -452,9 +452,11 @@ export const committeeMemberAccountLookupRateLimiter = rateLimit({
  *
  * One call resolves every listed member and invite email through auth-service `email_to_username` (up to
  * `COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS` per list), spending the Auth0 Management API quota shared
- * with login and profile flows, so it gets its own, smaller budget than the single-email account lookup.
- * The dialog calls it at most once per Add Member submit. Keyed on the authenticated user's `sub`; the
- * /56-masked IP key is only the unauthenticated fallback. Per-pod MemoryStore, so the effective ceiling is
+ * with login and profile flows. It caps requests, not lookups: at up to about 200 lookups a call, 10 calls allow
+ * up to about 2,000 lookups per user per minute per pod, far more than the single-email account lookup's 30. That
+ * bound was accepted because the call needs the group's write permission, can only revoke invites the caller could
+ * already revoke, and returns counts only. The dialog calls it at most once per Add Member submit. Keyed on the
+ * authenticated user's `sub`; the /56-masked IP key is only the unauthenticated fallback. Per-pod MemoryStore, so the effective ceiling is
  * `limit × pods`.
  */
 export const committeeInviteAccountReconcileRateLimiter = rateLimit({

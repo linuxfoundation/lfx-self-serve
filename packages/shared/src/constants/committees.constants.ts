@@ -1014,7 +1014,13 @@ export const GROUPS_HOME_LINK_STATE = { backLabel: 'Groups', fromMeLens: true } 
 /** How long Undo stays offered after a withdraw or decline on the Groups page. */
 export const GROUPS_HOME_UNDO_MS = 8000;
 
-/** Max concurrent create-invite requests when fanning out a bulk committee invite. */
+/**
+ * Max concurrent requests in the committee invite and member fan-outs: the Add Member dialog's bulk invites and
+ * direct adds, the member import's invite cleanup, the create/edit wizard's staged invites and CSV member lookups,
+ * and the server's invite account reconcile (#7277), which runs its auth-service `email_to_username` lookups and
+ * upstream revoke DELETEs in batches of this size. Those lookups spend the Auth0 Management API quota shared with
+ * login and profile flows, so raising this also raises the server's burst rate against that quota.
+ */
 export const COMMITTEE_INVITE_CONCURRENCY = 5;
 
 /** localStorage key persisting the My Groups list↔card view toggle. Browser-only: written behind isPlatformBrowser (persistViewMode), read from afterNextRender post-hydration (restoreViewMode) — both in committee-dashboard.component.ts. */
@@ -1090,8 +1096,18 @@ export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS = 100;
 export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS = 15000;
 
 /**
- * Per-user budget for `POST /api/committees/:id/invites/account-reconcile` (#7277). One call fans out to
- * several directory lookups, so it has its own, smaller limit than the single-email account lookup.
+ * Server-side budget for one invite account reconcile call (#7277), measured from when the BFF starts it. No
+ * new lookup or revoke batch starts once it has passed, and the work it skips counts as `unresolved`, so the
+ * dialog warns. It sits below `COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS` by more than one
+ * `NATS_CONFIG.REQUEST_TIMEOUT` lookup batch, so the server stops issuing revokes before the dialog stops waiting.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_SERVER_BUDGET_MS = 8000;
+
+/**
+ * Per-user budget for `POST /api/committees/:id/invites/account-reconcile` (#7277). It caps requests, not
+ * lookups: one call can resolve up to `COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS` member and as many invite
+ * emails, so this allows up to about 2,000 directory lookups per user per minute per pod, well above the
+ * single-email account lookup's 30. The call needs the group's write permission and returns counts only.
  */
 export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX = 10;
