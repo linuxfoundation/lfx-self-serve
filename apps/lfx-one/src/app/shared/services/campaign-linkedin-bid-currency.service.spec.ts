@@ -78,6 +78,19 @@ describe('CampaignLinkedInBidCurrencyService', () => {
     expect(service.currencies()).toEqual({});
   });
 
+  it('cancels the reads in flight on a project change, so the next project can read at once', () => {
+    const stuck = Array.from({ length: 3 }, () => new Subject<ReturnType<typeof readback>>());
+    stuck.forEach((reply) => getCampaignSettings.mockReturnValueOnce(reply));
+    for (const id of ['c-1', 'c-2', 'c-3']) {
+      service.read('tlf', 'b-1', id);
+    }
+    service.setScope('cncf');
+    expect(stuck.every((reply) => !reply.observed)).toBe(true);
+    service.read('cncf', 'b-2', 'c-9');
+    expect(getCampaignSettings).toHaveBeenLastCalledWith('cncf', 'b-2', 'c-9');
+    expect(service.currencies()['c-9']).toBe('EUR');
+  });
+
   it('reads nothing once the campaigns page is released', () => {
     service.releaseScope();
     service.read('tlf', 'b-1', 'c-1');
