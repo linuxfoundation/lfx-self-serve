@@ -2471,14 +2471,14 @@ export class ImplementationTabComponent implements OnInit {
    * Where the capability check stands for a held control: still running, impossible until the brief is saved, or
    * neither (failed, or cleared with no read in flight), which the tab answers with Retry.
    */
-  /** Retry only where it can help: a failed or idle check, with a held control still unanswered (not a value error). */
-  protected readonly metaCreateControlsRetry = computed<boolean>(
-    () => this.metaCreateControlsCheck() === 'failed' && metaCreateControlsUnanswered(this.metaCreateControls(), this.metaCreateCapabilities())
-  );
   protected readonly metaCreateControlsCheck = computed<MetaCreateControlsCheck>(() => {
     if (this.createCapabilityRead() === 'pending') return 'pending';
     return this.briefPersistence().briefId ? 'failed' : 'unsaved';
   });
+  /** Retry only where it can help: a failed or idle check, with a held control still unanswered (not a value error). */
+  protected readonly metaCreateControlsRetry = computed<boolean>(
+    () => this.metaCreateControlsCheck() === 'failed' && metaCreateControlsUnanswered(this.metaCreateControls(), this.metaCreateCapabilities())
+  );
   /**
    * The brief the controls were entered for. They are not in the draft, so a re-seed of the SAME brief (a save or merge
    * while Implement stays open) keeps them; another brief's never reach its create (`resetMetaFields`).
