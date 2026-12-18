@@ -13,6 +13,7 @@ import {
   parseCampaignName,
   VALID_CAMPAIGN_STATUSES,
 } from '@lfx-one/shared/constants';
+import { linkedInCreativeReviewFromWire } from '@lfx-one/shared/utils/campaign-linkedin-creative-review.utils';
 import type {
   AccountMonitorConflictReason,
   CampaignActionItem,
@@ -142,6 +143,12 @@ export function toMetaMonitorResponse(payload: CampaignServiceAccountMonitor, ac
   return { accountLabel, pulledAt, ...toLegacyMonitorBody(payload) };
 }
 
+/** `{ creativeReview }` when campaign-service sent a readable `creative_review` (#874), else `{}`: the key stays absent. */
+function creativeReviewField(raw: unknown): Pick<LinkedInMonitorResponse['campaigns'][number], 'creativeReview'> {
+  const creativeReview = linkedInCreativeReviewFromWire(raw);
+  return creativeReview ? { creativeReview } : {};
+}
+
 /**
  * campaign-service's LinkedIn account monitor as the LinkedIn Monitor/Optimize panels consume it.
  *
@@ -173,6 +180,8 @@ export function toLinkedInMonitorResponse(payload: CampaignServiceAccountMonitor
       return {
         ...campaign,
         eventName: campaign.campaignName.split(' | ')[1] ?? campaign.campaignName,
+        // Ad review and serving status (lfx-v2-campaign-service#874); absent upstream stays absent, so nothing is shown.
+        ...creativeReviewField(row.creative_review),
         pacingPct: pacingTrusted ? row.pacing_pct : 0,
         creatives: [],
         creativesMeasured: creativeCount !== undefined,

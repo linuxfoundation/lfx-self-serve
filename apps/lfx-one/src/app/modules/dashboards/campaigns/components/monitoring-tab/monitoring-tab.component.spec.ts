@@ -749,6 +749,27 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
     expect(text(`${platform}-campaign-provenance`)).toBe('Created outside LFX');
   });
 
+  it.runIf(platform === 'linkedin')("shows LinkedIn's ad review badge with its reason, and nothing when the review is absent (#874)", () => {
+    const creativeReview = {
+      servingState: 'all_rejected',
+      serving: 0,
+      rejected: 2,
+      inReview: 0,
+      held: 0,
+      paused: 0,
+      campaignHold: 0,
+      rejectionReasons: ['MISLEADING_CLAIMS'],
+      holdReasons: [],
+      rejectionReasonsPartial: false,
+      holdReasonsPartial: false,
+    };
+    render([campaign({ creativeReview }), campaign({ campaignId: '2' })]);
+
+    expect(text('linkedin-campaign-review-badge')).toBe('Ads rejected');
+    expect(text('linkedin-campaign-review-detail')).toBe("All 2 ads rejected by LinkedIn's review: Misleading claims");
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-review-badge"]')).toHaveLength(1);
+  });
+
   it.runIf(platform === 'linkedin')('shows the creative count as "Not read" when campaign-service did not read creatives', () => {
     render([campaign({ creativesMeasured: false })]);
     expect(text('linkedin-campaign-creatives')).toBe('Not read');

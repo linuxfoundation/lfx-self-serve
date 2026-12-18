@@ -8834,6 +8834,50 @@ export interface CampaignServiceAccountMonitorCampaign {
   creative_count?: number;
   /** LinkedIn only (#825): lead gen form submissions over the window. ABSENT when LinkedIn did not report the metric — never 0. */
   leads?: number;
+  /**
+   * LinkedIn only (lfx-v2-campaign-service#874): whether the campaign's ads are serving, and why not (LinkedIn's
+   * review status, rejection reasons and serving holds). Present exactly when `creative_count` is above 0; ABSENT
+   * otherwise: not read, never "serving".
+   */
+  creative_review?: CampaignServiceLinkedInCreativeReview;
+}
+
+/**
+ * campaign-service `linkedin-creative-review` (#874): what keeps a LinkedIn campaign's ads off LinkedIn, if anything.
+ * `serving_state` is the first that applies over the campaign's creatives that are not archived: `serving`, `unknown`,
+ * `all_rejected`, `ads_held` (each ad rejected, in review or held by LinkedIn), `campaign_hold` (held only by its
+ * campaign, group or account) and `ads_paused`. Typed as `string` because a later campaign-service may add a state.
+ */
+export interface CampaignServiceLinkedInCreativeReview {
+  serving_state: string;
+  serving: number;
+  rejected: number;
+  in_review: number;
+  held: number;
+  paused: number;
+  campaign_hold: number;
+  archived: number;
+  unknown: number;
+  /** The creatives that are neither serving nor archived, rejected first; at most 20. */
+  creatives?: CampaignServiceLinkedInCreativeStatus[];
+  creatives_truncated: boolean;
+}
+
+/** campaign-service `linkedin-creative-status` (#874): one LinkedIn creative that is not serving. */
+export interface CampaignServiceLinkedInCreativeStatus {
+  creative_id: string;
+  /** `rejected`, `in_review`, `held`, `paused`, `campaign_hold` or `unknown`. */
+  state: string;
+  /** review.status in lower case (`pending`, `approved`, `rejected`, `needs_review`, `other`); ABSENT with no review. */
+  review_status?: string;
+  review_status_raw?: string;
+  /** LinkedIn's rejection reasons as it sent them (e.g. `MISLEADING_CLAIMS`). */
+  rejection_reasons?: string[];
+  is_serving?: boolean;
+  /** servingHoldReasons in lower case (`form_hold`), or `other`, index for index with `serving_hold_reasons_raw`. */
+  serving_hold_reasons?: string[];
+  serving_hold_reasons_raw?: string[];
+  intended_status?: string;
 }
 
 /** Google's `CampaignPrimaryStatus` as campaign-service passes it (lfx-v2-campaign-service#814). */
@@ -9483,6 +9527,8 @@ export interface AccountMonitorCampaignRowView {
   managedUnder: string | null;
   /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
   provenance: string | null;
+  /** LinkedIn only (#874): the ad review badge with its classes; null when there is nothing to flag, and on every other platform. */
+  reviewBadge: (LinkedInCreativeReviewBadge & { className: string }) | null;
   campaignId: string;
   /** The row's heading: the event name on LinkedIn, the campaign name elsewhere. */
   title: string;
@@ -9752,12 +9798,51 @@ export interface LinkedInCreativeMetrics {
   status: string;
 }
 
+/** A LinkedIn campaign's ad review and serving status (#874), campaign-service's `creative_review` in this app's vocabulary. */
+export interface LinkedInCreativeReview {
+  /** campaign-service's `serving_state`, verbatim (`serving`, `all_rejected`, `ads_held`, `ads_paused`, `campaign_hold`, `unknown`). */
+  servingState: string;
+  serving: number;
+  rejected: number;
+  inReview: number;
+  held: number;
+  paused: number;
+  campaignHold: number;
+  /** The distinct rejection reasons of the listed creatives, as LinkedIn sent them (`MISLEADING_CLAIMS`), sorted. */
+  rejectionReasons: string[];
+  /** The distinct LinkedIn-own hold reasons of the listed held creatives, lower case (`form_hold`), sorted. */
+  holdReasons: string[];
+  /**
+   * campaign-service lists at most 20 non-serving creatives, rejected first, then held. These say its list left out
+   * some of the rejected (or held) ones, so `rejectionReasons` (or `holdReasons`) may be missing some. The counts still
+   * cover every creative.
+   */
+  rejectionReasonsPartial: boolean;
+  holdReasonsPartial: boolean;
+}
+
+/** How a LinkedIn review badge reads: `danger` LinkedIn will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */
+export type LinkedInCreativeReviewTone = 'danger' | 'warning' | 'info' | 'neutral';
+
+/** The Monitor's review-status badge on a LinkedIn campaign row (#874), from `linkedInCreativeReviewBadge`. */
+export interface LinkedInCreativeReviewBadge {
+  label: string;
+  tone: LinkedInCreativeReviewTone;
+  /** The reason in a sentence, e.g. "All 2 ads rejected by LinkedIn's review: Misleading claims". */
+  detail: string;
+}
+
 export interface LinkedInCampaignMetrics {
   /**
    * Account-wide reads only (#6209): the project campaign-service records the campaign for, or `null`
    * when it was created outside LFX. ABSENT on a project-scoped read, whose rows are all the project's.
    */
   recordedProjectId?: string | null;
+  /**
+   * Campaign-service path only (lfx-v2-campaign-service#874): the campaign's ad review and serving status, mapped
+   * by `linkedInCreativeReviewFromWire`. ABSENT when campaign-service did not read it: the Monitor shows nothing.
+   */
+  creativeReview?: LinkedInCreativeReview;
   campaignId: string;
   campaignName: string;
   eventName: string;
