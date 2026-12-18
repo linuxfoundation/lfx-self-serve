@@ -101,6 +101,10 @@ export async function stubRollUpBff(page: Page, options: { familySize: 1 | 2 }):
       `/api/orgs/${company.accountId}/lens/foundations-and-projects`,
       () => rollUpFoundationsAndProjects(company),
     ]),
+    ...ROLL_UP_COMPANIES.map((company): [string, () => unknown] => [
+      `/api/orgs/${company.accountId}/lens/governance-roles`,
+      () => ({ total: 0, boardMembers: 0, committeeMembers: 0 }),
+    ]),
   ]);
   await page.route(
     (url) => lensReads.has(url.pathname),

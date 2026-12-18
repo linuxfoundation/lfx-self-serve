@@ -126,6 +126,14 @@ export interface OrgLensMeetingTypeCounts {
   other: number;
 }
 
+export interface OrgLensGovernanceRoles {
+  total: number;
+  boardMembers: number;
+  committeeMembers: number;
+}
+
+export type OrgLensGovernanceRolesState = { status: 'off' | 'loading' | 'error' } | { status: 'ready'; counts: OrgLensGovernanceRoles };
+
 export interface OrgLensFoundationsStatStrip {
   foundations: {
     /** Foundations the company is a member of; `null` when membership is not available for the company. */
@@ -139,11 +147,6 @@ export interface OrgLensFoundationsStatStrip {
     contributing: number;
     participating: number;
     silent: number;
-  };
-  governanceRoles: {
-    total: number;
-    boardMembers: number;
-    committeeMembers: number;
   };
   meetingsThisWeek: {
     total: number;
@@ -190,8 +193,6 @@ export interface OrgLensTilePanelData {
   footerLink: string[] | null;
   /** Base router commands of the company's projects page (a project's slug is appended); `null` where there is none (a CDP company). */
   projectLinkBase: string[] | null;
-  /** The section's named Governance seats and a retry for them; `null` where the panel reads them itself (a CDP company). */
-  governance: { state: () => OrgLensGovernanceSeatsState; retry: () => void } | null;
 }
 
 /** One row of the Foundations panel: a member foundation, which is what the Foundations tile counts. */
@@ -246,15 +247,6 @@ export interface OrgLensGovernancePanelRow {
   kind: 'Board' | 'Committee';
 }
 
-/**
- * The named Governance seats of one company section, read once for its tile and its panel: `off` where the tile keeps the warehouse
- * count (a CDP company, the all employee view), `loading`, `ready` with the seats whose holder has a name, or `error`.
- */
-export interface OrgLensGovernanceSeatsState {
-  status: 'off' | 'loading' | 'ready' | 'error';
-  seats: OrgLensGovernancePanelRow[];
-}
-
 /** One count chip of a tile panel header; the chips of a panel sum to its total. */
 export interface OrgLensTilePanelChip {
   label: string;
@@ -284,7 +276,6 @@ export interface OrgLensGovernancePersonGroup {
   seats: OrgLensGovernancePanelRow[];
 }
 
-/** What the Governance Roles panel is showing: its own read of the seats, or the section's shared one. */
 export type OrgLensGovernancePanelState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; seats: OrgLensGovernancePanelRow[] };
 
 /** The sorts of the Governance Roles panel. */

@@ -37,12 +37,9 @@
       </div>
     }
     @default {
-      @let reporting = reportingCount();
-      @if (reporting !== null) {
-        <p class="text-xs text-gray-600" data-testid="governance-panel-reporting-note">
-          The tile shows the reporting count ({{ reporting | number }}). This list counts the seats whose holder has a name.
-        </p>
-      }
+      <p class="text-xs text-gray-600" data-testid="governance-panel-count-note">
+        The tile counts each person once per group. This list shows each seat with a named holder, so one person can appear more than once.
+      </p>
       <lfx-ui-search-input placeholder="Search people, foundations or roles" ariaLabel="Search governance roles" [(value)]="search" />
       <div class="flex flex-wrap items-center gap-2 text-xs text-gray-600">
         <lfx-ui-checkbox label="Group by person" [(checked)]="groupByPerson" data-testid="governance-panel-group-toggle" />

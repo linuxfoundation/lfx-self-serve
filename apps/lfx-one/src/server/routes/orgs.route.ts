@@ -24,6 +24,7 @@ import { OrgLensKeyContactsController } from '../controllers/org-lens-key-contac
 import { OrgLensMeetingsController } from '../controllers/org-lens-meetings.controller';
 import { OrgLensMembershipsController } from '../controllers/org-lens-memberships.controller';
 import { OrgLensPeopleController } from '../controllers/org-lens-people.controller';
+import { logger } from '../services/logger.service';
 import { OrgLensProjectDetailController } from '../controllers/org-lens-project-detail.controller';
 import { OrgLensProjectsController } from '../controllers/org-lens-projects.controller';
 import { OrgLensRoiController } from '../controllers/org-lens-roi.controller';
@@ -138,13 +139,32 @@ function buildOrgsRouter(): Router {
 
   // CDP key resolver (lfx-self-serve#2092), declared before the org-membership gate below: a CDP id in `:orgUid`
   // (a company with no linked account) is answered here from the CDP tables behind the LF-staff check. Any other id
-  // falls through to the gate and the account routes, unchanged. Only these two Overview reads, the Projects list, the
+  // falls through to the gate and the account routes, unchanged. Only these Overview reads, the Projects list, the
   // People reads, the Code Contributions read and the Events and Training reads below accept a CDP id; Projects search,
   // project detail, workspaces, key contacts, Company Lens Access, company addresses, the organization scope and every
   // write stay account-only (the gate refuses a CDP id).
   router.get(
     '/:orgUid/lens/foundations-and-projects',
     cdpOverviewByOrgUidParam((req, res, next) => cdpOverviewController.foundationsAndProjects(req, res, next))
+  );
+  // Cover both gates, including refusals before either controller runs.
+  router.use('/:orgUid/lens/governance-roles', (req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const startedAt = Date.now();
+    res.once('close', () => {
+      const metadata = { status: res.statusCode, total_duration_ms: Date.now() - startedAt };
+      if (!res.writableFinished) {
+        logger.warning(req, 'get_org_governance_roles', 'Governance request disconnected', metadata);
+        return;
+      }
+      if (res.statusCode >= 400) logger.warning(req, 'get_org_governance_roles', 'Governance counts unavailable', metadata);
+      else logger.info(req, 'get_org_governance_roles', 'Governance counts loaded', metadata);
+    });
+    next();
+  });
+  router.get(
+    '/:orgUid/lens/governance-roles',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getGovernanceRoles(req, res, next))
   );
   // The Overview tile, the People → Trainees cards and the Training & Certification page share this read.
   router.get(
@@ -240,6 +260,7 @@ function buildOrgsRouter(): Router {
   // `/lens/people/*` serves all five tabs and the person drawers; `/lens/access/*` is the Company Lens Access tab.
   router.use('/:orgUid/lens/people', blockEmployeeView);
   router.use('/:orgUid/lens/access', blockEmployeeView);
+  router.get('/:orgUid/lens/governance-roles', blockEmployeeView, (req, res, next) => orgLensPeopleController.getGovernanceRoles(req, res, next));
 
   // #2961 — the gate above is the whole check; this only reports that it passed (204), so the page can
   // ask "may this caller read this organization?" with the server's own answer.

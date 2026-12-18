@@ -7,22 +7,46 @@
   </span>
   <div class="flex min-w-0 flex-col">
     <div class="flex items-center gap-2">
-      <div
-        class="text-2xl font-semibold leading-none text-gray-900"
-        [attr.data-testid]="'org-overview-foundations-and-projects-stat-strip-' + tile.kind + '-total'">
-        {{ tile.total ?? '—' }}
-      </div>
-      @if (tile.notAvailable) {
+      @if (tile.total === null) {
+        <span
+          role="status"
+          class="text-sm font-semibold text-gray-700"
+          [attr.data-testid]="'org-overview-foundations-and-projects-stat-strip-governance-' + (tile.notAvailable ? 'not-available' : 'loading')">
+          {{ tile.notAvailable ? 'Not available' : 'Loading…' }}
+        </span>
+      } @else {
+        <div
+          class="text-2xl font-semibold leading-none text-gray-900"
+          [attr.data-testid]="'org-overview-foundations-and-projects-stat-strip-' + tile.kind + '-total'">
+          {{ tile.total }}
+        </div>
+      }
+      @if (tile.kind === 'foundations' && tile.notAvailable) {
         <lfx-tag
           [value]="membershipUnavailableTag"
-          [tooltip]="tile.kind === 'governance' ? governanceFallbackTooltip : membershipUnavailableTooltip"
+          [tooltip]="membershipUnavailableTooltip"
           [outlined]="true"
           [rounded]="true"
           [attr.data-testid]="'org-overview-foundations-and-projects-stat-strip-' + tile.kind + '-not-available'" />
       }
     </div>
     <div class="mt-1 text-xs font-medium text-gray-600">{{ tile.label }}</div>
-    <div class="mt-1 text-[11px] leading-snug text-gray-500">{{ tile.detail }}</div>
+    @if (tile.detail) {
+      <div class="mt-1 text-[11px] leading-snug text-gray-500">{{ tile.detail }}</div>
+    }
+    @if (tile.kind === 'governance') {
+      <div class="mt-1 text-[11px] leading-snug text-gray-600" data-testid="org-overview-governance-note">{{ governanceNote }}</div>
+      @if (governance().status === 'error') {
+        <button
+          type="button"
+          class="mt-1 self-start rounded text-xs font-medium text-blue-700 underline focus-visible:ring-2 focus-visible:ring-blue-500"
+          aria-label="Retry loading governance roles"
+          (click)="governanceRetry.emit()"
+          data-testid="org-overview-governance-retry">
+          Retry
+        </button>
+      }
+    }
   </div>
 </ng-template>
 
@@ -36,6 +60,7 @@
           [class]="tile.borderClass"
           aria-haspopup="dialog"
           [attr.aria-label]="tile.ariaLabel"
+          [attr.data-dd-privacy]="tile.kind === 'governance' ? 'mask' : null"
           (click)="tileOpen.emit(tile.kind)"
           [attr.data-testid]="'org-overview-foundations-and-projects-stat-strip-tile-' + tile.kind">
           <ng-container *ngTemplateOutlet="tileBody; context: { $implicit: tile }" />
