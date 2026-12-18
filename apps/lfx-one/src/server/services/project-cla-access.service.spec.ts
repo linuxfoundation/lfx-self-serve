@@ -122,11 +122,10 @@ describe('ProjectClaAccessService', () => {
       await expect(service.canConnectGitlabGroups(req, PROJECT_SFID)).resolves.toBe(false);
     });
 
-    it('fails closed when ACS cannot answer', async () => {
+    it('rejects as unavailable, never as allowed, when ACS cannot answer', async () => {
       answer(new Error('down'), { Permissions: [] });
 
-      await expect(service.canConnectGitlabGroups(req, PROJECT_SFID)).resolves.toBe(false);
-      expect(loggerWarning).toHaveBeenCalled();
+      await expect(service.canConnectGitlabGroups(req, PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
     });
 
     it('reads view and create from one ACS answer', async () => {
@@ -136,10 +135,10 @@ describe('ProjectClaAccessService', () => {
       expect(gatewayFetch).toHaveBeenCalledTimes(1);
     });
 
-    it('fails closed on both when ACS cannot answer', async () => {
+    it('rejects as unavailable rather than reading an outage as a refusal', async () => {
       answer(new Error('down'), { Permissions: [] });
 
-      await expect(service.gitlabGroupPermissions(req, PROJECT_SFID)).resolves.toEqual({ view: false, create: false });
+      await expect(service.gitlabGroupPermissions(req, PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
     });
   });
 

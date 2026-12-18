@@ -13,7 +13,14 @@ import type {
   ProjectGithubRepositoryOwnership,
   ProjectGitlabGroup,
 } from '@lfx-one/shared/interfaces';
-import { githubOrgDisassociateBlock, gitlabGroupUrl, isHttpsUrl, isSameGitlabGroupPath, toGitlabInstallUrl } from '@lfx-one/shared/utils';
+import {
+  githubOrgDisassociateBlock,
+  gitlabGroupRejectionCopy,
+  gitlabGroupUrl,
+  isHttpsUrl,
+  isSameGitlabGroupPath,
+  toGitlabInstallUrl,
+} from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
 import type {
@@ -59,6 +66,18 @@ export function toProjectClaError(error: unknown, operation: string): unknown {
     return mapped(error.statusCode === 504 ? 504 : 502, PROJECT_CLA_ERROR_CODES.unavailable, PROJECT_CLA_ERROR_MESSAGES.unavailable);
   }
   return mapped(error.statusCode, error.code, undefined);
+}
+
+function toGitlabGroupError(error: unknown, operation: string): unknown {
+  const mapped = toProjectClaError(error, operation);
+  if (!(mapped instanceof MicroserviceError) || mapped.code !== PROJECT_CLA_ERROR_CODES.rejected || !(error instanceof MicroserviceError)) return mapped;
+  // EasyCLA's rejection text can name another project that owns the group, which this caller may not be allowed to see.
+  return new MicroserviceError(mapped.message, mapped.statusCode, mapped.code, {
+    operation,
+    service: SERVICE,
+    clientMessage: gitlabGroupRejectionCopy(producerMessageFrom(error.errorBody)),
+    transportFailure: mapped.transportFailure,
+  });
 }
 
 function toProjectClaGroupProject(project: EasyClaGroupProject): ProjectClaGroupProject {
@@ -448,7 +467,7 @@ export class ProjectClaService {
         redactResponseBodyFromLogs: true,
       });
     } catch (error: unknown) {
-      throw toProjectClaError(error, operation);
+      throw toGitlabGroupError(error, operation);
     }
 
     const group = this.gitlabListFrom(upstream, operation).find(
@@ -482,7 +501,7 @@ export class ProjectClaService {
         bypassCache: true,
       });
     } catch (error: unknown) {
-      throw toProjectClaError(error, operation);
+      throw toGitlabGroupError(error, operation);
     }
     return this.gitlabListFrom(upstream, operation);
   }

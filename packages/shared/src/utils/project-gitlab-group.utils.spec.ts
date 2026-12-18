@@ -81,6 +81,10 @@ describe('gitlabGroupRejectionCopy', () => {
     ).toBe('GitLab group already exists in another project');
   });
 
+  it('keeps copy the server already mapped', () => {
+    expect(gitlabGroupRejectionCopy('GitLab group already exists in another project')).toBe('GitLab group already exists in another project');
+  });
+
   it('falls back for any other rejection', () => {
     expect(gitlabGroupRejectionCopy('unable to add GitLab organization')).toBe(PROJECT_GITLAB_GROUP_COPY.rejectedFallback);
     expect(gitlabGroupRejectionCopy(null)).toBe(PROJECT_GITLAB_GROUP_COPY.rejectedFallback);

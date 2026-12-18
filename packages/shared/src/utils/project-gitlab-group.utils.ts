@@ -34,7 +34,10 @@ export function gitlabGroupRowState({
 
 export function gitlabGroupRejectionCopy(message: string | null | undefined): string {
   const lower = (message ?? '').toLowerCase();
-  return PROJECT_GITLAB_GROUP_REJECTIONS.find((rejection) => lower.includes(rejection.match))?.copy ?? PROJECT_GITLAB_GROUP_COPY.rejectedFallback;
+  return (
+    PROJECT_GITLAB_GROUP_REJECTIONS.find((rejection) => lower.includes(rejection.match) || message === rejection.copy)?.copy ??
+    PROJECT_GITLAB_GROUP_COPY.rejectedFallback
+  );
 }
 
 export function toGitlabInstallUrl(url: string | null | undefined): string | null {

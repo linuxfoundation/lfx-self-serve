@@ -35,7 +35,7 @@ vi.mock('./logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES } from '@lfx-one/shared/constants';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
 
 import { MicroserviceError } from '../errors';
 import type { EasyClaGroupSummary } from '../types/cla.types';
@@ -722,6 +722,15 @@ describe('ProjectClaService', () => {
         expect(gatewayFetch).not.toHaveBeenCalled();
       });
 
+      it('answers unavailable, not forbidden, when ACS cannot be read', async () => {
+        gitlabGroupPermissions.mockRejectedValue(
+          new MicroserviceError('down', 502, PROJECT_CLA_ERROR_CODES.unavailable, { clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable })
+        );
+
+        await expect(service.listGitlabGroups(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
       it('withholds the install link from a caller ACS does not let connect groups', async () => {
         gitlabGroupPermissions.mockResolvedValue({ view: true, create: false });
         gatewayFetch.mockResolvedValue({ list: [{ project_sfid: PROJECT_SFID, organization_full_path: 'synthetic-group', installation_url: INSTALL_URL }] });
@@ -904,17 +913,30 @@ describe('ProjectClaService', () => {
         });
       });
 
-      it('relays a 409 conflict with EasyCLA’s message', async () => {
+      it('relays a 409 conflict as fixed copy, never EasyCLA’s text naming the owning project', async () => {
         gatewayFetch
           .mockResolvedValueOnce({ list: [] })
           .mockRejectedValueOnce(
-            upstreamError(409, '{"code":"409","message":"unable to add or update the GitLab Group/Organization - already taken by another project"}')
+            upstreamError(
+              409,
+              '{"code":"409","message":"unable to add or update the GitLab Group/Organization - already taken by another project: Synthetic Sibling (a0000000000sibling)"}'
+            )
           );
 
         await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
           statusCode: 409,
           code: PROJECT_CLA_ERROR_CODES.rejected,
-          clientMessage: 'unable to add or update the GitLab Group/Organization - already taken by another project',
+          clientMessage: 'GitLab group already exists in another project',
+        });
+      });
+
+      it('relays any other rejection as the fixed fallback copy', async () => {
+        gatewayFetch.mockResolvedValueOnce({ list: [] }).mockRejectedValueOnce(upstreamError(400, '{"code":"400","message":"synthetic upstream detail"}'));
+
+        await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
+          statusCode: 400,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_GITLAB_GROUP_COPY.rejectedFallback,
         });
       });
 
