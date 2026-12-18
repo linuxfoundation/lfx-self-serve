@@ -172,4 +172,16 @@ describe('GroupMeetingsComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Type:');
     expect(fixture.nativeElement.textContent).toContain('Board');
   });
+
+  it('re-creates the load-more trigger when a past page adds rows, not only when the page count grows', async () => {
+    const fixture = await render({ tabRows: [{}], filteredRows: [{}], hasMore: true, groups: [] });
+    const trigger = (): Element | null => fixture.nativeElement.querySelector('[data-testid="group-meetings-list"] > span[aria-hidden="true"]');
+    const before = trigger();
+
+    (store['filteredRows'] as WritableSignal<unknown>).set([{}, {}]);
+    await fixture.whenStable();
+
+    expect(before).toBeTruthy();
+    expect(trigger()).not.toBe(before);
+  });
 });

@@ -122,8 +122,8 @@
           >
         </div>
       } @else if (store.hasMore()) {
-        <!-- Re-created per page so a trigger still in view after a page loads fires again. -->
-        @for (page of [store.visibleCount()]; track page) {
+        <!-- Re-created per page and per loaded batch, so a trigger ignored mid-load fires again once rows arrive. -->
+        @for (page of [store.visibleCount() + ':' + store.filteredRows().length]; track page) {
           <span #loadMoreTrigger class="pointer-events-none absolute bottom-0 left-0 h-[280px] w-px" aria-hidden="true"></span>
         }
       }
