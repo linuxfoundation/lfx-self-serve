@@ -9,9 +9,10 @@ import {
   GOOGLE_ADS_LEAD_FORM_INTENTS,
   GOOGLE_ADS_LEAD_FORM_LIMITS,
   GOOGLE_ADS_LEAD_FORM_POST_SUBMIT_CALL_TO_ACTIONS,
+  GOOGLE_ADS_LEAD_FORM_SPLIT_NAME_FIELDS,
 } from '@lfx-one/shared/constants';
 import type { CampaignGoogleLeadForm } from '@lfx-one/shared/interfaces';
-import { googleLeadFormRefusal, newGoogleLeadForm, normalizeGoogleLeadForm } from '@lfx-one/shared/utils';
+import { googleLeadFormIssue, newGoogleLeadForm, normalizeGoogleLeadForm } from '@lfx-one/shared/utils';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
@@ -38,10 +39,16 @@ export class CampaignGoogleLeadFormEditorComponent {
   protected readonly postSubmitCallToActions = [{ value: '', label: "Google's default" }, ...GOOGLE_ADS_LEAD_FORM_POST_SUBMIT_CALL_TO_ACTIONS];
   protected readonly intents = [{ value: '', label: "Google's default" }, ...GOOGLE_ADS_LEAD_FORM_INTENTS];
 
-  /** The first refusal for the form, or `null`; the tab holds Create on the same judge. */
-  protected readonly error = computed(() => {
+  /** The first refusal for the form and the field it is about, or `null`; the tab holds Create on the same judge. */
+  private readonly issue = computed(() => {
     const form = this.leadForm();
-    return form ? googleLeadFormRefusal(normalizeGoogleLeadForm(form)) : null;
+    return form ? googleLeadFormIssue(normalizeGoogleLeadForm(form)) : null;
+  });
+
+  /** The refusal keyed by its field, so that box shows it and is marked invalid. */
+  protected readonly errors = computed<Partial<Record<keyof CampaignGoogleLeadForm, string>>>(() => {
+    const found = this.issue();
+    return found ? { [found.field]: found.message } : {};
   });
 
   /** Each offered question with whether the form asks it, for the checkboxes. */
@@ -77,13 +84,19 @@ export class CampaignGoogleLeadFormEditorComponent {
     this.patch({ [field]: value ?? '' });
   }
 
-  /** Ticks or unticks a question, keeping the offered order so the form reads the same every time. */
+  /**
+   * Ticks or unticks a question, keeping the offered order so the form reads the same every time.
+   * Google refuses First name or Last name beside Full name, so ticking one side unticks the other.
+   */
   protected toggleField(value: string, checked: boolean): void {
     const form = this.leadForm();
     if (!form) return;
     const picked = new Set(form.fields);
-    if (checked) picked.add(value);
-    else picked.delete(value);
+    if (checked) {
+      picked.add(value);
+      if (value === 'FULL_NAME') GOOGLE_ADS_LEAD_FORM_SPLIT_NAME_FIELDS.forEach((name) => picked.delete(name));
+      if (GOOGLE_ADS_LEAD_FORM_SPLIT_NAME_FIELDS.includes(value)) picked.delete('FULL_NAME');
+    } else picked.delete(value);
     this.patch({ fields: GOOGLE_ADS_LEAD_FORM_FIELD_OPTIONS.map((option) => option.value).filter((name) => picked.has(name)) });
   }
 

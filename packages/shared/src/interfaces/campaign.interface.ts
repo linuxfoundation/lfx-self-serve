@@ -6957,6 +6957,12 @@ export interface CampaignPriceExtension {
  * thank-you screen's headline and description are both-or-neither. At most one per campaign, Search
  * only. The optional background image is a known campaign-service gap and is not carried.
  */
+/** A lead form refusal with the field it is about, so the editor can mark that box invalid (#7420). */
+export interface CampaignGoogleLeadFormIssue {
+  field: keyof CampaignGoogleLeadForm;
+  message: string;
+}
+
 export interface CampaignGoogleLeadForm {
   businessName: string;
   headline: string;

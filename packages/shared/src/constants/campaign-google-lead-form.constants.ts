@@ -40,6 +40,9 @@ export const GOOGLE_ADS_LEAD_FORM_FIELD_OPTIONS: readonly { value: string; label
   { value: 'POSTAL_CODE', label: 'Postal code' },
 ];
 
+/** The questions Google refuses beside FULL_NAME (`LeadFormFieldUserInputType`): ask the full name or its two parts. */
+export const GOOGLE_ADS_LEAD_FORM_SPLIT_NAME_FIELDS: readonly string[] = ['FIRST_NAME', 'LAST_NAME'];
+
 /** The form's button, as Google's `LeadFormCallToActionType` names. */
 export const GOOGLE_ADS_LEAD_FORM_CALL_TO_ACTIONS: readonly { value: string; label: string }[] = [
   { value: 'SIGN_UP', label: 'Sign up' },

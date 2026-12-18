@@ -33,13 +33,16 @@ describe('CampaignGoogleLeadFormEditorComponent', () => {
 
     call('add');
     expect(model?.fields).toEqual(['FULL_NAME', 'EMAIL']);
-    expect(el('implementation-google-lead-form-error')?.textContent).toContain('Enter the business name.');
+    // The refusal sits on the box it is about, which the uikit input marks invalid.
+    expect(el('implementation-google-lead-form-business-name')?.textContent).toContain('Enter the business name.');
+    expect(el('implementation-google-lead-form-business-name')?.querySelector('[aria-invalid="true"]')).not.toBeNull();
 
     call('set', 'businessName', 'Linux Foundation');
     call('toggleField', 'COMPANY_NAME', true);
-    call('toggleField', 'FULL_NAME', false);
-    expect(model).toMatchObject({ businessName: 'Linux Foundation', fields: ['EMAIL', 'COMPANY_NAME'] });
-    expect(el('implementation-google-lead-form-error')?.textContent).toContain('Enter the headline.');
+    // Google refuses First name beside Full name, so ticking it unticks Full name.
+    call('toggleField', 'FIRST_NAME', true);
+    expect(model).toMatchObject({ businessName: 'Linux Foundation', fields: ['FIRST_NAME', 'EMAIL', 'COMPANY_NAME'] });
+    expect(el('implementation-google-lead-form-headline')?.textContent).toContain('Enter the headline.');
 
     call('remove');
     expect(model).toBeNull();
