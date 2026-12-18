@@ -21,10 +21,12 @@ vi.mock('../services/cdp-company.service', () => ({
 }));
 
 import {
+  cdpEventsByParam,
   cdpOverviewByAccountIdParam,
   cdpOverviewByOrgUidParam,
   cdpOverviewCompanyOf,
   cdpProjectsByOrgUidParam,
+  cdpTrainingByOrgUidParam,
   cdpTrainingStatsByOrgUidParam,
 } from './require-cdp-overview.middleware';
 
@@ -242,6 +244,14 @@ describe('the training stats key resolver', () => {
     expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, 'people');
   });
 
+  it('sends the Training & Certification view to the page handler, logged as a Training view', async () => {
+    const { overview, people, res } = await runStats(CDP_ID, { view: 'training' });
+
+    expect(people).toHaveBeenCalledTimes(1);
+    expect(overview).not.toHaveBeenCalled();
+    expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, 'training');
+  });
+
   it('leaves an account id to the account read whatever the view', async () => {
     const { overview, people, next } = await runStats(ACCOUNT_ID, { view: 'people' });
 
@@ -249,5 +259,51 @@ describe('the training stats key resolver', () => {
     expect(overview).not.toHaveBeenCalled();
     expect(people).not.toHaveBeenCalled();
     expect(resolveCdpAudience).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Events and Training page key resolvers', () => {
+  beforeEach(() => {
+    resolveCdpAudience.mockReset();
+    getOverviewCompany.mockReset();
+    logView.mockReset();
+    resolveCdpAudience.mockResolvedValue({ status: 'in' });
+    getOverviewCompany.mockResolvedValue({ ok: true, value: { cdpId: CDP_ID, name: 'Acme' }, outcome: 'ok' });
+  });
+
+  it.each(['accountId', 'orgUid'] as const)('answers a CDP id in :%s for the Events page, logged as an Events view', async (param) => {
+    const handler = vi.fn();
+    const res = buildRes();
+    await cdpEventsByParam(param, handler)({ params: { [param]: CDP_ID }, query: {} } as unknown as Request, res, vi.fn() as unknown as NextFunction);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, 'events');
+  });
+
+  it('leaves an account id to the account Events reads, untouched', async () => {
+    const handler = vi.fn();
+    const next = vi.fn();
+    await cdpEventsByParam('accountId', handler)(
+      { params: { accountId: ACCOUNT_ID }, query: {} } as unknown as Request,
+      buildRes(),
+      next as unknown as NextFunction
+    );
+
+    expect(next).toHaveBeenCalledWith();
+    expect(handler).not.toHaveBeenCalled();
+    expect(resolveCdpAudience).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ view: 'people' }, 'people'],
+    [{ view: 'training' }, 'training'],
+    [{}, 'training'],
+  ])('logs the other training reads with %j as a %s view', async (query, section) => {
+    const handler = vi.fn();
+    const res = buildRes();
+    await cdpTrainingByOrgUidParam(handler)({ params: { orgUid: CDP_ID }, query } as unknown as Request, res, vi.fn() as unknown as NextFunction);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, section);
   });
 });

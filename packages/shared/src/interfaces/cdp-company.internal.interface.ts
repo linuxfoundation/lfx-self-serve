@@ -24,7 +24,7 @@ export interface CdpOverviewCompany {
 }
 
 /** A CDP page served by an account endpoint the CDP key resolver answers for a CDP id; its view is logged as this section. */
-export type CdpAccountPageKey = Extract<CdpSectionKey, 'overview' | 'projects' | 'people' | 'contributions'>;
+export type CdpAccountPageKey = Extract<CdpSectionKey, 'overview' | 'projects' | 'people' | 'contributions' | 'events' | 'training'>;
 
 /** The `outcome` of one `cdp_company_view` log event. */
 export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'could_not_verify' | 'could_not_load' | 'error';
@@ -87,19 +87,6 @@ export interface CdpContributionsProjectRow {
   PROJECT_SLUG: string;
   /** TRUE when the CDP Projects page lists the project outside the LF on every row; only then can it skip `project#viewer`. */
   IS_OUTSIDE_LF: boolean | null;
-}
-
-/** One `CDP_COMPANY_EVENTS` row. */
-export interface CdpCompanyEventsRow {
-  EVENT_NAME: string | null;
-  EVENT_DATE: string | Date | null;
-  ATTENDEES: number | null;
-}
-
-/** One `CDP_COMPANY_TRAINING` row. */
-export interface CdpCompanyTrainingRow {
-  ENROLLMENTS: number | null;
-  CERTIFICATIONS: number | null;
 }
 
 /** One `CDP_COMPANY_MEETINGS` row. */

@@ -3,25 +3,8 @@
 
 // Generated with [Claude Code](https://claude.ai/code)
 
-import {
-  DEFAULT_ORG_TRAINING_GROUPS_PAGE_SIZE,
-  DEFAULT_ORG_TRAINING_GROUPS_SORT_FIELD,
-  DEFAULT_ORG_TRAINING_GROUPS_SORT_ORDER,
-  DEFAULT_ORG_TRAINING_TAB_ID,
-  MAX_ORG_TRAINING_GROUPS_PAGE_SIZE,
-  ORG_LENS_EMPLOYEE_VIEW,
-  ORG_TRAINING_COMPANY_QUERY_PARAM,
-  VALID_ORG_TRAINING_GROUPS_SORT_FIELDS,
-  VALID_ORG_TRAINING_TAB_IDS,
-} from '@lfx-one/shared/constants';
-import type {
-  OrgTrainingFamilyScope,
-  OrgTrainingGroupSortField,
-  OrgTrainingGroupsParams,
-  OrgTrainingGroupStatus,
-  OrgTrainingStats,
-  OrgTrainingTabId,
-} from '@lfx-one/shared/interfaces';
+import { ORG_LENS_EMPLOYEE_VIEW, ORG_TRAINING_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
+import type { OrgTrainingFamilyScope, OrgTrainingStats } from '@lfx-one/shared/interfaces';
 import { orgTrainingStatsQuery } from '@lfx-one/shared/utils';
 import { isOrgRollUpSegment } from '@lfx-one/shared/utils/org-lens-url.utils';
 import { NextFunction, Request, Response } from 'express';
@@ -29,24 +12,17 @@ import { NextFunction, Request, Response } from 'express';
 import { ServiceValidationError } from '../errors';
 import { assertOrgLensRead, getOrgLensViewMode, type OrgLensReadQualification } from '../helpers/org-lens-read-access.helper';
 import { resolveOrgLensRollUp } from '../helpers/org-lens-roll-up.helper';
-import { assertWellFormedOrgTrainingFilterValue } from '../helpers/org-training-filter.helper';
-import { parseOrgTrainingViewStateQuery } from '../helpers/org-training-view-query.helper';
+import {
+  parseOrgTrainingGroupEmployeesRequest,
+  parseOrgTrainingGroupsRequest,
+  parseOrgTrainingViewStateQuery,
+} from '../helpers/org-training-view-query.helper';
 import { assertOrgUid } from '../helpers/org-uid.helper';
 import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
-import { getStringQueryParam, parseOffsetPagination } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { OrgLensTrainingService } from '../services/org-lens-training.service';
 
 type OrgTrainingReadTarget = { family: OrgTrainingFamilyScope } | { orgUid: string; qualification: OrgLensReadQualification };
-
-function parseTab(req: Request, operation: string): OrgTrainingTabId {
-  const raw = getStringQueryParam(req, 'tab');
-  if (raw === undefined) return DEFAULT_ORG_TRAINING_TAB_ID;
-  if (!VALID_ORG_TRAINING_TAB_IDS.has(raw as OrgTrainingTabId)) {
-    throw ServiceValidationError.forField('tab', 'tab query parameter must be "certifications" or "trainings"', { operation });
-  }
-  return raw as OrgTrainingTabId;
-}
 
 /** HTTP boundary for OrgLensTrainingService — validation, lifecycle logging, error propagation. */
 export class OrgLensTrainingController {
@@ -144,35 +120,19 @@ export class OrgLensTrainingController {
     try {
       const target = await this.readTarget(req, orgUid, operation);
 
-      const state = parseOrgTrainingViewStateQuery(req, operation);
-      const tab = parseTab(req, operation);
-      const { pageSize, offset } = parseOffsetPagination(req, {
-        defaultPageSize: DEFAULT_ORG_TRAINING_GROUPS_PAGE_SIZE,
-        maxPageSize: MAX_ORG_TRAINING_GROUPS_PAGE_SIZE,
-      });
-      const rawSortField = getStringQueryParam(req, 'sortField');
-      const sortField = (
-        rawSortField && VALID_ORG_TRAINING_GROUPS_SORT_FIELDS.has(rawSortField) ? rawSortField : DEFAULT_ORG_TRAINING_GROUPS_SORT_FIELD
-      ) as OrgTrainingGroupSortField;
-      const rawSortOrder = String(req.query['sortOrder'] ?? DEFAULT_ORG_TRAINING_GROUPS_SORT_ORDER).toUpperCase();
-      const sortOrder = rawSortOrder === 'ASC' ? 'ASC' : 'DESC';
-
-      const query = orgTrainingStatsQuery(state);
-      const params: OrgTrainingGroupsParams = {
-        groupBy: state.groupBy,
-        tab,
-        searchQuery: getStringQueryParam(req, 'search'),
-        sortField,
-        sortOrder,
-        pageSize,
-        offset,
-      };
+      const { query, params } = parseOrgTrainingGroupsRequest(req, operation);
       const response =
         'family' in target
           ? await this.service.getFamilyGroups(req, target.family, query, params)
           : await this.service.getGroups(req, target.orgUid, query, params, target.qualification);
 
-      logger.success(req, operation, startTime, { org_uid: orgUid, group_by: state.groupBy, tab, result_count: response.data.length, total: response.total });
+      logger.success(req, operation, startTime, {
+        org_uid: orgUid,
+        group_by: params.groupBy,
+        tab: params.tab,
+        result_count: response.data.length,
+        total: response.total,
+      });
 
       res.setHeader('Cache-Control', 'no-store');
       res.json(response);
@@ -193,37 +153,17 @@ export class OrgLensTrainingController {
           ? await this.rollUpDrawerAccount(req, orgUid, operation)
           : await this.orgTarget(req, orgUid, operation).then((target) => ({ accountId: target.orgUid, qualification: target.qualification }));
 
-      const state = parseOrgTrainingViewStateQuery(req, operation);
-      const tab = parseTab(req, operation);
+      const { query, params } = parseOrgTrainingGroupEmployeesRequest(req, operation);
+      const response = await this.service.getGroupEmployees(req, accountId, query, params, qualification);
 
-      // '' is a real value (the group of pairs without the attribute), so only an absent param is rejected.
-      const groupValue = getStringQueryParam(req, 'groupValue');
-      if (groupValue === undefined) {
-        throw ServiceValidationError.forField('groupValue', 'groupValue query parameter is required', { operation });
-      }
-
-      const rawStatus = getStringQueryParam(req, 'status');
-      if (rawStatus !== 'completed' && rawStatus !== 'in-progress') {
-        throw ServiceValidationError.forField('status', 'status query parameter must be "completed" or "in-progress"', { operation });
-      }
-      const status: OrgTrainingGroupStatus = rawStatus;
-
-      // Malformed is a 400; the service then accepts only a group of the table, so no other string reaches a cache key or SQL.
-      assertWellFormedOrgTrainingFilterValue(groupValue, 'groupValue', operation, 'groupKey');
-      const response = await this.service.getGroupEmployees(
-        req,
-        accountId,
-        orgTrainingStatsQuery(state),
-        {
-          groupBy: state.groupBy,
-          groupValue,
-          tab,
-          status,
-        },
-        qualification
-      );
-
-      logger.success(req, operation, startTime, { org_uid: orgUid, account_id: accountId, group_by: state.groupBy, tab, status, total: response.total });
+      logger.success(req, operation, startTime, {
+        org_uid: orgUid,
+        account_id: accountId,
+        group_by: params.groupBy,
+        tab: params.tab,
+        status: params.status,
+        total: response.total,
+      });
 
       res.setHeader('Cache-Control', 'no-store');
       res.json(response);

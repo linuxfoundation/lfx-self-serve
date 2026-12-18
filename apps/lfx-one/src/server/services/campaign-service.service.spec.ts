@@ -37,6 +37,7 @@ vi.mock('./logger.service', () => ({ logger }));
 
 import {
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
+  LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED,
   CAMPAIGN_BUDGET_OUTCOME_UNCONFIRMED,
   CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE,
   CAMPAIGN_NEGATIVE_KEYWORDS_OUTCOME_UNCONFIRMED,
@@ -4477,6 +4478,43 @@ describe('CampaignServiceClient.updateCampaignBudget', () => {
   });
 });
 
+/** The targeting write follows the bid write's wire pattern, with its own unconfirmed message. */
+describe('CampaignServiceClient.updateCampaignTargeting (#7404)', () => {
+  const targeting = { include: [{ skills: ['urn:li:skill:17'] }] };
+  const args = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', targeting, geoTargets: ['urn:li:geo:103644278'], etag: '"3"' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('PATCHes the targeting path with the targeting and geo_targets as the BODY and the etag as If-Match, and returns the fresh ETag', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', status: 'active', version: 4, etag: 'stale' }, { etag: '"4"' }));
+
+    const result = await new CampaignServiceClient().updateCampaignTargeting(req, args);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/targeting');
+    expect(call[3]).toBe('PATCH');
+    expect(call[4]).toBeUndefined();
+    expect(call[5]).toEqual({ targeting, geo_targets: ['urn:li:geo:103644278'] });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it('reports a transport failure as an unconfirmed TARGETING change', async () => {
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('The request could not be completed. Please try again.', 503, 'NETWORK_ERROR', {
+        originalError: new Error('socket hang up'),
+        transportFailure: true,
+      })
+    );
+
+    const caught = (await new CampaignServiceClient().updateCampaignTargeting(req, args).catch((e: unknown) => e)) as MicroserviceError;
+
+    expect(caught.toResponse()['error']).toBe(LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
+  });
+});
+
 /**
  * The bid write is the budget write's sibling: the same wire facts, the same split between
  * upstream's own answers (passed through) and unanswered failures (rewritten as unconfirmed),
@@ -5050,6 +5088,10 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaAdScheduleEnabled: false,
       metaFrequencyCapEnabled: false,
       metaCarouselEnabled: false,
+      metaPixelListEnabled: false,
+      metaSpendCapEnabled: false,
+      metaBrandSafetyEnabled: false,
+      metaAdvantageCreativeEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -5327,6 +5369,34 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
 
       expect([result.metaAdScheduleEnabled, result.metaFrequencyCapEnabled, result.metaCarouselEnabled]).toEqual([expected, expected, expected]);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  it.each([
+    [{ cutover: true, own: true }, true],
+    [{ cutover: true, own: false }, false],
+    [{ cutover: false, own: true }, false],
+  ])('reports the meta pixel list, spend cap, brand safety and advantage+ capabilities only with the cutover and their flag (%o)', async (flags, expected) => {
+    const own = [
+      ServerFeatureFlag.CampaignServiceMetaPixelList,
+      ServerFeatureFlag.CampaignServiceMetaSpendCap,
+      ServerFeatureFlag.CampaignServiceMetaBrandSafety,
+      ServerFeatureFlag.CampaignServiceMetaAdvantageCreative,
+    ];
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect([result.metaPixelListEnabled, result.metaSpendCapEnabled, result.metaBrandSafetyEnabled, result.metaAdvantageCreativeEnabled]).toEqual([
+        expected,
+        expected,
+        expected,
+        expected,
+      ]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -6108,6 +6178,10 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaAdScheduleEnabled: false,
       metaFrequencyCapEnabled: false,
       metaCarouselEnabled: false,
+      metaPixelListEnabled: false,
+      metaSpendCapEnabled: false,
+      metaBrandSafetyEnabled: false,
+      metaAdvantageCreativeEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -7220,6 +7294,50 @@ describe('CampaignServiceClient.listMetaLeadForms', () => {
 
   it('refuses an empty project without calling the proxy', async () => {
     const caught = await new CampaignServiceClient().listMetaLeadForms(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.listMetaPixels', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's pixels read, the project encoded", async () => {
+    const answer = { account_id: 'act_1' };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    expect(await new CampaignServiceClient().listMetaPixels(req, 'lf/ai')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/pixels', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listMetaPixels(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.listMetaPublisherBlockLists', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's publisher-block-lists read, the project encoded", async () => {
+    const answer = { account_id: 'act_1' };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    expect(await new CampaignServiceClient().listMetaPublisherBlockLists(req, 'lf/ai')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/publisher-block-lists', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listMetaPublisherBlockLists(req, '').catch((e: unknown) => e);
 
     expect(caught).toBeInstanceOf(ServiceValidationError);
     expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');

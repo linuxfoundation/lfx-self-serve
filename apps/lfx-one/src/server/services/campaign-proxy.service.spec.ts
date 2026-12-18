@@ -1343,7 +1343,8 @@ describe('CampaignProxyService Google extensions', () => {
     expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
     // With no Demand Gen, Search is the only ad left to carry Performance Max's short line (#7143).
     expect(copyCall).toContain(googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.searchDescription, GENERATED_GOOGLE_COPY_WIDTHS.shortDescription));
-    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
+    // The Search block carries the event's foundation as its business name (#7401), as no Demand Gen block can.
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'], business_name: 'CNCF' } });
   });
 
   // Demand Gen alone (#6901): no Search spec or block, and the targeting is asked for in the Demand Gen block.
@@ -1481,11 +1482,13 @@ describe('CampaignProxyService Google extensions', () => {
           refineFeedback: 'more technical',
           previousCopy: { google_search: { headlines: ['KubeCon EU 2026'] } },
         },
-        new AbortController().signal
+        new AbortController().signal,
+        'tlf'
       ) as AsyncGenerator<{ type: string; data: unknown }>
     );
 
-    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
+    // No extraction on this path, so the business name's foundation comes from the URL's KubeCon, not the tlf project (#7401).
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'], business_name: 'CNCF' } });
   });
 
   it('keeps a Search-only brief Search-only on the refine endpoint', async () => {
@@ -3429,6 +3432,18 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(copy['google_display']).toMatchObject({ business_name: '', call_to_action: 'Sign Up' });
     });
 
+    it('replaces a business name the rules drop with the foundation\'s short name, never with "Linux Foundation" on a project\'s event (#7401)', () => {
+      const event = { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15–18, 2027', city: 'Barcelona', countryCode: 'ES' };
+      const withCncf: Record<string, unknown> = { google_display: { business_name: 'The Linux Foundation' } };
+      const withLf: Record<string, unknown> = { google_display: { business_name: 'The Linux Foundation' } };
+
+      truncateAdCopy(withCncf, event, undefined, 'CNCF');
+      truncateAdCopy(withLf, event, undefined, 'Linux Foundation');
+
+      expect(withCncf['google_display']).toMatchObject({ business_name: 'CNCF' });
+      expect(withLf['google_display']).toMatchObject({ business_name: '' });
+    });
+
     it('holds a Search headline the date repair leaves behind to the rules again (#6995)', () => {
       const copy: Record<string, unknown> = { google_search: { headlines: ['Register Aug 27 Early', 'Cloud Native in Japan', 'Learn From Maintainers'] } };
 
@@ -3510,7 +3525,47 @@ describe('CampaignProxyService generated copy and keywords', () => {
 
       const display = copy['google_display'] as { headlines: string[]; business_name: string };
       expect(display.headlines).toEqual(['Register now for ArgoCon']);
-      expect(display.business_name).toBe('Cloud Native Computing');
+      // Never cut at a word (#7401): with no foundation to fall back to, a name too wide is left empty.
+      expect(display.business_name).toBe('');
+    });
+
+    it("drops a business name too wide for Google and uses the foundation's short name (#7401)", () => {
+      const copy: Record<string, unknown> = { google_display: { business_name: 'Cloud Native Computing Foundation' } };
+
+      truncateAdCopy(copy, undefined, undefined, 'CNCF');
+
+      expect(copy['google_display']).toMatchObject({ business_name: 'CNCF' });
+    });
+
+    it("gives a Search-only plan's Search block the foundation's business name, and adds no Demand Gen block (#7401)", () => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Learn From Maintainers'] } };
+
+      truncateAdCopy(
+        copy,
+        { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15–18, 2027', city: 'Barcelona', countryCode: 'ES' },
+        undefined,
+        'CNCF'
+      );
+
+      expect(copy['google_search']).toMatchObject({ business_name: 'CNCF' });
+      expect(copy).not.toHaveProperty('google_display');
+    });
+
+    it.each([
+      ['too wide', 'Cloud Native Computing Foundation'],
+      ['dropped by the rules', 'The Linux Foundation'],
+      ['blank', ''],
+    ])("replaces a Search-only plan's business name the refine brought back %s (#7401)", (_case, name) => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Learn From Maintainers'], business_name: name } };
+
+      truncateAdCopy(
+        copy,
+        { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15–18, 2027', city: 'Barcelona', countryCode: 'ES' },
+        undefined,
+        'CNCF'
+      );
+
+      expect(copy['google_search']).toMatchObject({ business_name: 'CNCF' });
     });
 
     it('measures Google copy by display width, so a CJK description is held to 90 wide', () => {

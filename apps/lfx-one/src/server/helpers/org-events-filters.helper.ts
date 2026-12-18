@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  DEFAULT_EVENTS_PAGE_SIZE,
   DEFAULT_ORG_EVENTS_PARTICIPATION,
   DEFAULT_ORG_EVENTS_SCOPE,
+  MAX_EVENTS_PAGE_SIZE,
   ORG_EVENTS_COUNTED_COLUMN_SUFFIX,
   ORG_EVENTS_FOUNDATION_ID_MAX_LENGTH,
   ORG_EVENTS_FOUNDATION_QUERY_PARAM,
@@ -14,8 +16,15 @@ import {
   ORG_EVENTS_SCOPE_QUERY_PARAM,
   ORG_LENS_DEFAULT_TIME_RANGE,
   ORG_LENS_TIME_RANGES,
+  VALID_ORG_EVENT_STATUS_VALUES,
 } from '@lfx-one/shared/constants';
-import type { EventAttendeeFoundationOptionRow, OrgEventsFilters, OrgEventsParticipation, OrgLensTimeRange } from '@lfx-one/shared/interfaces';
+import type {
+  EventAttendeeFoundationOptionRow,
+  GetOrgEventsOptions,
+  OrgEventsFilters,
+  OrgEventsParticipation,
+  OrgLensTimeRange,
+} from '@lfx-one/shared/interfaces';
 import {
   isOrgLensTimeRange,
   normalizeLegacyOrgLensTimeRange,
@@ -26,7 +35,7 @@ import {
 import type { Request } from 'express';
 
 import { ServiceValidationError } from '../errors';
-import { getStringQueryParam } from './validation.helper';
+import { getStringQueryParam, parseOffsetPagination } from './validation.helper';
 
 /**
  * Validate the Org Lens Events filters (`participation`, `eventScope`, `foundation`, `range`; lfx-self-serve#4598). Events count
@@ -46,6 +55,26 @@ export function parseOrgEventsFilters(req: Request, operation: string): OrgEvent
     scope: parseEnumParam(req, ORG_EVENTS_SCOPE_QUERY_PARAM, parseOrgEventsScope, ORG_EVENTS_SCOPE_OPTIONS, DEFAULT_ORG_EVENTS_SCOPE, operation),
     foundation: parseFoundation(req, operation),
     range: parseRange(req, operation),
+  };
+}
+
+/** `GET …/lens/events`: tab, search, status, page and sort, plus the Events filters. An unknown status is no status. */
+export function parseOrgEventsListOptions(req: Request, operation: string): GetOrgEventsOptions {
+  const { pageSize, offset } = parseOffsetPagination(req, { defaultPageSize: DEFAULT_EVENTS_PAGE_SIZE, maxPageSize: MAX_EVENTS_PAGE_SIZE });
+  const rawStatus = getStringQueryParam(req, 'status');
+  const filters = parseOrgEventsFilters(req, operation);
+  return {
+    isPast: req.query['isPast'] === 'true',
+    searchQuery: getStringQueryParam(req, 'searchQuery'),
+    status: rawStatus && VALID_ORG_EVENT_STATUS_VALUES.has(rawStatus) ? rawStatus : null,
+    pageSize,
+    offset,
+    sortField: getStringQueryParam(req, 'sortField') ?? 'EVENT_START_DATE',
+    sortOrder: String(req.query['sortOrder'] ?? 'ASC').toUpperCase() === 'DESC' ? 'DESC' : 'ASC',
+    participation: filters.participation,
+    eventScope: filters.scope,
+    foundation: filters.foundation,
+    range: filters.range,
   };
 }
 

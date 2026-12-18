@@ -32,6 +32,8 @@ import {
   requireLinkedInConversionsAccess,
   requireLinkedInLeadFormsAccess,
   requireMetaLeadFormsAccess,
+  requireMetaPixelsAccess,
+  requireMetaPublisherBlockListsAccess,
   requireRedditCustomAudiencesAccess,
   requireRedditPixelsAccess,
 } from '../middleware/require-marketing-access.middleware';
@@ -155,6 +157,12 @@ router.get('/reddit/pixels', requireRedditPixelsAccess, (req, res, next) => camp
 // only to `global_marketing_ops` on the project, as campaign-service answers. 404 while Meta lead forms are off.
 // Ahead of `router.use(requireCampaignManager)` for the same reason as the lists above.
 router.get('/meta/lead-forms', requireMetaLeadFormsAccess, (req, res, next) => campaignController.getMetaLeadForms(req, res, next));
+// The pixels and the Publisher Block Lists of the Meta ad account a create uses (#7418): the account is shared by every
+// foundation, so each is answered only on `global_marketing_ops`, checked in the controller like the lead form read.
+router.get('/meta/pixels', requireMetaPixelsAccess, (req, res, next) => campaignController.getMetaPixels(req, res, next));
+router.get('/meta/publisher-block-lists', requireMetaPublisherBlockListsAccess, (req, res, next) =>
+  campaignController.getMetaPublisherBlockLists(req, res, next)
+);
 
 // The ad segments on the LinkedIn ad account a create uses, for the Implement tab's targeting editor (#5764 rows 8–11).
 // The ad account is shared, so the list names every foundation's audiences: answered only to `global_marketing_ops` on
@@ -317,6 +325,9 @@ router.patch('/:campaignId/status', (req, res, next) => campaignController.updat
 router.patch('/:campaignId/budget', (req, res, next) => campaignController.updateCampaignBudget(req, res, next));
 // campaign-service only, like the budget change. Manual max CPC bid, in the ad account's own currency.
 router.patch('/:campaignId/bid', (req, res, next) => campaignController.updateCampaignBid(req, res, next));
+// campaign-service only, LinkedIn only (#7404): replaces the campaign's whole targeting and locations. 404 while this
+// deployment cannot send custom LinkedIn targeting. If-Match from the body's etag.
+router.patch('/:campaignId/targeting', (req, res, next) => campaignController.updateCampaignTargeting(req, res, next));
 // campaign-service only: Google Ads, Microsoft Advertising, Reddit and X. Positional response: results[i] answers
 // negativeKeywords[i]. Reddit requires the keyword-targeting read's `revision`; the others refuse it.
 router.post('/:campaignId/negative-keywords', (req, res, next) => campaignController.addNegativeKeywords(req, res, next));

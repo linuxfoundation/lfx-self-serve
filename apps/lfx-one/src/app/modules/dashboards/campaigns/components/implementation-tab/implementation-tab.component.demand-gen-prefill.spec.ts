@@ -234,6 +234,14 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     expect(prefilled('search')).toBe(false);
   });
 
+  it("seeds every Google business name from a Search-only plan's Search block (#7401)", STATE_ONLY, () => {
+    seed(brief({ google_search: { headlines: ['Join us'], business_name: 'CNCF' } }));
+
+    expect(group('searchAssets')['businessName']).toBe('CNCF');
+    expect(group('displayCreative')['businessName']).toBe('CNCF');
+    expect(component()['campaignForm'].controls.performanceMaxCreative.getRawValue()['businessName']).toBe('CNCF');
+  });
+
   /**
    * #6483: Search takes the brief's business name, as the other three channels do, with its prefill
    * notice. Its images (#5262) stay empty: campaign-service links them before the ad groups and a
