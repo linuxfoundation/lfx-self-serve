@@ -2549,6 +2549,7 @@
               [campaignsPossiblyStale]="briefCampaignsStale()"
               [campaignsUnavailable]="briefCampaignsUnavailable()"
               [statusToggleEnabled]="briefCampaignsToggleEnabled()"
+              [linkedInTargetingEnabled]="briefCampaignsLinkedInTargetingEnabled() === true"
               (retryCampaigns)="retryBriefCampaigns()"
               [projectSlug]="activeFoundationSlug()"
               [briefId]="briefPersistence().briefId ?? ''"
