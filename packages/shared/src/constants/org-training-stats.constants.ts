@@ -7,10 +7,10 @@ import type { OrgTrainingStatDefinition, OrgTrainingStatKey, OrgTrainingStatTile
 // Overview tile all read their label, unit, window and tooltip definition from here, so one number carries one label
 // everywhere. Definitions: lfx-self-serve#4286.
 
-/** Caption and tooltip suffix of the roster stat for a company with no LF Education training program (no roster row). */
 /** Shown for a CDP learner with no name: the person key is never shown in its place. */
 export const ORG_TRAINING_NEUTRAL_LEARNER_LABEL = 'Learner';
 
+/** Caption and tooltip suffix of the roster stat for a company with no LF Education training program (no roster row). */
 export const ORG_TRAINING_NO_ROSTER_NOTE = 'No LF Education training program on record for this company';
 
 /** Caption and tooltip suffix of the outside-learners stat while a filter leaves it uncounted (a null count). */
