@@ -2148,6 +2148,13 @@ export interface RsvpCounts {
  * Calendar apps ask guests to answer again after such a change without telling LFX, so the stored answers are
  * kept but ignored once a reset covers their date.
  */
+/** A meeting's `response_resets` with the date a one-off meeting's answers are judged against (its own start). */
+export interface MeetingResponseResets {
+  resets: MeetingResponseReset[];
+  /** Set for a non-recurring meeting only; recurring meetings are judged per requested occurrence. */
+  oneOffOccurrenceId?: string;
+}
+
 export interface MeetingResponseReset {
   /** First date covered, as an occurrence id (Unix seconds; milliseconds are accepted) */
   from_occurrence_id: string;

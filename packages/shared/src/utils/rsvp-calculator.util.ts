@@ -359,6 +359,7 @@ export function getRegistrantAttendanceStatus(
   registrant: {
     rsvp?: { response_type?: string | null } | null;
     invite_accepted?: boolean | null;
+    previous_rsvp?: { response_type?: string | null } | null;
   },
   options?: { inviteResponsesEnabled?: boolean }
 ): RegistrantAttendanceStatus {
@@ -370,6 +371,9 @@ export function getRegistrantAttendanceStatus(
   if (options?.inviteResponsesEnabled === false) {
     return 'pending';
   }
+  // A schedule change made the answer stale, and the calendar answer it came with is just as old: the guest has to
+  // confirm again, so neither counts until they do.
+  if (getPreviousRsvpHint(registrant.previous_rsvp)) return 'pending';
   if (registrant.invite_accepted === true) return 'accepted';
   if (registrant.invite_accepted === false) return 'declined';
   return 'pending';

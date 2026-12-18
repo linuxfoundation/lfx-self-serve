@@ -48,7 +48,7 @@ import {
   isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
   mergeEndedMeetingHomeRows,
-  selectApplicableRsvp,
+  selectMeetingRsvp,
   sortPastMeetingsDescending,
   toPastMeetingHomeRow,
 } from '@lfx-one/shared/utils';
@@ -1071,7 +1071,7 @@ export class MeetingsHomeStore {
     const confirmed = this.currentRsvps(row.meeting, this.userService.confirmedMeetingRsvps(row.meeting.id));
     if (confirmed.length === 0) return row;
     // Confirmations go first so they win timestamp ties.
-    const rsvp = selectApplicableRsvp(row.occurrenceId, row.myRsvp ? [...confirmed, row.myRsvp] : confirmed);
+    const rsvp = selectMeetingRsvp(row.meeting, row.occurrenceId, row.myRsvp ? [...confirmed, row.myRsvp] : confirmed);
     return rsvp ? { ...row, myRsvp: rsvp } : row;
   }
 

@@ -6,6 +6,7 @@ import {
   HTTP_HEADERS,
   IMPORT_REGISTRANTS_MAX,
   MEETING_ROLLUP_QUERY_MAX_PROJECTS,
+  NO_RESPONSE_RESETS,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
   QUERY_SERVICE_MAX_PAGE_SIZE,
   QUERY_SERVICE_MAX_PAGES,
@@ -44,7 +45,7 @@ import {
   MeetingRollupFilterOptions,
   MeetingRollupFilters,
   MeetingRollupGroupOption,
-  MeetingResponseReset,
+  MeetingResponseResets,
   MeetingRsvp,
   PaginatedResponse,
   PastMeeting,
@@ -75,6 +76,8 @@ import {
   mapITXResponseToMeetingRsvp,
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
+  filterStaleRsvps,
+  resolveRsvpFreshnessOccurrenceId,
   selectApplicableRsvp,
   selectPrimaryPastMeetingSummary,
 } from '@lfx-one/shared/utils';
@@ -966,7 +969,8 @@ export class MeetingService {
         });
         return null;
       }),
-      occurrenceId ? this.getMeetingResponseResets(req, meetingUid) : Promise.resolve([]),
+      // A series view with no date is never judged; every other lookup is, including a one-off meeting's single date.
+      occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid) : Promise.resolve(NO_RESPONSE_RESETS),
     ]);
 
     if (rsvps === null) {
@@ -974,7 +978,7 @@ export class MeetingService {
     }
 
     const activeRsvps = filterRsvpsToActiveRegistrants(rsvps, registrants);
-    return attachRsvpsToRegistrants(registrants, activeRsvps, occurrenceId, allDatesOnly, responseResets);
+    return attachRsvpsToRegistrants(registrants, activeRsvps, occurrenceId, allDatesOnly, responseResets.resets, responseResets.oneOffOccurrenceId);
   }
 
   /**
@@ -2160,7 +2164,7 @@ export class MeetingService {
           meetingUid,
           registrants.map((r) => r.uid)
         ),
-        occurrenceId ? this.getMeetingResponseResets(req, meetingUid) : Promise.resolve([]),
+        occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid) : Promise.resolve(NO_RESPONSE_RESETS),
       ]);
       const requireAllDates = allDatesOnly && !occurrenceId;
       const userRsvps = ownRsvps.filter((rsvp) => !requireAllDates || rsvp.scope === 'all');
@@ -2172,7 +2176,7 @@ export class MeetingService {
       // resolver docs) — replacing the previous strict-equality match which
       // never fired for occurrence-scoped rows and the arbitrary
       // `userRsvps[0]` fallback which surfaced order-dependent wrong answers.
-      return selectApplicableRsvp(occurrenceId, userRsvps, responseResets);
+      return selectApplicableRsvp(occurrenceId, filterStaleRsvps(userRsvps, occurrenceId ?? responseResets.oneOffOccurrenceId, responseResets.resets));
     } catch (error) {
       logger.warning(req, 'get_meeting_rsvp_for_current_user', 'Failed to fetch user RSVP, returning null', {
         meeting_id: meetingUid,
@@ -3583,16 +3587,16 @@ export class MeetingService {
    * Reads the meeting's `response_resets` (schedule changes that invalidate earlier RSVPs). A failed
    * lookup yields none, so answers stay visible rather than disappearing on a transient error.
    */
-  private async getMeetingResponseResets(req: Request, meetingUid: string): Promise<MeetingResponseReset[]> {
+  private async getMeetingResponseResets(req: Request, meetingUid: string): Promise<MeetingResponseResets> {
     try {
       const meeting = await this.getMeetingById(req, meetingUid, 'v1_meeting', { access: false });
-      return meeting.response_resets ?? [];
+      return { resets: meeting.response_resets ?? [], oneOffOccurrenceId: meeting.recurrence ? undefined : resolveRsvpFreshnessOccurrenceId(meeting) };
     } catch (error) {
       logger.warning(req, 'get_meeting_response_resets', 'Failed to read response resets, treating RSVPs as current', {
         meeting_id: meetingUid,
         err: error,
       });
-      return [];
+      return NO_RESPONSE_RESETS;
     }
   }
 }

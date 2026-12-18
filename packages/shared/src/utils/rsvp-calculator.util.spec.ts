@@ -852,3 +852,16 @@ describe('response resets', () => {
     });
   });
 });
+
+describe('getRegistrantAttendanceStatus with a stale previous answer', () => {
+  const previous = { response_type: 'declined' };
+
+  it('is pending, not accepted, when the invite was accepted but the answer needs reconfirming', () => {
+    expect(getRegistrantAttendanceStatus({ rsvp: null, invite_accepted: true, previous_rsvp: previous })).toBe('pending');
+    expect(getRegistrantAttendanceStatus({ rsvp: null, invite_accepted: false, previous_rsvp: previous })).toBe('pending');
+  });
+
+  it('keeps the invite-based status when there is no previous answer', () => {
+    expect(getRegistrantAttendanceStatus({ rsvp: null, invite_accepted: true, previous_rsvp: null })).not.toBe('pending');
+  });
+});

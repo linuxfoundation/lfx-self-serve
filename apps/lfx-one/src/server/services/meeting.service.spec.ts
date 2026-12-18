@@ -55,6 +55,9 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   // Exercise the actual occurrence resolver with the real roster/page-walk path.
   selectApplicableRsvp: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).selectApplicableRsvp,
   selectPreviousRsvp: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).selectPreviousRsvp,
+  filterStaleRsvps: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).filterStaleRsvps,
+  // Real freshness id: a one-off meeting is judged against its own start.
+  resolveRsvpFreshnessOccurrenceId: (meeting: { start_time?: string }) => String(Date.parse(meeting.start_time ?? '')),
   // The real unit-normalising comparison: a registrant row and the client can hold the same occurrence in seconds vs milliseconds.
   isSameOccurrenceId: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).isSameOccurrenceId,
 }));
@@ -1156,9 +1159,10 @@ describe('MeetingService.getMeetingRegistrants', () => {
 
     const result = await service.getMeetingRegistrants(req, 'meeting-1', true);
 
-    // Exactly 2 proxyRequest calls total: one roster page, one RSVP page. Prior to the dedup fix,
-    // includeRsvp routed through getMeetingRsvps, which re-walked the roster a second time.
-    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    // 3 proxyRequest calls: one roster page, one RSVP page, and the meeting read that supplies its
+    // response resets. Prior to the dedup fix, includeRsvp routed through getMeetingRsvps, which
+    // re-walked the roster a second time.
+    expect(proxyRequest).toHaveBeenCalledTimes(3);
     expect(result).toHaveLength(2);
     expect((result[0] as any).rsvp).toBeTruthy();
     expect((result[1] as any).rsvp).toBeNull();
@@ -1741,7 +1745,8 @@ describe('MeetingService narrow join-page queries (#6978)', () => {
     proxyRequest.mockResolvedValue({ resources: [{ data: rsvp }] });
 
     expect((await service.getMeetingRsvpForCurrentUser(req, 'meeting-1'))?.id).toBe('rsvp-1');
-    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    // The viewer's own RSVP query, plus the meeting read that supplies its response resets.
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
     expect(proxyRequest.mock.calls[0][4]).toEqual({ type: 'v1_meeting_rsvp', tags: 'meeting_id:meeting-1', filters_or: ['registrant_id:reg-1'] });
   });
 });
