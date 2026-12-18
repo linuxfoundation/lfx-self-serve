@@ -316,9 +316,9 @@ export interface GoogleCopyWarningInput {
   headlines: readonly unknown[];
   descriptions: readonly unknown[];
   /**
-   * The ad's long headlines: the responsive display ad's one (#7399); left out for ads that take none. Judged only for
-   * clipped forms and job promises, and for length when `widths.longHeadline` is given, since a long headline stands in
-   * for the headlines rather than beside them.
+   * The ad's long headlines: the responsive display ad's one (#7399); left out for ads that take none. Judged for clipped
+   * forms and job promises, as a line a description must not repeat, and for length when `widths.longHeadline` is given;
+   * never paired with the headlines, which it stands in for.
    */
   longHeadlines?: readonly unknown[];
   /** Whether Google tries the headlines as alternatives for one slot (a responsive display ad, #7399) rather than showing several together. */

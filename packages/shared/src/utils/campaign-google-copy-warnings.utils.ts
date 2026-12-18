@@ -120,7 +120,7 @@ function firstMatch(line: string, patterns: readonly RegExp[]): string | null {
 
 /**
  * The reviewer's warnings on one Google ad's copy, in a fixed order: near-duplicate headline pairs, the event name in
- * more than one headline, a description that restates a headline, clipped forms, job or salary promises, and one count
+ * more than one headline, a description that restates a headline or the long headline, clipped forms, job or salary promises, and one count
  * of lines well under their limit. Empty when nothing needs a look. Pure, so the Implement tab and the tests read the
  * same rules.
  */
@@ -223,8 +223,9 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
 /**
  * The reviewer's warnings on a Display campaign's copy (#7399): each responsive display ad judged by
  * {@link googleCopyWarnings} on its headlines, its long headline and its descriptions, at the widths the caller's
- * catalogue gives. `ads` is what Create would send: the single Display ad, or each named ad group's ad while the
- * campaign is split. A named group's warnings start with its position and name, so two groups' copy can be told
+ * catalogue gives, with its headlines read as alternatives for one slot. A headlines or descriptions list over
+ * `maxCounts` is not judged, since Create refuses it. `ads` is what Create would send: the single Display ad, or each
+ * named ad group's ad while the campaign is split. A named group's warnings start with its position and name, so two groups' copy can be told
  * apart; the single ad's do not. An ad that is not an object has no copy and no warnings. Pure, like the rules.
  */
 export function googleDisplayCopyWarnings(input: GoogleDisplayCopyWarningInput): GoogleCopyWarning[] {

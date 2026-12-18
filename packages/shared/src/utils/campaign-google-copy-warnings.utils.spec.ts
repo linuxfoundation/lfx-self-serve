@@ -249,6 +249,8 @@ describe('googleDisplayCopyWarnings (#7399)', () => {
     const rules = judge([{ creative: { ...AD, headlines, longHeadline: 'Get hired' } }]).map((warning) => warning.rule);
     expect(rules).not.toContain('near-duplicate');
     expect(rules).toContain('job-promise');
+    const descriptions = Array.from({ length: 6 }, () => 'Hands-on workshops await you, with maintainers on hand to answer questions.');
+    expect(judge([{ creative: { ...AD, descriptions } }]).map((warning) => warning.rule)).not.toContain('restates-headline');
   });
 
   it("judges each named ad group's ad, its warnings led by its position and name", () => {
