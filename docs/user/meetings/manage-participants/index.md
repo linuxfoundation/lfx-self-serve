@@ -79,7 +79,7 @@ Marking a guest as a host is separate from being an organizer. Only organizers c
 
 The **Invited** card shows how many people are invited. When the meeting collects RSVPs, it also shows how many have accepted, for example "6 of 10 accepted". Hover over that line (or focus it with the keyboard) to see the full breakdown of accepted, declined, and awaiting a reply.
 
-On a meeting's join page, the **People Invited** card shows only how many people are invited until you open the guest list, with **Show Members**, the invited count, or **Invite people**. When the meeting collects RSVPs, it then shows how many replied **Yes**, **Maybe**, and **No**.
+On a meeting's join page, the **People Invited** card shows only how many people are invited until you open the guest list, with **Show Members**, the invited count, or **Invite people**. When the meeting collects RSVPs, it then shows how many replied **Yes**, **Maybe**, and **No**. For a recurring meeting, the guest list loads for the date you opened it on. If you close it and switch to another date, the card shows only the invited count again until you open the list on that date.
 
 On a phone, each guest's row shows their status as text: **Accepted**, **Declined**, **Invite declined** (they declined the calendar invitation without replying to the RSVP), **Maybe**, or **Pending**. A guest whose earlier answer no longer applies shows **Needs reconfirmation · previously Accepted** (or Declined, or Maybe). This happens after an organizer changes when the meeting happens, such as its start time, length, or repeat pattern, and sends updated invitations. Guests are asked to answer again, and until they do they are not counted as accepted or declined. Changing only the topic or agenda does not ask guests to answer again. A guest with no name on file appears as **Guest**.
 
@@ -145,7 +145,7 @@ Select the **×** next to the guest to remove them from the list. On a phone, op
 
 The redesigned Meetings view is in preview and isn't available to everyone yet. If you see it, organizers of an upcoming meeting can email its guests and resend invitations to many guests at once. Neither option appears for past meetings or for a cancelled date.
 
-In this preview, the guest list loads when you first open **Guests** in the meeting's details, not when you open the meeting. Before then, the page shows the invited total when available; select that total or **View guests** in the side card to open the list. The RSVP breakdown and guest avatars load after you open it. Switching back to **Agenda & Materials** and then **Guests** keeps the list and its filters for the same date.
+In this preview, the guest list loads when you first open **Guests** in the meeting's details, not when you open the meeting. Before then, the page shows the invited total when available; select that total or **View guests** in the side card to open the list. Invited guests who can't see the guest list still see the invited total in the side card, but can't select it to open the list. If you register for a meeting from its details, the total updates to include you within a moment. The RSVP breakdown and guest avatars load after you open it. Switching back to **Agenda & Materials** and then **Guests** keeps the list and its filters for the same date.
 
 Open them from:
 
