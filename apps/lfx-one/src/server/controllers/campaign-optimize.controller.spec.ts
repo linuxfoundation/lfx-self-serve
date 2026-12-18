@@ -110,7 +110,7 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
 
       await controller.getPlatformAudience(buildReq({ query: { project: ' tlf ', window: 'today' } }), res, next, platform);
 
-      expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', platform, 'today');
+      expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', platform, 'today', undefined);
       expect(res.json).toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
     }
@@ -121,10 +121,28 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
 
     await controller.getPlatformAudience(buildReq({}), res, next, 'reddit-ads');
 
-    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined);
+    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined, undefined);
     expect(next).not.toHaveBeenCalled();
     // Ungated: the optimize-reads flag is not even consulted for an audience read.
     expect(isServerFeatureEnabled).not.toHaveBeenCalledWith(ServerFeatureFlag.CampaignServiceOptimizeReads);
+  });
+
+  it("passes Reddit's checked dimensions through (#866, #879)", async () => {
+    getPlatformAudience.mockResolvedValue({ window: 'last_30_days', buckets: [], bucket_count: 0 });
+
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions: ['placement', 'dma'] } }), res, next, 'reddit-ads');
+
+    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined, ['placement', 'dma']);
+  });
+
+  it.each([
+    ['an unknown Reddit breakdown', 'reddit-ads', 'age'],
+    ['dimensions on a platform without them', 'meta-ads', 'placement'],
+  ] as const)('refuses %s', async (_name, platform, dimensions) => {
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions } }), res, next, platform);
+
+    expectFieldError(next, 'dimensions');
+    expect(getPlatformAudience).not.toHaveBeenCalled();
   });
 
   it.each(['yesterday', 'last_14_days'])('refuses a window Reddit does not serve (%s)', async (window) => {
@@ -146,7 +164,7 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
 
     await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', window: 'this_month' } }), res, next, 'linkedin-ads');
 
-    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'linkedin-ads', 'this_month');
+    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'linkedin-ads', 'this_month', undefined);
   });
 
   it('refuses a window the platform does not serve (X caps at 7 days)', async () => {

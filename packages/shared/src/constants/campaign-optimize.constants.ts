@@ -17,6 +17,8 @@ import type {
   PlatformAudiencePanelPlatform,
   PlatformAudiencePlatformOption,
   PlatformAudienceWindowOption,
+  RedditAudienceBreakdownOption,
+  RedditAudienceDimension,
   RedditKeywordsWindow,
   RedditKeywordsWindowOption,
 } from '../interfaces/campaign-optimize.interface';
@@ -45,6 +47,39 @@ export const TWITTER_AUDIENCE_WINDOWS = ['today', 'yesterday', 'last_7_days'] as
  * as Microsoft's: `yesterday` and `last_14_days` are not available on Reddit.
  */
 export const REDDIT_AUDIENCE_WINDOWS = MICROSOFT_KEYWORDS_WINDOWS;
+
+/** Every breakdown campaign-service's Reddit audience read accepts in `dimensions` (#866, #879). */
+export const REDDIT_AUDIENCE_DIMENSIONS: readonly RedditAudienceDimension[] = [
+  'gender',
+  'country',
+  'community',
+  'placement',
+  'region',
+  'dma',
+  'interest',
+  'date',
+];
+
+/** How many breakdowns one Reddit audience read may name (campaign-service's `MaxLength(3)`). */
+export const REDDIT_AUDIENCE_MAX_DIMENSIONS = 3;
+
+/**
+ * The breakdown sets the Reddit audience panel offers, each one read. The first is campaign-service's default and sends
+ * no `dimensions`. The others need its `REDDIT_AUDIENCE_EXTRA_DIMENSIONS_ENABLED` (#866) or, for the daily trend,
+ * `REDDIT_AUDIENCE_DATE_DIMENSION_ENABLED` (#879); where one is off the panel says the read is not enabled.
+ */
+export const REDDIT_AUDIENCE_BREAKDOWN_OPTIONS: readonly RedditAudienceBreakdownOption[] = [
+  { value: 'audience', label: 'Gender, country, community', dimensions: [] },
+  { value: 'location', label: 'Placement, region, DMA', dimensions: ['placement', 'region', 'dma'] },
+  { value: 'interest', label: 'Interests', dimensions: ['interest'] },
+  { value: 'trend', label: 'Daily trend', dimensions: ['date'] },
+];
+
+/** Reddit's PLACEMENT values in words (#866); any other value is shown as Reddit sent it. */
+export const REDDIT_AUDIENCE_PLACEMENT_LABELS: Readonly<Record<string, string>> = {
+  FEED: 'Feed',
+  COMMENTS_PAGE: 'Comments page',
+};
 
 /**
  * The reporting windows the LinkedIn audience read accepts (`linkedInAudienceWindowEnum`,
@@ -802,7 +837,16 @@ export const PLATFORM_AUDIENCE_SECTION_TITLES: Readonly<Record<PlatformAudienceP
   'meta-ads': { age_gender: 'Age and gender', placement: 'Placement' },
   'linkedin-ads': { job_function: 'Job function', seniority: 'Seniority', industry: 'Industry', company_size: 'Company size', country: 'Country' },
   'microsoft-ads': { age_gender: 'Age and gender' },
-  'reddit-ads': { gender: 'Gender', country: 'Country', community: 'Community (subreddit)' },
+  'reddit-ads': {
+    gender: 'Gender',
+    country: 'Country',
+    community: 'Community (subreddit)',
+    placement: 'Placement',
+    region: 'Region',
+    dma: 'DMA (designated market area)',
+    interest: 'Interest',
+    date: 'Daily trend (UTC days with delivery)',
+  },
   'twitter-ads': { age: 'Age', gender: 'Gender', platform: 'Device platform' },
 };
 

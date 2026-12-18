@@ -91,6 +91,17 @@ describe('CampaignOptimizeService.getPlatformAudience', () => {
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET', { window: 'today' });
   });
 
+  it("sends Reddit's dimensions as a repeated QUERY parameter beside the window (#866, #879)", async () => {
+    proxyRequest.mockResolvedValueOnce({ window: 'last_7_days', buckets: [], bucket_count: 0 });
+
+    await new CampaignOptimizeService().getPlatformAudience(req, 'tlf', 'reddit-ads', 'last_7_days', ['placement', 'region', 'dma']);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/tlf/reddit-ads/audience', 'GET', {
+      window: 'last_7_days',
+      dimensions: ['placement', 'region', 'dma'],
+    });
+  });
+
   it('encodes the project and sends no window when none is named', async () => {
     proxyRequest.mockResolvedValueOnce({ window: 'last_30_days', buckets: [], bucket_count: 0 });
 

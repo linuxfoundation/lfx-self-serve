@@ -94,18 +94,35 @@ export interface CampaignServiceMicrosoftAdsAudience {
   data_incomplete: boolean;
 }
 
+/**
+ * A Reddit audience breakdown campaign-service reads (`dimensions`): gender, country and community by default;
+ * placement, region, dma and interest behind its `REDDIT_AUDIENCE_EXTRA_DIMENSIONS_ENABLED` (#866); and date, a daily
+ * trend, behind `REDDIT_AUDIENCE_DATE_DIMENSION_ENABLED` (#879). A switched-off one is refused with a 400.
+ */
+export type RedditAudienceDimension = 'gender' | 'country' | 'community' | 'placement' | 'region' | 'dma' | 'interest' | 'date';
+
+/** One set of Reddit breakdowns the audience panel reads together (at most 3, campaign-service's cap). */
+export interface RedditAudienceBreakdownOption {
+  value: string;
+  label: string;
+  /** The `dimensions` to send; empty sends none, so campaign-service reads its default three. */
+  dimensions: readonly RedditAudienceDimension[];
+}
+
 /** One Reddit audience bucket (`reddit-ads-audience-bucket`, campaign-service #306). No age dimension: Reddit has none. */
 export interface CampaignServiceRedditAdsAudienceBucket {
-  dimension: 'gender' | 'country' | 'community';
-  /** ABSENT when Reddit reported an explicit null: unattributed traffic, not a read failure. */
+  dimension: RedditAudienceDimension;
+  /** ABSENT when Reddit reported an explicit null: unattributed traffic, not a read failure. Never absent for date. */
   value?: string;
+  /** Date buckets only (#879): the UTC day, `YYYY-MM-DD`. Date buckets arrive oldest first, and a day with no delivery is absent. */
+  date?: string;
   impressions: number;
   clicks: number;
   cost_micros: number;
   ctr: number;
 }
 
-/** `reddit-ads-audience`: all three breakdowns, or a 503. Spend is in the account's own (unreported) currency. */
+/** `reddit-ads-audience`: every requested breakdown, or a 503. Spend is in the account's own (unreported) currency. */
 export interface CampaignServiceRedditAdsAudience {
   window: RedditAudienceWindow;
   buckets: CampaignServiceRedditAdsAudienceBucket[];

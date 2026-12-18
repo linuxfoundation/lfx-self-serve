@@ -1030,6 +1030,9 @@ export const LINKEDIN_CREATIVE_HOLD_REASON_LABELS: Readonly<Record<string, strin
 /** How many reasons the LinkedIn review badge names before it says how many more there are. */
 export const LINKEDIN_CREATIVE_REVIEW_MAX_REASONS = 5;
 
+/** How many reasons the Reddit ad review badge names before it says how many more there are (#862). */
+export const REDDIT_AD_REVIEW_MAX_REASONS = 5;
+
 /** The field a LinkedIn carousel card list refusal names (campaign-service#665). */
 export const LINKEDIN_CAROUSEL_CARDS_FIELD = 'linkedInConfig.carouselCards';
 

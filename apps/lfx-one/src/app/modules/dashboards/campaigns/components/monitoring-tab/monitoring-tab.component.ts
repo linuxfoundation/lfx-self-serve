@@ -50,6 +50,7 @@ import {
   linkedInRowLeads,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
+  redditAdReviewBadge,
 } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -78,6 +79,7 @@ import type {
   KeywordTotalsView,
   LinkedInAccount,
   LinkedInCampaignMetrics,
+  LinkedInCreativeReviewBadge,
   LinkedInCreativeReviewTone,
   LinkedInMonitorResponse,
   LinkedInPacingLabel,
@@ -1278,7 +1280,10 @@ export class MonitoringTabComponent implements OnInit {
       const currency = this.namedCurrencyFormat(data.currency) ?? this.standardFormats.currency;
       // A connection's amounts are in its billing currency: with none named, its CPC/CPM are dashes.
       const rate = this.redditAmountsInAccountCurrency() ? this.namedCurrencyFormat(data.currency) : currency;
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate });
+      // Reddit's ad review (#862) as a badge under the campaign name; nothing when campaign-service did not read it.
+      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate }, (camp) => ({
+        reviewBadge: this.withReviewBadgeClass(redditAdReviewBadge(camp.adReview)),
+      }));
     });
   }
 
@@ -2426,11 +2431,15 @@ export class MonitoringTabComponent implements OnInit {
 
   /** A LinkedIn row's ad review badge (#874), with its classes; null when the review is absent or flags nothing. */
   private linkedInReviewBadge(camp: LinkedInCampaignMetrics): AccountMonitorCampaignRowView['reviewBadge'] {
-    const badge = linkedInCreativeReviewBadge(camp.creativeReview);
-    return badge ? { ...badge, className: this.linkedInReviewBadgeClass(badge.tone) } : null;
+    return this.withReviewBadgeClass(linkedInCreativeReviewBadge(camp.creativeReview));
   }
 
-  private linkedInReviewBadgeClass(tone: LinkedInCreativeReviewTone): string {
+  /** A LinkedIn (#874) or Reddit (#862) review badge with its classes; null stays null. */
+  private withReviewBadgeClass(badge: LinkedInCreativeReviewBadge | null): AccountMonitorCampaignRowView['reviewBadge'] {
+    return badge ? { ...badge, className: this.reviewBadgeClass(badge.tone) } : null;
+  }
+
+  private reviewBadgeClass(tone: LinkedInCreativeReviewTone): string {
     const base = 'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium';
     switch (tone) {
       case 'danger':
