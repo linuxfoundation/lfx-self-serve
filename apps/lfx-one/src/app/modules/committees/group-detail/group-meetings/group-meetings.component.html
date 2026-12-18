@@ -139,8 +139,9 @@
       [value]="store.filters().meetingType ?? ''"
       (valueChange)="onType($event)"
       data-testid="group-meetings-filter-type">
-      @for (option of meetingTypeOptions; track option.value) {
-        <lfx-ui-option [value]="option.value ?? ''" [label]="option.label" />
+      <lfx-ui-option value="" label="All Types" />
+      @for (option of typeOptions; track option.value) {
+        <lfx-ui-option [value]="option.value" [label]="option.label" />
       }
     </lfx-ui-select>
   </div>

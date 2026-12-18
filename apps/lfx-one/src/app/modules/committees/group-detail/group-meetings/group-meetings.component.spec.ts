@@ -160,4 +160,16 @@ describe('GroupMeetingsComponent', () => {
     expect(store['setTab']).toHaveBeenCalledWith('past');
     expect(store['setFilters']).toHaveBeenCalledWith({ ...MEETINGS_HOME_DEFAULT_FILTERS, meetingType: 'Board' });
   });
+
+  it('filters by the API casing of a meeting type and names it on the chip', async () => {
+    const fixture = await render({ filters: { ...MEETINGS_HOME_DEFAULT_FILTERS, meetingType: 'Board' } });
+    const component = fixture.componentInstance as unknown as { onType(type: string): void; typeOptions: { value: string }[] };
+
+    expect(component.typeOptions.map((option) => option.value)).toContain('Board');
+    component.onType('Board');
+
+    expect(store['setFilters']).toHaveBeenCalledWith({ ...MEETINGS_HOME_DEFAULT_FILTERS, meetingType: 'Board' });
+    expect(fixture.nativeElement.textContent).toContain('Type:');
+    expect(fixture.nativeElement.textContent).toContain('Board');
+  });
 });

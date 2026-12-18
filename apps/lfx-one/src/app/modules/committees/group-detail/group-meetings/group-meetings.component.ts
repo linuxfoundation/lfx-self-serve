@@ -4,7 +4,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, ElementRef, inject, Injector, PLATFORM_ID, Signal, signal, viewChild, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { GROUP_MEETING_TIME_OPTIONS, GROUP_MEETING_VIEWS, MEETING_TYPE_CONFIGS } from '@lfx-one/shared/constants';
+import { GROUP_MEETING_TIME_OPTIONS, GROUP_MEETING_VIEWS, MEETING_TYPE_OPTIONS } from '@lfx-one/shared/constants';
 import { Committee, GroupListFilterChip, TimeFilter } from '@lfx-one/shared/interfaces';
 import { FullCalendarComponent } from '@app/shared/components/fullcalendar/fullcalendar.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -73,6 +73,8 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
 
   protected readonly views = GROUP_MEETING_VIEWS;
   protected readonly timeOptions = GROUP_MEETING_TIME_OPTIONS;
+  // The API's own casing (`Board`): past pages filter on the exact value.
+  protected readonly typeOptions = MEETING_TYPE_OPTIONS;
   protected readonly skeletonRows = [0, 1, 2, 3];
   protected readonly chips: Signal<GroupListFilterChip[]> = this.initChips();
   protected readonly tabEmpty: Signal<boolean> = computed(
@@ -143,7 +145,7 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
     return computed(() => {
       const chips: GroupListFilterChip[] = [];
       const type = this.store.filters().meetingType;
-      if (type) chips.push({ key: 'meetingType', prefix: 'Type:', label: MEETING_TYPE_CONFIGS[type]?.label ?? type });
+      if (type) chips.push({ key: 'meetingType', prefix: 'Type:', label: MEETING_TYPE_OPTIONS.find((option) => option.value === type)?.label ?? type });
       if (this.store.tab() === 'past') chips.push({ key: 'time', prefix: 'Time:', label: 'Past' });
       return chips;
     });
