@@ -5,7 +5,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, NavigationStart, Router } from '@angular/router';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
-import type { Committee, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
+import type { Committee, GroupDetailTypeBadge, Survey, UiTabItem } from '@lfx-one/shared/interfaces';
 import { CommitteeJoinApplicationSessionService } from '@services/committee-join-application-session.service';
 import { CommitteeService } from '@services/committee.service';
 import { DocumentService } from '@services/document.service';
@@ -42,6 +42,9 @@ interface GroupDetailState {
   createVote: () => void;
   createSurvey: () => void;
   addDocument: (mode: 'file' | 'link') => void;
+  deleteSurvey: (survey: Survey) => void;
+  deletingSurvey: () => boolean;
+  shownSurveys: () => Survey[];
 }
 
 /** State-only: builds the page in an injection context, without rendering the v1 tabs it embeds. */
@@ -54,6 +57,8 @@ describe('GroupDetailComponent', () => {
   let probeCommittee: ReturnType<typeof vi.fn>;
   let openDialog: ReturnType<typeof vi.fn>;
   let paramMap: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+  let getSurveys: ReturnType<typeof vi.fn>;
+  let deleteSurvey: ReturnType<typeof vi.fn>;
 
   const base = {
     uid: 'group-1',
@@ -81,6 +86,8 @@ describe('GroupDetailComponent', () => {
     probeCommittee = vi.fn(() => of({ ...current, writer: true, project_uid: 'project-1' }));
     openDialog = vi.fn(() => null);
     paramMap = new BehaviorSubject(convertToParamMap({ id: 'group-1' }));
+    getSurveys = vi.fn(() => of([]));
+    deleteSurvey = vi.fn(() => of(undefined));
 
     TestBed.configureTestingModule({
       providers: [
@@ -132,7 +139,7 @@ describe('GroupDetailComponent', () => {
             hasVotesAwaitingInvitationCount: vi.fn(() => false),
           },
         },
-        { provide: SurveyService, useValue: { getSurveysByCommittee: vi.fn(() => of([])) } },
+        { provide: SurveyService, useValue: { getSurveysByCommittee: getSurveys, deleteSurvey } },
         { provide: DocumentService, useValue: { getCommitteeDocumentCount: vi.fn(() => of(3)) } },
         { provide: MessageService, useValue: { add: vi.fn(), clear: vi.fn() } },
         { provide: DialogService, useValue: { open: openDialog } },
@@ -251,6 +258,35 @@ describe('GroupDetailComponent', () => {
     result.next();
 
     expect(navigate).toHaveBeenCalled();
+  });
+
+  it('deletes a draft survey at page level, reloads the list once and hides the draft while the index catches up', () => {
+    const page = state(create({ writer: true }));
+    const loads = getSurveys.mock.calls.length;
+
+    // The index can still return the deleted draft on the reload.
+    getSurveys.mockReturnValue(of([{ uid: 'survey-1' }, { uid: 'survey-2' }]));
+    page.deleteSurvey({ uid: 'survey-1' } as Survey);
+    TestBed.tick();
+
+    expect(deleteSurvey).toHaveBeenCalledWith('survey-1');
+    expect(page.shownSurveys().map((survey) => survey.uid)).toEqual(['survey-2']);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Survey deleted' }));
+    expect(getSurveys.mock.calls.length).toBe(loads + 1);
+    expect(page.deletingSurvey()).toBe(false);
+  });
+
+  it('keeps the surveys list and reports a failed survey delete', () => {
+    deleteSurvey.mockReturnValue(throwError(() => new Error('failed')));
+    const page = state(create({ writer: true }));
+    const loads = getSurveys.mock.calls.length;
+
+    page.deleteSurvey({ uid: 'survey-1' } as Survey);
+    TestBed.tick();
+
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error', message: 'Unable to Delete' }));
+    expect(getSurveys.mock.calls.length).toBe(loads);
+    expect(page.deletingSurvey()).toBe(false);
   });
 
   it('re-checks write access before opening a create flow for the group', () => {
