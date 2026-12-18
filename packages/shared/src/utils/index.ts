@@ -348,6 +348,7 @@ export * from './campaign-google-copy-rules.utils';
 export * from './campaign-google-copy-warnings.utils';
 export * from './campaign-social-copy-check.utils';
 export * from './campaign-google-extensions.utils';
+export * from './campaign-google-lead-form.utils';
 export * from './travel-fund-profile.utils';
 export * from './formation-companies.utils';
 export * from './create-picker.utils';
