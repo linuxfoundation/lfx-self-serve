@@ -155,6 +155,7 @@ import {
   googlePriceExtensionRefusal,
   googlePromotionRefusal,
 } from '@lfx-one/shared/utils/campaign-google-assets.utils';
+import { googleLeadFormRefusal, normalizeGoogleLeadForm } from '@lfx-one/shared/utils/campaign-google-lead-form.utils';
 
 import { NextFunction, Request, Response } from 'express';
 
@@ -183,6 +184,7 @@ import type {
   CampaignProximityTarget,
   CampaignSendWorkflowRequest,
   CampaignCallExtension,
+  CampaignGoogleLeadForm,
   CampaignPriceExtension,
   CampaignPromotion,
   CampaignSitelink,
@@ -302,6 +304,7 @@ import {
   GOOGLE_ADS_MAX_SNIPPET_VALUES,
   GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS,
   GOOGLE_ADS_MAX_CALL_EXTENSIONS,
+  GOOGLE_ADS_MAX_LEAD_FORMS,
   GOOGLE_ADS_MAX_PRICE_EXTENSIONS,
   GOOGLE_ADS_MAX_PROMOTIONS,
   GOOGLE_ADS_MICROS_PER_UNIT,
@@ -2748,6 +2751,16 @@ export class CampaignController {
             shapeMessage: 'Google Ads price extensions must be a list of objects with text fields and a list of rows whose amounts are numbers.',
             isShape: (entry) => this.isPriceExtensionShape(entry),
             entryRefusal: (raw) => this.firstAssetRefusal(this.googlePriceExtensionList(raw), (price) => googlePriceExtensionRefusal(price)),
+          }) ??
+          // The lead form (#7420), last, as `validateAssetPlan` runs `validateLeadFormExtensions` after the
+          // prices. One per campaign (`GOOGLE_ADS_MAX_LEAD_FORMS`), Search only, rules in `campaign-google-lead-form.utils`.
+          this.googleAssetListRefusal(body?.leadForms, googleChannel, {
+            plural: 'lead forms',
+            singular: 'lead form',
+            max: GOOGLE_ADS_MAX_LEAD_FORMS,
+            shapeMessage: 'Google Ads lead forms must be a list of objects whose fields are text and whose questions are a list of text.',
+            isShape: (entry) => this.isLeadFormShape(entry),
+            entryRefusal: (raw) => this.firstAssetRefusal(this.googleLeadFormList(raw), (form) => googleLeadFormRefusal(form)),
           });
         if (assetRefusal) {
           next(ServiceValidationError.forField(assetRefusal.field, assetRefusal.message, { operation: 'campaign_create', service: 'campaign_controller' }));
@@ -9832,7 +9845,7 @@ export class CampaignController {
     raw: unknown,
     channel: unknown,
     spec: {
-      plural: 'call extensions' | 'promotions' | 'price extensions';
+      plural: 'call extensions' | 'promotions' | 'price extensions' | 'lead forms';
       singular: string;
       max: number;
       shapeMessage: string;
@@ -9841,7 +9854,9 @@ export class CampaignController {
     }
   ): { field: string; message: string } | null {
     if (raw === undefined || raw === null) return null;
-    const field = ({ 'call extensions': 'callExtensions', promotions: 'promotions', 'price extensions': 'prices' } as const)[spec.plural];
+    const field = ({ 'call extensions': 'callExtensions', promotions: 'promotions', 'price extensions': 'prices', 'lead forms': 'leadForms' } as const)[
+      spec.plural
+    ];
     if (!Array.isArray(raw) || !raw.every((entry) => spec.isShape(entry))) return { field, message: spec.shapeMessage };
     if (raw.length === 0 || typeof channel !== 'string') return null;
     if (!(GOOGLE_CHANNELS_WITH_AD_EXTENSIONS as readonly string[]).includes(channel)) {
@@ -9883,14 +9898,17 @@ export class CampaignController {
     callExtensions?: CampaignCallExtension[];
     promotions?: CampaignPromotion[];
     prices?: CampaignPriceExtension[];
+    leadForms?: CampaignGoogleLeadForm[];
   } {
     const callExtensions = this.googleCallExtensionList(body?.callExtensions);
     const promotions = this.googlePromotionList(body?.promotions);
     const prices = this.googlePriceExtensionList(body?.prices);
+    const leadForms = this.googleLeadFormList(body?.leadForms);
     return {
       ...(callExtensions.length > 0 ? { callExtensions } : {}),
       ...(promotions.length > 0 ? { promotions } : {}),
       ...(prices.length > 0 ? { prices } : {}),
+      ...(leadForms.length > 0 ? { leadForms } : {}),
     };
   }
 
@@ -10017,6 +10035,53 @@ export class CampaignController {
           };
         }),
       };
+    });
+  }
+
+  /** A lead form's text fields, plus `fields` as absent, null or a list of text (#7420). */
+  private isLeadFormShape(entry: unknown): boolean {
+    const text = [
+      'businessName',
+      'headline',
+      'description',
+      'callToActionType',
+      'callToActionDescription',
+      'privacyPolicyUrl',
+      'postSubmitHeadline',
+      'postSubmitDescription',
+      'postSubmitCallToActionType',
+      'desiredIntent',
+      'customDisclosure',
+    ];
+    if (!this.isAssetEntryShape(entry, text)) return false;
+    const fields = (entry as Record<string, unknown> | null)?.['fields'];
+    return fields === undefined || fields === null || (Array.isArray(fields) && fields.every((field) => typeof field === 'string'));
+  }
+
+  /**
+   * The lead form list as judged and dispatched: each text decoded and trimmed as Go does, then
+   * {@link normalizeGoogleLeadForm} (blank optional fields omitted, the question list kept in order with
+   * its blanks so they are refused by name). The privacy policy URL is NOT tagged, as upstream leaves it.
+   */
+  private googleLeadFormList(raw: unknown): CampaignGoogleLeadForm[] {
+    if (!Array.isArray(raw)) return [];
+    return raw.map((entry) => {
+      const fields = (entry ?? {}) as Record<string, unknown>;
+      const questions = Array.isArray(fields['fields']) ? (fields['fields'] as unknown[]) : [];
+      return normalizeGoogleLeadForm({
+        businessName: this.assetText(fields, 'businessName'),
+        headline: this.assetText(fields, 'headline'),
+        description: this.assetText(fields, 'description'),
+        callToActionType: this.assetText(fields, 'callToActionType'),
+        callToActionDescription: this.assetText(fields, 'callToActionDescription'),
+        privacyPolicyUrl: this.assetText(fields, 'privacyPolicyUrl'),
+        fields: questions.map((question) => (typeof question === 'string' ? googleAdsDecodedText(question) : '')),
+        postSubmitHeadline: this.assetText(fields, 'postSubmitHeadline'),
+        postSubmitDescription: this.assetText(fields, 'postSubmitDescription'),
+        postSubmitCallToActionType: this.assetText(fields, 'postSubmitCallToActionType'),
+        desiredIntent: this.assetText(fields, 'desiredIntent'),
+        customDisclosure: this.assetText(fields, 'customDisclosure'),
+      });
     });
   }
 
@@ -10171,6 +10236,23 @@ export class CampaignController {
         ],
       ],
       ['prices', ['type', 'priceQualifier', 'languageCode', 'offerings']],
+      [
+        'leadForms',
+        [
+          'businessName',
+          'headline',
+          'description',
+          'callToActionType',
+          'callToActionDescription',
+          'privacyPolicyUrl',
+          'fields',
+          'postSubmitHeadline',
+          'postSubmitDescription',
+          'postSubmitCallToActionType',
+          'desiredIntent',
+          'customDisclosure',
+        ],
+      ],
       ['adSchedules', ['dayOfWeek']],
       ['deviceBidModifiers', ['device']],
       ['additionalSearchAds', ['headlines', 'descriptions', 'path1', 'path2']],
@@ -10187,7 +10269,7 @@ export class CampaignController {
         if (!entry || typeof entry !== 'object') continue;
         for (const name of names) {
           const value = (entry as Record<string, unknown>)[name];
-          const max = name === 'finalUrl' ? GOOGLE_ADS_MAX_FINAL_URL_BYTES : MAX_GOOGLE_CREATIVE_FIELD_LENGTH;
+          const max = name === 'finalUrl' || name === 'privacyPolicyUrl' ? GOOGLE_ADS_MAX_FINAL_URL_BYTES : MAX_GOOGLE_CREATIVE_FIELD_LENGTH;
           // A nested list is bounded on both axes, as the top-level loop bounds a list of strings:
           // its length first, then each string in it. Measured with the same `max` as a plain field,
           // so one named field cannot be bounded two different ways depending on how it is shaped.

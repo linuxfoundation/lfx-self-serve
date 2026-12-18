@@ -10451,6 +10451,36 @@ describe('CampaignController.createCampaign cutover', () => {
     offerings: [priceRow('Standard'), priceRow('Student'), priceRow('Virtual')],
     ...overrides,
   });
+  const leadForm = (overrides: Record<string, unknown> = {}) => ({
+    businessName: 'Linux Foundation',
+    headline: 'Join the event',
+    description: 'Get the schedule and updates.',
+    callToActionType: 'SIGN_UP',
+    callToActionDescription: 'Get event updates',
+    privacyPolicyUrl: 'https://events.example.org/privacy',
+    fields: ['FULL_NAME', 'EMAIL'],
+    ...overrides,
+  });
+
+  it('dispatches a Search lead form under leadForms, trimmed, its blank optionals omitted and its privacy URL untagged (#7420)', async () => {
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000b4', error: null });
+
+    await controller.createCampaign(
+      buildReq(
+        googleBody({ leadForms: [leadForm({ headline: ' Join the event ', fields: [' EMAIL '], postSubmitHeadline: '', desiredIntent: 'HIGH_INTENT' })] }),
+        {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }
+      ),
+      res,
+      next
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    const config = envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+    expect(config['leadForms']).toEqual([leadForm({ fields: ['EMAIL'], desiredIntent: 'HIGH_INTENT' })]);
+  });
 
   it("dispatches all three lists under campaign-service's own keys, normalised the way upstream normalises them", async () => {
     createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000b1', error: null });
@@ -10559,6 +10589,7 @@ describe('CampaignController.createCampaign cutover', () => {
     ['callExtensions', 20, (i: number) => call(`+1 415 555 01${String(i).padStart(2, '0')}`), 'call extensions'],
     ['promotions', 20, (i: number) => promotion(`Pass ${i}`), 'promotions'],
     ['prices', 10, () => priceTable(), 'price extensions'],
+    ['leadForms', 1, () => leadForm(), 'lead forms'],
   ])('dispatches %s at the cap and refuses one more on the RAW count, before any entry is read', async (field, max, make, noun) => {
     createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000b3', error: null });
     const atCap = Array.from({ length: max }, (_, i) => (make as (i: number) => unknown)(i));
@@ -10579,6 +10610,7 @@ describe('CampaignController.createCampaign cutover', () => {
     ['callExtensions', [call()], 'call extensions'],
     ['promotions', [promotion()], 'promotions'],
     ['prices', [priceTable()], 'price extensions'],
+    ['leadForms', [leadForm()], 'lead forms'],
   ])('refuses %s on a non-Search channel by name, because upstream refuses the whole create there', async (field, list, noun) => {
     await controller.createCampaign(buildReq(googleBody({ campaignTypes: ['demand-gen'], [field]: list }), { project: 'tlf', brief_id: 'b-1' }), res, next);
 
@@ -10593,6 +10625,7 @@ describe('CampaignController.createCampaign cutover', () => {
     ['a promotion discount sent as text, which the Go decode refuses', { promotions: [promotion('Passes', { discountPercent: '25' })] }, 'promotions'],
     ['a price table whose rows are not a list', { prices: [priceTable({ offerings: priceRow('A') })] }, 'prices'],
     ['a price row amount sent as text', { prices: [priceTable({ offerings: [priceRow('A', { amount: '499' }), priceRow('B'), priceRow('C')] })] }, 'prices'],
+    ['lead form questions that are not text', { leadForms: [leadForm({ fields: [1] })] }, 'leadForms'],
   ])('refuses %s by shape rather than coercing it', async (_label, overrides, field) => {
     await controller.createCampaign(buildReq(googleBody(overrides), { project: 'tlf', brief_id: 'b-1' }), res, next);
 
@@ -10619,6 +10652,7 @@ describe('CampaignController.createCampaign cutover', () => {
     ],
     ['a two-row price table', { prices: [priceTable({ offerings: [priceRow('A'), priceRow('B')] })] }, 'prices', 'price extension 1: It has 2 rows'],
     ['a price table with no language', { prices: [priceTable({ languageCode: '  ' })] }, 'prices', 'no language code'],
+    ['a lead form with no privacy policy', { leadForms: [leadForm({ privacyPolicyUrl: ' ' })] }, 'leadForms', 'lead form 1: Enter the privacy policy URL'],
   ])('names %s instead of letting Google refuse it opaquely', async (_label, overrides, field, expected) => {
     await controller.createCampaign(buildReq(googleBody(overrides), { project: 'tlf', brief_id: 'b-1' }), res, next);
 
