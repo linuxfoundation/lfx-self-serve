@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DialogRef } from '@angular/cdk/dialog';
+import { CdkMenuTrigger } from '@angular/cdk/menu';
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
@@ -14,9 +15,17 @@ import {
   GROUP_DETAIL_INFO_DRAWER_WIDTH,
   GROUP_DETAIL_TABS,
   IMPERSONATION_BANNER_HEIGHT_PX,
+  VOTE_METHOD_OPTIONS,
 } from '@lfx-one/shared/constants';
+import { PollType } from '@lfx-one/shared/enums';
 import { Committee, CommitteeMember, CommitteeTab, EditChairsDialogResult, GroupDetailTypeBadge, Survey, UiTabItem } from '@lfx-one/shared/interfaces';
-import { buildCommitteeCreateQueryParams, canManageCommitteeMembers, committeeRouteIdMatches, getGroupBehavioralClass } from '@lfx-one/shared/utils';
+import {
+  buildCommitteeCreateQueryParams,
+  canManageCommitteeMembers,
+  committeeRouteIdMatches,
+  getGroupBehavioralClass,
+  voteMethodCreateLabel,
+} from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { DocumentFormComponent } from '@components/document-form/document-form.component';
 import { InvitationSubtextPipe } from '@pipes/invitation-subtext.pipe';
@@ -71,6 +80,7 @@ import { waitForMemberCount } from '../utils/committee-member-poll.util';
 @Component({
   selector: 'lfx-group-detail',
   imports: [
+    CdkMenuTrigger,
     NgTemplateOutlet,
     RouteLoadingComponent,
     ToastMessageComponent,
@@ -166,6 +176,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     const deleted = this.deletedSurveyUids();
     return deleted.size ? this.surveys().filter((survey) => !deleted.has(survey.uid)) : this.surveys();
   });
+  /** The Add menu's Create Vote submenu: the same methods, in the same order, as the Votes tab's Create Vote menu. */
+  protected readonly voteMethods = VOTE_METHOD_OPTIONS.map((option) => ({ ...option, label: voteMethodCreateLabel(option) }));
   /** The route's group id; the loaded group lags it on a switch, so Add/Create checks against it. */
   private readonly routeId: Signal<string | null> = toSignal(this.pageRoute.paramMap.pipe(map((params) => params.get('id'))), {
     initialValue: this.pageRoute.snapshot?.paramMap.get('id') ?? null,
@@ -372,10 +384,10 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     );
   }
 
-  protected createVote(): void {
+  protected createVote(pollType: PollType): void {
     this.withFreshWriter(
       'votes',
-      (committee) => void this.navigator.navigate(['/votes', 'create'], { queryParams: buildCommitteeCreateQueryParams(committee) })
+      (committee) => void this.navigator.navigate(['/votes', 'create'], { queryParams: { ...buildCommitteeCreateQueryParams(committee), poll_type: pollType } })
     );
   }
 
