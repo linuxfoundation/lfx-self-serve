@@ -3,21 +3,23 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { googleBriefBusinessName, googleBusinessNameWithin, googleFoundationShortName } from './campaign-google-business-name.utils';
+import { googleBriefBusinessNames, googleBusinessNameWithin, googleFoundationBusinessName } from './campaign-google-business-name.utils';
 
-describe('googleFoundationShortName (#7401)', () => {
+describe('googleFoundationBusinessName (#7401)', () => {
   it.each([
     ['a KubeCon, whatever foundation it was planned under', 'KubeCon + CloudNativeCon Europe 2027', 'tlf', 'CNCF'],
     ['a CNCF event by name', 'CNCF Kubernetes Community Days', '', 'CNCF'],
-    ['a PyTorch event', 'PyTorch Conference 2027', '', 'PyTorch'],
+    ['a PyTorch event, by the full name that fits', 'PyTorch Conference 2027', '', 'PyTorch Foundation'],
+    ['an AAIF event planned under the Linux Foundation', 'AGNTCon + MCPCon North America 2027', 'tlf', 'Agentic AI Foundation'],
+    ['an event the Linux Foundation presents, though it names KubeCon', 'Open Nexus India Featuring: AGNTSummit + KubeCon', 'cncf', 'Linux Foundation'],
     ['an OpenSSF event', 'OpenSSF Community Day', '', 'OpenSSF'],
-    ["the foundation's slug when the name says nothing", 'Agentic Summit', 'aaif', 'AAIF'],
+    ["the foundation's slug when the name says nothing", 'Agentic Summit', 'aaif', 'Agentic AI Foundation'],
     ['a slug in any case, trimmed', 'Agentic Summit', ' CNCF ', 'CNCF'],
     ['the Linux Foundation for its own slug', 'Open Source Summit North America', 'tlf', 'Linux Foundation'],
     ['nothing for a slug the table does not know', 'Some Summit', 'unknown-foundation', ''],
     ['nothing without a name or slug', undefined, undefined, ''],
   ])('%s', (_case, eventName, slug, expected) => {
-    expect(googleFoundationShortName(eventName, slug)).toBe(expected);
+    expect(googleFoundationBusinessName(eventName, slug)).toBe(expected);
   });
 });
 
@@ -36,14 +38,12 @@ describe('googleBusinessNameWithin (#7401)', () => {
   });
 });
 
-describe('googleBriefBusinessName (#7401)', () => {
+describe('googleBriefBusinessNames (#7401)', () => {
   it.each([
-    ["the Demand Gen block's name first", { business_name: 'CNCF' }, { business_name: 'OpenSSF' }, 'CNCF'],
-    ["the Search block's on a Search-only plan", undefined, { business_name: 'CNCF' }, 'CNCF'],
-    ["the Search block's when the Demand Gen name is blank", { business_name: ' ' }, { business_name: 'CNCF' }, 'CNCF'],
-    ['undefined when neither block has one', { headlines: [] }, {}, undefined],
-    ['undefined for a name that is not text', { business_name: 7 }, undefined, undefined],
+    ["Demand Gen's first, then Search's", { business_name: 'CNCF' }, { business_name: 'OpenSSF' }, ['CNCF', 'OpenSSF']],
+    ["only Search's on a Search-only plan", undefined, { business_name: 'CNCF' }, [undefined, 'CNCF']],
+    ['nothing from blocks without one', { headlines: [] }, {}, [undefined, undefined]],
   ])('%s', (_case, demandGen, search, expected) => {
-    expect(googleBriefBusinessName(demandGen as Record<string, unknown> | undefined, search as Record<string, unknown> | undefined)).toBe(expected);
+    expect(googleBriefBusinessNames(demandGen as Record<string, unknown> | undefined, search as Record<string, unknown> | undefined)).toEqual(expected);
   });
 });

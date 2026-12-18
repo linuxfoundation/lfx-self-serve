@@ -290,7 +290,8 @@ export interface GoogleDemandGenVideoSeedSource {
   headlines: unknown[];
   longHeadlines: unknown[];
   descriptions: unknown[];
-  businessName: unknown;
+  /** The business names to try, in order (#7401): the caller takes the first that fits its field. */
+  businessNames: unknown[];
   /** One of `GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION`'s values, or '' when the brief's is not on that list. */
   callToAction: string;
 }

@@ -53,12 +53,15 @@ describe('googleDemandGenVideoSeedSource (#7092)', () => {
     );
 
     expect(source.descriptions).toEqual(['DG one.', 'Search one.']);
-    expect(source.businessName).toBe('CNCF');
+    expect(source.businessNames).toEqual(['CNCF', undefined]);
     expect(source.callToAction).toBe('LEARN_MORE');
   });
 
   it("takes a Search-only plan's business name from its Search block (#7401)", () => {
-    expect(googleDemandGenVideoSeedSource(undefined, { descriptions: ['Search one.'], business_name: 'CNCF' }, EVENT).businessName).toBe('CNCF');
+    expect(googleDemandGenVideoSeedSource(undefined, { descriptions: ['Search one.'], business_name: 'CNCF' }, EVENT).businessNames).toEqual([
+      undefined,
+      'CNCF',
+    ]);
   });
 
   it('gives nothing for a brief without headlines or descriptions, not even the event lines, business name or call to action', () => {
@@ -68,7 +71,7 @@ describe('googleDemandGenVideoSeedSource (#7092)', () => {
       headlines: [],
       longHeadlines: [],
       descriptions: [],
-      businessName: undefined,
+      businessNames: [],
       callToAction: '',
     });
   });

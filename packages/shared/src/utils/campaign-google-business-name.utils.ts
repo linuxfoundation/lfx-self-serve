@@ -1,19 +1,27 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GOOGLE_BUSINESS_NAME_EVENT_FOUNDATIONS, GOOGLE_BUSINESS_NAME_FOUNDATION_SHORT_NAMES } from '../constants/campaign.constants';
+import {
+  GOOGLE_BUSINESS_NAME_EVENT_FOUNDATIONS,
+  GOOGLE_BUSINESS_NAME_BY_FOUNDATION,
+  GOOGLE_COPY_LINUX_FOUNDATION_EVENT_NAMES,
+} from '../constants/campaign.constants';
+import { LF_FOUNDATION_ROOT_SLUG } from '../constants/persona.constants';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 
 /**
- * The short name of the foundation presenting an event (#7401), such as `CNCF` for a KubeCon: read from the event's
- * name first, then from the slug of the foundation the brief was planned under. Empty when neither names one this
- * table knows.
+ * The business name of the foundation presenting an event (#7401), such as `CNCF` for a KubeCon and `Linux Foundation`
+ * for an Open Source Summit: read from the event's name first, then from the slug of the foundation the brief was
+ * planned under. Empty when neither names one the table knows.
  */
-export function googleFoundationShortName(eventName: unknown, foundationSlug: unknown): string {
+export function googleFoundationBusinessName(eventName: unknown, foundationSlug: unknown): string {
   const name = typeof eventName === 'string' ? eventName : '';
-  const fromEvent = GOOGLE_BUSINESS_NAME_EVENT_FOUNDATIONS.find((entry) => entry.pattern.test(name))?.slug;
+  // An event the Linux Foundation presents can carry a project's name (Open Nexus India features KubeCon), and its
+  // business name is still "Linux Foundation" (#7079).
+  const lfEvent = GOOGLE_COPY_LINUX_FOUNDATION_EVENT_NAMES.some((term) => name.toLowerCase().includes(term.toLowerCase()));
+  const fromEvent = lfEvent ? LF_FOUNDATION_ROOT_SLUG : GOOGLE_BUSINESS_NAME_EVENT_FOUNDATIONS.find((entry) => entry.pattern.test(name))?.slug;
   const slug = fromEvent ?? (typeof foundationSlug === 'string' ? foundationSlug.trim().toLowerCase() : '');
-  return GOOGLE_BUSINESS_NAME_FOUNDATION_SHORT_NAMES[slug] ?? '';
+  return GOOGLE_BUSINESS_NAME_BY_FOUNDATION[slug] ?? '';
 }
 
 /**
@@ -30,10 +38,10 @@ export function googleBusinessNameWithin(name: unknown, shortName: string, maxWi
 }
 
 /**
- * The business name the Implement tab seeds a Google ad with (#7401): the Demand Gen block's, and on a brief with no
- * Demand Gen name, the Search block's, which the brief generator writes from the event's foundation on a Search-only
- * plan. Undefined when neither block has one.
+ * The business names the Implement tab tries for a Google ad, in order (#7401): the Demand Gen block's, then the Search
+ * block's, which the brief generator writes from the event's foundation on a Search-only plan. The caller fits each to
+ * its field and takes the first that fits, so a Demand Gen name too wide for the field falls through to the Search one.
  */
-export function googleBriefBusinessName(demandGen: Record<string, unknown> | undefined, search: Record<string, unknown> | undefined): string | undefined {
-  return [demandGen?.['business_name'], search?.['business_name']].find((value): value is string => typeof value === 'string' && value.trim() !== '');
+export function googleBriefBusinessNames(demandGen: Record<string, unknown> | undefined, search: Record<string, unknown> | undefined): unknown[] {
+  return [demandGen?.['business_name'], search?.['business_name']];
 }

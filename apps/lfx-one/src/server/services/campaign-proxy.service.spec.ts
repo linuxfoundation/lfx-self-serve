@@ -3549,6 +3549,23 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(copy).not.toHaveProperty('google_display');
     });
 
+    it.each([
+      ['too wide', 'Cloud Native Computing Foundation'],
+      ['dropped by the rules', 'The Linux Foundation'],
+      ['blank', ''],
+    ])("replaces a Search-only plan's business name the refine brought back %s (#7401)", (_case, name) => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Learn From Maintainers'], business_name: name } };
+
+      truncateAdCopy(
+        copy,
+        { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15–18, 2027', city: 'Barcelona', countryCode: 'ES' },
+        undefined,
+        'CNCF'
+      );
+
+      expect(copy['google_search']).toMatchObject({ business_name: 'CNCF' });
+    });
+
     it('measures Google copy by display width, so a CJK description is held to 90 wide', () => {
       const copy: Record<string, unknown> = { google_search: { descriptions: ['会'.repeat(46), words(10)] } };
 

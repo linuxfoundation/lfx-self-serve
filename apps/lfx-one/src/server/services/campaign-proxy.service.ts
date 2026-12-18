@@ -69,7 +69,7 @@ import {
   googleCopyRuleRewriteTargets,
 } from '@lfx-one/shared/utils/campaign-google-copy-rule-rewrite.utils';
 import { googleEventCallToAction, holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
-import { googleBusinessNameWithin, googleFoundationShortName } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
+import { googleBusinessNameWithin, googleFoundationBusinessName } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
 import { campaignRegistrationUrlOrPage } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { campaignBriefHubSpotToken } from '@lfx-one/shared/utils/campaign-hubspot-utm.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
@@ -2262,7 +2262,7 @@ export class CampaignProxyService {
             structured,
             eventDetails ? googleBriefEventFacts(eventDetails) : undefined,
             body.programType,
-            googleFoundationShortName(eventDetails?.['name'], foundationSlug)
+            googleFoundationBusinessName(eventDetails?.['name'], foundationSlug)
           );
           // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
           // Without the event's details (this route's own refine mode skips extraction) the host is unknown, and the
@@ -2552,7 +2552,7 @@ export class CampaignProxyService {
             structured,
             body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined,
             body.programType,
-            googleFoundationShortName(body.eventDetails?.name, foundationSlug)
+            googleFoundationBusinessName(body.eventDetails?.name, foundationSlug)
           );
           if (body.programType !== 'education' && body.eventDetails) {
             holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(body.eventDetails).countryCode);
@@ -3444,8 +3444,17 @@ async function describeSitelinks(
  * Before any of that, an event brief's Google copy is held to the reviewer's hard-fail rules (#6995, A6,
  * {@link holdGoogleLinesToCopyRules}): a line that breaks one is dropped, whatever that leaves. A course brief is not
  * (`programType` 'education'): its copy may offer a bundle discount.
+ *
+ * The business name is kept when it fits Google's 25 and never cut at a word: one too wide, or one the rules drop, is
+ * replaced by `foundationBusinessName` ({@link googleFoundationBusinessName}, #7401), or left empty without one. A
+ * Search-only plan has no Demand Gen block to carry it, so its Search block does.
  */
-export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts, programType?: CampaignProgramType, foundationShortName = ''): void {
+export function truncateAdCopy(
+  obj: Record<string, unknown>,
+  event?: GoogleBriefEventFacts,
+  programType?: CampaignProgramType,
+  foundationBusinessName = ''
+): void {
   const googleWidth = (char: string): number => googleAdsTextWeight(char);
   const days = parseGoogleEventDayRange(event?.dates);
   // Fitted, then checked against the event's dates and chosen so each ad keeps its minimum, in one pass (B2, B10, #6794).
@@ -3490,10 +3499,10 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   for (const copy of eventRules ? all('google_display', 'demand_gen') : []) copy['call_to_action'] = googleEventCallToAction(copy['call_to_action']);
 
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
-  // The business name (#7401): the model's when it fits, never cut at a word, otherwise the foundation's short name. The
-  // short name is held to the same rules, so a project's event never falls back to "Linux Foundation".
-  const [ruledShortName] = eventRules ? holdGoogleLinesToCopyRules([foundationShortName], facts) : [foundationShortName];
-  const fallbackBusinessName = googleBusinessNameWithin(ruledShortName, '', widths.businessName);
+  // The business name (#7401): the model's when it fits, never cut at a word, otherwise the foundation's. The
+  // foundation's is held to the same rules, so a project's event never falls back to "Linux Foundation".
+  const [ruledFoundationName] = eventRules ? holdGoogleLinesToCopyRules([foundationBusinessName], facts) : [foundationBusinessName];
+  const fallbackBusinessName = googleBusinessNameWithin(ruledFoundationName, '', widths.businessName);
   const fitBusinessName = (rec: Record<string, unknown>): void => {
     if (typeof rec['business_name'] === 'string' || fallbackBusinessName !== '') {
       rec['business_name'] = googleBusinessNameWithin(rec['business_name'], fallbackBusinessName, widths.businessName);
@@ -3551,10 +3560,11 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   // A Search-only plan has no Demand Gen block to carry the business name, so the Search block carries the foundation's
   // (#7401): the Implement tab seeds the Search, Display and Performance Max business names from it, and Create no
   // longer waits on a blank one. Never a Demand Gen block, which would plan Demand Gen copy the operator did not ask for.
+  // Fitted like the Demand Gen name, not only filled when missing: a refine sends the saved Search block back to the
+  // model, which can return its name rewritten or too wide.
   const searchCopy = pick('google_search');
-  if (searchCopy && !pick('google_display', 'demand_gen') && typeof searchCopy['business_name'] !== 'string' && fallbackBusinessName !== '') {
-    searchCopy['business_name'] = fallbackBusinessName;
-  }
+  // The rules above have already run on it (holdToCopyRules covers the business name).
+  if (searchCopy && !pick('google_display', 'demand_gen')) fitBusinessName(searchCopy);
 
   // The same sentence, date and event-name checks for the other platforms' variants (#6860).
   const checkVariants = (copy: Record<string, unknown>, fields: SocialAdCopyField[]): void => {
