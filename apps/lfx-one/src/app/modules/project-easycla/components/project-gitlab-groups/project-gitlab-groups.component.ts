@@ -42,6 +42,7 @@ export class ProjectGitlabGroupsComponent {
   protected readonly copy = PROJECT_GITLAB_GROUP_COPY;
   protected readonly addError = signal('');
   protected readonly adding = signal(false);
+  protected readonly connectingPath = signal<string | null>(null);
   private readonly reload = signal(0);
 
   protected readonly state: Signal<ProjectGitlabGroupsState> = this.initState();
@@ -59,6 +60,7 @@ export class ProjectGitlabGroupsComponent {
     const fullPath = gitlabGroupPathFromUrl(groupUrl);
     const error = this.validate(fullPath);
     this.addError.set(error);
+    this.connectingPath.set(null);
     if (error || !fullPath) return;
 
     this.adding.set(true);
@@ -91,8 +93,17 @@ export class ProjectGitlabGroupsComponent {
     this.reload.update((count) => count + 1);
   }
 
+  protected checkAgain(): void {
+    const fullPath = this.connectingPath();
+    if (!fullPath || this.adding()) return;
+    this.adding.set(true);
+    this.findAfterFailure(fullPath, true);
+  }
+
   private connected(group: ProjectGitlabGroup): void {
     this.adding.set(false);
+    this.connectingPath.set(null);
+    this.addError.set('');
     this.addForm.reset();
     this.openInstall(group);
   }
@@ -111,6 +122,7 @@ export class ProjectGitlabGroupsComponent {
           return;
         }
         this.adding.set(false);
+        this.connectingPath.set(timedOut ? fullPath : null);
         this.addError.set(timedOut ? this.copy.stillConnecting : this.copy.addFailed);
         this.retry();
       });

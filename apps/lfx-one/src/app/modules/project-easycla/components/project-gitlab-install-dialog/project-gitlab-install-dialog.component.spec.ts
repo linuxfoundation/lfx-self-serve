@@ -65,11 +65,17 @@ describe('ProjectGitlabInstallDialogComponent (#6712)', () => {
     expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
+  it('keeps the authorization link out of Session Replay', () => {
+    const { query } = setUp();
+
+    expect(query('project-gitlab-install-app')?.getAttribute('data-dd-privacy')).toBe('mask');
+  });
+
   it('ends the steps with the sentence EasyCLA’s success page leads into', () => {
     const { query } = setUp();
 
     const steps = Array.from(query('project-gitlab-install-steps')?.querySelectorAll('li') ?? []).map((item) => item.textContent?.trim());
-    expect(steps.at(-1)).toBe('When GitLab shows the success page, close that window, return here and select the repositories for EasyCLA.');
+    expect(steps.at(-1)).toBe("When GitLab shows the success page, close that window, return here and click I'm Done Installing.");
   });
 
   it.each(['project-gitlab-install-done', 'project-gitlab-install-cancel'])('closes on %s', (id) => {

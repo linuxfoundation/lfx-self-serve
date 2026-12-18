@@ -57,6 +57,17 @@
                 <p id="project-gitlab-groups-url-error" class="text-xs text-red-600" role="alert" data-testid="project-gitlab-groups-add-error">
                   {{ addError() }}
                 </p>
+                @if (connectingPath()) {
+                  <lfx-button
+                    [label]="copy.checkAgain"
+                    icon="fa-light fa-arrow-rotate-right"
+                    size="small"
+                    [text]="true"
+                    [loading]="adding()"
+                    [disabled]="adding()"
+                    (onClick)="checkAgain()"
+                    data-testid="project-gitlab-groups-check-again" />
+                }
               }
             </div>
             <lfx-button

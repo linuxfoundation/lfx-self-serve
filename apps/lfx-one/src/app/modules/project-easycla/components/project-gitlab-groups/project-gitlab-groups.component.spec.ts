@@ -106,11 +106,9 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
         })
       );
 
-      expect(
-        mount()
-          ['rows']()
-          .map((row) => [row.fullPath, row.rowState])
-      ).toEqual([
+      const rows = mount()['rows']();
+
+      expect(rows.map((row) => [row.fullPath, row.rowState])).toEqual([
         ['connected-group', 'installed'],
         ['partial-group', 'installed'],
         ['unreadable-group', 'unreadable'],
@@ -253,6 +251,40 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       expect(open).not.toHaveBeenCalled();
       expect(component['adding']()).toBe(false);
       expect(listGitlabGroups).toHaveBeenCalledTimes(3);
+      expect(component['connectingPath']()).toBe(status === 504 ? 'new-group/team' : null);
+    });
+
+    it('checks again for a timed-out group, and opens the install step once EasyCLA has added it', () => {
+      addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      const component = mount();
+      connectWith(component, 'https://gitlab.com/new-group/team');
+      TestBed.tick();
+      expect(open).not.toHaveBeenCalled();
+
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [group(), PENDING, NEW_GROUP] }));
+      component['checkAgain']();
+
+      expect(open).toHaveBeenCalledWith(
+        ProjectGitlabInstallDialogComponent,
+        expect.objectContaining({ data: expect.objectContaining({ fullPath: 'new-group/team' }) })
+      );
+      expect(component['connectingPath']()).toBeNull();
+      expect(component['addError']()).toBe('');
+    });
+
+    it('keeps saying the group is still connecting when checking again finds nothing yet', () => {
+      addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      const component = mount();
+      connectWith(component, 'https://gitlab.com/new-group/team');
+      TestBed.tick();
+
+      component['checkAgain']();
+      TestBed.tick();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(component['addError']()).toBe(PROJECT_GITLAB_GROUP_COPY.stillConnecting);
+      expect(component['connectingPath']()).toBe('new-group/team');
+      expect(component['adding']()).toBe(false);
     });
 
     it('reloads the list once when the install step is destroyed, however it was dismissed, since GitLab sends no callback', () => {

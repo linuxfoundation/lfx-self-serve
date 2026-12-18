@@ -186,9 +186,12 @@ function isWellFormedGithubRepository(repository: unknown): boolean {
 
 function isWellFormedGitlabOrganizationList(upstream: unknown): upstream is EasyClaProjectGitlabOrganizationList | null {
   if (upstream === null) return true;
-  if (!isRecord(upstream) || !Array.isArray(upstream['list'])) return false;
+  if (!isRecord(upstream)) return false;
+  const list = upstream['list'];
+  if (list === undefined || list === null) return true;
+  if (!Array.isArray(list)) return false;
 
-  return upstream['list'].every((org: unknown) => {
+  return list.every((org: unknown) => {
     if (!isRecord(org)) return false;
     if (typeof org['organization_full_path'] !== 'string' || org['organization_full_path'] === '') return false;
     const repositories = org['repositories'];
@@ -387,31 +390,33 @@ export class ProjectClaService {
 
   public async listGitlabGroups(req: Request, projectSfid: string): Promise<ProjectGitlabGroup[]> {
     const operation = 'list_project_gitlab_groups';
-    const fetchList = async (): Promise<unknown> => {
-      try {
-        return await gatewayFetch<unknown>(req, this.gitlabOrganizationsUrl(projectSfid), {
-          operation,
-          service: SERVICE,
-          errorMessage: 'Failed to fetch project GitLab groups',
-          errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
-          redactResponseBodyFromLogs: true,
-          bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
-          bypassCache: true,
-        });
-      } catch (error: unknown) {
-        throw toProjectClaError(error, operation);
-      }
-    };
-    const [upstream, canInstall] = await Promise.all([
-      fetchList(),
+    const [groups, canInstall] = await Promise.all([
+      this.fetchGitlabOrganizations(req, projectSfid, operation),
       isImpersonating(req) ? Promise.resolve(false) : this.projectClaAccessService.canConnectGitlabGroups(req, projectSfid),
     ]);
 
-    return this.gitlabListFrom(upstream, operation).map((org) => toProjectGitlabGroup(org, canInstall));
+    return groups.map((org) => toProjectGitlabGroup(org, canInstall && org.project_sfid === projectSfid));
   }
 
   public async addGitlabGroup(req: Request, projectSfid: string, fullPath: string): Promise<ProjectGitlabGroup> {
     const operation = 'add_project_gitlab_group';
+    const [canConnect, groups] = await Promise.all([
+      this.projectClaAccessService.canConnectGitlabGroups(req, projectSfid),
+      this.fetchGitlabOrganizations(req, projectSfid, operation),
+    ]);
+    if (!canConnect) {
+      throw new MicroserviceError('Failed to add project GitLab group: ACS does not allow connecting GitLab groups', 403, PROJECT_CLA_ERROR_CODES.forbidden, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.forbidden,
+      });
+    }
+
+    const existing = groups.find((org) => org.project_sfid === projectSfid && isSameGitlabGroupPath(org.organization_full_path ?? '', fullPath));
+    if (existing) {
+      return toProjectGitlabGroup(existing, true);
+    }
+
     let upstream: unknown;
     try {
       upstream = await gatewayFetch<unknown>(req, this.gitlabOrganizationsUrl(projectSfid), {
@@ -440,7 +445,25 @@ export class ProjectClaService {
         }
       );
     }
-    return toProjectGitlabGroup(group, true);
+    return toProjectGitlabGroup(group, group.project_sfid === projectSfid);
+  }
+
+  private async fetchGitlabOrganizations(req: Request, projectSfid: string, operation: string): Promise<EasyClaProjectGitlabOrganization[]> {
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, this.gitlabOrganizationsUrl(projectSfid), {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project GitLab groups',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+    return this.gitlabListFrom(upstream, operation);
   }
 
   private gitlabListFrom(upstream: unknown, operation: string): EasyClaProjectGitlabOrganization[] {

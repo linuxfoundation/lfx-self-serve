@@ -28,7 +28,9 @@
     <lfx-button [label]="copy.cancel" severity="secondary" [text]="true" size="small" (onClick)="close()" data-testid="project-gitlab-install-cancel" />
     <lfx-button [label]="copy.done" severity="secondary" [outlined]="true" size="small" (onClick)="close()" data-testid="project-gitlab-install-done" />
     @if (installUrl) {
+      <!-- data-dd-privacy="mask": the link carries the group's OAuth state; keep it out of Session Replay. -->
       <lfx-button
+        data-dd-privacy="mask"
         [label]="copy.install"
         icon="fa-light fa-arrow-up-right-from-square"
         iconPos="right"

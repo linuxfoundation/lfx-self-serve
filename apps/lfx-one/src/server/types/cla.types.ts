@@ -818,6 +818,7 @@ export interface EasyClaProjectGitlabRepository {
 }
 
 export interface EasyClaProjectGitlabOrganization {
+  project_sfid?: string;
   organization_full_path?: string;
   organization_external_id?: number;
   organization_name?: string;
@@ -829,5 +830,5 @@ export interface EasyClaProjectGitlabOrganization {
 }
 
 export interface EasyClaProjectGitlabOrganizationList {
-  list?: EasyClaProjectGitlabOrganization[];
+  list?: EasyClaProjectGitlabOrganization[] | null;
 }
