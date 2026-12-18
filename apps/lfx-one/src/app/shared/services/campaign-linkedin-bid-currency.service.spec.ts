@@ -28,11 +28,37 @@ describe('CampaignLinkedInBidCurrencyService', () => {
     expect(service.currencies()['c-1']).toBe('EUR');
   });
 
-  it('records null, never a default currency, when the read fails', () => {
+  it('records nothing for a failed read, so a later visit asks again', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    getCampaignSettings.mockReturnValue(throwError(() => new Error('upstream')));
+    getCampaignSettings.mockReturnValueOnce(throwError(() => new Error('throttled')));
+    service.read('tlf', 'b-1', 'c-1');
+    expect(service.currencies()).toEqual({});
+    service.read('tlf', 'b-1', 'c-1');
+    expect(getCampaignSettings).toHaveBeenCalledTimes(2);
+    expect(service.currencies()['c-1']).toBe('EUR');
+  });
+
+  it('records null when the readback names no currency', () => {
+    getCampaignSettings.mockReturnValue(of({ fields: [] }));
     service.read('tlf', 'b-1', 'c-1');
     expect(service.currencies()['c-1']).toBeNull();
+  });
+
+  it("refuses a read for a project that is no longer the page's", () => {
+    service.read('cncf', 'b-1', 'c-1');
+    expect(getCampaignSettings).not.toHaveBeenCalled();
+  });
+
+  it('keeps at most three reads in flight and sends the rest as they settle', () => {
+    const replies = Array.from({ length: 5 }, () => new Subject<ReturnType<typeof readback>>());
+    replies.forEach((reply) => getCampaignSettings.mockReturnValueOnce(reply));
+    for (const id of ['c-1', 'c-2', 'c-3', 'c-4', 'c-5']) {
+      service.read('tlf', 'b-1', id);
+    }
+    expect(getCampaignSettings).toHaveBeenCalledTimes(3);
+    replies[0].next(readback('EUR'));
+    expect(getCampaignSettings).toHaveBeenCalledTimes(4);
+    expect(service.currencies()['c-1']).toBe('EUR');
   });
 
   it('forgets everything on a project change and reads again', () => {

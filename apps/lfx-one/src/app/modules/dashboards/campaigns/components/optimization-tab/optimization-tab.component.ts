@@ -3249,13 +3249,9 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   /**
-   * One LinkedIn row's bid currency, from its live settings readback: a pure read, once per session.
-   * A failure is `null`, the label that claims no currency, and is not retried until the (project, brief) changes.
-   */
-  /**
    * The bid currency of one LinkedIn row (#7397), read once per campaign through the page-scoped
-   * cache, so a return to this tab does not repeat the live LinkedIn reads. `null` (readback named
-   * none or failed) makes the line claim no currency ("currency not read"), never USD by default.
+   * cache, so a return to this tab does not repeat the live LinkedIn reads. Until a currency is read the
+   * line claims none ("currency not read"), never USD by default.
    */
   private readLinkedInBidCurrency(campaign: CampaignIndexDoc): void {
     if (campaign.platform === 'linkedin-ads') {

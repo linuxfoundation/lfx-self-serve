@@ -1074,3 +1074,10 @@ export interface CampaignAdoptionInFlight {
   /** For `adopted`: when the success landed (ISO 8601). */
   adoptedAt?: string;
 }
+
+/** One LinkedIn bid-currency settings read waiting in the Optimize tab's page-scoped cache (#7397). */
+export interface CampaignLinkedInBidCurrencyRead {
+  projectSlug: string;
+  briefId: string;
+  campaignId: string;
+}

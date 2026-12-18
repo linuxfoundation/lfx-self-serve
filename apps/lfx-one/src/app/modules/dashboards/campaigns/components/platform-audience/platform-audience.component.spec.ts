@@ -181,6 +181,22 @@ describe('PlatformAudienceComponent', () => {
     expect(text()).not.toContain('urn:li:seniority:5');
   });
 
+  it('claims no currency for LinkedIn spend when the read names none', () => {
+    getPlatformAudience.mockReturnValue(
+      of({
+        window: 'last_30_days',
+        bucket_count: 1,
+        approximate: true,
+        buckets: [{ dimension: 'seniority', value: 'urn:li:seniority:5', impressions: 300, clicks: 3, cost_micros: 1, ctr: 0.01 }],
+      })
+    );
+    render('linkedin-ads', 'LinkedIn');
+
+    expect(text()).toContain('Spend (currency not reported)');
+    expect(text()).toContain('The spend currency was not reported.');
+    expect(text()).not.toContain('acct. currency');
+  });
+
   it.each([
     [404, CAMPAIGN_AUDIENCE_NO_CONNECTION_CODE, CAMPAIGN_AUDIENCE_NO_CONNECTION_MESSAGE, 'no-connection', 'This project has no LinkedIn connection.'],
     [409, CAMPAIGN_AUDIENCE_CONFLICT_CODE, CAMPAIGN_AUDIENCE_CONFLICT_MESSAGE, 'conflict', "can't read these campaigns together"],

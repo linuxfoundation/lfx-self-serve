@@ -3,13 +3,16 @@
 
 import { inject, Injectable, Signal, signal } from '@angular/core';
 import { CampaignService } from '@services/campaign.service';
+import { LINKEDIN_BID_CURRENCY_READ_CONCURRENCY } from '@lfx-one/shared/constants';
+import type { CampaignLinkedInBidCurrencyRead } from '@lfx-one/shared/interfaces';
 import { linkedInBidCurrencyFromSettings } from '@lfx-one/shared/utils';
-import { catchError, map, of, take } from 'rxjs';
+import { catchError, finalize, map, of, take } from 'rxjs';
 
 /**
  * The currency each LinkedIn campaign bids in (#7397), by campaign id: its live `unit_cost_currency`
  * from the settings readback, read once per campaign while the campaigns page stays on one project.
- * `null` when the readback named none or failed, so the bid line claims no currency.
+ * `null` when the readback named none; a failed read records nothing and is asked again on the next
+ * visit. Either way the bid line claims no currency until one is read.
  *
  * Root-provided for the reason `CampaignRemovedKeywordsService` gives: the Optimize tab is rendered
  * inside `@case ('optimization')`, so every tab switch destroys it, and a cache held there repeated a
@@ -25,35 +28,26 @@ export class CampaignLinkedInBidCurrencyService {
 
   private readonly state = signal<Partial<Record<string, string | null>>>({});
   private asked = new Set<string>();
+  private queue: CampaignLinkedInBidCurrencyRead[] = [];
+  private inFlight = 0;
   /** The campaigns page's project; `undefined` until `setScope` is first called, `null` once released. */
   private activeProject: string | null | undefined = undefined;
 
   /** The currency read for each campaign id; absent until its read settles. */
   public readonly currencies: Signal<Partial<Record<string, string | null>>> = this.state.asReadonly();
 
-  /** Reads one campaign's bid currency, unless it was already asked for under the page's project. */
+  /**
+   * Reads one campaign's bid currency, unless it was already asked for under the page's project, or
+   * the caller's project is no longer the page's (a bid save that settled after a project switch).
+   * At most `LINKEDIN_BID_CURRENCY_READ_CONCURRENCY` reads are in flight; the rest wait their turn.
+   */
   public read(projectSlug: string, briefId: string, campaignId: string): void {
-    if (this.activeProject === null || this.asked.has(campaignId)) {
+    if (this.activeProject === null || (this.activeProject !== undefined && projectSlug !== this.activeProject) || this.asked.has(campaignId)) {
       return;
     }
     this.asked.add(campaignId);
-    const askedSet = this.asked;
-    this.campaignService
-      .getCampaignSettings(projectSlug, briefId, campaignId)
-      .pipe(
-        take(1),
-        map((readback) => linkedInBidCurrencyFromSettings(readback)),
-        catchError((error: unknown) => {
-          console.error('Failed to read the LinkedIn bid currency for the Optimize tab:', { campaignId, error });
-          return of(null);
-        })
-      )
-      .subscribe((currency) => {
-        // A scope change replaces `asked`; a read sent before it belongs to a project the page left.
-        if (askedSet === this.asked) {
-          this.state.update((all) => ({ ...all, [campaignId]: currency }));
-        }
-      });
+    this.queue.push({ projectSlug, briefId, campaignId });
+    this.drain();
   }
 
   /** Called by the campaigns page whenever its project changes; a change forgets everything. */
@@ -76,6 +70,45 @@ export class CampaignLinkedInBidCurrencyService {
 
   private forget(): void {
     this.asked = new Set<string>();
+    this.queue = [];
     this.state.set({});
+  }
+
+  private drain(): void {
+    while (this.inFlight < LINKEDIN_BID_CURRENCY_READ_CONCURRENCY && this.queue.length > 0) {
+      const next = this.queue.shift();
+      if (next === undefined) {
+        return;
+      }
+      const { projectSlug, briefId, campaignId } = next;
+      const askedSet = this.asked;
+      this.inFlight++;
+      this.campaignService
+        .getCampaignSettings(projectSlug, briefId, campaignId)
+        .pipe(
+          take(1),
+          map((readback): string | null => linkedInBidCurrencyFromSettings(readback)),
+          catchError((error: unknown) => {
+            console.error('Failed to read the LinkedIn bid currency for the Optimize tab:', { campaignId, error });
+            return of(undefined);
+          }),
+          finalize(() => {
+            this.inFlight--;
+            this.drain();
+          })
+        )
+        .subscribe((currency) => {
+          // A scope change replaces `asked`; a read sent before it belongs to a project the page left.
+          if (askedSet !== this.asked) {
+            return;
+          }
+          if (currency === undefined) {
+            // A failed read (throttled, say) records nothing, so the next visit to the tab asks again.
+            askedSet.delete(campaignId);
+            return;
+          }
+          this.state.update((all) => ({ ...all, [campaignId]: currency }));
+        });
+    }
   }
 }

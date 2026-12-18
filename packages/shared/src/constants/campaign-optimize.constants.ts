@@ -394,10 +394,14 @@ export const CAMPAIGN_CONVERSIONS_STATUS_REASONS = {
 export const CAMPAIGN_CONVERSIONS_PLATFORM_NAMES: Readonly<Record<string, string>> = CAMPAIGN_PLATFORM_SHORT_NAMES;
 
 /**
- * LinkedIn's live cost label when its read names no currency (#7397): the amount may be the
- * account's own currency or, from a campaign-service before #825, USD, so the label claims neither.
+ * What a LinkedIn amount is labelled with when its read names no currency (#7397): the amount may be
+ * the account's own currency or, from a campaign-service before #825, USD, so the label claims neither.
  */
-export const LINKEDIN_UNNAMED_COST_LABEL = 'Cost (currency not reported)';
+export const LINKEDIN_UNNAMED_CURRENCY = 'currency not reported';
+/** The live Cost label for a LinkedIn amount whose currency the read did not name. */
+export const LINKEDIN_UNNAMED_COST_LABEL = `Cost (${LINKEDIN_UNNAMED_CURRENCY})`;
+/** How many LinkedIn settings reads the Optimize tab's bid-currency cache keeps in flight at once (#7397). */
+export const LINKEDIN_BID_CURRENCY_READ_CONCURRENCY = 3;
 
 /**
  * The live cost counter's label when the read names no currency. LinkedIn's names its own

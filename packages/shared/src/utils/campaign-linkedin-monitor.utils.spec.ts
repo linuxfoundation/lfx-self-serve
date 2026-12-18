@@ -12,6 +12,7 @@ import {
   linkedInLiveCostLabel,
   linkedInMonitorCount,
   linkedInRowLeads,
+  linkedInSpendUnit,
 } from './campaign-linkedin-monitor.utils';
 
 describe('linkedInMonitorCount', () => {
@@ -118,6 +119,20 @@ describe('linkedInLeadsTotals', () => {
     });
   });
 
+  it('names no cost per lead when a failed row reported 0 leads, since its spend may be unread', () => {
+    expect(
+      linkedInLeadsTotals([
+        { spend: 100, leads: 4 },
+        { spend: 0, leads: 0, fetchFailed: true },
+      ])
+    ).toEqual({
+      leads: 4,
+      costPerLead: null,
+      reportedCount: 2,
+      rowCount: 2,
+    });
+  });
+
   it("counts a failed row's leads but then names no cost per lead", () => {
     expect(
       linkedInLeadsTotals([
@@ -134,5 +149,15 @@ describe('linkedInLeadsTotals', () => {
 
   it('keeps a measured 0 with no cost per lead', () => {
     expect(linkedInLeadsTotals([{ spend: 100, leads: 0 }])).toEqual({ leads: 0, costPerLead: null, reportedCount: 1, rowCount: 1 });
+  });
+});
+
+describe('linkedInSpendUnit', () => {
+  it.each([
+    ['EUR', 'EUR'],
+    [undefined, 'currency not reported'],
+    ['eur', 'currency not reported'],
+  ])('labels %s spend as %s', (currency, expected) => {
+    expect(linkedInSpendUnit(currency)).toBe(expected);
   });
 });

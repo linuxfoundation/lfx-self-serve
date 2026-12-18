@@ -214,9 +214,9 @@ export function campaignBudgetPacingFromSettings(readback: CampaignServiceSettin
  *
  * Cost arrives in MICRO-units and is shown in whole units to two decimals, formatted like the tab's
  * other amounts but WITHOUT a currency symbol. Its label names the currency as far as the read
- * allows: on LinkedIn the ad account's own, as `currency` names it (lfx-v2-campaign-service#825);
- * "ad account currency" elsewhere, and on LinkedIn when the read names none, since a `$` on a EUR
- * account would be a false claim. CTR arrives as a fraction and becomes
+ * allows: on LinkedIn the ad account's own, as `currency` names it (lfx-v2-campaign-service#825), or
+ * "currency not reported" when it names none, because an older campaign-service sends unnamed USD;
+ * "ad account currency" on every other platform, since a `$` on a EUR account would be a false claim. CTR arrives as a fraction and becomes
  * a percentage. The window is the one campaign-service reports, which may be narrower than 30 days
  * when the platform cannot serve that range (X Ads).
  *

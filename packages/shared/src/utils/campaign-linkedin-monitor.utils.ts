@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ACCOUNT_MONITOR_CURRENCY_PATTERN } from '../constants/campaign.constants';
-import { CAMPAIGN_SETTINGS_BID_CURRENCY_FIELD, LINKEDIN_UNNAMED_COST_LABEL } from '../constants/campaign-optimize.constants';
+import { CAMPAIGN_SETTINGS_BID_CURRENCY_FIELD, LINKEDIN_UNNAMED_COST_LABEL, LINKEDIN_UNNAMED_CURRENCY } from '../constants/campaign-optimize.constants';
 import type { LinkedInLeadsRow, LinkedInLeadsSummary, LinkedInLeadsTotals } from '../interfaces/campaign.interface';
 import type { CampaignServiceSettingsReadback } from '../interfaces/campaign-optimize.interface';
 
@@ -31,6 +31,14 @@ export function linkedInCurrencyCode(value: unknown): string | null {
 export function linkedInLiveCostLabel(currency: unknown): string {
   const code = linkedInCurrencyCode(currency);
   return code === null ? LINKEDIN_UNNAMED_COST_LABEL : `Cost (${code})`;
+}
+
+/**
+ * The unit of a LinkedIn spend column (the audience panel): the read's `account_currency`, or
+ * "currency not reported" when it names none, for the same reason as `linkedInLiveCostLabel`.
+ */
+export function linkedInSpendUnit(currency: unknown): string {
+  return linkedInCurrencyCode(currency) ?? LINKEDIN_UNNAMED_CURRENCY;
 }
 
 /**
@@ -74,7 +82,8 @@ export function linkedInRowLeads(row: LinkedInLeadsRow): LinkedInLeadsSummary {
  * The Leads tile: leads summed over the rows that reported them, and cost per lead as the spend of
  * THOSE rows over that sum. Never the account's total spend, which also covers rows that reported no
  * leads (and, on an account-wide read, campaigns that are not listed). A failed row's leads count, but
- * then the tile names no cost per lead, since that row's spend is not trusted. `leads` is `null` when
+ * if any failed row reported a lead count (0 included) the tile names no cost per lead, since that
+ * row's spend is not trusted. `leads` is `null` when
  * no row reported the metric.
  */
 export function linkedInLeadsTotals(rows: readonly LinkedInLeadsRow[]): LinkedInLeadsTotals {
@@ -88,7 +97,8 @@ export function linkedInLeadsTotals(rows: readonly LinkedInLeadsRow[]): LinkedIn
       leads += summary.leads;
       spend += row.spend;
       reportedCount++;
-      failedContributes ||= row.fetchFailed === true && summary.leads > 0;
+      // Any lead count from a failed row, 0 included: its spend may be an unread 0 (lfx-v2-campaign-service#825).
+      failedContributes ||= row.fetchFailed === true;
     }
   }
   if (reportedCount === 0) {
