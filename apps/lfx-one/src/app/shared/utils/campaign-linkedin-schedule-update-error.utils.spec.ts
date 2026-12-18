@@ -35,7 +35,11 @@ describe('linkedInScheduleUpdateFailureOutcome', () => {
       httpError(409, { error: "this campaign's end date cannot be changed here: the campaign is ARCHIVED on LinkedIn", code: 'CONFLICT' }),
       { state: 'failed', message: 'The campaign is ARCHIVED on LinkedIn.' },
     ],
-    ["campaign-service's unconfirmed 503", httpError(503, { error: UNCONFIRMED, code: 'SERVICE_UNAVAILABLE' }), { state: 'unconfirmed', message: UNCONFIRMED }],
+    [
+      "campaign-service's unconfirmed 503",
+      httpError(503, { error: UNCONFIRMED, code: 'SERVICE_UNAVAILABLE' }),
+      { state: 'unconfirmed', message: `T${UNCONFIRMED.slice(1)}.` },
+    ],
     [
       "campaign-service's definite 503",
       httpError(503, { error: DEFINITE, code: 'SERVICE_UNAVAILABLE' }),
@@ -44,7 +48,12 @@ describe('linkedInScheduleUpdateFailureOutcome', () => {
     [
       "campaign-service's 500 after the LinkedIn write",
       httpError(500, { error: 'Internal server error', code: 'INTERNAL_ERROR' }),
-      { state: 'unconfirmed', message: 'Internal server error' },
+      { state: 'unconfirmed', message: 'Internal server error.' },
+    ],
+    [
+      "campaign-service's 500 before LinkedIn was written",
+      httpError(500, { error: 'the campaign end date could not be changed', code: 'INTERNAL_ERROR' }),
+      { state: 'failed', message: 'The campaign end date could not be changed.' },
     ],
     ['a gateway page', httpError(504, '<html>Gateway Timeout</html>'), { state: 'unconfirmed', message: LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED }],
   ])('%s', (_label, error, expected) => {

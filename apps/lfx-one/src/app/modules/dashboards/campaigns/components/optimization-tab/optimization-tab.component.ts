@@ -125,6 +125,7 @@ import {
   campaignResumeAdoptedReason,
   campaignToggleAction,
   LINKEDIN_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
+  LINKEDIN_SCHEDULE_UPDATE_NOT_INDEXED_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
   LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
   LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK,
@@ -366,10 +367,6 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly confirmedBid = signal<Partial<Record<string, CampaignConfirmedBid>>>({});
 
   /**
-   * LinkedIn targeting-change state, per campaign id (#7404): the bid editor's sibling write on the same row, sharing
-   * its validator (`toggledEtag`), its 412 handling and its one-write-at-a-time rule.
-   */
-  /**
    * LinkedIn end-date state, per campaign id (#7462): the targeting change's sibling write on the same row, sharing its
    * validator (`toggledEtag`), its 412 handling and its one-write-at-a-time rule.
    */
@@ -378,6 +375,10 @@ export class OptimizationTabComponent implements OnInit {
   /** The last non-success end-date outcome per row; cleared when a new change is dispatched. */
   protected readonly linkedInScheduleOutcome = signal<Partial<Record<string, LinkedInScheduleUpdateOutcome>>>({});
 
+  /**
+   * LinkedIn targeting-change state, per campaign id (#7404): the bid editor's sibling write on the same row, sharing
+   * its validator (`toggledEtag`), its 412 handling and its one-write-at-a-time rule.
+   */
   protected readonly linkedInTargetingEditorOpen = signal<Record<string, boolean>>({});
   protected readonly linkedInTargetingPending = signal<Record<string, boolean>>({});
   /** The last non-success targeting outcome per row; cleared when a new change is dispatched. */
@@ -1967,7 +1968,7 @@ export class OptimizationTabComponent implements OnInit {
     }
     const etag = this.toggledEtag()[id] ?? campaign.etag ?? '';
     if (etag === '') {
-      this.linkedInScheduleOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: 'This campaign cannot be changed until it is re-indexed.' } }));
+      this.linkedInScheduleOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: LINKEDIN_SCHEDULE_UPDATE_NOT_INDEXED_MESSAGE } }));
       return;
     }
 

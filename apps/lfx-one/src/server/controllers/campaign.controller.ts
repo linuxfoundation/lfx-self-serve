@@ -6940,7 +6940,9 @@ export class CampaignController {
    *
    * Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE` (404 while off), validated like the bid change. The
    * end date is refused here only for what is wrong on its face, the rules campaign-service checks before reading the
-   * campaign (`linkedInScheduleEndDateRefusal`: a `YYYY-MM-DD` calendar date, not before today in UTC). Everything that
+   * campaign (`linkedInScheduleEndDateRefusal`: a `YYYY-MM-DD` calendar date, not before today in UTC). A past date is
+   * refused even though campaign-service would record one LinkedIn already holds without a write: that reconcile is for
+   * a retry of a confirmed change, and a campaign whose end has passed is changed in Campaign Manager. Everything that
    * depends on the campaign (LinkedIn only, its start, the lifetime floor, an ended or adopted campaign, its own gate)
    * is decided upstream, and its status and message reach the caller unchanged through `apiErrorHandler`.
    */

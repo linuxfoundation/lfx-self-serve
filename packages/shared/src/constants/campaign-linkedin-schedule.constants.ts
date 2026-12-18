@@ -50,6 +50,15 @@ export const LINKEDIN_SCHEDULE_UPDATE_BLOCKED_BUSY_REASON = 'Another change to t
 export const LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED =
   'The end date change could not be confirmed and may already have been applied. Verify the end date in LinkedIn Campaign Manager before retrying.';
 
+/** Why the row cannot be changed: the campaign list carried no ETag for it. */
+export const LINKEDIN_SCHEDULE_UPDATE_NOT_INDEXED_MESSAGE = 'This campaign cannot be changed until it is re-indexed.';
+
+/**
+ * campaign-service's 500 for a fault found before LinkedIn was written (the LF system connection, stored credentials):
+ * a definite failure, unlike its 500 after LinkedIn confirmed.
+ */
+export const LINKEDIN_SCHEDULE_UPDATE_CS_DEFINITE_500 = 'the campaign end date could not be changed';
+
 /** Shown for an end-date refusal whose response carried no readable message. */
 export const LINKEDIN_SCHEDULE_UPDATE_FAILURE_FALLBACK = 'The end date could not be changed.';
 

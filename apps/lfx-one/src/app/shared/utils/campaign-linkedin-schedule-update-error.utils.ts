@@ -4,6 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   CAMPAIGN_BID_DEFINITE_FAILURE_MARKER,
+  LINKEDIN_SCHEDULE_UPDATE_CS_DEFINITE_500,
   LINKEDIN_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_FAILURE_FALLBACK,
   LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
@@ -19,12 +20,19 @@ import { classifyCampaignWriteFailure, isBffErrorEnvelope, readCampaignWriteErro
  * carries campaign-service's "the campaign was not modified". Like the targeting change, any other 5xx is `unconfirmed`
  * too, because campaign-service answers 500 when LinkedIn took the new end but its row write failed.
  *
- * A `failed` message is campaign-service's refusal made readable (`linkedInScheduleUpdateReadableMessage`): its gate-off
+ * Except for campaign-service's 500 for a fault found before LinkedIn was written, which is `failed`.
+ *
+ * Every message is campaign-service's made readable (`linkedInScheduleUpdateReadableMessage`): its gate-off
  * 400 in plain words, its lead-in dropped, a capital and a full stop.
  */
 export function linkedInScheduleUpdateFailureOutcome(error: unknown): LinkedInScheduleUpdateOutcome {
   if (error instanceof HttpErrorResponse && isBffErrorEnvelope(error.error) && error.status >= 500 && error.status !== 503) {
-    return { state: 'unconfirmed', message: readCampaignWriteErrorMessage(error.error) ?? LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED };
+    const message = readCampaignWriteErrorMessage(error.error);
+    // campaign-service's own 500 for a fault found BEFORE LinkedIn was written: nothing changed.
+    if (error.status === 500 && message?.toLowerCase() === LINKEDIN_SCHEDULE_UPDATE_CS_DEFINITE_500) {
+      return { state: 'failed', message: linkedInScheduleUpdateReadableMessage(message) };
+    }
+    return { state: 'unconfirmed', message: linkedInScheduleUpdateReadableMessage(message ?? LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED) };
   }
   const outcome = classifyCampaignWriteFailure(error, {
     conflict: LINKEDIN_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
@@ -32,5 +40,5 @@ export function linkedInScheduleUpdateFailureOutcome(error: unknown): LinkedInSc
     failureFallback: LINKEDIN_SCHEDULE_UPDATE_FAILURE_FALLBACK,
     definiteFailureMarker: CAMPAIGN_BID_DEFINITE_FAILURE_MARKER,
   });
-  return outcome.state === 'failed' ? { state: 'failed', message: linkedInScheduleUpdateReadableMessage(outcome.message) } : outcome;
+  return outcome.state === 'conflict' ? outcome : { state: outcome.state, message: linkedInScheduleUpdateReadableMessage(outcome.message) };
 }

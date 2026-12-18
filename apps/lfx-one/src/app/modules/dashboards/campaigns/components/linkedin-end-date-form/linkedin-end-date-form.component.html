@@ -9,6 +9,8 @@
   [attr.data-testid]="'optimization-campaign-li-end-date-form-' + campaignId()">
   <div class="flex flex-col gap-1">
     <label class="text-xs font-medium text-gray-700" [for]="ids().field">New end date (UTC)</label>
+    <!-- A native date input, like the Implement tab's flight dates: it yields the plain YYYY-MM-DD string campaign-service
+         takes, counted in UTC. `lfx-calendar` yields a local-time Date, which would shift the day across time zones. -->
     <input
       type="date"
       [id]="ids().field"
@@ -38,7 +40,7 @@
           Not confirmed: this end date change may have applied
         </p>
         <p class="text-xs text-amber-800">{{ result.message }}</p>
-        @if (result.message !== unconfirmedFallback) {
+        @if (!result.message.toLowerCase().includes('verify')) {
           <p class="text-xs text-amber-800">Verify the end date in LinkedIn Campaign Manager before retrying.</p>
         }
       </div>

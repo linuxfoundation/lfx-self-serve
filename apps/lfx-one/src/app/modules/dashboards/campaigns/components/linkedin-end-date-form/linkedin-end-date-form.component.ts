@@ -4,7 +4,7 @@
 import { Component, computed, input, output, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
-import { LINKEDIN_SCHEDULE_UPDATE_NOTE, LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED } from '@lfx-one/shared/constants';
+import { LINKEDIN_SCHEDULE_UPDATE_NOTE } from '@lfx-one/shared/constants';
 import type { LinkedInScheduleUpdateChange, LinkedInScheduleUpdateOutcome } from '@lfx-one/shared/interfaces';
 import { linkedInScheduleEndDateRefusal, linkedInScheduleUpdateTodayUtc } from '@lfx-one/shared/utils';
 
@@ -37,8 +37,6 @@ export class LinkedInEndDateFormComponent {
   public readonly form = new FormGroup({ endDate: new FormControl<string>('', { nonNullable: true }) });
 
   protected readonly note = LINKEDIN_SCHEDULE_UPDATE_NOTE;
-  /** The BFF's own unconfirmed sentence already says what to do, so it is not repeated beneath itself. */
-  protected readonly unconfirmedFallback = LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED;
   /** The earliest date the picker offers: today in UTC, the day campaign-service counts in. */
   protected readonly minDate = linkedInScheduleUpdateTodayUtc(new Date());
   /** The field's refusal, shown once a save was tried. */
