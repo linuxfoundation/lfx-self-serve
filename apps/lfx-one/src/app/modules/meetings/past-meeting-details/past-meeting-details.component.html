@@ -346,6 +346,8 @@
       </lfx-card>
     }
 
+    <lfx-mailing-list-materials [pastMeetingId]="pastMeetingResourceId()" />
+
     @if (meeting.organizer) {
       <lfx-meeting-materials-drawer [pastMeetingId]="pastMeetingResourceId()" [(visible)]="materialsDrawerVisible" (materialsChanged)="onMaterialsChanged()">
       </lfx-meeting-materials-drawer>

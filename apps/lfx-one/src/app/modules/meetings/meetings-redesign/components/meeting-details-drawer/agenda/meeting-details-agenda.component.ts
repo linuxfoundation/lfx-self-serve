@@ -23,6 +23,7 @@ import {
 } from '@lfx-one/shared/utils';
 import { MEETING_DETAILS_AGENDA_COLLAPSED_PX, MEETING_DETAILS_VISIBLE_FILES, MEETING_MATERIALS_UPDATED_WINDOW_MS } from '@lfx-one/shared/constants';
 import { FileTypeDisplayPipe } from '@pipes/file-type-display.pipe';
+import { MailingListMaterialsComponent } from '@app/modules/meetings/components/mailing-list-materials/mailing-list-materials.component';
 import { LinkifyPipe } from '@pipes/linkify.pipe';
 import { MeetingService } from '@services/meeting.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
@@ -53,6 +54,7 @@ import { MeetingMaterialsDrawerComponent } from './materials-drawer/meeting-mate
     DatePipe,
     FileTypeDisplayPipe,
     LinkifyPipe,
+    MailingListMaterialsComponent,
     NgTemplateOutlet,
     UiAvatarComponent,
     UiBadgeComponent,
@@ -87,12 +89,14 @@ export class MeetingDetailsAgendaComponent {
   );
 
   // A past row holds the past record, whose upcoming dates belong to its series.
-  private readonly seriesId: Signal<string> = computed(() => {
+  protected readonly seriesId: Signal<string> = computed(() => {
     const meeting = this.context.meeting();
     return isPastMeetingCalendarRow(meeting) ? meeting.meeting_id : meeting.id;
   });
   protected readonly fullAccess: Signal<boolean> = this.context.fullAccess;
   protected readonly signedIn: Signal<boolean> = this.context.signedIn;
+  protected readonly pastMeetingId: Signal<string | undefined> = computed(() => this.context.pastMeetingId() ?? undefined);
+  protected readonly occurrenceId: Signal<string | undefined> = computed(() => this.context.occurrence()?.occurrence_id);
   /** On a page, a viewer without full access gets the private notice here; the drawer keeps it in its side column. */
   protected readonly page = !inject(UiDrawerContext, { optional: true });
   protected readonly privateNotice: Signal<string> = computed(() => {
@@ -117,6 +121,8 @@ export class MeetingDetailsAgendaComponent {
     (this.attachments() ?? []).filter((attachment) => attachment.type === 'file')
   );
   protected readonly links: Signal<MeetingMaterialLink[]> = this.initLinks();
+  /** How many files the mailing-list section is showing, or null until it has answered; reported by that section. */
+  protected readonly mailingListCount = signal<number | null>(null);
   protected readonly hasMaterials: Signal<boolean> = computed(() => this.files().length > 0 || this.links().length > 0);
   protected readonly visibleFiles: Signal<(MeetingAttachment | PastMeetingAttachment)[]> = computed(() =>
     this.filesExpanded() ? this.files() : this.files().slice(0, MEETING_DETAILS_VISIBLE_FILES)

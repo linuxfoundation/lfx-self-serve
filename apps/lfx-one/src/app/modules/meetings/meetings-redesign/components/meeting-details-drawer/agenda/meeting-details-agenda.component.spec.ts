@@ -17,7 +17,7 @@ import {
 import { MeetingService } from '@services/meeting.service';
 import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { of, throwError } from 'rxjs';
+import { of, throwError, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
@@ -53,6 +53,8 @@ describe('MeetingDetailsAgendaComponent', () => {
   let tab: WritableSignal<MeetingDetailsTab>;
   let getMeetingAttachments: ReturnType<typeof vi.fn>;
   let getPastMeetingAttachments: ReturnType<typeof vi.fn>;
+  let getMeetingMailingListMaterials: ReturnType<typeof vi.fn>;
+  let getPastMeetingMailingListMaterials: ReturnType<typeof vi.fn>;
   let getMeetingAttachmentDownloadUrl: ReturnType<typeof vi.fn>;
   let getPastMeetingAttachmentDownloadUrl: ReturnType<typeof vi.fn>;
   let edit: ReturnType<typeof vi.fn>;
@@ -82,6 +84,8 @@ describe('MeetingDetailsAgendaComponent', () => {
     tab = signal('agenda');
     getMeetingAttachments = vi.fn(() => of([FILE, LINK]));
     getPastMeetingAttachments = vi.fn(() => of([] as PastMeetingAttachment[]));
+    getMeetingMailingListMaterials = vi.fn(() => of([]));
+    getPastMeetingMailingListMaterials = vi.fn(() => of([]));
     getMeetingAttachmentDownloadUrl = vi.fn(() => of({ download_url: 'https://files.example/deck' }));
     getPastMeetingAttachmentDownloadUrl = vi.fn(() => of({ download_url: 'https://files.example/past' }));
     edit = vi.fn();
@@ -117,6 +121,8 @@ describe('MeetingDetailsAgendaComponent', () => {
           useValue: {
             getMeetingAttachments,
             getPastMeetingAttachments,
+            getMeetingMailingListMaterials,
+            getPastMeetingMailingListMaterials,
             getMeetingAttachmentDownloadUrl,
             getPastMeetingAttachmentDownloadUrl,
             attachmentChanges: signal(new Map()),
@@ -208,6 +214,53 @@ describe('MeetingDetailsAgendaComponent', () => {
 
     expect(getPastMeetingAttachments).toHaveBeenCalledWith('synthetic-meeting-2524640400');
     expect(getMeetingAttachments).not.toHaveBeenCalled();
+  });
+
+  it('asks for the mailing list materials of a past meeting by its past record', async () => {
+    pastMeetingId.set('synthetic-meeting-2524640400');
+    state.set('ended');
+    await render();
+
+    expect(getPastMeetingMailingListMaterials).toHaveBeenCalledWith('synthetic-meeting-2524640400');
+    expect(getMeetingMailingListMaterials).not.toHaveBeenCalled();
+  });
+
+  it('asks for the mailing list materials of the shown date of a scheduled meeting', async () => {
+    occurrence.set(OCCURRENCE);
+    await render();
+
+    expect(getMeetingMailingListMaterials).toHaveBeenCalledWith(expect.any(String), OCCURRENCE.occurrence_id);
+    expect(getPastMeetingMailingListMaterials).not.toHaveBeenCalled();
+  });
+
+  it('does not say there are no materials when the only files are the ones emailed to the mailing list', async () => {
+    getMeetingMailingListMaterials.mockReturnValue(
+      of([{ artifact_id: 'a1', name: 'board-deck.pdf', type: 'file', url: 'https://lists.example/dl/a1', received_at: '2026-12-11T09:00:00Z' }])
+    );
+    occurrence.set(OCCURRENCE);
+    await render();
+
+    expect(query('meeting-details-materials-empty')).toBeNull();
+    expect(query('mailing-list-materials')).not.toBeNull();
+  });
+
+  it('keeps Edit Materials for organizers when the only materials are the mailed files', async () => {
+    getMeetingMailingListMaterials.mockReturnValue(
+      of([{ artifact_id: 'a1', name: 'board-deck.pdf', type: 'file', url: 'https://lists.example/dl/a1', received_at: '2026-12-11T09:00:00Z' }])
+    );
+    organizer.set(true);
+    occurrence.set(OCCURRENCE);
+    await render();
+
+    expect(query('meeting-details-materials-edit')).not.toBeNull();
+  });
+
+  it('does not show the empty state while the mailing list files are still loading', async () => {
+    getMeetingMailingListMaterials.mockReturnValue(new Subject());
+    occurrence.set(OCCURRENCE);
+    await render();
+
+    expect(query('meeting-details-materials-empty')).toBeNull();
   });
 
   it('reads an upcoming date of a past row from its series', async () => {
@@ -414,6 +467,8 @@ describe('MeetingDetailsAgendaComponent', () => {
       useValue: {
         getMeetingAttachments,
         getPastMeetingAttachments,
+        getMeetingMailingListMaterials,
+        getPastMeetingMailingListMaterials,
         getMeetingAttachmentDownloadUrl,
         getPastMeetingAttachmentDownloadUrl,
         attachmentChanges: changes,

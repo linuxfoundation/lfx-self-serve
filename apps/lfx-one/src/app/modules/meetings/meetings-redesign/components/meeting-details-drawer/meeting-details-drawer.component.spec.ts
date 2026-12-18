@@ -167,6 +167,8 @@ describe('MeetingDetailsDrawerComponent', () => {
             getPastMeetingSummary: () => throwError(() => new HttpErrorResponse({ status: 404 })),
             getMeetingAttachments: () => of([]),
             getPastMeetingAttachments: () => of([]),
+            getMeetingMailingListMaterials: () => of([]),
+            getPastMeetingMailingListMaterials: () => of([]),
             attachmentChanges: signal(new Map()),
             attachmentScopeOverrides: signal(new Map()),
             // Upcoming guests stay loading, so tests set the hosts and count themselves.
