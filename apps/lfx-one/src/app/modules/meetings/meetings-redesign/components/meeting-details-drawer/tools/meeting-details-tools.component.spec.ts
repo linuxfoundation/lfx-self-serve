@@ -412,13 +412,16 @@ describe('MeetingDetailsToolsComponent', () => {
       // As the context computes it: nothing is requested without guest-list access.
       beforeEach(() => (TestBed.inject(MeetingDetailsContext).guestsRequested as WritableSignal<boolean>).set(false));
 
-      it('shows the invited total as a disabled summary and reads no guests', async () => {
+      it('shows the invited total as plain text, not a control, and reads no guests', async () => {
         await renderGuest({ show_meeting_attendees: false, registrant_count: 5 });
 
         const summary = find('meeting-details-guests-summary');
         expect(summary?.textContent).toContain('5 invited');
-        expect(summary?.querySelector('button')?.disabled).toBe(true);
-        await click('meeting-details-guests-summary');
+        // As on the meeting page: nothing to select or tab to.
+        expect(summary?.tagName).toBe('P');
+        expect(summary?.querySelector('button, a, [tabindex]')).toBeNull();
+        (summary as HTMLElement).click();
+        fixture.detectChanges();
         expect(tab()).toBe('agenda');
         expect(find('meeting-details-invite')).toBeNull();
         expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
