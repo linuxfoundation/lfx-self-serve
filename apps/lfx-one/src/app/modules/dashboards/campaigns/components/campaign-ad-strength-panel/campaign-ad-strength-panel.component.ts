@@ -3,7 +3,7 @@
 
 import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { CAMPAIGN_AD_STRENGTH_PANEL_IDLE } from '@lfx-one/shared/constants';
+import { CAMPAIGN_AD_STRENGTH_PANEL_IDLE, GOOGLE_STATUS_TONE_CLASSES } from '@lfx-one/shared/constants';
 import type { CampaignAdStrengthPanelState } from '@lfx-one/shared/interfaces';
 import { summariseAdStrength } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
 import { CampaignService } from '@services/campaign.service';
@@ -30,6 +30,9 @@ export class CampaignAdStrengthPanelComponent {
   public readonly briefId = input.required<string>();
   public readonly campaignId = input.required<string>();
   public readonly campaignName = input('');
+
+  /** The badge classes of an ad's policy approval (#7398), by tone. */
+  protected readonly approvalClasses = GOOGLE_STATUS_TONE_CLASSES;
 
   /** The route refuses an empty project or brief, so the button is withheld until both are known. */
   protected readonly canRead: Signal<boolean> = computed(() => this.projectSlug() !== '' && this.briefId() !== '');

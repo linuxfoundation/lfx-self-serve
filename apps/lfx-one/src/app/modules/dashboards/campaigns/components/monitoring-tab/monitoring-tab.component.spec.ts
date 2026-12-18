@@ -387,6 +387,24 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       expect(cells.slice(2)).toEqual(['$3,000.00', '$25.00', '1,000', '40', '4.0%', '$0.63', '12.5', '50%']);
     });
 
+    it('shows Google status, conversion value, ROAS and Search impression share only when reported, never 0 (#7398)', () => {
+      const testId = (id: string): string | undefined => fixture.nativeElement.querySelector(`[data-testid="${id}"]`)?.textContent?.trim();
+      const cells = renderRow(
+        { primaryStatus: 'LIMITED', primaryStatusReasons: ['BUDGET_CONSTRAINED'], conversionValue: 100, searchImpressionShare: 0.62 },
+        { conversionValue: 50 },
+        { accountWide: true }
+      );
+      expect(testId('monitoring-campaign-status')).toBe('Google status: Limited');
+      expect(testId('monitoring-campaign-status-reasons')).toBe('Google: Budget constrained');
+      expect(cells.slice(2)).toEqual(['$3,000.00', '$25.00', '1,000', '40', '4.0%', '$0.63', '12.5', '$100.00', '4.00x', '62%', '—', '—', '50%']);
+      expect([testId('monitoring-kpi-conversion-value'), testId('monitoring-kpi-roas')]).toEqual(['$50.00', '2.00x']);
+
+      renderRow({});
+      expect(testId('monitoring-campaign-status')).toBeUndefined();
+      expect(testId('monitoring-kpi-conversion-value')).toBeUndefined();
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-roas"]')).toBeNull();
+    });
+
     it('tags an account-wide Google row with its recording project, and a project-scoped one not at all (#6209)', () => {
       renderRow({ recordedProjectId: 'cncf' });
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')?.textContent?.trim()).toBe('LFX: cncf');

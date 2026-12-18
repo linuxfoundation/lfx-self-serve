@@ -114,8 +114,11 @@ import type {
   SelectableMetaObjective,
   GoogleHeadlineJob,
   GoogleCampaignChannel,
+  GoogleAdApprovalStatus,
   GoogleLegacyAdvice,
   GoogleLegacyAdviceRule,
+  GooglePrimaryStatus,
+  GoogleStatusTone,
 } from '../interfaces/campaign.interface';
 import { lfxColors } from './colors.constants';
 import { COUNTRIES } from './countries.constants';
@@ -7289,6 +7292,58 @@ export const GOOGLE_LEGACY_ACTION_ADVICE: Readonly<Record<GoogleLegacyAdviceRule
     nonSearch: 'Switch to a Target CPA or Maximize Clicks bid strategy, or widen the audience so each click costs less',
   },
 };
+
+/** The tailwind classes of a Google status badge (#7398), by tone. */
+export const GOOGLE_STATUS_TONE_CLASSES: Readonly<Record<GoogleStatusTone, string>> = {
+  good: 'bg-green-50 text-green-700',
+  warn: 'bg-amber-50 text-amber-700',
+  bad: 'bg-red-50 text-red-700',
+  neutral: 'bg-gray-100 text-gray-600',
+};
+
+/**
+ * How Google's `campaign.primary_status` reads on a Monitor row (#7398). UNSPECIFIED and UNKNOWN are not a
+ * verdict on the campaign, so they get no badge, as an absent status does not.
+ */
+export const GOOGLE_PRIMARY_STATUS_BADGES: Readonly<Partial<Record<GooglePrimaryStatus, { label: string; tone: GoogleStatusTone }>>> = {
+  ELIGIBLE: { label: 'Eligible', tone: 'good' },
+  LIMITED: { label: 'Limited', tone: 'warn' },
+  LEARNING: { label: 'Learning', tone: 'neutral' },
+  PENDING: { label: 'Pending', tone: 'neutral' },
+  PAUSED: { label: 'Paused', tone: 'neutral' },
+  ENDED: { label: 'Ended', tone: 'neutral' },
+  REMOVED: { label: 'Removed', tone: 'neutral' },
+  MISCONFIGURED: { label: 'Misconfigured', tone: 'bad' },
+  NOT_ELIGIBLE: { label: 'Not eligible', tone: 'bad' },
+};
+
+/** How an ad's policy approval reads in the Ad Strength panel (#7398). UNSPECIFIED and UNKNOWN say nothing. */
+export const GOOGLE_AD_APPROVAL_LABELS: Readonly<Partial<Record<GoogleAdApprovalStatus, { label: string; tone: GoogleStatusTone }>>> = {
+  APPROVED: { label: 'Approved', tone: 'good' },
+  APPROVED_LIMITED: { label: 'Approved (limited)', tone: 'warn' },
+  AREA_OF_INTEREST_ONLY: { label: 'Approved (area of interest only)', tone: 'warn' },
+  DISAPPROVED: { label: 'Disapproved', tone: 'bad' },
+};
+
+/** The `CampaignPrimaryStatusReason` Google gives a campaign with at least one disapproved ad (#7398). */
+export const GOOGLE_DISAPPROVED_ADS_REASON = 'HAS_ADS_DISAPPROVED';
+
+/** Google's markers for a capped impression share (#7398): a won share under 10%, a lost share over 90%. */
+export const GOOGLE_IMPRESSION_SHARE_FLOOR = 0.0999;
+export const GOOGLE_LOST_IMPRESSION_SHARE_CEILING = 0.9001;
+
+/** Primary statuses of a Google campaign that is not serving anyway, so a disapproved ad on it is no action item (#7398). */
+export const GOOGLE_NOT_SERVING_PRIMARY_STATUSES: ReadonlySet<string> = new Set(['PAUSED', 'REMOVED', 'ENDED']);
+
+/** How campaign-service's Google "limited by Google" action item begins (lfx-v2-campaign-service rules/monitor_google.go). */
+export const GOOGLE_LIMITED_ITEM_ISSUE_PREFIX = 'Campaign limited by Google';
+
+/** The Optimize action item for a Google campaign with a disapproved ad (#7398). */
+export const GOOGLE_DISAPPROVED_ADS_ACTION_ITEM = {
+  issue: 'Google disapproved at least one ad in this campaign, so that ad does not serve',
+  action:
+    "Open the campaign's ads in Google Ads, read the policy reason on the disapproved ad, then fix and resubmit it or appeal. Check Ad Strength on Implement lists each ad's approval.",
+} as const;
 
 /**
  * The Targeting segment of a Google convention campaign name (#7193): the marketing naming doc's list,

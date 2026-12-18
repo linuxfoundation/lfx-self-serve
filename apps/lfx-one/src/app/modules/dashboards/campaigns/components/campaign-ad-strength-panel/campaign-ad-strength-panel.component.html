@@ -50,7 +50,17 @@
     } @else {
       <ul class="flex flex-col gap-0.5 text-xs text-gray-700" [attr.data-testid]="'implementation-ad-strength-items-' + campaignId()">
         @for (item of summary.items; track item.key) {
-          <li>{{ item.name }}: {{ item.verdict.label }}</li>
+          <li>
+            {{ item.name }}: {{ item.verdict.label }}
+            @if (item.approval; as approval) {
+              <span
+                class="ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                [class]="approvalClasses[approval.tone]"
+                [attr.data-testid]="'implementation-ad-approval-' + item.key"
+                >{{ approval.label }}</span
+              >
+            }
+          </li>
         }
       </ul>
     }
@@ -63,6 +73,13 @@
           }
         </ul>
       </div>
+    }
+    @if (summary.disapprovedCount > 0) {
+      <!-- #7398: a disapproved ad does not serve, whatever its Ad Strength. -->
+      <p class="text-xs font-medium text-red-700" [attr.data-testid]="'implementation-ad-disapproved-' + campaignId()">
+        Google disapproved {{ summary.disapprovedCount === 1 ? '1 ad' : summary.disapprovedCount + ' ads' }}, which won't serve. Open the ad in Google Ads to
+        see the policy reason, then fix and resubmit it or appeal.
+      </p>
     }
     @if (summary.needsWorkCount > 0) {
       <p class="text-xs text-gray-600">Fix the ads in Google Ads until each one reads Excellent, then check again.</p>

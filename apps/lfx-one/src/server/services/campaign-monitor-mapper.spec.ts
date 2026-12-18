@@ -369,6 +369,45 @@ describe('toGoogleMonitorResponse', () => {
     expect(result.amountsInAccountCurrency).toBe(true);
   });
 
+  it('carries Google status, conversion value and Search impression share when sent, and leaves them absent otherwise (#7398)', () => {
+    const result = toGoogleMonitorResponse(
+      googlePayload({
+        campaigns: [
+          googleRow({
+            primary_status: 'LIMITED',
+            primary_status_reasons: ['HAS_ADS_DISAPPROVED'],
+            conversion_value: 1875,
+            search_impression_share: 0.62,
+            search_budget_lost_impression_share: 0.21,
+            search_rank_lost_impression_share: 0.17,
+          }),
+          googleRow({ platform_campaign_id: '2', primary_status_reasons: [] }),
+        ],
+        totals: { spend: 1890, impressions: 48_200, clicks: 3110, conversions: 12.5, conversion_value: 26_500, campaign_count: 2 },
+      }),
+      PULLED_AT
+    );
+
+    expect(result.campaigns[0]).toMatchObject({
+      primaryStatus: 'LIMITED',
+      primaryStatusReasons: ['HAS_ADS_DISAPPROVED'],
+      conversionValue: 1875,
+      searchImpressionShare: 0.62,
+      searchBudgetLostImpressionShare: 0.21,
+      searchRankLostImpressionShare: 0.17,
+    });
+    for (const key of ['primaryStatus', 'primaryStatusReasons', 'conversionValue', 'searchImpressionShare']) {
+      expect(result.campaigns[1]).not.toHaveProperty(key);
+    }
+    expect(result.accountTotals.conversionValue).toBe(26_500);
+    expect(toGoogleMonitorResponse(googlePayload(), PULLED_AT).accountTotals).not.toHaveProperty('conversionValue');
+    // The disapproved ad adds a HIGH item after campaign-service's own.
+    expect(result.actionItems.map((item) => [item.priority, item.campaignId])).toEqual([
+      ['MED', '24183781329'],
+      ['HIGH', '24183781329'],
+    ]);
+  });
+
   it('falls back to the whole name for a name outside the convention, and to unknown for an unrecognised status', () => {
     const [campaign] = toGoogleMonitorResponse(
       googlePayload({ campaigns: [googleRow({ name: 'Brand campaign', status: 'SOMETHING_NEW', campaign_url: undefined })] }),
