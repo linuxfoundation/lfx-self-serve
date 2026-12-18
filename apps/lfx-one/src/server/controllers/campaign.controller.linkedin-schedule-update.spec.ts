@@ -1,0 +1,116 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import type { NextFunction, Request, Response } from 'express';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MicroserviceError, ServiceValidationError } from '../errors';
+
+// The Optimize tab's LinkedIn end-date change (#7462, campaign-service `update-campaign-schedule`). The date rules are
+// table rows in `campaign-linkedin-schedule-update.utils.spec.ts`; these prove the route is gated, applies them, and
+// passes the upstream answer on.
+const { svcUpdate, gate, logger } = vi.hoisted(() => ({
+  svcUpdate: vi.fn(),
+  gate: { on: true },
+  logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
+}));
+
+vi.mock('../services/campaign-service.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/campaign-service.service')>();
+  return {
+    ...actual,
+    canUpdateLinkedInSchedule: () => gate.on,
+    CampaignServiceClient: class {
+      public updateCampaignSchedule = svcUpdate;
+    },
+  };
+});
+vi.mock('../services/campaign-proxy.service', () => ({ CampaignProxyService: class {} }));
+vi.mock('../services/campaign-metrics.service', () => ({
+  CampaignMetricsService: class {},
+  LinkedInMetricsService: class {},
+  RedditMetricsService: class {},
+  MetaMetricsService: class {},
+}));
+vi.mock('../services/linkedin-ads.service', () => ({ getLinkedInConfig: () => ({ accounts: [], targetingProfiles: [] }) }));
+vi.mock('../services/logger.service', () => ({ logger }));
+vi.mock('../utils/persona-helper', () => ({ personaDetectionService: { checkRootWriter: vi.fn(), checkRootCampaignManager: vi.fn() } }));
+vi.mock('../utils/shutdown', () => ({ addShutdownHook: vi.fn(), isShuttingDown: () => false }));
+
+import { CampaignController } from './campaign.controller';
+
+const CAMPAIGN_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+const BODY = { briefId: 'b-1', etag: '"3"', endDate: '2099-03-31' };
+
+const buildReq = (body: unknown, campaignId = CAMPAIGN_ID): Request =>
+  ({ params: { campaignId }, query: { project: 'tlf' }, body, path: `/api/campaigns/${campaignId}/schedule` }) as unknown as Request;
+const buildRes = (): Response => ({ json: vi.fn(), status: vi.fn().mockReturnThis() }) as unknown as Response;
+const nextError = (next: NextFunction): unknown => vi.mocked(next).mock.calls[0]?.[0];
+
+describe('CampaignController.updateCampaignSchedule', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    gate.on = true;
+  });
+
+  it('answers 404 while the deployment flag is off, before any upstream call', async () => {
+    gate.on = false;
+    const next = vi.fn();
+
+    await new CampaignController().updateCampaignSchedule(buildReq(BODY), buildRes(), next);
+
+    expect(svcUpdate).not.toHaveBeenCalled();
+    expect((nextError(next) as MicroserviceError).statusCode).toBe(404);
+  });
+
+  it('sends the trimmed end date with If-Match and answers the fresh etag', async () => {
+    svcUpdate.mockResolvedValueOnce({ id: CAMPAIGN_ID, platform: 'linkedin-ads', status: 'active', etag: '"4"' });
+    const res = buildRes();
+
+    await new CampaignController().updateCampaignSchedule(buildReq({ ...BODY, endDate: ' 2099-03-31 ' }), res, vi.fn());
+
+    expect(svcUpdate).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: 'b-1',
+      campaignId: CAMPAIGN_ID,
+      endDate: '2099-03-31',
+      etag: '"3"',
+    });
+    expect(res.json).toHaveBeenCalledWith({ campaignId: CAMPAIGN_ID, endDate: '2099-03-31', etag: '"4"', serviceStatus: 'active' });
+  });
+
+  it('forwards a past end date, which campaign-service accepts when LinkedIn already holds it (a retry)', async () => {
+    svcUpdate.mockResolvedValueOnce({ id: CAMPAIGN_ID, platform: 'linkedin-ads', status: 'active', etag: '"4"' });
+
+    await new CampaignController().updateCampaignSchedule(buildReq({ ...BODY, endDate: '2020-01-01' }), buildRes(), vi.fn());
+
+    expect(svcUpdate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ endDate: '2020-01-01' }));
+  });
+
+  it.each<[string, Request, string]>([
+    ['a non-UUID id', buildReq(BODY, 'abc'), 'campaignId'],
+    ['a day that does not exist', buildReq({ ...BODY, endDate: '2099-02-30' }), 'endDate'],
+    ['no etag', buildReq({ ...BODY, etag: '' }), 'etag'],
+    ['no brief', buildReq({ ...BODY, briefId: ' ' }), 'briefId'],
+  ])('refuses %s before any upstream call', async (_label, req, field) => {
+    const next = vi.fn();
+
+    await new CampaignController().updateCampaignSchedule(req, buildRes(), next);
+
+    expect(svcUpdate).not.toHaveBeenCalled();
+    expect((nextError(next) as ServiceValidationError).validationErrors[0].field).toBe(field);
+  });
+
+  it("passes campaign-service's refusal on unchanged", async () => {
+    const refusal = new MicroserviceError('the requested end date is not accepted: end_date 2099-03-31 is not after the campaign start', 400, 'BAD_REQUEST', {
+      operation: 'x',
+      service: 'y',
+    });
+    svcUpdate.mockRejectedValueOnce(refusal);
+    const next = vi.fn();
+
+    await new CampaignController().updateCampaignSchedule(buildReq(BODY), buildRes(), next);
+
+    expect(nextError(next)).toBe(refusal);
+  });
+});

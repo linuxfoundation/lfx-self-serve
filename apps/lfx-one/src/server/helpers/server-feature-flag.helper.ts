@@ -766,6 +766,18 @@ export enum ServerFeatureFlag {
   CampaignServiceLinkedInTrafficManualBid = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TRAFFIC_MANUAL_BID',
 
   /**
+   * LinkedIn end-date change on Optimize (LinkedIn brief row L20, #7462): `PATCH /api/campaigns/:campaignId/schedule`,
+   * proxied to campaign-service's `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#877), and the
+   * **Change end date** control on LinkedIn rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service v1.0.72 or later DEPLOYED with `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` on, since
+   * campaign-service answers every change with a 400 naming that flag otherwise. Off (the default), the route answers 404
+   * and the control is hidden. A write lever, not a create field, so flipping it back strands nothing. Same accepted
+   * values as the flags above.
+   */
+  CampaignServiceLinkedInScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE',
+
+  /**
    * Offers Meta ad set audience targeting on the Implement tab (#5905), sent as `metaConfig.targeting`:
    * age range, gender and Advantage+ audience to every campaign manager, and included/excluded custom
    * audiences (picked from `GET /api/campaigns/meta/custom-audiences`) only to a caller holding
