@@ -7266,6 +7266,9 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'sharedNegativeKeywordLists', label: 'shared negative keyword lists' },
   // `false` asks for nothing (Google Search only), like an empty list: see `unservedGoogleCriteriaField`.
   { field: 'searchPartners', label: 'Search partners' },
+  // Display optimized targeting and Performance Max final URL expansion (#7421, cs#843): `false` asks for nothing.
+  { field: 'displayOptimizedTargeting', label: 'optimized targeting' },
+  { field: 'performanceMaxFinalUrlExpansion', label: 'final URL expansion' },
   // Display placement exclusions (#462), judged in `validateDisplayTargeting`.
   { field: 'excludedPlacements', label: 'placement exclusions' },
   // The bidding plan and the per-channel creative (#3568), judged by what the cutover's own

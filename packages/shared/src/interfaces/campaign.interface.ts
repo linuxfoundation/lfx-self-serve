@@ -2552,6 +2552,9 @@ export interface CampaignImplementationDraft {
   googleAdditionalSearchAds?: CampaignSearchAd[];
   /** The Search partners toggle as the operator left it, held on the same rule as the ads above. */
   googleSearchPartners?: boolean;
+  /** The Display optimized targeting and Performance Max final URL expansion toggles (#7421), held on the same rule. */
+  googleDisplayOptimizedTargeting?: boolean;
+  googlePerformanceMaxFinalUrlExpansion?: boolean;
   /**
    * The create-time negative keywords as TYPED — the editor's raw text, one keyword per line — and
    * the one match type they are all sent with. Raw so a reopened draft shows the line a refusal
@@ -6926,6 +6929,9 @@ export interface GooglePerformanceMaxCreative {
   path2?: string;
 }
 
+/** A responsive display ad text field, in the words campaign-service's editorial-policy refusal uses (#7421, cs#842). */
+export type GoogleDisplayCopyField = 'headline' | 'long headline' | 'description' | 'business name';
+
 /**
  * The responsive display ad, typed to `googleAdsConfig.displayCreative`.
  *
@@ -7931,6 +7937,18 @@ export interface CampaignCreateRequest {
    * `false` both mean Google Search only, as every create before this field.
    */
   searchPartners?: boolean;
+  /**
+   * Display only (campaign-service's `displayOptimizedTargeting`, lfx-v2-campaign-service#843): every Display ad group
+   * is created with Google's optimized targeting on, so Google may reach beyond the named audiences. Sent only when
+   * `true`; absent is today's behaviour (off). campaign-service refuses `true` on any other channel.
+   */
+  displayOptimizedTargeting?: boolean;
+  /**
+   * Performance Max only (campaign-service's `performanceMaxFinalUrlExpansion`, #843): the campaign opts in to final
+   * URL expansion, so Google may send people to other pages of the site. Sent only when `true`; absent keeps today's
+   * opt-out. campaign-service refuses `true` on any other channel.
+   */
+  performanceMaxFinalUrlExpansion?: boolean;
   /**
    * Campaign-level negative keywords created with the Search campaign (#4991): queries it must
    * never pay for. Search only, at most {@link MAX_NEGATIVE_KEYWORDS_PER_REQUEST}, each text on the
