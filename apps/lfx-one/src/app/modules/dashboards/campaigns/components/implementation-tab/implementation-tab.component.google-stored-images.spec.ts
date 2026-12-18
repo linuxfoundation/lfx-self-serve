@@ -758,6 +758,22 @@ describe('ImplementationTabComponent google stored images', () => {
       );
     });
 
+    it('drops an upload aimed at a group when the Google fields reset, so the next brief inherits nothing', STATE_ONLY, async () => {
+      const upload$ = new Subject<unknown>();
+      uploadCreativeAsset.mockReturnValue(upload$);
+      const { c } = await mount(true);
+      splitInto(c, 1);
+      c['onGoogleImageUpload'](GROUP_SLOT, new File([new Uint8Array(16)], 'l.png', { type: 'image/png' }));
+      expect(c['googleImageUploadSlot']()).toBe(GROUP_SLOT);
+
+      c['resetGoogleFields']();
+      upload$.next({ id: UPLOADED, mimeType: 'image/png', byteSize: 16, checksum: 'ab', created: true });
+
+      expect(c['googleImageUploadSlot']()).toBe('');
+      expect(c['googleImageUploadStatus']()).toBe('idle');
+      expect(c['googleHeldImages']()[GROUP_SLOT]).toBeUndefined();
+    });
+
     it('sends a group pick as { imageAssetId } in that group, and copies the single ad in', STATE_ONLY, async () => {
       const { c, latest } = await mount(true);
       splitInto(c, 2);
