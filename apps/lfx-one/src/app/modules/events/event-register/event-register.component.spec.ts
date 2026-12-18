@@ -498,6 +498,24 @@ describe('EventRegisterComponent', () => {
       await reload({ ...moved, form_revision: 'rev-3' });
       expect(page.consentGroup.controls['agree'].value).toBe(false);
     });
+
+    it("after form_changed a consent that turns optional shows its own checkbox unticked, not the box's agreement", async () => {
+      const page = await open(consentForm());
+      page.consentGroup.controls['agree'].setValue(true);
+
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ code: 'form_changed' }, { status: 409, statusText: 'Conflict' });
+      await submit;
+      await settle();
+      const optional = consentForm();
+      optional.questions[2] = { ...optional.questions[2], required: false };
+      http.expectOne(SETUP).flush({ kind: 'form', form: { ...optional, form_revision: 'rev-2' } });
+      await settle();
+
+      expect(page.questionViews().map((v) => v.question.id)).toEqual(['q-company', 'app']);
+      expect(page.answersGroup.controls['q2_c0'].value).toBe(false);
+    });
   });
 
   describe('next_action from the service', () => {

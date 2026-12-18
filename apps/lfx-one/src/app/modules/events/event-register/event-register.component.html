@@ -237,11 +237,12 @@
 
             @if (consentView(); as consent) {
               <div class="flex flex-col gap-1" data-testid="event-register-consent">
-                <div [class.text-red-700]="consent.invalid" [attr.aria-describedby]="consent.invalid ? 'event-register-consent-error' : null">
+                <div [class.text-red-700]="consent.invalid">
                   <lfx-checkbox
                     [form]="consentGroup"
                     control="agree"
                     inputId="event-register-consent-agree"
+                    [ariaDescribedBy]="consent.invalid ? 'event-register-consent-error' : undefined"
                     label="I agree to this event's terms and policies. *" />
                 </div>
                 @if (consent.invalid) {

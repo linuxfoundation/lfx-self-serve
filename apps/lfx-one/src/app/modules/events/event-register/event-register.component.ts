@@ -427,7 +427,10 @@ export class EventRegisterComponent {
 
   /** Rebuilds the controls for a (re)loaded form, keeping what the person typed only where it is still valid for the new form. */
   private applyForm(next: EventServiceRegistrationForm): void {
-    const previous = new Map((this.form()?.questions ?? []).map((q, i) => [q.id, { type: q.type, values: this.answerValues(q, i) }]));
+    // A consent's answer comes from the confirmation box, never kept for its question: a consent that turns optional starts unticked.
+    const previous = new Map(
+      (this.form()?.questions ?? []).flatMap((q, i) => (this.isConsent(q) ? [] : [[q.id, { type: q.type, values: this.answerValues(q, i) }] as const]))
+    );
     const previousTicket = this.selectedTicketId();
     // Agreement covers the consents the person saw, their links and agreement text included: a form whose consents changed asks again.
     const consentIds = (questions: EventServiceFormQuestion[]): string =>
