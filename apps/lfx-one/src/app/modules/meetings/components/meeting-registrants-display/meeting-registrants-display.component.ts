@@ -54,6 +54,7 @@ import {
   filterPastMeetingParticipants,
   filterUnindexedMeetingRegistrants,
   getRegistrantAttendanceStatus,
+  getPreviousRsvpHint,
   getRegistrantStatusLabel,
   registrantDisplayName,
   getPastMeetingResourceId,
@@ -87,6 +88,7 @@ type RegistrantWithAttendance = MeetingRegistrant & {
   attendanceStatus: RegistrantAttendanceStatus;
   statusLabel: RegistrantStatusLabel;
   statusClass: string;
+  previousHint: string;
   displayName: string;
   canResend: boolean;
   canToggleHost: boolean;
@@ -1113,11 +1115,14 @@ export class MeetingRegistrantsDisplayComponent {
         .map((registrant) => {
           const options = { inviteResponsesEnabled: this.inviteResponsesEnabled() };
           const attendanceStatus = getRegistrantAttendanceStatus(registrant, options);
+          const statusLabel = getRegistrantStatusLabel(registrant, options);
+          const needsReconfirmation = statusLabel === 'Needs reconfirmation';
           return {
             ...registrant,
             attendanceStatus,
-            statusLabel: getRegistrantStatusLabel(registrant, options),
-            statusClass: this.statusLabelClass(attendanceStatus),
+            statusLabel,
+            statusClass: needsReconfirmation ? 'text-amber-600' : this.statusLabelClass(attendanceStatus),
+            previousHint: needsReconfirmation ? getPreviousRsvpHint(registrant.previous_rsvp) : '',
             displayName: registrantDisplayName(registrant),
             canResend: this.canResendInvite(registrant),
             canToggleHost: this.canToggleHost(registrant),

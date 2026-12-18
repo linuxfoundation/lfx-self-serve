@@ -55,6 +55,7 @@ import {
 import {
   buildInvitationActions,
   codePointLength,
+  filterStaleRsvps,
   getCurrentOrNextOccurrence,
   getLargestSessionShareUrl,
   getPastMeetingSummaryContent,
@@ -67,8 +68,10 @@ import {
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
   parseToInt,
+  resolveRsvpFreshnessOccurrenceId,
   resolveRsvpOccurrenceId,
   selectApplicableRsvp,
+  selectPreviousRsvp,
   selectPrimaryPastMeetingSummary,
   votePermalinkPath,
 } from '@lfx-one/shared/utils';
@@ -806,8 +809,16 @@ export class UserService {
           continue;
         }
         const occurrenceId = resolveRsvpOccurrenceId(meeting);
-        const candidates = meeting.recurrence && !occurrenceId ? meetingRsvps.filter((rsvp) => rsvp.scope === 'all') : meetingRsvps;
-        meeting.my_rsvp = selectApplicableRsvp(occurrenceId, candidates) ?? selectApplicableRsvp(undefined, meetingRsvps);
+        // Answers a schedule change has since made stale for this date are ignored, including by the series fallback.
+        // A one-off meeting has no occurrence id but one date, which is judged too.
+        const judgedAt = resolveRsvpFreshnessOccurrenceId(meeting);
+        const currentRsvps = filterStaleRsvps(meetingRsvps, judgedAt, meeting.response_resets);
+        const candidates = meeting.recurrence && !occurrenceId ? currentRsvps.filter((rsvp) => rsvp.scope === 'all') : currentRsvps;
+        const applicable = selectApplicableRsvp(occurrenceId, candidates);
+        const previous = applicable ? null : selectPreviousRsvp(judgedAt, meetingRsvps, meeting.response_resets);
+        // With a stale answer for this date, an answer for some other date must not stand in for it.
+        meeting.my_rsvp = applicable ?? (previous ? null : selectApplicableRsvp(undefined, currentRsvps));
+        meeting.my_previous_rsvp = previous;
       }
     } catch (error) {
       logger.warning(req, operation, 'RSVP enrichment failed, continuing without my_rsvp', { err: error });

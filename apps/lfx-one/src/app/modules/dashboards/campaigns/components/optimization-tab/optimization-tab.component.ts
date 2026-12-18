@@ -130,6 +130,7 @@ import {
 import {
   campaignActionItemLever,
   campaignBiddingSummary,
+  linkedInBidCurrencyWanted,
   campaignMonitorActionItemManagedElsewhere,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
@@ -155,6 +156,7 @@ import { campaignBudgetFailureOutcome } from '@shared/utils/campaign-budget-erro
 import { isDailyOnlyBudgetPlatform, readCampaignBudgetPacing } from '@shared/utils/campaign-budget-pacing.utils';
 import { classifyCampaignWriteFailure, isCampaignResumeRefusal } from '@shared/utils/campaign-write-error.utils';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
+import { CampaignLinkedInBidCurrencyService } from '@services/campaign-linkedin-bid-currency.service';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignRemovedKeywordsService } from '@services/campaign-removed-keywords.service';
@@ -209,6 +211,7 @@ export class OptimizationTabComponent implements OnInit {
   private readonly messageService = inject(MessageService);
   private readonly negativeKeywordsService = inject(CampaignNegativeKeywordsService);
   private readonly keywordTargetingService = inject(CampaignKeywordTargetingService);
+  private readonly linkedInBidCurrencyService = inject(CampaignLinkedInBidCurrencyService);
   // Both serve the finding levers' focus hand-off: `afterNextRender` needs an injector outside the
   // constructor, and the editor it focuses is rendered by this template a tick after it opens.
   private readonly injector = inject(Injector);
@@ -1048,6 +1051,7 @@ export class OptimizationTabComponent implements OnInit {
     // subscription by hand. Deliberately not `ngOnInit` — `toObservable` would throw there.
     this.initConflictClearOnRefresh();
     this.initBriefMetricsLoad();
+    this.initLinkedInBidCurrencyReads();
 
     // skip(1) drops the emission toObservable fires immediately on subscribe — ngOnInit already
     // runs the initial load, so only later foundation switches should reach
@@ -1740,6 +1744,7 @@ export class OptimizationTabComponent implements OnInit {
           }
           this.bidPending.update((p) => this.omitKeys(p, [id]));
           this.confirmedBid.update((c) => ({ ...c, [id]: { bid: result.bid, version: campaignEtagVersion(result.etag) } }));
+          this.readLinkedInBidCurrency(campaign);
           this.returnFocusToDisclosure(`campaign-bid-edit-${id}`, `campaign-bid-panel-${id}`);
           this.bidEditorOpen.update((open) => this.omitKeys(open, [id]));
           // The change bumped the row's version upstream; the next write on the row needs this one.
@@ -3296,9 +3301,14 @@ export class OptimizationTabComponent implements OnInit {
    */
   private biddingSummaryFor(campaign: CampaignIndexDoc, confirmedBidAmount: number | null): string {
     if (confirmedBidAmount !== null) {
-      return campaignBiddingSummary(campaign.platform, 'manual', confirmedBidAmount);
+      return campaignBiddingSummary(campaign.platform, 'manual', confirmedBidAmount, this.linkedInBidCurrencyService.currencies()[campaign.id]);
     }
-    return campaignBiddingSummary(campaign.platform, campaign.bidding_strategy, campaign.max_cpc_bid);
+    return campaignBiddingSummary(
+      campaign.platform,
+      campaign.bidding_strategy,
+      campaign.max_cpc_bid,
+      this.linkedInBidCurrencyService.currencies()[campaign.id]
+    );
   }
 
   /**
@@ -3404,6 +3414,37 @@ export class OptimizationTabComponent implements OnInit {
           this.budgetPacing.update((p) => ({ ...p, [id]: pacing }));
         }
       });
+  }
+
+  /**
+   * Reads the bid currency of every delivered LinkedIn row that records a bid (#7397). A bridge from
+   * the input, not an `effect`, per frontend-checklist §5; each campaign is read once while the page stays on its project.
+   */
+  private initLinkedInBidCurrencyReads(): void {
+    // Queued reads for a brief this tab no longer shows are dropped, so they neither run after the tab
+    // closes nor hold up the next brief's rows.
+    this.destroyRef.onDestroy(() => this.linkedInBidCurrencyService.setVisibleBrief(null));
+    toObservable(this.briefCampaigns)
+      .pipe(takeUntilDestroyed())
+      .subscribe((campaigns) => {
+        this.linkedInBidCurrencyService.setVisibleBrief(this.briefId());
+        for (const campaign of campaigns ?? []) {
+          if (linkedInBidCurrencyWanted(campaign)) {
+            this.readLinkedInBidCurrency(campaign);
+          }
+        }
+      });
+  }
+
+  /**
+   * The bid currency of one LinkedIn row (#7397), read once per campaign through the page-scoped
+   * cache, so a return to this tab does not repeat the live LinkedIn reads. Until a currency is read the
+   * line claims none ("currency not read"), never USD by default.
+   */
+  private readLinkedInBidCurrency(campaign: CampaignIndexDoc): void {
+    if (campaign.platform === 'linkedin-ads') {
+      this.linkedInBidCurrencyService.read(this.projectSlug(), this.briefId(), campaign.id);
+    }
   }
 
   /** Why a Meta row's ad-set panel cannot be opened, or `''`. Only asked for offered rows. */

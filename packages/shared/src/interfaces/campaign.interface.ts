@@ -8822,6 +8822,13 @@ export interface CampaignServiceAccountMonitorCampaign {
    * records this campaign for; absent when none does (created outside LFX).
    */
   recorded_project_id?: string;
+  /**
+   * LinkedIn only (lfx-v2-campaign-service#825): how many creatives the campaign holds. ABSENT when it was
+   * not read (a paused campaign, the creative read off, or a failed listing) — not read, never 0.
+   */
+  creative_count?: number;
+  /** LinkedIn only (#825): lead gen form submissions over the window. ABSENT when LinkedIn did not report the metric — never 0. */
+  leads?: number;
 }
 
 /** campaign-service `account-monitor-action-item`, shared by the ad monitors and the HubSpot one. */
@@ -9393,6 +9400,40 @@ export interface AccountMonitorKpisView {
   ctr: string;
   spend: string;
   conversions: MonitorCellView;
+  /** LinkedIn only: the Leads tile; null on every other platform. */
+  leads: AccountMonitorLeadsKpiView | null;
+}
+
+/* LinkedIn monitor lead figures (#7397), computed by `campaign-linkedin-monitor.utils`. */
+/** One LinkedIn campaign's lead figures, as the Monitor needs them. */
+export interface LinkedInLeadsSummary {
+  /** Lead gen form submissions, or `null` when LinkedIn did not report the metric. */
+  leads: number | null;
+  /** Spend over leads, or `null` when there are no leads to divide by (unreported, or a measured 0). */
+  costPerLead: number | null;
+}
+
+/** The LinkedIn Monitor's lead totals, summed from the campaign rows. */
+export interface LinkedInLeadsTotals extends LinkedInLeadsSummary {
+  /** How many rows reported leads, and how many rows there are: the totals cover only the first. */
+  reportedCount: number;
+  rowCount: number;
+}
+
+/** The fields of a LinkedIn monitor row the lead figures are computed from. */
+export interface LinkedInLeadsRow {
+  spend: number;
+  leads?: number;
+  fetchFailed?: boolean;
+}
+
+/** The LinkedIn Leads tile: the summed leads, their cost per lead, and which rows they cover. */
+export interface AccountMonitorLeadsKpiView {
+  leads: MonitorCellView;
+  /** "Cost per lead …", or null when there are no leads to divide by. */
+  costPerLead: string | null;
+  /** Which campaigns the tile covers: always the listed ones, which an account-wide read limits to enabled campaigns. */
+  coverage: string;
 }
 
 /** The read state of one LinkedIn/Reddit/Meta/Microsoft Ads/X Monitor panel, as its screen-reader status describes it. */
@@ -9440,6 +9481,10 @@ export interface AccountMonitorCampaignRowView {
   conversions: MonitorCellView;
   /** LinkedIn only: the creative count, or "Not read". Null on every other platform. */
   creatives: MonitorCellView | null;
+  /** LinkedIn only: the lead count, or "Not measured". Null on every other platform. */
+  leads: MonitorCellView | null;
+  /** LinkedIn only: spend over leads, or a dash when there are no leads to divide by. Null on every other platform. */
+  costPerLead: MonitorCellView | null;
 }
 
 /** An ad-platform panel, rendered. `kpis` is null when no totals arrived. */
@@ -9766,10 +9811,15 @@ export interface LinkedInCampaignMetrics {
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
   /**
-   * Campaign-service path only: `false` because campaign-service does not read LinkedIn creative
-   * analytics, so the empty `creatives` is not a count of zero. Absent on the legacy path.
+   * Campaign-service path only: whether campaign-service read the creative count (`creativeCount`).
+   * `false` when it did not (a paused campaign, or the creative read off), so the empty `creatives`
+   * is not a count of zero. Absent on the legacy path, which counts `creatives`.
    */
   creativesMeasured?: boolean;
+  /** Campaign-service path only: the creative count campaign-service read. Present exactly when `creativesMeasured` is true. */
+  creativeCount?: number;
+  /** Campaign-service path only: lead gen form submissions over the window. ABSENT when LinkedIn did not report them — never 0. */
+  leads?: number;
 }
 
 export interface LinkedInAccountTotals {
@@ -12368,10 +12418,9 @@ export interface CampaignServiceCampaignMetrics {
   impressions: number;
   clicks: number;
   /**
-   * Cost in MICRO-UNITS. ALWAYS USD on LinkedIn (its Ad Analytics `costInUsd`, whatever the ad
-   * account bills in); the ad ACCOUNT's own currency everywhere else — Google Ads, Meta, Microsoft,
-   * Reddit (its report's "microcurrency") and X (`billed_charge_local_micro`), none of which the
-   * read names. campaign-service performs no FX conversion, so these must never be
+   * Cost in MICRO-UNITS of the ad ACCOUNT's own currency: on LinkedIn its `costInLocalCurrency`, named
+   * in `currency` (lfx-v2-campaign-service#825); on Google Ads, Meta, Microsoft, Reddit (its report's
+   * "microcurrency") and X (`billed_charge_local_micro`), unnamed. campaign-service performs no FX conversion, so these must never be
    * summed across platforms: the result would carry no currency and no meaning. Always 0 on the
    * email channel, which bills no per-send cost; do not blend that 0 into a cross-channel CPA.
    */
@@ -12417,6 +12466,11 @@ export interface CampaignServiceCampaignMetrics {
    * a present 0 is a real measurement (spent, earned no value). Never render absent as 0.
    */
   roas?: number;
+  /**
+   * LinkedIn only (#825): the ISO 4217 code `cost_micros` is in. ABSENT on every other channel, and on
+   * LinkedIn when the account's currency could not be read; absence says nothing about the currency.
+   */
+  currency?: string;
   email?: CampaignServiceEmailMetrics;
 }
 
