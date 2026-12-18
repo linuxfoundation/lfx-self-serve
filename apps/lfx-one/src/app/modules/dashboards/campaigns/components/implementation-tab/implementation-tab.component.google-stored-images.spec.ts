@@ -4,6 +4,7 @@
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { CREATIVE_ASSET_WRONG_TYPE_MESSAGE, GOOGLE_ASSET_PLAN_SLOT_CONTROLS, GOOGLE_CREATIVE_FIELD_SPECS } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput, CampaignImplementationDraft, CreativeAssetUploadResult } from '@lfx-one/shared/interfaces';
@@ -12,6 +13,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { GoogleCreativeImageLibraryComponent } from '../google-creative-image-library/google-creative-image-library.component';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   DISPLAY_COMPLETE,
@@ -803,6 +805,27 @@ describe('ImplementationTabComponent google stored images', () => {
 
       expect(c['googleHeldImages']()['displayAdGroups[0].logoImages']).toEqual([{ id: UPLOADED, name: 'l.png', briefId: BRIEF_ID }]);
       expect(c['googleHeldImages']()['displayAdGroups[1].logoImages']).toBeUndefined();
+    });
+
+    it("wires a group picker's crop: an open crop is marked for Create to wait on, and a confirmed one uploads into the group", async () => {
+      const { f, c } = await mount(true);
+      splitInto(c, 1);
+      f.detectChanges();
+      const picker = f.debugElement
+        .queryAll(By.directive(GoogleCreativeImageLibraryComponent))
+        .find((node) => (node.componentInstance as GoogleCreativeImageLibraryComponent).slot().key === GROUP_SLOT);
+      expect(picker).toBeDefined();
+      const library = picker!.componentInstance as GoogleCreativeImageLibraryComponent;
+
+      // The mark Create waits on while a crop is open; the group being in reach is what makes it hold.
+      library.cropPending.emit(true);
+      expect(c['googleImageCropPending']().has(GROUP_SLOT)).toBe(true);
+      expect(c['googleCreativeGroupsInReach']().has(GROUP_SLOT.split('.')[0])).toBe(true);
+
+      const file = new File([new Uint8Array(16)], 'cropped.png', { type: 'image/png' });
+      library.cropUpload.emit({ slotKey: GROUP_SLOT, file });
+      expect(uploadCreativeAsset).toHaveBeenCalledWith(file, 'tlf', BRIEF_ID, 'google', 'logo');
+      expect(c['googleHeldImages']()[GROUP_SLOT]).toEqual([{ id: UPLOADED, name: 'cropped.png', briefId: BRIEF_ID }]);
     });
 
     it('sends a group pick as { imageAssetId } in that group, and copies the single ad in', STATE_ONLY, async () => {
