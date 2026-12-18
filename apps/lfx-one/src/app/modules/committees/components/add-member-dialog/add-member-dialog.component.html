@@ -52,9 +52,9 @@
     <div class="flex flex-col gap-1">
       <label class="block text-sm font-medium text-gray-700">Find people <span class="text-gray-400 font-normal">(optional)</span></label>
       <p id="add-member-search-help" class="text-xs text-gray-500" data-testid="add-member-search-help">
-        Searches people in groups you can see.
+        {{ groupsHelp }}
         @if (canLookupAccounts()) {
-          Enter a full email to also find their LF account.
+          {{ lookupHelp }}
         }
       </p>
     </div>
@@ -126,6 +126,9 @@
                 }
               </div>
               <span class="text-sm text-gray-500 truncate">{{ result.email }}</span>
+              @if (!result.lfAccount) {
+                <span class="text-xs text-gray-500" [attr.data-testid]="'add-member-result-unlinked-' + index">{{ unlinkedNote }}</span>
+              }
             </div>
 
             @if (result.added) {
@@ -145,8 +148,7 @@
     @if (!searchLoading() && searchResults().length === 0 && queryValue().length >= 2) {
       <!-- data-dd-privacy="mask": the message echoes the typed query, which can be a person's full email; keep it out of Session Replay. -->
       <p class="text-xs text-gray-400" data-dd-privacy="mask" data-testid="add-member-search-empty">
-        No one in groups you can see matches "{{ queryValue() }}". That doesn't mean they have no LF account. You can still
-        {{ isDirectAdd() ? 'add them' : 'invite them' }} by typing their email below.
+        {{ emptyTitle() }}. {{ emptyNoAccountNote }} {{ emptyByEmail() }}
       </p>
     }
   </div>

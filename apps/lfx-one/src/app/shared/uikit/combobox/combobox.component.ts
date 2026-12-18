@@ -87,6 +87,8 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
   public readonly placeholder = input<string>('');
   /** What the list says when no row matches. The typed text follows it in quotes, so `No projects match` reads `No projects match “xyz”`. */
   public readonly emptyText = input<string>('No matches');
+  /** Optional second line under the empty message, such as what to do next. Omitted when blank. */
+  public readonly emptyHint = input<string>('');
   /** `tiny` 24px, `small` 32px, `medium` 40px. Pair it with the `tiny`, `default` or `large` button. */
   public readonly size = input<UiInputSize>('medium');
   /** Disables the field. Forms can also disable it. */
@@ -140,7 +142,7 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
   protected readonly statusText: Signal<string> = computed(() => {
     if (!this.expanded()) return '';
     if (this.loading()) return 'Searching…';
-    return this.isEmpty() ? this.emptyMessage() : '';
+    return this.isEmpty() ? [this.emptyMessage(), this.emptyHint()].filter(Boolean).join(' ') : '';
   });
   protected readonly emptyMessage: Signal<string> = computed(() => (this.queryText() ? `${this.emptyText()} “${this.queryText()}”` : this.emptyText()));
   protected readonly activeOption: Signal<UiOption | null> = this.initActiveOption();

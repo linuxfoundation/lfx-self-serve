@@ -99,6 +99,9 @@
       <p class="copy-14 px-[16px] py-[12px] text-ui-neutral-600" data-testid="ui-combobox-empty">
         {{ emptyMessage() }}
       </p>
+      @if (emptyHint()) {
+        <p class="copy-14 -mt-[8px] px-[16px] pb-[12px] text-ui-neutral-600" data-testid="ui-combobox-empty-hint">{{ emptyHint() }}</p>
+      }
     }
   </div>
 </ng-template>

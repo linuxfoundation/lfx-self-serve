@@ -5,9 +5,18 @@ import { NgClass } from '@angular/common';
 import { Component, computed, inject, signal, type Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
-import { MEETING_COMPOSER_JOIN_ICONS, MEETING_COMPOSER_VISIBILITY_ICONS, MEETING_TITLE_MAX_LENGTH } from '@lfx-one/shared/constants';
-import type { UserSearchResult } from '@lfx-one/shared/interfaces';
-import { rankUserSearchResults } from '@lfx-one/shared/utils';
+import {
+  MEETING_COMPOSER_JOIN_ICONS,
+  MEETING_COMPOSER_VISIBILITY_ICONS,
+  MEETING_TITLE_MAX_LENGTH,
+  PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
+  PEOPLE_SEARCH_EMPTY_PREFIX,
+  PEOPLE_SEARCH_GROUPS_HELP,
+  PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
+  PEOPLE_SEARCH_UNLINKED_NOTE,
+} from '@lfx-one/shared/constants';
+import type { PeopleSearchRow } from '@lfx-one/shared/interfaces';
+import { hasLfAccount, rankUserSearchResults } from '@lfx-one/shared/utils';
 import { FullNamePipe } from '@pipes/full-name.pipe';
 import { SearchService } from '@services/search.service';
 import { controlValueSignal } from '@shared/utils/form-control-signals.util';
@@ -58,13 +67,21 @@ export class ComposerDetailsAccessRedesignComponent extends ComposerDetailsAcces
   /** True while the organizer chip gives way to the search box without changing who is stored. */
   protected readonly organizerSearching = signal(false);
   protected readonly organizerLoading = signal(false);
-  protected readonly organizerResults: Signal<UserSearchResult[]> = this.initOrganizerResults();
+  protected readonly organizerResults: Signal<PeopleSearchRow[]> = this.initOrganizerResults();
+  /**
+   * Shared people-search copy (#7346). The combobox has no add-by-email path, so its empty state is the title and the
+   * no-account note only; the placeholder comes from the parent section.
+   */
+  protected readonly organizerEmptyText = PEOPLE_SEARCH_EMPTY_PREFIX;
+  protected readonly organizerEmptyHint = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
+  protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
+  protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_NOTE;
 
   protected readonly ownerName = controlValueSignal<string>(this.form, 'ownerName');
   protected readonly ownerEmail = controlValueSignal<string>(this.form, 'ownerEmail');
   protected readonly showOrganizerChip: Signal<boolean> = computed(() => !this.organizerSearching() && !!(this.ownerName() || this.ownerEmail()));
-  protected readonly organizerHint: Signal<string> = computed(() =>
-    this.isEditMode() ? 'Leave empty to keep the current organizer.' : 'Defaults to the meeting creator.'
+  protected readonly organizerHint: Signal<string> = computed(
+    () => `${PEOPLE_SEARCH_GROUPS_HELP} ${this.isEditMode() ? 'Leave empty to keep the current organizer.' : 'Defaults to the meeting creator.'}`
   );
 
   /** The native cap: YouTube's limit while uploads are on, otherwise the composer's own 150. */
@@ -121,12 +138,12 @@ export class ComposerDetailsAccessRedesignComponent extends ComposerDetailsAcces
     });
   }
 
-  private initOrganizerResults(): Signal<UserSearchResult[]> {
+  private initOrganizerResults(): Signal<PeopleSearchRow[]> {
     return toSignal(
       toObservable(this.organizerQuery).pipe(
         tap((query) => this.organizerLoading.set(query.trim().length >= 2)),
         debounceTime(250),
-        switchMap((query): Observable<UserSearchResult[]> => {
+        switchMap((query): Observable<PeopleSearchRow[]> => {
           const term = query.trim();
           if (term.length < 2) {
             this.organizerLoading.set(false);
@@ -137,7 +154,11 @@ export class ComposerDetailsAccessRedesignComponent extends ComposerDetailsAcces
           this.organizerLoading.set(true);
           // SearchService already maps a failed request to an empty list.
           return this.searchService.searchUsers(term, 'committee_member').pipe(
-            map((users) => rankUserSearchResults(users, term).slice(0, 6)),
+            map((users) =>
+              rankUserSearchResults(users, term)
+                .slice(0, 6)
+                .map((user) => ({ ...user, lfAccount: hasLfAccount(user) }))
+            ),
             finalize(() => this.organizerLoading.set(false))
           );
         })

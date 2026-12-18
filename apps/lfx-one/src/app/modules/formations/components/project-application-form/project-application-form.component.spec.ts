@@ -445,9 +445,14 @@ describe('ProjectApplicationFormComponent organization and legal contact pickers
       await click('project-application-form-legal-manual-link');
       access().form.controls.legal_contact_email.setValue('counsel@acme-motors.example');
 
+      expect(root().querySelector('[data-testid="project-application-form-legal-search-link"]')?.textContent?.trim()).toBe('Search people you can see instead');
       await click('project-application-form-legal-search-link');
 
       expect(legalSearchInput()).not.toBeNull();
+      expect(legalSearchInput()?.placeholder).toBe('Search by name, LF username or email…');
+      expect(root().querySelector('[data-testid="project-application-form-legal-search-hint"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+        'Searches people in groups you can see, by name, LF username or email. Not finding them? Enter an email address'
+      );
       expect(legalManualInput()).toBeNull();
       expect(access().form.controls.legal_contact_email.value).toBe('');
     });

@@ -163,8 +163,8 @@
             (onUserSelect)="onLegalPicked()"
             (onClear)="onLegalCleared()"
             (onManualEntry)="switchToManualLegal()" />
-          <p class="text-xs text-gray-500 m-0">
-            {{ legalSearchHint }}
+          <p class="text-xs text-gray-500 m-0" data-testid="project-application-form-legal-search-hint">
+            {{ legalSearchGroupsHelp }} {{ legalSearchHint }}
             <button
               type="button"
               class="text-primary hover:underline"

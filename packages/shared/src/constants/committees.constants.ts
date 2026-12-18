@@ -1007,3 +1007,15 @@ export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX = 30;
  * (same pattern as `FORMATION_PEOPLE_ENRICHMENT_BUDGET_MS`).
  */
 export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS = 4000;
+
+/**
+ * Add Member search placeholder for a manager (#7346): names searches cover only the groups the user
+ * can see, while a full email also runs the exact-email LF account lookup.
+ */
+export const ADD_MEMBER_SEARCH_PLACEHOLDER_MANAGER = 'Search groups you can see by name or LF username, or enter a full email…';
+
+/** Add Member search placeholder for a member who can only invite (#7346). */
+export const ADD_MEMBER_SEARCH_PLACEHOLDER = 'Search groups you can see by name, LF username or email…';
+
+/** Add Member helper line, shown to managers only, for the exact-email LF account lookup (#7346). */
+export const ADD_MEMBER_SEARCH_LOOKUP_HELP = 'Enter a full email to also find their LF account.';

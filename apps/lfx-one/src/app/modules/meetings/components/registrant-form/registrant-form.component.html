@@ -7,7 +7,7 @@
     @if (!showIndividualFields()) {
       <div class="flex flex-col gap-2">
         <div data-testid="registrant-form-search-container">
-          <label class="block text-neutral-950 mb-2">Search for User</label>
+          <label for="registrant-form-search" class="block text-neutral-950 mb-2">Find people</label>
           <lfx-user-search
             [form]="form()"
             searchType="committee_member"
@@ -16,7 +16,9 @@
             lastNameControl="last_name"
             jobTitleControl="job_title"
             organizationNameControl="org_name"
-            placeholder="Search user..."
+            inputId="registrant-form-search"
+            [placeholder]="searchPlaceholder"
+            describedBy="registrant-form-search-help"
             styleClass="w-full"
             inputStyleClass="w-full text-sm"
             panelStyleClass="w-full"
@@ -24,6 +26,7 @@
             (onUserSelect)="handleUserSelection()"
             (onManualEntry)="switchToManualEntry()">
           </lfx-user-search>
+          <p id="registrant-form-search-help" class="mt-1 text-xs text-gray-500" data-testid="registrant-form-search-help">{{ groupsHelp }}</p>
         </div>
         <div class="flex items-center justify-center gap-3 mt-3">
           <span class="flex-1 border-t border-gray-200"></span>

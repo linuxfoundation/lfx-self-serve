@@ -95,7 +95,9 @@ describe('ComposerGuestsInputComponent', () => {
     await mount();
 
     expect(text().placeholder).toBe('Search and add people...');
-    expect(el('composer-guests-input-hint')?.textContent).toContain('Select people, or type/paste emails separated by commas.');
+    expect(el('composer-guests-input-hint')?.textContent).toContain(
+      'Searches people in meetings you can see, by name, LF username or email. Select people, or type/paste emails separated by commas.'
+    );
     expect(addButton().disabled).toBe(true);
 
     await type('new@acme.example');
@@ -122,6 +124,21 @@ describe('ComposerGuestsInputComponent', () => {
     el(`composer-guests-input-option-${ADA.email}`)?.click();
     await settle();
     expect(chipLabels()).toEqual([]);
+  });
+
+  it('marks each person as linked to an LF account or not', async () => {
+    searchUsers.mockReturnValue(of([ADA, { ...ALAN, username: null }]));
+    await mount();
+    await type('al');
+
+    const ada = el(`composer-guests-input-option-${ADA.email}`) as HTMLElement;
+    const alan = el(`composer-guests-input-option-${ALAN.email}`) as HTMLElement;
+    expect(ada.querySelector('[data-testid="composer-guests-input-option-lf-account"]')?.textContent?.trim()).toBe('LF Account');
+    expect(ada.querySelector('[data-testid="composer-guests-input-option-unlinked"]')).toBeNull();
+    expect(alan.querySelector('[data-testid="composer-guests-input-option-unlinked"]')?.textContent?.trim()).toBe(
+      'Not linked to an LF account. Add them by their account email to link it.'
+    );
+    expect(alan.querySelector('[data-testid="composer-guests-input-option-lf-account"]')).toBeNull();
   });
 
   it('shows invited people ticked and disabled, and ignores a click on them', async () => {
@@ -155,7 +172,10 @@ describe('ComposerGuestsInputComponent', () => {
     await mount();
     await type('zz');
 
-    expect(el('composer-guests-input-empty')?.textContent).toContain('No people match “zz”.');
+    const empty = el('composer-guests-input-empty');
+    expect(el('composer-guests-input-empty-title')?.textContent?.trim()).toBe('No one you can see matches “zz”');
+    expect(empty?.textContent).toContain("That doesn't mean they have no LF account. You can still add them by their email.");
+    expect(empty?.getAttribute('data-dd-privacy')).toBe('mask');
     el('composer-guests-input-manual')?.querySelector('button')?.click();
     await settle();
 

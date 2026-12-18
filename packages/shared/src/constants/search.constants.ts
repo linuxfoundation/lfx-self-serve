@@ -2,11 +2,35 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * `lfx-user-search`'s default no-results copy. Shared so a consumer that swaps in its own message
- * for one mode (the formation assignee picker's local list, #2594) can hand the default back for
- * the other without restating it.
+ * People-search copy every directory people picker shares (#7346). The pickers search the
+ * query-index records the signed-in user can already see (`committee_member` or
+ * `v1_meeting_registrant`), not an LF account directory, so the copy names that scope.
  */
-export const USER_SEARCH_EMPTY_MESSAGE = 'No users found';
+export const PEOPLE_SEARCH_PLACEHOLDER = 'Search by name, LF username or email…';
+
+/** Helper line for a picker that searches the `committee_member` index. */
+export const PEOPLE_SEARCH_GROUPS_HELP = 'Searches people in groups you can see, by name, LF username or email.';
+
+/** Helper line for a picker that searches the `v1_meeting_registrant` index. */
+export const PEOPLE_SEARCH_MEETINGS_HELP = 'Searches people in meetings you can see, by name, LF username or email.';
+
+/** Marker on a result row whose record carries an LF username (see `hasLfAccount`). */
+export const PEOPLE_SEARCH_LF_ACCOUNT_LABEL = 'LF Account';
+
+/** Marker on a result row whose record has no LF username: picking it adds an unlinked person. */
+export const PEOPLE_SEARCH_UNLINKED_NOTE = 'Not linked to an LF account. Add them by their account email to link it.';
+
+/** Lead of the no-results title; `formatPeopleSearchEmptyTitle` appends the quoted query. */
+export const PEOPLE_SEARCH_EMPTY_PREFIX = 'No one you can see matches';
+
+/** Second no-results line: an empty search proves nothing about whether the person has an LF account. */
+export const PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE = "That doesn't mean they have no LF account.";
+
+/** No-results line for a picker that can add a person by email. */
+export const PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL = 'You can still add them by their email.';
+
+/** No-results line for a picker that can invite a person by email. */
+export const PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL = 'You can still invite them by their email.';
 
 /**
  * The query-index corpora `GET /api/search/users` accepts as `type` — the runtime allowlist the

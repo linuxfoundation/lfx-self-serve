@@ -5,12 +5,21 @@ import { _IdGenerator } from '@angular/cdk/a11y';
 import { DOCUMENT } from '@angular/common';
 import { afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, type Signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { COMPOSER_GUEST_LOOKUP_LIMIT } from '@lfx-one/shared/constants';
+import {
+  COMPOSER_GUEST_LOOKUP_LIMIT,
+  PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL,
+  PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
+  PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
+  PEOPLE_SEARCH_MEETINGS_HELP,
+  PEOPLE_SEARCH_UNLINKED_NOTE,
+} from '@lfx-one/shared/constants';
 import type { ComposerGuestChip, ComposerGuestOption, ComposerMenuPlacement, NamedEmailAddress, UserSearchResult } from '@lfx-one/shared/interfaces';
 import {
   avatarInitials,
   composeFullName,
   composerMenuPlacement,
+  formatPeopleSearchEmptyTitle,
+  hasLfAccount,
   isValidEmail,
   parseNamedEmailList,
   rankUserSearchResults,
@@ -70,6 +79,11 @@ export class ComposerGuestsInputComponent {
   /** The highlighted row, moved by the arrow keys only, so Enter keeps its own meaning while you type. -1 is none. */
   protected readonly activeIndex = signal(-1);
   protected readonly placement = signal<ComposerMenuPlacement>({ up: false, maxHeight: 360 });
+  /** Shared people-search copy for the rows' LF account markers and the no-results state (#7346). */
+  protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
+  protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_NOTE;
+  protected readonly emptyNoAccountNote = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
+  protected readonly emptyAddByEmail = PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL;
 
   private readonly term: Signal<string> = computed(() => this.query().trim());
   private readonly search: Signal<{ term: string; users: UserSearchResult[] }> = this.initSearch();
@@ -85,6 +99,8 @@ export class ComposerGuestsInputComponent {
     const listed = this.options().some((option) => option.email.toLowerCase() === email.toLowerCase());
     return email && !listed && this.isNew(email) ? term : '';
   });
+  /** The no-results title, echoing the typed query. */
+  protected readonly emptyTitle: Signal<string> = computed(() => formatPeopleSearchEmptyTitle(this.query()));
   protected readonly noResults: Signal<boolean> = computed(
     () => this.term().length >= 2 && !this.searching() && !this.useText() && this.options().length === 0
   );
@@ -101,7 +117,9 @@ export class ComposerGuestsInputComponent {
   );
   protected readonly placeholder: Signal<string> = computed(() => (this.chips().length ? '' : this.placeholderText()));
   protected readonly hint: Signal<string> = computed(() =>
-    this.hasInvalid() ? 'Fix or remove the emails marked in red. Click one to edit it.' : 'Select people, or type/paste emails separated by commas.'
+    this.hasInvalid()
+      ? 'Fix or remove the emails marked in red. Click one to edit it.'
+      : `${PEOPLE_SEARCH_MEETINGS_HELP} Select people, or type/paste emails separated by commas.`
   );
 
   private readonly typedEntries: Signal<NamedEmailAddress[]> = computed(() => (this.term().includes('@') ? parseNamedEmailList(this.term()) : []));
@@ -401,6 +419,7 @@ export class ComposerGuestsInputComponent {
             initials: chip.initials,
             invited: isInvited,
             selected: isInvited || picked.has(email),
+            lfAccount: hasLfAccount(user),
             chip,
           };
         });

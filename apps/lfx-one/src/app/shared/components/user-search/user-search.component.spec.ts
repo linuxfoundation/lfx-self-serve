@@ -9,7 +9,6 @@ import { FormControl, FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { SearchService } from '@services/search.service';
-import { USER_SEARCH_EMPTY_MESSAGE } from '@lfx-one/shared/constants';
 import { UserSearchOption, UserSearchResult } from '@lfx-one/shared/interfaces';
 import { AutoComplete, AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
 import { of } from 'rxjs';
@@ -85,8 +84,10 @@ describe('UserSearchComponent', () => {
   const query = (): HTMLInputElement | null => fixture.nativeElement.querySelector('[data-testid="user-search-test"] input');
   const queryAutocomplete = (): AutocompleteComponent =>
     fixture.debugElement.query(By.directive(AutocompleteComponent)).componentInstance as AutocompleteComponent;
-  const suggestions = (): (UserSearchOption & { displayName: string; fullName: string })[] =>
-    (fixture.componentInstance as unknown as { suggestions: () => (UserSearchOption & { displayName: string; fullName: string })[] }).suggestions();
+  const suggestions = (): (UserSearchOption & { displayName: string; fullName: string; lfAccount: boolean })[] =>
+    (
+      fixture.componentInstance as unknown as { suggestions: () => (UserSearchOption & { displayName: string; fullName: string; lfAccount: boolean })[] }
+    ).suggestions();
   // Drives the search the way p-autocomplete does once its own delay elapses: through completeMethod.
   const typeAndSettle = async (text: string): Promise<void> => {
     fixture.componentInstance.onSearchComplete({ query: text } as AutoCompleteCompleteEvent);
@@ -200,12 +201,6 @@ describe('UserSearchComponent', () => {
       await render({ candidates: [sam, pat] });
 
       expect(queryAutocomplete().optionDisabled()).toBe('disabled');
-    });
-
-    it('defaults the empty copy to the shared message', async () => {
-      await render();
-
-      expect(fixture.componentInstance.emptyMessage()).toBe(USER_SEARCH_EMPTY_MESSAGE);
     });
 
     it('keeps the directory search when no candidates are supplied', async () => {
@@ -518,8 +513,104 @@ describe('UserSearchComponent', () => {
       expect(renderTemplate(queryAutocomplete().emptyTemplate)).toContain('Add guest manually');
     });
 
+    // #7346: the shared people-search empty state and the directory rows' LF account markers.
+    const renderRoots = (template: TemplateRef<unknown> | undefined, context: object = {}): HTMLElement => {
+      const view = template!.createEmbeddedView(context);
+      view.detectChanges();
+      const host = document.createElement('div');
+      view.rootNodes.forEach((node: Node) => host.appendChild(node));
+      return host;
+    };
+
+    it('defaults to the shared empty state, echoing the query and masked from Session Replay', async () => {
+      await render();
+      await typeAndSettle('  zed  ');
+
+      const empty = renderRoots(queryAutocomplete().emptyTemplate);
+
+      expect(fixture.componentInstance.emptyMessage()).toBeNull();
+      expect(empty.querySelector('[data-testid="user-search-test-empty-state"]')?.getAttribute('data-dd-privacy')).toBe('mask');
+      expect(empty.querySelector('[data-testid="user-search-test-empty"]')?.textContent?.trim()).toBe('No one you can see matches “zed”');
+      expect(empty.querySelector('[data-testid="user-search-test-empty-note"]')?.textContent?.trim()).toBe("That doesn't mean they have no LF account.");
+      expect(empty.querySelector('[data-testid="user-search-test-empty-add"]')?.textContent?.trim()).toBe('You can still add them by their email.');
+    });
+
+    it('drops the add-by-email line when manual entry is off', async () => {
+      await render({ showManualEntry: false });
+      await typeAndSettle('zed');
+
+      const empty = renderRoots(queryAutocomplete().emptyTemplate);
+
+      expect(empty.querySelector('[data-testid="user-search-test-empty-note"]')).toBeTruthy();
+      expect(empty.querySelector('[data-testid="user-search-test-empty-add"]')).toBeNull();
+    });
+
+    it('renders a custom emptyMessage verbatim in local mode', async () => {
+      await render({ candidates: [] });
+      fixture.componentRef.setInput('emptyMessage', 'Invite them first.');
+      await fixture.whenStable();
+
+      const empty = renderRoots(queryAutocomplete().emptyTemplate);
+
+      expect(empty.querySelector('[data-testid="user-search-test-empty"]')?.textContent?.trim()).toBe('Invite them first.');
+      expect(empty.querySelector('[data-testid="user-search-test-empty-note"]')).toBeNull();
+    });
+
+    it('marks directory rows as LF Account or not linked', async () => {
+      await render({
+        searchUsers: vi
+          .fn()
+          .mockReturnValue(
+            of([
+              buildUserSearchResult({ uid: 'linked' }),
+              buildUserSearchResult({ uid: 'unlinked', email: 'ann@acme.example', first_name: 'Ann', username: '  ' }),
+            ])
+          ),
+      });
+      await typeAndSettle('an');
+
+      // Ranking may reorder the rows, so look them up by uid.
+      const linked = suggestions().find((row) => row.uid === 'linked')!;
+      const unlinked = suggestions().find((row) => row.uid === 'unlinked')!;
+      const linkedRow = renderRoots(queryAutocomplete().itemTemplate, { $implicit: linked });
+      const unlinkedRow = renderRoots(queryAutocomplete().itemTemplate, { $implicit: unlinked });
+
+      expect(linked.lfAccount).toBe(true);
+      expect(unlinked.lfAccount).toBe(false);
+      expect(linkedRow.querySelector('[data-testid="user-search-test-option-lf-account"]')?.textContent?.trim()).toBe('LF Account');
+      expect(linkedRow.querySelector('[data-testid="user-search-test-option-unlinked"]')).toBeNull();
+      expect(unlinkedRow.querySelector('[data-testid="user-search-test-option-unlinked"]')?.textContent?.trim()).toBe(
+        'Not linked to an LF account. Add them by their account email to link it.'
+      );
+      expect(unlinkedRow.querySelector('[data-testid="user-search-test-option-lf-account"]')).toBeNull();
+    });
+
+    it('puts no LF account marker on local candidate rows', async () => {
+      const candidate = {
+        ...buildUserSearchResult({ uid: 'c-1', username: null, type: 'project_member' }),
+        fullName: 'Jane Doe',
+        displayName: 'Jane Doe',
+        lfAccount: false,
+      };
+      await render({ candidates: [candidate] });
+
+      const row = renderRoots(queryAutocomplete().itemTemplate, { $implicit: candidate });
+
+      expect(row.querySelector('[data-testid="user-search-test-option-unlinked"]')).toBeNull();
+      expect(row.querySelector('[data-testid="user-search-test-option-lf-account"]')).toBeNull();
+    });
+
     it('renders the "Add" cue on options only when opted in', async () => {
-      const user = { uid: 'u-1', email: 'ada@acme.example', first_name: 'Ada', last_name: 'Byron', fullName: 'Ada Byron', displayName: 'Ada Byron' };
+      // Linked, so the row's only other text is the LF Account label — the unlinked note itself says "Add them…".
+      const user = {
+        uid: 'u-1',
+        email: 'ada@acme.example',
+        first_name: 'Ada',
+        last_name: 'Byron',
+        fullName: 'Ada Byron',
+        displayName: 'Ada Byron',
+        lfAccount: true,
+      };
       await render();
       expect(renderTemplate(queryAutocomplete().itemTemplate, { $implicit: user })).not.toContain('Add');
 

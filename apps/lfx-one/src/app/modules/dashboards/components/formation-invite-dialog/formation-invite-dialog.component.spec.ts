@@ -116,6 +116,19 @@ describe('FormationInviteDialogComponent', () => {
     expect(handlers().mode()).toBe('search');
   });
 
+  it('says the search covers people in groups the user can see (#7346)', async () => {
+    fixture.detectChanges();
+    await settle();
+    const root: HTMLElement = fixture.nativeElement;
+
+    expect(root.querySelector<HTMLInputElement>('[data-testid="formation-people-invite-search"] input')?.placeholder).toBe(
+      'Search by name, LF username or email…'
+    );
+    expect(root.querySelector('[data-testid="formation-people-invite-search-hint"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Searches people in groups you can see, by name, LF username or email. Not finding them? Enter details manually'
+    );
+  });
+
   // #2772: the search path needs a pick (which supplies the name); only the manual path requires a typed name.
   it('in search mode, an empty submission asks for a pick and requires no name', async () => {
     await submit();

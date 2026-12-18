@@ -28,6 +28,8 @@ import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import { UserSearchComponent } from '@components/user-search/user-search.component';
 import {
+  PEOPLE_SEARCH_GROUPS_HELP,
+  PEOPLE_SEARCH_PLACEHOLDER,
   PROJECT_APPLICATION_AGREEMENT_OPTIONS,
   PROJECT_APPLICATION_CANONICAL_KEYS,
   PROJECT_APPLICATION_CHAT_OPTIONS,
@@ -39,7 +41,6 @@ import {
   PROJECT_APPLICATION_LEGAL_BACK_TO_SEARCH_LABEL,
   PROJECT_APPLICATION_LEGAL_MANUAL_ENTRY_LABEL,
   PROJECT_APPLICATION_LEGAL_SEARCH_HINT,
-  PROJECT_APPLICATION_LEGAL_SEARCH_PLACEHOLDER,
   PROJECT_APPLICATION_LICENSE_OPTIONS,
   PROJECT_APPLICATION_MISSION_MAX,
   PROJECT_APPLICATION_MISSION_PREFIX,
@@ -122,7 +123,9 @@ export class ProjectApplicationFormComponent {
   protected readonly missionMax = PROJECT_APPLICATION_MISSION_MAX;
   protected readonly textMax = PROJECT_APPLICATION_TEXT_MAX;
   protected readonly formationListMax = PROJECT_APPLICATION_FORMATION_LIST_MAX;
-  protected readonly legalSearchPlaceholder = PROJECT_APPLICATION_LEGAL_SEARCH_PLACEHOLDER;
+  protected readonly legalSearchPlaceholder = PEOPLE_SEARCH_PLACEHOLDER;
+  /** Names the index the legal contact search covers (#7346): people in groups the user can see. */
+  protected readonly legalSearchGroupsHelp = PEOPLE_SEARCH_GROUPS_HELP;
   protected readonly legalSearchHint = PROJECT_APPLICATION_LEGAL_SEARCH_HINT;
   protected readonly legalManualEntryLabel = PROJECT_APPLICATION_LEGAL_MANUAL_ENTRY_LABEL;
   protected readonly legalBackToSearchLabel = PROJECT_APPLICATION_LEGAL_BACK_TO_SEARCH_LABEL;

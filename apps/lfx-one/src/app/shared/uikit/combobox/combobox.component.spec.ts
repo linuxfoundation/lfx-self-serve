@@ -46,6 +46,7 @@ class ComboboxHostComponent {
   public readonly freeText = input<boolean>(false);
   public readonly serverSearch = input<boolean>(false);
   public readonly loading = input<boolean>(false);
+  public readonly emptyHint = input<string>('');
   public readonly queries: string[] = [];
   public readonly control = new FormControl<string | null>('envoy');
 }
@@ -318,6 +319,22 @@ describe('UiComboboxComponent', () => {
     expect(listbox()?.classList.contains('hidden')).toBe(true);
     expect(visibleRows()).toEqual([]);
     expect(activeId()).toBeNull();
+  });
+
+  it('adds the empty hint under the empty message, and announces both', async () => {
+    const hint = (): HTMLElement | null => document.querySelector('[data-testid="ui-combobox-empty-hint"]');
+    await set('emptyHint', 'Try a different name.');
+    await type('zzz');
+
+    expect(hint()?.textContent?.trim()).toBe('Try a different name.');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[role="status"]')?.textContent?.trim()).toBe('No projects match “zzz” Try a different name.');
+  });
+
+  it('shows no empty hint by default', async () => {
+    await type('zzz');
+
+    expect(empty()).not.toBeNull();
+    expect(document.querySelector('[data-testid="ui-combobox-empty-hint"]')).toBeNull();
   });
 
   it('announces the empty message through one persistent live region', async () => {
