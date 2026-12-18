@@ -1053,6 +1053,20 @@ export interface CampaignLiveCounters {
   conversionValue: string | null;
   /** Return on ad spend as a ratio (`2.41x`); `null`, so hidden, whenever campaign-service sent none. */
   roas: string | null;
+  /**
+   * Platform-specific counters after the shared ones, in display order (#7470): Reddit's CPA, reach,
+   * frequency, engaged clicks and video counters. Only measured values are listed, so an absent one
+   * is hidden rather than shown as 0. Empty on every other platform.
+   */
+  extras: CampaignLiveCounterExtra[];
+}
+
+/** One platform-specific live counter, already formatted for display. */
+export interface CampaignLiveCounterExtra {
+  /** Stable kebab-case key, used for the counter's test id (`optimization-campaign-live-<key>-<id>`). */
+  key: string;
+  label: string;
+  value: string;
 }
 
 /**

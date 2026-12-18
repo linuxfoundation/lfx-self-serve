@@ -6302,7 +6302,8 @@ describe('CampaignServiceClient.getBriefMetrics', () => {
    * rather than against `origin/main`, so it confirmed an outdated contract.
    *
    * `conversions` is FRACTIONAL and OPTIONAL, and those two properties are the whole point.
-   * Absent means "this channel does not report it" — Meta, X, Reddit and email never do — which
+   * Absent means "this channel does not report it" — X and email never do, and Meta and Reddit do
+   * only for a conversions campaign campaign-service created while their flag is on — which
    * is not a measured 0, so a consumer must not default it. And 0.4 of a conversion is real under
    * data-driven attribution, so it must not be rounded or floored to zero.
    */
@@ -6327,8 +6328,8 @@ describe('CampaignServiceClient.getBriefMetrics', () => {
           },
           pacing: { pct: 94.2, label: 'normal' },
         },
-        // Reddit never reports a campaign-level conversion count, so the field is ABSENT here —
-        // not zero. The two rows together are what make the distinction assertable.
+        // This Reddit row reports no campaign-level conversion count (not a flagged conversions
+        // campaign), so the field is ABSENT here — not zero. The two rows together are what make the distinction assertable.
         {
           campaign_id: 'c-2',
           platform: 'reddit-ads',

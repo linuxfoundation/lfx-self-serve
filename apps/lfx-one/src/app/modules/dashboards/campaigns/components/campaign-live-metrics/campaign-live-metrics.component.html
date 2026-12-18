@@ -111,6 +111,18 @@
           <dd class="text-sm font-medium text-gray-900" [attr.data-testid]="'optimization-campaign-live-roas-' + campaignId()">{{ counters.roas }}</dd>
         </div>
       }
+      <!--
+        Platform-specific counters (#7470): Reddit's CPA, reach, frequency, engaged clicks and video
+        counters. Only measured ones are listed; an absent value is hidden, never shown as 0.
+      -->
+      @for (extra of counters.extras; track extra.key) {
+        <div class="flex flex-col">
+          <dt class="text-xs text-gray-500">{{ extra.label }}</dt>
+          <dd class="text-sm font-medium text-gray-900" [attr.data-testid]="'optimization-campaign-live-' + extra.key + '-' + campaignId()">
+            {{ extra.value }}
+          </dd>
+        </div>
+      }
     </dl>
     <p class="text-xs text-gray-500" [attr.data-testid]="'optimization-campaign-live-window-' + campaignId()">
       @if (counters.isEmail) {
