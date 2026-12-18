@@ -148,6 +148,19 @@ describe('ProfileCardComponent', () => {
     });
   });
 
+  it('fetches nothing on the server and renders the loading skeleton (#6983)', () => {
+    const getCurrentUserProfile = vi.fn(() => of(combined));
+    const getUserEmails = vi.fn(() => of(emails));
+    const getIdentities = vi.fn(() => of(identities));
+
+    render({ getCurrentUserProfile, getUserEmails, getIdentities, effectiveAvatarUrl: () => '' }, {}, 'server');
+
+    expect(getCurrentUserProfile).not.toHaveBeenCalled();
+    expect(getUserEmails).not.toHaveBeenCalled();
+    expect(getIdentities).not.toHaveBeenCalled();
+    expect(element().querySelector('[data-testid="mentorship-profile-card-loading"]')).not.toBeNull();
+  });
+
   it('shows the name and phone the profile holds', () => {
     expect(text('mentorship-profile-card-name')).toBe('Ada Lovelace');
     expect(text('mentorship-profile-card-phone')).toBe('+44 20 7946 0000');

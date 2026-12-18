@@ -4,11 +4,21 @@
 import { ApplicationRef, PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpClient } from '@angular/common/http';
-import { MEETING_SELF_GUEST_LOOKUP_TIMEOUT_MS } from '@lfx-one/shared/constants';
-import { CombinedProfile, EnrichedIdentity, Meeting, MeetingRsvp, MeetingSelfGuest, PastMeeting, User, UserMetadata } from '@lfx-one/shared/interfaces';
+import { MEETING_SELF_GUEST_LOOKUP_TIMEOUT_MS, USER_PROFILE_DATA_CACHE_TTL_MS } from '@lfx-one/shared/constants';
+import {
+  CombinedProfile,
+  EmailManagementData,
+  EnrichedIdentity,
+  Meeting,
+  MeetingRsvp,
+  MeetingSelfGuest,
+  PastMeeting,
+  User,
+  UserMetadata,
+} from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { defer, NEVER, of, Subject, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProfileSavedFieldsService } from './profile-saved-fields.service';
 import { UserService } from './user.service';
@@ -217,6 +227,124 @@ describe('UserService', () => {
         expect(identitiesRequests()).toBe(before + 1);
         respond();
       }
+    });
+  });
+
+  // #6983: emails and identities are reused across profile and account pages, and every write clears both.
+  describe('profile data reuse (#6983)', () => {
+    const emailsUrl = '/api/profile/emails';
+    const identitiesUrl = '/api/profile/identities';
+    const EMAILS: EmailManagementData = { primary_email: 'primary@example.org', alternate_emails: [] };
+    let requests: Record<string, number>;
+    let emailsFail: boolean;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-08T14:30:00Z'));
+      requests = { [emailsUrl]: 0, [identitiesUrl]: 0 };
+      emailsFail = false;
+      httpGet.mockImplementation((url: string) =>
+        defer(() => {
+          if (url in requests) requests[url]++;
+          if (url === emailsUrl) return emailsFail ? throwError(() => new Error('emails unavailable')) : of(EMAILS);
+          if (url === identitiesUrl) return of([{ id: 'id-1' } as EnrichedIdentity]);
+          return of({ profile: {} });
+        })
+      );
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    function readBoth(): void {
+      service.getUserEmails().subscribe();
+      service.getIdentities().subscribe();
+    }
+
+    it('shares one emails request within the window and refetches after it', () => {
+      const first = vi.fn();
+      const second = vi.fn();
+      service.getUserEmails().subscribe(first);
+      vi.setSystemTime(Date.now() + USER_PROFILE_DATA_CACHE_TTL_MS - 1);
+      service.getUserEmails().subscribe(second);
+
+      expect(requests[emailsUrl]).toBe(1);
+      expect(first).toHaveBeenCalledExactlyOnceWith(EMAILS);
+      expect(second).toHaveBeenCalledExactlyOnceWith(EMAILS);
+
+      vi.setSystemTime(Date.now() + 1);
+      service.getUserEmails().subscribe();
+      expect(requests[emailsUrl]).toBe(2);
+    });
+
+    it('does not cache a failed emails request', () => {
+      emailsFail = true;
+      const onError = vi.fn();
+      service.getUserEmails().subscribe({ error: onError });
+      emailsFail = false;
+      const next = vi.fn();
+      service.getUserEmails().subscribe(next);
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(next).toHaveBeenCalledExactlyOnceWith(EMAILS);
+      expect(requests[emailsUrl]).toBe(2);
+    });
+
+    it('refetches identities after the window', () => {
+      service.getIdentities().subscribe();
+      vi.setSystemTime(Date.now() + USER_PROFILE_DATA_CACHE_TTL_MS - 1);
+      service.getIdentities().subscribe();
+      expect(requests[identitiesUrl]).toBe(1);
+
+      vi.setSystemTime(Date.now() + 1);
+      service.getIdentities().subscribe();
+      expect(requests[identitiesUrl]).toBe(2);
+    });
+
+    it.each([
+      ['setPrimaryEmail', (s: UserService) => s.setPrimaryEmail('primary@example.org').subscribe()],
+      ['verifyAndLinkEmail', (s: UserService) => s.verifyAndLinkEmail('new@example.org', '123456').subscribe()],
+      ['rejectIdentity', (s: UserService) => s.rejectIdentity('id-1').subscribe()],
+      ['refreshUserIdentities', (s: UserService) => s.refreshUserIdentities()],
+    ])('%s forces fresh emails and identities', (_name, write) => {
+      const http = TestBed.inject(HttpClient);
+      vi.mocked(http.put).mockReturnValue(of({ message: 'ok' }));
+      vi.mocked(http.post).mockReturnValue(of({ success: true }));
+      vi.mocked(http.patch).mockReturnValue(of({ success: true }));
+      readBoth();
+
+      write(service);
+      readBoth();
+
+      expect(requests[emailsUrl]).toBe(2);
+      expect(requests[identitiesUrl]).toBe(2);
+    });
+
+    it('forces fresh emails and identities after a failed email link or identity removal', () => {
+      const http = TestBed.inject(HttpClient);
+      vi.mocked(http.post).mockReturnValue(throwError(() => new Error('link step failed')));
+      vi.mocked(http.patch).mockReturnValue(throwError(() => new Error('cdp unavailable')));
+      readBoth();
+
+      service.verifyAndLinkEmail('new@example.org', '123456').subscribe({ error: vi.fn() });
+      readBoth();
+      service.rejectIdentity('id-1').subscribe({ error: vi.fn() });
+      readBoth();
+
+      expect(requests[emailsUrl]).toBe(3);
+      expect(requests[identitiesUrl]).toBe(3);
+    });
+
+    it('forces fresh emails and identities after a change of user', async () => {
+      service.user.set({ sub: 'synthetic-a' } as User);
+      await TestBed.inject(ApplicationRef).whenStable();
+      readBoth();
+
+      service.user.set({ sub: 'synthetic-b' } as User);
+      await TestBed.inject(ApplicationRef).whenStable();
+      readBoth();
+
+      expect(requests[emailsUrl]).toBe(2);
+      expect(requests[identitiesUrl]).toBe(2);
     });
   });
 

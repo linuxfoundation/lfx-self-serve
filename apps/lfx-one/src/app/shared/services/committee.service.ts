@@ -37,6 +37,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { COMMITTEE_DETAIL_CACHE_TTL_MS, COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS } from '@lfx-one/shared/constants';
 import { catchError, map, Observable, of, shareReplay, take, tap, throwError, timeout } from 'rxjs';
+import { PendingActionsService } from './pending-actions.service';
 import { UploadQueueService } from './upload-queue.service';
 
 @Injectable({
@@ -47,6 +48,7 @@ export class CommitteeService {
 
   private readonly http = inject(HttpClient);
   private readonly uploadQueue = inject(UploadQueueService);
+  private readonly pendingActionsService = inject(PendingActionsService);
   private readonly committeeDetailCache = new Map<string, { observable: Observable<Committee>; cachedAt: number }>();
 
   public getCommittees(params?: HttpParams): Observable<Committee[]> {
@@ -396,7 +398,11 @@ export class CommitteeService {
   public approveApplication(committeeId: string, applicationId: string, body?: ApproveCommitteeJoinApplicationRequest): Observable<CommitteeMember> {
     return this.http.post<CommitteeMember>(`/api/committees/${committeeId}/applications/${applicationId}/approve`, { notify: true, ...body }).pipe(
       take(1),
-      tap(() => this.evictCommitteeDetailCache(committeeId))
+      tap(() => {
+        this.evictCommitteeDetailCache(committeeId);
+        // The reviewed application leaves the manager's pending actions (#6983).
+        this.pendingActionsService.invalidate();
+      })
     );
   }
 
@@ -413,7 +419,10 @@ export class CommitteeService {
         reviewer_notes: reviewerNotes,
         ...body,
       })
-      .pipe(take(1));
+      .pipe(
+        take(1),
+        tap(() => this.pendingActionsService.invalidate())
+      );
   }
 
   // ── Activity Feed (LFXV2-1707) ──────────────────────────────────────────

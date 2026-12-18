@@ -14,9 +14,10 @@ import { IndexedVoteResponseStatus, PollStatus, PollType, VoteSort } from '@lfx-
 import { defer, finalize, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PendingActionsService } from './pending-actions.service';
 import { VoteService } from './vote.service';
 
-import type { CreateVoteRequest, ExtendVoteRequest, Vote } from '@lfx-one/shared/interfaces';
+import type { CreateVoteRequest, ExtendVoteRequest, Vote, VoteLinkResponseRequest } from '@lfx-one/shared/interfaces';
 
 function buildVote(overrides: Partial<Vote> = {}): Vote {
   return {
@@ -46,11 +47,14 @@ describe('VoteService', () => {
   let service: VoteService;
   let http: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn>; put: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
 
+  let invalidatePendingActions: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     http = { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() };
+    invalidatePendingActions = vi.fn();
 
     TestBed.configureTestingModule({
-      providers: [VoteService, { provide: HttpClient, useValue: http }],
+      providers: [VoteService, { provide: HttpClient, useValue: http }, { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } }],
     });
 
     service = TestBed.inject(VoteService);
@@ -1233,6 +1237,40 @@ describe('VoteService', () => {
 
       expect(http.put).toHaveBeenCalledExactlyOnceWith('/api/votes/vote%2F1/my-response', body, { headers: undefined });
       expect(http.post).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('pending-actions invalidation (#6983)', () => {
+    const answers = [{ question_id: 'q-1', choice_ids: ['c-yes'] }];
+    const linkBody: VoteLinkResponseRequest = { vote_token: 'synthetic-token', abstain: false, user_vote_content: answers };
+
+    it.each([
+      ['submitMyResponse', () => service.submitMyResponse('vote-1', { abstain: false, userVoteContent: answers })],
+      ['updateMyResponse', () => service.updateMyResponse('vote-1', { abstain: true, comment_responses: [] })],
+      ['submitLinkResponse (create)', () => service.submitLinkResponse(linkBody, false)],
+      ['submitLinkResponse (update)', () => service.submitLinkResponse(linkBody, true)],
+    ])('%s clears the cached pending actions once the ballot is saved', (_name, write) => {
+      http.get.mockReturnValue(of({ uid: 'vr-1', vote_uid: 'vote-1', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }));
+      http.post.mockReturnValue(of(undefined));
+      http.put.mockReturnValue(of(undefined));
+
+      write().subscribe();
+
+      expect(invalidatePendingActions).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['submitMyResponse', () => service.submitMyResponse('vote-1', { abstain: false, userVoteContent: answers })],
+      ['updateMyResponse', () => service.updateMyResponse('vote-1', { abstain: true, comment_responses: [] })],
+      ['submitLinkResponse', () => service.submitLinkResponse(linkBody, false)],
+    ])('%s keeps the cached pending actions when the ballot is not saved', (_name, write) => {
+      http.get.mockReturnValue(of({ uid: 'vr-1', vote_uid: 'vote-1', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }));
+      http.post.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+      http.put.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      write().subscribe({ error: vi.fn() });
+
+      expect(invalidatePendingActions).not.toHaveBeenCalled();
     });
   });
 

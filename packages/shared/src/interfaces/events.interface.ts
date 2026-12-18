@@ -759,8 +759,6 @@ export interface TravelFundApplication {
   /** Required when the selected event is the community event */
   communityEvent?: TravelFundCommunityEvent;
   termsAccepted: boolean;
-  /** Salesforce user record ID — client-provided in the request shape; the server should ignore it and derive/validate the effective user from the session */
-  userId: string;
   aboutMe: TravelFundAboutMe;
   expenses: TravelFundExpenses;
 }
@@ -896,8 +894,6 @@ export interface VisaRequestApplication {
   eventId: string;
   eventName: string;
   termsAccepted: boolean;
-  /** Salesforce user record ID — ignored by the server; the server derives this from the authenticated session via the API Gateway profile */
-  userId: string;
   applicantInfo: VisaRequestApplicantInfo;
 }
 
@@ -957,14 +953,3 @@ export interface AddCompanyFailedError {
 
 /** Why the Add Company dialog's last Add created nothing. */
 export type AddCompanyDialogError = AddCompanyDomainTakenError | AddCompanyExistsError | AddCompanyFailedError;
-
-// ---------------------------------------------------------------------------
-// Salesforce ID
-// ---------------------------------------------------------------------------
-
-/**
- * Response from the /api/user/salesforce-id endpoint.
- */
-export interface SalesforceIdResponse {
-  id: string;
-}
