@@ -201,6 +201,23 @@ describe('MeetingsHomeFeed', () => {
     expect(feed.showsProject()).toBe(true);
   });
 
+  it('names the project when upcoming rows span projects, even if the roll-up options failed', async () => {
+    meetingService.getRollupFilterOptions.mockReturnValueOnce(of({ projects: [], groups: [], complete: false }));
+    meetingService.getProjectMeetingsForHome.mockReturnValueOnce(
+      of([
+        { id: 'm-1', project_uid: 'project-1' },
+        { id: 'm-2', project_uid: 'project-2' },
+      ])
+    );
+    const feed = inject();
+    await firstValueFrom(feed.filterOptions());
+    expect(feed.showsProject()).toBe(false);
+
+    await firstValueFrom(feed.upcoming());
+
+    expect(feed.showsProject()).toBe(true);
+  });
+
   it('leaves meetings still running out of the past feed', async () => {
     const feed = inject();
 

@@ -25,9 +25,9 @@ import { map, Observable, of, startWith, switchMap, tap } from 'rxjs';
 export abstract class MeetingsHomeFeed {
   /** Changes with the viewer or the scope; the store reloads its feeds and resets search and filters when it does. */
   public abstract readonly key: Signal<string>;
-  /** `me` lists the viewer's meetings across projects; `project` one project's or foundation's. */
+  /** `me` lists the viewer's meetings across projects; `project` a project's or foundation's, with its sub-projects. */
   public abstract readonly scope: 'me' | 'project';
-  /** Rows name their project: across projects, and on a foundation, whose sub-projects share the list; not on one project's. */
+  /** Rows name their project: across projects, and on a foundation or a project with sub-projects; not on a lone project's. */
   public abstract readonly showsProject: Signal<boolean>;
   /** Past meetings come a page at a time and are searched on the server. */
   public abstract readonly pagedPast: boolean;
@@ -85,16 +85,20 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
     () => `${this.userService.meetingFeedIdentity()}\0${this.projectContext.activeContextUid()}\0${this.projectContext.isFoundationContext()}`
   );
   public readonly scope = 'project';
-  /** Projects in the active tree, from its roll-up filter options; 0 until they load. */
+  /** Projects in the active tree, from its roll-up filter options; 0 until they load or when they fail. */
   private readonly treeSize = signal(0);
+  /** Projects on the loaded upcoming meetings, so a failed roll-up still shows sub-project names. */
+  private readonly rowProjects = signal(0);
   /** Rows name their project on a foundation, or on a project with sub-projects. */
-  public readonly showsProject: Signal<boolean> = computed(() => this.projectContext.isFoundationContext() || this.treeSize() > 1);
+  public readonly showsProject: Signal<boolean> = computed(() => this.projectContext.isFoundationContext() || this.treeSize() > 1 || this.rowProjects() > 1);
   public readonly pagedPast = true;
   public readonly upcomingRefresh$: Observable<void> = this.userService.meetingsRefresh$;
   public readonly pastRefresh$: Observable<void> = this.userService.pastMeetingsRefresh$;
 
   public upcoming(): Observable<Meeting[]> {
-    return this.followRefresh(this.upcomingRefresh$, (projectUid, options) => this.meetingService.getProjectMeetingsForHome(projectUid, options), []);
+    return this.followRefresh(this.upcomingRefresh$, (projectUid, options) => this.meetingService.getProjectMeetingsForHome(projectUid, options), []).pipe(
+      tap((meetings) => this.rowProjects.set(new Set(meetings.map((meeting) => meeting.project_uid)).size))
+    );
   }
 
   public past(search: string, filters: MeetingsHomePastFilters, pageToken?: string): Observable<MeetingsHomePastPage> {

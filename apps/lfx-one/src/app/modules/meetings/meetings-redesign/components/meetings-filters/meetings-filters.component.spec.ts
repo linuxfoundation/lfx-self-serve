@@ -172,7 +172,7 @@ describe('MeetingsFiltersComponent', () => {
 
   it('leaves out the Me lens filters on a project or foundation list', async () => {
     feedScope.scope = 'project';
-    await render();
+    await render(MEETINGS_HOME_DEFAULT_FILTERS, 'upcoming', [ROWS[1], ROWS[2]]);
     feedScope.scope = 'me';
     await open();
 
@@ -234,15 +234,23 @@ describe('MeetingsFiltersComponent', () => {
       feedScope.scope = 'me';
     });
 
-    it.each<[MeetingDashboardView]>([['upcoming'], ['past']])('offers Group, Group type and Meeting type for a project on %s', async (tab) => {
-      await render(MEETINGS_HOME_DEFAULT_FILTERS, tab, PROJECT_ROWS);
-      await open();
+    it.each<[MeetingDashboardView]>([['upcoming'], ['past']])(
+      'offers Project, Group, Group type and Meeting type when rows span projects on %s',
+      async (tab) => {
+        await render(MEETINGS_HOME_DEFAULT_FILTERS, tab, PROJECT_ROWS);
+        await open();
 
-      expect(sections()).toEqual(['meetings-home-filters-group', 'meetings-home-filters-group-type', 'meetings-home-filters-type']);
-      expect(await optionLabels('meetings-home-filters-group')).toEqual(['All groups', 'Docs WG', 'Governing Board', 'TOC']);
-      expect(await optionLabels('meetings-home-filters-group-type')).toEqual(['All group types', 'Board', 'Technical Advisory Committee', 'Working Group']);
-      expect(await optionLabels('meetings-home-filters-type')).toEqual(['All types', 'Board', 'Maintainers', 'Marketing', 'Technical', 'Legal', 'Other']);
-    });
+        expect(sections()).toEqual([
+          'meetings-home-filters-project',
+          'meetings-home-filters-group',
+          'meetings-home-filters-group-type',
+          'meetings-home-filters-type',
+        ]);
+        expect(await optionLabels('meetings-home-filters-group')).toEqual(['All groups', 'Docs WG', 'Governing Board', 'TOC']);
+        expect(await optionLabels('meetings-home-filters-group-type')).toEqual(['All group types', 'Board', 'Technical Advisory Committee', 'Working Group']);
+        expect(await optionLabels('meetings-home-filters-type')).toEqual(['All types', 'Board', 'Maintainers', 'Marketing', 'Technical', 'Legal', 'Other']);
+      }
+    );
 
     it('adds Project first for a foundation, listing the projects with meetings', async () => {
       foundationContext.set(true);
@@ -273,7 +281,7 @@ describe('MeetingsFiltersComponent', () => {
       fixture.destroy();
       outside.remove();
 
-      await render(MEETINGS_HOME_DEFAULT_FILTERS, 'upcoming', ROWS, {
+      await render(MEETINGS_HOME_DEFAULT_FILTERS, 'upcoming', [ROWS[1], ROWS[2]], {
         projects: [{ uid: 'p-1', name: 'Kubernetes', slug: 'k8s' }],
         groups: [],
         complete: true,
