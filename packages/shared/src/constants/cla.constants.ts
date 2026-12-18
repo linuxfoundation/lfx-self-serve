@@ -1400,6 +1400,8 @@ export const PROJECT_GITLAB_GROUP_COPY = {
 
 export const PROJECT_GERRIT_INSTANCES_LOADING_STATE: ProjectGerritInstancesState = { kind: 'loading' };
 
+export const PROJECT_GERRIT_REPOS_PAGE_SIZE = 20;
+
 export const PROJECT_GERRIT_INSTANCE_COPY = {
   heading: 'Gerrit',
   hint: 'Gerrit instances connected to this CLA Group. Enabling EasyCLA on an instance covers all of its repositories.',
@@ -1418,6 +1420,7 @@ export const PROJECT_GERRIT_INSTANCE_COPY = {
   enabled: 'Enabled',
   disabled: 'Disabled',
   noRepositories: "EasyCLA couldn't read this instance's repositories.",
+  emptyRepositories: 'This instance has no repositories.',
   unlink: 'Unlink',
   unlinkTitle: 'Unlink Gerrit Instance',
   unlinkPrompt: 'Unlink',

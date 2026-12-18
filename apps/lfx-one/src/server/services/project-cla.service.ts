@@ -194,15 +194,17 @@ export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, proj
 }
 
 export function toProjectGerritInstance(gerrit: EasyClaGerrit, projectSfid: string): ProjectGerritInstance {
-  const url = gerrit.gerritUrl ?? '';
+  const url = typeof gerrit.gerritUrl === 'string' ? gerrit.gerritUrl : '';
+  const repoList = gerrit['gerrit-repo-list'];
   return {
     gerritId: gerrit.gerritId ?? '',
-    name: gerrit.gerritName ?? '',
+    name: typeof gerrit.gerritName === 'string' ? gerrit.gerritName : '',
     url: isHttpsUrl(url) ? url : '',
     ownedByProject: gerrit.projectSFID === projectSfid,
-    repositories: (gerrit['gerrit-repo-list']?.repos ?? [])
+    repositoriesReadable: isRecord(repoList),
+    repositories: (repoList?.repos ?? [])
       .filter((repository) => typeof repository?.name === 'string' && repository.name !== '')
-      .map((repository) => ({ name: repository.name ?? '', claEnabled: repository.claEnabled ?? false })),
+      .map((repository) => ({ name: repository.name ?? '', claEnabled: repository.claEnabled === true })),
   };
 }
 
@@ -569,7 +571,7 @@ export class ProjectClaService {
       });
     }
 
-    return (upstream?.list ?? []).map((gerrit) => toProjectGerritInstance(gerrit, projectSfid));
+    return (upstream?.list ?? []).map((gerrit) => toProjectGerritInstance(gerrit, projectSfid)).filter((instance) => instance.name.trim() !== '');
   }
 
   public async unlinkGerritInstance(req: Request, projectSfid: string, claGroupId: string, gerritId: string): Promise<void> {

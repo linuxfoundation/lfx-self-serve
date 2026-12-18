@@ -40,10 +40,10 @@
         </div>
       }
 
-      @let readyState = state();
-      @if (readyState.kind === 'ready' && readyState.instances.length > 0) {
+      @let visibleInstances = instances();
+      @if (visibleInstances.length > 0) {
         <ul class="flex flex-col gap-3" [attr.aria-label]="copy.listTitle" data-testid="project-gerrit-instances-list">
-          @for (instance of readyState.instances; track instance.gerritId) {
+          @for (instance of visibleInstances; track instance.gerritId) {
             <li class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4" [attr.data-testid]="'project-gerrit-instance-' + instance.gerritId">
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="flex flex-col gap-0.5">
@@ -74,27 +74,33 @@
               </div>
 
               @if (instance.repositories.length > 0) {
-                <table class="w-full text-left text-sm" [attr.data-testid]="'project-gerrit-instance-repositories-' + instance.gerritId">
-                  <thead>
-                    <tr class="border-b border-gray-100 text-xs text-gray-500">
-                      <th scope="col" class="py-2 font-medium">{{ copy.repositoryColumn }}</th>
-                      <th scope="col" class="py-2 font-medium">{{ copy.claEnabledColumn }}</th>
+                <lfx-table
+                  [value]="instance.repositories"
+                  [paginator]="instance.repositories.length > pageSize"
+                  [rows]="pageSize"
+                  [attr.data-testid]="'project-gerrit-instance-repositories-' + instance.gerritId">
+                  <ng-template #header>
+                    <tr>
+                      <th scope="col">{{ copy.repositoryColumn }}</th>
+                      <th scope="col">{{ copy.claEnabledColumn }}</th>
                     </tr>
-                  </thead>
-                  <tbody>
-                    @for (repository of instance.repositories; track repository.name) {
-                      <tr class="border-b border-gray-50 last:border-0">
-                        <td class="py-2 text-gray-900">{{ repository.name }}</td>
-                        <td class="py-2">
-                          <lfx-tag
-                            [value]="repository.claEnabled ? copy.enabled : copy.disabled"
-                            [severity]="repository.claEnabled ? 'success' : 'secondary'"
-                            [rounded]="true" />
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
+                  </ng-template>
+                  <ng-template #body let-repository>
+                    <tr>
+                      <td>{{ repository.name }}</td>
+                      <td>
+                        <lfx-tag
+                          [value]="repository.claEnabled ? copy.enabled : copy.disabled"
+                          [severity]="repository.claEnabled ? 'success' : 'secondary'"
+                          [rounded]="true" />
+                      </td>
+                    </tr>
+                  </ng-template>
+                </lfx-table>
+              } @else if (instance.repositoriesReadable) {
+                <p class="text-xs text-gray-500" [attr.data-testid]="'project-gerrit-instance-empty-repositories-' + instance.gerritId">
+                  {{ copy.emptyRepositories }}
+                </p>
               } @else {
                 <p class="text-xs text-gray-500" [attr.data-testid]="'project-gerrit-instance-no-repositories-' + instance.gerritId">
                   {{ copy.noRepositories }}

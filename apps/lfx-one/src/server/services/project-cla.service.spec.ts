@@ -982,7 +982,7 @@ describe('ProjectClaService', () => {
         expect(gatewayFetch).toHaveBeenCalledWith(
           expect.anything(),
           GERRITS_URL,
-          expect.objectContaining({ bypassCache: true, redactResponseBodyFromLogs: true })
+          expect.objectContaining({ bypassCache: true, redactResponseBodyFromLogs: true, bearerToken: undefined })
         );
         expect(instances).toEqual([
           {
@@ -990,13 +990,54 @@ describe('ProjectClaService', () => {
             name: 'Synthetic Gerrit',
             url: 'https://gerrit.example.org',
             ownedByProject: true,
+            repositoriesReadable: true,
             repositories: [
               { name: 'synthetic/core', claEnabled: true },
               { name: 'synthetic/docs', claEnabled: false },
             ],
           },
-          { gerritId: 'other-gerrit', name: 'Other Gerrit', url: '', ownedByProject: false, repositories: [] },
+          { gerritId: 'other-gerrit', name: 'Other Gerrit', url: '', ownedByProject: false, repositoriesReadable: false, repositories: [] },
         ]);
+      });
+
+      it('reads a mistyped name or CLA flag as absent, and skips an instance with no name', async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [
+            { ...GERRIT, 'gerrit-repo-list': { repos: [{ name: 'synthetic/core', claEnabled: 'true' }] } },
+            { gerritId: 'nameless-gerrit', gerritName: 42, projectSFID: PROJECT_SFID },
+            { gerritId: 'blank-gerrit', gerritName: '  ', projectSFID: PROJECT_SFID },
+          ],
+        });
+
+        const instances = await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(instances.map((instance) => instance.gerritId)).toEqual([GERRIT_ID]);
+        expect(instances[0].repositories).toEqual([{ name: 'synthetic/core', claEnabled: false }]);
+      });
+
+      it('tells a host EasyCLA could not read apart from a host with no repositories', async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [
+            { ...GERRIT, 'gerrit-repo-list': { repos: [] } },
+            { ...GERRIT, gerritId: 'unread-gerrit', 'gerrit-repo-list': undefined },
+          ],
+        });
+
+        const instances = await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(instances.map((instance) => [instance.gerritId, instance.repositoriesReadable, instance.repositories.length])).toEqual([
+          [GERRIT_ID, true, 0],
+          ['unread-gerrit', false, 0],
+        ]);
+      });
+
+      it("reads with the impersonated user's token while impersonating", async () => {
+        isImpersonating.mockReturnValue(true);
+        gatewayFetch.mockResolvedValue({ list: [] });
+
+        await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(gatewayFetch).toHaveBeenCalledWith(expect.anything(), GERRITS_URL, expect.objectContaining({ bearerToken: 'v2-token' }));
       });
 
       it('treats an omitted list as no instances', async () => {

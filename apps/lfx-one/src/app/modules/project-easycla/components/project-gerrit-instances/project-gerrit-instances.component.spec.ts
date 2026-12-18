@@ -9,7 +9,7 @@ import type { ProjectClaAccess, ProjectClaPermissions, ProjectGerritInstance } f
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectGerritInstancesComponent } from './project-gerrit-instances.component';
@@ -33,6 +33,7 @@ function instance(overrides: Partial<ProjectGerritInstance> = {}): ProjectGerrit
     name: 'Synthetic Gerrit',
     url: 'https://gerrit.example.org',
     ownedByProject: true,
+    repositoriesReadable: true,
     repositories: [
       { name: 'synthetic/core', claEnabled: true },
       { name: 'synthetic/docs', claEnabled: false },
@@ -132,6 +133,7 @@ describe('ProjectGerritInstancesComponent (#7435)', () => {
     );
     expect(unlinkGerritInstance).toHaveBeenCalledWith(PROJECT_UID, CLA_GROUP_ID, GERRIT_ID);
     expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GERRIT_INSTANCE_COPY.unlinked }));
+    expect(component['instances']()).toEqual([]);
     TestBed.tick();
     expect(listGerritInstances).toHaveBeenCalledTimes(2);
   });
@@ -162,7 +164,105 @@ describe('ProjectGerritInstancesComponent (#7435)', () => {
 
     expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: PROJECT_GERRIT_INSTANCE_COPY.unlinkFailed }));
     expect(component['unlinkingId']()).toBeNull();
+    expect(component['instances']()).toEqual([instance()]);
     TestBed.tick();
     expect(listGerritInstances).toHaveBeenCalledTimes(2);
+  });
+
+  describe('render', () => {
+    const render = async () => {
+      const fixture = TestBed.createComponent(ProjectGerritInstancesComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      const query = (id: string): HTMLElement | null => host.querySelector(`[data-testid="${id}"]`);
+      return { query };
+    };
+
+    it('shows each instance with its repositories, the contact-support note and Unlink', async () => {
+      const { query } = await render();
+
+      expect(query(`project-gerrit-instance-name-${GERRIT_ID}`)?.textContent?.trim()).toBe('Synthetic Gerrit');
+      expect(query(`project-gerrit-instance-repositories-${GERRIT_ID}`)?.textContent).toContain('synthetic/core');
+      expect(query('project-gerrit-instances-contact-support')?.textContent?.trim()).toBe(PROJECT_GERRIT_INSTANCE_COPY.contactSupport);
+      expect(query(`project-gerrit-instance-unlink-${GERRIT_ID}`)).not.toBeNull();
+    });
+
+    it('says another project manages an instance, and offers no Unlink on it', async () => {
+      listGerritInstances.mockReturnValue(
+        of({ projectUid: PROJECT_UID, claGroupId: CLA_GROUP_ID, instances: [instance({ gerritId: OTHER_GERRIT_ID, ownedByProject: false })] })
+      );
+
+      const { query } = await render();
+
+      expect(query(`project-gerrit-instance-other-project-${OTHER_GERRIT_ID}`)?.textContent?.trim()).toBe(PROJECT_GERRIT_INSTANCE_COPY.otherProject);
+      expect(query(`project-gerrit-instance-unlink-${OTHER_GERRIT_ID}`)).toBeNull();
+    });
+
+    it("says when EasyCLA couldn't read an instance's repositories", async () => {
+      listGerritInstances.mockReturnValue(
+        of({ projectUid: PROJECT_UID, claGroupId: CLA_GROUP_ID, instances: [instance({ repositoriesReadable: false, repositories: [] })] })
+      );
+
+      const { query } = await render();
+
+      expect(query(`project-gerrit-instance-no-repositories-${GERRIT_ID}`)?.textContent?.trim()).toBe(PROJECT_GERRIT_INSTANCE_COPY.noRepositories);
+      expect(query(`project-gerrit-instance-empty-repositories-${GERRIT_ID}`)).toBeNull();
+      expect(query(`project-gerrit-instance-repositories-${GERRIT_ID}`)).toBeNull();
+    });
+
+    it('says when a readable instance has no repositories, without reporting a read failure', async () => {
+      listGerritInstances.mockReturnValue(of({ projectUid: PROJECT_UID, claGroupId: CLA_GROUP_ID, instances: [instance({ repositories: [] })] }));
+
+      const { query } = await render();
+
+      expect(query(`project-gerrit-instance-empty-repositories-${GERRIT_ID}`)?.textContent?.trim()).toBe(PROJECT_GERRIT_INSTANCE_COPY.emptyRepositories);
+      expect(query(`project-gerrit-instance-no-repositories-${GERRIT_ID}`)).toBeNull();
+    });
+
+    it('shows the empty state when no instance has been added', async () => {
+      listGerritInstances.mockReturnValue(of({ projectUid: PROJECT_UID, claGroupId: CLA_GROUP_ID, instances: [] }));
+
+      const { query } = await render();
+
+      const empty = query('project-gerrit-instances-empty');
+      expect(empty?.textContent).toContain(PROJECT_GERRIT_INSTANCE_COPY.empty);
+      expect(empty?.textContent).toContain(PROJECT_GERRIT_INSTANCE_COPY.emptyDetail);
+      expect(query('project-gerrit-instances-list')).toBeNull();
+    });
+
+    it('announces loading while the list is on its way', async () => {
+      getAccess.mockReturnValue(NEVER);
+
+      const { query } = await render();
+
+      const loading = query('project-gerrit-instances-loading');
+      expect(loading?.getAttribute('role')).toBe('status');
+      expect(loading?.getAttribute('aria-live')).toBe('polite');
+      expect(loading?.textContent).toContain(PROJECT_GERRIT_INSTANCE_COPY.loading);
+    });
+
+    it('alerts and offers a retry when the list cannot be loaded', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      listGerritInstances.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 502 })));
+
+      const { query } = await render();
+
+      expect(query('project-gerrit-instances-unavailable')?.getAttribute('role')).toBe('alert');
+      expect(query('project-gerrit-instances-retry')).not.toBeNull();
+    });
+
+    it('renders no contact-support note and no Unlink while impersonating', async () => {
+      impersonating.set(true);
+
+      const { query } = await render();
+
+      expect(query('project-gerrit-instances-contact-support')).toBeNull();
+      expect(query(`project-gerrit-instance-unlink-${GERRIT_ID}`)).toBeNull();
+    });
   });
 });

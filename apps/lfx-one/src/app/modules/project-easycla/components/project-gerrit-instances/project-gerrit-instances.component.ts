@@ -4,9 +4,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { PROJECT_GERRIT_INSTANCE_COPY, PROJECT_GERRIT_INSTANCES_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
+import { PROJECT_GERRIT_INSTANCE_COPY, PROJECT_GERRIT_INSTANCES_LOADING_STATE as LOADING, PROJECT_GERRIT_REPOS_PAGE_SIZE } from '@lfx-one/shared/constants';
 import type { ProjectGerritInstance, ProjectGerritInstancesState } from '@lfx-one/shared/interfaces';
 import { ButtonComponent } from '@components/button/button.component';
+import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
@@ -16,7 +17,7 @@ import { catchError, combineLatest, map, Observable, of, startWith, switchMap } 
 
 @Component({
   selector: 'lfx-project-gerrit-instances',
-  imports: [ButtonComponent, ConfirmDialogModule, TagComponent],
+  imports: [ButtonComponent, ConfirmDialogModule, TableComponent, TagComponent],
   providers: [ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-gerrit-instances.component.html',
@@ -33,12 +34,15 @@ export class ProjectGerritInstancesComponent {
   public readonly claGroupId = input.required<string>();
 
   protected readonly copy = PROJECT_GERRIT_INSTANCE_COPY;
+  protected readonly pageSize = PROJECT_GERRIT_REPOS_PAGE_SIZE;
   protected readonly unlinkingId = signal<string | null>(null);
+  private readonly unlinkedIds = signal<ReadonlySet<string>>(new Set());
   private readonly reload = signal(0);
 
   protected readonly state: Signal<ProjectGerritInstancesState> = this.initState();
   protected readonly canCreate = computed((): boolean => this.readyAndNotImpersonating((state) => state.canCreate));
   protected readonly canRemove = computed((): boolean => this.readyAndNotImpersonating((state) => state.canRemove));
+  protected readonly instances = computed((): ProjectGerritInstance[] => this.initInstances());
 
   protected retry(): void {
     this.reload.update((count) => count + 1);
@@ -64,6 +68,7 @@ export class ProjectGerritInstancesComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
+          this.unlinkedIds.update((ids) => new Set([...ids, gerritId]));
           this.unlinkingId.set(null);
           this.messageService.add({ severity: 'success', summary: this.copy.unlinkTitle, detail: this.copy.unlinked });
           this.retry();
@@ -74,6 +79,13 @@ export class ProjectGerritInstancesComponent {
           this.retry();
         },
       });
+  }
+
+  private initInstances(): ProjectGerritInstance[] {
+    const state = this.state();
+    if (state.kind !== 'ready') return [];
+    const unlinked = this.unlinkedIds();
+    return state.instances.filter((instance) => !unlinked.has(instance.gerritId));
   }
 
   private readyAndNotImpersonating(pick: (state: Extract<ProjectGerritInstancesState, { kind: 'ready' }>) => boolean): boolean {

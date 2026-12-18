@@ -1683,6 +1683,7 @@ export interface ProjectGerritInstance {
   name: string;
   url: string;
   ownedByProject: boolean;
+  repositoriesReadable: boolean;
   repositories: ProjectGerritRepository[];
 }
 

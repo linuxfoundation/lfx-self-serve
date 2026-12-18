@@ -191,6 +191,7 @@ const GERRIT_INSTANCE = {
   name: 'Synthetic Gerrit',
   url: 'https://gerrit.example.org',
   ownedByProject: true,
+  repositoriesReadable: true,
   repositories: [{ name: 'synthetic/core', claEnabled: true }],
 };
 
