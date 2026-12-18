@@ -117,7 +117,13 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
     }
     // Absent value, ROAS and shares were not reported: empty, never 0 (#7398).
     const roas = unread ? null : googleMonitorRoas(c.conversionValue, c.spend);
-    const share = (value: number | undefined): number | string => (unread || typeof value !== 'number' ? '' : twoDecimals(value * 100));
+    // A share at Google's cap is a bound, not a measurement, so it is written as one (`< 10`, `> 90`), never 9.99 or 90.01.
+    const share = (value: number | undefined, kind: 'won' | 'lost'): number | string => {
+      if (unread || typeof value !== 'number' || !Number.isFinite(value)) return '';
+      if (kind === 'won' && value === GOOGLE_IMPRESSION_SHARE_FLOOR) return '< 10';
+      if (kind === 'lost' && value === GOOGLE_LOST_IMPRESSION_SHARE_CEILING) return '> 90';
+      return twoDecimals(value * 100);
+    };
     return [
       c.name,
       c.campaignId,
@@ -137,9 +143,9 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
       unread ? '' : (c.primaryStatus ?? ''),
       unread || typeof c.conversionValue !== 'number' ? '' : twoDecimals(c.conversionValue),
       roas === null ? '' : twoDecimals(roas),
-      share(c.searchImpressionShare),
-      share(c.searchBudgetLostImpressionShare),
-      share(c.searchRankLostImpressionShare),
+      share(c.searchImpressionShare, 'won'),
+      share(c.searchBudgetLostImpressionShare, 'lost'),
+      share(c.searchRankLostImpressionShare, 'lost'),
       campaignMonitorProvenance(c.recordedProjectId) ?? '',
     ];
   });
@@ -279,12 +285,17 @@ export function googleImpressionShareText(share: number | null | undefined, kind
  * The account totals' ROAS (#7398). An account-wide read's value and spend are both the account's own, so their ratio
  * stands. A project-scoped value is summed only over the rows that reported one while spend covers every row, so the
  * ratio is taken over the readable rows that reported a value instead: value over THEIR spend.
+ *
+ * The response's `accountWide` flag is set only on some account-wide reads (not on a picked or connected account), so
+ * the read is also known to be account-wide when its rows carry `recordedProjectId`, which only an account-wide read
+ * sets (`withRecordedProjects`), or when it lists no rows (a project-scoped read with none reports no value at all).
  */
 export function googleMonitorTotalsRoas(
   totals: { conversionValue?: number; spend: number },
   campaigns: readonly CampaignMetrics[],
-  accountWide: boolean
+  accountWideFlag: boolean
 ): number | null {
+  const accountWide = accountWideFlag || campaigns.length === 0 || campaigns.some((c) => c.recordedProjectId !== undefined);
   if (accountWide) {
     return googleMonitorRoas(totals.conversionValue, totals.spend);
   }

@@ -280,6 +280,10 @@ describe('Google Monitor status, value and impression share (#7398)', () => {
     expect(googleMonitorTotalsRoas({ conversionValue: 300, spend: 1000 }, rows, true)).toBe(0.3);
     expect(googleMonitorTotalsRoas({ conversionValue: 300, spend: 1000 }, rows, false)).toBe(3);
     expect(googleMonitorTotalsRoas({ spend: 1000 }, [campaign({})], false)).toBeNull();
+    // An account-wide read the flag does not mark: its rows carry their recording project, or it lists none.
+    const tagged = rows.map((row) => ({ ...row, recordedProjectId: null }));
+    expect(googleMonitorTotalsRoas({ conversionValue: 300, spend: 1000 }, tagged, false)).toBe(0.3);
+    expect(googleMonitorTotalsRoas({ conversionValue: 300, spend: 1000 }, [], false)).toBe(0.3);
   });
 
   it('adds one HIGH item per serving, readable campaign with a disapproved ad', () => {
@@ -360,5 +364,11 @@ describe('Google Monitor status, value and impression share (#7398)', () => {
     expect(cols.map((c) => reported[at(c)])).toEqual(['LIMITED', 824.7, 2, 62, 21, 17]);
     expect(cols.map((c) => unreported[at(c)])).toEqual(['', '', '', '', '', '']);
     expect(cols.map((c) => unread[at(c)])).toEqual(['', '', '', '', '', '']);
+    // Google's capped shares are bounds, written as such.
+    const [, capped] = buildGoogleMonitorCampaignCsvRows(
+      [campaign({ searchImpressionShare: 0.0999, searchBudgetLostImpressionShare: 0.9001, searchRankLostImpressionShare: 0.0999 })],
+      false
+    );
+    expect(cols.slice(3).map((c) => capped[at(c)])).toEqual(['< 10', '> 90', 9.99]);
   });
 });
