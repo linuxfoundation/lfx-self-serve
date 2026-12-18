@@ -3,6 +3,7 @@
 
 import { ACCOUNT_MONITOR_CURRENCY_PATTERN } from '../constants/campaign.constants';
 import { CAMPAIGN_LIVE_COST_LABELS, CAMPAIGN_SETTINGS_BID_CURRENCY_FIELD } from '../constants/campaign-optimize.constants';
+import type { LinkedInLeadsRow, LinkedInLeadsSummary, LinkedInLeadsTotals } from '../interfaces/campaign.interface';
 import type { CampaignServiceSettingsReadback } from '../interfaces/campaign-optimize.interface';
 
 /**
@@ -10,28 +11,6 @@ import type { CampaignServiceSettingsReadback } from '../interfaces/campaign-opt
  * the campaign's creative count, its lead gen form leads, and the ad account currency its cost is in.
  * Every value here may be ABSENT, which means "not read", never a measured 0.
  */
-
-/** One LinkedIn campaign's lead figures, as the Monitor needs them. */
-export interface LinkedInLeadsSummary {
-  /** Lead gen form submissions, or `null` when LinkedIn did not report the metric. */
-  leads: number | null;
-  /** Spend over leads, or `null` when there are no leads to divide by (unreported, or a measured 0). */
-  costPerLead: number | null;
-}
-
-/** The LinkedIn Monitor's lead totals, summed from the campaign rows. */
-export interface LinkedInLeadsTotals extends LinkedInLeadsSummary {
-  /** How many rows reported leads, and how many rows there are: the totals cover only the first. */
-  reportedCount: number;
-  rowCount: number;
-}
-
-/** The fields of a LinkedIn monitor row the lead figures are computed from. */
-export interface LinkedInLeadsRow {
-  spend: number;
-  leads?: number;
-  fetchFailed?: boolean;
-}
 
 /** A count campaign-service sent as a whole, non-negative number, or `undefined` for anything else (absent, malformed). */
 export function linkedInMonitorCount(value: unknown): number | undefined {

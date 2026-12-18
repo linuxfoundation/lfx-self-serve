@@ -9080,13 +9080,36 @@ export interface AccountMonitorKpisView {
   leads: AccountMonitorLeadsKpiView | null;
 }
 
+/* LinkedIn monitor lead figures (#7397), computed by `campaign-linkedin-monitor.utils`. */
+/** One LinkedIn campaign's lead figures, as the Monitor needs them. */
+export interface LinkedInLeadsSummary {
+  /** Lead gen form submissions, or `null` when LinkedIn did not report the metric. */
+  leads: number | null;
+  /** Spend over leads, or `null` when there are no leads to divide by (unreported, or a measured 0). */
+  costPerLead: number | null;
+}
+
+/** The LinkedIn Monitor's lead totals, summed from the campaign rows. */
+export interface LinkedInLeadsTotals extends LinkedInLeadsSummary {
+  /** How many rows reported leads, and how many rows there are: the totals cover only the first. */
+  reportedCount: number;
+  rowCount: number;
+}
+
+/** The fields of a LinkedIn monitor row the lead figures are computed from. */
+export interface LinkedInLeadsRow {
+  spend: number;
+  leads?: number;
+  fetchFailed?: boolean;
+}
+
 /** The LinkedIn Leads tile: the summed leads, their cost per lead, and which rows they cover. */
 export interface AccountMonitorLeadsKpiView {
   leads: MonitorCellView;
   /** "Cost per lead …", or null when there are no leads to divide by. */
   costPerLead: string | null;
-  /** "N of M campaigns reported leads" when only some did; else null. */
-  coverage: string | null;
+  /** Which campaigns the tile covers: always the listed ones, which an account-wide read limits to enabled campaigns. */
+  coverage: string;
 }
 
 /** The read state of one LinkedIn/Reddit/Meta/Microsoft Ads/X Monitor panel, as its screen-reader status describes it. */

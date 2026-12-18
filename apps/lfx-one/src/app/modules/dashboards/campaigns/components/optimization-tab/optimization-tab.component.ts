@@ -3270,7 +3270,10 @@ export class OptimizationTabComponent implements OnInit {
       .pipe(
         take(1),
         map((readback) => linkedInBidCurrencyFromSettings(readback)),
-        catchError(() => of(null)),
+        catchError((error: unknown) => {
+          console.error('Failed to read the LinkedIn bid currency for the Optimize tab:', { campaignId: id, error });
+          return of(null);
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((currency) => {

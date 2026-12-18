@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { CampaignServiceSettingsReadback } from '../interfaces/campaign-optimize.interface';
+import type { CampaignServiceSettingsField, CampaignServiceSettingsReadback } from '../interfaces/campaign-optimize.interface';
 import {
   linkedInBidCurrencyFromSettings,
   linkedInBidCurrencyWanted,
@@ -52,18 +52,17 @@ describe('linkedInLiveCostLabel', () => {
 });
 
 describe('linkedInBidCurrencyFromSettings', () => {
-  const readback = (fields: unknown[]): CampaignServiceSettingsReadback =>
-    ({
-      campaign_id: 'c',
-      platform_campaign_id: '1',
-      platform: 'linkedin-ads',
-      read_at: '',
-      fields,
-      diverged_count: 0,
-      unknown_count: 0,
-    }) as CampaignServiceSettingsReadback;
+  const readback = (fields: CampaignServiceSettingsField[]): CampaignServiceSettingsReadback => ({
+    campaign_id: 'c',
+    platform_campaign_id: '1',
+    platform: 'linkedin-ads',
+    read_at: '',
+    fields,
+    diverged_count: 0,
+    unknown_count: 0,
+  });
 
-  it.each([
+  it.each<[string, CampaignServiceSettingsField[], string | null]>([
     ['the upstream code', [{ field: 'unit_cost_currency', upstream: 'EUR', comparison: 'unknown' }], 'EUR'],
     ['no currency field', [{ field: 'unit_cost', upstream: '2.50', comparison: 'unknown' }], null],
     ['a malformed code', [{ field: 'unit_cost_currency', upstream: 'euro', comparison: 'unknown' }], null],

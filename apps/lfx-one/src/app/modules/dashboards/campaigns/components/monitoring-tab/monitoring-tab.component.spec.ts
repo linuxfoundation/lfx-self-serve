@@ -747,7 +747,13 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
     expect(text('linkedin-campaign-cost-per-lead')).toBe('$20');
     expect(text('linkedin-kpi-leads')).toBe('5');
     expect(text('linkedin-kpi-cost-per-lead')).toBe('$20 per lead');
-    expect(text('linkedin-kpi-leads-coverage')).toBe('1 of 2 campaigns reported leads');
+    expect(text('linkedin-kpi-leads-coverage')).toBe('1 of the 2 campaigns listed reported leads');
+  });
+
+  it.runIf(platform === 'linkedin')('shows no Leads tile when no campaign is listed beside account totals (#7397)', () => {
+    render([], { spend: 500, impressions: 1000 });
+    expect(el('linkedin-kpi-spend')).not.toBeNull();
+    expect(el('linkedin-kpi-leads')).toBeNull();
   });
 
   it.runIf(platform !== 'linkedin')('has no Leads column or tile', () => {

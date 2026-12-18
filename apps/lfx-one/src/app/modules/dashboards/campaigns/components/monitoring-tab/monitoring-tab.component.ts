@@ -1217,16 +1217,25 @@ export class MonitoringTabComponent implements OnInit {
     };
   }
 
-  /** The LinkedIn Leads tile, summed from the rows that reported leads (campaign-service sends no account total). */
-  private linkedInLeadsKpi(campaigns: readonly LinkedInCampaignMetrics[], perLead: (n: number) => string): AccountMonitorLeadsKpiView {
+  /**
+   * The LinkedIn Leads tile, summed from the LISTED rows that reported leads: campaign-service sends no
+   * account total, and an account-wide read lists only enabled campaigns while the tiles beside it cover
+   * every campaign that ran (#7189). So the tile always says which campaigns it covers, and is not shown
+   * at all when no campaign is listed rather than claiming "Not measured" beside real account spend.
+   */
+  private linkedInLeadsKpi(campaigns: readonly LinkedInCampaignMetrics[], perLead: (n: number) => string): AccountMonitorLeadsKpiView | null {
+    if (campaigns.length === 0) {
+      return null;
+    }
     const totals = linkedInLeadsTotals(campaigns);
+    const listed = totals.rowCount === 1 ? 'the 1 campaign listed' : `the ${totals.rowCount} campaigns listed`;
     if (totals.leads === null) {
-      return { leads: { text: 'Not measured', className: 'text-gray-500' }, costPerLead: null, coverage: null };
+      return { leads: { text: 'Not measured', className: 'text-gray-500' }, costPerLead: null, coverage: `None of ${listed} reported leads` };
     }
     return {
       leads: { text: this.formatNumber(totals.leads), className: 'text-gray-900' },
       costPerLead: totals.costPerLead === null ? null : `${perLead(totals.costPerLead)} per lead`,
-      coverage: totals.reportedCount < totals.rowCount ? `${totals.reportedCount} of ${totals.rowCount} campaigns reported leads` : null,
+      coverage: totals.reportedCount < totals.rowCount ? `${totals.reportedCount} of ${listed} reported leads` : `From ${listed}`,
     };
   }
 
