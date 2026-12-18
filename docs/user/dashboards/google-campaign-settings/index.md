@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -27,6 +27,7 @@ tags:
     languages,
     sitelinks,
     ad extensions,
+    lead form,
     youtube,
     video ads,
     ad groups,
@@ -162,12 +163,12 @@ You can also pick the languages a Demand Gen campaign serves in, as on the other
 
 Ad extensions add links and details to your ads. Which ones a campaign takes depends on its type:
 
-| Campaign type   | Sitelinks | Callouts and structured snippets | Call extensions, promotions and prices |
-| --------------- | --------- | -------------------------------- | -------------------------------------- |
-| Search          | Yes       | Yes                              | Yes                                    |
-| Performance Max | Yes       | Yes                              | No                                     |
-| Demand Gen      | Yes       | No                               | No                                     |
-| Display         | No        | No                               | No                                     |
+| Campaign type   | Sitelinks | Callouts and structured snippets | Call extensions, promotions, prices and lead form |
+| --------------- | --------- | -------------------------------- | ------------------------------------------------- |
+| Search          | Yes       | Yes                              | Yes                                               |
+| Performance Max | Yes       | Yes                              | No                                                |
+| Demand Gen      | Yes       | No                               | No                                                |
+| Display         | No        | No                               | No                                                |
 
 **Google Sitelinks** add extra links to the ad. For each sitelink, enter the **Link text** and the **Destination URL**, and optionally two description lines, then select **+ Add sitelink**.
 
@@ -182,9 +183,22 @@ When it creates the campaign, LFX One's campaign service adds the campaign's tra
 
 On a Search campaign, **Google Call Extensions**, **Google Promotions** and **Google Price Extensions** sit in a collapsed section, **Call, promotion and price extensions (optional)**, because event campaigns rarely use them. Select the section to open it. It opens by itself when one of the three already has an entry, for example from a saved draft.
 
-On a Performance Max campaign, **Google Sitelinks**, **Google Callouts** and **Google Structured Snippets** appear, with the same limits as on Search, and apply to the whole campaign. Call extensions, promotions and prices you entered on a Search campaign are kept but not sent on Performance Max, and a notice says to switch back to Search to keep them.
+### Search lead form
 
-On a Demand Gen campaign, **Google Sitelinks** is the only ad extension section that appears. If you entered callouts, structured snippets, call extensions, promotions or prices on a Search campaign and then switch to Demand Gen, they are kept but not sent, and a notice says so. On Display, sitelinks are kept but not sent too, and a notice says to switch to Search, Demand Gen or Performance Max to keep them.
+On a Search campaign, **Google Lead Form (optional)** adds a form that opens from the ad. The person fills it in inside Google instead of visiting your registration page, and Google keeps their details in the Google Ads account. A campaign can have one lead form. Select **Add a lead form**, then fill in:
+
+- **Business name** (up to 25 characters), **Headline** (up to 30) and **Description** (up to 200).
+- **Button**, such as **Sign up** or **Register**, and **Button text** (up to 30 characters).
+- **Privacy policy URL**: required by Google. It must be a full `http://` or `https://` address, and it isn't tagged with the campaign's tracking parameters.
+- **Questions**: tick at least one. **Full name** and **Email** start ticked.
+- Optionally, a thank-you screen: fill in both **Thank-you headline** (up to 25 characters) and **Thank-you description** (up to 200), or neither, and a **Thank-you button**. Leave them blank to use Google's default screen.
+- Optionally, a **Lead goal**: **More leads** or **More qualified leads**. Leave it blank to use Google's default.
+
+A line under the form names the first thing Google would refuse, and **Create** waits until it is fixed. Select **Remove lead form** to drop it. You can't set the form's background image yet, so Google shows its default background.
+
+On a Performance Max campaign, **Google Sitelinks**, **Google Callouts** and **Google Structured Snippets** appear, with the same limits as on Search, and apply to the whole campaign. Call extensions, promotions, prices and a lead form you entered on a Search campaign are kept but not sent on Performance Max, and a notice says to switch back to Search to keep them.
+
+On a Demand Gen campaign, **Google Sitelinks** is the only ad extension section that appears. If you entered callouts, structured snippets, call extensions, promotions, prices or a lead form on a Search campaign and then switch to Demand Gen, they are kept but not sent, and a notice says so. On Display, sitelinks are kept but not sent too, and a notice says to switch to Search, Demand Gen or Performance Max to keep them.
 
 ## Conversion actions
 
