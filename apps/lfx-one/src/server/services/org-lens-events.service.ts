@@ -47,6 +47,7 @@ import {
   orgEventsRangeWindow,
   orgEventsSpeakerPredicate,
 } from '../helpers/org-events-filters.helper';
+import { displayText } from '../helpers/display-text.helper';
 import { orgPeopleContactColumn, orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import { isImpersonating } from '../utils/auth-helper';
 
@@ -813,12 +814,6 @@ export class OrgLensEventsService {
       isOrgSponsor: this.source === 'cdp' ? null : !!row.IS_ORG_SPONSOR,
     };
   }
-}
-
-/** A name or title for display: trimmed, `null` when empty or when it holds an address — no email reaches a drawer, whatever the warehouse sent. */
-function displayText(value: string | null): string | null {
-  const text = value?.trim();
-  return text && !text.includes('@') ? text : null;
 }
 
 /** Deterministic, key-safe sub-resource suffix for the result-changing query params (base64url → only `[A-Za-z0-9_-]`). */

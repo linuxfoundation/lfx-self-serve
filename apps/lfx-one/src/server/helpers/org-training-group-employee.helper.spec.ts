@@ -13,6 +13,15 @@ describe('orgTrainingGroupEmployee', () => {
     expect(JSON.stringify(learner)).not.toContain('member-42');
   });
 
+  it.each([
+    ['an email address', 'ada@example.com'],
+    ['blank text', '   '],
+  ])('treats %s as no name for a CDP learner', (_label, name) => {
+    const learner = orgTrainingGroupEmployee('cdp', { CONTACT_ID: 'cdp:member-7', NAME: name, JOB_TITLE: null }, 1);
+
+    expect(learner).toEqual({ contactId: 'unnamed-1', name: 'Learner', jobTitle: null, openable: false });
+  });
+
   it('keeps a named CDP learner openable under its person key', () => {
     expect(orgTrainingGroupEmployee('cdp', { CONTACT_ID: 'cdp:member-1', NAME: 'Ada Lovelace', JOB_TITLE: null }, 0)).toEqual({
       contactId: 'cdp:member-1',
