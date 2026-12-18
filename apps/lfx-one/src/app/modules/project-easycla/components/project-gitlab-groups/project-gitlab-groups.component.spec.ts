@@ -4,11 +4,19 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
-import type { ProjectClaAccess, ProjectClaPermissions, ProjectGitlabGroup } from '@lfx-one/shared/interfaces';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_GITHUB_REPO_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
+import type {
+  ProjectClaAccess,
+  ProjectClaPermissions,
+  ProjectGithubOrgSettingsDialogData,
+  ProjectGitlabGroup,
+  ProjectGitlabGroupRow,
+  ProjectGitlabRepository,
+} from '@lfx-one/shared/interfaces';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
-import { MessageService } from 'primeng/api';
+import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +49,8 @@ function group(overrides: Partial<ProjectGitlabGroup> = {}): ProjectGitlabGroup 
     ownedByProject: true,
     installUrl: INSTALL_URL,
     repositories: [],
+    autoEnabledClaGroupId: '',
+    autoEnabledClaGroupName: '',
     ...overrides,
   };
 }
@@ -58,6 +68,11 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
   let dialogClosed: Subject<unknown>;
   let dialogDestroyed: Subject<null>;
   let closeDialog: ReturnType<typeof vi.fn>;
+  let setGitlabRepositoriesEnforced: ReturnType<typeof vi.fn>;
+  let updateGitlabGroupConfig: ReturnType<typeof vi.fn>;
+  let disassociateGitlabGroup: ReturnType<typeof vi.fn>;
+  let confirm: ReturnType<typeof vi.fn>;
+  let add: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     impersonating.set(false);
@@ -68,13 +83,23 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
     addGitlabGroup = vi.fn(() => of(NEW_GROUP));
     closeDialog = vi.fn();
     open = vi.fn(() => ({ onClose: dialogClosed, onDestroy: dialogDestroyed, close: closeDialog }));
+    setGitlabRepositoriesEnforced = vi.fn(() => of(undefined));
+    updateGitlabGroupConfig = vi.fn(() => of(undefined));
+    disassociateGitlabGroup = vi.fn(() => of(undefined));
+    confirm = vi.fn();
+    add = vi.fn();
 
     TestBed.configureTestingModule({
       providers: [
-        { provide: ProjectEasyclaService, useValue: { getAccess, listGitlabGroups, addGitlabGroup } },
+        provideNoopAnimations(),
+        {
+          provide: ProjectEasyclaService,
+          useValue: { getAccess, listGitlabGroups, addGitlabGroup, setGitlabRepositoriesEnforced, updateGitlabGroupConfig, disassociateGitlabGroup },
+        },
+        { provide: ConfirmationService, useValue: { confirm } },
         { provide: UserService, useValue: { impersonating } },
         { provide: DialogService, useValue: { open } },
-        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: MessageService, useValue: { add } },
       ],
     });
   });
@@ -504,6 +529,133 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
         ProjectGitlabInstallDialogComponent,
         expect.objectContaining({ data: expect.objectContaining({ fullPath: 'pending-group/sub' }) })
       );
+    });
+  });
+  describe('enforcement, settings and disassociation (#7436)', () => {
+    const CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c1';
+    const OTHER_CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c2';
+    const lastConfirmation = (): Confirmation => confirm.mock.calls.at(-1)?.[0] as Confirmation;
+
+    function repo(overrides: Partial<ProjectGitlabRepository> = {}): ProjectGitlabRepository {
+      return {
+        gitlabId: '7',
+        name: 'free',
+        url: 'https://gitlab.com/synthetic-group/free',
+        enforced: false,
+        reachable: true,
+        ownership: 'available',
+        claGroupId: null,
+        ...overrides,
+      };
+    }
+
+    const mount = (repositories: ProjectGitlabRepository[]): GitlabGroupsStateComponent => {
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [group({ repositories, repositoryCount: repositories.length })] }));
+      const fixture = TestBed.createComponent(GitlabGroupsStateComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
+      fixture.detectChanges();
+      return fixture.componentInstance;
+    };
+    const firstRow = (component: GitlabGroupsStateComponent): ProjectGitlabGroupRow => component['rows']()[0];
+
+    beforeEach(() => {
+      getAccess.mockReturnValue(
+        of(
+          access({
+            gitlabOrganizationsView: true,
+            gitlabRepositoriesUpdate: true,
+            gitlabOrganizationsConfigure: true,
+            gitlabOrganizationDelete: true,
+          })
+        )
+      );
+    });
+
+    it('asks for confirmation before enforcing, and enforces only on accept', () => {
+      const component = mount([repo()]);
+      const row = firstRow(component).repositoryRows[0];
+
+      component['onToggleRepository'](row, true);
+
+      expect(lastConfirmation().header).toBe(PROJECT_GITLAB_GROUP_COPY.enforceTitle);
+      expect(lastConfirmation().message).toBe(`${PROJECT_GITLAB_GROUP_COPY.enforcePrompt} free?`);
+      expect(setGitlabRepositoriesEnforced).not.toHaveBeenCalled();
+
+      lastConfirmation().accept?.();
+
+      expect(setGitlabRepositoriesEnforced).toHaveBeenCalledWith(PROJECT_UID, CLA_GROUP_ID, { gitlabIds: ['7'], enforced: true });
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GITLAB_GROUP_COPY.enforced }));
+    });
+
+    it('unenforces on accept and writes nothing when the confirmation is rejected', () => {
+      const component = mount([repo({ enforced: true, ownership: 'this-project', claGroupId: CLA_GROUP_ID })]);
+      const row = firstRow(component).repositoryRows[0];
+
+      component['onToggleRepository'](row, false);
+      expect(lastConfirmation().header).toBe(PROJECT_GITLAB_GROUP_COPY.unenforceTitle);
+      lastConfirmation().reject?.();
+      expect(setGitlabRepositoriesEnforced).not.toHaveBeenCalled();
+
+      component['onToggleRepository'](row, false);
+      lastConfirmation().accept?.();
+      expect(setGitlabRepositoriesEnforced).toHaveBeenCalledWith(PROJECT_UID, CLA_GROUP_ID, { gitlabIds: ['7'], enforced: false });
+    });
+
+    it('shows a repository held by another project or CLA Group as locked, with the reason, and never confirms a toggle on it', () => {
+      const component = mount([
+        repo({ gitlabId: '8', name: 'theirs', enforced: true, ownership: 'other-project' }),
+        repo({ gitlabId: '9', name: 'grouped', enforced: true, ownership: 'this-project', claGroupId: OTHER_CLA_GROUP_ID }),
+      ]);
+      const [theirs, grouped] = firstRow(component).repositoryRows;
+
+      expect(theirs).toMatchObject({ rowState: 'locked', lockReason: PROJECT_GITHUB_REPO_COPY.lockedOtherProjectEnforced });
+      expect(grouped).toMatchObject({ rowState: 'locked', lockReason: PROJECT_GITHUB_REPO_COPY.lockedOtherClaGroup });
+
+      component['onToggleRepository'](theirs, false);
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('does not offer enforcement when ACS does not allow updating GitLab repositories', () => {
+      getAccess.mockReturnValue(of(access({ gitlabOrganizationsView: true })));
+      const component = mount([repo()]);
+
+      component['onToggleRepository'](firstRow(component).repositoryRows[0], true);
+
+      expect(component['canEnforce']()).toBe(false);
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('saves group settings through the group config call', () => {
+      const component = mount([]);
+
+      component['openSettings'](firstRow(component));
+
+      const data = (open.mock.calls.at(-1)?.[1] as { data: ProjectGithubOrgSettingsDialogData }).data;
+      expect(data).toMatchObject({ organizationName: 'synthetic-group', host: 'gitlab.com', config: { autoEnabled: false, branchProtectionEnabled: false } });
+      data.save({ autoEnabled: true, branchProtectionEnabled: true }).subscribe();
+      expect(updateGitlabGroupConfig).toHaveBeenCalledWith(PROJECT_UID, CLA_GROUP_ID, 101, { autoEnabled: true, branchProtectionEnabled: true });
+    });
+
+    it('refuses to disassociate while any repository is enforced, without calling EasyCLA', () => {
+      const component = mount([repo({ enforced: true, ownership: 'this-project', claGroupId: CLA_GROUP_ID })]);
+
+      component['disassociate'](firstRow(component));
+
+      expect(lastConfirmation()).toMatchObject({ message: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked, rejectVisible: false });
+      lastConfirmation().accept?.();
+      expect(disassociateGitlabGroup).not.toHaveBeenCalled();
+    });
+
+    it('disassociates a group with nothing enforced after confirmation', () => {
+      const component = mount([repo()]);
+
+      component['disassociate'](firstRow(component));
+
+      expect(lastConfirmation().message).toContain('gitlab.com/synthetic-group');
+      lastConfirmation().accept?.();
+      expect(disassociateGitlabGroup).toHaveBeenCalledWith(PROJECT_UID, 101);
     });
   });
 });
