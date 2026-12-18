@@ -124,6 +124,8 @@ describe('GoogleCreativeImageLibraryComponent', () => {
       const crops: { slotKey: string; file: File }[] = [];
       fixture.componentInstance.upload.subscribe((f) => uploads.push(f));
       fixture.componentInstance.cropUpload.subscribe((c) => crops.push(c));
+      const pending: boolean[] = [];
+      fixture.componentInstance.cropPending.subscribe((p) => pending.push(p));
 
       await choose(1920, 1080);
       expect(q(`google-image-library-crop-preview-${LANDSCAPE_KEY}`)).not.toBeNull();
@@ -138,6 +140,7 @@ describe('GoogleCreativeImageLibraryComponent', () => {
       expect(crops).toHaveLength(1);
       expect(crops[0].slotKey).toBe(SQUARE_KEY);
       expect(crops[0].file.name).toBe('banner-1x1.jpg');
+      expect(pending).toEqual([true, false]);
     });
 
     it('refuses a file too small for every crop, and uploads a fitting one as it is', async () => {
@@ -154,7 +157,8 @@ describe('GoogleCreativeImageLibraryComponent', () => {
     });
 
     it('crops an EXIF-rotated photo that fits only once rotated, rather than uploading the raw file Google reads sideways', async () => {
-      render(dgView);
+      // No crop target: as encoded it is a plain misfit, and only the displayed size shows it fits.
+      render({ ...dgView, cropTargets: [] });
       const uploads: File[] = [];
       fixture.componentInstance.upload.subscribe((f) => uploads.push(f));
       // Encoded 628x1200 (misfits 1.91:1); displayed 1200x628 (fits).

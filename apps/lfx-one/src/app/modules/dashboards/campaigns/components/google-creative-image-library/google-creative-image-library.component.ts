@@ -56,6 +56,12 @@ export class GoogleCreativeImageLibraryComponent {
   public readonly cropUpload = output<GoogleCreativeCropUpload>();
   /** Abandon the upload running for this slot. */
   public readonly cancelUpload = output<void>();
+  /**
+   * True while a chosen file is being measured or a crop is open or encoding, false once it is
+   * uploaded, cancelled or refused, so the host can hold Create on an image the operator has
+   * chosen but not yet sent.
+   */
+  public readonly cropPending = output<boolean>();
 
   // === Forms ===
   /**
@@ -84,9 +90,16 @@ export class GoogleCreativeImageLibraryComponent {
    * them sees a different run and drops its result instead of acting on a crop no longer open.
    */
   private cropRun = 0;
+  /** The last `cropPending` emitted, so it is emitted only on a change. */
+  private pending = false;
+  /** Set on destroy: an output may not emit once its component is gone. */
+  private destroyed = false;
 
   public constructor() {
-    inject(DestroyRef).onDestroy(() => this.closeCrop());
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      this.closeCrop();
+    });
   }
 
   // === Protected Methods ===
@@ -112,22 +125,20 @@ export class GoogleCreativeImageLibraryComponent {
     }
     const run = this.cropRun;
     this.cropBusy.set(true);
+    this.setPending(true);
     const encoded = await this.canvas.decodeImage(file, 'none');
     const size = encoded ? { width: encoded.width, height: encoded.height } : null;
     encoded?.close();
     if (run !== this.cropRun) return;
-    const plan = size ? googleCreativeCropPlan(size, this.slot().shape, this.slot().cropTargets) : null;
-    if (!plan || plan.kind === 'fits') {
-      // Unreadable here, or already the slot's shape: upload as before, and campaign-service checks it.
+    if (!size || googleCreativeCropPlan(size, this.slot().shape, this.slot().cropTargets).kind === 'fits') {
+      // Unreadable here, or already the slot's shape as encoded: upload as before, and campaign-service checks it.
       this.cropBusy.set(false);
+      this.setPending(false);
       this.upload.emit(file);
       return;
     }
-    if (plan.kind === 'tooSmall') {
-      this.cropBusy.set(false);
-      this.cropError.set(plan.message);
-      return;
-    }
+    // A misfit as encoded is planned again on the displayed size before it is offered or refused: an EXIF
+    // rotation can make it fit, or crop, as the operator sees it.
     await this.openCrop(file, run);
   }
 
@@ -180,6 +191,7 @@ export class GoogleCreativeImageLibraryComponent {
     const plan = bitmap ? googleCreativeCropPlan({ width: bitmap.width, height: bitmap.height }, slot.shape, slot.cropTargets) : null;
     if (!bitmap || !plan || plan.kind === 'tooSmall') {
       bitmap?.close();
+      this.setPending(false);
       this.cropError.set(plan?.kind === 'tooSmall' ? plan.message : 'This browser could not read the image. Choose another file.');
       return;
     }
@@ -205,8 +217,15 @@ export class GoogleCreativeImageLibraryComponent {
     this.cropForm.controls.target.setValue(options[0].target.key);
   }
 
+  private setPending(pending: boolean): void {
+    if (pending === this.pending) return;
+    this.pending = pending;
+    if (!this.destroyed) this.cropPending.emit(pending);
+  }
+
   private closeCrop(): void {
     this.cropRun++;
+    this.setPending(false);
     this.cropBusy.set(false);
     this.cropBitmap?.close();
     this.cropBitmap = null;

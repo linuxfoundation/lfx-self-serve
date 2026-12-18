@@ -227,6 +227,13 @@ describe('ImplementationTabComponent google stored images', () => {
     c['onGoogleImageUploadCancel']();
     expect(cancelCreativeAssetUpload).toHaveBeenCalledWith('google');
     expect(c['googleImageUploadStatus']()).toBe('idle');
+
+    // #7459: a chosen image still in its crop panel holds Create too, until it is uploaded or cancelled.
+    const before = c['canSubmit']();
+    c['onGoogleImageCropPending'](SLOT, true);
+    expect(c['canSubmit']()).toBe(false);
+    c['onGoogleImageCropPending'](SLOT, false);
+    expect(c['canSubmit']()).toBe(before);
   });
 
   it('blocks Create on a failed upload for the brief, until Remove', async () => {

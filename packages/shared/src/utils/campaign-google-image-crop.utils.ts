@@ -21,15 +21,17 @@ export function googleCreativeShapeCroppable(shape: GoogleCreativeImageShape): b
  * The largest rectangle of the slot's ratio that fits the source, centred, in whole pixels — or
  * `null` when that rectangle is below the slot's minimum size, so no crop of this source fits it.
  *
- * Floors each side, so the rectangle never leaves the source, and centres it with the odd pixel
- * left at the far edge. A floored side moves the ratio by under one pixel, which at Google's
- * smallest slot (314 px) is well inside `GOOGLE_CREATIVE_IMAGE_RATIO_TOLERANCE`.
+ * The cut side is rounded to the nearest pixel and kept inside the source, and the rectangle is
+ * centred with the odd pixel left at the far edge. Rounding moves the ratio by under half a pixel,
+ * well inside `GOOGLE_CREATIVE_IMAGE_RATIO_TOLERANCE` at Google's smallest slot (314 px), and keeps
+ * an exact-minimum crop such as 600x314 from 800x314, which flooring would drop to 599 px.
  */
 export function googleCreativeCenteredCrop(source: { width: number; height: number }, shape: GoogleCreativeImageShape): GoogleCreativeCropRect | null {
   if (!(source.width > 0) || !(source.height > 0)) return null;
   const ratio = shape.ratioW / shape.ratioH;
-  const width = source.width / source.height > ratio ? Math.floor(source.height * ratio) : source.width;
-  const height = source.width / source.height > ratio ? source.height : Math.floor(source.width / ratio);
+  const wide = source.width / source.height > ratio;
+  const width = wide ? Math.min(source.width, Math.round(source.height * ratio)) : source.width;
+  const height = wide ? source.height : Math.min(source.height, Math.round(source.width / ratio));
   if (width < shape.minWidth || height < shape.minHeight) return null;
   return { x: Math.floor((source.width - width) / 2), y: Math.floor((source.height - height) / 2), width, height };
 }

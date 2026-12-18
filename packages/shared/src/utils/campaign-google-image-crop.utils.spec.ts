@@ -29,15 +29,15 @@ describe('googleCreativeCenteredCrop', () => {
     ['16:9 to 4:5 keeps the height', { width: 1920, height: 1080 }, PORTRAIT, { x: 528, y: 0, width: 864, height: 1080 }],
     ['portrait 3:4 to 1.91:1 keeps the width', { width: 1200, height: 1600 }, LANDSCAPE, { x: 0, y: 486, width: 1200, height: 628 }],
     ['an exact fit is the whole image', { width: 1200, height: 1200 }, SQUARE, { x: 0, y: 0, width: 1200, height: 1200 }],
-    ['just big enough for the minimum, odd pixel at the far edge', { width: 800, height: 315 }, LANDSCAPE, { x: 99, y: 0, width: 601, height: 315 }],
+    ['exactly the minimum, rounded rather than floored', { width: 800, height: 314 }, LANDSCAPE, { x: 100, y: 0, width: 600, height: 314 }],
+    ['odd pixel at the far edge', { width: 800, height: 315 }, LANDSCAPE, { x: 99, y: 0, width: 602, height: 315 }],
   ])('%s', (_name, source, shape, rect) => {
     expect(googleCreativeCenteredCrop(source, shape)).toEqual(rect);
   });
 
   it.each([
     ['too short for 1.91:1', { width: 2000, height: 300 }, LANDSCAPE],
-    // 314 * 1.91 = 599.74, floored to 599: one pixel under the 600 floor.
-    ['a pixel under 1.91:1 after flooring', { width: 800, height: 314 }, LANDSCAPE],
+    ['a pixel under 1.91:1', { width: 800, height: 313 }, LANDSCAPE],
     ['too small for 1:1', { width: 500, height: 280 }, SQUARE],
     ['too narrow for 4:5', { width: 470, height: 2000 }, PORTRAIT],
     ['a zero side', { width: 0, height: 1000 }, SQUARE],

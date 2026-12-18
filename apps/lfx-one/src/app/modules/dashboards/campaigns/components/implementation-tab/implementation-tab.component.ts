@@ -3130,6 +3130,11 @@ export class ImplementationTabComponent implements OnInit {
   private readonly googleImageUploadError = signal('');
   private googleImageUploadSub: Subscription | null = null;
   /**
+   * The Google image slots whose library control has a chosen file being measured or a crop open
+   * (#7459), by slot key. Create waits on one in a section still on screen, as it waits on an upload.
+   */
+  private readonly googleImageCropPending = signal<ReadonlySet<string>>(new Set());
+  /**
    * The LinkedIn image upload, for the variant `linkedInImageUploadVariantKey` names. Each variant
    * holds its own finished upload (`LinkedInVariantDraft.imageAssetId`), which is what is sent (see
    * `linkedInVariantsForCreate`): an upload made for this brief, and nothing else, since LinkedIn
@@ -5928,6 +5933,9 @@ export class ImplementationTabComponent implements OnInit {
     // section the operator un-ticked would not be sent, and its Cancel has gone with the section.
     if (this.googleAssetUploadAvailable() && this.googleImageUploadStatus() === 'uploading' && this.googleImageUploadInReach())
       return 'Waiting for the Google Ads image upload to finish.';
+    // A chosen image still in its crop panel (#7459): sending without it would drop an image the operator picked.
+    if (this.googleAssetUploadAvailable() && [...this.googleImageCropPending()].some((key) => this.googleCreativeGroupsInReach().has(key.split('.')[0])))
+      return 'Waiting for the Google Ads image crop: crop and upload the image, or cancel it.';
     // Not for an orphaned upload, whose image has no ad on screen to land on and no Cancel: that includes one for the
     // ads the chosen format hides (#5764 row 19), which the create does not send.
     if (
@@ -8095,6 +8103,16 @@ export class ImplementationTabComponent implements OnInit {
     const upload$ = this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'google', googleUploadRoleForSlot(slotKey));
     this.followGoogleImageUpload(upload$, briefId, file.name, slotKey);
     this.emitDraft();
+  }
+
+  /** A slot's library control opened or closed a crop (#7459). */
+  protected onGoogleImageCropPending(slotKey: string, pending: boolean): void {
+    this.googleImageCropPending.update((keys) => {
+      const next = new Set(keys);
+      if (pending) next.add(slotKey);
+      else next.delete(slotKey);
+      return next;
+    });
   }
 
   protected onGoogleImageUploadCancel(): void {
