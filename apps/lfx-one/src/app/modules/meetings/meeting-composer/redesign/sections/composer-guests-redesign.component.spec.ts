@@ -107,7 +107,9 @@ describe('ComposerGuestsRedesignComponent', () => {
 
   it('shows the empty list with the search, its hint and the actions', () => {
     expect(fixture.nativeElement.querySelector('#composer-guest-search')?.getAttribute('aria-label')).toBe('Search and add guests');
-    expect(text('composer-guests-input-hint')).toBe('Select people, or type/paste emails separated by commas.');
+    expect(text('composer-guests-input-hint')).toBe(
+      'Searches people in meetings you can see, by name, LF username or email. Select people, or type/paste emails separated by commas.'
+    );
     expect(text('composer-guest-actions')).toBe('Add group Add manually');
     expect(text('ui-tab-count-people')).toBe('0');
     // Filling the row keeps the tab list from overflowing into a scrollbar.

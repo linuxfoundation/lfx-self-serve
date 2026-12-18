@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { PEOPLE_SEARCH_EMPTY_PREFIX } from '../constants/search.constants';
 import { UserSearchRelevance } from '../enums';
 import { UserSearchResult } from '../interfaces';
 
@@ -183,6 +184,16 @@ export function dedupeUserSearchResults<T extends Pick<UserSearchResult, 'userna
  */
 export function hasLfAccount(user: Pick<UserSearchResult, 'username'>): boolean {
   return !!user.username && user.username.trim().length > 0;
+}
+
+/**
+ * The people pickers' no-results title (#7346): the shared prefix followed by the trimmed query in
+ * curly quotes, the format `lfx-ui-combobox` composes for its own empty message. A blank query
+ * returns the bare prefix.
+ */
+export function formatPeopleSearchEmptyTitle(query: string): string {
+  const term = (query ?? '').trim();
+  return term ? `${PEOPLE_SEARCH_EMPTY_PREFIX} “${term}”` : PEOPLE_SEARCH_EMPTY_PREFIX;
 }
 
 /**

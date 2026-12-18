@@ -13,10 +13,18 @@ import { OrganizationSearchComponent } from '@components/organization-search/org
 import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import {
+  ADD_MEMBER_SEARCH_LOOKUP_HELP,
+  ADD_MEMBER_SEARCH_PLACEHOLDER,
+  ADD_MEMBER_SEARCH_PLACEHOLDER_MANAGER,
   COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS,
   COMMITTEE_INVITE_CONCURRENCY,
   MEMBER_FORM_VOTING_STATUSES,
   MEMBER_ROLES,
+  PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL,
+  PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL,
+  PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
+  PEOPLE_SEARCH_GROUPS_HELP,
+  PEOPLE_SEARCH_UNLINKED_NOTE,
 } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
 import {
@@ -44,6 +52,7 @@ import {
   committeeRequiresOrganization,
   extractRegistrantEmails,
   filterUnlistedEmails,
+  formatPeopleSearchEmptyTitle,
   hasLfAccount,
   isEmailShape,
   isInviteExpired,
@@ -153,7 +162,7 @@ export class AddMemberDialogComponent {
    * same gate.
    */
   public readonly canLookupAccounts = computed(() => !!this.committee?.uid && !!this.committee?.writer);
-  public readonly searchPlaceholder = computed(() => (this.canLookupAccounts() ? 'Search by name, or enter a full email…' : 'Search people in your groups…'));
+  public readonly searchPlaceholder = computed(() => (this.canLookupAccounts() ? ADD_MEMBER_SEARCH_PLACEHOLDER_MANAGER : ADD_MEMBER_SEARCH_PLACEHOLDER));
   private readonly existingMemberEmails = new Set<string>(
     ((this.config.data?.existingMembers as CommitteeMember[]) ?? []).map((m) => (m.email ?? '').trim().toLowerCase()).filter(Boolean)
   );
@@ -267,6 +276,16 @@ export class AddMemberDialogComponent {
       map((v) => (v ?? '').trim())
     ),
     { initialValue: '' }
+  );
+  /** Shared people-search copy for the helper, the unlinked-row note and the no-results state (#7346). */
+  protected readonly groupsHelp = PEOPLE_SEARCH_GROUPS_HELP;
+  protected readonly lookupHelp = ADD_MEMBER_SEARCH_LOOKUP_HELP;
+  protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_NOTE;
+  protected readonly emptyNoAccountNote = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
+  protected readonly emptyTitle: Signal<string> = computed(() => formatPeopleSearchEmptyTitle(this.queryValue()));
+  /** The no-results line names the path this dialog offers: adding by email, or inviting by email. */
+  protected readonly emptyByEmail: Signal<string> = computed(() =>
+    this.isDirectAdd() ? PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL : PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL
   );
   public searchResults: Signal<DecoratedCommitteeSearchResult[]> = this.initSearchResults();
   /** Meetings in the committee's project that the caller organizes, for the import picker. Empty when none / no project. */

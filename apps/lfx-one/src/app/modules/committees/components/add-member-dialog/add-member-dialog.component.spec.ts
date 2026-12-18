@@ -466,11 +466,11 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
 
   it('offers the full-email hint only to writers', async () => {
     const writer = await setup();
-    expect(writer.component.searchPlaceholder()).toBe('Search by name, or enter a full email…');
+    expect(writer.component.searchPlaceholder()).toBe('Search groups you can see by name or LF username, or enter a full email…');
     TestBed.resetTestingModule();
 
     const member = await setup({ committee: { uid: COMMITTEE_UID, name: 'Example Group', writer: false }, mode: 'invite' });
-    expect(member.component.searchPlaceholder()).toBe('Search people in your groups…');
+    expect(member.component.searchPlaceholder()).toBe('Search groups you can see by name, LF username or email…');
   });
 
   it('renders the writer’s helper line and placeholder, wired to the search box', async () => {
@@ -478,10 +478,10 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     const element: HTMLElement = fixture.nativeElement;
 
     expect(element.querySelector('[data-testid="add-member-search-help"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Searches people in groups you can see. Enter a full email to also find their LF account.'
+      'Searches people in groups you can see, by name, LF username or email. Enter a full email to also find their LF account.'
     );
     const input = element.querySelector<HTMLInputElement>('input[aria-describedby="add-member-search-help"]');
-    expect(input?.placeholder).toBe('Search by name, or enter a full email…');
+    expect(input?.placeholder).toBe('Search groups you can see by name or LF username, or enter a full email…');
   });
 
   it('renders the group-only helper line and placeholder for a non-writer', async () => {
@@ -489,9 +489,11 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     const element: HTMLElement = fixture.nativeElement;
 
     expect(element.querySelector('[data-testid="add-member-search-help"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Searches people in groups you can see.'
+      'Searches people in groups you can see, by name, LF username or email.'
     );
-    expect(element.querySelector<HTMLInputElement>('input[aria-describedby="add-member-search-help"]')?.placeholder).toBe('Search people in your groups…');
+    expect(element.querySelector<HTMLInputElement>('input[aria-describedby="add-member-search-help"]')?.placeholder).toBe(
+      'Search groups you can see by name, LF username or email…'
+    );
   });
 
   it('masks directory matches from Session Replay and keeps member emails out of test ids and action names', async () => {
@@ -538,8 +540,34 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     search('Nobody Here');
 
     expect(fixture.nativeElement.querySelector('[data-testid="add-member-search-empty"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'No one in groups you can see matches "Nobody Here". That doesn\'t mean they have no LF account. You can still add them by typing their email below.'
+      "No one you can see matches “Nobody Here”. That doesn't mean they have no LF account. You can still add them by their email."
     );
+  });
+
+  it('offers inviting by email in the no-results state of invite mode', async () => {
+    const { fixture, search } = await setup({ committee: { uid: COMMITTEE_UID, name: 'Example Group', writer: false }, mode: 'invite', render: true });
+
+    search('Nobody Here');
+
+    expect(fixture.nativeElement.querySelector('[data-testid="add-member-search-empty"]')?.textContent).toContain('You can still invite them by their email.');
+  });
+
+  it('says a result is not linked to an LF account, and leaves an LF Account row without the note', async () => {
+    const unlinked = row({ uid: 'member-4', email: 'grace@acme-motors.example', first_name: 'Grace', username: null });
+    const { fixture, search } = await setup({ groupRows: [unlinked], render: true });
+
+    search(OUTSIDER_EMAIL);
+
+    const element: HTMLElement = fixture.nativeElement;
+    const rows = Array.from(element.querySelectorAll('[role="option"]'));
+    const unlinkedIndex = rows.findIndex((option) => option.textContent?.includes('grace@acme-motors.example'));
+    const linkedIndex = rows.findIndex((option) => option.textContent?.includes('LF Account'));
+    expect(unlinkedIndex).toBeGreaterThanOrEqual(0);
+    expect(linkedIndex).toBeGreaterThanOrEqual(0);
+    expect(element.querySelector(`[data-testid="add-member-result-unlinked-${unlinkedIndex}"]`)?.textContent?.trim()).toBe(
+      'Not linked to an LF account. Add them by their account email to link it.'
+    );
+    expect(element.querySelector(`[data-testid="add-member-result-unlinked-${linkedIndex}"]`)).toBeNull();
   });
 });
 

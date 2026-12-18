@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { MEETING_TITLE_MAX_LENGTH, YOUTUBE_MAX_MEETING_TITLE_LENGTH } from '@lfx-one/shared/constants';
 import { MeetingType, MeetingVisibility } from '@lfx-one/shared/enums';
 import { Meeting, UserSearchResult } from '@lfx-one/shared/interfaces';
@@ -10,6 +11,7 @@ import { MeetingService } from '@services/meeting.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { SearchService } from '@services/search.service';
+import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { MessageService } from 'primeng/api';
 import { of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -178,6 +180,37 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
       expect(query('composer-organizer-chip')).toBeNull();
       expect(query('composer-organizer-search')).not.toBeNull();
       expect(query('composer-organizer-hint')?.textContent).toContain('Defaults to the meeting creator.');
+    });
+
+    it('uses the shared people-search copy and marks each row as linked to an LF account or not', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      await render();
+      searchUsers.mockReturnValue(of([JANE, { ...JANE, uid: 'u-2', first_name: 'Jan', email: 'jan@acme-motors.example', username: null }]));
+
+      const combobox = fixture.debugElement.query(By.directive(UiComboboxComponent)).componentInstance as UiComboboxComponent;
+      const search = query('composer-organizer-search')!.querySelector('input') as HTMLInputElement;
+      expect(search.placeholder).toBe('Search by name, LF username or email…');
+      expect(combobox.emptyText()).toBe('No one you can see matches');
+      expect(combobox.emptyHint()).toBe("That doesn't mean they have no LF account.");
+      // The empty message echoes the typed query, which can be an email.
+      expect(combobox.maskEmpty()).toBe(true);
+      expect(query('composer-organizer-hint')?.textContent?.trim()).toBe(
+        'Searches people in groups you can see, by name, LF username or email. Defaults to the meeting creator.'
+      );
+
+      search.value = 'ja';
+      search.dispatchEvent(new Event('input'));
+      TestBed.tick();
+      vi.advanceTimersByTime(250);
+      fixture.detectChanges();
+
+      const option = (uid: string, marker: string): string | undefined =>
+        document.querySelector(`[data-testid="composer-organizer-option-${marker}-${uid}"]`)?.textContent?.trim();
+      expect(option('u-1', 'lf-account')).toBe('LF Account');
+      expect(option('u-1', 'unlinked')).toBeUndefined();
+      // No add-by-email path here, so the row carries the marker without the remedy.
+      expect(option('u-2', 'unlinked')).toBe('Not linked to an LF account.');
+      expect(option('u-2', 'lf-account')).toBeUndefined();
     });
 
     it('stays in the searching state when a new search replaces a pending one', async () => {

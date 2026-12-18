@@ -75,10 +75,9 @@ export const FORMATION_ASSIGNEE_PENDING_NOTE = 'Invite pending — assignable on
 
 /**
  * Invite dialog search mode (#2772): one box replaces Name + Email and searches the
- * committee-member directory by name or email; the manual path stays for a partner the index
- * cannot surface, since the invite email needs a name upstream.
+ * committee-member index by name or email, with the shared `PEOPLE_SEARCH_PLACEHOLDER` (#7346); the
+ * manual path stays for a partner the index cannot surface, since the invite email needs a name upstream.
  */
-export const FORMATION_INVITE_SEARCH_PLACEHOLDER = 'Search people by name or email';
 export const FORMATION_INVITE_SEARCH_HINT = 'Not finding them?';
 /** Same wording as lfx-user-search's own panel footer, which triggers the same switch. */
 export const FORMATION_INVITE_MANUAL_ENTRY_LABEL = 'Enter details manually';
