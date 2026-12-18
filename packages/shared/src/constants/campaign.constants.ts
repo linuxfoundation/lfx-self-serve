@@ -8171,6 +8171,9 @@ export const GOOGLE_TYPED_IMAGE_PROBE_TIMEOUT_MS = 10_000;
  */
 export const GOOGLE_CREATIVE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
+/** The longest side of a Google crop preview (#7459), in canvas pixels: enough to judge what the crop keeps. */
+export const GOOGLE_CREATIVE_CROP_PREVIEW_EDGE = 160;
+
 /**
  * The "at least one of" rules a channel's creative carries, which no per-field bound can state.
  *

@@ -587,6 +587,7 @@ import {
   googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
   googleUploadRoleForSlot,
+  googleCreativeCropTargets,
   googleUserListsOfType,
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
@@ -14056,8 +14057,13 @@ export class ImplementationTabComponent implements OnInit {
             canAdd,
             uploading: this.googleImageUploadStatus() === 'uploading' && uploadSlot === key,
             error: this.googleImageUploadStatus() === 'error' && uploadSlot === key ? this.googleImageUploadError() : '',
+            shape,
+            cropTargets: [],
           };
         }
+        // A file that misfits one slot may be cropped into any open slot of the same channel (#7459).
+        const channelSlots = Object.values(views).filter((view) => view.key.startsWith(`${section.groupName}.`));
+        for (const view of channelSlots) view.cropTargets = googleCreativeCropTargets(view.key, channelSlots);
       }
       return views;
     });

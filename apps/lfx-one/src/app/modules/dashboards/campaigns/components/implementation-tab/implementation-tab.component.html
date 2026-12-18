@@ -3653,6 +3653,7 @@
                       (pick)="onGoogleImagePick(slot.key, $event)"
                       (remove)="onGoogleImageRemove(slot.key, $event)"
                       (upload)="onGoogleImageUpload(slot.key, $event)"
+                      (cropUpload)="onGoogleImageUpload($event.slotKey, $event.file)"
                       (cancelUpload)="onGoogleImageUploadCancel()" />
                   }
                 </div>
