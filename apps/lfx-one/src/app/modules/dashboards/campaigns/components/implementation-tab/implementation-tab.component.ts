@@ -257,6 +257,8 @@ import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
+import { ConfirmationService } from 'primeng/api';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { FileSelectEvent } from 'primeng/fileupload';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
@@ -551,10 +553,18 @@ import {
   googleDemographicValuesAsOffered,
   googleDeviceAdjustmentNotSentSentence,
   googleDeviceBidModifierRefusal,
+  googleDisplayAdGroupHasContent,
+  googleDisplayAdGroupSlotAfterRemoved,
+  googleDisplayAdGroupSlotHead,
+  googleDisplayAdGroupSlotIndex,
   googleDisplayAdGroupsRefusal,
   googleDisplayAudiencesRefusal,
   googleDisplayDemographicsCarried,
   googleDisplayDemographicsRefusal,
+  googleHeldImagesAfterDisplayAdGroupRemoved,
+  googleHeldImagesCopiedToDisplayAdGroup,
+  googleHeldImagesWithinDisplayAdGroups,
+  googleSlotCreativeGroupName,
   googleExcludedAgeRangesRefusal,
   googleExcludedGendersRefusal,
   googleExcludedGeoListRefusal,
@@ -1017,6 +1027,7 @@ let linkedInVariantKeySequence = 0;
   selector: 'lfx-implementation-tab',
   imports: [
     ReactiveFormsModule,
+    ConfirmDialogModule,
     CampaignAbandonControlComponent,
     CampaignAdStrengthPanelComponent,
     ButtonComponent,
@@ -1085,7 +1096,8 @@ let linkedInVariantKeySequence = 0;
   ],
   // Component-scoped so the "create another" confirmation (#4983) needs nothing from the host; the app
   // also provides one at root, and this instance behaves the same.
-  providers: [DialogService],
+  // ConfirmationService too, for the Display ad group copy's confirmation (#7402), so its dialog answers only this tab.
+  providers: [DialogService, ConfirmationService],
   templateUrl: './implementation-tab.component.html',
   styleUrl: './implementation-tab.component.scss',
 })
@@ -1098,6 +1110,7 @@ export class ImplementationTabComponent implements OnInit {
   private readonly injector = inject(Injector);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly dialogService = inject(DialogService);
+  private readonly confirmationService = inject(ConfirmationService);
   private readonly platformId = inject(PLATFORM_ID);
   /**
    * The zone a campaign's Created date is dated in: the viewer's own in the browser (`undefined`), and none
@@ -3136,6 +3149,8 @@ export class ImplementationTabComponent implements OnInit {
    * (#7459), by slot key. Create waits on one in a section still on screen, as it waits on an upload.
    */
   private readonly googleImageCropPending = signal<ReadonlySet<string>>(new Set());
+  /** Bumped to remount the named Display ad group pickers, closing their open crops (#7402); see `closeDisplayAdGroupCrops`. */
+  protected readonly displayAdGroupCropEpoch = signal(0);
   /**
    * The LinkedIn image upload, for the variant `linkedInImageUploadVariantKey` names. Each variant
    * holds its own finished upload (`LinkedInVariantDraft.imageAssetId`), which is what is sent (see
@@ -6661,6 +6676,17 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly displayAdGroupFieldErrors: Signal<Record<string, string>> = this.initDisplayAdGroupFieldErrors();
   protected readonly displayAdGroupFields: readonly GoogleCreativeSectionField[] = this.resolveCreativeFields(GOOGLE_CREATIVE_FIELD_SPECS['display']);
   protected readonly displayMaxAdGroups = GOOGLE_DISPLAY_MAX_AD_GROUPS;
+  /** Each named Display ad group's image slot head, by position (#7402): its slots are keyed `<head>.<control>` in {@link googleImageSlots}. */
+  protected readonly displayAdGroupSlotHeads: Signal<string[]> = computed(() => {
+    void this.campaignFormRevision();
+    return this.campaignForm.controls.displayAdGroups.controls.map((_, index) => googleDisplayAdGroupSlotHead(index));
+  });
+  /** Whether the single Display ad holds typed text or a stored image to copy into a named group (#7402). */
+  protected readonly displaySingleAdCopyable: Signal<boolean> = computed(() => {
+    void this.campaignFormRevision();
+    const typed = Object.values(this.creativeGroup('displayCreative').getRawValue()).some((value) => typeof value === 'string' && value.trim() !== '');
+    return typed || Object.entries(this.googleHeldImages()).some(([key, images]) => key.startsWith('displayCreative.') && images.length > 0);
+  });
   protected readonly googleCreativeEmptyWarning: Signal<string | null> = this.initGoogleCreativeEmptyWarning();
   protected readonly redditNoAdWarning: Signal<string | null> = this.initRedditNoAdWarning();
   /**
@@ -9666,13 +9692,50 @@ export class ImplementationTabComponent implements OnInit {
     this.focusAdGroupAfterRender('display', groups.length - 1);
   }
 
+  /**
+   * "Copy the single ad into this group" (#7402): named group `index`'s ad becomes a copy of the single
+   * Display ad, its text and its stored images, replacing what the group's ad held, and an upload still
+   * running into the group is cancelled. The group's name and audiences are its own and stay. A group whose ad
+   * already holds text or images asks for confirmation first.
+   */
+  protected copyDisplaySingleAdIntoGroup(index: number): void {
+    const group = this.campaignForm.controls.displayAdGroups.at(index);
+    if (!group) return;
+    // An empty group is copied into straight away; one holding text or images asks first, as the copy replaces them.
+    if (!googleDisplayAdGroupHasContent(group.controls.creative.getRawValue(), this.googleHeldImages(), index)) {
+      this.applyDisplaySingleAdCopy(group);
+      return;
+    }
+    this.confirmationService.confirm({
+      key: 'display-ad-group-copy',
+      header: `Replace ad group ${index + 1}'s ad?`,
+      message: `Copying the single ad replaces the text and images in ad group ${index + 1}'s ad. Its name and audiences stay.`,
+      acceptLabel: 'Replace',
+      rejectLabel: 'Cancel',
+      acceptButtonStyleClass: 'p-button-sm',
+      rejectButtonStyleClass: 'p-button-outlined p-button-sm',
+      accept: () => this.applyDisplaySingleAdCopy(group),
+    });
+  }
+
   /** {@link removeDemandGenAdGroup} for Display (#475): focus to the group now in its place, the last, or Add. */
   protected removeDisplayAdGroup(index: number): void {
+    this.closeDisplayAdGroupCrops();
     const groups = this.campaignForm.controls.displayAdGroups;
     groups.removeAt(index);
     // Type filters are keyed by group position (#6591): move each later group's choice down with it.
     this.displayUserListTypeFilters.update((filters) => displayPickerChoicesAfterGroupRemoved(filters, index));
+    // So are its image slots (#7402): the removed group's held images go with it, later groups' move down,
+    // and an upload for the removed group is cancelled rather than landing in the group now in its place.
+    this.googleHeldImages.update((held) => googleHeldImagesAfterDisplayAdGroupRemoved(held, index));
+    const uploadSlot = this.googleImageUploadSlot();
+    if (uploadSlot !== '') {
+      const moved = googleDisplayAdGroupSlotAfterRemoved(uploadSlot, index);
+      if (moved === null) this.clearGoogleImageUpload();
+      else this.googleImageUploadSlot.set(moved);
+    }
     this.focusAdGroupAfterRender('display', Math.min(index, groups.length - 1));
+    this.emitDraft();
   }
 
   /** The second and later ads of ad group `group`, or of the single ad group for `null` (#5226). */
@@ -9724,6 +9787,36 @@ export class ImplementationTabComponent implements OnInit {
       this.creativeSelectOptions.set(choices, options);
     }
     return options;
+  }
+
+  /**
+   * Closes every open crop in the named Display ad groups (#7402) and drops their marks. A crop holds the positional
+   * slot key it opened on, so after a group is removed (later groups shift down) or copied over, confirming it would
+   * land in the wrong group, and its mark, under the old key, would keep Create waiting. The remounted pickers start
+   * with no crop open; a picker being destroyed emits nothing, so the marks are dropped here.
+   */
+  private closeDisplayAdGroupCrops(): void {
+    this.displayAdGroupCropEpoch.update((epoch) => epoch + 1);
+    this.googleImageCropPending.update((keys) => {
+      const kept = [...keys].filter((key) => googleDisplayAdGroupSlotIndex(key.split('.')[0]) === null);
+      return kept.length === keys.size ? keys : new Set(kept);
+    });
+  }
+
+  /** The copy itself, into `group` wherever it now sits; a group removed meanwhile is left alone. */
+  private applyDisplaySingleAdCopy(group: FormGroup<GoogleDisplayAdGroupControls>): void {
+    const index = this.campaignForm.controls.displayAdGroups.controls.indexOf(group);
+    if (index < 0) return;
+    this.closeDisplayAdGroupCrops();
+    const single = this.creativeGroup('displayCreative').getRawValue();
+    for (const [control, field] of Object.entries(group.controls.creative.controls)) {
+      const value = single[control];
+      field.setValue(typeof value === 'string' ? value : '');
+    }
+    this.googleHeldImages.update((held) => googleHeldImagesCopiedToDisplayAdGroup(held, index));
+    // An upload still running into this group would land on top of the copy, so it is cancelled.
+    if (googleDisplayAdGroupSlotIndex(this.googleImageUploadSlot().split('.')[0]) === index) this.clearGoogleImageUpload();
+    this.emitDraft();
   }
 
   // === Private Methods ===
@@ -11177,6 +11270,10 @@ export class ImplementationTabComponent implements OnInit {
 
   /** `followMetaImageUpload`'s sibling, holding the stored image in `slotKey` once it lands. */
   private followGoogleImageUpload(upload$: Observable<CreativeAssetUploadResult>, briefId: string, fileName: string, slotKey: string): void {
+    // One listener per upload: a same-brief re-seed keeps the running one, and the draft restore then follows it
+    // again. Two listeners would each hold the image, the second in a slot a removed group has since shifted.
+    // Only this tab's listener goes; the shared upload keeps running.
+    this.googleImageUploadSub?.unsubscribe();
     this.googleImageUploadStatus.set('uploading');
     this.googleImageUploadError.set('');
     this.googleImageUploadSlot.set(slotKey);
@@ -11188,11 +11285,12 @@ export class ImplementationTabComponent implements OnInit {
         this.googleImageUploadPendingName.set('');
         this.googleImageUploadPendingBriefId.set('');
         if ((this.briefPersistence().briefId ?? '') !== briefId) {
-          this.failGoogleImageUpload('The brief changed during the upload. Choose the image again.', briefId, slotKey);
+          this.failGoogleImageUpload('The brief changed during the upload. Choose the image again.', briefId, this.googleImageUploadSlot() || slotKey);
           this.emitDraft();
           return;
         }
-        this.holdGoogleImage(slotKey, { id: asset.id, name: fileName, briefId });
+        // The slot as it is NOW: removing an earlier Display ad group (#7402) moves this one's slot down mid-upload.
+        this.holdGoogleImage(this.googleImageUploadSlot() || slotKey, { id: asset.id, name: fileName, briefId });
         this.googleImageUploadStatus.set('idle');
         this.googleImageUploadSlot.set('');
         this.creativeLibraryRevision.update((revision) => revision + 1);
@@ -11202,7 +11300,7 @@ export class ImplementationTabComponent implements OnInit {
         this.campaignService.forgetCreativeAssetUpload('google', upload$);
         this.googleImageUploadPendingName.set('');
         this.googleImageUploadPendingBriefId.set('');
-        this.failGoogleImageUpload(this.creativeAssetUploadErrorMessage(err), briefId, slotKey);
+        this.failGoogleImageUpload(this.creativeAssetUploadErrorMessage(err), briefId, this.googleImageUploadSlot() || slotKey);
         this.emitDraft();
       },
     });
@@ -11298,7 +11396,9 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The catalogued shape of the slot `<request key>.<control>` names, or `null` for no image slot. */
   private googleImageShape(slotKey: string): GoogleCreativeImageShape | null {
-    const [groupName, control] = slotKey.split('.');
+    const [head, control] = slotKey.split('.');
+    // A named Display ad group's slot (#7402) takes the single Display ad's shapes.
+    const groupName = googleSlotCreativeGroupName(head);
     const group = GOOGLE_CREATIVE_GROUPS.find((candidate) => candidate.groupName === groupName);
     return group?.fields.find((field) => field.control === control)?.image ?? null;
   }
@@ -11940,7 +12040,9 @@ export class ImplementationTabComponent implements OnInit {
     }
     // The stored images held in the Google image slots, on the Meta image's terms.
     if (draft.googleImageAssets !== undefined) {
-      this.googleHeldImages.set(this.restoreGoogleHeldImages(draft.googleImageAssets));
+      // A named Display ad group's slots (#7402) only for a group the draft restored, so none is left keyed to a missing group.
+      const groupCount = this.campaignForm.controls.displayAdGroups.length;
+      this.googleHeldImages.set(googleHeldImagesWithinDisplayAdGroups(this.restoreGoogleHeldImages(draft.googleImageAssets), groupCount));
     }
     if (draft.googleImageUploadFailedMessage && draft.googleImageUploadFailedBriefId) {
       this.failGoogleImageUpload(draft.googleImageUploadFailedMessage, draft.googleImageUploadFailedBriefId, draft.googleImageUploadFailedSlot ?? '');
@@ -13429,6 +13531,16 @@ export class ImplementationTabComponent implements OnInit {
     this.campaignForm.controls.demandGenDemographics.reset();
     this.campaignForm.controls.displayAdGroupsSplit.reset();
     this.campaignForm.controls.displayAdGroups.clear();
+    // The groups' stored images (#7402) go with them, so a group added for the next brief starts empty rather
+    // than inheriting this brief's images by position.
+    this.googleHeldImages.update((held) => googleHeldImagesWithinDisplayAdGroups(held, 0));
+    // So does an upload aimed at one of them, running or failed, when it was for another brief: its result or error
+    // would land on the next brief's group at the same position. A re-seed of the same brief keeps it, so the draft
+    // restore that follows can resume it.
+    const uploadBriefId = this.googleImageUploadPendingBriefId() || this.googleImageUploadFailedBriefId();
+    if (googleDisplayAdGroupSlotIndex(this.googleImageUploadSlot().split('.')[0]) !== null && uploadBriefId !== (this.briefPersistence().briefId ?? '')) {
+      this.clearGoogleImageUpload();
+    }
     this.campaignForm.controls.displayAudiences.reset();
     this.campaignForm.controls.displayExcludedUserLists.reset();
     this.displayAudiencePickedNames.set(new Map());
@@ -14229,12 +14341,11 @@ export class ImplementationTabComponent implements OnInit {
       const briefId = this.briefPersistence().briefId ?? '';
       const heldBySlot = this.googleHeldImages();
       const uploadSlot = this.googleImageUploadSlot();
-      for (const section of this.googleCreativeSections()) {
-        const raw = this.creativeGroup(section.groupName).getRawValue() as Record<string, string | null | undefined>;
-        for (const field of section.fields) {
+      const addSlots = (head: string, fields: readonly GoogleCreativeFieldSpec[], raw: Record<string, string | null | undefined>): void => {
+        for (const field of fields) {
           const shape = field.image;
           if (!shape) continue;
-          const key = `${section.groupName}.${field.control}`;
+          const key = `${head}.${field.control}`;
           const held = heldBySlot[key] ?? [];
           const heldIds = new Set(held.map((image) => image.id));
           const options = library.assets
@@ -14267,9 +14378,19 @@ export class ImplementationTabComponent implements OnInit {
             cropTargets: [],
           };
         }
-        // A file that misfits one slot may be cropped into any open slot of the same channel (#7459).
-        const channelSlots = Object.values(views).filter((view) => view.key.startsWith(`${section.groupName}.`));
+        // A file that misfits one slot may be cropped into any open slot of the same channel (#7459), or of the
+        // same named Display ad group (#7402).
+        const channelSlots = Object.values(views).filter((view) => view.key.startsWith(`${head}.`));
         for (const view of channelSlots) view.cropTargets = googleCreativeCropTargets(view.key, channelSlots);
+      };
+      for (const section of this.googleCreativeSections()) {
+        addSlots(section.groupName, section.fields, this.creativeGroup(section.groupName).getRawValue() as Record<string, string | null | undefined>);
+      }
+      // Each named Display ad group's image slots (#7402), the single ad's picker per group.
+      if (this.displayAdGroupsActive()) {
+        for (const [index, group] of this.campaignForm.controls.displayAdGroups.controls.entries()) {
+          addSlots(googleDisplayAdGroupSlotHead(index), this.displayAdGroupFields, group.controls.creative.getRawValue());
+        }
       }
       return views;
     });
@@ -16716,8 +16837,8 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * One creative's wire object from its raw text, or `null` when every field trims to nothing. `slots`
-   * names the group whose stored images ride in its image slots; `null` for a named Demand Gen ad
-   * group (#5226), which takes pasted URLs only.
+   * names the slot head whose stored images ride in its image slots (a named Display ad group's is
+   * `displayAdGroups[i]`, #7402); `null` for a named Demand Gen ad group (#5226), which takes pasted URLs only.
    */
   private creativeFrom(
     fields: readonly GoogleCreativeFieldSpec[],
@@ -16766,11 +16887,15 @@ export class ImplementationTabComponent implements OnInit {
   private googleCreativeGroupsInReach(): Set<string> {
     const split = this.campaignForm.controls.demandGenAdGroupsSplit.value;
     const displaySplit = this.campaignForm.controls.displayAdGroupsSplit.value;
-    return new Set(
-      this.googleCreativeChannelsInReach()
-        .filter((channel) => !(split && channel === 'demand-gen') && !(displaySplit && channel === 'display'))
-        .map((channel) => this.googleCreativeGroupFor(channel).groupName)
-    );
+    const channels = this.googleCreativeChannelsInReach();
+    const groups = channels
+      .filter((channel) => !(split && channel === 'demand-gen') && !(displaySplit && channel === 'display'))
+      .map((channel) => this.googleCreativeGroupFor(channel).groupName);
+    // Each named Display ad group's slots (#7402) in place of the single ad's while the split is on.
+    if (displaySplit && channels.includes('display')) {
+      groups.push(...this.campaignForm.controls.displayAdGroups.controls.map((_, index) => googleDisplayAdGroupSlotHead(index)));
+    }
+    return new Set(groups);
   }
 
   /**
@@ -17504,14 +17629,15 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * The named Display ad groups as the create sends them (#475), or `{}` while the split is not active,
    * so a create without it is byte-identical. Each group sends its name and its ad, built as the sections'
-   * creatives are, with pasted URLs only; an ad that empties out is omitted, which the judge refuses. Each
+   * creatives are, its stored images (#7402) after its pasted URLs; an ad that empties out is omitted, which the judge refuses. Each
    * group's picked audience lists (#5262) follow, a list only when it holds any.
    */
   private googleDisplayAdGroupsPayload(): { displayAdGroups?: GoogleDisplayAdGroup[] } {
     if (!this.displayAdGroupsActive()) return {};
-    const groups = this.campaignForm.controls.displayAdGroups.controls.map((group): GoogleDisplayAdGroup => {
+    const groups = this.campaignForm.controls.displayAdGroups.controls.map((group, index): GoogleDisplayAdGroup => {
       const name = group.controls.name.value.trim();
-      const creative = this.creativeFrom(this.displayAdGroupFields, group.controls.creative.getRawValue(), null);
+      // The group's stored images (#7402) ride in its image slots after its pasted URLs, as the single ad's do.
+      const creative = this.creativeFrom(this.displayAdGroupFields, group.controls.creative.getRawValue(), googleDisplayAdGroupSlotHead(index));
       // The group's picked audiences (#5262) after its ad, each list only when it holds any.
       const audiences = this.displayAudienceListsFrom(group.controls.audiences.controls);
       return creative === null ? { name, ...audiences } : { name, creative: creative as GoogleDisplayAdGroup['creative'], ...audiences };
@@ -17551,8 +17677,13 @@ export class ImplementationTabComponent implements OnInit {
         if (!held && !typed(this.creativeGroup('displayCreative').getRawValue())) return '';
         return 'The single Display ad is kept but not sent while the campaign is split into ad groups. Turn the split off to send it instead.';
       }
+      const heldImages = this.googleHeldImages();
       const groups = this.campaignForm.controls.displayAdGroups.controls.filter(
-        (group) => group.controls.name.value.trim() !== '' || typed(group.controls.creative.getRawValue())
+        (group, index) =>
+          group.controls.name.value.trim() !== '' ||
+          typed(group.controls.creative.getRawValue()) ||
+          // A group's stored images (#7402) are kept and not sent too.
+          Object.entries(heldImages).some(([key, images]) => key.startsWith(`${googleDisplayAdGroupSlotHead(index)}.`) && images.length > 0)
       );
       if (groups.length === 0) return '';
       const subject = groups.length === 1 ? 'ad group you entered is' : 'ad groups you entered are';

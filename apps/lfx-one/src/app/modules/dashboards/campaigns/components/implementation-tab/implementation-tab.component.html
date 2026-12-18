@@ -3505,6 +3505,19 @@
                       [inputId]="'display-ad-group-' + i + '-name'"
                       [attr.data-testid]="'implementation-display-ad-group-name-' + i" />
                   </div>
+                  <!-- Starts the group from the single Display ad (#7402): its text and stored images replace the group's ad. -->
+                  @if (displaySingleAdCopyable()) {
+                    <div>
+                      <lfx-button
+                        label="Copy the single ad into this group"
+                        [ariaLabel]="'Copy the single ad into this group (ad group ' + (i + 1) + ')'"
+                        size="small"
+                        severity="secondary"
+                        [text]="true"
+                        (onClick)="copyDisplaySingleAdIntoGroup(i)"
+                        [attr.data-testid]="'implementation-display-ad-group-copy-single-' + i" />
+                    </div>
+                  }
                   <div class="flex flex-col gap-4" formGroupName="creative">
                     @for (field of displayAdGroupFields; track field.control) {
                       @let fieldId = 'display-ad-group-' + i + '-' + field.control;
@@ -3543,6 +3556,22 @@
                         @if (fieldError) {
                           <span class="text-xs text-red-600" [id]="fieldId + '-error'">{{ fieldError }}</span>
                         }
+                        <!-- The group's stored images (#7402), the single ad's picker on the group's own slot. -->
+                        @if (googleImageSlots()[displayAdGroupSlotHeads()[i] + '.' + field.control]; as slot) {
+                          <!-- Remounted on each displayAdGroupCropEpoch: a crop holds its positional target key, so removing or copying
+                               into a group closes every open group crop rather than let one land in a shifted or replaced group. -->
+                          @for (epoch of [displayAdGroupCropEpoch()]; track epoch) {
+                            <lfx-google-creative-image-library
+                              [slot]="slot"
+                              [accept]="creativeAssetAccept"
+                              (pick)="onGoogleImagePick(slot.key, $event)"
+                              (remove)="onGoogleImageRemove(slot.key, $event)"
+                              (upload)="onGoogleImageUpload(slot.key, $event)"
+                              (cropUpload)="onGoogleImageUpload($event.slotKey, $event.file)"
+                              (cropPending)="onGoogleImageCropPending(slot.key, $event)"
+                              (cancelUpload)="onGoogleImageUploadCancel()" />
+                          }
+                        }
                       </div>
                     }
                   </div>
@@ -3572,6 +3601,8 @@
               @if (displayAdGroupsError(); as error) {
                 <p class="text-xs text-red-600" data-testid="implementation-display-ad-groups-error">{{ error }}</p>
               }
+              <!-- Asks before "Copy the single ad into this group" replaces a group's ad that holds text or images (#7402). -->
+              <p-confirmDialog key="display-ad-group-copy" />
             </div>
           }
           <!--

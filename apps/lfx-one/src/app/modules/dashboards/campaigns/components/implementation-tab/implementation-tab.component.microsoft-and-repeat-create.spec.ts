@@ -16,7 +16,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { MessageService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { EMPTY, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
@@ -1058,7 +1058,7 @@ describe('ImplementationTabComponent create another campaign', () => {
         { provide: MessageService, useValue: { add: vi.fn() } },
       ],
     })
-      .overrideComponent(tabComponentUnderTest(), { set: { providers: [{ provide: DialogService, useValue: { open: dialogOpen } }] } })
+      .overrideComponent(tabComponentUnderTest(), { set: { providers: [{ provide: DialogService, useValue: { open: dialogOpen } }, ConfirmationService] } })
       .compileComponents();
     createCampaign = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(NEVER);
     fixture = TestBed.createComponent(tabComponentUnderTest());
