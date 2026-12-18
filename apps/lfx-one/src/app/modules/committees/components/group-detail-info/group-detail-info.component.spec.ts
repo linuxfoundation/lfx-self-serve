@@ -82,11 +82,11 @@ describe('GroupDetailInfoComponent', () => {
 
   it('fills the Discord tile with its brand colour and leaves Slack white', () => {
     render();
-    expect(el().querySelector('[data-testid="group-detail-info-channel-chat"] .gd-ch-discord')).toBeNull();
+    expect(el().querySelector('[data-testid="group-detail-info-channel-chat"] .bg-discord')).toBeNull();
 
     fixture.componentRef.setInput('group', { ...group, chat_channel: 'https://discord.gg/acme' });
     fixture.detectChanges();
-    expect(el().querySelector('[data-testid="group-detail-info-channel-chat"] .gd-ch-discord')).not.toBeNull();
+    expect(el().querySelector('[data-testid="group-detail-info-channel-chat"] .bg-discord')).not.toBeNull();
   });
 
   it('opens the charter with its last edit as a tooltip and lets managers edit it or subscribe', () => {

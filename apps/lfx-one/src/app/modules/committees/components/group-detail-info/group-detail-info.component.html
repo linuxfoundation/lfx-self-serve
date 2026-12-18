@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
-<div class="flex gap-[8px]" data-testid="group-detail-info-actions">
+<div class="flex flex-wrap gap-[8px]" data-testid="group-detail-info-actions">
   @if (charterUrl(); as url) {
     <lfx-ui-button
       class="min-w-0 flex-1"
@@ -42,7 +42,7 @@
     }
   }
   <lfx-ui-button
-    class="min-w-0 flex-1"
+    class="w-full"
     fullWidth
     size="small"
     variant="secondary"

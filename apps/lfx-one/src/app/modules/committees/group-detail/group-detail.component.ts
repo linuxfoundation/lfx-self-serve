@@ -181,7 +181,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly scrolled = signal(false);
   /** True while a Meetings tab day heading is stuck under the header; the fade then sits under the heading. */
   protected readonly dayHeadingStuck = signal(false);
-  /** The sticky header cancels the column's top padding only when no banner or notice sits above it. */
+  /** The sticky header cancels the column's top padding only when the invitation banner isn't above it. */
   protected readonly headerFirst: Signal<boolean> = computed(() => !this.pendingInvitation());
   protected readonly deleting = signal(false);
   protected readonly infoOpen = signal(false);

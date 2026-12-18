@@ -190,7 +190,7 @@ export class GroupDetailInfoComponent {
           handle: group.chat_channel,
           href,
           icon: getChatPlatformIcon(group.chat_channel),
-          tileClass: getChatPlatformLabel(group.chat_channel) === 'Discord' ? 'gd-ch-discord' : undefined,
+          tileClass: getChatPlatformLabel(group.chat_channel) === 'Discord' ? 'bg-discord text-white' : undefined,
         });
       }
       if (group.website) {

@@ -47,6 +47,11 @@ interface GroupDetailState {
   deleteSurvey: (survey: Survey) => void;
   deletingSurvey: () => boolean;
   shownSurveys: () => Survey[];
+  subscribeToCalendar: () => void;
+  infoRef: { closed: Subject<void>; close: () => void } | null;
+  description: () => { nativeElement: { scrollHeight: number; clientHeight: number } } | undefined;
+  descriptionClamped: () => boolean;
+  measureDescription: () => void;
 }
 
 /** State-only: builds the page in an injection context, without rendering the v1 tabs it embeds. */
@@ -197,6 +202,36 @@ describe('GroupDetailComponent', () => {
 
     expect(page.upcomingMeetingsFiltered().length).toBe(1);
     expect(page.tabItems().find((t) => t.value === 'meetings')?.count).toBeUndefined();
+  });
+
+  it('opens a dialog from the info drawer only once it has closed, and drops it when the group changes', () => {
+    const page = state(create());
+    page.subscribeToCalendar();
+    expect(openDialog).toHaveBeenCalledTimes(1);
+
+    const closed = new Subject<void>();
+    page.infoRef = { closed, close: vi.fn() };
+    page.subscribeToCalendar();
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    closed.next();
+    expect(openDialog).toHaveBeenCalledTimes(2);
+
+    page.infoRef = { closed, close: vi.fn() };
+    page.subscribeToCalendar();
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    closed.next();
+    expect(openDialog).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks the description clamped only when it overflows two lines', () => {
+    const page = state(create({ description: 'A long description' }));
+    page.description = () => ({ nativeElement: { scrollHeight: 40, clientHeight: 40 } });
+    page.measureDescription();
+    expect(page.descriptionClamped()).toBe(false);
+
+    page.description = () => ({ nativeElement: { scrollHeight: 60, clientHeight: 40 } });
+    page.measureDescription();
+    expect(page.descriptionClamped()).toBe(true);
   });
 
   it("shows the group's own type in its class colour", () => {
