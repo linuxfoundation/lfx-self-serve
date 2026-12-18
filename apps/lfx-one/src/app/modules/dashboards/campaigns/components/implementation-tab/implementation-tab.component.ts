@@ -9671,21 +9671,6 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
-  /** The copy itself, into `group` wherever it now sits; a group removed meanwhile is left alone. */
-  private applyDisplaySingleAdCopy(group: FormGroup<GoogleDisplayAdGroupControls>): void {
-    const index = this.campaignForm.controls.displayAdGroups.controls.indexOf(group);
-    if (index < 0) return;
-    const single = this.creativeGroup('displayCreative').getRawValue();
-    for (const [control, field] of Object.entries(group.controls.creative.controls)) {
-      const value = single[control];
-      field.setValue(typeof value === 'string' ? value : '');
-    }
-    this.googleHeldImages.update((held) => googleHeldImagesCopiedToDisplayAdGroup(held, index));
-    // An upload still running into this group would land on top of the copy, so it is cancelled.
-    if (googleDisplayAdGroupSlotIndex(this.googleImageUploadSlot().split('.')[0]) === index) this.clearGoogleImageUpload();
-    this.emitDraft();
-  }
-
   /** {@link removeDemandGenAdGroup} for Display (#475): focus to the group now in its place, the last, or Add. */
   protected removeDisplayAdGroup(index: number): void {
     const groups = this.campaignForm.controls.displayAdGroups;
@@ -9754,6 +9739,21 @@ export class ImplementationTabComponent implements OnInit {
       this.creativeSelectOptions.set(choices, options);
     }
     return options;
+  }
+
+  /** The copy itself, into `group` wherever it now sits; a group removed meanwhile is left alone. */
+  private applyDisplaySingleAdCopy(group: FormGroup<GoogleDisplayAdGroupControls>): void {
+    const index = this.campaignForm.controls.displayAdGroups.controls.indexOf(group);
+    if (index < 0) return;
+    const single = this.creativeGroup('displayCreative').getRawValue();
+    for (const [control, field] of Object.entries(group.controls.creative.controls)) {
+      const value = single[control];
+      field.setValue(typeof value === 'string' ? value : '');
+    }
+    this.googleHeldImages.update((held) => googleHeldImagesCopiedToDisplayAdGroup(held, index));
+    // An upload still running into this group would land on top of the copy, so it is cancelled.
+    if (googleDisplayAdGroupSlotIndex(this.googleImageUploadSlot().split('.')[0]) === index) this.clearGoogleImageUpload();
+    this.emitDraft();
   }
 
   // === Private Methods ===
