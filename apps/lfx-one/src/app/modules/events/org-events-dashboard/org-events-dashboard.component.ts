@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, effect, inject, signal, Signal, WritableSignal } from '@angular/core';
+import { Component, computed, inject, signal, Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -319,10 +319,12 @@ export class OrgEventsDashboardComponent {
     syncOrgEventsStatusWithUrl(this.selectedStatus, this.route, this.router);
 
     // A status a CDP company is not measured on (opened from a shared address) is dropped, so the select, the URL and the filters agree.
-    effect(() => {
-      const status = this.selectedStatus();
-      if (status && this.isCdp() && ORG_EVENTS_CDP_UNMEASURED_STATUS_VALUES.has(status)) this.selectedStatus.set(null);
-    });
+    toObservable(this.isCdp)
+      .pipe(takeUntilDestroyed())
+      .subscribe((isCdp) => {
+        const status = this.selectedStatus();
+        if (isCdp && status && ORG_EVENTS_CDP_UNMEASURED_STATUS_VALUES.has(status)) this.selectedStatus.set(null);
+      });
 
     // Count is disabled on the Upcoming tab (it always counts registrations); the picked value is kept for the Past tab.
     toObservable(this.isPastTab)
