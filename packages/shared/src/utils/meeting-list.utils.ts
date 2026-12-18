@@ -7,6 +7,7 @@ import {
   MEETING_GROUP_TYPE_PATTERNS,
   MEETING_TYPE_CONFIGS,
   MEETING_VISIBILITY_INFO,
+  MEETINGS_HOME_DAY_HEADING_GAP_PX,
   MEETINGS_HOME_FILTER_CHIP_LABELS,
   MEETINGS_HOME_RSVP_CHOICES,
   MEETINGS_HOME_RSVP_FILTER_OPTIONS,
@@ -683,4 +684,9 @@ function getWeekdayIndex(start: string, timeZone: string | null | undefined): nu
   } catch {
     return date.getDay();
   }
+}
+
+/** True while a day list runs under the sticky edge at `headingTop`; the heading's padded box sticks the gap sooner. */
+export function isDayHeadingStuck(listTop: number, listBottom: number, headingTop: number): boolean {
+  return listTop - MEETINGS_HOME_DAY_HEADING_GAP_PX <= headingTop && listBottom > headingTop;
 }

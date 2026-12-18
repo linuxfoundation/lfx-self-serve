@@ -3,7 +3,7 @@
 
 import { DialogRef } from '@angular/cdk/dialog';
 import { CdkMenuTrigger } from '@angular/cdk/menu';
-import { NgTemplateOutlet } from '@angular/common';
+import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
@@ -13,6 +13,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  PLATFORM_ID,
   Signal,
   signal,
   TemplateRef,
@@ -28,7 +29,6 @@ import {
   GROUP_DETAIL_INFO_DRAWER_WIDTH,
   GROUP_DETAIL_TABS,
   IMPERSONATION_BANNER_HEIGHT_PX,
-  MEETINGS_HOME_DAY_HEADING_GAP_PX,
   VOTE_METHOD_OPTIONS,
 } from '@lfx-one/shared/constants';
 import { PollType } from '@lfx-one/shared/enums';
@@ -38,6 +38,7 @@ import {
   canManageCommitteeMembers,
   committeeRouteIdMatches,
   getGroupBehavioralClass,
+  isDayHeadingStuck,
   voteMethodCreateLabel,
 } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
@@ -140,6 +141,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly groupService = inject(CommitteeService);
   private readonly navigator = inject(Router);
   private readonly pageDestroyRef = inject(DestroyRef);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly modal = inject(UiModalService);
   private readonly uiToast = inject(UiToastService);
   private readonly surveyApi = inject(SurveyService);
@@ -227,7 +229,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     toObservable(this.header)
       .pipe(
         switchMap((header) =>
-          header && typeof ResizeObserver !== 'undefined'
+          header && this.isBrowser
             ? new Observable<void>((subscriber) => {
                 const observer = new ResizeObserver(() => subscriber.next());
                 observer.observe(header.nativeElement);
@@ -510,9 +512,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected updateScroll(): void {
     this.scrolled.set(window.scrollY > 2);
     const list = this.meetingsTab()?.list()?.nativeElement.getBoundingClientRect();
-    const headingTop = this.dayHeadingTop();
-    // The heading's padded box starts above the list by the gap, so it sticks that much sooner.
-    this.dayHeadingStuck.set(!!list && list.top - MEETINGS_HOME_DAY_HEADING_GAP_PX <= headingTop && list.bottom > headingTop);
+    this.dayHeadingStuck.set(!!list && isDayHeadingStuck(list.top, list.bottom, this.dayHeadingTop()));
   }
 
   private initTypeBadge(): Signal<GroupDetailTypeBadge | null> {

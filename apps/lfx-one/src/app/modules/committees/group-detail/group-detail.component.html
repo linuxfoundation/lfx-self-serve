@@ -103,6 +103,7 @@
           [style.top.px]="stickyTop()"
           [style.margin-top.px]="headerFirst() ? -24 : -16"
           data-testid="group-detail-header">
+          <!-- The fade drops 44px, the pinned day label's height in lfx-meetings-day-group, while one is stuck. -->
           <span
             class="pointer-events-none absolute inset-x-0 top-full h-[32px] bg-gradient-to-b from-white via-white/85 to-white/0 transition-opacity duration-200 motion-reduce:transition-none"
             [class.opacity-0]="!scrolled()"
