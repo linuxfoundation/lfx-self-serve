@@ -49,7 +49,9 @@ export class GroupVotesComponent extends CommitteeVotesComponent {
   protected readonly sortChoice = signal<VoteSort | null>(null);
 
   protected readonly views: Signal<GroupListToolbarView[]> = this.initViews();
-  protected readonly sort: Signal<VoteSort> = computed(() => this.sortChoice() ?? VOTE_SORT_DEFAULT_BY_TAB[this.view()] ?? VoteSort.CLOSING_SOONEST);
+  /** The picked view while it is offered; Draft falls back to All once write access is gone. */
+  protected readonly activeView: Signal<string> = computed(() => (this.views().some((view) => view.value === this.view()) ? this.view() : 'all'));
+  protected readonly sort: Signal<VoteSort> = computed(() => this.sortChoice() ?? VOTE_SORT_DEFAULT_BY_TAB[this.activeView()] ?? VoteSort.CLOSING_SOONEST);
   protected readonly filters: Signal<VoteFilterState> = computed(() => ({
     search: this.search().trim(),
     status: null,
@@ -111,16 +113,17 @@ export class GroupVotesComponent extends CommitteeVotesComponent {
       const type = this.pollType();
       if (type) chips.push({ key: 'type', prefix: 'Type:', label: this.typeOptions.find((option) => option.value === type)?.label ?? type });
       const sort = this.sortChoice();
-      if (sort && sort !== VOTE_SORT_DEFAULT_BY_TAB[this.view()]) {
+      if (sort && sort !== VOTE_SORT_DEFAULT_BY_TAB[this.activeView()]) {
         chips.push({ key: 'sort', prefix: 'Sort:', label: this.sortOptions.find((option) => option.value === sort)?.label ?? sort });
       }
       return chips;
     });
   }
 
+  // shortcut: copies the table's client-side status, search and type filters. revisit: when the host sets another table filter.
   private initShownCount(): Signal<number> {
     return computed(() => {
-      const view = this.view();
+      const view = this.activeView();
       const term = this.search().trim().toLowerCase();
       const type = this.pollType();
       return this.votes().filter(

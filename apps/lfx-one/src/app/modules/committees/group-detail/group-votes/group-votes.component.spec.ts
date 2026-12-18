@@ -80,7 +80,9 @@ describe('GroupVotesComponent', () => {
     expect(table().showDraftTab()).toBe(true);
     expect(has('group-votes-create')).toBe(true);
 
+    toolbar().view.set(PollStatus.DISABLED);
     render({ canEdit: false });
+    expect(table().statusTab()).toBe('all');
     expect(
       toolbar()
         .views()

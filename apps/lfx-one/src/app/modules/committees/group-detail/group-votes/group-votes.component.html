@@ -6,7 +6,7 @@
   viewLabel="Votes view"
   searchPlaceholder="Search votes..."
   [views]="views()"
-  [view]="view()"
+  [view]="activeView()"
   (viewChange)="onView($event)"
   [(search)]="search"
   [filters]="filtersPanel"
@@ -62,18 +62,21 @@
   } @else {
     <lfx-ui-empty-state
       icon="fa-light fa-check-to-slot"
-      [heading]="'No ' + (view() === 'disabled' ? 'draft' : view()) + ' votes'"
+      [heading]="'No ' + (activeView() === 'disabled' ? 'draft' : activeView()) + ' votes'"
       description="Select All to see votes with other statuses."
       data-testid="group-votes-empty-view" />
   }
 }
 
-<!-- Hidden, not removed, so the table's confirmed extend and close overlays survive the shell states. -->
-<div [hidden]="showSkeleton() || shownCount() === 0" data-dd-privacy="mask">
+<!-- Hidden, not removed, so the table's confirmed extend and close overlays survive the shell states; its card chrome is flattened. -->
+<div
+  class="[&_.p-card-content>div]:!p-0 [&_.p-card]:!rounded-none [&_.p-card]:!border-0 [&_.p-card]:!bg-transparent"
+  [hidden]="showSkeleton() || shownCount() === 0"
+  data-dd-privacy="mask">
   <lfx-votes-table
     chrome="rows"
     [externalFilters]="filters()"
-    [statusTab]="view()"
+    [statusTab]="activeView()"
     [votes]="votes()"
     [hasPMOAccess]="canEdit()"
     [showParticipationProgress]="true"
