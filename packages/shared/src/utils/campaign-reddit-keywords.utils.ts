@@ -40,12 +40,14 @@ export function redditKeywordsFromDraft(value: unknown): string[] | undefined {
 
 /**
  * Why a keyword ({@link redditKeywordEntry}) is not added, or `null`: blank, longer than
- * {@link REDDIT_KEYWORD_MAX_LENGTH} characters (counted as characters, not UTF-16 units), or with markup (`<` or `>`),
- * which campaign-service's keyword read refuses. A keyword already held is not an error: adding it again changes nothing.
+ * {@link REDDIT_KEYWORD_MAX_LENGTH} characters (counted as characters, not UTF-16 units), with markup (`<` or `>`), or
+ * with a control, invisible format (a zero-width space, a bidi override) or line or paragraph separator character: what
+ * campaign-service's keyword read (`keywordTextErr`) refuses, failing the whole read. A keyword already held is not an error: adding it again changes nothing.
  */
 export function redditKeywordAddRefusal(entry: string): string | null {
   if (entry === '') return 'Enter a keyword.';
   if ([...entry].length > REDDIT_KEYWORD_MAX_LENGTH) return `A keyword is at most ${REDDIT_KEYWORD_MAX_LENGTH} characters.`;
   if (/[<>]/.test(entry)) return 'A keyword cannot contain < or >.';
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(entry)) return 'A keyword cannot contain invisible or control characters.';
   return null;
 }

@@ -32,6 +32,9 @@ describe('redditKeywordAddRefusal', () => {
     ['blank', '', 'Enter a keyword.'],
     ['too long', 'k'.repeat(REDDIT_KEYWORD_MAX_LENGTH + 1), `A keyword is at most ${REDDIT_KEYWORD_MAX_LENGTH} characters.`],
     ['markup', '<b>kubernetes</b>', 'A keyword cannot contain < or >.'],
+    ['a zero-width space', 'service\u200Bmesh', 'A keyword cannot contain invisible or control characters.'],
+    ['a bidi override', 'service\u202Emesh', 'A keyword cannot contain invisible or control characters.'],
+    ['a control character', 'service\u0000mesh', 'A keyword cannot contain invisible or control characters.'],
     ['a phrase', 'service mesh', null],
     // Characters, not UTF-16 units: 200 emoji are 400 units but still a keyword campaign-service takes.
     ['the longest multibyte keyword', '🚀'.repeat(REDDIT_KEYWORD_MAX_LENGTH), null],
