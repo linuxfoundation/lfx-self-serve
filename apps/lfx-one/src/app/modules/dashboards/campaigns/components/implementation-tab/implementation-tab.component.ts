@@ -194,6 +194,7 @@ import {
   GOOGLE_DEMAND_GEN_MAX_AD_GROUPS,
   GOOGLE_DEMAND_GEN_MAX_ADS_PER_GROUP,
   GOOGLE_DISPLAY_AD_GROUPS_EMPTY,
+  GENERATED_GOOGLE_COPY_WIDTHS,
   GOOGLE_DISPLAY_MAX_AD_GROUPS,
   GOOGLE_CREATIVE_SHARED_CAPS,
   GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_NEED_CREATIVE_REFUSAL,
@@ -876,6 +877,7 @@ import {
   googleChannelBudgetSplit,
   googleCampaignConventionName,
   googleCopyWarnings,
+  googleDisplayCopyWarnings,
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
@@ -13788,8 +13790,8 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Read off {@link googleCreativePayload}, as {@link googleCreativeError} is, so the warnings judge exactly the lines
-   * Create would send. Demand Gen only: the reviewer's rules cover Search and Demand Gen, and its video ad and named ad
-   * groups keep their copy elsewhere.
+   * Create would send. The Demand Gen image ad (its video ad and named ad groups keep their copy elsewhere), and Display
+   * (#7399): the single ad, or each named ad group's ad while split ({@link googleDisplayAdGroupsPayload}).
    */
   private initGoogleCreativeCopyWarnings(): Signal<Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>>> {
     return computed(() => {
@@ -13799,6 +13801,24 @@ export class ImplementationTabComponent implements OnInit {
       const eventName = this.campaignForm.getRawValue().eventName ?? '';
       for (const section of this.googleCreativeSections()) {
         const creative = payload[section.groupName];
+        if (section.channel === 'display') {
+          const groups = this.googleDisplayAdGroupsPayload().displayAdGroups;
+          const ads = groups?.map((group) => ({ groupName: group.name, creative: group.creative })) ?? (creative === undefined ? [] : [{ creative }]);
+          const displayWidth = (control: string, fallback: number): number =>
+            this.displayAdGroupFields.find((field) => field.control === control)?.width ?? fallback;
+          const display = googleDisplayCopyWarnings({
+            programType: this.briefData()?.programType,
+            eventName,
+            ads,
+            widths: {
+              headline: displayWidth('headlines', CAMPAIGN_CHAR_LIMITS.searchHeadline),
+              longHeadline: displayWidth('longHeadline', GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline),
+              description: displayWidth('descriptions', CAMPAIGN_CHAR_LIMITS.searchDescription),
+            },
+          });
+          if (display.length > 0) warningsByChannel.display = display;
+          continue;
+        }
         if (section.channel !== 'demand-gen' || section.format !== 'image' || creative === undefined) continue;
         const width = (control: string, fallback: number): number => section.fields.find((field) => field.control === control)?.width ?? fallback;
         const warnings = googleCopyWarnings({

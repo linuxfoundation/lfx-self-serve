@@ -8,7 +8,7 @@ import {
   GOOGLE_COPY_NEAR_CAP_SHARE,
   GOOGLE_COPY_WARNING_STOPWORDS,
 } from '../constants/campaign.constants';
-import { GoogleCopyWarning, GoogleCopyWarningInput } from '../interfaces/campaign.interface';
+import { GoogleCopyWarning, GoogleCopyWarningInput, GoogleDisplayCopyWarningAd } from '../interfaces/campaign.interface';
 import { googleHeadlineNamesEvent } from './campaign-google-brief-check.utils';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 
@@ -127,6 +127,7 @@ function firstMatch(line: string, patterns: readonly RegExp[]): string | null {
 export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWarning[] {
   const headlines = lines(input.headlines);
   const descriptions = lines(input.descriptions);
+  const longHeadlines = lines(input.longHeadlines);
   if (input.programType === 'education') return [];
   const [path1 = '', path2 = ''] = (input.paths ?? []).map((value) => (typeof value === 'string' ? value.trim() : ''));
   const paths = path1 === '' ? [] : lines([path1, path2]);
@@ -163,7 +164,7 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
     }
   }
 
-  for (const line of [...headlines, ...descriptions, ...paths]) {
+  for (const line of [...headlines, ...longHeadlines, ...descriptions, ...paths]) {
     const clipped = firstMatch(line, GOOGLE_COPY_CLIPPED_FORMS);
     if (clipped !== null) warnings.push({ rule: 'clipped', message: `"${line}" uses a short form ("${clipped.trim()}"). Spell it out.` });
     const promise = firstMatch(line, GOOGLE_COPY_JOB_PROMISE_PATTERNS);
@@ -172,15 +173,21 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
 
   // Rounded before the ceiling so a share like 80/90 lands on 80 of 90, not 81 through floating-point error.
   const floor = (width: number, share: number): number => Math.ceil(Number((width * share).toFixed(6)));
-  const { headline, description, path } = input.widths;
+  const { headline, description, path, longHeadline } = input.widths;
   const short = [
     ...headlines.filter((line) => googleAdsTextWeight(line) < floor(headline, GOOGLE_COPY_NEAR_CAP_SHARE.headline)),
+    ...(longHeadline === undefined
+      ? []
+      : longHeadlines.filter((line) => googleAdsTextWeight(line) < floor(longHeadline, GOOGLE_COPY_NEAR_CAP_SHARE.longHeadline))),
     ...descriptions.filter((line) => googleAdsTextWeight(line) < floor(description, GOOGLE_COPY_NEAR_CAP_SHARE.description)),
     ...(path === undefined ? [] : paths.filter((line) => googleAdsTextWeight(line) < floor(path, GOOGLE_COPY_NEAR_CAP_SHARE.path))),
   ].length;
   if (short > 0) {
     const limits = [
       `headlines under ${floor(headline, GOOGLE_COPY_NEAR_CAP_SHARE.headline)} of ${headline}`,
+      ...(longHeadline === undefined || longHeadlines.length === 0
+        ? []
+        : [`long headlines under ${floor(longHeadline, GOOGLE_COPY_NEAR_CAP_SHARE.longHeadline)} of ${longHeadline}`]),
       `descriptions under ${floor(description, GOOGLE_COPY_NEAR_CAP_SHARE.description)} of ${description}`,
       ...(path === undefined || paths.length === 0 ? [] : [`paths under ${floor(path, GOOGLE_COPY_NEAR_CAP_SHARE.path)} of ${path}`]),
     ];
@@ -203,4 +210,36 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
   }
 
   return warnings;
+}
+
+/**
+ * The reviewer's warnings on a Display campaign's copy (#7399): each responsive display ad judged by
+ * {@link googleCopyWarnings} on its headlines, its long headline and its descriptions, at the widths the caller's
+ * catalogue gives. `ads` is what Create would send: the single Display ad, or each named ad group's ad while the
+ * campaign is split. A named group's warnings start with its position and name, so two groups' copy can be told
+ * apart; the single ad's do not. An ad that is not an object has no copy and no warnings. Pure, like the rules.
+ */
+export function googleDisplayCopyWarnings(input: {
+  programType?: GoogleCopyWarningInput['programType'];
+  eventName: string;
+  ads: readonly GoogleDisplayCopyWarningAd[];
+  widths: { headline: number; longHeadline: number; description: number };
+}): GoogleCopyWarning[] {
+  return input.ads.flatMap((ad, index) => {
+    const creative: Record<string, unknown> =
+      ad.creative !== null && typeof ad.creative === 'object' && !Array.isArray(ad.creative) ? (ad.creative as Record<string, unknown>) : {};
+    const list = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+    const warnings = googleCopyWarnings({
+      programType: input.programType,
+      eventName: input.eventName,
+      headlines: list(creative['headlines']),
+      longHeadlines: [creative['longHeadline']],
+      descriptions: list(creative['descriptions']),
+      widths: input.widths,
+    });
+    if (ad.groupName === undefined) return warnings;
+    const name = ad.groupName.trim();
+    const prefix = `Ad group ${index + 1}${name === '' ? '' : ` (${name})`}: `;
+    return warnings.map((warning) => ({ ...warning, message: prefix + warning.message }));
+  });
 }

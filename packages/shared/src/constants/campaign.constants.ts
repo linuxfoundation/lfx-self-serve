@@ -9234,11 +9234,12 @@ export const GOOGLE_COPY_JOB_PROMISE_PATTERNS: readonly RegExp[] = [
 /**
  * The share of its limit a line of Google ad copy has to reach before it is no longer well under it (#7013), as the
  * reviewer set them: a headline 24 of 30, a description 80 of 90 (their "write to the limit" range starts there) and a
- * path 12 of 15.
+ * path 12 of 15. A display ad's long headline (#7399) is as wide as a description, so it is held to the description's share.
  */
-export const GOOGLE_COPY_NEAR_CAP_SHARE: Readonly<Record<'headline' | 'description' | 'path', number>> = {
+export const GOOGLE_COPY_NEAR_CAP_SHARE: Readonly<Record<'headline' | 'description' | 'longHeadline' | 'path', number>> = {
   headline: 0.8,
   description: 80 / 90,
+  longHeadline: 80 / 90,
   path: 0.8,
 };
 

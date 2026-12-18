@@ -25,6 +25,7 @@ import {
   googleCampaignConventionName,
   googleDemandGenAdGroupNameField,
   googleDemandGenSingleAdGroupBoundName,
+  googleDisplayAdGroupNameField,
 } from '@lfx-one/shared/utils/campaign-google-name.utils';
 import { googleSearchKeywordGroups } from '@lfx-one/shared/utils/campaign-google-keyword-groups.utils';
 import {
@@ -10366,8 +10367,14 @@ export class CampaignController {
       };
     }
     // The named Display ad groups (#475) ride beside the single Display ad on the same terms, for
-    // `googleDisplayAdGroupsRefusal`.
-    if (channel === 'display') return { ...this.googleCreativeFrom(body, spec), ...this.googleDisplayAdGroups(body) };
+    // `googleDisplayAdGroupsRefusal`. The single ad group is named by the Targeting choice (#7400); left out beside named groups.
+    if (channel === 'display') {
+      return {
+        ...this.googleCreativeFrom(body, spec),
+        ...this.googleDisplayAdGroups(body),
+        ...googleDisplayAdGroupNameField(body.googleTargeting, (body as unknown as Record<string, unknown>)[GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY]),
+      };
+    }
     return this.googleCreativeFrom(body, spec);
   }
 
