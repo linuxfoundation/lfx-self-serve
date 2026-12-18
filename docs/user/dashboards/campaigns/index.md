@@ -58,6 +58,16 @@ Where X location targeting is turned on, the X section has a **Locations** list.
 
 Where X website conversions are turned on and the LF X account's web event tag is set up, members of the LF marketing team see **Optimize for** in the X section, with **Website conversions (registrations)** and **Website clicks**. For a brief about an event it starts on **Website conversions**, so the campaign optimizes for registrations recorded by that web event tag rather than for clicks. Otherwise an event's X campaign optimizes for clicks, and a note in the X section says why: X website conversions are not turned on yet, no X web event tag is configured for the LF X account yet, or website conversions on the shared LF X account are set by the LF marketing team. Briefs for courses start on **Website clicks**. A choice you make yourself, or one saved in a draft, is never changed. If you chose **Website conversions** and it can no longer be sent, the same note says the campaign will optimize for clicks, and why.
 
+In the LinkedIn campaign table on **Monitor**, a campaign whose ads LinkedIn is not serving has a badge under its name, with the reason beside it:
+
+- **Ads rejected** (red): LinkedIn's review rejected every ad, so the campaign cannot deliver. The reasons LinkedIn gives are listed, such as **Misleading claims**.
+- **Serving hold** (red): LinkedIn holds every ad, for a rejection or a hold of its own, such as **Lead form hold** or **Content quality hold**. The line says how many ads are rejected, held and in review.
+- **In review** (blue): every ad is still in LinkedIn's review, so nothing is serving yet.
+- **Ads paused** (grey): the campaign is active but none of its ads is: they are paused, drafts or archived. Any rejected, held or in-review ads are named too.
+- **Ads rejected** (amber): the campaign is serving, but some of its ads were rejected, with the reasons.
+
+A campaign that is serving normally has no badge, and neither does one LinkedIn's ad review was not read for, such as a paused campaign or one with no ads. The same findings appear as action items on **Optimize**: fix or replace a rejected ad in LinkedIn Campaign Manager.
+
 If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
 
 ## Related
