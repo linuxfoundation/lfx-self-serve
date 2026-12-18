@@ -530,6 +530,14 @@ export class MonitoringTabComponent implements OnInit {
   protected setDateRange(days: MonitorDateRangeOption): void {
     this.selectedDays.set(days);
     this.clearWindowedPanels();
+    // The LinkedIn, Reddit and Meta figures belong to the old window too (#7412): drop them, so the
+    // selected panel shows its loading state instead of the old figures under the new button.
+    this.linkedInSub?.unsubscribe();
+    this.redditSub?.unsubscribe();
+    this.metaSub?.unsubscribe();
+    this.linkedInData.set(null);
+    this.redditData.set(null);
+    this.metaData.set(null);
     this.fetchData();
     if (this.selectedPlatform() === 'linkedin') {
       this.fetchLinkedInData();
@@ -541,10 +549,6 @@ export class MonitoringTabComponent implements OnInit {
       this.fetchReportBackedData();
     } else if (this.selectedPlatform() === 'hubspot') {
       this.fetchHubSpotData();
-    } else {
-      this.linkedInData.set(null);
-      this.redditData.set(null);
-      this.metaData.set(null);
     }
   }
 

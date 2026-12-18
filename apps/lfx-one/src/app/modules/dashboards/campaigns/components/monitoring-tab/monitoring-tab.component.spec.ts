@@ -1906,6 +1906,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('microsoft-campaign-row-0')).not.toContain('$');
       expect(text('microsoft-campaign-row-0')).toContain('100.00');
       expect(text('microsoft-currency-note')).toBe("Spend and budgets are in the ad account's own currency.");
+      expect([text('microsoft-campaign-cpc'), text('microsoft-campaign-cpm')]).toEqual(['—', '—']);
     });
 
     it('prints spend and budgets in the currency campaign-service names, and drops the note', async () => {
@@ -1916,6 +1917,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('microsoft-kpi-strip')).toContain('€412.50');
       expect(text('microsoft-campaign-row-0')).toContain('€100.00');
       expect(text('microsoft-kpi-strip')).not.toContain('$');
+      expect([text('microsoft-campaign-cpc'), text('microsoft-campaign-cpm')]).toEqual(['€0.68', '€7.93']);
       expect(el('microsoft-currency-note')).toBeNull();
     });
 
@@ -1949,12 +1951,18 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
   describe('date-range change', () => {
     it('shows the range buttons on a non-Google panel and re-reads that panel with the picked window (#7412)', async () => {
       await setup(allConnected);
+      service['getMetaMonitorData'].mockReturnValue(of({ campaigns: [], accountTotals: null, actionItems: [] }));
       select('meta');
+      expect(el('meta-loading')).toBeNull();
 
+      service['getMetaMonitorData'].mockReturnValue(new Subject<unknown>());
       (el('monitoring-range-7') as HTMLButtonElement).click();
       fixture.detectChanges();
 
       expect(service['getMetaMonitorData'].mock.lastCall?.[2]).toBe(7);
+      expect(el('monitoring-range-7')?.getAttribute('aria-pressed')).toBe('true');
+      // The old window's figures are not left under the new button while its read is in flight.
+      expect(el('meta-loading')).not.toBeNull();
     });
 
     it.each([
@@ -2515,6 +2523,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('linkedin-campaign-row-0')).not.toContain('$');
       expect(text('linkedin-currency-note')).toBe('The ad account did not report its currency, so amounts are shown without a currency symbol.');
       expect(text('linkedin-currency-note')).not.toContain('own currency');
+      expect([text('linkedin-campaign-cpc'), text('linkedin-campaign-cpm')]).toEqual(['—', '—']);
       const linkedInRow = text('linkedin-campaign-row-0');
       expect(linkedInRow).toContain('KubeCon NA 2026');
       expect(linkedInRow).toContain('NA | KubeCon NA 2026 | Awareness');
@@ -2565,6 +2574,8 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('linkedin');
 
       expect(text('linkedin-kpi-spend')).toBe('€413');
+      // Spend is in whole units, but CPC and CPM keep their cents.
+      expect([text('linkedin-campaign-cpc'), text('linkedin-campaign-cpm')]).toEqual(['€0.68', '€7.93']);
       expect(text('linkedin-campaign-row-0')).toContain('€1,000');
       expect(text('linkedin-campaign-row-0')).not.toContain('$');
       expect(el('linkedin-currency-note')).toBeNull();
@@ -2609,6 +2620,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('linkedin');
 
       expect(text('linkedin-kpi-spend')).toBe('$413');
+      expect([text('linkedin-campaign-cpc'), text('linkedin-campaign-cpm')]).toEqual(['$0.68', '$7.93']);
       expect(text('linkedin-campaign-row-0')).toContain('$1,000');
       expect(el('linkedin-currency-note')).toBeNull();
     });

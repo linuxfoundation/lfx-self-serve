@@ -9062,6 +9062,12 @@ export interface MonitorCellView {
   className: string;
 }
 
+/** The CPC and CPM cells of one row on the shared ad-platform Monitor panel (LinkedIn, Reddit, Meta, Microsoft Ads, X). */
+export interface CampaignMonitorCostRateCells {
+  cpc: MonitorCellView;
+  cpm: MonitorCellView;
+}
+
 /** An ad-platform panel's KPI tiles (LinkedIn, Reddit, Meta, Microsoft Ads, X). */
 export interface AccountMonitorKpisView {
   impressions: string;
@@ -9111,8 +9117,8 @@ export interface AccountMonitorCampaignRowView {
   clicks: MonitorCellView;
   ctr: MonitorCellView;
   /** Cost per click and per thousand impressions (`campaignMonitorCostRates`); a dash when not computable. */
-  cpc: MonitorCellView;
-  cpm: MonitorCellView;
+  cpc: CampaignMonitorCostRateCells['cpc'];
+  cpm: CampaignMonitorCostRateCells['cpm'];
   conversions: MonitorCellView;
   /** LinkedIn only: the creative count, or "Not read". Null on every other platform. */
   creatives: MonitorCellView | null;

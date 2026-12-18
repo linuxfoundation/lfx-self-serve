@@ -98,6 +98,7 @@
       <button
         type="button"
         (click)="setDateRange(days)"
+        [attr.aria-pressed]="selectedDays() === days"
         [class]="
           selectedDays() === days
             ? 'rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white'
@@ -945,8 +946,10 @@
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Impr.</th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Clicks</th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">CTR</th>
-                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500"><abbr title="Cost per click">CPC</abbr></th>
-                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500"><abbr title="Cost per 1,000 impressions">CPM</abbr></th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">CPC<span class="sr-only"> (cost per click)</span></th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">
+                  CPM<span class="sr-only"> (cost per 1,000 impressions)</span>
+                </th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
                 @if (panel === 'linkedin') {
                   <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Creatives</th>

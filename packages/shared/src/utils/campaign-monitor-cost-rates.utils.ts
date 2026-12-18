@@ -1,13 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { MonitorCellView } from '../interfaces/campaign.interface';
-
-/** The CPC and CPM cells of one row on the shared ad-platform Monitor panel (LinkedIn, Reddit, Meta, Microsoft Ads, X). */
-export interface CampaignMonitorCostRateCells {
-  cpc: MonitorCellView;
-  cpm: MonitorCellView;
-}
+import type { CampaignMonitorCostRateCells, MonitorCellView } from '../interfaces/campaign.interface';
 
 const DASH: MonitorCellView = { text: '—', className: 'text-gray-500' };
 
