@@ -103,6 +103,18 @@ export class CdpPeopleController {
     }
   }
 
+  public async getGovernanceRoles(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_cdp_governance_roles';
+    try {
+      const cdpId = cdpOverviewCompanyOf(res).cdpId;
+      const startTime = logger.startOperation(req, operation);
+      const result = await loadedCdpRead(req, operation, () => this.seats.getGovernanceRoles(cdpId));
+      sendCdpRead(req, res, operation, startTime, result, () => ({}));
+    } catch (error) {
+      next(error);
+    }
+  }
+
   // GET /api/orgs/{CDP id}/lens/people/board-members
   public async getBoardMembers(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'get_cdp_people_board_members';

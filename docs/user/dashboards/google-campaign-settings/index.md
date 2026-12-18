@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -149,6 +149,23 @@ On a Display campaign, a **Placement exclusions** box appears below **More demog
 
 The exclusions cover the whole campaign. If you switch to another campaign type, the box disappears and a notice says the websites you entered will not be sent. They are kept, so switching back to Display restores them.
 
+## Optimized targeting (Display only)
+
+On a Display campaign, an **Optimized targeting** box appears below the placement exclusions. It is off by default, and the campaign is created as before: Google shows the ads only to the audiences you picked. Tick **Let Google widen the audience (optimized targeting)** to let Google also show them to other people it expects to convert. The setting applies to every Display ad group. If you switch to another campaign type, the box disappears and the setting is not sent.
+
+## Display ad copy Google refuses
+
+Google refuses some Display ad text under its editorial policy, and LFX One checks the headlines, long headline, descriptions and business name before you create the campaign. If a line breaks a rule, a message under the creative names the field, such as "Display headline 2", and **Create Campaign** stays unavailable until you change it. With named Display ad groups, the message names the ad group too. The rules:
+
+- No emoji, in any field, including the business name.
+- No exclamation mark in a headline or the long headline. A description may have one.
+- No bullet points (•, ►) and no words wrapped in asterisks for emphasis, such as `*free*`. `5* hotel` and a trailing `*` are fine.
+- No punctuation or symbol repeated back to back, such as `!!`, `??` or `$$`, and no `..` or `....`. An ellipsis (`...`) is fine.
+- No letters separated by periods, such as `F.L.O.W.E.R.S.` Abbreviations such as `U.S.A.` are fine.
+- No words in capitals for emphasis: an all-capitals word of six letters or more, a longer line written entirely in capitals such as `JOIN US AT THE BIG EVENT`, or alternating case such as `FlOwErS`. Acronyms of five letters or fewer, such as CNCF or OSPO, and project names written in capitals, such as CHAOSS or SPIFFE, are fine.
+
+The business name is a brand name, so only the emoji rule applies to it.
+
 ## Display bidding
 
 A Display campaign can bid with **Maximize Clicks**, **Maximize Conversions** (the default), **Target CPA**, **Maximize Conversion Value** or **Target ROAS**. Target CPA needs a **Target CPA** in the account currency, and Maximize Conversions takes one optionally. Manual CPC is not offered on Display.
@@ -294,6 +311,8 @@ Paste one `https://` image link per line, or pick or upload images from the brie
 
 An image you upload into a logo field, such as **Business logo** here or a logo field on a Performance Max, Demand Gen or Display ad, is kept in the brief's image library as a logo. An image you upload into any other image field is kept as an ad image. An image you upload in the **Upload images** box is kept as a logo when its file name contains "logo" (for example `cncf-logo.png`), and as an ad image otherwise, so name your logo files that way. An image keeps the first of these it was stored as: uploading the same image again into the other kind of field does not change it. **Use suggested images** suggests a logo only for logo fields, never for an ad image field on any platform, and never suggests an ad image as a logo. It fills a Google logo field only with an image kept as a logo: if the library has none, the field stays empty for you to add or upload a logo there yourself, and the image coverage list shows a logo slot that needs a logo as **Missing** rather than **Covered**, unless you have already filled it in the form. This is rolling out: until it reaches your LFX One, uploads are not yet kept as logos and a logo can still be suggested for an ad image field. Until then, and for an image added to the library some other way or uploaded before logos were kept apart, a message tells you when your logo went into an ad image field.
 
+When you upload an image into any Google image field, here or on a Performance Max, Demand Gen or Display ad, and it is not the shape that field takes, you are offered a crop instead of the upload. Google Ads has no 16:9 shape, for example, so a 1920 x 1080 image needs one. The crop keeps the centre of the image and shows a preview of each shape you can choose: 1.91:1, 1:1 or 4:5, for each image field of that ad that takes one of those shapes and still has room, with the size in pixels the cropped image will be. A logo is cropped only into a logo field, and an ad image only into an ad image field. Choose one and select **Crop and upload**, and the cropped image is uploaded to the brief's image library and added to the field you chose, which may be a different field of the same ad. Select **Cancel** to upload nothing. While a crop is open, **Create Campaign** waits for you to crop and upload the image or cancel it. If the image is too small for every shape on offer, a message gives the smallest size each one takes, and nothing is uploaded. No image is cropped to 9:16 or 4:1: for a 9:16 or 4:1 field, upload an image made for that shape.
+
 Each image's size and shape are checked before anything is created. The images, logo and business name are then added to the campaign after it is created, all together or not at all. They are added before the campaign's ads, so if Google Ads refuses them, the campaign has already been created without them and without its ads and keywords. Finish it in Google Ads, or create it again here with images, a logo and a business name Google Ads accepts. That is why the images and logo are never filled in from the brief: they are sent only when you add them. The business name is filled in from the brief, as on the other campaign types, when it fits in 25 characters (see [Copy, dates and budget filled in from the brief](#copy-dates-and-budget-filled-in-from-the-brief)).
 
 ## Google targeting in the brief
@@ -407,6 +426,10 @@ If a search theme would be refused, a message appears under the box and **Create
 
 If LFX can't confirm that search themes can be sent, for example while that check is still running or after it fails, the box is hidden and a notice says how many search themes will not be sent. When the check failed, select **Retry** to check again. This notice does not hold **Create Campaign**: a campaign created before the check succeeds is created without the search themes.
 
+## Performance Max final URL expansion
+
+A Performance Max campaign sends people to the campaign's landing page by default. A **Final URL expansion** box appears below the search themes when Performance Max is the campaign type. It is off by default, and the campaign is created as before. Tick **Let Google choose the landing page (final URL expansion)** to let Google send people to other pages of the same site when it expects a better result. If you switch to another campaign type, the box disappears and the setting is not sent.
+
 ## Performance Max audience signal
 
 An audience signal tells Google which people are likely to convert, using one Google Ads Audience the account already has, such as an Audience built from your customer lists or website visitors. Like a search theme, it is a hint, not targeting: Google may still show the ads to other people. The Audience itself is built in Google Ads. The **Google Audience Signal** section appears below the search themes when Performance Max is the campaign type, and only for the LF marketing team, because every foundation shares one Google Ads account.
@@ -511,7 +534,7 @@ While the campaign is split, the single Display ad you entered is kept but not s
 
 ## Audiences (Display)
 
-A Display ad group can target existing audiences from the Google Ads account: user lists, custom audiences, custom affinity segments and interests (Google's affinity and in-market categories). The audiences picked for an ad group are its targeting. Google Ads may still show its ads to people beyond them: optimized targeting is left at Google's default, which can widen reach. The audiences themselves are built in Google Ads; here you pick ones the account already has. The campaign can also exclude user lists. Only the LF marketing team sees these pickers, because every foundation shares one Google Ads account.
+A Display ad group can target existing audiences from the Google Ads account: user lists, custom audiences, custom affinity segments and interests (Google's affinity and in-market categories). The audiences picked for an ad group are its targeting. Optimized targeting is off unless you tick it (see Optimized targeting above), so Google Ads shows the ads only to these audiences; ticked, Google may also reach people beyond them. The audiences themselves are built in Google Ads; here you pick ones the account already has. The campaign can also exclude user lists. Only the LF marketing team sees these pickers, because every foundation shares one Google Ads account.
 
 - In the **Display Creative** section, the campaign's single ad group has four pickers: **User lists**, **Custom audiences**, **Custom affinity segments** and **Interests**. When the campaign is split into named ad groups, each ad group has its own four pickers instead.
 - **Excluded user lists** keeps the campaign's ads away from people on those lists. It covers the whole campaign, every ad group included, whether or not the campaign is split. A user list cannot be both targeted and excluded.

@@ -2573,6 +2573,9 @@ export interface CampaignImplementationDraft {
   googleAdditionalSearchAds?: CampaignSearchAd[];
   /** The Search partners toggle as the operator left it, held on the same rule as the ads above. */
   googleSearchPartners?: boolean;
+  /** The Display optimized targeting and Performance Max final URL expansion toggles (#7421), held on the same rule. */
+  googleDisplayOptimizedTargeting?: boolean;
+  googlePerformanceMaxFinalUrlExpansion?: boolean;
   /**
    * The create-time negative keywords as TYPED — the editor's raw text, one keyword per line — and
    * the one match type they are all sent with. Raw so a reopened draft shows the line a refusal
@@ -6543,7 +6546,54 @@ export interface GoogleCreativeImageSlotView {
   uploading: boolean;
   /** A failed upload into this slot, or `''`. */
   error: string;
+  /** The slot's own shape, which an uploaded file is measured against before it goes up (#7459). */
+  shape: GoogleCreativeImageShape;
+  /**
+   * The slots of this channel that a file which misfits this one may be cropped into (#7459): see
+   * `googleCreativeCropTargets`. Empty when no crop is offered here.
+   */
+  cropTargets: GoogleCreativeCropTarget[];
 }
+
+/** One Google image slot a misfit upload may be cropped into (#7459). `key` is the Implement tab's `<request key>.<control>`. */
+export interface GoogleCreativeCropTarget {
+  key: string;
+  label: string;
+  shape: GoogleCreativeImageShape;
+}
+
+/** A crop rectangle in source pixels, whole numbers, inside the source. */
+export interface GoogleCreativeCropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** One crop the operator may choose for a misfit upload: the slot it goes into and the centred rectangle kept. */
+export interface GoogleCreativeCropOption {
+  target: GoogleCreativeCropTarget;
+  rect: GoogleCreativeCropRect;
+  /** The target's ratio as an operator reads it, e.g. `1.91:1`. */
+  ratio: string;
+}
+
+/** A crop as the slot offers it: the option, with a small preview of what it keeps as a data URL. */
+export interface GoogleCreativeCropChoice extends GoogleCreativeCropOption {
+  preview: string;
+}
+
+/** A cropped image ready to upload into `slotKey`, which may be another slot of the channel than the one it was chosen in (#7459). */
+export interface GoogleCreativeCropUpload {
+  slotKey: string;
+  file: File;
+}
+
+/**
+ * What to do with a file chosen for a Google image slot, by its pixel size (#7459): upload it as it
+ * is, offer the centred crops that would fit, or refuse it as too small for any of them.
+ */
+export type GoogleCreativeCropPlan = { kind: 'fits' } | { kind: 'crop'; options: GoogleCreativeCropOption[] } | { kind: 'tooSmall'; message: string };
 
 /** The Implement tab's read of the brief's creative-asset library, for the Google image slots. */
 export interface CreativeAssetLibraryState {
@@ -6946,6 +6996,9 @@ export interface GooglePerformanceMaxCreative {
   path1?: string;
   path2?: string;
 }
+
+/** A responsive display ad text field, in the words campaign-service's editorial-policy refusal uses (#7421, cs#842). */
+export type GoogleDisplayCopyField = 'headline' | 'long headline' | 'description' | 'business name';
 
 /**
  * The responsive display ad, typed to `googleAdsConfig.displayCreative`.
@@ -7958,6 +8011,18 @@ export interface CampaignCreateRequest {
    * `false` both mean Google Search only, as every create before this field.
    */
   searchPartners?: boolean;
+  /**
+   * Display only (campaign-service's `displayOptimizedTargeting`, lfx-v2-campaign-service#843): every Display ad group
+   * is created with Google's optimized targeting on, so Google may reach beyond the named audiences. Sent only when
+   * `true`; absent is today's behaviour (off). campaign-service refuses `true` on any other channel.
+   */
+  displayOptimizedTargeting?: boolean;
+  /**
+   * Performance Max only (campaign-service's `performanceMaxFinalUrlExpansion`, #843): the campaign opts in to final
+   * URL expansion, so Google may send people to other pages of the site. Sent only when `true`; absent keeps today's
+   * opt-out. campaign-service refuses `true` on any other channel.
+   */
+  performanceMaxFinalUrlExpansion?: boolean;
   /**
    * Campaign-level negative keywords created with the Search campaign (#4991): queries it must
    * never pay for. Search only, at most {@link MAX_NEGATIVE_KEYWORDS_PER_REQUEST}, each text on the

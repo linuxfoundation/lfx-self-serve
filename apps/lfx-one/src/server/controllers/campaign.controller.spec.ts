@@ -5033,6 +5033,8 @@ describe('CampaignController.createCampaign cutover', () => {
       negativeKeywords: [{ text: 'free tickets', matchType: 'Exact' }],
       sharedNegativeKeywordLists: ['customers/1234567890/sharedSets/11223344'],
       searchPartners: true,
+      displayOptimizedTargeting: true,
+      performanceMaxFinalUrlExpansion: true,
       excludedPlacements: ['spam.example'],
       displayAdGroups: [{ name: 'Retargeting', creative: { headlines: ['Join us this spring'] } }],
       searchAssets: { businessName: 'Example Foundation' },
@@ -5280,11 +5282,31 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(legacyCreate).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['displayOptimizedTargeting', 'performanceMaxFinalUrlExpansion'])(
+      'refuses %s true by name while the cutover is dark, so the legacy creator cannot drop it (#7421)',
+      async (field) => {
+        isServerFeatureEnabled.mockReturnValue(false);
+        legacyServes();
+
+        await controller.createCampaign(buildReq(googleBody({ [field]: true }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusalFrom().field).toBe(field);
+      }
+    );
+
     it('still serves searchPartners false on the legacy road, which asks for Google Search alone (#4991)', async () => {
       isServerFeatureEnabled.mockReturnValue(false);
       legacyServes();
 
-      await controller.createCampaign(buildReq(googleBody({ searchPartners: false }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      await controller.createCampaign(
+        buildReq(googleBody({ searchPartners: false, displayOptimizedTargeting: false, performanceMaxFinalUrlExpansion: false }), {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }),
+        res,
+        next
+      );
 
       expect(next).not.toHaveBeenCalled();
       expect(legacyCreate).toHaveBeenCalledTimes(1);
@@ -6921,6 +6943,24 @@ describe('CampaignController.createCampaign cutover', () => {
       );
       const fields = vi.mocked(next).mock.calls.map((call) => (call[0] as unknown as ServiceValidationError)?.validationErrors?.[0]?.field);
       expect(fields).not.toContain('searchPartners');
+    });
+
+    it('sends Display optimized targeting only when true on Display, and refuses it off Display (#7421)', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007421', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], displayOptimizedTargeting: true, performanceMaxFinalUrlExpansion: false }), {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }),
+        res,
+        next
+      );
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['displayOptimizedTargeting']).toBe(true);
+      expect(config).not.toHaveProperty('performanceMaxFinalUrlExpansion');
+
+      await controller.createCampaign(buildReq(googleBody({ displayOptimizedTargeting: true }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({ field: 'displayOptimizedTargeting', message: expect.stringContaining('only on Display campaigns') });
     });
 
     it.each([

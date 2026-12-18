@@ -226,7 +226,6 @@ export const rollUpFoundationsAndProjects = (organization: OrgLensRowOrganizatio
   statStrip: {
     foundations: { total: 1, breakdown: { Gold: 1 } },
     projects: { total: 1, leading: 0, contributing: 1, participating: 0, silent: 0 },
-    governanceRoles: { total: 0, boardMembers: 0, committeeMembers: 0 },
     meetingsThisWeek: { total: 0, board: 0, technical: 0, marketing: 0, workingGroup: 0, other: 0 },
   },
   rows: [

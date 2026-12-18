@@ -17,17 +17,17 @@
     }
   </header>
 
+  <lfx-foundations-stat-strip
+    [strip]="statStrip()"
+    [governanceOnly]="loading() || error()"
+    [membershipAvailable]="membershipAvailable()"
+    [openable]="openableTiles()"
+    [governance]="governanceState()"
+    (governanceRetry)="retryGovernance()"
+    (tileOpen)="openTilePanel($event)" />
+
   @if (loading()) {
     <div class="flex flex-col gap-4" data-testid="org-overview-foundations-and-projects-loading-skeleton">
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        @for (i of [1, 2, 3, 4]; track i) {
-          <div class="p-4 bg-white border border-gray-200 rounded-lg flex flex-col gap-2">
-            <p-skeleton width="2rem" height="2rem" borderRadius="9999px" />
-            <p-skeleton width="3rem" height="1.75rem" />
-            <p-skeleton width="80%" height="0.75rem" />
-          </div>
-        }
-      </div>
       <div class="flex flex-col gap-2 bg-white border border-gray-200 rounded-lg p-4">
         @for (i of [1, 2, 3, 4, 5, 6]; track i) {
           <p-skeleton width="100%" height="3rem" />
@@ -46,18 +46,16 @@
       </button>
     </div>
   } @else {
-    <lfx-foundations-stat-strip
-      [strip]="statStrip()"
-      [membershipAvailable]="membershipAvailable()"
-      [openable]="openableTiles()"
-      [governance]="governanceState()"
-      (tileOpen)="openTilePanel($event)" />
-
     @if (isEmpty()) {
       <p class="italic text-gray-500 text-sm" data-testid="org-overview-foundations-and-projects-empty">No foundations or projects yet.</p>
     } @else {
       <div class="bg-white border border-gray-200 rounded-lg overflow-hidden" data-testid="org-overview-foundations-and-projects-table">
         <table class="w-full text-sm">
+          @if (employeeView()) {
+            <caption class="px-4 py-2 text-left text-xs text-gray-600" data-testid="org-overview-foundations-and-projects-employee-note">
+              Board Member and Committee Member show Yes or No for each active foundation’s own committees, excluding subprojects.
+            </caption>
+          }
           <thead class="bg-gray-50">
             <tr class="text-left text-xs uppercase tracking-wide text-gray-500 border-b border-gray-200">
               <th class="px-4 py-2 font-medium">Foundation</th>

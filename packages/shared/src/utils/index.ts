@@ -287,6 +287,7 @@ export * from './campaign-hubspot-event-match.utils';
 export * from './campaign-hubspot-utm.utils';
 export * from './campaign-ad-copy.utils';
 export * from './campaign-google-creative.utils';
+export * from './campaign-google-image-crop.utils';
 export * from './campaign-google-demand-gen-video.utils';
 export * from './campaign-google-demand-gen-ad-groups.utils';
 export * from './campaign-google-demand-gen-audience.utils';
