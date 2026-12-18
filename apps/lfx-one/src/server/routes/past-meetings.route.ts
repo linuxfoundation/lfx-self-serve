@@ -75,6 +75,9 @@ router.delete('/:uid/summary/:summaryUid', (req, res, next) => pastMeetingContro
 // Past meeting attachment routes
 router.get('/:uid/attachments', (req, res, next) => pastMeetingController.getPastMeetingAttachments(req, res, next));
 
+// Files emailed to a governing board's mailing lists for this past meeting (read-only)
+router.get('/:uid/mailing-list-materials', (req, res, next) => pastMeetingController.getPastMeetingMailingListMaterials(req, res, next));
+
 router.post('/:uid/attachments', (req, res, next) => pastMeetingController.createPastMeetingAttachment(req, res, next));
 
 router.post('/:uid/attachments/upload', uploadBodyParser, (req, res, next) => pastMeetingController.uploadPastMeetingAttachment(req, res, next));

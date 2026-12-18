@@ -6,6 +6,7 @@ import { Component, computed, DestroyRef, inject, PLATFORM_ID, Signal, signal, v
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AttendanceReconciliationDrawerComponent } from '@app/modules/meetings/components/attendance-reconciliation-drawer/attendance-reconciliation-drawer.component';
+import { MailingListMaterialsComponent } from '@app/modules/meetings/components/mailing-list-materials/mailing-list-materials.component';
 import { MeetingMaterialsDrawerComponent } from '@app/modules/meetings/components/meeting-materials-drawer/meeting-materials-drawer.component';
 import { MeetingOrganizerComponent } from '@app/modules/meetings/components/meeting-organizer/meeting-organizer.component';
 import { MeetingSummaryModalComponent } from '@app/modules/meetings/components/meeting-summary-modal/meeting-summary-modal.component';
@@ -74,6 +75,7 @@ import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, filte
     TableComponent,
     AvatarComponent,
     TooltipModule,
+    MailingListMaterialsComponent,
     MeetingMaterialsDrawerComponent,
     MeetingOrganizerComponent,
     AttendanceReconciliationDrawerComponent,
