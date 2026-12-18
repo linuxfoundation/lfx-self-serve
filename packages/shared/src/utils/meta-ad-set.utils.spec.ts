@@ -5,8 +5,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   META_AD_CREATIVE_NOT_REPORTED,
+  META_AD_NO_ACTION_REASON,
+  META_AD_RESUME_ELSEWHERE_REASON,
   META_AD_SET_CHANGE_BLOCKED_CAMPAIGN_STATE_REASON,
+  META_AD_SET_CLEAR_RECORD_LABEL,
   META_AD_SET_NO_ACTION_REASON,
+  META_AD_SET_RECORD_PAUSE_LABEL,
   META_AD_SET_RESUME_BLOCKED_DEGRADED_REASON,
   META_AD_SET_RESUME_ELSEWHERE_REASON,
 } from '../constants/campaign-optimize.constants';
@@ -170,7 +174,7 @@ describe('toMetaAdDisplayRow', () => {
   });
 
   it('maps a listed ad, converting spend from micros and hiding a redundant effective status', () => {
-    expect(toMetaAdDisplayRow(ad())).toEqual({
+    expect(toMetaAdDisplayRow(ad(), true, TOGGLEABLE)).toEqual({
       id: '999',
       name: 'Leads — Image A',
       listed: true,
@@ -181,19 +185,56 @@ describe('toMetaAdDisplayRow', () => {
       clicks: 21,
       ctr: 0.0228,
       spend: 6.17,
+      action: 'PAUSED',
+      actionLabel: 'Pause',
+      noActionReason: '',
+      recordAction: null,
+      recordActionLabel: '',
+      actionBlockedReason: '',
+      recordActionBlockedReason: '',
+      deliberatelyPaused: false,
     });
   });
 
   it('shows an effective status that differs, and falls back to the creative id', () => {
-    const row = toMetaAdDisplayRow(ad({ effective_status: 'ADSET_PAUSED', creative_name: undefined }));
+    const row = toMetaAdDisplayRow(ad({ effective_status: 'ADSET_PAUSED', creative_name: undefined }), true, TOGGLEABLE);
 
     expect(row).toMatchObject({ effectiveStatus: 'ADSET_PAUSED', creative: '777' });
   });
 
   it('describes an unlisted ad by its id alone and keeps its counters', () => {
-    const row = toMetaAdDisplayRow({ id: '888', listed: false, impressions: 10, clicks: 1, cost_micros: 0, ctr: 0.1 });
+    const row = toMetaAdDisplayRow({ id: '888', listed: false, impressions: 10, clicks: 1, cost_micros: 0, ctr: 0.1 }, true, TOGGLEABLE);
 
     expect(row).toMatchObject({ name: '888', listed: false, status: null, effectiveStatus: null, creative: META_AD_CREATIVE_NOT_REPORTED, spend: 0 });
+    expect(row).toMatchObject({ action: null, noActionReason: META_AD_NO_ACTION_REASON });
+  });
+
+  it('resumes a paused ad only in the ad set created here, and says where to resume any other', () => {
+    expect(toMetaAdDisplayRow(ad({ status: 'PAUSED' }), true, TOGGLEABLE)).toMatchObject({ action: 'ACTIVE', actionLabel: 'Resume', noActionReason: '' });
+    expect(toMetaAdDisplayRow(ad({ status: 'PAUSED' }), false, TOGGLEABLE)).toMatchObject({ action: null, noActionReason: META_AD_RESUME_ELSEWHERE_REASON });
+    // A pause is allowed on any of the campaign's ads.
+    expect(toMetaAdDisplayRow(ad(), false, TOGGLEABLE)).toMatchObject({ action: 'PAUSED' });
+  });
+
+  it('offers the record actions only on ads of the created ad set, from an explicit deliberately_paused', () => {
+    expect(toMetaAdDisplayRow(ad({ status: 'PAUSED', deliberately_paused: false }), true, TOGGLEABLE)).toMatchObject({
+      recordAction: 'PAUSED',
+      recordActionLabel: META_AD_SET_RECORD_PAUSE_LABEL,
+    });
+    expect(toMetaAdDisplayRow(ad({ deliberately_paused: true }), true, TOGGLEABLE)).toMatchObject({
+      recordAction: 'ACTIVE',
+      recordActionLabel: META_AD_SET_CLEAR_RECORD_LABEL,
+      deliberatelyPaused: true,
+    });
+    expect(toMetaAdDisplayRow(ad({ status: 'PAUSED' }), true, TOGGLEABLE).recordAction).toBeNull();
+    expect(toMetaAdDisplayRow(ad({ status: 'PAUSED', deliberately_paused: false }), false, TOGGLEABLE).recordAction).toBeNull();
+  });
+
+  it("blocks a direction the campaign's state refuses, keeping the action visible with the reason", () => {
+    const degraded = metaAdSetCampaignEligibility('created_degraded');
+
+    expect(toMetaAdDisplayRow(ad(), true, degraded).actionBlockedReason).toBe('');
+    expect(toMetaAdDisplayRow(ad({ status: 'PAUSED' }), true, degraded).actionBlockedReason).toBe(META_AD_SET_RESUME_BLOCKED_DEGRADED_REASON);
   });
 
   it('never turns a counter that is not a finite number into 0', () => {
@@ -202,7 +243,7 @@ describe('toMetaAdDisplayRow', () => {
     raw.impressions = null;
     // @ts-expect-error -- a string off the unvalidated wire
     raw.clicks = '3';
-    const row = toMetaAdDisplayRow(raw);
+    const row = toMetaAdDisplayRow(raw, true, TOGGLEABLE);
 
     expect(row).toMatchObject({ impressions: null, clicks: null, spend: null, ctr: 0.0228 });
   });
