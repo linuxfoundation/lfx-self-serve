@@ -12,6 +12,8 @@ import {
   CommitteeEngagementResponse,
   CommitteeEngagementWindow,
   CommitteeInvite,
+  CommitteeInviteAccountReconcileRequest,
+  CommitteeInviteAccountReconcileResponse,
   CommitteeJoinApplication,
   CommitteeMember,
   CommitteeMemberAccountLookupResponse,
@@ -35,7 +37,11 @@ import {
   UpdateDocumentRequest,
   UserSearchResult,
 } from '@lfx-one/shared/interfaces';
-import { COMMITTEE_DETAIL_CACHE_TTL_MS, COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS } from '@lfx-one/shared/constants';
+import {
+  COMMITTEE_DETAIL_CACHE_TTL_MS,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS,
+  COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS,
+} from '@lfx-one/shared/constants';
 import { catchError, map, Observable, of, shareReplay, take, tap, throwError, timeout } from 'rxjs';
 import { PendingActionsService } from './pending-actions.service';
 import { UploadQueueService } from './upload-queue.service';
@@ -325,6 +331,29 @@ export class CommitteeService {
   /** Creates a single committee invite. Bulk invite fans this out one call per email. */
   public createCommitteeInvite(committeeId: string, data: CreateCommitteeInviteRequest): Observable<CommitteeInvite> {
     return this.http.post<CommitteeInvite>(`/api/committees/${committeeId}/invites`, data).pipe(take(1));
+  }
+
+  /**
+   * After a direct add, asks the server to revoke this group's pending invites that belong to the same LF
+   * account as an added member under another verified email (#7277). The emails go in the POST body. Any
+   * failure (403, 429, directory or query outage), or an answer slower than
+   * `COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS`, resolves `null` so the dialog can warn and still close.
+   */
+  public reconcileAccountInvites(
+    committeeId: string,
+    body: CommitteeInviteAccountReconcileRequest
+  ): Observable<CommitteeInviteAccountReconcileResponse | null> {
+    return this.http.post<CommitteeInviteAccountReconcileResponse>(`/api/committees/${encodeURIComponent(committeeId)}/invites/account-reconcile`, body).pipe(
+      take(1),
+      timeout(COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS),
+      catchError((error: unknown) => {
+        // Status and code only — never the addresses, which the console override ships to CloudWatch.
+        const status = error instanceof HttpErrorResponse ? error.status : undefined;
+        const code = error instanceof HttpErrorResponse ? error.error?.code : undefined;
+        console.error('Error reconciling pending invites:', { status, code });
+        return of(null);
+      })
+    );
   }
 
   /** Revokes a pending committee invite. */

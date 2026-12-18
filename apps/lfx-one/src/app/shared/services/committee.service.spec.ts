@@ -3,7 +3,11 @@
 
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { COMMITTEE_DETAIL_CACHE_TTL_MS, COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS } from '@lfx-one/shared/constants';
+import {
+  COMMITTEE_DETAIL_CACHE_TTL_MS,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS,
+  COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS,
+} from '@lfx-one/shared/constants';
 import type { Committee, CommitteeMember } from '@lfx-one/shared/interfaces';
 import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -315,6 +319,67 @@ describe('CommitteeService.lookupMemberAccount (#7229)', () => {
     vi.advanceTimersByTime(1);
     expect(received).toBeNull();
     expect(JSON.stringify(consoleError.mock.calls)).not.toContain(EMAIL);
+  });
+});
+
+describe('CommitteeService.reconcileAccountInvites (#7277)', () => {
+  const UID = '7cad5a8d-19d0-41a4-81a6-043453daf9ee';
+  const BODY = { member_emails: ['ada@acme-motors.example'], invite_uids: ['b0000000-0000-0000-0000-000000000002'] };
+  const COUNTS = { revoked: 1, unresolved: 0, failed: 0 };
+
+  let service: CommitteeService;
+  let http: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    http = { get: vi.fn(), post: vi.fn(() => of(COUNTS)) };
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
+    service = TestBed.inject(CommitteeService);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  it('posts the lists in the body, never the URL, and passes the counts through', () => {
+    let received: unknown;
+    service.reconcileAccountInvites(UID, BODY).subscribe((value) => (received = value));
+
+    expect(http.post).toHaveBeenCalledWith(`/api/committees/${UID}/invites/account-reconcile`, BODY);
+    expect(http.post.mock.calls[0][0]).not.toContain('acme-motors');
+    expect(received).toEqual(COUNTS);
+  });
+
+  it.each([
+    [403, 'AUTHORIZATION_REQUIRED'],
+    [429, 'RATE_LIMITED'],
+    [502, 'BAD_GATEWAY'],
+  ])('degrades a %s to null and logs only the status and code', (status, code) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    http.post.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status, error: { code }, url: `/api/committees/${UID}/invites/account-reconcile` }))
+    );
+    let received: unknown = 'unset';
+    service.reconcileAccountInvites(UID, BODY).subscribe((value) => (received = value));
+
+    expect(received).toBeNull();
+    expect(consoleError).toHaveBeenCalledWith('Error reconciling pending invites:', { status, code });
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain('acme-motors');
+  });
+
+  it('gives up once the budget is spent, resolving null', () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    http.post.mockReturnValueOnce(NEVER);
+    let received: unknown = 'unset';
+    service.reconcileAccountInvites(UID, BODY).subscribe((value) => (received = value));
+
+    vi.advanceTimersByTime(COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS - 1);
+    expect(received).toBe('unset');
+
+    vi.advanceTimersByTime(1);
+    expect(received).toBeNull();
   });
 });
 
