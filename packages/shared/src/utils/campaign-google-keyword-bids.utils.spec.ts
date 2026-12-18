@@ -21,6 +21,18 @@ describe('googleKeywordBidRows', () => {
   });
 });
 
+describe('googleKeywordBidKey', () => {
+  // campaign-service keys a duplicate on Go's TrimSpace and textfold.Key, not JS trim and toLowerCase.
+  it.each<[string, string, string, boolean]>([
+    ['final and medial sigma fold together', 'οσ', 'ος', true],
+    ['U+0085 is trimmed as Go trims it', '\u0085kubecon', 'kubecon', true],
+    ['U+FEFF is kept as Go keeps it', '\ufeffkubecon', 'kubecon', false],
+    ['dotted capital I stays apart from i', '\u0130', 'i', false],
+  ])('%s', (_name, a, b, same) => {
+    expect(googleKeywordBidKey(a, 'Exact') === googleKeywordBidKey(b, 'EXACT')).toBe(same);
+  });
+});
+
 describe('googleKeywordBidsInputError', () => {
   const key = googleKeywordBidKey('kubecon', 'Exact');
   it.each([
@@ -55,6 +67,13 @@ describe('googleKeywordBidsRefusal', () => {
     ['no bids, any strategy', [wire('a')], 'maximize-conversions', null],
     ['bid under manual-cpc', [wire('a', 2)], 'manual-cpc', null],
     ['bid under the blank (manual-cpc) default', [wire('a', 2)], undefined, null],
+    ['bid under a padded, upper-cased manual-cpc', [wire('a', 2)], ' MANUAL-CPC ', null],
+    [
+      'duplicates folding to one key with different bids',
+      [wire('οσ', 2), wire('ος')],
+      'manual-cpc',
+      'Keyword "ος" (EXACT) is listed twice with different bids; keep one.',
+    ],
     [
       'bid under an automated strategy',
       [wire('a', 2)],

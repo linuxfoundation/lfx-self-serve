@@ -14695,8 +14695,7 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => {
       if (!this.googleSearchAdsAvailable()) return null;
       void this.campaignFormRevision();
-      const form = this.campaignForm.getRawValue();
-      const lines = (kind === 'headline' ? form.headlines : form.descriptions) as string[];
+      const lines = this.googleSentCopyLines(kind === 'headline' ? 'headlines' : 'descriptions');
       const pins = kind === 'headline' ? this.googleHeadlinePins() : this.googleDescriptionPins();
       return googleRsaPinsRefusal(kind, lines, googleRsaPinsPayload(lines, pins));
     });
@@ -16132,12 +16131,20 @@ export class ImplementationTabComponent implements OnInit {
     const negatives = googleCreateNegativeKeywords(this.googleNegativeKeywordsText(), this.googleNegativeKeywordMatchType());
     if (negatives.length > 0) payload.negativeKeywords = negatives;
     // The first ad's pins (G11), each list only when a line is pinned.
-    const form = this.campaignForm.getRawValue();
-    const headlinePins = googleRsaPinsPayload(form.headlines as string[], this.googleHeadlinePins());
+    const headlinePins = googleRsaPinsPayload(this.googleSentCopyLines('headlines'), this.googleHeadlinePins());
     if (headlinePins.length > 0) payload.headlinePins = headlinePins;
-    const descriptionPins = googleRsaPinsPayload(form.descriptions as string[], this.googleDescriptionPins());
+    const descriptionPins = googleRsaPinsPayload(this.googleSentCopyLines('descriptions'), this.googleDescriptionPins());
     if (descriptionPins.length > 0) payload.descriptionPins = descriptionPins;
     return payload;
+  }
+
+  /**
+   * The first ad's lines as `buildCreateRequest` sends them, kept at their indexes so each still lines up
+   * with the pin beside it: a line the request drops (blank under `trim`, such as one made only of U+FEFF)
+   * is blanked here, so it is neither pinned nor judged by the pin check.
+   */
+  private googleSentCopyLines(field: 'headlines' | 'descriptions'): string[] {
+    return (this.campaignForm.getRawValue()[field] as string[]).map((line) => (line.trim() === '' ? '' : line));
   }
 
   private copySearchAd(ad: CampaignSearchAd): CampaignSearchAd {

@@ -8639,6 +8639,8 @@ export class CampaignController {
     }
     // The Display audiences (#5262) under their request key, whenever the builder would send a list.
     if (Object.keys(this.googleDisplayAudiences(body)).length > 0) sent[GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY] = true;
+    // A keyword's own bid (G8), whenever the cutover would send one: the keywords alone the legacy creator serves.
+    if (Array.isArray(body?.keywords) && body.keywords.some((k) => this.googleBidAmount(k?.cpcBid) !== undefined)) sent['keywords'] = true;
     // A raw value the normalizers drop but the cutover's own refusals name on the RAW body counts too: a
     // `demandGenDemographics` that is malformed or names user lists, and a split or ad list that is not a
     // list (`googleDemandGenAdGroupsRefusal`, `googleDemandGenAdsRefusal`, `googleDisplayAdGroupsRefusal`).

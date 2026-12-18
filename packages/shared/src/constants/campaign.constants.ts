@@ -7283,6 +7283,9 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'sharedNegativeKeywordLists', label: 'shared negative keyword lists' },
   // `false` asks for nothing (Google Search only), like an empty list: see `unservedGoogleCriteriaField`.
   { field: 'searchPartners', label: 'Search partners' },
+  // The first ad's pinned headlines and descriptions (G11, linuxfoundation/lfx-v2-campaign-service#872).
+  { field: 'headlinePins', label: 'pinned headlines' },
+  { field: 'descriptionPins', label: 'pinned descriptions' },
   // Display placement exclusions (#462), judged in `validateDisplayTargeting`.
   { field: 'excludedPlacements', label: 'placement exclusions' },
   // The bidding plan and the per-channel creative (#3568), judged by what the cutover's own
@@ -7313,6 +7316,9 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'searchAssets', label: 'Search images, logo and business name', normalized: true },
   // The Display audiences outside the named groups (#5262), counted when `googleDisplayAudiences` would send a list.
   { field: 'displayAudiences', label: 'Display audiences', normalized: true },
+  // Each keyword's own bid (G8, #872). The legacy creator reads `keywords` but not `cpcBid` in them, so
+  // the list counts only when a keyword carries a bid the cutover would send (`googleBidAmount`).
+  { field: 'keywords', label: 'keyword bids', normalized: true },
 ] as const satisfies readonly { field: keyof CampaignCreateRequest; label: string; normalized?: true }[];
 
 /**

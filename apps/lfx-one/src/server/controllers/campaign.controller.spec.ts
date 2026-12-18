@@ -5038,6 +5038,9 @@ describe('CampaignController.createCampaign cutover', () => {
       searchAssets: { businessName: 'Example Foundation' },
       // User interests alone, which need no global_marketing_ops (#5262).
       displayAudiences: { userInterests: ['customers/1234567890/userInterests/80001'] },
+      headlinePins: [{ text: 'Register today', pinnedField: 'HEADLINE_1' }],
+      descriptionPins: [{ text: 'Join us.', pinnedField: 'DESCRIPTION_1' }],
+      keywords: [{ term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '', cpcBid: 1.5 }],
     };
     const CASES = GOOGLE_CUTOVER_ONLY_CREATE_FIELDS.map(({ field, label }) => [field, label] as const);
 
@@ -5258,6 +5261,23 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(legacyCreate).not.toHaveBeenCalled();
       expect(refusalFrom().field).toBe(field);
+    });
+
+    it('still serves keywords without a bid on the legacy road, which reads keywords (G8)', async () => {
+      isServerFeatureEnabled.mockReturnValue(false);
+      legacyServes();
+
+      await controller.createCampaign(
+        buildReq(googleBody({ keywords: [{ term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '', cpcBid: 0 }] }), {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(legacyCreate).toHaveBeenCalledTimes(1);
     });
 
     it('still serves searchPartners false on the legacy road, which asks for Google Search alone (#4991)', async () => {

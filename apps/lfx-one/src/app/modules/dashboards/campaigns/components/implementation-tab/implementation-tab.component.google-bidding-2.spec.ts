@@ -288,5 +288,10 @@ describe('ImplementationTabComponent google bidding', () => {
     c['headlinesArray'].at(2).setValue('D');
     expect(c['googleHeadlinePinsError']()).toContain('Google fills every position');
     expect(c['canSubmit']()).toBe(false);
+
+    // A line the request drops (blank under trim) is neither pinned nor judged.
+    c['headlinesArray'].at(2).setValue('\ufeff');
+    expect(c['googleHeadlinePinsError']()).toBeNull();
+    expect(c['googleSearchAdsPayload']().headlinePins).toHaveLength(2);
   });
 });
