@@ -9,6 +9,7 @@ import type {
   CampaignBiddingPlatform,
   CampaignBiddingPlatformRule,
 } from '../interfaces/campaign.interface';
+import { linkedInCurrencyCode } from './campaign-linkedin-monitor.utils';
 
 /**
  * Create-time bidding (#3299): the client-side mirror of the checks campaign-service runs on a
@@ -90,12 +91,17 @@ export function campaignBiddingPayload(
  * The recorded `bidding_strategy` / `max_cpc_bid` of a campaign as one read-only line, or `''` when
  * neither is recorded. Values the contract does not define are ignored rather than echoed, because
  * they arrive from an index this app does not control.
+ *
+ * On LinkedIn the currency is named when the caller has read it (`currency`, the campaign's live
+ * `unit_cost_currency`; lfx-v2-campaign-service#825), and otherwise the line claims none: a bid set
+ * at create, or before #825, is USD, while one set since is the campaign's own currency. Every other
+ * platform bids "in the ad account currency".
  */
-export function campaignBiddingSummary(platform: string, biddingStrategy: unknown, maxCpcBid: unknown): string {
+export function campaignBiddingSummary(platform: string, biddingStrategy: unknown, maxCpcBid: unknown, currency?: unknown): string {
   const strategy = biddingStrategy === 'automatic' || biddingStrategy === 'manual' ? biddingStrategy : null;
   const bid = typeof maxCpcBid === 'number' && Number.isFinite(maxCpcBid) && maxCpcBid > 0 ? maxCpcBid : null;
-  const currency = platform === 'linkedin-ads' ? 'USD' : 'in the ad account currency';
-  const bidText = bid === null ? '' : `max CPC bid ${bid} ${currency}`;
+  const unit = platform === 'linkedin-ads' ? (linkedInCurrencyCode(currency) ?? '(currency not read)') : 'in the ad account currency';
+  const bidText = bid === null ? '' : `max CPC bid ${bid} ${unit}`;
   if (strategy === 'automatic') {
     return bidText === '' ? 'Bidding: automatic' : `Bidding: created automatic · ${bidText}`;
   }

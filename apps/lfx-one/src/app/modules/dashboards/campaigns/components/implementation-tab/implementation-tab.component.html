@@ -1576,6 +1576,22 @@
           }
         </div>
       }
+      <!-- Display optimized targeting (#7421, campaign-service #843): off sends nothing, as before. -->
+      @if (googleDisplayOptimizedTargetingAvailable()) {
+        <fieldset
+          class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
+          data-testid="implementation-google-display-optimized-targeting-section">
+          <legend class="float-left mb-1 text-xs font-medium text-gray-700">Optimized targeting</legend>
+          <p class="text-xs text-gray-500">
+            Off by default. On lets Google show the ads to people beyond the audiences you picked when it expects them to convert.
+          </p>
+          <lfx-ui-checkbox
+            label="Let Google widen the audience (optimized targeting)"
+            [checked]="googleDisplayOptimizedTargeting()"
+            (checkedChange)="onGoogleDisplayOptimizedTargetingChange($event)"
+            data-testid="implementation-google-display-optimized-targeting" />
+        </fieldset>
+      }
       @if (googleExcludedPlacementsHeldMessage(); as warning) {
         <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-excluded-placements-held">
           <i class="fa-light fa-triangle-exclamation mr-1.5" aria-hidden="true"></i>{{ warning }}
@@ -3667,6 +3683,8 @@
                       (pick)="onGoogleImagePick(slot.key, $event)"
                       (remove)="onGoogleImageRemove(slot.key, $event)"
                       (upload)="onGoogleImageUpload(slot.key, $event)"
+                      (cropUpload)="onGoogleImageUpload($event.slotKey, $event.file)"
+                      (cropPending)="onGoogleImageCropPending(slot.key, $event)"
                       (cancelUpload)="onGoogleImageUploadCancel()" />
                   }
                 </div>
@@ -4128,6 +4146,23 @@
       @if (googleSearchThemesWithheldWarning(); as warning) {
         <p class="text-xs text-amber-700" data-testid="implementation-google-search-themes-withheld">{{ warning }}</p>
       }
+      <!-- Performance Max final URL expansion (#7421, campaign-service #843): off keeps today's opt-out and sends nothing. -->
+      @if (googlePerformanceMaxFinalUrlExpansionAvailable()) {
+        <fieldset
+          class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
+          data-testid="implementation-google-pmax-final-url-expansion-section">
+          <legend class="float-left mb-1 text-xs font-medium text-gray-700">Final URL expansion</legend>
+          <p class="text-xs text-gray-500">
+            Off by default, so the ads send people to the campaign's landing page. On lets Google send them to other pages of the same site when it expects a
+            better result.
+          </p>
+          <lfx-ui-checkbox
+            label="Let Google choose the landing page (final URL expansion)"
+            [checked]="googlePerformanceMaxFinalUrlExpansion()"
+            (checkedChange)="onGooglePerformanceMaxFinalUrlExpansionChange($event)"
+            data-testid="implementation-google-pmax-final-url-expansion" />
+        </fieldset>
+      }
 
       <!--
         Google Ads: the Performance Max audience signal (#5262).
@@ -4220,6 +4255,10 @@
       -->
       @if (googleCreativeError()) {
         <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-creative-error">{{ googleCreativeError() }}</p>
+      }
+      <!-- Display copy Google's editorial policy refuses (#7421), held before Create as campaign-service refuses it (#842). -->
+      @if (googleDisplayCopyPolicyError(); as error) {
+        <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-display-copy-policy-error">{{ error }}</p>
       }
       @if (googleCreativeEmptyWarning()) {
         <!--

@@ -409,14 +409,6 @@ export const CAMPAIGN_EMAIL_CHANNEL_PLATFORM = 'hubspot';
 export const CAMPAIGN_EMAIL_CHANNEL_LABEL = 'HubSpot email';
 
 /**
- * Platforms whose metrics read reports cost in USD whatever the ad account bills in: LinkedIn, whose
- * Ad Analytics `costInUsd` campaign-service converts to micros. Every other platform reports the ad
- * account's own currency (Google Ads, Meta, Microsoft, Reddit's "microcurrency", X's
- * `billed_charge_local_micro`), which the read does not name.
- */
-export const CAMPAIGN_USD_COST_PLATFORMS: ReadonlySet<string> = new Set(['linkedin-ads']);
-
-/**
  * What the live Conversions counter says when campaign-service reports no total
  * (lfx-v2-campaign-service#175). `unavailable` names the platform, see
  * `CAMPAIGN_CONVERSIONS_PLATFORM_NAMES`.
@@ -433,9 +425,21 @@ export const CAMPAIGN_CONVERSIONS_STATUS_REASONS = {
  */
 export const CAMPAIGN_CONVERSIONS_PLATFORM_NAMES: Readonly<Record<string, string>> = CAMPAIGN_PLATFORM_SHORT_NAMES;
 
-/** The live cost counter's label, by what the platform's read reports cost in. */
+/**
+ * What a LinkedIn amount is labelled with when its read names no currency (#7397): the amount may be
+ * the account's own currency or, from a campaign-service before #825, USD, so the label claims neither.
+ */
+export const LINKEDIN_UNNAMED_CURRENCY = 'currency not reported';
+/** The live Cost label for a LinkedIn amount whose currency the read did not name. */
+export const LINKEDIN_UNNAMED_COST_LABEL = `Cost (${LINKEDIN_UNNAMED_CURRENCY})`;
+/** How many LinkedIn settings reads the Optimize tab's bid-currency cache keeps in flight at once (#7397). */
+export const LINKEDIN_BID_CURRENCY_READ_CONCURRENCY = 3;
+
+/**
+ * The live cost counter's label when the read names no currency. LinkedIn's names its own
+ * (`linkedInLiveCostLabel`); every other platform reports the ad account's currency unnamed.
+ */
 export const CAMPAIGN_LIVE_COST_LABELS = {
-  usd: 'Cost (USD)',
   account: 'Cost (ad account currency)',
 } as const;
 

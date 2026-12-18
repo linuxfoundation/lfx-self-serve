@@ -44,7 +44,6 @@ export const ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE: OrgLensFoundationsAndProjectsR
   statStrip: {
     foundations: { total: 0, breakdown: {} },
     projects: { total: 0, leading: 0, contributing: 0, participating: 0, silent: 0 },
-    governanceRoles: { total: 0, boardMembers: 0, committeeMembers: 0 },
     meetingsThisWeek: { total: 0, board: 0, technical: 0, marketing: 0, workingGroup: 0, other: 0 },
   },
   rows: [],

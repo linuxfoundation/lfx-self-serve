@@ -1,0 +1,12 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-6" [attr.data-testid]="testIdPrefix + '-page'">
+  <lfx-page-header
+    [title]="page.label"
+    [description]="page.description"
+    [titleTestId]="testIdPrefix + '-page-title'"
+    [descriptionTestId]="testIdPrefix + '-page-subtitle'" />
+
+  <lfx-org-lens-empty-state state="no-company-account" [testId]="testIdPrefix" [values]="emptyStateValues" />
+</div>

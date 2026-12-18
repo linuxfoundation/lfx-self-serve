@@ -596,6 +596,7 @@ import {
   googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
   googleUploadRoleForSlot,
+  googleCreativeCropTargets,
   googleUserListsOfType,
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
@@ -908,6 +909,8 @@ import {
   campaignRemovedUpstream,
   campaignsToCheckForUpstreamRemoval,
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
+import { googleChannelSettingsFields } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
+import { googleDisplayCopyPolicyProblem } from '@lfx-one/shared/utils/campaign-google-display-copy-policy.utils';
 
 import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
 import { CampaignAdStrengthPanelComponent } from '../campaign-ad-strength-panel/campaign-ad-strength-panel.component';
@@ -3129,6 +3132,11 @@ export class ImplementationTabComponent implements OnInit {
   private readonly googleImageUploadError = signal('');
   private googleImageUploadSub: Subscription | null = null;
   /**
+   * The Google image slots whose library control has a chosen file being measured or a crop open
+   * (#7459), by slot key. Create waits on one in a section still on screen, as it waits on an upload.
+   */
+  private readonly googleImageCropPending = signal<ReadonlySet<string>>(new Set());
+  /**
    * The LinkedIn image upload, for the variant `linkedInImageUploadVariantKey` names. Each variant
    * holds its own finished upload (`LinkedInVariantDraft.imageAssetId`), which is what is sent (see
    * `linkedInVariantsForCreate`): an upload made for this brief, and nothing else, since LinkedIn
@@ -3503,6 +3511,14 @@ export class ImplementationTabComponent implements OnInit {
    * only, as before.
    */
   protected readonly googleSearchPartners = signal(false);
+  /**
+   * Display optimized targeting and Performance Max final URL expansion (#7421, campaign-service #843). Off is today's
+   * behaviour and sends nothing; on sends `true`, and only on the toggle's own channel (`googleChannelSettingsFields`).
+   */
+  protected readonly googleDisplayOptimizedTargeting = signal(false);
+  protected readonly googlePerformanceMaxFinalUrlExpansion = signal(false);
+  protected readonly googleDisplayOptimizedTargetingAvailable = computed(() => this.googleChannelIn(['display']));
+  protected readonly googlePerformanceMaxFinalUrlExpansionAvailable = computed(() => this.googleChannelIn(['performance-max']));
   /**
    * The account's shared negative keyword lists picked for the Search campaign (#6837), as resource names. The picker
    * (`lfx-google-shared-negative-lists-picker`) owns the read and the rules of a pick; the tab only holds the lists and
@@ -5618,6 +5634,8 @@ export class ImplementationTabComponent implements OnInit {
     // carries a warning instead ({@link googleCreativeEmptyWarning}), because blocking it would
     // refuse a create upstream makes.
     if (googleSelected && this.googleCreativeError() !== null) return "Google Ads: finish the ad creative. What is there is below Google's minimums.";
+    // Display copy Google's editorial policy refuses (#7421), which campaign-service refuses before create (#842).
+    if (googleSelected && this.googleDisplayCopyPolicyError() !== null) return `Google Ads: ${this.googleDisplayCopyPolicyError()}`;
     // The named Demand Gen ad groups campaign-service would refuse (#5226).
     if (googleSelected && this.demandGenAdGroupsError() !== null) return 'Google Ads: fix the Demand Gen ad groups.';
     // The single ad group's several ads campaign-service would refuse (#5226).
@@ -5927,6 +5945,9 @@ export class ImplementationTabComponent implements OnInit {
     // section the operator un-ticked would not be sent, and its Cancel has gone with the section.
     if (this.googleAssetUploadAvailable() && this.googleImageUploadStatus() === 'uploading' && this.googleImageUploadInReach())
       return 'Waiting for the Google Ads image upload to finish.';
+    // A chosen image still in its crop panel (#7459): sending without it would drop an image the operator picked.
+    if (this.googleAssetUploadAvailable() && [...this.googleImageCropPending()].some((key) => this.googleCreativeGroupsInReach().has(key.split('.')[0])))
+      return 'Waiting for the Google Ads image crop: crop and upload the image, or cancel it.';
     // Not for an orphaned upload, whose image has no ad on screen to land on and no Cancel: that includes one for the
     // ads the chosen format hides (#5764 row 19), which the create does not send.
     if (
@@ -6406,6 +6427,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googlePickedConversionActions: Signal<string[]> = this.initGooglePickedConversionActions();
   protected readonly googleBiddingError: Signal<string | null> = this.initGoogleBiddingError();
   protected readonly googleCreativeError: Signal<string | null> = this.initGoogleCreativeError();
+  /** Display copy campaign-service would refuse on Google's editorial policy (#7421); see {@link initGoogleDisplayCopyPolicyError}. */
+  protected readonly googleDisplayCopyPolicyError: Signal<string | null> = this.initGoogleDisplayCopyPolicyError();
   /** The Demand Gen format the create will not send, when it holds anything (#5226); `''` otherwise. */
   protected readonly demandGenFormatHeldMessage: Signal<string> = this.initDemandGenFormatHeldMessage();
   /** Whether the Demand Gen split into named ad groups is on AND Demand Gen's creative section is on screen (#5226). */
@@ -8096,6 +8119,18 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** A slot's library control opened or closed a crop (#7459). */
+  protected onGoogleImageCropPending(slotKey: string, pending: boolean): void {
+    this.googleImageCropPending.update((keys) => {
+      // A mounting control reports `false` for a slot that holds no mark: leave the set as it is.
+      if (keys.has(slotKey) === pending) return keys;
+      const next = new Set(keys);
+      if (pending) next.add(slotKey);
+      else next.delete(slotKey);
+      return next;
+    });
+  }
+
   protected onGoogleImageUploadCancel(): void {
     this.clearGoogleImageUpload();
     this.emitDraft();
@@ -8729,6 +8764,16 @@ export class ImplementationTabComponent implements OnInit {
 
   protected onGoogleSearchPartnersChange(searchPartners: boolean): void {
     this.googleSearchPartners.set(searchPartners);
+    this.emitDraft();
+  }
+
+  protected onGoogleDisplayOptimizedTargetingChange(on: boolean): void {
+    this.googleDisplayOptimizedTargeting.set(on);
+    this.emitDraft();
+  }
+
+  protected onGooglePerformanceMaxFinalUrlExpansionChange(on: boolean): void {
+    this.googlePerformanceMaxFinalUrlExpansion.set(on);
     this.emitDraft();
   }
 
@@ -11983,6 +12028,10 @@ export class ImplementationTabComponent implements OnInit {
       this.googleAdditionalSearchAds.set(draft.googleAdditionalSearchAds.map((ad) => this.copySearchAd(ad)));
     }
     if (draft.googleSearchPartners !== undefined) this.googleSearchPartners.set(draft.googleSearchPartners === true);
+    if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
+    if (draft.googlePerformanceMaxFinalUrlExpansion !== undefined) {
+      this.googlePerformanceMaxFinalUrlExpansion.set(draft.googlePerformanceMaxFinalUrlExpansion === true);
+    }
     if (draft.googleNegativeKeywordsText !== undefined) this.googleNegativeKeywordsText.set(draft.googleNegativeKeywordsText);
     if (draft.googleNegativeKeywordMatchType !== undefined) this.googleNegativeKeywordMatchType.set(draft.googleNegativeKeywordMatchType);
     // Copied on the same rule, and restored whatever the channel selection is: the section and
@@ -12713,6 +12762,8 @@ export class ImplementationTabComponent implements OnInit {
       googleSearchPath2: this.googleSearchPath2(),
       googleAdditionalSearchAds: this.googleAdditionalSearchAds().map((ad) => this.copySearchAd(ad)),
       googleSearchPartners: this.googleSearchPartners(),
+      googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
+      googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
       googleNegativeKeywordsText: this.googleNegativeKeywordsText(),
       googleNegativeKeywordMatchType: this.googleNegativeKeywordMatchType(),
       googleAudienceSegments: [...this.googleAudienceSegments()],
@@ -13406,6 +13457,8 @@ export class ImplementationTabComponent implements OnInit {
     this.googleSearchPath2.set('');
     this.googleAdditionalSearchAds.set([]);
     this.googleSearchPartners.set(false);
+    this.googleDisplayOptimizedTargeting.set(false);
+    this.googlePerformanceMaxFinalUrlExpansion.set(false);
     this.googleNegativeKeywordsText.set('');
     this.googleNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType);
     this.googleAudienceSegments.set([]);
@@ -14210,8 +14263,13 @@ export class ImplementationTabComponent implements OnInit {
             canAdd,
             uploading: this.googleImageUploadStatus() === 'uploading' && uploadSlot === key,
             error: this.googleImageUploadStatus() === 'error' && uploadSlot === key ? this.googleImageUploadError() : '',
+            shape,
+            cropTargets: [],
           };
         }
+        // A file that misfits one slot may be cropped into any open slot of the same channel (#7459).
+        const channelSlots = Object.values(views).filter((view) => view.key.startsWith(`${section.groupName}.`));
+        for (const view of channelSlots) view.cropTargets = googleCreativeCropTargets(view.key, channelSlots);
       }
       return views;
     });
@@ -14549,6 +14607,30 @@ export class ImplementationTabComponent implements OnInit {
       const strategy = this.googleBiddingStrategy();
       if (!this.googleDeviceBidModifiersAvailable() || !channel || strategy === null) return null;
       return googleDeviceBidModifierRefusal(this.googleDeviceBidModifiersSent(), strategy, channel);
+    });
+  }
+
+  /**
+   * Display copy Google's editorial policy refuses (#7421, P0-1), named with its field, or null: the single Display ad,
+   * or each named ad group's ad while split, judged by `googleDisplayCopyPolicyProblem`, the mirror of campaign-service's
+   * preflight check (#842). Holds Create, as campaign-service would refuse the create.
+   */
+  private initGoogleDisplayCopyPolicyError(): Signal<string | null> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      const section = this.googleCreativeSections().find((candidate) => candidate.channel === 'display');
+      if (section === undefined) return null;
+      const groups = this.googleDisplayAdGroupsPayload().displayAdGroups;
+      if (groups !== undefined) {
+        for (const group of groups) {
+          const problem = group.creative === undefined ? null : googleDisplayCopyPolicyProblem(group.creative);
+          if (problem !== null) return `Display ad group "${group.name}": ${problem}`;
+        }
+        return null;
+      }
+      const creative = this.googleCreativePayload()[section.groupName] as Parameters<typeof googleDisplayCopyPolicyProblem>[0] | undefined;
+      const problem = creative === undefined ? null : googleDisplayCopyPolicyProblem(creative);
+      return problem === null ? null : `Display ${problem}`;
     });
   }
 
@@ -16013,6 +16095,14 @@ export class ImplementationTabComponent implements OnInit {
     // Display placement exclusions (#462), one per non-blank line, trimmed; repeats are left for upstream to fold.
     const placements = this.googlePlacementLines(this.campaignForm.controls.googleExcludedPlacements.value);
     if (this.googleExcludedPlacementsAvailable() && placements.length > 0) payload.excludedPlacements = placements;
+    // Display optimized targeting and Performance Max final URL expansion (#7421): only `true`, only on their own channel.
+    Object.assign(
+      payload,
+      googleChannelSettingsFields(this.googleBiddingChannel(), {
+        displayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
+        performanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
+      })
+    );
     return payload;
   }
 

@@ -3,6 +3,8 @@
 
 import '@angular/compiler';
 
+import { COMMITTEE_CATEGORY_BOARD } from '@lfx-one/shared/constants';
+import type { CommitteeServiceOrgSeat } from '@lfx-one/shared/interfaces';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import type { Server } from 'node:http';
@@ -40,6 +42,7 @@ vi.mock('../services/logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(() => Date.now()), success: vi.fn() },
 }));
 
+const { OrgLensBoardCommitteeService } = await import('../services/org-lens-board-committee.service');
 const orgsRouter = (await import('./orgs.route')).default;
 
 const ORG = '0014100000Te2ovAAB';
@@ -51,6 +54,10 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use('/api/orgs', orgsRouter);
+  app.use((error: { status?: number }, _req: Request, res: Response, next: NextFunction) => {
+    if (!error.status) return next(error);
+    res.sendStatus(error.status);
+  });
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);
   });
@@ -69,6 +76,7 @@ beforeEach(() => {
 
 // One entry per route family behind the People page: each tab, the CSV source, the drawers and the writes.
 const PEOPLE_ROUTES: [string, string, string][] = [
+  ['Governance counts', 'GET', '/lens/governance-roles'],
   ['All Employees', 'GET', '/lens/people/all'],
   ['All Employees (former, CSV source)', 'GET', '/lens/people/former'],
   ['Contributors', 'GET', '/lens/people/contributors'],
@@ -99,6 +107,37 @@ const call = (method: string, path: string) =>
     body: method === 'GET' || method === 'DELETE' ? undefined : '{}',
   });
 
+describe('governance counts', () => {
+  it('counts each group independently and never serves the first caller’s counts after a seat refusal', async () => {
+    const seat = (uid: string, email: string, committeeCategory: string, projectUid: string) =>
+      ({ uid, email, committee_category: committeeCategory, project_uid: projectUid }) as CommitteeServiceOrgSeat;
+    const read = vi.spyOn(OrgLensBoardCommitteeService.prototype, 'fetchAllOrgSeats');
+    try {
+      read
+        .mockResolvedValueOnce([
+          seat('a', 'Person@example.org', COMMITTEE_CATEGORY_BOARD, 'one'),
+          seat('b', '', COMMITTEE_CATEGORY_BOARD, 'one'),
+          seat('c', 'person@example.org', 'Technical', 'one'),
+          seat('d', 'person@example.org', 'Technical', 'two'),
+          seat('e', '', 'Technical', 'two'),
+        ])
+        .mockRejectedValueOnce({ status: 403 });
+      employeeView = true;
+      expect((await call('GET', '/lens/governance-roles')).status).toBe(403);
+      expect(read).not.toHaveBeenCalled();
+      employeeView = false;
+      const response = await call('GET', '/lens/governance-roles');
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      expect(await response.json()).toEqual({ boardMembers: 2, committeeMembers: 1, total: 3 });
+      const denied = await call('GET', '/lens/governance-roles');
+      expect(denied.status).toBe(403);
+      expect(denied.headers.get('cache-control')).toBe('private, no-store');
+    } finally {
+      read.mockRestore();
+    }
+  });
+});
+
 describe('orgs router — People page in the all employee view (#5856)', () => {
   it.each(PEOPLE_ROUTES)('answers 403 EMPLOYEE_VIEW_FORBIDDEN on %s (%s %s) in the employee view', async (_label, method, path) => {
     employeeView = true;
@@ -107,6 +146,7 @@ describe('orgs router — People page in the all employee view (#5856)', () => {
 
     expect(res.status).toBe(403);
     expect((await res.json()).error.code).toBe('EMPLOYEE_VIEW_FORBIDDEN');
+    if (path === '/lens/governance-roles') expect(res.headers.get('cache-control')).toBe('private, no-store');
     expect(blockCalls).toEqual([ORG]);
   });
 

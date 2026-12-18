@@ -2552,6 +2552,9 @@ export interface CampaignImplementationDraft {
   googleAdditionalSearchAds?: CampaignSearchAd[];
   /** The Search partners toggle as the operator left it, held on the same rule as the ads above. */
   googleSearchPartners?: boolean;
+  /** The Display optimized targeting and Performance Max final URL expansion toggles (#7421), held on the same rule. */
+  googleDisplayOptimizedTargeting?: boolean;
+  googlePerformanceMaxFinalUrlExpansion?: boolean;
   /**
    * The create-time negative keywords as TYPED — the editor's raw text, one keyword per line — and
    * the one match type they are all sent with. Raw so a reopened draft shows the line a refusal
@@ -6522,7 +6525,54 @@ export interface GoogleCreativeImageSlotView {
   uploading: boolean;
   /** A failed upload into this slot, or `''`. */
   error: string;
+  /** The slot's own shape, which an uploaded file is measured against before it goes up (#7459). */
+  shape: GoogleCreativeImageShape;
+  /**
+   * The slots of this channel that a file which misfits this one may be cropped into (#7459): see
+   * `googleCreativeCropTargets`. Empty when no crop is offered here.
+   */
+  cropTargets: GoogleCreativeCropTarget[];
 }
+
+/** One Google image slot a misfit upload may be cropped into (#7459). `key` is the Implement tab's `<request key>.<control>`. */
+export interface GoogleCreativeCropTarget {
+  key: string;
+  label: string;
+  shape: GoogleCreativeImageShape;
+}
+
+/** A crop rectangle in source pixels, whole numbers, inside the source. */
+export interface GoogleCreativeCropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** One crop the operator may choose for a misfit upload: the slot it goes into and the centred rectangle kept. */
+export interface GoogleCreativeCropOption {
+  target: GoogleCreativeCropTarget;
+  rect: GoogleCreativeCropRect;
+  /** The target's ratio as an operator reads it, e.g. `1.91:1`. */
+  ratio: string;
+}
+
+/** A crop as the slot offers it: the option, with a small preview of what it keeps as a data URL. */
+export interface GoogleCreativeCropChoice extends GoogleCreativeCropOption {
+  preview: string;
+}
+
+/** A cropped image ready to upload into `slotKey`, which may be another slot of the channel than the one it was chosen in (#7459). */
+export interface GoogleCreativeCropUpload {
+  slotKey: string;
+  file: File;
+}
+
+/**
+ * What to do with a file chosen for a Google image slot, by its pixel size (#7459): upload it as it
+ * is, offer the centred crops that would fit, or refuse it as too small for any of them.
+ */
+export type GoogleCreativeCropPlan = { kind: 'fits' } | { kind: 'crop'; options: GoogleCreativeCropOption[] } | { kind: 'tooSmall'; message: string };
 
 /** The Implement tab's read of the brief's creative-asset library, for the Google image slots. */
 export interface CreativeAssetLibraryState {
@@ -6925,6 +6975,9 @@ export interface GooglePerformanceMaxCreative {
   path1?: string;
   path2?: string;
 }
+
+/** A responsive display ad text field, in the words campaign-service's editorial-policy refusal uses (#7421, cs#842). */
+export type GoogleDisplayCopyField = 'headline' | 'long headline' | 'description' | 'business name';
 
 /**
  * The responsive display ad, typed to `googleAdsConfig.displayCreative`.
@@ -7932,6 +7985,18 @@ export interface CampaignCreateRequest {
    */
   searchPartners?: boolean;
   /**
+   * Display only (campaign-service's `displayOptimizedTargeting`, lfx-v2-campaign-service#843): every Display ad group
+   * is created with Google's optimized targeting on, so Google may reach beyond the named audiences. Sent only when
+   * `true`; absent is today's behaviour (off). campaign-service refuses `true` on any other channel.
+   */
+  displayOptimizedTargeting?: boolean;
+  /**
+   * Performance Max only (campaign-service's `performanceMaxFinalUrlExpansion`, #843): the campaign opts in to final
+   * URL expansion, so Google may send people to other pages of the site. Sent only when `true`; absent keeps today's
+   * opt-out. campaign-service refuses `true` on any other channel.
+   */
+  performanceMaxFinalUrlExpansion?: boolean;
+  /**
    * Campaign-level negative keywords created with the Search campaign (#4991): queries it must
    * never pay for. Search only, at most {@link MAX_NEGATIVE_KEYWORDS_PER_REQUEST}, each text on the
    * rules `parseNegativeKeywordInput` applies with Google's 80-character cap. The BFF sends the match
@@ -8730,6 +8795,13 @@ export interface CampaignServiceAccountMonitorCampaign {
    * records this campaign for; absent when none does (created outside LFX).
    */
   recorded_project_id?: string;
+  /**
+   * LinkedIn only (lfx-v2-campaign-service#825): how many creatives the campaign holds. ABSENT when it was
+   * not read (a paused campaign, the creative read off, or a failed listing) — not read, never 0.
+   */
+  creative_count?: number;
+  /** LinkedIn only (#825): lead gen form submissions over the window. ABSENT when LinkedIn did not report the metric — never 0. */
+  leads?: number;
 }
 
 /** campaign-service `account-monitor-action-item`, shared by the ad monitors and the HubSpot one. */
@@ -9301,6 +9373,40 @@ export interface AccountMonitorKpisView {
   ctr: string;
   spend: string;
   conversions: MonitorCellView;
+  /** LinkedIn only: the Leads tile; null on every other platform. */
+  leads: AccountMonitorLeadsKpiView | null;
+}
+
+/* LinkedIn monitor lead figures (#7397), computed by `campaign-linkedin-monitor.utils`. */
+/** One LinkedIn campaign's lead figures, as the Monitor needs them. */
+export interface LinkedInLeadsSummary {
+  /** Lead gen form submissions, or `null` when LinkedIn did not report the metric. */
+  leads: number | null;
+  /** Spend over leads, or `null` when there are no leads to divide by (unreported, or a measured 0). */
+  costPerLead: number | null;
+}
+
+/** The LinkedIn Monitor's lead totals, summed from the campaign rows. */
+export interface LinkedInLeadsTotals extends LinkedInLeadsSummary {
+  /** How many rows reported leads, and how many rows there are: the totals cover only the first. */
+  reportedCount: number;
+  rowCount: number;
+}
+
+/** The fields of a LinkedIn monitor row the lead figures are computed from. */
+export interface LinkedInLeadsRow {
+  spend: number;
+  leads?: number;
+  fetchFailed?: boolean;
+}
+
+/** The LinkedIn Leads tile: the summed leads, their cost per lead, and which rows they cover. */
+export interface AccountMonitorLeadsKpiView {
+  leads: MonitorCellView;
+  /** "Cost per lead …", or null when there are no leads to divide by. */
+  costPerLead: string | null;
+  /** Which campaigns the tile covers: always the listed ones, which an account-wide read limits to enabled campaigns. */
+  coverage: string;
 }
 
 /** The read state of one LinkedIn/Reddit/Meta/Microsoft Ads/X Monitor panel, as its screen-reader status describes it. */
@@ -9348,6 +9454,10 @@ export interface AccountMonitorCampaignRowView {
   conversions: MonitorCellView;
   /** LinkedIn only: the creative count, or "Not read". Null on every other platform. */
   creatives: MonitorCellView | null;
+  /** LinkedIn only: the lead count, or "Not measured". Null on every other platform. */
+  leads: MonitorCellView | null;
+  /** LinkedIn only: spend over leads, or a dash when there are no leads to divide by. Null on every other platform. */
+  costPerLead: MonitorCellView | null;
 }
 
 /** An ad-platform panel, rendered. `kpis` is null when no totals arrived. */
@@ -9674,10 +9784,15 @@ export interface LinkedInCampaignMetrics {
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
   /**
-   * Campaign-service path only: `false` because campaign-service does not read LinkedIn creative
-   * analytics, so the empty `creatives` is not a count of zero. Absent on the legacy path.
+   * Campaign-service path only: whether campaign-service read the creative count (`creativeCount`).
+   * `false` when it did not (a paused campaign, or the creative read off), so the empty `creatives`
+   * is not a count of zero. Absent on the legacy path, which counts `creatives`.
    */
   creativesMeasured?: boolean;
+  /** Campaign-service path only: the creative count campaign-service read. Present exactly when `creativesMeasured` is true. */
+  creativeCount?: number;
+  /** Campaign-service path only: lead gen form submissions over the window. ABSENT when LinkedIn did not report them — never 0. */
+  leads?: number;
 }
 
 export interface LinkedInAccountTotals {
@@ -12288,10 +12403,9 @@ export interface CampaignServiceCampaignMetrics {
   impressions: number;
   clicks: number;
   /**
-   * Cost in MICRO-UNITS. ALWAYS USD on LinkedIn (its Ad Analytics `costInUsd`, whatever the ad
-   * account bills in); the ad ACCOUNT's own currency everywhere else — Google Ads, Meta, Microsoft,
-   * Reddit (its report's "microcurrency") and X (`billed_charge_local_micro`), none of which the
-   * read names. campaign-service performs no FX conversion, so these must never be
+   * Cost in MICRO-UNITS of the ad ACCOUNT's own currency: on LinkedIn its `costInLocalCurrency`, named
+   * in `currency` (lfx-v2-campaign-service#825); on Google Ads, Meta, Microsoft, Reddit (its report's
+   * "microcurrency") and X (`billed_charge_local_micro`), unnamed. campaign-service performs no FX conversion, so these must never be
    * summed across platforms: the result would carry no currency and no meaning. Always 0 on the
    * email channel, which bills no per-send cost; do not blend that 0 into a cross-channel CPA.
    */
@@ -12337,6 +12451,11 @@ export interface CampaignServiceCampaignMetrics {
    * a present 0 is a real measurement (spent, earned no value). Never render absent as 0.
    */
   roas?: number;
+  /**
+   * LinkedIn only (#825): the ISO 4217 code `cost_micros` is in. ABSENT on every other channel, and on
+   * LinkedIn when the account's currency could not be read; absence says nothing about the currency.
+   */
+  currency?: string;
   email?: CampaignServiceEmailMetrics;
 }
 
