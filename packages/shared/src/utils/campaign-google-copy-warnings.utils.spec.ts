@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GoogleCopyWarningInput } from '../interfaces/campaign.interface';
+import { GoogleCopyWarningInput, GoogleDisplayCopyWarningAd } from '../interfaces/campaign.interface';
 import { googleCopyWarnings, googleDisplayCopyWarnings } from './campaign-google-copy-warnings.utils';
 
 const SEARCH_WIDTHS = { headline: 30, description: 90, path: 15 };
@@ -189,8 +189,7 @@ describe('googleDisplayCopyWarnings (#7399)', () => {
     longHeadline: FULL_LONG,
     descriptions: ['Learn to build, secure and scale AI agents in production from the teams who ship them.'],
   };
-  const judge = (ads: { groupName?: string; creative: unknown }[]) =>
-    googleDisplayCopyWarnings({ eventName: 'AGNTCon + MCPCon North America 2027', ads, widths: WIDTHS });
+  const judge = (ads: GoogleDisplayCopyWarningAd[]) => googleDisplayCopyWarnings({ eventName: 'AGNTCon + MCPCon North America 2027', ads, widths: WIDTHS });
 
   it('leaves a well-written ad alone', () => {
     expect(judge([{ creative: AD }])).toEqual([]);
@@ -212,6 +211,13 @@ describe('googleDisplayCopyWarnings (#7399)', () => {
     ],
   ])('flags %s', (_label, change, rule) => {
     expect(judge([{ creative: { ...AD, ...change } }]).map((warning) => warning.rule)).toContain(rule);
+  });
+
+  it('judges a long headline for length only when its width is given', () => {
+    const rules = (widths: GoogleCopyWarningInput['widths']): string[] =>
+      googleCopyWarnings({ eventName: '', headlines: [], descriptions: [], longHeadlines: ['Join us'], widths }).map((warning) => warning.rule);
+    expect(rules({ headline: 30, description: 90 })).toEqual([]);
+    expect(rules({ headline: 30, description: 90, longHeadline: 90 })).toEqual(['under-cap']);
   });
 
   it('names the long headline limit only when the ad has one', () => {

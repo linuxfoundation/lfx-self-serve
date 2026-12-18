@@ -194,7 +194,6 @@ import {
   GOOGLE_DEMAND_GEN_MAX_AD_GROUPS,
   GOOGLE_DEMAND_GEN_MAX_ADS_PER_GROUP,
   GOOGLE_DISPLAY_AD_GROUPS_EMPTY,
-  GENERATED_GOOGLE_COPY_WIDTHS,
   GOOGLE_DISPLAY_MAX_AD_GROUPS,
   GOOGLE_CREATIVE_SHARED_CAPS,
   GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_NEED_CREATIVE_REFUSAL,
@@ -13812,7 +13811,7 @@ export class ImplementationTabComponent implements OnInit {
             ads,
             widths: {
               headline: displayWidth('headlines', CAMPAIGN_CHAR_LIMITS.searchHeadline),
-              longHeadline: displayWidth('longHeadline', GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline),
+              longHeadline: displayWidth('longHeadline', CAMPAIGN_CHAR_LIMITS.searchDescription),
               description: displayWidth('descriptions', CAMPAIGN_CHAR_LIMITS.searchDescription),
             },
           });

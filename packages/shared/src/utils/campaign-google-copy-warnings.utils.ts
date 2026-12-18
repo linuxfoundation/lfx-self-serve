@@ -8,7 +8,7 @@ import {
   GOOGLE_COPY_NEAR_CAP_SHARE,
   GOOGLE_COPY_WARNING_STOPWORDS,
 } from '../constants/campaign.constants';
-import { GoogleCopyWarning, GoogleCopyWarningInput, GoogleDisplayCopyWarningAd } from '../interfaces/campaign.interface';
+import { GoogleCopyWarning, GoogleCopyWarningInput, GoogleDisplayCopyWarningInput } from '../interfaces/campaign.interface';
 import { googleHeadlineNamesEvent } from './campaign-google-brief-check.utils';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 
@@ -219,12 +219,7 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
  * campaign is split. A named group's warnings start with its position and name, so two groups' copy can be told
  * apart; the single ad's do not. An ad that is not an object has no copy and no warnings. Pure, like the rules.
  */
-export function googleDisplayCopyWarnings(input: {
-  programType?: GoogleCopyWarningInput['programType'];
-  eventName: string;
-  ads: readonly GoogleDisplayCopyWarningAd[];
-  widths: { headline: number; longHeadline: number; description: number };
-}): GoogleCopyWarning[] {
+export function googleDisplayCopyWarnings(input: GoogleDisplayCopyWarningInput): GoogleCopyWarning[] {
   return input.ads.flatMap((ad, index) => {
     const creative: Record<string, unknown> =
       ad.creative !== null && typeof ad.creative === 'object' && !Array.isArray(ad.creative) ? (ad.creative as Record<string, unknown>) : {};

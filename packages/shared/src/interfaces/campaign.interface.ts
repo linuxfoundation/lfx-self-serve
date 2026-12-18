@@ -308,14 +308,6 @@ export interface GoogleCopyWarning {
 }
 
 /** One Google ad's copy as the Implement tab holds it, and the widths its lines are held to (#7013). */
-/** One responsive display ad for `googleDisplayCopyWarnings` (#7399): the single ad, or a named ad group's with its name. */
-export interface GoogleDisplayCopyWarningAd {
-  /** The named ad group's name as typed; left out for the single Display ad. */
-  groupName?: string;
-  /** The ad as the create sends it (`displayCreative` or a group's `creative`); anything else reads as no copy. */
-  creative: unknown;
-}
-
 export interface GoogleCopyWarningInput {
   /** The brief's program type: a course's copy is exempt, as from the hard-fail rules (#6995). Unknown is judged as an event. */
   programType?: CampaignProgramType;
@@ -325,7 +317,8 @@ export interface GoogleCopyWarningInput {
   descriptions: readonly unknown[];
   /**
    * The ad's long headlines: the responsive display ad's one (#7399); left out for ads that take none. Judged only for
-   * clipped forms, job promises and length, since a long headline stands in for the headlines rather than beside them.
+   * clipped forms and job promises, and for length when `widths.longHeadline` is given, since a long headline stands in
+   * for the headlines rather than beside them.
    */
   longHeadlines?: readonly unknown[];
   /** The Search ad's display paths, path 1 first; empty for other ads. Path 2 is judged only beside a path 1, as Google shows it. */
@@ -333,6 +326,24 @@ export interface GoogleCopyWarningInput {
   /** How many sitelinks the Search campaign carries; left out for ads that take none, which are not judged on it (#7084). */
   sitelinkCount?: number;
   widths: { headline: number; description: number; path?: number; longHeadline?: number };
+}
+
+/** One responsive display ad for `googleDisplayCopyWarnings` (#7399): the single ad, or a named ad group's with its name. */
+export interface GoogleDisplayCopyWarningAd {
+  /** The named ad group's name as the create sends it; left out for the single Display ad. */
+  groupName?: string;
+  /** The ad as the create sends it (`displayCreative` or a group's `creative`); anything else reads as no copy. */
+  creative: unknown;
+}
+
+/** A Display campaign's ads as Create would send them, and the widths their lines are held to (#7399). */
+export interface GoogleDisplayCopyWarningInput {
+  /** As {@link GoogleCopyWarningInput.programType}. */
+  programType?: CampaignProgramType;
+  /** As {@link GoogleCopyWarningInput.eventName}. */
+  eventName: string;
+  ads: readonly GoogleDisplayCopyWarningAd[];
+  widths: { headline: number; longHeadline: number; description: number };
 }
 
 /**
