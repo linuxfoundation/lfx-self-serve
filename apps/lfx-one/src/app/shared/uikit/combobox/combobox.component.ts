@@ -12,6 +12,7 @@ import {
   computed,
   contentChildren,
   DestroyRef,
+  effect,
   EnvironmentInjector,
   inject,
   input,
@@ -19,6 +20,7 @@ import {
   output,
   Signal,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -166,6 +168,13 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
     if (this.ngControl) this.ngControl.valueAccessor = this;
     this.keyManager.change.pipe(takeUntilDestroyed()).subscribe((index) => {
       this.activeItem.set(this.navigable()[index] ?? null);
+    });
+    // Rows projected after the list opened with none to pick (a page that renders them lazily, or loads them late) get the
+    // highlight opening gives, so Enter picks one; once text is typed, the typing rules own the highlight.
+    effect(() => {
+      if (!this.open() || this.query() !== null || this.activeItem() !== null) return;
+      const first = this.firstPickable();
+      if (first) untracked(() => this.highlightOnOpen(first));
     });
     // After the panel renders, keep the highlighted row visible.
     afterRenderEffect(() => this.revealActive());
@@ -403,6 +412,11 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
     this.activeItem.set(chosen && this.navigable().includes(chosen) ? chosen : this.firstPickable());
     this.syncKeyManager();
     this.openChange.emit(true);
+  }
+
+  private highlightOnOpen(option: UiOption): void {
+    this.activeItem.set(option);
+    this.syncKeyManager();
   }
 
   private firstPickable(): UiOption | null {

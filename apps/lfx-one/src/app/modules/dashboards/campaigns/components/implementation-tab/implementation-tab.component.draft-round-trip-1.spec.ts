@@ -748,31 +748,21 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     expect(latest()).not.toHaveProperty('redditEditedSubreddits');
   });
 
-  // Editable Reddit keywords (#7419): the rules are in `campaign-reddit-keywords.utils.spec.ts`. Keywords are not resolved
-  // against Reddit, so they are editable with resolution off too.
-  it('carries edited keywords through a tab round-trip and into the request, with targeting resolution off', async () => {
+  // Editable Reddit keywords (#7419) and target countries (#7423): the rules are in `campaign-reddit-keywords.utils.spec.ts` and
+  // `campaign-reddit-geo-targets.utils.spec.ts`; this tests the wiring, in one round-trip so the file pays for two mounts once (#5980).
+  // Neither is resolved against Reddit, so both are editable with resolution off too.
+  it('carries edited keywords and target countries through a tab round-trip and into the request, with targeting resolution off', async () => {
     const first = await mountWithResolution(null, false);
     expect(first.latest()).not.toHaveProperty('redditEditedKeywords');
-    first.fixture.debugElement.query(By.css('lfx-reddit-keywords')).triggerEventHandler('keywordsChange', ['service mesh']);
-    expect(first.latest()).toMatchObject({ redditEditedKeywords: ['service mesh'] });
-    const draft = first.latest();
-    first.fixture.destroy();
-
-    const second = await mountWithResolution(draft, false);
-    expect(submitReddit(second.fixture)).toMatchObject({ keywords: ['service mesh'] });
-  });
-
-  // Editable Reddit target countries (#7423): the rules are in `campaign-reddit-geo-targets.utils.spec.ts`; this tests the wiring.
-  it('carries edited target countries through a tab round-trip and into the request', async () => {
-    const first = await mountWithResolution(null, false);
     expect(first.latest()).not.toHaveProperty('redditEditedGeoTargets');
+    first.fixture.debugElement.query(By.css('lfx-reddit-keywords')).triggerEventHandler('keywordsChange', ['service mesh']);
     first.fixture.debugElement.query(By.css('lfx-reddit-geo-targets')).triggerEventHandler('geoTargetsChange', ['GB', 'IE']);
-    expect(first.latest()).toMatchObject({ redditEditedGeoTargets: ['GB', 'IE'] });
+    expect(first.latest()).toMatchObject({ redditEditedKeywords: ['service mesh'], redditEditedGeoTargets: ['GB', 'IE'] });
     const draft = first.latest();
     first.fixture.destroy();
 
     const second = await mountWithResolution(draft, false);
-    expect(submitReddit(second.fixture)).toMatchObject({ geoTargets: ['GB', 'IE'] });
+    expect(submitReddit(second.fixture)).toMatchObject({ keywords: ['service mesh'], geoTargets: ['GB', 'IE'] });
   });
 
   // Reddit regions, cities and DMAs (#6108 row 7): the rules are in `campaign-reddit-subcountry-geo.utils.spec.ts`; this tests

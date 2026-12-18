@@ -35,24 +35,19 @@ describe('RedditGeoTargetsComponent', () => {
   it('marks a country a location replaces and adds a typed one, refusing an excluded one', () => {
     expect(query('reddit-geo-targets-replaced-CA')).not.toBeNull();
     expect(query('reddit-geo-targets-replaced-US')).toBeNull();
-    // The country list loads on first focus, before the list can open, and never offers a held or excluded country.
+    // The country list loads on first focus and never offers a held or excluded country. The first chevron click focuses the
+    // field and opens the list before the countries render, and Enter still adds the highlighted one.
     const options = (): string[] =>
       fixture.debugElement.queryAll(By.directive(UiOptionComponent)).map((o) => (o.componentInstance as UiOptionComponent).value());
     const input = fixture.nativeElement.querySelector('[data-testid="reddit-geo-targets-add"] input') as HTMLInputElement;
-    const key = (k: string): void => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
-      fixture.detectChanges();
-    };
     expect(options()).toEqual([]);
-    input.focus();
-    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    (fixture.nativeElement.querySelector('[data-testid="ui-combobox-chevron"]') as HTMLElement).click();
     fixture.detectChanges();
-    // ArrowDown opens the list on a highlighted country, and Enter adds it.
-    key('ArrowDown');
     expect(options()).toContain('GB');
     expect(options()).not.toContain('US');
     expect(options()).not.toContain('MX');
-    key('Enter');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
     expect(fixture.componentInstance.geoTargets()).toHaveLength(3);
 
     add('gb');
