@@ -174,6 +174,14 @@ describe('GroupMeetingsComponent', () => {
   });
 
   it('re-creates the load-more trigger when a past page adds rows, not only when the page count grows', async () => {
+    // jsdom has no IntersectionObserver.
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        public observe = vi.fn();
+        public disconnect = vi.fn();
+      }
+    );
     const fixture = await render({ tabRows: [{}], filteredRows: [{}], hasMore: true, groups: [] });
     const trigger = (): Element | null => fixture.nativeElement.querySelector('[data-testid="group-meetings-list"] > span[aria-hidden="true"]');
     const before = trigger();
@@ -183,5 +191,7 @@ describe('GroupMeetingsComponent', () => {
 
     expect(before).toBeTruthy();
     expect(trigger()).not.toBe(before);
+    fixture.destroy();
+    vi.unstubAllGlobals();
   });
 });
