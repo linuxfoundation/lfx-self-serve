@@ -10,7 +10,7 @@ import { RadioButtonComponent } from '@components/radio-button/radio-button.comp
 import { SelectComponent } from '@components/select/select.component';
 import { GOOGLE_CREATIVE_CROP_PREVIEW_EDGE, GOOGLE_CREATIVE_IMAGE_MAX_BYTES } from '@lfx-one/shared/constants';
 import type { GoogleCreativeCropChoice, GoogleCreativeCropUpload, GoogleCreativeImageSlotView } from '@lfx-one/shared/interfaces';
-import { googleCreativeCropPlan } from '@lfx-one/shared/utils';
+import { googleCreativeCropPlan, googleCreativeImageRatioLabel } from '@lfx-one/shared/utils';
 import type { FileSelectEvent } from 'primeng/fileupload';
 
 import { GOOGLE_IMAGE_CROP_CANVAS } from './google-image-crop.browser';
@@ -79,6 +79,11 @@ export class GoogleCreativeImageLibraryComponent {
   // === Private state ===
   private cropFile: File | null = null;
   private cropBitmap: ImageBitmap | null = null;
+  /**
+   * Bumped by every file pick, Cancel, confirm and destroy, so an await that settles after one of
+   * them sees a different run and drops its result instead of acting on a crop no longer open.
+   */
+  private cropRun = 0;
 
   public constructor() {
     inject(DestroyRef).onDestroy(() => this.closeCrop());
@@ -105,10 +110,12 @@ export class GoogleCreativeImageLibraryComponent {
       this.upload.emit(file);
       return;
     }
+    const run = this.cropRun;
     this.cropBusy.set(true);
     const encoded = await this.canvas.decodeImage(file, 'none');
     const size = encoded ? { width: encoded.width, height: encoded.height } : null;
     encoded?.close();
+    if (run !== this.cropRun) return;
     const plan = size ? googleCreativeCropPlan(size, this.slot().shape, this.slot().cropTargets) : null;
     if (!plan || plan.kind === 'fits') {
       // Unreadable here, or already the slot's shape: upload as before, and campaign-service checks it.
@@ -121,16 +128,19 @@ export class GoogleCreativeImageLibraryComponent {
       this.cropError.set(plan.message);
       return;
     }
-    await this.openCrop(file);
+    await this.openCrop(file, run);
   }
 
   /** Encode the chosen crop at full size and hand it to the host for the slot it targets. */
   protected async onCropConfirm(): Promise<void> {
     const choice = this.cropChoices().find((option) => option.target.key === this.cropForm.controls.target.value);
-    if (!choice || !this.cropBitmap || !this.cropFile) return;
+    const source = this.cropFile;
+    if (!choice || !this.cropBitmap || !source) return;
+    const run = this.cropRun;
     this.cropBusy.set(true);
-    const type = this.cropFile.type === 'image/png' ? 'image/png' : 'image/jpeg';
+    const type = source.type === 'image/png' ? 'image/png' : 'image/jpeg';
     const blob = await this.canvas.encodeCanvas(this.canvas.drawCrop(this.document, this.cropBitmap, choice.rect), type);
+    if (run !== this.cropRun) return;
     this.cropBusy.set(false);
     if (!blob) {
       this.cropError.set('This browser could not crop the image. Crop it to the shape the field takes and upload it again.');
@@ -140,7 +150,7 @@ export class GoogleCreativeImageLibraryComponent {
       this.cropError.set(`The cropped image is over ${GOOGLE_CREATIVE_IMAGE_MAX_BYTES / (1024 * 1024)} MB, the most Google takes. Choose a smaller file.`);
       return;
     }
-    const stem = this.cropFile.name.replace(/\.[^.]*$/, '');
+    const stem = source.name.replace(/\.[^.]*$/, '');
     const file = new File([blob], `${stem}-${choice.ratio.replace(':', 'x')}.${type === 'image/png' ? 'png' : 'jpg'}`, { type });
     this.closeCrop();
     this.cropUpload.emit({ slotKey: choice.target.key, file });
@@ -151,31 +161,53 @@ export class GoogleCreativeImageLibraryComponent {
   }
 
   // === Private Helpers ===
-  /** Decode the file as the operator sees it and build one preview per crop that fits it. */
-  private async openCrop(file: File): Promise<void> {
+  /**
+   * Decode the file as the operator sees it and build one preview per crop that fits it.
+   *
+   * Re-planned on the displayed size, since the crop carries no EXIF: an EXIF-rotated photo is
+   * cropped as it is seen. One that misfits only as ENCODED — it already has the slot's shape once
+   * rotated — is offered as a whole-image "crop" into this slot, which bakes the rotation into the
+   * pixels; uploading it as it is would be refused upstream, which reads the encoded frame.
+   */
+  private async openCrop(file: File, run: number): Promise<void> {
     const bitmap = await this.canvas.decodeImage(file, 'from-image');
-    this.cropBusy.set(false);
-    // Re-planned on the displayed size: an EXIF-rotated photo is cropped as it is seen, since the crop carries no EXIF.
-    const plan = bitmap ? googleCreativeCropPlan({ width: bitmap.width, height: bitmap.height }, this.slot().shape, this.slot().cropTargets) : null;
-    if (!bitmap || !plan || plan.kind !== 'crop') {
+    if (run !== this.cropRun) {
       bitmap?.close();
-      if (plan?.kind === 'fits') this.upload.emit(file);
-      else this.cropError.set(plan?.kind === 'tooSmall' ? plan.message : 'This browser could not read the image. Choose another file.');
       return;
     }
+    this.cropBusy.set(false);
+    const slot = this.slot();
+    const plan = bitmap ? googleCreativeCropPlan({ width: bitmap.width, height: bitmap.height }, slot.shape, slot.cropTargets) : null;
+    if (!bitmap || !plan || plan.kind === 'tooSmall') {
+      bitmap?.close();
+      this.cropError.set(plan?.kind === 'tooSmall' ? plan.message : 'This browser could not read the image. Choose another file.');
+      return;
+    }
+    const options =
+      plan.kind === 'crop'
+        ? plan.options
+        : [
+            {
+              target: { key: slot.key, label: slot.label, shape: slot.shape },
+              rect: { x: 0, y: 0, width: bitmap.width, height: bitmap.height },
+              ratio: googleCreativeImageRatioLabel(slot.shape),
+            },
+          ];
     this.cropFile = file;
     this.cropBitmap = bitmap;
     this.cropFileName.set(file.name);
     this.cropChoices.set(
-      plan.options.map((option) => ({
+      options.map((option) => ({
         ...option,
         preview: this.canvas.drawCrop(this.document, bitmap, option.rect, GOOGLE_CREATIVE_CROP_PREVIEW_EDGE).toDataURL('image/jpeg', 0.8),
       }))
     );
-    this.cropForm.controls.target.setValue(plan.options[0].target.key);
+    this.cropForm.controls.target.setValue(options[0].target.key);
   }
 
   private closeCrop(): void {
+    this.cropRun++;
+    this.cropBusy.set(false);
     this.cropBitmap?.close();
     this.cropBitmap = null;
     this.cropFile = null;

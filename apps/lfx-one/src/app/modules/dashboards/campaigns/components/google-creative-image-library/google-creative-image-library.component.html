@@ -78,7 +78,8 @@
               [name]="'google-crop-' + slot().key"
               [value]="choice.target.key"
               [label]="choice.ratio + ' for ' + choice.target.label + ' (' + choice.rect.width + 'x' + choice.rect.height + ' px)'"
-              [inputId]="'google-crop-' + slot().key + '-' + choice.target.key" />
+              [inputId]="'google-crop-' + slot().key + '-' + choice.target.key"
+              [attr.data-testid]="'google-image-library-crop-radio-' + choice.target.key" />
           </div>
         }
       </div>
@@ -95,11 +96,12 @@
           size="small"
           severity="secondary"
           [text]="true"
+          [disabled]="cropBusy()"
           (onClick)="onCropCancel()"
           [attr.data-testid]="'google-image-library-crop-cancel-' + slot().key" />
       </div>
     </fieldset>
-  } @else if (slot().canAdd) {
+  } @else if (slot().canAdd && !cropBusy()) {
     <lfx-file-upload
       mode="basic"
       [accept]="accept()"

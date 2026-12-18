@@ -8,20 +8,9 @@ import type {
   GoogleCreativeCropTarget,
   GoogleCreativeImageShape,
 } from '../interfaces/campaign.interface';
+import { GOOGLE_CROPPABLE_RATIOS } from '../constants/campaign.constants';
 import { googleUploadRoleForSlot } from './campaign-creative-asset-role.utils';
 import { googleCreativeImageFit, googleCreativeImageRatioLabel } from './campaign-google-creative.utils';
-
-/**
- * The ratios an upload may be cropped to (#7459): Google's three photo shapes, 1.91:1, 1:1 and 4:5,
- * as campaign-service states them (`demandGenImageSlots`, `performanceMaxImageSlots`,
- * `displayImageSlots`). The 9:16 portrait and 4:1 logo slots take only an image made for them, so
- * no crop is offered into those.
- */
-const GOOGLE_CROPPABLE_RATIOS: readonly (readonly [number, number])[] = [
-  [191, 100],
-  [1, 1],
-  [4, 5],
-];
 
 /** Whether a Google slot's shape is one an upload may be cropped to. */
 export function googleCreativeShapeCroppable(shape: GoogleCreativeImageShape): boolean {
@@ -66,8 +55,9 @@ export function googleCreativeCropTargets(slotKey: string, slots: readonly (Goog
  *
  * `fits` when it already meets the slot's shape and size, so it goes up as it is. Otherwise `crop`,
  * with one centred crop per target the source is large enough for, or `tooSmall` with a message
- * naming each target's minimum when it is large enough for none. A slot with no croppable target
- * (a 9:16 or 4:1 slot, or a full channel) gets `tooSmall` too, worded as a plain misfit.
+ * naming each target's minimum when it is large enough for none. A slot with no target at all
+ * (its channel has no open slot of a croppable shape and the same kind, logo or ad image) gets
+ * `tooSmall` too, worded as a plain misfit.
  */
 export function googleCreativeCropPlan(
   source: { width: number; height: number },

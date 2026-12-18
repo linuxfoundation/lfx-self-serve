@@ -8171,6 +8171,18 @@ export const GOOGLE_TYPED_IMAGE_PROBE_TIMEOUT_MS = 10_000;
  */
 export const GOOGLE_CREATIVE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
+/**
+ * The ratios an upload may be cropped to (#7459): Google's three photo shapes, 1.91:1, 1:1 and 4:5,
+ * as campaign-service states them (`demandGenImageSlots`, `performanceMaxImageSlots`,
+ * `displayImageSlots`). The 9:16 portrait and 4:1 logo slots take only an image made for them, so
+ * no crop is offered into those.
+ */
+export const GOOGLE_CROPPABLE_RATIOS: readonly (readonly [number, number])[] = [
+  [191, 100],
+  [1, 1],
+  [4, 5],
+];
+
 /** The longest side of a Google crop preview (#7459), in canvas pixels: enough to judge what the crop keeps. */
 export const GOOGLE_CREATIVE_CROP_PREVIEW_EDGE = 160;
 

@@ -152,5 +152,39 @@ describe('GoogleCreativeImageLibraryComponent', () => {
       const file = await choose(1200, 628);
       expect(uploads).toEqual([file]);
     });
+
+    it('crops an EXIF-rotated photo that fits only once rotated, rather than uploading the raw file Google reads sideways', async () => {
+      render(dgView);
+      const uploads: File[] = [];
+      fixture.componentInstance.upload.subscribe((f) => uploads.push(f));
+      // Encoded 628x1200 (misfits 1.91:1); displayed 1200x628 (fits).
+      canvas.decodeImage
+        .mockResolvedValueOnce({ width: 628, height: 1200, close: vi.fn() } as unknown as ImageBitmap)
+        .mockResolvedValueOnce({ width: 1200, height: 628, close: vi.fn() } as unknown as ImageBitmap);
+      await (fixture.componentInstance as unknown as { onFileSelect(e: { files: File[] }): Promise<void> }).onFileSelect({
+        files: [new File(['x'], 'photo.jpg', { type: 'image/jpeg' })],
+      });
+      fixture.detectChanges();
+
+      expect(uploads).toEqual([]);
+      expect(q(`google-image-library-crop-option-${LANDSCAPE_KEY}`)?.textContent).toContain('1.91:1 for Landscape images (1.91:1) (1200x628 px)');
+    });
+
+    it('emits nothing when Cancel lands while the crop is being encoded', async () => {
+      render(dgView);
+      const crops: unknown[] = [];
+      fixture.componentInstance.cropUpload.subscribe((c) => crops.push(c));
+      await choose(1920, 1080);
+      let finish: (b: Blob) => void = () => undefined;
+      canvas.encodeCanvas.mockReturnValueOnce(new Promise<Blob>((resolve) => (finish = resolve)));
+      const c = fixture.componentInstance as unknown as { onCropConfirm(): Promise<void>; onCropCancel(): void };
+
+      const confirming = c.onCropConfirm();
+      c.onCropCancel();
+      finish(new Blob(['cropped'], { type: 'image/jpeg' }));
+      await confirming;
+
+      expect(crops).toEqual([]);
+    });
   });
 });
