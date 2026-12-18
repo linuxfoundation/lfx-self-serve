@@ -3005,18 +3005,19 @@
                   </tr>
                 </thead>
                 <tbody>
-                  @for (keyword of googleKeywordBidRows(); track googleKeywordBidKeyOf(keyword)) {
+                  <!-- Raw controls like their neighbours in this card; the wrapper migration is the file-wide deferral in its header. -->
+                  @for (row of googleKeywordBidTableRows(); track row.key) {
                     <tr class="border-t border-gray-100">
-                      <td class="py-1 pr-2 text-gray-900">{{ keyword.term }}</td>
-                      <td class="py-1 pr-2 text-gray-600">{{ keyword.matchType }}</td>
+                      <td class="py-1 pr-2 text-gray-900">{{ row.keyword.term }}</td>
+                      <td class="py-1 pr-2 text-gray-600">{{ row.keyword.matchType }}</td>
                       <td class="py-1">
                         <input
                           type="text"
                           inputmode="decimal"
-                          [value]="googleKeywordBidOf(keyword)"
-                          (input)="onGoogleKeywordBidInput(googleKeywordBidKeyOf(keyword), $event)"
+                          [value]="row.bid"
+                          (input)="onGoogleKeywordBidInput(row.key, $event)"
                           placeholder="Ad group bid"
-                          [attr.aria-label]="'Max CPC bid for ' + keyword.term"
+                          [attr.aria-label]="'Max CPC bid for ' + row.keyword.term"
                           class="w-full rounded-md border border-gray-300 px-2 py-1 text-xs"
                           [attr.data-testid]="'implementation-google-keyword-bid-' + $index" />
                       </td>

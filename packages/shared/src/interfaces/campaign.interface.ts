@@ -29,8 +29,6 @@ import type {
   GOOGLE_ADS_SCHEDULE_DAYS,
   GOOGLE_ADS_SCHEDULE_MINUTES,
   GOOGLE_BIDDING_STRATEGIES,
-  GOOGLE_RSA_DESCRIPTION_PIN_FIELDS,
-  GOOGLE_RSA_HEADLINE_PIN_FIELDS,
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_CAMPAIGN_CHANNELS,
   GOOGLE_CAMPAIGN_TARGETINGS,
@@ -235,9 +233,6 @@ export interface GoogleChannelBudgetSplit {
  * anywhere it can be typed.
  */
 export type GoogleBiddingStrategy = (typeof GOOGLE_BIDDING_STRATEGIES)[number];
-
-/** A position a responsive search ad line can be pinned to (G11): `HEADLINE_1`..`3` or `DESCRIPTION_1`..`2`. */
-export type GoogleRsaPinnedField = (typeof GOOGLE_RSA_HEADLINE_PIN_FIELDS)[number] | (typeof GOOGLE_RSA_DESCRIPTION_PIN_FIELDS)[number];
 
 /** Which list of a responsive search ad a pin is about. */
 export type GoogleRsaPinKind = 'headline' | 'description';

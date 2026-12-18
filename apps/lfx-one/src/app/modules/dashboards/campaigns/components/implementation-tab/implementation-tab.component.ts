@@ -384,6 +384,7 @@ import type {
   MetaBudgetFlight,
   GoogleBudgetInputs,
   GoogleCampaignChannel,
+  GoogleRsaPinKind,
   GoogleChannelBudgetSplit,
   GoogleChannelCreateOutcome,
   GoogleConversionActionPickerState,
@@ -884,15 +885,16 @@ import {
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
+} from '@lfx-one/shared/utils';
+// Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
+// knock each other out of the merge queue.
+import {
   googleKeywordBidKey,
   googleKeywordBidRows,
   googleKeywordBidsInputError,
   googleKeywordsWithBids,
-  googleRsaPinsPayload,
-  googleRsaPinsRefusal,
-} from '@lfx-one/shared/utils';
-// Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
-// knock each other out of the merge queue.
+} from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
+import { googleRsaPinsPayload, googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
 import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { isAdStrengthReadable } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
@@ -2581,6 +2583,14 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleKeywordBids = signal<Record<string, string>>({});
   /** The keyword rows the bid column lists: one per keyword campaign-service would create. */
   protected readonly googleKeywordBidRows = computed(() => googleKeywordBidRows(this.googleSearchKeywords()));
+  /** The bid column's rows as the template binds them: each keyword with its key and its typed bid. */
+  protected readonly googleKeywordBidTableRows = computed(() => {
+    const bids = this.googleKeywordBids();
+    return this.googleKeywordBidRows().map((keyword) => {
+      const key = googleKeywordBidKey(keyword.term, keyword.matchType);
+      return { keyword, key, bid: bids[key] || '' };
+    });
+  });
   /**
    * The pin chosen beside each first-ad headline and description (G11), parallel to the form arrays by
    * index, `''` for none. Cleared whenever the arrays are rebuilt from a brief or a draft.
@@ -7128,16 +7138,6 @@ export class ImplementationTabComponent implements OnInit {
   protected onGoogleKeywordBidInput(key: string, event: Event): void {
     const value = (event.target as HTMLInputElement).value;
     this.googleKeywordBids.update((bids) => ({ ...bids, [key]: value }));
-  }
-
-  /** The bid typed beside a keyword row, `''` when none. */
-  protected googleKeywordBidOf(keyword: CampaignKeyword): string {
-    return this.googleKeywordBids()[this.googleKeywordBidKeyOf(keyword)] || '';
-  }
-
-  /** The key a keyword row's bid is held under, for the template. */
-  protected googleKeywordBidKeyOf(keyword: CampaignKeyword): string {
-    return googleKeywordBidKey(keyword.term, keyword.matchType);
   }
 
   // The three handlers below write to `campaignForm` rather than to a signal (LFXV2-3230). That
@@ -14512,16 +14512,10 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The first ad's headlines or descriptions judged for display width, each on its own so the message
-   * sits under the section it is about: campaign-service's `callerCopy` refuses an over-wide line on
-   * every Search ad, the campaign-level copy included, with one ad or three. Read through
-   * `campaignFormRevision` because the copy controls are not signals.
-   */
-  /**
    * The first ad's pins judged by the shared rule campaign-service applies (`resolvePins`), on the lines
    * the request sends. Read through `campaignFormRevision` because the copy controls are not signals.
    */
-  private initGoogleRsaPinsError(kind: 'headline' | 'description'): Signal<string | null> {
+  private initGoogleRsaPinsError(kind: GoogleRsaPinKind): Signal<string | null> {
     return computed(() => {
       if (!this.googleSearchAdsAvailable()) return null;
       void this.campaignFormRevision();
@@ -14532,6 +14526,12 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
+  /**
+   * The first ad's headlines or descriptions judged for display width, each on its own so the message
+   * sits under the section it is about: campaign-service's `callerCopy` refuses an over-wide line on
+   * every Search ad, the campaign-level copy included, with one ad or three. Read through
+   * `campaignFormRevision` because the copy controls are not signals.
+   */
   private initGoogleFirstAdCopyWidthError(field: 'headlines' | 'descriptions'): Signal<string | null> {
     return computed(() => {
       if (!this.googleSearchAdsAvailable()) return null;

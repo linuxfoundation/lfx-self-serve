@@ -259,7 +259,7 @@ describe('ImplementationTabComponent google bidding', () => {
     const c = seedChannel(fixture, { includeSearch: true });
     c['briefKeywords'].set([{ term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '' }]);
     c['campaignForm'].controls.googleBiddingStrategy.setValue('manual-cpc');
-    c['googleKeywordBids'].set({ [c['googleKeywordBidKeyOf'](c['briefKeywords']()[0])]: '1.25' });
+    c['googleKeywordBids'].set({ [c['googleKeywordBidTableRows']()[0].key]: '1.25' });
 
     expect(c['googleKeywordBidsAvailable']()).toBe(true);
     expect(c['buildCreateRequest'](['google-ads']).keywords[0].cpcBid).toBe(1.25);
