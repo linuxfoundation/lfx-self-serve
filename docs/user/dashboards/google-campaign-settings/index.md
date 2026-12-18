@@ -159,7 +159,7 @@ Google refuses some Display ad text under its editorial policy, and LFX One chec
 - No bullet points (•, ►) and no words wrapped in asterisks for emphasis, such as `*free*`. `5* hotel` and a trailing `*` are fine.
 - No punctuation or symbol repeated back to back, such as `!!`, `??` or `$$`, and no `..` or `....`. An ellipsis (`...`) is fine.
 - No letters separated by periods, such as `F.L.O.W.E.R.S.` Abbreviations such as `U.S.A.` are fine.
-- No words in capitals for emphasis: an all-capitals word of six letters or more, a whole line in capitals, or alternating case such as `FlOwErS`. Acronyms of five letters or fewer, such as CNCF or OSPO, and project names written in capitals, such as CHAOSS or SPIFFE, are fine.
+- No words in capitals for emphasis: an all-capitals word of six letters or more, a longer line written entirely in capitals such as `JOIN US AT THE BIG EVENT`, or alternating case such as `FlOwErS`. Acronyms of five letters or fewer, such as CNCF or OSPO, and project names written in capitals, such as CHAOSS or SPIFFE, are fine.
 
 The business name is a brand name, so only the emoji rule applies to it.
 

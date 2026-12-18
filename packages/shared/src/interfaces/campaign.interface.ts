@@ -6755,6 +6755,9 @@ export interface GooglePerformanceMaxCreative {
   path2?: string;
 }
 
+/** A responsive display ad text field, in the words campaign-service's editorial-policy refusal uses (#7421, cs#842). */
+export type GoogleDisplayCopyField = 'headline' | 'long headline' | 'description' | 'business name';
+
 /**
  * The responsive display ad, typed to `googleAdsConfig.displayCreative`.
  *

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { GoogleDisplayCreative } from '../interfaces/campaign.interface';
+import type { GoogleDisplayCopyField, GoogleDisplayCreative } from '../interfaces/campaign.interface';
 
 /**
  * Google's editorial policy for responsive display ad text, mirrored rule for rule from campaign-service's
@@ -10,9 +10,6 @@ import type { GoogleDisplayCreative } from '../interfaces/campaign.interface';
  * Create instead. The contract is the cs table test `display_copy_policy_test.go`, copied row for row into this
  * file's spec. Only Google's DOCUMENTED rules: a false refusal would cost the operator a campaign Google would run.
  */
-
-/** The responsive display ad text field a line is for: the words campaign-service's refusal uses. */
-export type GoogleDisplayCopyField = 'headline' | 'long headline' | 'description' | 'business name';
 
 /** Six-letter or longer all-capitals words are shouting; five or fewer (CNCF, OSPO, FINOS) are acronyms. */
 const MIN_ALL_CAPS_WORD_LETTERS = 6;
@@ -85,7 +82,7 @@ export function googleDisplayCopyPolicyProblem(
   );
 }
 
-/** Each code point of `s` with the one before it (-1 first), as Go's `for _, r := range s` reads them. */
+/** The code points of `s`, as Go's `for _, r := range s` reads them. */
 function codePoints(s: string): number[] {
   return Array.from(s, (ch) => ch.codePointAt(0) ?? 0);
 }

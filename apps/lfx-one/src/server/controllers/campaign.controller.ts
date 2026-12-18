@@ -2350,7 +2350,7 @@ export class CampaignController {
 
         // Display optimized targeting and Performance Max final URL expansion (#7421): each refused by name
         // off its own channel, as campaign-service's preflight refuses it (#843), and when not a boolean.
-        const channelSettingsRefusal = googleChannelSettingsRefusal(body as unknown as Record<string, unknown>, googleChannel);
+        const channelSettingsRefusal = googleChannelSettingsRefusal(body, googleChannel);
         if (channelSettingsRefusal) {
           next(
             ServiceValidationError.forField(channelSettingsRefusal.field, channelSettingsRefusal.message, {
@@ -9035,7 +9035,7 @@ export class CampaignController {
         ...this.googlePerformanceMaxAudienceSignal(body, selectedChannels[0]),
         // Display optimized targeting and Performance Max final URL expansion (#7421): only `true`, only on
         // their own channel; omitted is today's behaviour.
-        ...googleChannelSettingsFields(selectedChannels[0], body as unknown as Record<string, unknown>),
+        ...googleChannelSettingsFields(selectedChannels[0], body),
       };
     }
 

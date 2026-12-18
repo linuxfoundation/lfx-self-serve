@@ -4,6 +4,9 @@
 import { GOOGLE_CAMPAIGN_CHANNEL_LABELS } from '../constants/campaign.constants';
 import type { CampaignCreateRequest, GoogleCampaignChannel } from '../interfaces/campaign.interface';
 
+/** A create body, or the tab's toggles, as these helpers read them: the two settings, of any shape. */
+type GoogleChannelSettingsInput = Readonly<Partial<Record<'displayOptimizedTargeting' | 'performanceMaxFinalUrlExpansion', unknown>>>;
+
 /**
  * The two optional Google channel settings campaign-service took in #843 (P0-6 / G7, #7421): each field, the one
  * channel it belongs to, and how the operator turns it off.
@@ -20,7 +23,7 @@ type GoogleChannelSettingsFields = Pick<CampaignCreateRequest, 'displayOptimized
  * belongs to, else omitted. Omitted is today's behaviour (optimized targeting off, URL expansion opted out); an
  * explicit `false` is never sent, because #843 leaves sending one on every create to a later probe.
  */
-export function googleChannelSettingsFields(channel: GoogleCampaignChannel | null, settings: Readonly<Record<string, unknown>>): GoogleChannelSettingsFields {
+export function googleChannelSettingsFields(channel: GoogleCampaignChannel | null, settings: GoogleChannelSettingsInput): GoogleChannelSettingsFields {
   const fields: GoogleChannelSettingsFields = {};
   for (const setting of GOOGLE_CHANNEL_SETTINGS) {
     if (channel === setting.channel && settings[setting.field] === true) fields[setting.field] = true;
@@ -34,7 +37,7 @@ export function googleChannelSettingsFields(channel: GoogleCampaignChannel | nul
  * preflight. Absent, `null` and `false` ask for nothing on any channel.
  */
 export function googleChannelSettingsRefusal(
-  body: Readonly<Record<string, unknown>>,
+  body: GoogleChannelSettingsInput,
   channel: unknown
 ): { field: 'displayOptimizedTargeting' | 'performanceMaxFinalUrlExpansion'; message: string } | null {
   for (const setting of GOOGLE_CHANNEL_SETTINGS) {

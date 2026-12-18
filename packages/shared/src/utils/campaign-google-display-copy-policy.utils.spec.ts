@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GoogleDisplayCopyField, googleDisplayCopyPolicyProblem, googleDisplayCopyPolicyViolation } from './campaign-google-display-copy-policy.utils';
+import type { GoogleDisplayCopyField } from '../interfaces/campaign.interface';
+import { googleDisplayCopyPolicyProblem, googleDisplayCopyPolicyViolation } from './campaign-google-display-copy-policy.utils';
 
 // The contract: campaign-service's TestDisplayCopyPolicyViolation (lfx-v2-campaign-service#842,
 // internal/platform/googleads/display_copy_policy_test.go), copied row for row. `want` is a substring of the refusal,
