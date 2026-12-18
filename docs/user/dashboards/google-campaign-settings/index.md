@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -145,6 +145,23 @@ On a Display campaign, a **Placement exclusions** box appears below **More demog
 - `example.com` and `www.example.com` are sent as written. Neither is turned into the other, so list both if you mean both.
 
 The exclusions cover the whole campaign. If you switch to another campaign type, the box disappears and a notice says the websites you entered will not be sent. They are kept, so switching back to Display restores them.
+
+## Optimized targeting (Display only)
+
+On a Display campaign, an **Optimized targeting** box appears below the placement exclusions. It is off by default, and the campaign is created as before: Google shows the ads only to the audiences you picked. Tick **Let Google widen the audience (optimized targeting)** to let Google also show them to other people it expects to convert. The setting applies to every Display ad group. If you switch to another campaign type, the box disappears and the setting is not sent.
+
+## Display ad copy Google refuses
+
+Google refuses some Display ad text under its editorial policy, and LFX One checks the headlines, long headline, descriptions and business name before you create the campaign. If a line breaks a rule, a message under the creative names the field, such as "Display headline 2", and **Create Campaign** stays unavailable until you change it. With named Display ad groups, the message names the ad group too. The rules:
+
+- No emoji, in any field, including the business name.
+- No exclamation mark in a headline or the long headline. A description may have one.
+- No bullet points (•, ►) and no words wrapped in asterisks for emphasis, such as `*free*`. `5* hotel` and a trailing `*` are fine.
+- No punctuation or symbol repeated back to back, such as `!!`, `??` or `$$`, and no `..` or `....`. An ellipsis (`...`) is fine.
+- No letters separated by periods, such as `F.L.O.W.E.R.S.` Abbreviations such as `U.S.A.` are fine.
+- No words in capitals for emphasis: an all-capitals word of six letters or more, a whole line in capitals, or alternating case such as `FlOwErS`. Acronyms of five letters or fewer, such as CNCF or OSPO, and project names written in capitals, such as CHAOSS or SPIFFE, are fine.
+
+The business name is a brand name, so only the emoji rule applies to it.
 
 ## Display bidding
 
@@ -372,6 +389,10 @@ Search themes tell Google which searches a Performance Max campaign is for, such
 If a search theme would be refused, a message appears under the box and **Create Campaign** stays unavailable until you fix it. If you switch to another campaign type, the box disappears and a notice says your search themes will not be sent. They are kept, so switching back to Performance Max restores them.
 
 If LFX can't confirm that search themes can be sent, for example while that check is still running or after it fails, the box is hidden and a notice says how many search themes will not be sent. When the check failed, select **Retry** to check again. This notice does not hold **Create Campaign**: a campaign created before the check succeeds is created without the search themes.
+
+## Performance Max final URL expansion
+
+A Performance Max campaign sends people to the campaign's landing page by default. A **Final URL expansion** box appears below the search themes when Performance Max is the campaign type. It is off by default, and the campaign is created as before. Tick **Let Google choose the landing page (final URL expansion)** to let Google send people to other pages of the same site when it expects a better result. If you switch to another campaign type, the box disappears and the setting is not sent.
 
 ## Performance Max audience signal
 
