@@ -741,7 +741,8 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
       campaignHold: 0,
       rejectionReasons: ['MISLEADING_CLAIMS'],
       holdReasons: [],
-      reasonsPartial: false,
+      rejectionReasonsPartial: false,
+      holdReasonsPartial: false,
     };
     render([campaign({ creativeReview }), campaign({ campaignId: '2' })]);
 

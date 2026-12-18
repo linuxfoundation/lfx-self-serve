@@ -40,12 +40,16 @@ export function linkedInCreativeReviewFromWire(raw: unknown): LinkedInCreativeRe
     return undefined;
   }
   const creatives = (Array.isArray(review['creatives']) ? review['creatives'] : []).map(plainRecord).filter((c): c is Record<string, unknown> => c !== null);
+  const rejected = count(review['rejected']);
+  const held = count(review['held']);
+  // A reason list is partial exactly when the listed creatives of that state are fewer than its count.
+  const listed = (state: string): number => creatives.filter((c) => c['state'] === state).length;
   return {
     servingState,
     serving: count(review['serving']),
-    rejected: count(review['rejected']),
+    rejected,
     inReview: count(review['in_review']),
-    held: count(review['held']),
+    held,
     paused: count(review['paused']),
     campaignHold: count(review['campaign_hold']),
     rejectionReasons: distinctSorted(creatives.flatMap((c) => strings(c['rejection_reasons']))),
@@ -55,7 +59,8 @@ export function linkedInCreativeReviewFromWire(raw: unknown): LinkedInCreativeRe
         .flatMap((c) => strings(c['serving_hold_reasons']))
         .filter((reason) => Object.hasOwn(LINKEDIN_CREATIVE_HOLD_REASON_LABELS, reason))
     ),
-    reasonsPartial: review['creatives_truncated'] === true,
+    rejectionReasonsPartial: listed('rejected') < rejected,
+    holdReasonsPartial: listed('held') < held,
   };
 }
 
@@ -79,13 +84,14 @@ function reasonsSuffix(review: LinkedInCreativeReview, holds: boolean): string {
     ...review.rejectionReasons.map(linkedInReasonLabel),
     ...(holds ? review.holdReasons.map((reason) => LINKEDIN_CREATIVE_HOLD_REASON_LABELS[reason] ?? linkedInReasonLabel(reason)) : []),
   ];
+  // Some ads of a state the badge names were left out of campaign-service's list, so their reasons are unknown.
+  const partial = review.rejectionReasonsPartial || (holds && review.holdReasonsPartial);
   if (reasons.length === 0) {
-    return '';
+    return partial ? ": not every ad's reasons were read" : '';
   }
   const shown = reasons.slice(0, LINKEDIN_CREATIVE_REVIEW_MAX_REASONS);
   const more = reasons.length - shown.length;
-  // A truncated creative list (`reasonsPartial`) can hide reasons, so the count of the rest is unknown: "and more".
-  if (review.reasonsPartial) {
+  if (partial) {
     return `: ${shown.join(', ')} and more`;
   }
   return `: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;

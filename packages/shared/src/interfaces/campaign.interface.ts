@@ -9703,10 +9703,12 @@ export interface LinkedInCreativeReview {
   /** The distinct LinkedIn-own hold reasons of the listed held creatives, lower case (`form_hold`), sorted. */
   holdReasons: string[];
   /**
-   * campaign-service's `creatives_truncated`: it listed only some of the non-serving creatives (at most 20), so the
-   * reasons above may be missing some. The counts still cover every creative.
+   * campaign-service lists at most 20 non-serving creatives, rejected first, then held. These say its list left out
+   * some of the rejected (or held) ones, so `rejectionReasons` (or `holdReasons`) may be missing some. The counts still
+   * cover every creative.
    */
-  reasonsPartial: boolean;
+  rejectionReasonsPartial: boolean;
+  holdReasonsPartial: boolean;
 }
 
 /** How a LinkedIn review badge reads: `danger` LinkedIn will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */

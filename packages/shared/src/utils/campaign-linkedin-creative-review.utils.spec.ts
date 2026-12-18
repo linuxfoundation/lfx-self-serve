@@ -30,7 +30,8 @@ const review = (over: Partial<LinkedInCreativeReview> = {}): LinkedInCreativeRev
   campaignHold: 0,
   rejectionReasons: [],
   holdReasons: [],
-  reasonsPartial: false,
+  rejectionReasonsPartial: false,
+  holdReasonsPartial: false,
   ...over,
 });
 
@@ -57,17 +58,20 @@ describe('linkedInCreativeReviewFromWire', () => {
       campaignHold: 3,
       rejectionReasons: [],
       holdReasons: [],
-      reasonsPartial: false,
+      rejectionReasonsPartial: true,
+      holdReasonsPartial: false,
     });
   });
 
   it.each([
-    ['true', true, true],
-    ['false', false, false],
-    ['absent', undefined, false],
-    ['not a boolean', 'yes', false],
-  ])('reads creatives_truncated %s as reasonsPartial %s', (_name, truncated, partial) => {
-    expect(linkedInCreativeReviewFromWire(wire({ creatives_truncated: truncated }))?.reasonsPartial).toBe(partial);
+    ['every rejected and held ad listed', { rejected: 1, held: 1 }, [{ state: 'rejected' }, { state: 'held' }], false, false],
+    ['rejected ads left out of the list', { rejected: 25 }, Array.from({ length: 20 }, () => ({ state: 'rejected' })), true, false],
+    ['held ads left out after 20 rejected', { rejected: 20, held: 3 }, Array.from({ length: 20 }, () => ({ state: 'rejected' })), false, true],
+    ['other ads left out, rejected all listed', { rejected: 2, in_review: 30 }, [{ state: 'rejected' }, { state: 'rejected' }], false, false],
+  ])('reads %s as partial reasons accordingly', (_name, counts, creatives, rejectionPartial, holdPartial) => {
+    const result = linkedInCreativeReviewFromWire(wire({ ...counts, creatives, creatives_truncated: true }));
+    expect(result?.rejectionReasonsPartial).toBe(rejectionPartial);
+    expect(result?.holdReasonsPartial).toBe(holdPartial);
   });
 
   it('collects the distinct rejection reasons, and only the LinkedIn-own hold reasons of held creatives', () => {
@@ -167,10 +171,33 @@ describe('linkedInCreativeReviewBadge', () => {
   });
 
   it.each([
-    ['a few reasons', ['SPAM'], "All 30 ads rejected by LinkedIn's review: Spam and more"],
-    ['more than five', ['A_1', 'B_2', 'C_3', 'D_4', 'E_5', 'F_6'], "All 30 ads rejected by LinkedIn's review: A 1, B 2, C 3, D 4, E 5 and more"],
-  ])('says the reasons are partial when campaign-service truncated its creative list (%s)', (_name, rejectionReasons, detail) => {
-    expect(linkedInCreativeReviewBadge(review({ servingState: 'all_rejected', rejected: 30, rejectionReasons, reasonsPartial: true }))?.detail).toBe(detail);
+    [
+      'rejected reasons left out',
+      review({ servingState: 'all_rejected', rejected: 30, rejectionReasons: ['SPAM'], rejectionReasonsPartial: true }),
+      "All 30 ads rejected by LinkedIn's review: Spam and more",
+    ],
+    [
+      'more than five, some left out',
+      review({ servingState: 'all_rejected', rejected: 30, rejectionReasons: ['A_1', 'B_2', 'C_3', 'D_4', 'E_5', 'F_6'], rejectionReasonsPartial: true }),
+      "All 30 ads rejected by LinkedIn's review: A 1, B 2, C 3, D 4, E 5 and more",
+    ],
+    [
+      'no reasons read and some left out',
+      review({ servingState: 'all_rejected', rejected: 30, rejectionReasonsPartial: true }),
+      "All 30 ads rejected by LinkedIn's review: not every ad's reasons were read",
+    ],
+    [
+      'held reasons left out, on a badge that names holds',
+      review({ servingState: 'ads_held', rejected: 20, held: 3, rejectionReasons: ['SPAM'], holdReasonsPartial: true }),
+      'LinkedIn holds every ad (20 rejected, 3 held): Spam and more',
+    ],
+    [
+      'held reasons left out, on a badge about rejections only',
+      review({ serving: 1, rejected: 20, held: 3, rejectionReasons: ['SPAM'], holdReasonsPartial: true }),
+      "20 ads rejected by LinkedIn's review: Spam",
+    ],
+  ])('marks the reasons partial only when ads of a named state were left out (%s)', (_name, input, detail) => {
+    expect(linkedInCreativeReviewBadge(input)?.detail).toBe(detail);
   });
 
   it('names five reasons, then how many more', () => {
