@@ -159,9 +159,10 @@ describe('MetaAdSetAdsComponent', () => {
     expect(q('meta-ad-row-999')).not.toBeNull();
   });
 
-  it('re-reads when the reload token is bumped, keeping the previous list on screen meanwhile', () => {
+  it('re-reads when the reload token is bumped, keeping the previous list on screen but locked meanwhile', () => {
     listMetaAds.mockReturnValue(of(ads([ad()])));
-    render();
+    render({ locked: false, adSetRecorded: true, eligibility: metaAdSetCampaignEligibility('active') });
+    expect((q('meta-ad-toggle-999') as HTMLButtonElement).disabled).toBe(false);
 
     const reread = new Subject<CampaignServiceMetaAds>();
     listMetaAds.mockReturnValue(reread);
@@ -171,10 +172,13 @@ describe('MetaAdSetAdsComponent', () => {
     expect(listMetaAds).toHaveBeenCalledTimes(2);
     expect(q('meta-ad-row-999')).not.toBeNull();
     expect(q('meta-ad-set-ads-loading-111')).toBeNull();
+    // The rows on screen may predate the change being re-read: no action on them until it lands.
+    expect((q('meta-ad-toggle-999') as HTMLButtonElement).disabled).toBe(true);
 
     reread.next(ads([ad({ id: '997' })]));
     fixture.detectChanges();
     expect(q('meta-ad-row-999')).toBeNull();
     expect(q('meta-ad-row-997')).not.toBeNull();
+    expect((q('meta-ad-toggle-997') as HTMLButtonElement).disabled).toBe(false);
   });
 });

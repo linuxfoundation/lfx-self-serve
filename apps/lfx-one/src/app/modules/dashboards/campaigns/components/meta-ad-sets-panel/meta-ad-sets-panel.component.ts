@@ -22,6 +22,7 @@ import type {
   MetaAdSetStatus,
   MetaAdSetToggleOutcome,
   MetaAdSetToggleRequest,
+  MetaAdToggleChange,
 } from '@lfx-one/shared/interfaces';
 import { metaAdSetCampaignEligibility, toMetaAdSetDisplayRow } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
@@ -150,7 +151,7 @@ export class MetaAdSetsPanelComponent {
   }
 
   /** An ad's Pause/Resume from the ad set's Ads section, asked of the parent like an ad-set change. */
-  protected toggleAd(row: MetaAdSetPanelRow, change: { ad: { id: string; name: string }; status: MetaAdSetStatus; kind: MetaAdSetActionKind }): void {
+  protected toggleAd(row: MetaAdSetPanelRow, change: MetaAdToggleChange): void {
     if (this.locked()) {
       return;
     }

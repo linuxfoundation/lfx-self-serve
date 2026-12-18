@@ -932,13 +932,16 @@ export const META_AD_UNLISTED_NOTE = 'Not listed by Meta (deleted, archived, or 
 /** The creative cell when neither the creative's name nor its id is reported. */
 export const META_AD_CREATIVE_NOT_REPORTED = 'Creative not reported';
 
-/** What the panel says when an ad's change may or may not have reached Meta. Never retried here. */
+/**
+ * What the panel says when an ad's change may or may not have reached Meta. Never retried here. It
+ * does not claim the re-read landed: the Ads section may still be loading, have failed, or be collapsed.
+ */
 export const META_AD_UNCONFIRMED_MESSAGE =
-  'The ad status change may or may not have been applied — reload to verify. The ads were reloaded below; check the status before trying again.';
+  "The ad status change may or may not have been applied — reload to verify. The ads are re-read below: expand the ad set and check the ad's status and Deliberately paused there (Retry if the read fails) before trying again.";
 
 /** What the panel says for a 412 on an ad's change: nothing was changed. */
 export const META_AD_CONFLICT_MESSAGE =
-  'This campaign changed since it was loaded, and nothing was changed. The ads were reloaded; refresh the campaign list before trying again.';
+  'This campaign changed since it was loaded, and nothing was changed. The ads are re-read below; refresh the campaign list before trying again.';
 
 /** What the panel says for a refusal of an ad's change whose response carried no readable message. */
 export const META_AD_FAILURE_FALLBACK = "The ad's status could not be changed.";

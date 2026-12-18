@@ -123,7 +123,7 @@
                       <button
                         type="button"
                         (click)="toggle(row)"
-                        [disabled]="locked() || row.actionBlockedReason !== ''"
+                        [disabled]="actionsLocked() || row.actionBlockedReason !== ''"
                         [attr.aria-label]="row.actionLabel + ' ' + row.name"
                         [attr.aria-busy]="pending()?.adId === row.id && pending()?.kind === 'toggle' ? 'true' : null"
                         [attr.title]="row.actionBlockedReason || null"
@@ -141,7 +141,7 @@
                       <button
                         type="button"
                         (click)="recordAction(row)"
-                        [disabled]="locked() || row.recordActionBlockedReason !== ''"
+                        [disabled]="actionsLocked() || row.recordActionBlockedReason !== ''"
                         [attr.aria-label]="row.recordActionLabel + ' ' + row.name"
                         [attr.aria-busy]="pending()?.adId === row.id && pending()?.kind === 'record' ? 'true' : null"
                         [attr.title]="row.recordActionBlockedReason || null"

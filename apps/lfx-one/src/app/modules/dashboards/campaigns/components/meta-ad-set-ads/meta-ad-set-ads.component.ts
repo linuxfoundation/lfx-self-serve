@@ -14,10 +14,9 @@ import {
 import type {
   CampaignServiceMetaAds,
   MetaAdDisplayRow,
-  MetaAdSetActionKind,
   MetaAdSetCampaignEligibility,
   MetaAdSetPendingChange,
-  MetaAdSetStatus,
+  MetaAdToggleChange,
 } from '@lfx-one/shared/interfaces';
 import { metaAdSetCampaignEligibility, toMetaAdDisplayRow } from '@lfx-one/shared/utils';
 import { TagComponent } from '@components/tag/tag.component';
@@ -62,7 +61,7 @@ export class MetaAdSetAdsComponent {
   /** Whether no action may be pressed right now (the panel's lock). */
   public readonly locked = input(true);
 
-  public readonly toggleAd = output<{ ad: { id: string; name: string }; status: MetaAdSetStatus; kind: MetaAdSetActionKind }>();
+  public readonly toggleAd = output<MetaAdToggleChange>();
 
   protected readonly truncatedNote = META_ADS_TRUNCATED_NOTE;
   protected readonly unlistedNote = META_AD_UNLISTED_NOTE;
@@ -78,6 +77,11 @@ export class MetaAdSetAdsComponent {
   protected readonly rows: Signal<MetaAdDisplayRow[]> = this.initRows();
   /** The reporting window the counters cover, as the read names it ("Last 30 days"), or `''` before a read. */
   protected readonly windowLabel: Signal<string> = this.initWindowLabel();
+  /**
+   * The panel's lock, plus this section's own read: while the ads are re-read (or the read failed) the
+   * rows on screen may predate the last change, so no action is offered on them.
+   */
+  protected readonly actionsLocked: Signal<boolean> = computed(() => this.locked() || this.state() !== 'loaded');
   protected readonly loadingAnnouncement: Signal<string> = computed(() => (this.liveRegionMounted() && this.state() === 'loading' ? 'Loading ads' : ''));
 
   public constructor() {
@@ -90,13 +94,13 @@ export class MetaAdSetAdsComponent {
   }
 
   protected toggle(row: MetaAdDisplayRow): void {
-    if (!this.locked() && row.action !== null && row.actionBlockedReason === '') {
+    if (!this.actionsLocked() && row.action !== null && row.actionBlockedReason === '') {
       this.toggleAd.emit({ ad: { id: row.id, name: row.name }, status: row.action, kind: 'toggle' });
     }
   }
 
   protected recordAction(row: MetaAdDisplayRow): void {
-    if (!this.locked() && row.recordAction !== null && row.recordActionBlockedReason === '') {
+    if (!this.actionsLocked() && row.recordAction !== null && row.recordActionBlockedReason === '') {
       this.toggleAd.emit({ ad: { id: row.id, name: row.name }, status: row.recordAction, kind: 'record' });
     }
   }

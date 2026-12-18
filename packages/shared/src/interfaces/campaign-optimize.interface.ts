@@ -713,14 +713,19 @@ export type PlatformAudienceErrorKind = 'no-connection' | 'conflict' | 'unavaila
  */
 export type MetaAdSetActionKind = 'toggle' | 'record';
 
-/** The pause or resume the ad-set panel asks its parent to send. */
-export interface MetaAdSetToggleRequest {
-  adSetId: string;
-  adSetName: string;
+/** The pause or resume of ONE ad that its Ads section asks the ad-set panel to send. */
+export interface MetaAdToggleChange {
+  ad: { id: string; name: string };
   status: MetaAdSetStatus;
   kind: MetaAdSetActionKind;
+}
+
+/** The pause or resume the ad-set panel asks its parent to send. */
+export interface MetaAdSetToggleRequest extends Omit<MetaAdToggleChange, 'ad'> {
+  adSetId: string;
+  adSetName: string;
   /** Set when the change is to ONE ad of the ad set (`toggle-meta-ad-status`), not the ad set. */
-  ad?: { id: string; name: string };
+  ad?: MetaAdToggleChange['ad'];
 }
 
 /**
