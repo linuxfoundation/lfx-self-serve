@@ -96,6 +96,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-creative.utils';
 import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-ad-groups.utils';
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
+import { googleChannelSettingsFields, googleChannelSettingsRefusal } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
 import {
   googleDisplayAudiencesCarried,
   googleDisplayAudiencesRefusal,
@@ -2343,6 +2344,19 @@ export class CampaignController {
         if (searchAdsRefusal) {
           next(
             ServiceValidationError.forField(searchAdsRefusal.field, searchAdsRefusal.message, { operation: 'campaign_create', service: 'campaign_controller' })
+          );
+          return;
+        }
+
+        // Display optimized targeting and Performance Max final URL expansion (#7421): each refused by name
+        // off its own channel, as campaign-service's preflight refuses it (#843), and when not a boolean.
+        const channelSettingsRefusal = googleChannelSettingsRefusal(body as unknown as Record<string, unknown>, googleChannel);
+        if (channelSettingsRefusal) {
+          next(
+            ServiceValidationError.forField(channelSettingsRefusal.field, channelSettingsRefusal.message, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
           );
           return;
         }
@@ -9019,6 +9033,9 @@ export class CampaignController {
         ...this.googleSearchThemes(body, selectedChannels[0]),
         // The asset group's audience signal (#5262), after the themes, on the same gate.
         ...this.googlePerformanceMaxAudienceSignal(body, selectedChannels[0]),
+        // Display optimized targeting and Performance Max final URL expansion (#7421): only `true`, only on
+        // their own channel; omitted is today's behaviour.
+        ...googleChannelSettingsFields(selectedChannels[0], body as unknown as Record<string, unknown>),
       };
     }
 

@@ -890,6 +890,8 @@ import {
   campaignRemovedUpstream,
   campaignsToCheckForUpstreamRemoval,
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
+import { googleChannelSettingsFields } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
+import { googleDisplayCopyPolicyProblem } from '@lfx-one/shared/utils/campaign-google-display-copy-policy.utils';
 
 import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
 import { CampaignAdStrengthPanelComponent } from '../campaign-ad-strength-panel/campaign-ad-strength-panel.component';
@@ -3440,6 +3442,14 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleSearchPartners = signal(false);
   /**
+   * Display optimized targeting and Performance Max final URL expansion (#7421, campaign-service #843). Off is today's
+   * behaviour and sends nothing; on sends `true`, and only on the toggle's own channel (`googleChannelSettingsFields`).
+   */
+  protected readonly googleDisplayOptimizedTargeting = signal(false);
+  protected readonly googlePerformanceMaxFinalUrlExpansion = signal(false);
+  protected readonly googleDisplayOptimizedTargetingAvailable = computed(() => this.googleChannelIn(['display']));
+  protected readonly googlePerformanceMaxFinalUrlExpansionAvailable = computed(() => this.googleChannelIn(['performance-max']));
+  /**
    * The account's shared negative keyword lists picked for the Search campaign (#6837), as resource names. The picker
    * (`lfx-google-shared-negative-lists-picker`) owns the read and the rules of a pick; the tab only holds the lists and
    * sends them, on Search alone (`googleSharedNegativeKeywordListsPayload`). Not drafted.
@@ -5529,6 +5539,8 @@ export class ImplementationTabComponent implements OnInit {
     // carries a warning instead ({@link googleCreativeEmptyWarning}), because blocking it would
     // refuse a create upstream makes.
     if (googleSelected && this.googleCreativeError() !== null) return "Google Ads: finish the ad creative. What is there is below Google's minimums.";
+    // Display copy Google's editorial policy refuses (#7421), which campaign-service refuses before create (#842).
+    if (googleSelected && this.googleDisplayCopyPolicyError() !== null) return `Google Ads: ${this.googleDisplayCopyPolicyError()}`;
     // The named Demand Gen ad groups campaign-service would refuse (#5226).
     if (googleSelected && this.demandGenAdGroupsError() !== null) return 'Google Ads: fix the Demand Gen ad groups.';
     // The single ad group's several ads campaign-service would refuse (#5226).
@@ -6313,6 +6325,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googlePickedConversionActions: Signal<string[]> = this.initGooglePickedConversionActions();
   protected readonly googleBiddingError: Signal<string | null> = this.initGoogleBiddingError();
   protected readonly googleCreativeError: Signal<string | null> = this.initGoogleCreativeError();
+  /** Display copy campaign-service would refuse on Google's editorial policy (#7421); see {@link initGoogleDisplayCopyPolicyError}. */
+  protected readonly googleDisplayCopyPolicyError: Signal<string | null> = this.initGoogleDisplayCopyPolicyError();
   /** The Demand Gen format the create will not send, when it holds anything (#5226); `''` otherwise. */
   protected readonly demandGenFormatHeldMessage: Signal<string> = this.initDemandGenFormatHeldMessage();
   /** Whether the Demand Gen split into named ad groups is on AND Demand Gen's creative section is on screen (#5226). */
@@ -8608,6 +8622,16 @@ export class ImplementationTabComponent implements OnInit {
 
   protected onGoogleSearchPartnersChange(searchPartners: boolean): void {
     this.googleSearchPartners.set(searchPartners);
+    this.emitDraft();
+  }
+
+  protected onGoogleDisplayOptimizedTargetingChange(on: boolean): void {
+    this.googleDisplayOptimizedTargeting.set(on);
+    this.emitDraft();
+  }
+
+  protected onGooglePerformanceMaxFinalUrlExpansionChange(on: boolean): void {
+    this.googlePerformanceMaxFinalUrlExpansion.set(on);
     this.emitDraft();
   }
 
@@ -11860,6 +11884,10 @@ export class ImplementationTabComponent implements OnInit {
       this.googleAdditionalSearchAds.set(draft.googleAdditionalSearchAds.map((ad) => this.copySearchAd(ad)));
     }
     if (draft.googleSearchPartners !== undefined) this.googleSearchPartners.set(draft.googleSearchPartners === true);
+    if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
+    if (draft.googlePerformanceMaxFinalUrlExpansion !== undefined) {
+      this.googlePerformanceMaxFinalUrlExpansion.set(draft.googlePerformanceMaxFinalUrlExpansion === true);
+    }
     if (draft.googleNegativeKeywordsText !== undefined) this.googleNegativeKeywordsText.set(draft.googleNegativeKeywordsText);
     if (draft.googleNegativeKeywordMatchType !== undefined) this.googleNegativeKeywordMatchType.set(draft.googleNegativeKeywordMatchType);
     // Copied on the same rule, and restored whatever the channel selection is: the section and
@@ -12580,6 +12608,8 @@ export class ImplementationTabComponent implements OnInit {
       googleSearchPath2: this.googleSearchPath2(),
       googleAdditionalSearchAds: this.googleAdditionalSearchAds().map((ad) => this.copySearchAd(ad)),
       googleSearchPartners: this.googleSearchPartners(),
+      googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
+      googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
       googleNegativeKeywordsText: this.googleNegativeKeywordsText(),
       googleNegativeKeywordMatchType: this.googleNegativeKeywordMatchType(),
       googleAudienceSegments: [...this.googleAudienceSegments()],
@@ -13248,6 +13278,8 @@ export class ImplementationTabComponent implements OnInit {
     this.googleSearchPath2.set('');
     this.googleAdditionalSearchAds.set([]);
     this.googleSearchPartners.set(false);
+    this.googleDisplayOptimizedTargeting.set(false);
+    this.googlePerformanceMaxFinalUrlExpansion.set(false);
     this.googleNegativeKeywordsText.set('');
     this.googleNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType);
     this.googleAudienceSegments.set([]);
@@ -14345,6 +14377,30 @@ export class ImplementationTabComponent implements OnInit {
       const strategy = this.googleBiddingStrategy();
       if (!this.googleDeviceBidModifiersAvailable() || !channel || strategy === null) return null;
       return googleDeviceBidModifierRefusal(this.googleDeviceBidModifiersSent(), strategy, channel);
+    });
+  }
+
+  /**
+   * Display copy Google's editorial policy refuses (#7421, P0-1), named with its field, or null: the single Display ad,
+   * or each named ad group's ad while split, judged by `googleDisplayCopyPolicyProblem`, the mirror of campaign-service's
+   * preflight check (#842). Holds Create, as campaign-service would refuse the create.
+   */
+  private initGoogleDisplayCopyPolicyError(): Signal<string | null> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      const section = this.googleCreativeSections().find((candidate) => candidate.channel === 'display');
+      if (section === undefined) return null;
+      const groups = this.googleDisplayAdGroupsPayload().displayAdGroups;
+      if (groups !== undefined) {
+        for (const group of groups) {
+          const problem = group.creative === undefined ? null : googleDisplayCopyPolicyProblem(group.creative);
+          if (problem !== null) return `Display ad group "${group.name}": ${problem}`;
+        }
+        return null;
+      }
+      const creative = this.googleCreativePayload()[section.groupName] as Parameters<typeof googleDisplayCopyPolicyProblem>[0] | undefined;
+      const problem = creative === undefined ? null : googleDisplayCopyPolicyProblem(creative);
+      return problem === null ? null : `Display ${problem}`;
     });
   }
 
@@ -15796,6 +15852,14 @@ export class ImplementationTabComponent implements OnInit {
     // Display placement exclusions (#462), one per non-blank line, trimmed; repeats are left for upstream to fold.
     const placements = this.googlePlacementLines(this.campaignForm.controls.googleExcludedPlacements.value);
     if (this.googleExcludedPlacementsAvailable() && placements.length > 0) payload.excludedPlacements = placements;
+    // Display optimized targeting and Performance Max final URL expansion (#7421): only `true`, only on their own channel.
+    Object.assign(
+      payload,
+      googleChannelSettingsFields(this.googleBiddingChannel(), {
+        displayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
+        performanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
+      })
+    );
     return payload;
   }
 

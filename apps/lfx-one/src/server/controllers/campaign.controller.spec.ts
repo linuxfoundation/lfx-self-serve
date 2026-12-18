@@ -6829,6 +6829,24 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(fields).not.toContain('searchPartners');
     });
 
+    it('sends Display optimized targeting only when true on Display, and refuses it off Display (#7421)', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007421', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], displayOptimizedTargeting: true, performanceMaxFinalUrlExpansion: false }), {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }),
+        res,
+        next
+      );
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['displayOptimizedTargeting']).toBe(true);
+      expect(config).not.toHaveProperty('performanceMaxFinalUrlExpansion');
+
+      await controller.createCampaign(buildReq(googleBody({ displayOptimizedTargeting: true }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({ field: 'displayOptimizedTargeting', message: expect.stringContaining('only on Display campaigns') });
+    });
+
     it.each([
       ['an over-wide headline among the first 15 kept', [...Array.from({ length: 14 }, (_, i) => `H${i}`), '日'.repeat(16)], true],
       ['an over-wide headline after 15 are kept', [...Array.from({ length: 15 }, (_, i) => `H${i}`), '日'.repeat(16)], false],
