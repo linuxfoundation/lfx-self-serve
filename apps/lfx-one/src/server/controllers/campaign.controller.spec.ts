@@ -4970,6 +4970,8 @@ describe('CampaignController.createCampaign cutover', () => {
       negativeKeywords: [{ text: 'free tickets', matchType: 'Exact' }],
       sharedNegativeKeywordLists: ['customers/1234567890/sharedSets/11223344'],
       searchPartners: true,
+      displayOptimizedTargeting: true,
+      performanceMaxFinalUrlExpansion: true,
       excludedPlacements: ['spam.example'],
       displayAdGroups: [{ name: 'Retargeting', creative: { headlines: ['Join us this spring'] } }],
       searchAssets: { businessName: 'Example Foundation' },
@@ -5186,11 +5188,31 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom().field).toBe(field);
     });
 
+    it.each(['displayOptimizedTargeting', 'performanceMaxFinalUrlExpansion'])(
+      'refuses %s true by name while the cutover is dark, so the legacy creator cannot drop it (#7421)',
+      async (field) => {
+        isServerFeatureEnabled.mockReturnValue(false);
+        legacyServes();
+
+        await controller.createCampaign(buildReq(googleBody({ [field]: true }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusalFrom().field).toBe(field);
+      }
+    );
+
     it('still serves searchPartners false on the legacy road, which asks for Google Search alone (#4991)', async () => {
       isServerFeatureEnabled.mockReturnValue(false);
       legacyServes();
 
-      await controller.createCampaign(buildReq(googleBody({ searchPartners: false }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      await controller.createCampaign(
+        buildReq(googleBody({ searchPartners: false, displayOptimizedTargeting: false, performanceMaxFinalUrlExpansion: false }), {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }),
+        res,
+        next
+      );
 
       expect(next).not.toHaveBeenCalled();
       expect(legacyCreate).toHaveBeenCalledTimes(1);
