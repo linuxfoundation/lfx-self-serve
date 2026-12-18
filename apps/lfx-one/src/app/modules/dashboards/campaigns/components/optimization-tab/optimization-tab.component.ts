@@ -2017,6 +2017,14 @@ export class OptimizationTabComponent implements OnInit {
           this.linkedInScheduleEditorOpen.update((open) => this.omitKeys(open, [id]));
           // The change bumped the row's version upstream; the next write on the row needs this one.
           if (result.etag) {
+            // An end-date write leaves the audience as it was, so targeting this session confirmed at the version this
+            // write replaced stays the panel's prefill: it moves to the new version only when nothing came between.
+            const sentVersion = campaignEtagVersion(etag);
+            const newVersion = campaignEtagVersion(result.etag);
+            const heldTargeting = this.confirmedLinkedInTargeting()[id];
+            if (heldTargeting && sentVersion !== null && heldTargeting.version === sentVersion && newVersion === sentVersion + 1) {
+              this.confirmedLinkedInTargeting.update((c) => ({ ...c, [id]: { ...heldTargeting, version: newVersion } }));
+            }
             this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
             if (this.listReadInFlight) {
               this.etagsWrittenDuringRead.add(id);
@@ -2037,10 +2045,10 @@ export class OptimizationTabComponent implements OnInit {
           }
           this.linkedInSchedulePending.update((p) => this.omitKeys(p, [id]));
           this.linkedInScheduleOutcome.update((o) => ({ ...o, [id]: outcome }));
-          // Kept through later refusals (a busy 409 during campaign-service's cooldown): only a success or a context
-          // switch settles it.
-          // A 412 may also follow a LinkedIn write, so its date is kept too, unless an earlier unconfirmed one is held.
-          if (outcome.state === 'unconfirmed' || (outcome.state === 'conflict' && this.linkedInScheduleRetryDate()[id] === undefined)) {
+          // The latest attempt that may have reached LinkedIn is the one to retry: an unconfirmed outcome, or a 412,
+          // which can also follow a LinkedIn write. Kept through later definite refusals (a busy 409 during
+          // campaign-service's cooldown): only a success or a context switch settles it.
+          if (outcome.state === 'unconfirmed' || outcome.state === 'conflict') {
             this.linkedInScheduleRetryDate.update((r) => ({ ...r, [id]: change.endDate }));
           }
           if (outcome.state === 'conflict') {

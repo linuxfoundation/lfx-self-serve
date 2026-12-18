@@ -662,7 +662,7 @@
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
                   [pending]="!!linkedInSchedulePending()[row.campaign.id]"
-                  [blockedReason]="row.linkedInScheduleBlockedReason"
+                  [blockedReason]="row.linkedInScheduleUnavailableReason || row.linkedInScheduleBlockedReason"
                   [outcome]="linkedInScheduleOutcome()[row.campaign.id] ?? null"
                   [retryEndDate]="linkedInScheduleRetryDate()[row.campaign.id] ?? null"
                   (submitEndDate)="changeLinkedInSchedule(row, $event)"

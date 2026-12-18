@@ -8,6 +8,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { By } from '@angular/platform-browser';
 import {
   CAMPAIGN_BUDGET_BLOCKED_AD_SET_REASON,
+  LINKEDIN_SCHEDULE_UPDATE_ADOPTED_REASON,
   LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
   CAMPAIGN_BID_CONFLICT_MESSAGE,
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
@@ -4070,6 +4071,39 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(blocked()).toBeNull();
   });
 
+  it('keeps the saved targeting as the prefill across an end-date change, which leaves the audience as it was', () => {
+    const change: LinkedInTargetingUpdateChange = {
+      draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
+      geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+    };
+    fixture.componentRef.setInput('linkedInTargetingEnabled', true);
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (
+      fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent
+    ).submitTargeting.emit(change);
+    fixture.detectChanges();
+
+    // The targeting save took the row from v3 to v4; the end-date save takes it from v4 to v5.
+    updateCampaignSchedule.mockReturnValue(of({ campaignId: 'c-1', endDate: '2099-03-31', etag: '"5"', serviceStatus: 'created' }));
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
+      endDate: '2099-03-31',
+    });
+    fixture.detectChanges();
+    expect(updateCampaignSchedule).toHaveBeenCalledWith(expect.objectContaining({ etag: '"4"' }));
+
+    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(
+      (fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent).initial()
+    ).toEqual(change);
+    expect(q('optimization-campaign-li-targeting-blocked-c-1')).toBeNull();
+  });
+
   /** #7462: LinkedIn rows change their end date; the date rules are table-tested in campaign-linkedin-schedule-update.utils.spec.ts. */
   it('offers Change end date on LinkedIn rows only while the deployment turns it on, and sends it with the row etag', () => {
     render([doc({ platform: 'linkedin-ads' }), doc({ id: 'c-2', platform: 'reddit-ads' })]);
@@ -4086,8 +4120,20 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
 
     expect(updateCampaignSchedule).toHaveBeenCalledWith({ projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', endDate: '2099-03-31', etag: '"3"' });
     expect(q('optimization-campaign-li-end-date-form-c-1')).toBeNull();
+
     changeBid(2);
     expect(updateCampaignBid).toHaveBeenLastCalledWith(expect.objectContaining({ etag: '"4"' }));
+  });
+
+  it("blocks an open end-date panel with the row's reason once a refresh finds the row adopted", () => {
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    render([doc({ platform: 'linkedin-ads', adopted: true })]);
+    expect((fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).blockedReason()).toBe(
+      LINKEDIN_SCHEDULE_UPDATE_ADOPTED_REASON
+    );
   });
 
   it("shows campaign-service's end-date refusal readably in the panel", () => {
@@ -4124,6 +4170,18 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     fixture.detectChanges();
     expect((fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).retryEndDate()).toBe(
       '2099-03-30'
+    );
+
+    // A later 412 may also follow a LinkedIn write, so its date replaces the earlier one as the date to retry.
+    updateCampaignSchedule.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'version mismatch', code: 'PRECONDITION_FAILED' } }))
+    );
+    (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
+      endDate: '2099-03-29',
+    });
+    fixture.detectChanges();
+    expect((fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).retryEndDate()).toBe(
+      '2099-03-29'
     );
 
     // The flag going off takes the open panel with its button, rather than leaving a Save that does nothing.
