@@ -703,5 +703,17 @@ describe('ImplementationTabComponent google stored images', () => {
 
       expect(c['googleHeldImages']()).toEqual({ [GROUP_SLOT]: [{ id: WIDE_LOGO, name: '', briefId: BRIEF_ID }] });
     });
+
+    it('lands an upload still running for a later group in that group after an earlier one is removed', STATE_ONLY, async () => {
+      const upload = new Subject<{ id: string; mimeType: string; byteSize: number; checksum: string; created: boolean }>();
+      uploadCreativeAsset.mockReturnValue(upload);
+      const { c } = await mount(true);
+      splitInto(c, 2);
+      c['onGoogleImageUpload']('displayAdGroups[1].logoImages', new File(['x'], 'logo.png', { type: 'image/png' }));
+      c['removeDisplayAdGroup'](0);
+      upload.next({ id: UPLOADED, mimeType: 'image/png', byteSize: 16, checksum: 'ab', created: true });
+
+      expect(c['googleHeldImages']()).toEqual({ [GROUP_SLOT]: [{ id: UPLOADED, name: 'logo.png', briefId: BRIEF_ID }] });
+    });
   });
 });

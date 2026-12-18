@@ -544,14 +544,16 @@ import {
   googleDemographicValuesAsOffered,
   googleDeviceAdjustmentNotSentSentence,
   googleDeviceBidModifierRefusal,
-  googleDisplayAdGroupSlotHead,
   googleDisplayAdGroupSlotAfterRemoved,
+  googleDisplayAdGroupSlotHead,
+  googleDisplayAdGroupSlotIndex,
   googleDisplayAdGroupsRefusal,
   googleDisplayAudiencesRefusal,
   googleDisplayDemographicsCarried,
   googleDisplayDemographicsRefusal,
   googleHeldImagesAfterDisplayAdGroupRemoved,
   googleHeldImagesCopiedToDisplayAdGroup,
+  googleHeldImagesWithinDisplayAdGroups,
   googleSlotCreativeGroupName,
   googleExcludedAgeRangesRefusal,
   googleExcludedGendersRefusal,
@@ -9518,8 +9520,8 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * "Copy the single ad into this group" (#7402): named group `index`'s ad becomes a copy of the single
-   * Display ad, its text and its stored images, replacing what the group's ad held. The group's name and
-   * audiences are its own and stay.
+   * Display ad, its text and its stored images, replacing what the group's ad held, and an upload still
+   * running into the group is cancelled. The group's name and audiences are its own and stay.
    */
   protected copyDisplaySingleAdIntoGroup(index: number): void {
     const group = this.campaignForm.controls.displayAdGroups.at(index);
@@ -9530,6 +9532,8 @@ export class ImplementationTabComponent implements OnInit {
       field.setValue(typeof value === 'string' ? value : '');
     }
     this.googleHeldImages.update((held) => googleHeldImagesCopiedToDisplayAdGroup(held, index));
+    // An upload still running into this group would land on top of the copy, so it is cancelled.
+    if (googleDisplayAdGroupSlotIndex(this.googleImageUploadSlot().split('.')[0]) === index) this.clearGoogleImageUpload();
     this.emitDraft();
   }
 
@@ -11063,11 +11067,12 @@ export class ImplementationTabComponent implements OnInit {
         this.googleImageUploadPendingName.set('');
         this.googleImageUploadPendingBriefId.set('');
         if ((this.briefPersistence().briefId ?? '') !== briefId) {
-          this.failGoogleImageUpload('The brief changed during the upload. Choose the image again.', briefId, slotKey);
+          this.failGoogleImageUpload('The brief changed during the upload. Choose the image again.', briefId, this.googleImageUploadSlot() || slotKey);
           this.emitDraft();
           return;
         }
-        this.holdGoogleImage(slotKey, { id: asset.id, name: fileName, briefId });
+        // The slot as it is NOW: removing an earlier Display ad group (#7402) moves this one's slot down mid-upload.
+        this.holdGoogleImage(this.googleImageUploadSlot() || slotKey, { id: asset.id, name: fileName, briefId });
         this.googleImageUploadStatus.set('idle');
         this.googleImageUploadSlot.set('');
         this.creativeLibraryRevision.update((revision) => revision + 1);
@@ -11077,7 +11082,7 @@ export class ImplementationTabComponent implements OnInit {
         this.campaignService.forgetCreativeAssetUpload('google', upload$);
         this.googleImageUploadPendingName.set('');
         this.googleImageUploadPendingBriefId.set('');
-        this.failGoogleImageUpload(this.creativeAssetUploadErrorMessage(err), briefId, slotKey);
+        this.failGoogleImageUpload(this.creativeAssetUploadErrorMessage(err), briefId, this.googleImageUploadSlot() || slotKey);
         this.emitDraft();
       },
     });
@@ -11817,7 +11822,9 @@ export class ImplementationTabComponent implements OnInit {
     }
     // The stored images held in the Google image slots, on the Meta image's terms.
     if (draft.googleImageAssets !== undefined) {
-      this.googleHeldImages.set(this.restoreGoogleHeldImages(draft.googleImageAssets));
+      // A named Display ad group's slots (#7402) only for a group the draft restored, so none is left keyed to a missing group.
+      const groupCount = this.campaignForm.controls.displayAdGroups.length;
+      this.googleHeldImages.set(googleHeldImagesWithinDisplayAdGroups(this.restoreGoogleHeldImages(draft.googleImageAssets), groupCount));
     }
     if (draft.googleImageUploadFailedMessage && draft.googleImageUploadFailedBriefId) {
       this.failGoogleImageUpload(draft.googleImageUploadFailedMessage, draft.googleImageUploadFailedBriefId, draft.googleImageUploadFailedSlot ?? '');
@@ -13265,6 +13272,9 @@ export class ImplementationTabComponent implements OnInit {
     this.campaignForm.controls.demandGenDemographics.reset();
     this.campaignForm.controls.displayAdGroupsSplit.reset();
     this.campaignForm.controls.displayAdGroups.clear();
+    // The groups' stored images (#7402) go with them, so a group added for the next brief starts empty rather
+    // than inheriting this brief's images by position.
+    this.googleHeldImages.update((held) => googleHeldImagesWithinDisplayAdGroups(held, 0));
     this.campaignForm.controls.displayAudiences.reset();
     this.campaignForm.controls.displayExcludedUserLists.reset();
     this.displayAudiencePickedNames.set(new Map());

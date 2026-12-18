@@ -11,6 +11,7 @@ import {
   googleDisplayAdGroupsRefusal,
   googleHeldImagesAfterDisplayAdGroupRemoved,
   googleHeldImagesCopiedToDisplayAdGroup,
+  googleHeldImagesWithinDisplayAdGroups,
   googleSlotCreativeGroupName,
 } from './campaign-google-display-ad-groups.utils';
 
@@ -150,5 +151,23 @@ describe('Display ad group image slots (#7402)', () => {
     });
     // Copies, so removing one from the group leaves the single ad's alone.
     expect(out['displayAdGroups[0].logoImages'][0]).not.toBe(single[0]);
+  });
+
+  it('keeps the single ad, other channels and groups below the count, and drops every group slot at or past it', () => {
+    const held = {
+      'displayCreative.logoImages': [IMG('s')],
+      'performanceMaxCreative.logoImages': [IMG('p')],
+      'displayAdGroups[0].logoImages': [IMG('a')],
+      'displayAdGroups[3].marketingImages': [IMG('b')],
+    };
+    expect(googleHeldImagesWithinDisplayAdGroups(held, 0)).toEqual({
+      'displayCreative.logoImages': [IMG('s')],
+      'performanceMaxCreative.logoImages': [IMG('p')],
+    });
+    expect(googleHeldImagesWithinDisplayAdGroups(held, 3)).toEqual({
+      'displayCreative.logoImages': [IMG('s')],
+      'performanceMaxCreative.logoImages': [IMG('p')],
+      'displayAdGroups[0].logoImages': [IMG('a')],
+    });
   });
 });

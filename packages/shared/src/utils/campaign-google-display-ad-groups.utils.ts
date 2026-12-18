@@ -145,3 +145,17 @@ export function googleHeldImagesCopiedToDisplayAdGroup<T extends object>(held: R
   }
   return out;
 }
+
+/**
+ * The held images with the slots of every named Display ad group at or past position `count` dropped: `0` when
+ * the groups themselves are cleared, the restored count after a draft restore, so no image stays keyed to a
+ * group that does not exist (it would be neither shown nor sent, and would surface in the next group added).
+ */
+export function googleHeldImagesWithinDisplayAdGroups<T>(held: Record<string, T[]>, count: number): Record<string, T[]> {
+  return Object.fromEntries(
+    Object.entries(held).filter(([slotKey]) => {
+      const index = googleDisplayAdGroupSlotIndex(slotKey.split('.')[0]);
+      return index === null || index < count;
+    })
+  );
+}
