@@ -49,13 +49,13 @@ import { distinctUntilChanged, filter, finalize, map, skip, Subscription, take }
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
 import { CommitteeAboutComponent } from '../components/committee-about/committee-about.component';
-import { CommitteeDocumentsComponent } from '../components/committee-documents/committee-documents.component';
 import { CommitteeMeetingsComponent } from '../components/committee-meetings/committee-meetings.component';
 import { CommitteeOverviewComponent } from '../components/committee-overview/committee-overview.component';
 import { CommitteeSettingsTabComponent } from '../components/committee-settings-tab/committee-settings-tab.component';
 import { CommitteeSurveysComponent } from '../components/committee-surveys/committee-surveys.component';
 import { GroupSettingsDrawerComponent } from '../groups-redesign/components/group-settings-drawer/group-settings-drawer.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
+import { GroupDocumentsComponent } from './group-documents/group-documents.component';
 import { GroupMembersComponent } from './group-members/group-members.component';
 import { GroupVotesComponent } from './group-votes/group-votes.component';
 import { GroupRecentActivityComponent } from './group-recent-activity/group-recent-activity.component';
@@ -90,7 +90,7 @@ import { waitForMemberCount } from '../utils/committee-member-poll.util';
     UiTabsComponent,
     UiTooltipDirective,
     CommitteeAboutComponent,
-    CommitteeDocumentsComponent,
+    GroupDocumentsComponent,
     CommitteeMeetingsComponent,
     GroupMembersComponent,
     GroupVotesComponent,
@@ -123,7 +123,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly lens = inject(LensService);
   private readonly pageRoute = inject(ActivatedRoute);
   private readonly membersTab = viewChild(GroupMembersComponent);
-  private readonly documentsTab = viewChild(CommitteeDocumentsComponent);
+  private readonly documentsTab = viewChild(GroupDocumentsComponent);
   private readonly drawer = inject(UiDrawerService);
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');

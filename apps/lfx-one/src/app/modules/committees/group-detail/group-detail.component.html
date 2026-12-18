@@ -381,7 +381,7 @@
                 (refresh)="onSurveysRefreshed()" />
             }
             @case ('documents') {
-              <lfx-committee-documents [committee]="group" [canEdit]="canEdit()" (documentsChanged)="onDocumentsChanged()" />
+              <lfx-group-documents [committee]="group" [canEdit]="canEdit()" (documentsChanged)="onDocumentsChanged()" />
             }
             @case ('settings') {
               <lfx-committee-settings-tab [committee]="group" [canEdit]="canEdit()" (committeeUpdated)="onSettingsSaved()" />
