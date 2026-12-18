@@ -5,7 +5,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, NavigationStart, Router } from '@angular/router';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
-import type { Committee, GroupDetailTypeBadge, Survey, UiTabItem } from '@lfx-one/shared/interfaces';
+import type { Committee, GroupDetailTypeBadge, Meeting, Survey, UiTabItem } from '@lfx-one/shared/interfaces';
 import { CommitteeJoinApplicationSessionService } from '@services/committee-join-application-session.service';
 import { CommitteeService } from '@services/committee.service';
 import { DocumentService } from '@services/document.service';
@@ -31,6 +31,7 @@ import { GroupDetailComponent } from './group-detail.component';
 
 interface GroupDetailState {
   tabItems: () => UiTabItem[];
+  upcomingMeetingsFiltered: () => Meeting[];
   typeBadge: () => GroupDetailTypeBadge | null;
   roleTooltipText: () => string;
   hasMenu: () => boolean;
@@ -184,6 +185,17 @@ describe('GroupDetailComponent', () => {
     expect(tabs.map((t) => t.label)).toEqual(['Activity', 'Members', 'Meetings', 'Surveys', 'Documents', 'About']);
     expect(tabs.find((t) => t.value === 'documents')?.count).toBe(3);
     expect(tabs.find((t) => t.value === 'meetings')?.count).toBeUndefined();
+  });
+
+  it('shows no Meetings count even with upcoming meetings, as the tab lists dates from another feed', () => {
+    const start = new Date(Date.now() + 86_400_000).toISOString();
+    vi.mocked(TestBed.inject(MeetingService).getMeetingsByCommittee).mockReturnValue(
+      of([{ id: 'm-1', title: 'Sync', start_time: start, duration: 60 } as Meeting])
+    );
+    const page = state(create());
+
+    expect(page.upcomingMeetingsFiltered().length).toBe(1);
+    expect(page.tabItems().find((t) => t.value === 'meetings')?.count).toBeUndefined();
   });
 
   it("shows the group's own type in its class colour", () => {

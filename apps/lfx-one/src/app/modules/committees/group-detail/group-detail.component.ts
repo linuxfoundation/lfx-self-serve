@@ -471,7 +471,9 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     return computed(() =>
       this.visibleTabs()
         .map((tab) => {
-          const count = tab.key === 'surveys' && !this.surveysLoading() ? this.shownSurveys().length : (tab.badge?.() ?? null);
+          let count = tab.key === 'surveys' && !this.surveysLoading() ? this.shownSurveys().length : (tab.badge?.() ?? null);
+          // The Meetings list shows dated rows from another feed, so v1's series count would not match it.
+          if (tab.key === 'meetings') count = null;
           return { value: tab.key, ...GROUP_DETAIL_TABS[tab.key], ...(count ? { count } : {}) };
         })
         .sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value))
