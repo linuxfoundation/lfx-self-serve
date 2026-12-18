@@ -39,6 +39,7 @@ import {
   googleMonitorCsvFilename,
   googleMonitorReadsOwnConnection,
   googleMonitorReadWindowDays,
+  linkedInCreativeReviewBadge,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
@@ -68,6 +69,7 @@ import type {
   KeywordTotalsView,
   LinkedInAccount,
   LinkedInCampaignMetrics,
+  LinkedInCreativeReviewTone,
   LinkedInMonitorResponse,
   LinkedInPacingLabel,
   GoogleAdsAccountOption,
@@ -1182,6 +1184,7 @@ export class MonitoringTabComponent implements OnInit {
         (camp: LinkedInCampaignMetrics) => ({
           title: camp.eventName,
           subtitle: camp.campaignName,
+          reviewBadge: this.linkedInReviewBadge(camp),
           creatives:
             camp.creativesMeasured === false
               ? { text: 'Not read', className: 'text-gray-500' }
@@ -1189,6 +1192,26 @@ export class MonitoringTabComponent implements OnInit {
         })
       );
     });
+  }
+
+  /** A LinkedIn row's ad review badge (#874), with its classes; null when the review is absent or flags nothing. */
+  private linkedInReviewBadge(camp: LinkedInCampaignMetrics): AccountMonitorCampaignRowView['reviewBadge'] {
+    const badge = linkedInCreativeReviewBadge(camp.creativeReview);
+    return badge ? { ...badge, className: this.linkedInReviewBadgeClass(badge.tone) } : null;
+  }
+
+  private linkedInReviewBadgeClass(tone: LinkedInCreativeReviewTone): string {
+    const base = 'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium';
+    switch (tone) {
+      case 'danger':
+        return `${base} bg-red-50 text-red-700`;
+      case 'warning':
+        return `${base} bg-amber-50 text-amber-700`;
+      case 'info':
+        return `${base} bg-blue-50 text-blue-700`;
+      default:
+        return `${base} bg-gray-100 text-gray-600`;
+    }
   }
 
   private initRedditView(): Signal<AccountMonitorPanelView | null> {
@@ -1389,6 +1412,7 @@ export class MonitoringTabComponent implements OnInit {
         provenance: campaignMonitorProvenance(camp.recordedProjectId),
         // A row another project manages keeps no levers here: they would resolve it within this project.
         managedUnder: campaignMonitorManagedElsewhere(camp.recordedProjectId, this.activeFoundationSlug()),
+        reviewBadge: null,
       };
       // Metrics that could not be read are not zeros: every metric cell is a dash.
       const extension = extendRow?.(camp) ?? {};

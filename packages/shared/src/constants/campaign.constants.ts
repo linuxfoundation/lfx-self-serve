@@ -1006,6 +1006,22 @@ export const LINKEDIN_CAROUSEL_LIMITS = {
 /** The keys one LinkedIn carousel card may carry, spelled exactly (`LinkedInCarouselCard`). */
 export const LINKEDIN_CAROUSEL_CARD_REQUEST_KEYS = ['imageAssetId', 'headline', 'destinationUrl'] as const;
 
+/**
+ * The serving hold reasons LinkedIn holds an ad for on its own account (lfx-v2-campaign-service#874: the creative
+ * state `held`), in campaign-service's lower case, with the words the Monitor's review badge names them by. A hold
+ * of the campaign, group or account (a budget, a date) is not listed: the pacing figures already tell that story.
+ */
+export const LINKEDIN_CREATIVE_HOLD_REASON_LABELS: Readonly<Record<string, string>> = {
+  form_hold: 'Lead form hold',
+  processing_failed: 'Media processing failed',
+  referred_content_quality_hold: 'Content quality hold',
+  job_posting_on_hold: 'Job posting on hold',
+  job_posting_invalid: 'Job posting invalid',
+};
+
+/** How many reasons the LinkedIn review badge names before it says how many more there are. */
+export const LINKEDIN_CREATIVE_REVIEW_MAX_REASONS = 5;
+
 /** The field a LinkedIn carousel card list refusal names (campaign-service#665). */
 export const LINKEDIN_CAROUSEL_CARDS_FIELD = 'linkedInConfig.carouselCards';
 

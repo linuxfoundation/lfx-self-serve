@@ -977,6 +977,15 @@
                     @if (row.subtitle) {
                       <p class="max-w-xs truncate text-xs text-gray-400" [title]="row.subtitle">{{ row.subtitle }}</p>
                     }
+                    @if (row.reviewBadge; as review) {
+                      <!-- LinkedIn only (#874): LinkedIn's ad review and serving status; nothing when campaign-service did not read it. -->
+                      <div class="mt-1 flex max-w-xs flex-col gap-0.5">
+                        <span [class]="review.className + ' self-start'" [title]="review.detail" [attr.data-testid]="panel + '-campaign-review-badge'">
+                          {{ review.label }}
+                        </span>
+                        <p class="text-xs text-gray-600" [attr.data-testid]="panel + '-campaign-review-detail'">{{ review.detail }}</p>
+                      </div>
+                    }
                   </td>
                   <td class="px-4 py-3">
                     <span [class]="row.statusClass">{{ row.status }}</span>

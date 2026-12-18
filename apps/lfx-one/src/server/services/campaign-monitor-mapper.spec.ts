@@ -175,6 +175,35 @@ describe('toLinkedInMonitorResponse', () => {
 
     expect(result.actionItems.map((a) => a.priority)).toEqual(['HIGH', 'MED', 'LOW']);
   });
+
+  it('maps the ad review campaign-service read, keeps its item, and leaves the key absent when none was sent (#874)', () => {
+    const review = {
+      serving_state: 'all_rejected',
+      serving: 0,
+      rejected: 1,
+      in_review: 0,
+      held: 0,
+      paused: 0,
+      campaign_hold: 0,
+      archived: 0,
+      unknown: 0,
+      creatives: [{ creative_id: '1', state: 'rejected', review_status: 'rejected', rejection_reasons: ['MISLEADING_CLAIMS'] }],
+      creatives_truncated: false,
+    };
+    const issue = "All 1 ad(s) rejected by LinkedIn's review — campaign cannot deliver — MISLEADING_CLAIMS";
+    const result = toLinkedInMonitorResponse(
+      payload({
+        campaigns: [row({ creative_review: review }), row({ platform_campaign_id: '2' })],
+        action_items: [{ campaign_id: '120210000000001', campaign_name: 'A', priority: 'HIGH', issue, action: 'Fix each rejected ad' }],
+      }),
+      'LF LinkedIn',
+      PULLED_AT
+    );
+
+    expect(result.campaigns[0].creativeReview).toMatchObject({ servingState: 'all_rejected', rejected: 1, rejectionReasons: ['MISLEADING_CLAIMS'] });
+    expect('creativeReview' in result.campaigns[1]).toBe(false);
+    expect(result.actionItems).toEqual([{ priority: 'HIGH', campaignName: 'A', issue, action: 'Fix each rejected ad' }]);
+  });
 });
 
 /**
