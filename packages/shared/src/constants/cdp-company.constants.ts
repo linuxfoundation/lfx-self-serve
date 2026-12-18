@@ -74,8 +74,8 @@ export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX = 60;
 export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY = 'orgSearchCdpPartialRateLimited';
 
 /**
- * Pages a CDP company can offer, in navigation order. `overview`, `projects`, `people`, `contributions`, `events` and
- * `training` are the Company Lens pages an account gets; the others are counts-only sections.
+ * Pages a CDP company can offer, in navigation order. Every page but `profile` is the Company Lens page an account gets;
+ * `profile` is the one counts-only section.
  */
 export const CDP_COMPANY_SECTION_KEYS = ['overview', 'projects', 'people', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
@@ -86,7 +86,7 @@ export const CDP_COMPANY_PAGE_SECTIONS: CdpCompanySection[] = CDP_COMPANY_SECTIO
  * The sections `GET /api/companies/:cdpId/sections/:section` serves: every page but the Company Lens pages an account
  * gets, which read the account endpoints with the CDP id (`/api/orgs/{CDP id}/lens/*`, `/api/analytics/org-*`).
  */
-export const CDP_COMPANY_DATA_SECTION_KEYS = ['profile', 'meetings', 'groups'] as const;
+export const CDP_COMPANY_DATA_SECTION_KEYS = ['profile'] as const;
 
 /** Refusal codes of the CDP company BFF. */
 export const CDP_COMPANY_ERROR_CODES = {
@@ -94,7 +94,17 @@ export const CDP_COMPANY_ERROR_CODES = {
   ROLE_GRANTS_UNAVAILABLE: 'ROLE_GRANTS_UNAVAILABLE',
   SECTION_COULD_NOT_VERIFY: 'SECTION_COULD_NOT_VERIFY',
   SECTION_COULD_NOT_LOAD: 'SECTION_COULD_NOT_LOAD',
+  /** The company is one the warehouse never credits engagement records to, so its Meetings and Groups counts do not exist (not even as zero). */
+  SECTION_NOT_MEASURED: 'SECTION_NOT_MEASURED',
 } as const;
+
+/** What the Meetings and Groups pages of a CDP company say about the engagement figures that exist for it. */
+export const CDP_COMPANY_ENGAGEMENT_ESTIMATE_NOTE =
+  "These figures are estimates: community activity records are credited to this company from its people's affiliations, not from company-verified data.";
+
+/** Shown in place of a Meetings or Groups page for a company the warehouse never credits engagement records to. */
+export const CDP_COMPANY_ENGAGEMENT_NOT_MEASURED_REASON =
+  'Meetings and groups are not measured for this company: no records are credited to it, so there is no count to show, not even zero.';
 
 /** The reason every Company Lens section a CDP company cannot offer shows, greyed, in the navigation. */
 export const CDP_COMPANY_OFF_BY_DESIGN_REASON = 'Not available for CDP companies';

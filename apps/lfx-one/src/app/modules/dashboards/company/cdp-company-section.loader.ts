@@ -8,7 +8,7 @@ import { CdpCompanyContextService } from '@services/cdp-company-context.service'
 import { CdpCompanyService } from '@services/cdp-company.service';
 import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
 
-import { cdpCompanySectionEmptyState, classifyCdpSectionError, isCdpSectionEmpty } from './cdp-company.util';
+import { cdpCompanySectionEmptyState, classifyCdpSectionError } from './cdp-company.util';
 
 /**
  * Reads one section of the CDP company on screen for a section page. Construct it in a component field
@@ -53,7 +53,7 @@ export class CdpCompanySectionLoader<K extends CdpDataSectionKey> {
           if (!cdpId) return of(loading);
           if (sectionState !== 'on') return of({ state: 'off-by-design', data: null });
           return this.cdpCompanyService.getSection(cdpId, this.key).pipe(
-            map((data): CdpCompanySectionResult<K> => ({ state: isCdpSectionEmpty(data) ? 'empty' : 'ready', data })),
+            map((data): CdpCompanySectionResult<K> => ({ state: 'ready', data })),
             catchError((error: unknown) => of<CdpCompanySectionResult<K>>({ state: classifyCdpSectionError(error), data: null })),
             startWith(loading)
           );

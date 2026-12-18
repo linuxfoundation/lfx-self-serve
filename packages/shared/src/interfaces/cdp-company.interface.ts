@@ -57,6 +57,11 @@ export interface CdpCompanySummary {
   topProjectName?: string;
   /** `YYYY-MM` of the latest counted activity; null when none is on record. */
   lastActiveMonth: string | null;
+  /**
+   * True when the company is one the engagement credit layer can credit records to. Only then is an empty Meetings or
+   * Groups page a measured zero; for any other company those two pages are "Not available", never an empty state.
+   */
+  creditEligible: boolean;
 }
 
 export interface CdpCompanySection {
@@ -97,33 +102,9 @@ export interface CdpCompanyProfile {
   lastActiveMonth: string | null;
 }
 
-export interface CdpCompanyMeetingRow {
-  projectName: string;
-  meetingType: string;
-  attendance: number;
-}
-
-/** Meetings section (LF staff only, behind its flag): attendance per project and meeting type. */
-export interface CdpCompanyMeetings {
-  rows: CdpCompanyMeetingRow[];
-}
-
-export interface CdpCompanyGroupRow {
-  committeeName: string;
-  projectName: string;
-  activeSeats: number;
-}
-
-/** Groups section (LF staff only, behind its flag): active seats per committee or board. */
-export interface CdpCompanyGroups {
-  rows: CdpCompanyGroupRow[];
-}
-
 /** `GET /api/companies/:cdpId/sections/:section` payload per section. */
 export interface CdpCompanySectionPayloads {
   profile: CdpCompanyProfile;
-  meetings: CdpCompanyMeetings;
-  groups: CdpCompanyGroups;
 }
 
 /** Any one section payload. */

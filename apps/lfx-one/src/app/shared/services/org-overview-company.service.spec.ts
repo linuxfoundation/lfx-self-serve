@@ -11,9 +11,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { OrgOverviewCompanyService } from './org-overview-company.service';
 
 const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
-const page = (state: CdpCompanyPage['state']): CdpCompanyPage => ({
+const page = (state: CdpCompanyPage['state'], creditEligible = true): CdpCompanyPage => ({
   state,
-  company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' },
+  company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11', creditEligible },
   sections: [],
 });
 
@@ -36,7 +36,14 @@ describe('OrgOverviewCompanyService', () => {
   });
 
   it('is the selected company off CDP pages, keyed by its account id and org uid, with its tier', () => {
-    expect(service.company()).toEqual({ kind: 'account', key: 'acc-1', lensKey: 'org-uid-1', name: 'Acme Motors', membershipTier: 'Gold Membership' });
+    expect(service.company()).toEqual({
+      kind: 'account',
+      key: 'acc-1',
+      lensKey: 'org-uid-1',
+      name: 'Acme Motors',
+      membershipTier: 'Gold Membership',
+      engagementMeasured: true,
+    });
     expect(service.isCdp()).toBe(false);
   });
 
@@ -44,8 +51,15 @@ describe('OrgOverviewCompanyService', () => {
     cdp.enter(CDP_ID);
     cdp.settle(CDP_ID, page('ok'));
 
-    expect(service.company()).toEqual({ kind: 'cdp', key: CDP_ID, lensKey: CDP_ID, name: 'Solo Co', membershipTier: null });
+    expect(service.company()).toEqual({ kind: 'cdp', key: CDP_ID, lensKey: CDP_ID, name: 'Solo Co', membershipTier: null, engagementMeasured: true });
     expect(service.isCdp()).toBe(true);
+  });
+
+  it('reports a CDP company the credit layer never credits as not measured, so its Meetings and Groups are "Not available", not empty', () => {
+    cdp.enter(CDP_ID);
+    cdp.settle(CDP_ID, page('ok', false));
+
+    expect(service.company().engagementMeasured).toBe(false);
   });
 
   it('has no key to read for until the shell holds a page with counts, and never falls back to the selected company', () => {

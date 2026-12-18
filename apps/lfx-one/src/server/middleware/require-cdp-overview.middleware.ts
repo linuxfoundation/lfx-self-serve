@@ -22,7 +22,7 @@ const cdpCompanyService = new CdpCompanyService();
 
 /**
  * Key resolver of the Company Lens endpoints a CDP company shares with an account (lfx-self-serve#2092): the Overview,
- * the Projects, People, Code Contributions, Events and Training & Certification pages. Each is keyed by a company id the
+ * the Projects, People, Code Contributions, Events, Training & Certification, Meetings and Groups pages. Each is keyed by a company id the
  * caller supplies, and the id's shape decides which company it names and which check authorizes it:
  *
  * - an account id (or anything that is not a CDP id) is passed on untouched, to the route's own access check and its
@@ -106,6 +106,26 @@ export function cdpContributionsByOrgUidParam(handler: RequestHandler): RequestH
 /** The resolver for the Events page reads, keyed by the `:accountId` or `:orgUid` path parameter its route names. */
 export function cdpEventsByParam(param: 'accountId' | 'orgUid', handler: RequestHandler): RequestHandler {
   return cdpKeyGate((req) => req.params[param], 'events', handler);
+}
+
+/** The resolver for `/api/orgs/:orgUid/lens/meetings/kpi`, the Meetings page's headline counts, keyed by the `:orgUid` path parameter. */
+export function cdpMeetingsKpiByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'meetings', handler);
+}
+
+/** The resolver for `/api/orgs/:orgUid/lens/meetings/spend`, the Meetings page's breakdowns, keyed by the `:orgUid` path parameter. */
+export function cdpMeetingsSpendByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'meetings', handler);
+}
+
+/** The resolver for `/api/orgs/:orgUid/lens/meetings/influence`, the Meetings page's influence rows, keyed by the `:orgUid` path parameter. */
+export function cdpMeetingsInfluenceByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'meetings', handler);
+}
+
+/** The resolver for `/api/orgs/:orgUid/lens/groups`, the Groups page, keyed by the `:orgUid` path parameter. */
+export function cdpGroupsByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], 'groups', handler);
 }
 
 /** The page a CDP training read comes from: People → Trainees (`?view=people`), Training & Certification (`?view=training`), else the Overview. */

@@ -224,3 +224,96 @@ describe('OrgLensMeetingsService — influence range filter', () => {
     expect(binds).toEqual(['acc', range]);
   });
 });
+
+describe('OrgLensMeetingsService — a CDP company reads the CDP twin tables', () => {
+  it.each([
+    { surface: 'kpi', call: (s: InstanceType<typeof OrgLensMeetingsService>) => s.getKpiSummary(req, 'cdp-1', 'past365d'), table: 'CDP_MEETINGS_KPI' },
+    { surface: 'spend', call: (s: InstanceType<typeof OrgLensMeetingsService>) => s.getSpendBreakdown(req, 'cdp-1', 'past365d'), table: 'CDP_MEETINGS_SPEND' },
+    {
+      surface: 'influence',
+      call: (s: InstanceType<typeof OrgLensMeetingsService>) => s.getInfluenceRows(req, 'cdp-1', 'past365d'),
+      table: 'CDP_MEETINGS_INFLUENCE',
+    },
+  ])('reads $table by CDP_ID, never ORG_LENS_MEETINGS_* by ACCOUNT_ID, and names the table as possibly missing', async ({ call, table }) => {
+    execute.mockResolvedValue({ rows: [] });
+
+    await call(new OrgLensMeetingsService('cdp'));
+
+    const [sql, binds, options] = execute.mock.calls[0];
+    expect(sql).toContain(`ANALYTICS.PLATINUM_LFX_ONE.${table}`);
+    expect(sql).toContain('CDP_ID = ?');
+    expect(sql).not.toContain('ACCOUNT_ID');
+    expect(binds).toEqual(['cdp-1', 'past365d']);
+    expect(options).toEqual({ expectMissingObject: table });
+  });
+
+  it("keeps a CDP company's cached answers apart from an account's", async () => {
+    execute.mockResolvedValue({ rows: [] });
+
+    await new OrgLensMeetingsService('cdp').getInfluenceRows(req, 'cdp-1', 'past365d');
+
+    expect(withOrgCache).toHaveBeenCalledWith('cdp-1', 'cdp-meetings-influence:v4:past365d', 3600, expect.any(Function), expect.anything());
+  });
+
+  it('answers a rank the warehouse does not hold as null ("Not available"), never as a blank cell or "#0 of 0"', async () => {
+    execute.mockResolvedValue({ rows: [influenceRow({ RANK: null, RANK_TOTAL: null, RANK_TOTAL_ALL: null })] });
+
+    const [row] = await new OrgLensMeetingsService('cdp').getInfluenceRows(req, 'cdp-1', 'past365d');
+
+    expect(row.rankLabel).toBeNull();
+    expect(row.rankTotalAll).toBeNull();
+  });
+
+  it("leaves an account company's missing rank as the blank cell it always was", async () => {
+    execute.mockResolvedValue({ rows: [influenceRow({ RANK: null, RANK_TOTAL: null })] });
+
+    const [row] = await new OrgLensMeetingsService().getInfluenceRows(req, 'acc', 'past365d');
+
+    expect(row.rankLabel).toBe('');
+  });
+
+  it('keeps a NULL share in the breakdown as null instead of rounding it to 0', async () => {
+    execute.mockResolvedValue({
+      rows: [
+        influenceRow({
+          BREAKDOWN: [
+            { label: 'Meeting Attendance', pct: 46.04 },
+            { label: 'Event Sponsorships', pct: null },
+            { label: 'Board Members', pct: 53.96 },
+          ],
+        }),
+      ],
+    });
+
+    const [row] = await new OrgLensMeetingsService('cdp').getInfluenceRows(req, 'cdp-1', 'past365d');
+
+    expect(row.breakdown).toEqual([
+      { label: 'Meeting Attendance', pct: 46 },
+      { label: 'Event Sponsorships', pct: null },
+      { label: 'Board Members', pct: 54 },
+    ]);
+  });
+
+  it('keeps rounding a present share for an account company, and its spend breakdown untouched', async () => {
+    execute.mockResolvedValueOnce({ rows: [influenceRow({ BREAKDOWN: JSON.stringify([{ label: 'Meeting Attendance', pct: 46.04 }]) })] });
+    const [row] = await new OrgLensMeetingsService().getInfluenceRows(req, 'acc', 'past365d');
+    expect(row.breakdown).toEqual([{ label: 'Meeting Attendance', pct: 46 }]);
+
+    execute.mockResolvedValueOnce({
+      rows: [
+        {
+          BREAKDOWN_KIND: 'project',
+          LABEL: 'Other',
+          ATTENDANCE_COUNT: 3,
+          PCT: 10,
+          RANK: 1,
+          IS_OTHER: true,
+          OTHER_ITEMS: [{ label: 'x', pct: null }],
+          OTHER_OVERFLOW_COUNT: 0,
+        },
+      ],
+    });
+    const spend = await new OrgLensMeetingsService().getSpendBreakdown(req, 'acc', 'past365d');
+    expect(spend.byProject[0].others).toEqual([{ label: 'x', pct: 0 }]);
+  });
+});

@@ -15,10 +15,13 @@ import {
   DELTA_DIRECTION_ICON,
   DELTA_DIRECTION_TEXT_CLASS,
   ORG_INFLUENCE_CUMULATIVE_MEASURE_LABELS,
+  ORG_INFLUENCE_CDP_RANK_NOT_AVAILABLE_TOOLTIP,
+  ORG_INFLUENCE_CDP_UNMEASURED_MEASURE_NOTE,
   ORG_INFLUENCE_CUMULATIVE_MEASURE_SUFFIX,
   ORG_INFLUENCE_MEASURE_LABEL_MEETING_ATTENDANCE,
   ORG_INFLUENCE_REFERENCE_WINDOW_LABEL,
   ORG_INFLUENCE_SIGNAL_BAR_GAP,
+  ORG_ENGAGEMENT_NOT_AVAILABLE_LABEL,
   ORG_INFLUENCE_SIGNAL_BAR_HEIGHTS,
   ORG_INFLUENCE_SIGNAL_BAR_WIDTH,
   ORG_MEETINGS_ATTENDANCE_BAR_SCALE,
@@ -33,14 +36,17 @@ import type {
   OrgLensSectionOutcome,
   OrgMeetingsSupportedTimeRange,
 } from '@lfx-one/shared/interfaces';
-import { AccountContextService } from '@services/account-context.service';
 import { OrgLensMeetingsService } from '@services/org-lens-meetings.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { classifySectionError, sectionEmptyState } from '@shared/utils/org-lens-empty-state.utils';
 import { catchError, filter, map, of, switchMap, tap } from 'rxjs';
 
-/** Display row plus its project-page router commands, so the template binds a value instead of calling a method. */
-type OrgInfluenceLinkedRow = OrgInfluenceDisplayRow & { projectLink: string[] };
+/**
+ * Display row plus its project-page router commands, so the template binds a value instead of calling a method. A CDP
+ * company has no project page of its own to open, so its rows carry no link.
+ */
+type OrgInfluenceLinkedRow = OrgInfluenceDisplayRow & { projectLink: string[] | null; hasUnavailableMeasure: boolean };
 
 @Component({
   selector: 'lfx-org-meetings-influence',
@@ -49,7 +55,8 @@ type OrgInfluenceLinkedRow = OrgInfluenceDisplayRow & { projectLink: string[] };
 })
 export class OrgMeetingsInfluenceComponent {
   // Private injections
-  private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (lfx-self-serve#6616); its key is what every read takes.
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly orgLens = inject(OrgLensNavigationService);
   private readonly meetingsService = inject(OrgLensMeetingsService);
 
@@ -60,6 +67,8 @@ export class OrgMeetingsInfluenceComponent {
   public readonly resetFilters = output<void>();
 
   // Configuration
+  protected readonly notAvailableLabel = ORG_ENGAGEMENT_NOT_AVAILABLE_LABEL;
+  protected readonly unmeasuredMeasureNote = ORG_INFLUENCE_CDP_UNMEASURED_MEASURE_NOTE;
   protected readonly deltaTextClass = DELTA_DIRECTION_TEXT_CLASS;
   protected readonly deltaIcon = DELTA_DIRECTION_ICON;
   protected readonly bandBarWidth = ORG_INFLUENCE_SIGNAL_BAR_WIDTH;
@@ -75,7 +84,10 @@ export class OrgMeetingsInfluenceComponent {
 
   // Selected organization's display name, used in the attendance-contribution explanatory sentence
   // and interpolated into the genuine-empty state (the caller holds this organization, FR-019).
-  protected readonly orgName = computed(() => this.accountContext.selectedAccount()?.accountName || 'Your company');
+  protected readonly orgName = computed(() => this.lensCompany.company().name || 'Your company');
+  protected readonly isCdp = this.lensCompany.isCdp;
+  /** Who the coverage note says attends the meetings: "your people", or the CDP company's. */
+  protected readonly peopleOwner = computed(() => (this.isCdp() ? "this company's people" : 'your people'));
 
   /** "the past 90 days" — reads naturally after "recorded for". */
   protected readonly periodLabel: Signal<string> = computed(() => `the ${ORG_MEETINGS_TIME_RANGE_LABELS[this.timeRange()].toLowerCase()}`);
@@ -120,7 +132,8 @@ export class OrgMeetingsInfluenceComponent {
       this.fetchedRows().map((row) => ({
         ...row,
         // Hoisted from the template: a method call there allocates a new command array per row on every change-detection pass (frontend-checklist §4).
-        projectLink: this.orgLens.orgLensLink('projects', row.projectSlug),
+        projectLink: this.isCdp() ? null : this.orgLens.orgLensLink('projects', row.projectSlug),
+        hasUnavailableMeasure: row.breakdown.some((segment) => segment.pct === null),
         bandChipClass: BAND_CHIP_CLASS[row.band],
         bandLabel: PD_BAND_TAG[row.band].label,
         bandBars: this.buildSignalBars(BAND_SIGNAL_RANK[row.band], BAND_SIGNAL_FILL[row.band], BAND_SIGNAL_FILL_LIGHT[row.band]),
@@ -130,8 +143,9 @@ export class OrgMeetingsInfluenceComponent {
         // rather than called from the template, which would re-run it on every change detection.
         attendanceBarWidth: Math.min(100, row.fromAttendancePct * ORG_MEETINGS_ATTENDANCE_BAR_SCALE),
         rankTooltip: this.buildRankTooltip(row),
+        // A measure that is not measured has no share to order by: it goes last, never as a 0.
         breakdown: [...row.breakdown]
-          .sort((a, b) => b.pct - a.pct)
+          .sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1))
           .map((segment) => ({
             ...segment,
             isAttendance: segment.label === ORG_INFLUENCE_MEASURE_LABEL_MEETING_ATTENDANCE,
@@ -151,6 +165,10 @@ export class OrgMeetingsInfluenceComponent {
    * companies have any recorded influence" beside a live rank contradicts itself.
    */
   private buildRankTooltip(row: OrgInfluenceRow): string {
+    // A rank the company is not measured on says so, and never explains a comparison that was not made.
+    if (row.rankLabel === null) {
+      return ORG_INFLUENCE_CDP_RANK_NOT_AVAILABLE_TOOLTIP;
+    }
     const compared = `Ranked among the companies that contributed code or attended meetings on this project in the selected period.`;
     // Absence is tested by type, not against null. The contract says `number | null`, but this runs
     // on a payload that crossed HTTP and a cache, and during a rolling deploy a peer still on the
@@ -163,10 +181,10 @@ export class OrgMeetingsInfluenceComponent {
   }
 
   private initFetchedRows(): Signal<OrgInfluenceRow[]> {
-    // A string key, not an object: `selectedAccount` is rewritten in place by Snowflake enrichment
+    // A string key, not an object: the selected account is rewritten in place by Snowflake enrichment
     // and the canonical-record patch, and a fresh object with identical contents would dirty the
     // computed and retrigger the fetch, flashing the loading state for no new data.
-    const requestKey$ = toObservable(computed(() => `${this.accountContext.selectedAccount()?.accountId ?? ''}|${this.timeRange()}|${this.attempt()}`));
+    const requestKey$ = toObservable(computed(() => `${this.lensCompany.company().key}|${this.timeRange()}|${this.attempt()}`));
 
     return toSignal(
       requestKey$.pipe(

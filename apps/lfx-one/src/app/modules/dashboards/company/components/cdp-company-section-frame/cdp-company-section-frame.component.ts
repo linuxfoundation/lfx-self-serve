@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, input, output, Signal } from '@angular/core';
-import { CDP_COMPANY_SECTION_EMPTY_NOUN, CDP_COMPANY_SECTION_META } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_SECTION_META } from '@lfx-one/shared/constants';
 import type {
   CdpCompanySectionMeta,
   CdpCompanySectionViewState,
@@ -36,7 +36,7 @@ export class CdpCompanySectionFrameComponent {
   /** "Nothing recorded" names the company the caller is looking at; no period or filter applies to a CDP section. */
   protected readonly emptyStateValues: Signal<OrgLensEmptyStateValues> = computed(() => ({
     orgName: this.companyName(),
-    noun: CDP_COMPANY_SECTION_EMPTY_NOUN[this.sectionKey()] ?? 'activity',
+    noun: 'activity',
     filterActive: false,
   }));
 }

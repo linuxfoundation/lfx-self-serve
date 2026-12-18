@@ -103,6 +103,7 @@ export class OrgOverviewRollUpService {
           lensKey: organization.accountId,
           name: organization.name,
           membershipTier: null,
+          engagementMeasured: true,
         })
       );
   });

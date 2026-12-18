@@ -2,11 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, inject, Signal, signal } from '@angular/core';
-import { ORG_MEETINGS_DEFAULT_TIME_RANGE, ORG_MEETINGS_TIME_RANGES } from '@lfx-one/shared/constants';
+import {
+  CDP_COMPANY_ENGAGEMENT_ESTIMATE_NOTE,
+  CDP_COMPANY_ENGAGEMENT_NOT_MEASURED_REASON,
+  ORG_ENGAGEMENT_NOT_AVAILABLE_LABEL,
+  ORG_MEETINGS_CDP_PAGE_DESCRIPTION,
+  ORG_MEETINGS_DEFAULT_TIME_RANGE,
+  ORG_MEETINGS_PAGE_DESCRIPTION,
+  ORG_MEETINGS_TIME_RANGES,
+} from '@lfx-one/shared/constants';
 import type { OrgMeetingsSupportedTimeRange, OrgMeetingsTimeRange } from '@lfx-one/shared/interfaces';
 import { isSupportedOrgMeetingsTimeRange } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { SkeletonModule } from 'primeng/skeleton';
 
@@ -43,6 +52,8 @@ import { OrgMeetingsTimeRangeComponent } from './components/org-meetings-time-ra
 })
 export class OrgMeetingsComponent {
   private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/meetings`, lfx-self-serve#6616).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
   protected readonly emptyState = inject(OrgLensEmptyStateService);
 
@@ -52,6 +63,9 @@ export class OrgMeetingsComponent {
   protected readonly timeRange = signal<OrgMeetingsTimeRange>(ORG_MEETINGS_DEFAULT_TIME_RANGE);
 
   // Configuration
+  protected readonly notAvailableLabel = ORG_ENGAGEMENT_NOT_AVAILABLE_LABEL;
+  protected readonly notMeasuredReason = CDP_COMPANY_ENGAGEMENT_NOT_MEASURED_REASON;
+  protected readonly estimateNote = CDP_COMPANY_ENGAGEMENT_ESTIMATE_NOTE;
   protected readonly unsupportedTimeRanges: OrgMeetingsTimeRange[] = ORG_MEETINGS_TIME_RANGES.filter((range) => !isSupportedOrgMeetingsTimeRange(range));
 
   // Complex computed
@@ -59,8 +73,16 @@ export class OrgMeetingsComponent {
   // `no-organization`), or null when the page renders (FR-016). Reused below so a caller with no
   // persona-seeded organizations (who never triggers the nav fetch) isn't stuck waiting on
   // `orgNavigationService.loaded()` forever.
-  protected readonly pageState = this.emptyState.pageState;
-  protected readonly hasPageState = this.emptyState.hasPageState;
+  /**
+   * A CDP company (lfx-self-serve#6616): LF staff only, one company with no role grants, so no account page state applies
+   * to it; the CDP shell decides its page. Its figures are estimates credited from its people's affiliations.
+   */
+  protected readonly isCdp = this.lensCompany.isCdp;
+  /** False only for a CDP company the credit layer never credits records to: its figures do not exist, not even as zero. */
+  protected readonly engagementMeasured = computed(() => this.lensCompany.company().engagementMeasured);
+  protected readonly description = computed(() => (this.isCdp() ? ORG_MEETINGS_CDP_PAGE_DESCRIPTION : ORG_MEETINGS_PAGE_DESCRIPTION));
+  protected readonly pageState = computed(() => (this.isCdp() ? null : this.emptyState.pageState()));
+  protected readonly hasPageState = computed(() => this.pageState() !== null);
   protected readonly correlationId = this.orgRoleGrantsService.correlationId;
 
   // True once every fetch that can populate `selectedAccount` has settled — either a page-level
@@ -69,21 +91,21 @@ export class OrgMeetingsComponent {
   // too, a direct writer/auditor whose persona response has no organizations could see a one-tick
   // flash of the no-company empty state before `/api/nav/org-items` populates `selectedAccount`.
   // Mirrors org-projects.component.ts's `orgContextLoaded` gate.
-  protected readonly loaded: Signal<boolean> = computed(() => this.hasPageState() || this.emptyState.pageReady());
+  protected readonly loaded: Signal<boolean> = computed(() => this.isCdp() || this.hasPageState() || this.emptyState.pageReady());
 
   // Either identifier counts as "selected": a fresh persona seed can have `uid` but an empty
   // `accountId` pending Snowflake enrichment, while a cookie-restored stub (account-context.service.ts)
   // can have `uid` set with `accountId` still empty. Checking only one leaves a validly-selected
   // company on the empty state, per the same gate in org-overview.component.ts.
   protected readonly hasCompany: Signal<boolean> = computed(
-    () => !!this.accountContext.selectedAccount().uid || !!this.accountContext.selectedAccount().accountId
+    () => this.isCdp() || !!this.accountContext.selectedAccount().uid || !!this.accountContext.selectedAccount().accountId
   );
 
   // Every section keys off the analytics account id, not the uid. A cookie-restored selection can
   // carry a uid with the accountId still pending, and the canonical-record fetch that resolves it
   // fails silently by design — so once the org context has settled without one, the sections would
   // otherwise sit on their loading skeletons indefinitely with nothing on screen to say why.
-  protected readonly hasAnalyticsId: Signal<boolean> = computed(() => !!this.accountContext.selectedAccount().accountId);
+  protected readonly hasAnalyticsId: Signal<boolean> = computed(() => !!this.lensCompany.company().key);
 
   // Children take the narrowed range, so "only a served window reaches the endpoint" is enforced by
   // the type rather than by the dropdown alone. The fallback is unreachable while the unsupported

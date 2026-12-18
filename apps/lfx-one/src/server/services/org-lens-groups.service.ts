@@ -1,16 +1,27 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { Committee, CommitteeServiceOrgSeat, OrgLensGroupsResponse, OrgLensGroupSummary, OrgLensReadQualification } from '@lfx-one/shared/interfaces';
+import type {
+  CdpGroupsRow,
+  Committee,
+  CommitteeServiceOrgSeat,
+  OrgLensGroupsResponse,
+  OrgLensGroupSummary,
+  OrgLensReadQualification,
+} from '@lfx-one/shared/interfaces';
 import { isBoardCategory, VALKEY_CACHE } from '@lfx-one/shared/constants';
+import { isObjectRowArray } from '@lfx-one/shared/utils/object.utils';
 import { Request } from 'express';
 
+import { toGroupsResponse } from '../helpers/org-lens-groups-response.helper';
+import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { enrichFoundationNames } from './committee-seat-assignment.mapper';
 import { CommitteeService } from './committee.service';
 import { logger } from './logger.service';
 import { OrgLensBoardCommitteeService } from './org-lens-board-committee.service';
 import { ProjectService } from './project.service';
-import { buildOrgGroupsCacheKey, withOrgGroupsCache } from './valkey.service';
+import { SnowflakeService } from './snowflake.service';
+import { buildOrgGroupsCacheKey, withOrgCache, withOrgGroupsCache } from './valkey.service';
 
 /** Where a served Groups response came from — reported per request so the cold-load rate per org is measurable. */
 type GroupsResultSource = 'fresh' | 'reused' | 'coalesced' | 'uncached';
@@ -105,6 +116,48 @@ export class OrgLensGroupsService {
       // Cleared in `finally` so a rejected drain can't poison every later request for this org.
       OrgLensGroupsService.groupsInFlight.delete(cacheKey);
     }
+  }
+
+  /**
+   * The Groups page of a CDP company (lfx-self-serve#6615), in the response shape of the account page. A CDP company has no
+   * committee-service seats, so its groups come from the warehouse's `CDP_GROUPS`: one row per committee with current seats
+   * the credit layer credits to the company, boards left out as on the account page. A row's `org_seat_count` is its
+   * `HOLDERS` (distinct seat holders); `total_seats` is the sum of `CREDITED_SEATS` (distinct seat records credited), the
+   * account page's "seat records" figure, and never the sum of the holders. A group's `uid` is its Salesforce committee id:
+   * the warehouse carries no v2 uid, so the group has no page of its own to link to.
+   */
+  public async getCdpGroups(req: Request, cdpId: string): Promise<OrgLensGroupsResponse> {
+    const rows = await withOrgCache(
+      cdpId,
+      'cdp-groups:v1',
+      VALKEY_CACHE.ORG_LENS_GROUPS_TTL_SECONDS,
+      async () => {
+        const sql = `
+          SELECT COMMITTEE_SFID, COMMITTEE_NAME, COMMITTEE_TYPE, PROJECT_SLUG, PROJECT_NAME, HOLDERS, CREDITED_SEATS
+          FROM ${resolveLfxOnePlatinumSchema()}.CDP_GROUPS
+          WHERE CDP_ID = ? AND NOT COALESCE(IS_BOARD, FALSE)
+          ORDER BY COMMITTEE_NAME ASC NULLS LAST, COMMITTEE_SFID ASC
+        `;
+        return (await SnowflakeService.getInstance().execute<CdpGroupsRow>(sql, [cdpId], { expectMissingObject: 'CDP_GROUPS' })).rows;
+      },
+      isObjectRowArray
+    );
+
+    const committees = rows.filter((row) => !isBoardCategory(row.COMMITTEE_TYPE ?? ''));
+    const groups = committees.map((row): OrgLensGroupSummary => {
+      const name = row.COMMITTEE_NAME?.trim();
+      const projectName = row.PROJECT_NAME?.trim();
+      return {
+        uid: row.COMMITTEE_SFID,
+        name: name || 'Unknown group',
+        category: row.COMMITTEE_TYPE ?? '',
+        ...(row.PROJECT_SLUG ? { project_slug: row.PROJECT_SLUG } : {}),
+        ...(projectName ? { project_name: projectName } : {}),
+        org_seat_count: warehouseCount(row.HOLDERS, 'HOLDERS'),
+      };
+    });
+    const totalSeats = committees.reduce((sum, row) => sum + warehouseCount(row.CREDITED_SEATS, 'CREDITED_SEATS'), 0);
+    return toGroupsResponse(groups, totalSeats);
   }
 
   /**
@@ -217,19 +270,12 @@ export class OrgLensGroupsService {
       this.toGroupSummary(uid, groupSeats, foundationNames, publicUids, committeesByUid)
     );
 
-    // Primary sort: most org members first; secondary: alphabetical by name.
-    groups.sort((a, b) => b.org_seat_count - a.org_seat_count || a.name.localeCompare(b.name));
-
     logger.debug(req, 'org_lens_groups_aggregate', 'Aggregated org groups', {
       total_seats: nonBoardSeats.length,
       total_groups: groups.length,
     });
 
-    return {
-      groups,
-      total_groups: groups.length,
-      total_seats: nonBoardSeats.length,
-    };
+    return toGroupsResponse(groups, nonBoardSeats.length);
   }
 
   /** Fail-soft wrapper around `CommitteeService.getCommitteesByIds` — a lookup failure degrades to
@@ -297,4 +343,13 @@ export class OrgLensGroupsService {
       org_seat_count: seenEmails.size,
     };
   }
+}
+
+/** A count the warehouse model guarantees; a NULL is a defect, so the read fails rather than showing a measured-looking zero. */
+function warehouseCount(value: number | null, column: string): number {
+  const count = Number(value);
+  if (value === null || !Number.isFinite(count)) {
+    throw new Error(`CDP_GROUPS.${column} is not a number`);
+  }
+  return count;
 }

@@ -68,6 +68,11 @@ export interface OrgOverviewCompany {
   lensKey: string;
   name: string;
   membershipTier: string | null;
+  /**
+   * False only for a CDP company the engagement credit layer never credits records to: its Meetings and Groups pages
+   * are "Not available" there, not an empty page. An account company is always measured.
+   */
+  engagementMeasured: boolean;
 }
 
 /** One project row inside a foundation's inline-detail table; sorted by commits DESC on the wire. */

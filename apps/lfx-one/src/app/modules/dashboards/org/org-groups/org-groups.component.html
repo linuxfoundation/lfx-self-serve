@@ -4,7 +4,7 @@
 <div class="container mx-auto flex flex-col gap-6 px-4 sm:px-6 lg:px-8" data-testid="org-groups-page">
   <lfx-page-header
     [title]="contentVisible() && companyName() ? committeeLabel.plural + ' — ' + companyName() : committeeLabel.plural"
-    description="Where your employees hold seats across Linux Foundation projects."
+    [description]="description()"
     titleTestId="org-groups-title"
     descriptionTestId="org-groups-subtitle"
     data-testid="org-groups-header" />
@@ -29,6 +29,9 @@
         <ng-container [ngTemplateOutlet]="groupListSkeleton" />
       </div>
     </section>
+  } @else if (!engagementMeasured()) {
+    <!-- A company the credit layer never credits records to has no group figures at all: that is not "no groups". -->
+    <lfx-empty-state icon="fa-light fa-circle-info" [title]="notAvailableLabel" [subtitle]="notMeasuredReason" data-testid="org-groups-not-available-state" />
   } @else if (!hasCompany()) {
     <lfx-empty-state
       icon="fa-light fa-building"
@@ -41,6 +44,9 @@
       subtitle="Something went wrong while fetching {{ committeeLabelSingularLower }} data. Please try refreshing the page."
       data-testid="org-groups-error-state" />
   } @else {
+    @if (isCdp()) {
+      <p class="text-xs text-gray-500" data-testid="org-groups-cdp-estimate-note">{{ estimateNote }}</p>
+    }
     @if (showRoster()) {
       <!-- Filter bar -->
       <div class="flex flex-col gap-3 md:flex-row md:items-center md:gap-4" data-testid="org-groups-filter-bar">
@@ -184,7 +190,7 @@
         <lfx-empty-state
           icon="fa-light fa-users-rectangle"
           title="No {{ committeeLabelSingularLower }} participation found."
-          subtitle="Your company's employees are not listed as members of any {{ committeeLabelPluralLower }}."
+          [subtitle]="emptySubtitle()"
           data-testid="org-groups-empty-state" />
       } @else if (filteredGroups().length === 0) {
         <lfx-empty-state
@@ -213,11 +219,13 @@
                    two links highlight/color independently rather than together. Text selection over
                    the row content is traded away for this (pointer-events-none below) — matches the
                    stretched-link precedent the former sidebar's me-selector set. -->
-              <a
-                [routerLink]="['/groups', group.uid]"
-                class="peer absolute inset-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
-                [attr.data-testid]="'org-groups-row-link-' + group.uid"
-                [attr.aria-label]="group.ariaLabel"></a>
+              @if (group.groupLink) {
+                <a
+                  [routerLink]="group.groupLink"
+                  class="peer absolute inset-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                  [attr.data-testid]="'org-groups-row-link-' + group.uid"
+                  [attr.aria-label]="group.ariaLabel"></a>
+              }
 
               <!-- text-gray-900 + peer-hover:text-blue-700 here, with no color class on the name
                    `<p>` itself, so the name inherits this wrapper's color — every other child
@@ -297,7 +305,9 @@
                   <span>{{ group.org_seat_count }}</span>
                 </button>
 
-                <i class="fa-light fa-chevron-right text-gray-300 text-xs shrink-0" aria-hidden="true"></i>
+                @if (group.groupLink) {
+                  <i class="fa-light fa-chevron-right text-gray-300 text-xs shrink-0" aria-hidden="true"></i>
+                }
               </div>
             </div>
           }

@@ -6,6 +6,8 @@ import express, { NextFunction, Request, Response, Router } from 'express';
 
 import { CdpContributionsController } from '../controllers/cdp-contributions.controller';
 import { CdpEventsController } from '../controllers/cdp-events.controller';
+import { CdpGroupsController } from '../controllers/cdp-groups.controller';
+import { CdpMeetingsController } from '../controllers/cdp-meetings.controller';
 import { CdpOverviewController } from '../controllers/cdp-overview.controller';
 import { CdpPeopleController } from '../controllers/cdp-people.controller';
 import { CdpProjectsController } from '../controllers/cdp-projects.controller';
@@ -33,6 +35,10 @@ import { isOrgLensEmployeeViewEnabled } from '../helpers/org-lens-employee-view-
 import {
   cdpContributionsByOrgUidParam,
   cdpEventsByParam,
+  cdpGroupsByOrgUidParam,
+  cdpMeetingsInfluenceByOrgUidParam,
+  cdpMeetingsKpiByOrgUidParam,
+  cdpMeetingsSpendByOrgUidParam,
   cdpOverviewByOrgUidParam,
   cdpPeopleByOrgUidParam,
   cdpProjectsByOrgUidParam,
@@ -107,6 +113,8 @@ function buildOrgsRouter(): Router {
   const cdpPeopleController = new CdpPeopleController();
   const cdpEventsController = new CdpEventsController();
   const cdpTrainingController = new CdpTrainingController();
+  const cdpMeetingsController = new CdpMeetingsController();
+  const cdpGroupsController = new CdpGroupsController();
 
   // Spec 020 — org-selector identity & role-grants endpoints.
   router.get('/me/role-grants', (req, res, next) => orgIdentityController.getRoleGrants(req, res, next));
@@ -139,7 +147,7 @@ function buildOrgsRouter(): Router {
   // CDP key resolver (lfx-self-serve#2092), declared before the org-membership gate below: a CDP id in `:orgUid`
   // (a company with no linked account) is answered here from the CDP tables behind the LF-staff check. Any other id
   // falls through to the gate and the account routes, unchanged. Only these Overview reads, the Projects list, the
-  // People reads, the Code Contributions read and the Events and Training reads below accept a CDP id; Projects search,
+  // People reads, the Code Contributions read and the Events, Training, Meetings and Groups reads below accept a CDP id; Projects search,
   // project detail, workspaces, key contacts, Company Lens Access, company addresses, the organization scope and every
   // write stay account-only (the gate refuses a CDP id).
   router.get(
@@ -174,6 +182,22 @@ function buildOrgsRouter(): Router {
   router.get(
     '/:orgUid/lens/training/groups',
     cdpTrainingByOrgUidParam((req, res, next) => cdpTrainingController.getGroups(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/meetings/kpi',
+    cdpMeetingsKpiByOrgUidParam((req, res, next) => cdpMeetingsController.getKpi(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/meetings/spend',
+    cdpMeetingsSpendByOrgUidParam((req, res, next) => cdpMeetingsController.getSpend(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/meetings/influence',
+    cdpMeetingsInfluenceByOrgUidParam((req, res, next) => cdpMeetingsController.getInfluence(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/groups',
+    cdpGroupsByOrgUidParam((req, res, next) => cdpGroupsController.getGroups(req, res, next))
   );
   router.get(
     '/:accountId/lens/events/summary',

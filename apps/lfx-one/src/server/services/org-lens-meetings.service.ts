@@ -10,6 +10,7 @@ import type {
   OrgMeetingsInfluenceWarehouseRow,
   OrgMeetingsKpiSummary,
   OrgMeetingsKpiWarehouseRow,
+  OrgPeopleSource,
   OrgMeetingsSpendBreakdown,
   OrgMeetingsSpendOtherItem,
   OrgMeetingsSpendSegment,
@@ -18,6 +19,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
+import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { logger } from './logger.service';
 import { SnowflakeService } from './snowflake.service';
 import { withOrgCache } from './valkey.service';
@@ -70,9 +72,16 @@ interface FormattedDelta {
  * Presentation lives here rather than in the warehouse: the models carry raw counts and prior-period
  * counterparts, and this service turns them into the delta labels and rank strings the contract
  * specifies.
+ *
+ * With the `cdp` source the same three reads serve a CDP company (lfx-self-serve#6616) from the twin tables
+ * `CDP_MEETINGS_KPI`, `CDP_MEETINGS_SPEND` and `CDP_MEETINGS_INFLUENCE`, keyed by `CDP_ID`. Two things the twins do not
+ * measure are carried as "not available", never as a value: the rank of an influence row (`rankLabel` is null) and the
+ * share of the Event Sponsorships measure (`pct` is null).
  */
 export class OrgLensMeetingsService {
   private readonly snowflakeService = SnowflakeService.getInstance();
+
+  public constructor(private readonly source: OrgPeopleSource = 'account') {}
 
   /** Four org-level counts with period-over-period deltas. A missing row is a quiet org, not an error. */
   public async getKpiSummary(req: Request, accountId: string, range: OrgMeetingsSupportedTimeRange): Promise<OrgMeetingsKpiSummary> {
@@ -82,7 +91,7 @@ export class OrgLensMeetingsService {
       // period" label. The shape is unchanged, so `isKpiSummary` accepts them and they would serve
       // the retired label for up to a TTL. Versioning the sub-resource key moves reads to a fresh
       // space without discarding the other Org Lens surfaces under the shared namespace.
-      `meetings-kpi:v2:${range}`,
+      this.cacheKey(`meetings-kpi:v2:${range}`),
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         // Only logged on a miss, so the absence of this line in a trace means the cache served it —
@@ -99,9 +108,9 @@ export class OrgLensMeetingsService {
           PRIOR_PROJECTS_SUPPORTED,
           PRIOR_FOUNDATIONS_SUPPORTED
         FROM ${this.kpiTable()}
-        WHERE ACCOUNT_ID = ? AND TIME_RANGE_TYPE = ?
+        WHERE ${this.keyColumn()} = ? AND TIME_RANGE_TYPE = ?
       `;
-        const result = await this.snowflakeService.execute<OrgMeetingsKpiWarehouseRow>(sql, [accountId, range]);
+        const result = await this.snowflakeService.execute<OrgMeetingsKpiWarehouseRow>(sql, [accountId, range], this.queryOptions('CDP_MEETINGS_KPI'));
         if (result.rows.length > 1) {
           // Grain is (account_id, time_range_type); more than one row means the model regressed.
           logger.warning(req, 'get_org_lens_meetings_kpi', 'Expected at most one KPI row for the grain', {
@@ -120,7 +129,7 @@ export class OrgLensMeetingsService {
   public async getSpendBreakdown(req: Request, accountId: string, range: OrgMeetingsSupportedTimeRange): Promise<OrgMeetingsSpendBreakdown> {
     return withOrgCache(
       accountId,
-      `meetings-spend:${range}`,
+      this.cacheKey(`meetings-spend:${range}`),
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         logger.debug(req, 'get_org_lens_meetings_spend', 'Cache miss; querying Snowflake', { account_id: accountId, range });
@@ -135,10 +144,10 @@ export class OrgLensMeetingsService {
           OTHER_ITEMS,
           OTHER_OVERFLOW_COUNT
         FROM ${this.spendTable()}
-        WHERE ACCOUNT_ID = ? AND TIME_RANGE_TYPE = ?
+        WHERE ${this.keyColumn()} = ? AND TIME_RANGE_TYPE = ?
         ORDER BY BREAKDOWN_KIND, RANK
       `;
-        const result = await this.snowflakeService.execute<OrgMeetingsSpendWarehouseRow>(sql, [accountId, range]);
+        const result = await this.snowflakeService.execute<OrgMeetingsSpendWarehouseRow>(sql, [accountId, range], this.queryOptions('CDP_MEETINGS_SPEND'));
         return this.mapSpendBreakdown(result.rows);
       },
       OrgLensMeetingsService.isSpendBreakdown
@@ -154,7 +163,7 @@ export class OrgLensMeetingsService {
       // can never hit an unsuffixed entry. `v4` is deliberate signalling that the row shape gained
       // `displayedInfluence` and `rankTotalAll`, which still matters because `isInfluenceRows`
       // checks only three fields and would not reject the old shape.
-      `meetings-influence:v4:${range}`,
+      this.cacheKey(`meetings-influence:v4:${range}`),
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         logger.debug(req, 'get_org_lens_meetings_influence', 'Cache miss; querying Snowflake', { account_id: accountId, range });
@@ -174,10 +183,14 @@ export class OrgLensMeetingsService {
           TREND_DIRECTION,
           BREAKDOWN
         FROM ${this.influenceTable()}
-        WHERE ACCOUNT_ID = ? AND TIME_RANGE_TYPE = ?
+        WHERE ${this.keyColumn()} = ? AND TIME_RANGE_TYPE = ?
         ORDER BY ECOSYSTEM_INFLUENCE DESC, PROJECT_NAME
       `;
-        const result = await this.snowflakeService.execute<OrgMeetingsInfluenceWarehouseRow>(sql, [accountId, range]);
+        const result = await this.snowflakeService.execute<OrgMeetingsInfluenceWarehouseRow>(
+          sql,
+          [accountId, range],
+          this.queryOptions('CDP_MEETINGS_INFLUENCE')
+        );
         // A row with no slug cannot link anywhere and would collide with any other slugless row on the
         // template's track key, so it is dropped rather than rendered.
         return result.rows.filter((row) => this.toLabel(row.PROJECT_SLUG).length > 0).map((row) => this.mapInfluenceRow(row));
@@ -281,7 +294,8 @@ export class OrgLensMeetingsService {
       ecosystemInfluence: this.round1(row.ECOSYSTEM_INFLUENCE),
       displayedInfluence: this.round1(row.DISPLAYED_INFLUENCE),
       band: this.toBand(row.BAND),
-      rankLabel: this.rankLabel(row.RANK, row.RANK_TOTAL),
+      // A CDP company's rank is not measured (no comparable population): `null` is "Not available", never a blank cell or "#0 of 0".
+      rankLabel: this.source === 'cdp' ? this.rankLabel(row.RANK, row.RANK_TOTAL) || null : this.rankLabel(row.RANK, row.RANK_TOTAL),
       rankTotalAll: this.toNullableCount(row.RANK_TOTAL_ALL),
       fromAttendancePct: this.round1(row.FROM_ATTENDANCE_PCT),
       deltaLabel: delta.label,
@@ -388,8 +402,17 @@ export class OrgLensMeetingsService {
     return this.parseLabelPctArray(value);
   }
 
+  /**
+   * The nine `{label, pct}` measures of one influence row. A `pct` the warehouse holds as NULL is a measure that is not
+   * measured for the company (a CDP company's Event Sponsorships), so it stays `null`: rounding it would turn it into `0`.
+   */
   private parseBreakdown(value: unknown): OrgInfluenceBreakdownSegment[] {
-    return this.parseLabelPctArray(value);
+    return this.parseVariantArray(value).flatMap((item) => {
+      if (item === null || typeof item !== 'object') return [];
+      const entry = item as { label?: unknown; pct?: unknown };
+      if (typeof entry.label !== 'string') return [];
+      return [{ label: entry.label, pct: entry.pct === null || entry.pct === undefined ? null : this.round1(entry.pct) }];
+    });
   }
 
   /** Empty rather than "#0 of 0" when either side is missing — a blank cell beats a wrong rank. */
@@ -460,14 +483,28 @@ export class OrgLensMeetingsService {
   }
 
   private kpiTable(): string {
-    return `${this.lfxOnePlatinumSchema()}.ORG_LENS_MEETINGS_KPI`;
+    return this.source === 'cdp' ? `${resolveLfxOnePlatinumSchema()}.CDP_MEETINGS_KPI` : `${this.lfxOnePlatinumSchema()}.ORG_LENS_MEETINGS_KPI`;
   }
 
   private spendTable(): string {
-    return `${this.lfxOnePlatinumSchema()}.ORG_LENS_MEETINGS_SPEND`;
+    return this.source === 'cdp' ? `${resolveLfxOnePlatinumSchema()}.CDP_MEETINGS_SPEND` : `${this.lfxOnePlatinumSchema()}.ORG_LENS_MEETINGS_SPEND`;
   }
 
   private influenceTable(): string {
-    return `${this.lfxOnePlatinumSchema()}.ORG_LENS_MEETINGS_INFLUENCE`;
+    return this.source === 'cdp' ? `${resolveLfxOnePlatinumSchema()}.CDP_MEETINGS_INFLUENCE` : `${this.lfxOnePlatinumSchema()}.ORG_LENS_MEETINGS_INFLUENCE`;
+  }
+
+  private keyColumn(): 'ACCOUNT_ID' | 'CDP_ID' {
+    return this.source === 'cdp' ? 'CDP_ID' : 'ACCOUNT_ID';
+  }
+
+  /** A CDP read names its table as possibly missing: one not built yet in production fails the read without counting toward the shared Snowflake circuit breaker. */
+  private queryOptions(cdpTable: string): { expectMissingObject: string } | undefined {
+    return this.source === 'cdp' ? { expectMissingObject: cdpTable } : undefined;
+  }
+
+  /** A CDP company's entries are kept apart from an account's, as the other CDP reads keep theirs. */
+  private cacheKey(subResource: string): string {
+    return this.source === 'cdp' ? `cdp-${subResource}` : subResource;
   }
 }

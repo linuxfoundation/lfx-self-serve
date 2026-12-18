@@ -10,6 +10,7 @@ import type { Account, OrgDropdownOption, OrgLensEmptyStateName, OrgLensGroupSum
 import { orgUrlSegment } from '@lfx-one/shared/utils';
 import { CommitteeMembersService } from '@modules/dashboards/org/org-people/services/committee-members.service';
 import { AccountContextService } from '@services/account-context.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgLensGroupsService } from '@services/org-lens-groups.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
@@ -30,7 +31,11 @@ interface RenderOptions {
   pageState?: OrgLensEmptyStateName | null;
   getGroups?: () => ReturnType<OrgLensGroupsService['getGroups']>;
   queryParams?: Record<string, string>;
+  /** Render a CDP company's page (`/company/{CDP id}/groups`) instead of the selected account's. */
+  cdp?: { creditEligible: boolean };
 }
+
+const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 
 interface Rendered {
   fixture: ComponentFixture<OrgGroupsComponent>;
@@ -74,6 +79,7 @@ async function render(options: RenderOptions = {}): Promise<Rendered> {
     pageState = null,
     getGroups = () => of(emptyGroupsResponse()),
     queryParams = {},
+    cdp,
   } = options;
 
   const selectedAccount = signal<Account>({ accountId: 'acc-1', accountName, membershipTier: '', uid: 'org-uid-1', slug: 'acme' });
@@ -132,6 +138,16 @@ async function render(options: RenderOptions = {}): Promise<Rendered> {
   // The same stub instance the providers array above registers via useValue — retrieved through DI
   // rather than kept from a local variable, so this stays correct if the registration is refactored.
   const personDrawerClose = (TestBed.inject(PersonDetailDrawerService) as unknown as ReturnType<typeof personDrawerStub>).close;
+
+  if (cdp) {
+    const context = TestBed.inject(CdpCompanyContextService);
+    context.enter(CDP_ID);
+    context.settle(CDP_ID, {
+      state: 'ok',
+      company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11', creditEligible: cdp.creditEligible },
+      sections: [],
+    });
+  }
 
   const fixture = TestBed.createComponent(OrgGroupsComponent);
   await fixture.whenStable();
@@ -1316,5 +1332,66 @@ describe('OrgGroupsComponent — CSV export', () => {
     const { rows } = await captureExportedCsv(fixture);
 
     expect(rows[1][0]).toBe('Steering, Governance & Ops');
+  });
+});
+
+describe('OrgGroupsComponent for a CDP company', () => {
+  const cdpGroups = (): OrgLensGroupSummary[] => [
+    {
+      uid: 'a09000000000001',
+      name: 'Technical Oversight Committee',
+      category: 'TSC',
+      project_slug: 'kubernetes',
+      project_name: 'Kubernetes',
+      org_seat_count: 4,
+    },
+  ];
+
+  it('reads the groups by the CDP id, shows the credited seat total and labels the figures as estimates', async () => {
+    const getGroups = vi.fn(() => of({ groups: cdpGroups(), total_groups: 1, total_seats: 5 }));
+
+    const { fixture } = await render({ cdp: { creditEligible: true }, getGroups });
+
+    expect(getGroups).toHaveBeenCalledWith(CDP_ID);
+    expect(fixture.nativeElement.querySelector('[data-testid="org-groups-stat-seats"]').textContent).toContain('5');
+    expect(fixture.nativeElement.querySelector('[data-testid="org-groups-item-seats-a09000000000001"]').textContent).toContain('4');
+    expect(has(fixture, 'org-groups-cdp-estimate-note')).toBe(true);
+  });
+
+  it('offers no link to a group page or a membership page, which a company like this does not have', async () => {
+    const { fixture } = await render({ cdp: { creditEligible: true }, getGroups: () => of({ groups: cdpGroups(), total_groups: 1, total_seats: 4 }) });
+
+    expect(has(fixture, 'org-groups-item-name-a09000000000001')).toBe(true);
+    expect(has(fixture, 'org-groups-row-link-a09000000000001')).toBe(false);
+    const project = fixture.nativeElement.querySelector('[data-testid="org-groups-item-project-a09000000000001"]') as HTMLElement;
+    expect(project.textContent).toContain('Kubernetes');
+    expect(project.tagName).not.toBe('A');
+  });
+
+  it('keeps the account page state off a CDP company, whose page the CDP shell decides', async () => {
+    const { fixture } = await render({ cdp: { creditEligible: true }, pageState: 'contractor-no-grant', orgNavigationLoaded: false });
+
+    expect(has(fixture, 'org-groups-no-access')).toBe(false);
+    expect(has(fixture, 'org-groups-list')).toBe(true);
+  });
+
+  it('reads "Not available", never an empty list, and asks for nothing for a company the credit layer never credits', async () => {
+    const getGroups = vi.fn(() => of(emptyGroupsResponse()));
+
+    const { fixture } = await render({ cdp: { creditEligible: false }, getGroups });
+
+    const state = fixture.nativeElement.querySelector('[data-testid="org-groups-not-available-state"]');
+    expect(state.textContent).toContain('Not available');
+    expect(state.textContent).toContain('not even zero');
+    expect(has(fixture, 'org-groups-empty-state')).toBe(false);
+    expect(has(fixture, 'org-groups-stat-strip')).toBe(false);
+    expect(getGroups).not.toHaveBeenCalled();
+  });
+
+  it('keeps the empty message for a credited company that holds no seats: that is a measured zero', async () => {
+    const { fixture } = await render({ cdp: { creditEligible: true }, getGroups: () => of(emptyGroupsResponse()) });
+
+    expect(has(fixture, 'org-groups-empty-state')).toBe(true);
+    expect(has(fixture, 'org-groups-not-available-state')).toBe(false);
   });
 });

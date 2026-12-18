@@ -232,7 +232,7 @@ describe('OrgOverviewFoundationsAndProjectsComponent for a company with no linke
     }).compileComponents();
     const cdpContext = TestBed.inject(CdpCompanyContextService);
     cdpContext.enter(CDP_ID);
-    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
+    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11', creditEligible: true }, sections: [] });
     const fixture = TestBed.createComponent(OrgOverviewFoundationsAndProjectsComponent);
     await fixture.whenStable();
     fixture.detectChanges();

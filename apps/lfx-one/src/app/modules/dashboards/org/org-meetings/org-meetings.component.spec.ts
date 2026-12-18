@@ -9,6 +9,7 @@ import { EmptyStateComponent } from '@components/empty-state/empty-state.compone
 import { OrgLensEmptyStateComponent } from '@components/org-lens-empty-state/org-lens-empty-state.component';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 import { AccountContextService } from '@services/account-context.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
@@ -22,7 +23,9 @@ interface Rendered {
   fixture: ComponentFixture<OrgMeetingsComponent>;
 }
 
-async function render(options: { pageReady?: boolean; pageState?: OrgLensEmptyStateName | null } = {}): Promise<Rendered> {
+const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+
+async function render(options: { pageReady?: boolean; pageState?: OrgLensEmptyStateName | null; cdp?: { creditEligible: boolean } } = {}): Promise<Rendered> {
   const pageState = signal<OrgLensEmptyStateName | null>(options.pageState ?? null);
   const pageReady = signal(options.pageReady ?? true);
   const selectedAccount = signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors, Inc.', membershipTier: '', uid: 'org-uid-1', slug: 'acme' });
@@ -55,6 +58,16 @@ async function render(options: { pageReady?: boolean; pageState?: OrgLensEmptySt
       },
     ],
   }).compileComponents();
+
+  if (options.cdp) {
+    const context = TestBed.inject(CdpCompanyContextService);
+    context.enter(CDP_ID);
+    context.settle(CDP_ID, {
+      state: 'ok',
+      company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11', creditEligible: options.cdp.creditEligible },
+      sections: [],
+    });
+  }
 
   const fixture = TestBed.createComponent(OrgMeetingsComponent);
   fixture.detectChanges();
@@ -97,5 +110,33 @@ describe('OrgMeetingsComponent page gating', () => {
     expect(state?.getAttribute('data-state')).toBe('contractor-no-grant');
     expect(hasContent(fixture)).toBe(false);
     expect(query(fixture, '[data-testid="org-meetings-loading"]')).toBeNull();
+  });
+});
+
+describe('OrgMeetingsComponent for a CDP company', () => {
+  it('renders the sections of a company the credit layer credits, labelled as estimates, with no account page state applied', async () => {
+    // The account's own page state is for the selected account, never for a CDP company.
+    const { fixture } = await render({ pageReady: false, pageState: 'contractor-no-grant', cdp: { creditEligible: true } });
+
+    expect(hasContent(fixture)).toBe(true);
+    expect(query(fixture, '[data-testid="org-meetings-cdp-estimate-note"]')).not.toBeNull();
+    expect(query(fixture, '[data-testid="org-meetings-no-access-state"]')).toBeNull();
+    expect(query(fixture, '[data-testid="org-meetings-not-available-state"]')).toBeNull();
+  });
+
+  it('reads "Not available" instead of any section, empty state or skeleton for a company the credit layer never credits', async () => {
+    const { fixture } = await render({ cdp: { creditEligible: false } });
+
+    const state = query(fixture, '[data-testid="org-meetings-not-available-state"]');
+    expect(state?.textContent).toContain('Not available');
+    expect(state?.textContent).toContain('not even zero');
+    expect(hasContent(fixture)).toBe(false);
+    expect(query(fixture, '[data-testid="org-meetings-cdp-estimate-note"]')).toBeNull();
+  });
+
+  it('shows no estimate note for an account company', async () => {
+    const { fixture } = await render();
+
+    expect(query(fixture, '[data-testid="org-meetings-cdp-estimate-note"]')).toBeNull();
   });
 });

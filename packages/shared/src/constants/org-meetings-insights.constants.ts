@@ -83,3 +83,22 @@ export const ORG_INFLUENCE_CUMULATIVE_MEASURE_SUFFIX = ' (all time)';
 
 /** Window the foundation-wide reference population is measured at — fixed, and named wherever the figure is rendered. */
 export const ORG_INFLUENCE_REFERENCE_WINDOW_LABEL = 'the last 2 years';
+
+/** Page-header description of the Meetings page of an account company. */
+export const ORG_MEETINGS_PAGE_DESCRIPTION = "How your company's employees engage across Linux Foundation projects.";
+
+/** Page-header description of the Meetings page of a CDP company (lfx-self-serve#6616). */
+export const ORG_MEETINGS_CDP_PAGE_DESCRIPTION = "How this company's people engage across Linux Foundation projects.";
+
+/** Shown wherever a figure exists for an account company but is not measured for a CDP company: never a blank, never zero. */
+export const ORG_ENGAGEMENT_NOT_AVAILABLE_LABEL = 'Not available';
+
+/** Why a CDP company's influence rows carry no rank: no population of comparable companies was agreed for them. */
+export const ORG_INFLUENCE_CDP_RANK_NOT_AVAILABLE_TOOLTIP = 'Rank is not measured for this company.';
+
+/** The breakdown measure a CDP company has no data for: sponsorships come from Salesforce records. */
+export const ORG_INFLUENCE_MEASURE_LABEL_EVENT_SPONSORSHIPS = 'Event Sponsorships';
+
+/** Tells the reader why one measure of a CDP company's breakdown reads "Not available" and what the percentages are shares of. */
+export const ORG_INFLUENCE_CDP_UNMEASURED_MEASURE_NOTE =
+  'Event sponsorships are not measured for this company, so the shares above cover the other measures only.';

@@ -23,7 +23,8 @@ import { withOrgCache } from './valkey.service';
 /**
  * People → Board and Committee of a CDP company (lfx-self-serve#2092): its current seats from the warehouse (a CDP
  * company has no committee-service seats), shaped by the account tabs' own seat mapper and stats. A seat carries no
- * email and is never editable; the person key groups a person's seats and opens their drawer.
+ * email and is never editable; the person key groups a person's seats and opens their drawer. The Groups page's seat-holders
+ * drawer reads the same roster, so the committee id (`committeeSfid`) the Groups page keys its rows by travels with each seat.
  */
 export class OrgPeopleCdpSeatsService {
   private readonly snowflakeService = SnowflakeService.getInstance();
@@ -64,7 +65,8 @@ export class OrgPeopleCdpSeatsService {
     );
     return rows.map((row) => {
       const assignment = toAssignment(toSeat(row), foundationNames);
-      return { ...assignment, person: { ...assignment.person, personKey: row.PERSON_KEY } };
+      // `committeeSfid` is the key the Groups page lists the committee by; `committeeUid` is the v2 uid when the warehouse has one.
+      return { ...assignment, committeeSfid: row.COMMITTEE_ID, person: { ...assignment.person, personKey: row.PERSON_KEY } };
     });
   }
 }

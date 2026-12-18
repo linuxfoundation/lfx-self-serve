@@ -5,10 +5,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { CDP_COMPANY_DEFAULT_SECTION, CDP_COMPANY_ERROR_CODES, CDP_COMPANY_NO_ACCOUNT_PAGES, CDP_COMPANY_SECTION_KEYS } from '@lfx-one/shared/constants';
 import type {
   CdpCompanyNoAccountPageKey,
-  CdpCompanySectionPayloads,
   CdpCompanySectionViewState,
   CdpCompanyShellState,
-  CdpDataSectionKey,
   CdpSectionKey,
   OrgLensEmptyStateName,
 } from '@lfx-one/shared/interfaces';
@@ -84,11 +82,6 @@ export function classifyCdpSectionError(error: unknown): CdpCompanySectionViewSt
   }
 }
 
-/** True when a table section answered no rows. Profile and Training always have something to show. */
-export function isCdpSectionEmpty(data: CdpCompanySectionPayloads[CdpDataSectionKey]): boolean {
-  return 'rows' in data && data.rows.length === 0;
-}
-
 /** The shared Company Lens empty state a shell state renders; null for `loading` and `ok`. */
 export function cdpCompanyShellEmptyState(state: CdpCompanyShellState, routedSectionOff = false): OrgLensEmptyStateName | null {
   // A routed page (the Overview or Projects) the page does not mark on renders "off by design" in its place.
@@ -112,8 +105,6 @@ export function cdpCompanyShellEmptyState(state: CdpCompanyShellState, routedSec
 /** The shared Company Lens empty state a section state renders; null for `loading` and `ready`. */
 export function cdpCompanySectionEmptyState(state: CdpCompanySectionViewState): OrgLensEmptyStateName | null {
   switch (state) {
-    case 'empty':
-      return 'section-empty';
     case 'off-by-design':
       return 'off-by-design';
     case 'could-not-verify':

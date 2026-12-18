@@ -9,6 +9,8 @@ import type { CdpCompanyNoAccountPage, CdpCompanyNoAccountPageKey, CdpCompanyNav
 
 import { ORG_CONTRIBUTIONS_PAGE_DESCRIPTION } from './org-contributions.constants';
 import { ORG_EVENTS_PAGE_COPY } from './org-events.constants';
+import { ORG_GROUPS_CDP_PAGE_DESCRIPTION } from './org-groups.constants';
+import { ORG_MEETINGS_CDP_PAGE_DESCRIPTION } from './org-meetings-insights.constants';
 import { ORG_PEOPLE_PAGE_DESCRIPTION } from './org-people.constants';
 import { ORG_PROJECTS_PAGE_DESCRIPTION } from './org-lens-projects.constants';
 import { ORG_TRAINING_PAGE_DESCRIPTION } from './org-training-view.constants';
@@ -20,7 +22,16 @@ export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'overview';
  * CDP pages that are the Company Lens page an account gets, reading its endpoints with the CDP id: they render their own
  * page header, and the CDP shell decides their off state from the page payload (they have no section loader).
  */
-export const CDP_COMPANY_ACCOUNT_PAGE_KEYS: readonly CdpSectionKey[] = ['overview', 'projects', 'people', 'contributions', 'events', 'training'];
+export const CDP_COMPANY_ACCOUNT_PAGE_KEYS: readonly CdpSectionKey[] = [
+  'overview',
+  'projects',
+  'people',
+  'contributions',
+  'events',
+  'training',
+  'meetings',
+  'groups',
+];
 
 /** Navigation label, icon and page-header description of every CDP section (EasyCLA and ROI Metrics: CDP_COMPANY_NO_ACCOUNT_PAGES). */
 export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMeta> = {
@@ -70,13 +81,13 @@ export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMe
     key: 'meetings',
     label: 'Meetings',
     icon: 'fa-light fa-calendar',
-    description: "Meeting attendance of this company's people, by project and meeting type.",
+    description: ORG_MEETINGS_CDP_PAGE_DESCRIPTION,
   },
   groups: {
     key: 'groups',
     label: 'Groups',
     icon: 'fa-light fa-users-between-lines',
-    description: 'Active seats this company holds on Linux Foundation project groups.',
+    description: ORG_GROUPS_CDP_PAGE_DESCRIPTION,
   },
 };
 
@@ -112,10 +123,4 @@ export const CDP_COMPANY_NO_ACCOUNT_PAGES: Record<CdpCompanyNoAccountPageKey, Cd
     description: 'A modelled view of what a company invested in open source and what came back.',
     noun: 'ROI figures',
   },
-};
-
-/** Plural nouns of the CDP table sections, for their "nothing recorded" state. */
-export const CDP_COMPANY_SECTION_EMPTY_NOUN: Partial<Record<CdpSectionKey, string>> = {
-  meetings: 'meeting attendance',
-  groups: 'group seats',
 };
