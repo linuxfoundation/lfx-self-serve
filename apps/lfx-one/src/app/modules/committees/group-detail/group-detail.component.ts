@@ -52,11 +52,11 @@ import { CommitteeAboutComponent } from '../components/committee-about/committee
 import { CommitteeMeetingsComponent } from '../components/committee-meetings/committee-meetings.component';
 import { CommitteeOverviewComponent } from '../components/committee-overview/committee-overview.component';
 import { CommitteeSettingsTabComponent } from '../components/committee-settings-tab/committee-settings-tab.component';
-import { CommitteeSurveysComponent } from '../components/committee-surveys/committee-surveys.component';
 import { GroupSettingsDrawerComponent } from '../groups-redesign/components/group-settings-drawer/group-settings-drawer.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
 import { GroupDocumentsComponent } from './group-documents/group-documents.component';
 import { GroupMembersComponent } from './group-members/group-members.component';
+import { GroupSurveysComponent } from './group-surveys/group-surveys.component';
 import { GroupVotesComponent } from './group-votes/group-votes.component';
 import { GroupRecentActivityComponent } from './group-recent-activity/group-recent-activity.component';
 import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
@@ -96,7 +96,7 @@ import { waitForMemberCount } from '../utils/committee-member-poll.util';
     GroupVotesComponent,
     CommitteeOverviewComponent,
     CommitteeSettingsTabComponent,
-    CommitteeSurveysComponent,
+    GroupSurveysComponent,
     GroupMeetingSpotlightComponent,
     GroupRecentActivityComponent,
     GroupDetailInfoComponent,

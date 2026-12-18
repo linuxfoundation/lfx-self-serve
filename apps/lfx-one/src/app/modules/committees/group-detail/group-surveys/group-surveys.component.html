@@ -1,0 +1,191 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<lfx-group-list-toolbar
+  viewLabel="Surveys view"
+  searchPlaceholder="Search surveys..."
+  [views]="views()"
+  [view]="statusTab()"
+  (viewChange)="onView($event)"
+  [search]="searchText()"
+  (searchChange)="onSearch($event)"
+  [filters]="filtersPanel"
+  [filterCount]="filterChips().length"
+  [chips]="filterChips()"
+  (chipRemoved)="setType(null)"
+  (filtersReset)="setType(null)">
+  <ng-container toolbarActions>
+    @if (hasPMOAccess()) {
+      <lfx-ui-button
+        variant="secondary-accent"
+        icon="fa-light fa-plus"
+        iconOnly
+        ariaLabel="Create Survey"
+        lfxUiTooltip="Create Survey"
+        [loading]="creating()"
+        (click)="create.emit()"
+        data-testid="group-surveys-create" />
+    }
+  </ng-container>
+</lfx-group-list-toolbar>
+
+@if (loading()) {
+  <div class="flex flex-col gap-[12px] py-[8px]" aria-busy="true" data-testid="group-surveys-loading">
+    @for (_ of [1, 2, 3]; track $index) {
+      <lfx-ui-skeleton height="40px" />
+    }
+  </div>
+} @else if (!rows().length) {
+  @if (!surveys().length) {
+    <lfx-ui-empty-state
+      icon="fa-light fa-clipboard-list"
+      heading="No surveys yet"
+      description="Surveys for this group will appear here."
+      data-testid="group-surveys-empty" />
+  } @else if (isSearchedOrFiltered()) {
+    <lfx-ui-empty-state
+      icon="fa-light fa-eyes"
+      heading="No results found"
+      description="Try changing your search or filters, or reset filters to see all surveys."
+      data-testid="group-surveys-no-results">
+      <lfx-ui-button empty-state-action variant="secondary" icon="fa-light fa-arrow-rotate-left" (click)="clearAll()" data-testid="group-surveys-clear"
+        >Reset Filters</lfx-ui-button
+      >
+    </lfx-ui-empty-state>
+  } @else {
+    <lfx-ui-empty-state
+      icon="fa-light fa-clipboard-list"
+      [heading]="'No ' + statusTab() + ' surveys'"
+      description="Select All to see surveys with other statuses."
+      data-testid="group-surveys-view-empty" />
+  }
+} @else {
+  <lfx-ui-table
+    class="[&_table]:min-w-[720px]"
+    label="Surveys"
+    rowKey="uid"
+    interactive
+    [columns]="columns()"
+    [rows]="pageRows()"
+    (rowActivate)="activate($event)"
+    data-testid="group-surveys-table">
+    <ng-template lfxUiTableCell="name" let-row>
+      @let item = row | groupSurveyRow;
+      <span class="font-semibold text-gray-900" data-testid="group-surveys-name">{{ item.survey.survey_title }}</span>
+    </ng-template>
+    <ng-template lfxUiTableCell="type" let-row>
+      @let item = row | groupSurveyRow;
+      <span class="whitespace-nowrap text-gray-700">{{ item.typeLabel }}</span>
+    </ng-template>
+    <ng-template lfxUiTableCell="responses" let-row>
+      @let item = row | groupSurveyRow;
+      @if (item.responses; as responses) {
+        <span class="flex max-w-[120px] flex-col gap-[4px]" data-testid="group-surveys-responses">
+          <span class="text-gray-700">{{ responses.count }} of {{ responses.of }}</span>
+          <lfx-ui-progress
+            [value]="responses.count"
+            [max]="responses.of"
+            [showLabel]="false"
+            [label]="'Responses to ' + item.survey.survey_title"
+            [valueText]="responses.count + ' of ' + responses.of" />
+        </span>
+      } @else {
+        <span class="text-gray-400" data-testid="group-surveys-responses">—</span>
+      }
+    </ng-template>
+    <ng-template lfxUiTableCell="due" let-row>
+      @let item = row | groupSurveyRow;
+      @let survey = item.survey;
+      @if (survey.displayStatus === SurveyStatus.DRAFT || !survey.survey_cutoff_date) {
+        <span class="text-gray-400">—</span>
+      } @else {
+        <span class="flex flex-col gap-[2px]">
+          <span class="text-gray-900">{{ survey.survey_cutoff_date | date: 'MMM d, y' }}</span>
+          @if (survey.displayStatus !== SurveyStatus.CLOSED) {
+            @let countdown = survey.survey_cutoff_date | dueDateLabel: viewerTimezone;
+            @if (countdown) {
+              <span class="whitespace-nowrap text-[12px] {{ countdown | dueDateLabelColor }}" data-testid="group-surveys-countdown">{{ countdown }}</span>
+            }
+          }
+        </span>
+      }
+    </ng-template>
+    <ng-template lfxUiTableCell="status" let-row>
+      @let item = row | groupSurveyRow;
+      @let scheduledTooltip = item.survey | scheduledSendTooltip;
+      <lfx-ui-badge
+        [tone]="item.statusTone"
+        [lfxUiTooltip]="scheduledTooltip"
+        [attr.tabindex]="scheduledTooltip ? 0 : null"
+        data-testid="group-surveys-status"
+        >{{ item.statusLabel }}</lfx-ui-badge
+      >
+    </ng-template>
+    <ng-template lfxUiTableCell="actions" let-row>
+      @let item = row | groupSurveyRow;
+      <span class="flex items-center justify-end gap-[4px]">
+        @switch (item.action) {
+          @case ('edit') {
+            <lfx-ui-button variant="tertiary-accent" size="small" (click)="edit(item.survey)" data-testid="group-surveys-edit">Edit</lfx-ui-button>
+          }
+          @case ('take') {
+            <lfx-ui-button variant="tertiary-accent" size="small" [href]="item.survey.survey_link ?? null" data-testid="group-surveys-take"
+              >Take Survey</lfx-ui-button
+            >
+          }
+          @case ('update') {
+            <lfx-ui-button variant="tertiary" size="small" [href]="item.survey.survey_link ?? null" data-testid="group-surveys-update">Update</lfx-ui-button>
+          }
+          @case ('results') {
+            <lfx-ui-button variant="tertiary" size="small" (click)="onViewResults(item.survey)" data-testid="group-surveys-results">Results</lfx-ui-button>
+          }
+        }
+        @if (item.canDelete) {
+          <lfx-ui-button
+            variant="danger-tertiary"
+            size="small"
+            [disabled]="isDeleting()"
+            (click)="onDeleteSurvey(item.survey)"
+            data-testid="group-surveys-delete"
+            >Delete</lfx-ui-button
+          >
+        }
+      </span>
+    </ng-template>
+  </lfx-ui-table>
+  @if (rows().length > pageSize) {
+    <lfx-ui-pagination class="ml-auto" [pageSize]="pageSize" [total]="rows().length" [(page)]="page" data-testid="group-surveys-pagination" />
+  }
+}
+
+<lfx-survey-results-drawer
+  [(visible)]="resultsVisible"
+  [surveyId]="resultsSurvey()?.uid ?? null"
+  [listSurvey]="resultsSurvey()"
+  [hasPMOAccess]="hasPMOAccess()" />
+
+<ng-template #filtersPanel>
+  <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+    <lfx-ui-select label="Type" size="small" [value]="typeFilter() ?? ''" (valueChange)="setType($event)" data-testid="group-surveys-filter-type">
+      @for (option of typeOptions(); track option.value) {
+        <lfx-ui-option [value]="option.value ?? ''" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  </div>
+</ng-template>
+
+<ng-template #deleteDialog let-ref="dialogRef">
+  @if (deleting(); as survey) {
+    <lfx-ui-modal size="sm" closable heading="Delete Survey" data-testid="group-surveys-delete-dialog">
+      <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700">
+        Delete the draft survey <strong class="font-semibold text-gray-900">{{ survey.survey_title }}</strong
+        >? This action cannot be undone.
+      </p>
+      <ng-container modalActions>
+        <lfx-ui-button data-autofocus variant="secondary" (click)="closeDialog()" data-testid="group-surveys-delete-cancel">Cancel</lfx-ui-button>
+        <lfx-ui-button variant="danger" icon="fa-light fa-trash" (click)="confirmDelete()" data-testid="group-surveys-delete-confirm">Delete</lfx-ui-button>
+      </ng-container>
+    </lfx-ui-modal>
+  }
+</ng-template>

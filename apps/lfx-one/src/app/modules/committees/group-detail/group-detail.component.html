@@ -373,11 +373,13 @@
                 [meetingsLoading]="meetingsLoading()" />
             }
             @case ('surveys') {
-              <lfx-committee-surveys
-                [committee]="group"
-                [canEdit]="canEdit()"
+              <lfx-group-surveys
                 [surveys]="surveys()"
-                [surveysLoading]="surveysLoading()"
+                [hasPMOAccess]="canEdit()"
+                [loading]="surveysLoading()"
+                [committeeUid]="group.uid"
+                [creating]="preparingAdd()"
+                (create)="createSurvey()"
                 (refresh)="onSurveysRefreshed()" />
             }
             @case ('documents') {

@@ -103,13 +103,13 @@ export class SurveysTableComponent {
   protected readonly statusTab = signal<string>('all');
 
   // === Computed Signals ===
-  private readonly searchTerm: Signal<string> = this.initSearchTerm();
+  protected readonly searchTerm: Signal<string> = this.initSearchTerm();
   private readonly groupFilter: Signal<string | null> = this.initGroupFilter();
-  private readonly typeFilter: Signal<string | null> = this.initTypeFilter();
+  protected readonly typeFilter: Signal<string | null> = this.initTypeFilter();
   protected readonly groupOptions: Signal<{ label: string; value: string | null }[]> = this.initGroupOptions();
   protected readonly typeOptions: Signal<{ label: string; value: string | null }[]> = this.initTypeOptions();
   // Rows matching search/group/type but not the status tab, so tab counts reflect the other active filters.
-  private readonly rowsBeforeStatusFilter: Signal<SurveyTableRow[]> = this.initRowsBeforeStatusFilter();
+  protected readonly rowsBeforeStatusFilter: Signal<SurveyTableRow[]> = this.initRowsBeforeStatusFilter();
   protected readonly statusTabOptions: Signal<FilterPillOption[]> = this.initStatusTabOptions();
   protected readonly filteredSurveys: Signal<SurveyTableRow[]> = this.initFilteredSurveys();
   protected readonly isFiltered = computed(
@@ -172,6 +172,25 @@ export class SurveysTableComponent {
     const responses = survey.total_responses || 0;
     const percentage = total > 0 ? Math.round((responses / total) * 100) : 0;
     return `${responses} of ${total} responses (${percentage}%)`;
+  }
+
+  protected sortSurveys<T extends SurveyTableRow>(surveys: T[]): T[] {
+    const statusPriority: Record<string, number> = {
+      [SurveyStatus.OPEN]: 1,
+      [SurveyStatus.DRAFT]: 2,
+      [SurveyStatus.SCHEDULED]: 3,
+      [SurveyStatus.CLOSED]: 4,
+    };
+
+    return [...surveys].sort((a, b) => {
+      if (a.displayStatus !== b.displayStatus) {
+        return (statusPriority[a.displayStatus] ?? 5) - (statusPriority[b.displayStatus] ?? 5);
+      }
+
+      const dateA = a.survey_cutoff_date ? new Date(a.survey_cutoff_date).getTime() : Infinity;
+      const dateB = b.survey_cutoff_date ? new Date(b.survey_cutoff_date).getTime() : Infinity;
+      return dateA - dateB;
+    });
   }
 
   // === Private Initializers ===
@@ -342,24 +361,5 @@ export class SurveysTableComponent {
     const committeeUid = survey.committees?.[0]?.committee_uid?.trim();
     if (!committeeUid) return null;
     return getEntityCommands('groups', committeeUid, survey.is_foundation) ?? ['/groups', committeeUid];
-  }
-
-  private sortSurveys<T extends SurveyTableRow>(surveys: T[]): T[] {
-    const statusPriority: Record<string, number> = {
-      [SurveyStatus.OPEN]: 1,
-      [SurveyStatus.DRAFT]: 2,
-      [SurveyStatus.SCHEDULED]: 3,
-      [SurveyStatus.CLOSED]: 4,
-    };
-
-    return [...surveys].sort((a, b) => {
-      if (a.displayStatus !== b.displayStatus) {
-        return (statusPriority[a.displayStatus] ?? 5) - (statusPriority[b.displayStatus] ?? 5);
-      }
-
-      const dateA = a.survey_cutoff_date ? new Date(a.survey_cutoff_date).getTime() : Infinity;
-      const dateB = b.survey_cutoff_date ? new Date(b.survey_cutoff_date).getTime() : Infinity;
-      return dateA - dateB;
-    });
   }
 }
