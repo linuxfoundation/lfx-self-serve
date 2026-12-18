@@ -5,6 +5,7 @@ import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { ProjectGerritInstancesComponent } from '../project-gerrit-instances/project-gerrit-instances.component';
 import { ProjectGithubOrganizationsComponent } from '../project-github-organizations/project-github-organizations.component';
 import { ProjectGitlabGroupsComponent } from '../project-gitlab-groups/project-gitlab-groups.component';
 import { ProjectRepositoriesComponent } from './project-repositories.component';
@@ -25,11 +26,18 @@ class GitlabStubComponent {
   public readonly projectName = input.required<string>();
 }
 
+@Component({ selector: 'lfx-project-gerrit-instances', template: '<p data-testid="gerrit-stub">{{ projectUid() }} {{ claGroupId() }}</p>' })
+class GerritStubComponent {
+  public readonly projectUid = input.required<string>();
+  public readonly projectName = input.required<string>();
+  public readonly claGroupId = input.required<string>();
+}
+
 describe('ProjectRepositoriesComponent (#6712)', () => {
   beforeEach(() => {
     TestBed.overrideComponent(ProjectRepositoriesComponent, {
-      remove: { imports: [ProjectGithubOrganizationsComponent, ProjectGitlabGroupsComponent] },
-      add: { imports: [GithubStubComponent, GitlabStubComponent] },
+      remove: { imports: [ProjectGerritInstancesComponent, ProjectGithubOrganizationsComponent, ProjectGitlabGroupsComponent] },
+      add: { imports: [GerritStubComponent, GithubStubComponent, GitlabStubComponent] },
     });
   });
 
@@ -44,11 +52,12 @@ describe('ProjectRepositoriesComponent (#6712)', () => {
     return { fixture, query };
   };
 
-  it('opens on GitHub, with GitLab offered beside it', () => {
+  it('opens on GitHub, with GitLab and Gerrit offered beside it', () => {
     const { query } = render();
 
     expect(query('project-repositories-tab-github')?.getAttribute('aria-selected')).toBe('true');
     expect(query('project-repositories-tab-gitlab')?.getAttribute('aria-selected')).toBe('false');
+    expect(query('project-repositories-tab-gerrit')?.getAttribute('aria-selected')).toBe('false');
     expect(query('github-stub')?.textContent).toContain(CLA_GROUP_ID);
     expect(query('gitlab-stub')).toBeNull();
   });
@@ -65,10 +74,23 @@ describe('ProjectRepositoriesComponent (#6712)', () => {
     expect(query('github-stub')).toBeNull();
   });
 
+  it("shows the CLA Group's Gerrit instances when Gerrit is chosen (#7435)", () => {
+    const { fixture, query } = render();
+
+    query('project-repositories-tab-gerrit')?.click();
+    fixture.detectChanges();
+
+    expect(query('project-repositories-tab-gerrit')?.getAttribute('aria-selected')).toBe('true');
+    expect(query('project-repositories-panel-gerrit')?.getAttribute('aria-labelledby')).toBe('project-repositories-tab-gerrit');
+    expect(query('gerrit-stub')?.textContent).toContain(`${PROJECT_UID} ${CLA_GROUP_ID}`);
+    expect(query('github-stub')).toBeNull();
+    expect(query('gitlab-stub')).toBeNull();
+  });
+
   it.each([
     ['ArrowRight', 'gitlab'],
-    ['End', 'gitlab'],
-    ['ArrowLeft', 'gitlab'],
+    ['End', 'gerrit'],
+    ['ArrowLeft', 'gerrit'],
     ['Home', 'github'],
   ])('moves with %s to the %s tab and focuses it', (key, expected) => {
     const { fixture, query } = render();

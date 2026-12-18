@@ -12,6 +12,7 @@ import type {
   ProjectClaCachedAccess,
   ProjectClaGroupDetail,
   ProjectClaGroupList,
+  ProjectGerritInstanceList,
   ProjectGithubOrganization,
   ProjectGithubOrganizationCreate,
   ProjectGithubOrganizationConfig,
@@ -117,6 +118,18 @@ export class ProjectEasyclaService {
 
   public disassociateGithubOrganization(projectUid: string, organizationName: string): Observable<void> {
     return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/organizations/${encodeURIComponent(organizationName)}`);
+  }
+
+  public listGerritInstances(projectUid: string, claGroupId: string): Observable<ProjectGerritInstanceList> {
+    return this.http.get<ProjectGerritInstanceList>(
+      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gerrit/instances`
+    );
+  }
+
+  public unlinkGerritInstance(projectUid: string, claGroupId: string, gerritId: string): Observable<void> {
+    return this.http.delete<void>(
+      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gerrit/instances/${encodeURIComponent(gerritId)}`
+    );
   }
 
   private initMenuEntryVisible(): Signal<boolean> {
