@@ -48,8 +48,10 @@ export interface OrgEvent {
    */
   readonly eventRegistrationsGoal?: number | null;
   readonly orgSpeakerAcceptedCount: number;
-  readonly orgSpeakerSubmittedCount: number;
-  readonly isOrgSponsor: boolean;
+  /** `null`: not measured for the company (a CDP company, whose submitted talks are not credited to it). */
+  readonly orgSpeakerSubmittedCount: number | null;
+  /** `null`: not measured for the company (a CDP company, whose sponsorships no account records). */
+  readonly isOrgSponsor: boolean | null;
   readonly organization?: OrgLensRowOrganization;
 }
 
@@ -173,6 +175,7 @@ export interface OrgEventSpeakersResponse {
   readonly eventId: string;
   readonly eventName: string;
   readonly acceptedCount: number;
-  readonly submittedCount: number;
+  /** `null`: not measured for the company (a CDP company lists accepted speakers only). */
+  readonly submittedCount: number | null;
   readonly data: readonly OrgEventSpeaker[];
 }

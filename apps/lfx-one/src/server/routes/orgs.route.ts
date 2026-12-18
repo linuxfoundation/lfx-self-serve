@@ -5,9 +5,11 @@ import { ALLOWED_ORG_LOGO_MIME_TYPES, MAX_ORG_LOGO_SIZE_BYTES, ORG_ACCOUNT_ID_PA
 import express, { NextFunction, Request, Response, Router } from 'express';
 
 import { CdpContributionsController } from '../controllers/cdp-contributions.controller';
+import { CdpEventsController } from '../controllers/cdp-events.controller';
 import { CdpOverviewController } from '../controllers/cdp-overview.controller';
 import { CdpPeopleController } from '../controllers/cdp-people.controller';
 import { CdpProjectsController } from '../controllers/cdp-projects.controller';
+import { CdpTrainingController } from '../controllers/cdp-training.controller';
 import { OrgIdentityController } from '../controllers/org-identity.controller';
 import { MicroserviceError } from '../errors/microservice.error';
 import { blockEmployeeView } from '../middleware/block-employee-view.middleware';
@@ -30,9 +32,11 @@ import { OrgLensTrainingController } from '../controllers/org-lens-training.cont
 import { isOrgLensEmployeeViewEnabled } from '../helpers/org-lens-employee-view-flag.helper';
 import {
   cdpContributionsByOrgUidParam,
+  cdpEventsByParam,
   cdpOverviewByOrgUidParam,
   cdpPeopleByOrgUidParam,
   cdpProjectsByOrgUidParam,
+  cdpTrainingByOrgUidParam,
   cdpTrainingStatsByOrgUidParam,
 } from '../middleware/require-cdp-overview.middleware';
 import { requireOrgLensAccess } from '../middleware/require-org-lens-access.middleware';
@@ -101,6 +105,8 @@ function buildOrgsRouter(): Router {
   const cdpProjectsController = new CdpProjectsController();
   const cdpContributionsController = new CdpContributionsController();
   const cdpPeopleController = new CdpPeopleController();
+  const cdpEventsController = new CdpEventsController();
+  const cdpTrainingController = new CdpTrainingController();
 
   // Spec 020 — org-selector identity & role-grants endpoints.
   router.get('/me/role-grants', (req, res, next) => orgIdentityController.getRoleGrants(req, res, next));
@@ -132,25 +138,62 @@ function buildOrgsRouter(): Router {
 
   // CDP key resolver (lfx-self-serve#2092), declared before the org-membership gate below: a CDP id in `:orgUid`
   // (a company with no linked account) is answered here from the CDP tables behind the LF-staff check. Any other id
-  // falls through to the gate and the account routes, unchanged. Only these two Overview reads, the Projects list, the
-  // People reads and the Code Contributions read below accept a CDP id; Projects search, project detail, workspaces, key
-  // contacts, Company Lens Access, company addresses, the organization scope and every write stay account-only (the gate
-  // refuses a CDP id).
+  // falls through to the gate and the account routes, unchanged. Only these Overview reads, the Projects list, the
+  // People reads, the Code Contributions read and the Events and Training reads below accept a CDP id; Projects search,
+  // project detail, workspaces, key contacts, Company Lens Access, company addresses, the organization scope and every
+  // write stay account-only (the gate refuses a CDP id).
   router.get(
     '/:orgUid/lens/foundations-and-projects',
     cdpOverviewByOrgUidParam((req, res, next) => cdpOverviewController.foundationsAndProjects(req, res, next))
   );
-  // The Overview tile and the People → Trainees cards share this read.
+  // Cover both gates, including refusals before either controller runs.
+  router.use('/:orgUid/lens/governance-roles', (req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  });
+  router.get(
+    '/:orgUid/lens/governance-roles',
+    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getGovernanceRoles(req, res, next))
+  );
+  // The Overview tile, the People → Trainees cards and the Training & Certification page share this read.
   router.get(
     '/:orgUid/lens/training/stats',
     cdpTrainingStatsByOrgUidParam(
       (req, res, next) => cdpOverviewController.trainingStats(req, res, next),
-      (req, res, next) => cdpPeopleController.getTrainingStats(req, res, next)
+      (req, res, next) => cdpTrainingController.getStats(req, res, next)
     )
   );
   router.get(
     '/:orgUid/lens/training/filter-options',
-    cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getTrainingFilterOptions(req, res, next))
+    cdpTrainingByOrgUidParam((req, res, next) => cdpTrainingController.getFilterOptions(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/training/groups/employees',
+    cdpTrainingByOrgUidParam((req, res, next) => cdpTrainingController.getGroupEmployees(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/training/groups',
+    cdpTrainingByOrgUidParam((req, res, next) => cdpTrainingController.getGroups(req, res, next))
+  );
+  router.get(
+    '/:accountId/lens/events/summary',
+    cdpEventsByParam('accountId', (req, res, next) => cdpEventsController.getSummary(req, res, next))
+  );
+  router.get(
+    '/:accountId/lens/events/foundations',
+    cdpEventsByParam('accountId', (req, res, next) => cdpEventsController.getFoundations(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/events/:eventId/attendees',
+    cdpEventsByParam('orgUid', (req, res, next) => cdpEventsController.getAttendees(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/events/:eventId/speakers',
+    cdpEventsByParam('orgUid', (req, res, next) => cdpEventsController.getSpeakers(req, res, next))
+  );
+  router.get(
+    '/:accountId/lens/events',
+    cdpEventsByParam('accountId', (req, res, next) => cdpEventsController.getEvents(req, res, next))
   );
   router.get(
     '/:orgUid/lens/projects',
@@ -206,6 +249,7 @@ function buildOrgsRouter(): Router {
   // `/lens/people/*` serves all five tabs and the person drawers; `/lens/access/*` is the Company Lens Access tab.
   router.use('/:orgUid/lens/people', blockEmployeeView);
   router.use('/:orgUid/lens/access', blockEmployeeView);
+  router.get('/:orgUid/lens/governance-roles', blockEmployeeView, (req, res, next) => orgLensPeopleController.getGovernanceRoles(req, res, next));
 
   // #2961 — the gate above is the whole check; this only reports that it passed (204), so the page can
   // ask "may this caller read this organization?" with the server's own answer.

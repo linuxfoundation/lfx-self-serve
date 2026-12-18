@@ -8,8 +8,10 @@ import type { CdpSectionKey } from '../interfaces/cdp-company.interface';
 import type { CdpCompanyOffNavItem, CdpCompanySectionMeta } from '../interfaces/cdp-company-view.interface';
 
 import { ORG_CONTRIBUTIONS_PAGE_DESCRIPTION } from './org-contributions.constants';
+import { ORG_EVENTS_PAGE_COPY } from './org-events.constants';
 import { ORG_PEOPLE_PAGE_DESCRIPTION } from './org-people.constants';
 import { ORG_PROJECTS_PAGE_DESCRIPTION } from './org-lens-projects.constants';
+import { ORG_TRAINING_PAGE_DESCRIPTION } from './org-training-view.constants';
 
 /** The section `/company/{CDP id}` opens on, and the one a merge redirect falls back to. */
 export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'overview';
@@ -18,7 +20,7 @@ export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'overview';
  * CDP pages that are the Company Lens page an account gets, reading its endpoints with the CDP id: they render their own
  * page header, and the CDP shell decides their off state from the page payload (they have no section loader).
  */
-export const CDP_COMPANY_ACCOUNT_PAGE_KEYS: readonly CdpSectionKey[] = ['overview', 'projects', 'people', 'contributions'];
+export const CDP_COMPANY_ACCOUNT_PAGE_KEYS: readonly CdpSectionKey[] = ['overview', 'projects', 'people', 'contributions', 'events', 'training'];
 
 /** Navigation label, icon and page-header description of every CDP page. */
 export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMeta> = {
@@ -56,13 +58,13 @@ export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMe
     key: 'events',
     label: 'Events',
     icon: 'fa-light fa-ticket',
-    description: "Linux Foundation events this company's people attended.",
+    description: ORG_EVENTS_PAGE_COPY.description,
   },
   training: {
     key: 'training',
     label: 'Training & Certification',
     icon: 'fa-light fa-graduation-cap',
-    description: "Training enrollments and certifications of this company's people.",
+    description: ORG_TRAINING_PAGE_DESCRIPTION,
   },
   meetings: {
     key: 'meetings',
@@ -95,10 +97,6 @@ export const CDP_COMPANY_OFF_NAV_ITEMS = {
 
 /** Plural nouns of the CDP table sections, for their "nothing recorded" state. */
 export const CDP_COMPANY_SECTION_EMPTY_NOUN: Partial<Record<CdpSectionKey, string>> = {
-  events: 'event attendance',
   meetings: 'meeting attendance',
   groups: 'group seats',
 };
-
-/** Shown in place of a Training & Certification total the server withheld because fewer than 5 people make it up. */
-export const CDP_COMPANY_HIDDEN_COUNT_LABEL = 'Fewer than 5';

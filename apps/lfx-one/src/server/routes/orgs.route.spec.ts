@@ -563,6 +563,7 @@ describe('orgs router — the Projects list takes a CDP id; the rest of Projects
 describe('orgs router — the People reads take a CDP id; key contacts, access and addresses stay account-only', () => {
   const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
   const PEOPLE_PATHS = [
+    '/:orgUid/lens/governance-roles',
     '/:orgUid/lens/people/all',
     '/:orgUid/lens/people/former',
     '/:orgUid/lens/people/board-members',

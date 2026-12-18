@@ -156,6 +156,10 @@ describe('ImplementationTabComponent google stored images', () => {
     expect(slot.options.map((o: { value: string }) => o.value)).toEqual([WIDE_LOGO]);
     expect(slot.requirement).toBe('4:1 (within 1%), at least 512x128 px, up to 5 MB');
     expect(c['googleImageSlots']()['displayCreative.squareLogoImages'].options.map((o: { value: string }) => o.value)).toEqual([SQUARE_LOGO]);
+    // #7459: a misfit upload is offered as a crop into the channel's open slots of its own kind on 1.91:1, 1:1 or 4:5.
+    const cropKeys = (key: string): string[] => c['googleImageSlots']()[key].cropTargets.map((t: { key: string }) => t.key);
+    expect(cropKeys('displayCreative.squareMarketingImages')).toEqual(['displayCreative.squareMarketingImages', 'displayCreative.marketingImages']);
+    expect(cropKeys(SLOT)).toEqual(['displayCreative.squareLogoImages']);
   });
 
   it('sends a picked image as { imageAssetId } after the pasted URLs, and persists it in the draft', STATE_ONLY, async () => {
@@ -223,6 +227,13 @@ describe('ImplementationTabComponent google stored images', () => {
     c['onGoogleImageUploadCancel']();
     expect(cancelCreativeAssetUpload).toHaveBeenCalledWith('google');
     expect(c['googleImageUploadStatus']()).toBe('idle');
+
+    // #7459: a chosen image still in its crop panel holds Create too, until it is uploaded or cancelled.
+    const before = c['canSubmit']();
+    c['onGoogleImageCropPending'](SLOT, true);
+    expect(c['canSubmit']()).toBe(false);
+    c['onGoogleImageCropPending'](SLOT, false);
+    expect(c['canSubmit']()).toBe(before);
   });
 
   it('blocks Create on a failed upload for the brief, until Remove', async () => {
