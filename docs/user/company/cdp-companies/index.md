@@ -3,7 +3,7 @@ title: CDP companies
 description: Find and open a CDP company — a company seen in open source activity that has no company account — as LF staff, what each of its pages shows, and what the messages on a CDP company address mean.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, cdp, search, switcher, lf-staff, participating-companies, people, code-contributions]
+tags: [company, org, org-lens, cdp, search, switcher, lf-staff, participating-companies, people, code-contributions, easycla, roi]
 last_updated: 2026-12-18
 intercom_collection: Company
 ---
@@ -36,8 +36,9 @@ A CDP company page lives at `/company/<CDP id>`, where the CDP id is a long iden
 - **Training & Certification** — the same Training & Certification page a company with a company account gets: the same cards, the **Certifications** and **Trainings** tabs, the filters and **Group by**, and the panel naming the people behind a number, without job titles. **Training-program roster members** reads that the company has no LF Education training program on record.
 - **Meetings** — per project and meeting type, how many meeting attendances were credited to the company, over the last 5 years
 - **Groups** — per committee or board, how many active seats the company's people hold today
+- **ROI Metrics** and **EasyCLA** — each opens in its usual sidebar place and reads **Not available: no linked company account**. ROI figures and CLA signatures exist only for a company account, so these pages show none for a CDP company. That does not mean the company has none: it may have signed a CLA under a company account it is not linked to.
 
-On **Meetings** and **Groups**, a number that would describe fewer than 4 people is not shown. The **Overview**, **Projects**, **People**, **Code Contributions**, **Events** and **Training & Certification** show every figure, however small. Every other Company lens page, EasyCLA included, is greyed in the sidebar with the reason **Not available for CDP companies**.
+On **Meetings** and **Groups**, a number that would describe fewer than 4 people is not shown. The **Overview**, **Projects**, **People**, **Code Contributions**, **Events** and **Training & Certification** show every figure, however small. Every other Company lens page is greyed in the sidebar with the reason **Not available for CDP companies**.
 
 ## What do the messages on a CDP company address mean?
 

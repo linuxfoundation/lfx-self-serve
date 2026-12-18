@@ -727,10 +727,10 @@ test.describe('CDP companies — reduced page', () => {
     skipWhenAuthMissing(page);
     await expect(page.locator('[data-testid^="org-projects-row-"]')).toHaveCount(2, { timeout: UI_TIMEOUT });
 
-    for (const key of ['overview', 'projects', 'people', 'contributions', 'profile', 'events', 'training']) {
+    for (const key of ['overview', 'projects', 'people', 'contributions', 'profile', 'events', 'training', 'easycla', 'roi']) {
       await expect(page.getByTestId(`sidebar-cdp-${key}`)).toHaveAttribute('href', `/company/${OK_ID}/${key}`);
     }
-    for (const key of ['memberships', 'initiatives', 'easycla', 'meetings', 'groups']) {
+    for (const key of ['memberships', 'initiatives', 'meetings', 'groups']) {
       const item = page.getByTestId(`sidebar-cdp-off-${key}`);
       await expect(item).toBeVisible();
       await expect(item).toHaveAttribute('aria-disabled', 'true');
@@ -747,6 +747,31 @@ test.describe('CDP companies — reduced page', () => {
     expect(traffic.requests.some((path) => path.endsWith('/sections/meetings'))).toBe(false);
 
     for (const body of traffic.bodies) assertCompanyLevelOnly(body, 'stub', body === SECTION_PAYLOADS.profile);
+  });
+
+  test('EasyCLA and ROI Metrics open "no linked company account" and read neither page', async ({ page }) => {
+    await stubCdp(page, { availability: AVAILABLE, pages: STANDARD_PAGES });
+    const pageReads: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/api\/.*\/lens\/(cla-groups|roi)(\/|$)/.test(path)) pageReads.push(path);
+    });
+
+    for (const [key, title] of [
+      ['easycla', 'EasyCLA'],
+      ['roi', 'ROI Metrics'],
+    ] as const) {
+      await page.goto(`/company/${OK_ID}/${key}`, { waitUntil: 'domcontentloaded' });
+      skipWhenAuthMissing(page);
+      await expect(page).toHaveURL(new RegExp(`/company/${OK_ID}/${key}$`));
+      await expect(page.getByTestId(`cdp-company-${key}-page-title`)).toHaveText(title, { timeout: UI_TIMEOUT });
+      await expect(page.getByTestId('cdp-company-name')).toHaveText(COMPANY_NAME);
+      const state = page.getByTestId(`cdp-company-${key}-state`);
+      await expect(state).toHaveAttribute('data-state', 'no-company-account');
+      await expect(state).toContainText('Not available: no linked company account');
+      await expect(page.getByTestId(`sidebar-cdp-${key}`)).toHaveAttribute('href', `/company/${OK_ID}/${key}`);
+    }
+    expect(pageReads).toEqual([]);
   });
 
   test('Projects is the Company Lens Projects page, read-only: the default list with no account control', async ({ page }) => {

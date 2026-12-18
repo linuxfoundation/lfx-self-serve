@@ -5,7 +5,12 @@
 // User-facing copy says "company" (copy-terminology).
 
 import type { CdpSectionKey } from '../interfaces/cdp-company.interface';
-import type { CdpCompanyOffNavItem, CdpCompanySectionMeta } from '../interfaces/cdp-company-view.interface';
+import type {
+  CdpCompanyNoAccountPage,
+  CdpCompanyNoAccountPageKey,
+  CdpCompanyOffNavItem,
+  CdpCompanySectionMeta,
+} from '../interfaces/cdp-company-view.interface';
 
 import { ORG_CONTRIBUTIONS_PAGE_DESCRIPTION } from './org-contributions.constants';
 import { ORG_EVENTS_PAGE_COPY } from './org-events.constants';
@@ -84,16 +89,35 @@ export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMe
 export const CDP_COMPANY_ENGAGEMENT_SECTION_KEYS: readonly CdpSectionKey[] = ['contributions', 'events', 'training', 'meetings', 'groups'];
 
 /**
- * Company Lens sections a CDP company never offers, greyed in its navigation where the company navigation shows them
- * (EasyCLA included). Keyed by their Company Lens page.
+ * Company Lens sections a CDP company never offers, greyed in its navigation where the company navigation shows them.
+ * Keyed by their Company Lens page.
  */
 export const CDP_COMPANY_OFF_NAV_ITEMS = {
   memberships: { key: 'memberships', label: 'Memberships', icon: 'fa-light fa-folder-bookmark' },
   initiatives: { key: 'initiatives', label: 'Crowdfunding Initiatives', icon: 'fa-light fa-box-dollar' },
   donations: { key: 'donations', label: 'Crowdfunding Donations', icon: 'fa-light fa-hand-holding-heart' },
-  easycla: { key: 'easycla', label: 'EasyCLA', icon: 'fa-light fa-file-signature' },
-  roi: { key: 'roi', label: 'ROI Metrics', icon: 'fa-light fa-chart-mixed-up-circle-dollar' },
 } as const satisfies Record<string, CdpCompanyOffNavItem>;
+
+/**
+ * Company Lens pages a CDP company opens, linked in their usual navigation place, that can never show anything for it:
+ * EasyCLA's signatures and ROI Metrics' figures exist only for a company account. Each page reads nothing and says so.
+ */
+export const CDP_COMPANY_NO_ACCOUNT_PAGES: Record<CdpCompanyNoAccountPageKey, CdpCompanyNoAccountPage> = {
+  easycla: {
+    key: 'easycla',
+    label: 'EasyCLA',
+    icon: 'fa-light fa-file-signature',
+    description: 'The corporate CLAs a company holds across Linux Foundation projects.',
+    noun: 'CLA signatures',
+  },
+  roi: {
+    key: 'roi',
+    label: 'ROI Metrics',
+    icon: 'fa-light fa-chart-mixed-up-circle-dollar',
+    description: 'A modelled view of what a company invested in open source and what came back.',
+    noun: 'ROI figures',
+  },
+};
 
 /** Plural nouns of the CDP table sections, for their "nothing recorded" state. */
 export const CDP_COMPANY_SECTION_EMPTY_NOUN: Partial<Record<CdpSectionKey, string>> = {

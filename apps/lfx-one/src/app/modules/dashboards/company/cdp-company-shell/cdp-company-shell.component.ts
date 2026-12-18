@@ -5,7 +5,13 @@ import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterOutlet } from '@angular/router';
-import { CDP_COMPANY_ACCOUNT_PAGE_KEYS, CDP_COMPANY_DEFAULT_SECTION, CDP_COMPANY_ID_PATTERN, CDP_COMPANY_ROUTE_PREFIX } from '@lfx-one/shared/constants';
+import {
+  CDP_COMPANY_ACCOUNT_PAGE_KEYS,
+  CDP_COMPANY_DEFAULT_SECTION,
+  CDP_COMPANY_ID_PATTERN,
+  CDP_COMPANY_NO_ACCOUNT_PAGES,
+  CDP_COMPANY_ROUTE_PREFIX,
+} from '@lfx-one/shared/constants';
 import type {
   CdpCompanyPage,
   CdpCompanyRedirectTarget,
@@ -180,10 +186,10 @@ export class CdpCompanyShellComponent {
     return of(LOADING);
   }
 
-  /** The section on screen, so a merge redirect keeps it. */
-  private currentSection(): CdpSectionKey {
+  /** The section or page on screen, so a merge redirect keeps it. */
+  private currentSection(): string {
     const section = this.route.snapshot.firstChild?.routeConfig?.path;
-    return isCdpSectionKey(section) ? section : CDP_COMPANY_DEFAULT_SECTION;
+    return isCdpSectionKey(section) || (section !== undefined && Object.hasOwn(CDP_COMPANY_NO_ACCOUNT_PAGES, section)) ? section : CDP_COMPANY_DEFAULT_SECTION;
   }
 
   private settle(cdpId: string, view: CdpCompanyShellView): CdpCompanyShellView {

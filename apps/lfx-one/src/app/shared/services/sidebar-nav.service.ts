@@ -6,6 +6,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   AKRITES_ENABLED_FLAG,
   CDP_COMPANY_ENGAGEMENT_SECTION_KEYS,
+  CDP_COMPANY_NO_ACCOUNT_PAGES,
   CDP_COMPANY_OFF_BY_DESIGN_REASON,
   CDP_COMPANY_OFF_NAV_ITEMS,
   CDP_COMPANY_ROUTE_PREFIX,
@@ -272,8 +273,9 @@ export class SidebarNavService {
 
   /**
    * The Company Lens navigation of the CDP company on screen: the sections its page marks `on` as
-   * links to `/company/{CDP id}/{section}`, and every other Company Lens section, EasyCLA included, greyed in its usual
-   * place with the reason "Not available for CDP companies". Null off CDP pages, and when the address opened no page
+   * links to `/company/{CDP id}/{section}`, EasyCLA and ROI Metrics as links to their "no linked company account" pages, and
+   * every other Company Lens section greyed in its usual place with the reason "Not available for CDP companies". Null
+   * off CDP pages, and when the address opened no page
    * (no company, could not verify), so the B2B navigation shows as on any other Company Lens page. Empty while the
    * page is loading, so neither navigation flashes in before the answer, and on a low-activity page, which serves no
    * section and shows only its low-activity state.
@@ -294,26 +296,28 @@ export class SidebarNavService {
       disabledReason: CDP_COMPANY_OFF_BY_DESIGN_REASON,
       testId: `sidebar-cdp-off-${item.key}`,
     });
-    const sectionItem = (key: CdpSectionKey): SidebarMenuItem => {
-      const meta = CDP_COMPANY_SECTION_META[key];
-      return on.has(key) ? { label: meta.label, icon: meta.icon, routerLink: `${base}/${key}`, testId: `sidebar-cdp-${key}` } : off(meta);
-    };
+    const link = (item: CdpCompanyOffNavItem): SidebarMenuItem => ({
+      label: item.label,
+      icon: item.icon,
+      routerLink: `${base}/${item.key}`,
+      testId: `sidebar-cdp-${item.key}`,
+    });
+    const sectionItem = (key: CdpSectionKey): SidebarMenuItem => (on.has(key) ? link(CDP_COMPANY_SECTION_META[key]) : off(CDP_COMPANY_SECTION_META[key]));
     const engagement = [
       sectionItem('people'),
       ...CDP_COMPANY_ENGAGEMENT_SECTION_KEYS.map((key) => sectionItem(key)),
       off(CDP_COMPANY_OFF_NAV_ITEMS.initiatives),
       // Donations stays dark-launched here as on B2B pages.
       ...(this.isCfOrgDonationsEnabled() ? [off(CDP_COMPANY_OFF_NAV_ITEMS.donations)] : []),
-      // ROI Metrics keeps its B2B place — the last row of Company Engagement, above the org-admin divider — but
-      // greyed: a CDP company has no modelled portfolio to show.
-      off(CDP_COMPANY_OFF_NAV_ITEMS.roi),
+      // ROI Metrics keeps its B2B place, the last row of Company Engagement above the org-admin divider.
+      link(CDP_COMPANY_NO_ACCOUNT_PAGES.roi),
     ];
     const items: SidebarMenuItem[] = [
       sectionItem('overview'),
       off(CDP_COMPANY_OFF_NAV_ITEMS.memberships),
       sectionItem('projects'),
       { label: this.orgEngagementSectionLabel, isSection: true, expanded: true, items: engagement },
-      { ...off(CDP_COMPANY_OFF_NAV_ITEMS.easycla), dividerBefore: true },
+      { ...link(CDP_COMPANY_NO_ACCOUNT_PAGES.easycla), dividerBefore: true },
       sectionItem('profile'),
     ];
     return items;
