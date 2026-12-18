@@ -52,6 +52,7 @@ import {
   buildMeetingSelfGuest,
   currentEmployerFromWorkExperiences,
   filterStaleRsvps,
+  selectPreviousRsvp,
   isRsvpSupersededBy,
   resolveRsvpFreshnessOccurrenceId,
   resolveRsvpOccurrenceId,
@@ -909,8 +910,12 @@ export class UserService {
       const occurrenceId = resolveRsvpOccurrenceId(meeting);
       const applicable = meeting.recurrence && !occurrenceId ? candidates.filter((rsvp) => rsvp.scope === 'all') : candidates;
       // Retained answers are judged against the meeting's resets too, so one made before a schedule change cannot be restored over it.
-      const fresh = filterStaleRsvps(applicable, occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting), meeting.response_resets);
-      const myRsvp = selectApplicableRsvp(occurrenceId, fresh) ?? selectApplicableRsvp(undefined, fresh) ?? (meeting.my_rsvp === undefined ? undefined : null);
+      const judgedAt = occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting);
+      const fresh = filterStaleRsvps(applicable, judgedAt, meeting.response_resets);
+      const forThisDate = selectApplicableRsvp(occurrenceId, fresh);
+      // With a stale answer for this date, an answer for some other date must not stand in for it.
+      const hasStaleAnswer = !forThisDate && selectPreviousRsvp(judgedAt, applicable, meeting.response_resets) !== null;
+      const myRsvp = forThisDate ?? (hasStaleAnswer ? null : selectApplicableRsvp(undefined, fresh)) ?? (meeting.my_rsvp === undefined ? undefined : null);
       return myRsvp === meeting.my_rsvp ? meeting : { ...meeting, my_rsvp: myRsvp };
     });
   }

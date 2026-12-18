@@ -173,6 +173,7 @@
                 @default {
                   @if (registrant.previousHint) {
                     <i class="fa-solid fa-clock-rotate-left text-amber-500 text-sm" [pTooltip]="'Needs reconfirmation · ' + registrant.previousHint"></i>
+                    <span class="sr-only">Needs reconfirmation, previously {{ registrant.previousHint }}</span>
                   } @else {
                     <i class="fa-solid fa-clock text-gray-400 text-sm" pTooltip="Pending"></i>
                   }

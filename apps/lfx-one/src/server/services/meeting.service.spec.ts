@@ -1062,6 +1062,27 @@ describe('MeetingService.getMeetingRegistrants', () => {
     await expect(service.getMeetingRegistrants(req, 'meeting-1', false, undefined, true)).rejects.toThrow('query service down');
   });
 
+  describe('when the meeting read that supplies response resets fails', () => {
+    beforeEach(() => {
+      const rsvp = { id: 'rsvp-1', registrant_id: 'a', response_type: 'accepted', scope: 'all', created_at: '2026-01-01T00:00:00Z' };
+      proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+        if (params?.type === 'v1_meeting_registrant') return Promise.resolve({ resources: [registrantRecord('a')] });
+        if (params?.type === 'v1_meeting_rsvp') return Promise.resolve({ resources: [{ id: 'v1_meeting_rsvp:rsvp-1', data: rsvp }] });
+        return Promise.reject(new Error('meeting read unavailable'));
+      });
+    });
+
+    it('rejects for a strict caller instead of treating stale answers as current', async () => {
+      await expect(service.getMeetingRegistrants(req, 'meeting-1', true, undefined, true)).rejects.toThrow('meeting read unavailable');
+    });
+
+    it('keeps the answers visible for a tolerant display read', async () => {
+      const result = await service.getMeetingRegistrants(req, 'meeting-1', true);
+
+      expect(result[0].rsvp?.id).toBe('rsvp-1');
+    });
+  });
+
   it('stops paging once the roster exceeds maxResults, without fetching remaining pages', async () => {
     proxyRequest
       .mockResolvedValueOnce({ resources: [registrantRecord('a'), registrantRecord('b')], page_token: 'next' })
@@ -1178,9 +1199,11 @@ describe('MeetingService.getMeetingRegistrants', () => {
   });
 
   it('rejects instead of silently returning registrants without RSVP data when failOnPartial is true', async () => {
-    proxyRequest
-      .mockResolvedValueOnce({ resources: [registrantRecord('a')] }) // roster page
-      .mockRejectedValueOnce(new Error('rsvp fetch down')); // getRawMeetingRsvps: rsvp page
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_meeting_registrant') return Promise.resolve({ resources: [registrantRecord('a')] });
+      if (params?.type === 'v1_meeting_rsvp') return Promise.reject(new Error('rsvp fetch down'));
+      return Promise.resolve({ resources: [{ data: { id: 'meeting-1', start_time: '2099-01-01T10:00:00Z' } }] });
+    });
 
     await expect(service.getMeetingRegistrants(req, 'meeting-1', true, undefined, true)).rejects.toThrow('rsvp fetch down');
   });

@@ -970,7 +970,7 @@ export class MeetingService {
         return null;
       }),
       // A series view with no date is never judged; every other lookup is, including a one-off meeting's single date.
-      occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid) : Promise.resolve(NO_RESPONSE_RESETS),
+      occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid, failOnPartial) : Promise.resolve(NO_RESPONSE_RESETS),
     ]);
 
     if (rsvps === null) {
@@ -3585,13 +3585,15 @@ export class MeetingService {
 
   /**
    * Reads the meeting's `response_resets` (schedule changes that invalidate earlier RSVPs). A failed
-   * lookup yields none, so answers stay visible rather than disappearing on a transient error.
+   * lookup yields none, so answers stay visible rather than disappearing on a transient error. A `strict` caller
+   * (one that must not act on a stale roster, such as recipient selection) gets the error instead.
    */
-  private async getMeetingResponseResets(req: Request, meetingUid: string): Promise<MeetingResponseResets> {
+  private async getMeetingResponseResets(req: Request, meetingUid: string, strict: boolean = false): Promise<MeetingResponseResets> {
     try {
       const meeting = await this.getMeetingById(req, meetingUid, 'v1_meeting', { access: false });
       return { resets: meeting.response_resets ?? [], oneOffOccurrenceId: meeting.recurrence ? undefined : resolveRsvpFreshnessOccurrenceId(meeting) };
     } catch (error) {
+      if (strict) throw error;
       logger.warning(req, 'get_meeting_response_resets', 'Failed to read response resets, treating RSVPs as current', {
         meeting_id: meetingUid,
         err: error,

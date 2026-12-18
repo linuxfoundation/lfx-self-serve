@@ -605,6 +605,35 @@ describe('UserService', () => {
         expect(rows[0].my_rsvp?.response_type ?? null).toBe(expected);
         subscription.unsubscribe();
       });
+
+      it('does not let an answer for another date stand in for a date that only has a stale answer', () => {
+        const nextDate = '2099-01-08T10:00:00Z';
+        indexed = {
+          ...indexed,
+          start_time: start,
+          recurrence: { type: 2, repeat_interval: 1 },
+          occurrences: [
+            { occurrence_id: String(Date.parse(start) / 1000), start_time: start, duration: 60 },
+            { occurrence_id: String(Date.parse(nextDate) / 1000), start_time: nextDate, duration: 60 },
+          ],
+          response_resets: [{ ...reset, single_occurrence: true }],
+        } as Meeting;
+        service.recordConfirmedMeetingRsvp(response({ id: 'synthetic-stale', response_type: 'declined', ics_sequence: 4 }));
+        service.recordConfirmedMeetingRsvp(
+          response({
+            id: 'synthetic-elsewhere',
+            response_type: 'accepted',
+            scope: 'single',
+            occurrence_id: String(Date.parse('2099-01-08T10:00:00Z')),
+            ics_sequence: 5,
+          })
+        );
+        let rows: Meeting[] = [];
+        const subscription = service.getUserMeetings().subscribe((meetings) => (rows = meetings));
+
+        expect(rows[0].my_rsvp).toBeNull();
+        subscription.unsubscribe();
+      });
     });
 
     it.each([{ registrantIds: [] }, { registrantIds: ['synthetic-new-registration'] }])(
