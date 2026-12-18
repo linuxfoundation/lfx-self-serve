@@ -998,7 +998,10 @@ export class CampaignController {
 
     try {
       let hadError = false;
-      for await (const event of this.proxyService.streamRefinedBrief(req, body, abortController.signal)) {
+      // The project `requireCampaignManager` authorized the caller on; it names the foundation a too-wide business name
+      // falls back to (#7401).
+      const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'] : '';
+      for await (const event of this.proxyService.streamRefinedBrief(req, body, abortController.signal, projectSlug)) {
         if (clientDisconnected) return;
         if (event.type === 'error') hadError = true;
         sendEvent(event.type, event.data);

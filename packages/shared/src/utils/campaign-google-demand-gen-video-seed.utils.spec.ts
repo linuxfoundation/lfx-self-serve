@@ -57,6 +57,10 @@ describe('googleDemandGenVideoSeedSource (#7092)', () => {
     expect(source.callToAction).toBe('LEARN_MORE');
   });
 
+  it("takes a Search-only plan's business name from its Search block (#7401)", () => {
+    expect(googleDemandGenVideoSeedSource(undefined, { descriptions: ['Search one.'], business_name: 'CNCF' }, EVENT).businessName).toBe('CNCF');
+  });
+
   it('gives nothing for a brief without headlines or descriptions, not even the event lines, business name or call to action', () => {
     const source = googleDemandGenVideoSeedSource({ business_name: 'CNCF', call_to_action: 'Learn More' }, undefined, EVENT);
 
