@@ -162,7 +162,11 @@ describe('lens routes', () => {
   it('treats every write as read-only-refused and only blocks routes of a page that has something to block', () => {
     for (const endpoint of ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS) {
       if (endpoint.method !== 'GET') expect(endpoint.treatment).toBe('read-only-refused');
-      if (endpoint.treatment === 'blocked') expect(['hidden', 'events', 'training', 'project-detail']).toContain(endpoint.page);
+      if (endpoint.page === 'overview' && endpoint.treatment === 'blocked') {
+        expect(endpoint.path).toBe('/:p/lens/governance-roles');
+      } else if (endpoint.treatment === 'blocked') {
+        expect(['hidden', 'events', 'training', 'project-detail']).toContain(endpoint.page);
+      }
     }
   });
 

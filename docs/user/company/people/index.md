@@ -21,7 +21,7 @@ tags:
     team-members,
     company-family,
   ]
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 intercom_collection: Company
 ---
 
@@ -131,7 +131,9 @@ The tab shows 30 people at first. Select **Show All** at the bottom to see the r
 
 ## What do the Board, Committee and Key Contacts tabs show?
 
-The **Board**, **Committee** and **Key Contacts** tabs list the employees who hold seats or contact roles on the company's foundation memberships, one row per person. Select a row to expand it and see each seat or role by foundation. These tabs have no time range.
+The **Board** and **Committee** tabs cover the whole company, including seats at foundations where the company is not a member. **Key Contacts** lists contact roles on the company's foundation memberships. Select a person's row to see each seat or role by foundation. These tabs have no time range.
+
+**Total Board Members** and **Committee** → **Individuals** each count a person once across foundations. Someone in both groups counts in both. The [Company Overview](../company-overview/) adds these two counts for **Governance Roles**. If a seat has neither an email address nor a person identifier, **Board** counts it separately and **Committee** leaves it out of **Individuals**.
 
 | Tab              | Cards                                                                                    | Columns                                      | Expanded row                                             |
 | ---------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------- |

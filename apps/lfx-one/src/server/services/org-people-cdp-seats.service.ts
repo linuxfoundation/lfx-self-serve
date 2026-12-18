@@ -6,6 +6,7 @@ import type {
   CdpPeopleSeatRow,
   CommitteeMemberAssignment,
   CommitteeServiceOrgSeat,
+  OrgLensGovernanceRoles,
   OrgPeopleBoardMembersResponse,
   OrgPeopleCommitteeMembersResponse,
 } from '@lfx-one/shared/interfaces';
@@ -13,6 +14,7 @@ import { isObjectRowArray, splitDisplayName } from '@lfx-one/shared/utils';
 
 import { orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import { toAssignment } from './committee-seat-assignment.mapper';
+import { governanceRoles } from './org-lens-governance-roles.service';
 import { boardMemberStats } from './org-people-board-members.service';
 import { committeeMemberStats } from './org-people-committee-members.service';
 import { SnowflakeService } from './snowflake.service';
@@ -34,6 +36,10 @@ export class OrgPeopleCdpSeatsService {
   public async getCommitteeMembers(cdpId: string): Promise<OrgPeopleCommitteeMembersResponse> {
     const assignments = (await this.readAssignments(cdpId)).filter((a) => !isBoardCategory(a.committeeCategory));
     return { orgUid: cdpId, assignments, stats: committeeMemberStats(assignments) };
+  }
+
+  public async getGovernanceRoles(cdpId: string): Promise<OrgLensGovernanceRoles> {
+    return governanceRoles(await this.readAssignments(cdpId), (assignment) => assignment);
   }
 
   private async readAssignments(cdpId: string): Promise<CommitteeMemberAssignment[]> {
