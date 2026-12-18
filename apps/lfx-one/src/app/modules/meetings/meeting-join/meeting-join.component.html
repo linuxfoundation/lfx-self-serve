@@ -514,6 +514,7 @@
                       [meeting]="meeting()"
                       [occurrenceId]="currentOccurrence()?.occurrence_id"
                       [knownRsvps]="knownViewerRsvps()"
+                      [viewerBound]="viewerRsvpsBound()"
                       (rsvpChanged)="onRsvpChanged($event)">
                     </lfx-rsvp-button-group>
                   }
@@ -568,7 +569,11 @@
                     <div class="flex flex-col gap-2">
                       @if (inviteResponsesEnabled()) {
                         @defer (when meeting()) {
-                          <lfx-rsvp-button-group [meeting]="meeting()" [occurrenceId]="currentOccurrence()?.occurrence_id" [knownRsvps]="knownViewerRsvps()">
+                          <lfx-rsvp-button-group
+                            [meeting]="meeting()"
+                            [occurrenceId]="currentOccurrence()?.occurrence_id"
+                            [knownRsvps]="knownViewerRsvps()"
+                            [viewerBound]="viewerRsvpsBound()">
                           </lfx-rsvp-button-group>
                         }
                       }
