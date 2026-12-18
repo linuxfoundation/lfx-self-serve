@@ -4,6 +4,7 @@
 import {
   ITXMeetingResponseResult,
   MeetingAttendeePreviewPerson,
+  MeetingResponseReset,
   MeetingOccurrence,
   MeetingRegistrant,
   MeetingRsvp,
@@ -93,6 +94,71 @@ export function getRsvpTimestampMs(rsvp: Pick<MeetingRsvp, 'modified_at' | 'upda
 }
 
 /**
+ * True when a schedule change covering `occurrenceId` asked guests to confirm again after `rsvp` was given, so the
+ * stored answer no longer applies to that date. Mirrors the rule the ITX service applies to its own invite responses.
+ *
+ * Which invite an answer belongs to is decided by its ICS SEQUENCE, never by when it arrived, because a late reply to
+ * an older invite can arrive after the update:
+ * - an answer with a SEQUENCE counts when it is at least the reset's `ics_sequence`;
+ * - an answer without one cannot be matched to the updated invite, so it does not count under a covering reset;
+ * - a reset without an `ics_sequence` (recorded before sequences were tracked) falls back to comparing `reset_at` with
+ *   the answer's write time.
+ *
+ * Returns `false` when there is no occurrence to judge against (aggregate views), and never lets an unreadable reset
+ * hide an answer.
+ */
+export function isRsvpStale(
+  rsvp: Pick<MeetingRsvp, 'modified_at' | 'updated_at' | 'created_at' | 'ics_sequence'>,
+  occurrenceId: string | null | undefined,
+  resets: MeetingResponseReset[] | null | undefined
+): boolean {
+  if (!resets || resets.length === 0) return false;
+  const occurrenceMs = occurrenceIdToMs(occurrenceId);
+  if (occurrenceMs === null) return false;
+
+  return resets.some((reset) => {
+    const fromMs = occurrenceIdToMs(reset.from_occurrence_id);
+    if (fromMs === null) return false;
+    const covers = reset.single_occurrence ? occurrenceMs === fromMs : occurrenceMs >= fromMs;
+    if (!covers) return false;
+
+    if (typeof reset.ics_sequence === 'number' && reset.ics_sequence > 0) {
+      return typeof rsvp.ics_sequence !== 'number' || rsvp.ics_sequence < reset.ics_sequence;
+    }
+    const resetAtMs = new Date(reset.reset_at).getTime();
+    const respondedAtMs = getRsvpTimestampMs(rsvp);
+    return Number.isFinite(resetAtMs) && Number.isFinite(respondedAtMs) && resetAtMs > respondedAtMs;
+  });
+}
+
+/** Drops the RSVPs a schedule change has made stale for `occurrenceId`; returns the input untouched when nothing applies. */
+export function filterStaleRsvps(
+  rsvps: MeetingRsvp[],
+  occurrenceId: string | null | undefined,
+  resets: MeetingResponseReset[] | null | undefined
+): MeetingRsvp[] {
+  if (!resets || resets.length === 0 || !occurrenceId) return rsvps;
+  return rsvps.filter((rsvp) => !isRsvpStale(rsvp, occurrenceId, resets));
+}
+
+/**
+ * The answer a schedule change has made stale for `occurrenceId`: the newest of the user's answers that would apply to
+ * that date but for a covering reset. Lets the UI say "needs reconfirmation, previously X". Returns `null` when no
+ * answer is stale, or when there is no occurrence to judge against.
+ */
+export function selectPreviousRsvp(
+  occurrenceId: string | null | undefined,
+  userRsvps: MeetingRsvp[],
+  resets: MeetingResponseReset[] | null | undefined
+): MeetingRsvp | null {
+  if (!resets || resets.length === 0 || !occurrenceId) return null;
+  return selectApplicableRsvp(
+    occurrenceId,
+    userRsvps.filter((rsvp) => isRsvpStale(rsvp, occurrenceId, resets))
+  );
+}
+
+/**
  * Pick the single RSVP that applies to a given occurrence for one user.
  *
  * Shared between the frontend counts calculator (`calculateRsvpCounts` → per-user
@@ -119,8 +185,14 @@ export function getRsvpTimestampMs(rsvp: Pick<MeetingRsvp, 'modified_at' | 'upda
  *   means the caller has no per-occurrence context (non-recurring meeting or
  *   aggregate view) — most recent RSVP wins.
  * @param userRsvps All RSVPs from a single user for this meeting.
+ * @param resets The meeting's `response_resets`; answers a reset has made stale for `occurrenceId` are ignored.
  */
-export function selectApplicableRsvp(occurrenceId: string | null | undefined, userRsvps: MeetingRsvp[]): MeetingRsvp | null {
+export function selectApplicableRsvp(
+  occurrenceId: string | null | undefined,
+  allUserRsvps: MeetingRsvp[],
+  resets?: MeetingResponseReset[] | null
+): MeetingRsvp | null {
+  const userRsvps = filterStaleRsvps(allUserRsvps, occurrenceId, resets);
   if (userRsvps.length === 0) return null;
 
   const sortedRsvps = [...userRsvps].sort((a, b) => getRsvpTimestampMs(b) - getRsvpTimestampMs(a));
@@ -218,9 +290,10 @@ export function retainConfirmedRsvp(retained: MeetingRsvp[], rsvp: MeetingRsvp):
  *
  * @param occurrence - The meeting occurrence to calculate for (or null for non-recurring meetings)
  * @param allRsvps - All RSVPs for the meeting
+ * @param resets - The meeting's `response_resets`; answers made stale for the occurrence are not counted
  * @returns Object with accepted, declined, maybe, and total counts
  */
-export function calculateRsvpCounts(occurrence: MeetingOccurrence | null, allRsvps: MeetingRsvp[]): RsvpCounts {
+export function calculateRsvpCounts(occurrence: MeetingOccurrence | null, allRsvps: MeetingRsvp[], resets?: MeetingResponseReset[] | null): RsvpCounts {
   if (allRsvps.length === 0) {
     return { accepted: 0, declined: 0, maybe: 0, total: 0 };
   }
@@ -238,7 +311,7 @@ export function calculateRsvpCounts(occurrence: MeetingOccurrence | null, allRsv
   const applicableRsvps: MeetingRsvp[] = [];
 
   for (const userRsvps of rsvpsByRegistrant.values()) {
-    const applicableRsvp = selectApplicableRsvp(occurrence?.occurrence_id, userRsvps);
+    const applicableRsvp = selectApplicableRsvp(occurrence?.occurrence_id, userRsvps, resets);
     if (applicableRsvp) {
       applicableRsvps.push(applicableRsvp);
     }
@@ -286,6 +359,7 @@ export function getRegistrantAttendanceStatus(
   registrant: {
     rsvp?: { response_type?: string | null } | null;
     invite_accepted?: boolean | null;
+    previous_rsvp?: { response_type?: string | null } | null;
   },
   options?: { inviteResponsesEnabled?: boolean }
 ): RegistrantAttendanceStatus {
@@ -297,9 +371,22 @@ export function getRegistrantAttendanceStatus(
   if (options?.inviteResponsesEnabled === false) {
     return 'pending';
   }
+  // A schedule change made the answer stale, and the calendar answer it came with is just as old: the guest has to
+  // confirm again, so neither counts until they do.
+  if (getPreviousRsvpHint(registrant.previous_rsvp)) return 'pending';
   if (registrant.invite_accepted === true) return 'accepted';
   if (registrant.invite_accepted === false) return 'declined';
   return 'pending';
+}
+
+/**
+ * "previously Accepted" style hint for an answer that a schedule change made
+ * stale, or '' when there is no usable previous answer.
+ */
+export function getPreviousRsvpHint(previous?: { response_type?: string | null } | null): string {
+  const labels: Record<string, string> = { accepted: 'Accepted', declined: 'Declined', maybe: 'Maybe' };
+  const label = labels[previous?.response_type ?? ''];
+  return label ? `previously ${label}` : '';
 }
 
 /**
@@ -312,10 +399,14 @@ export function getRegistrantStatusLabel(
   registrant: {
     rsvp?: { response_type?: string | null } | null;
     invite_accepted?: boolean | null;
+    previous_rsvp?: { response_type?: string | null } | null;
   },
   options?: { inviteResponsesEnabled?: boolean }
 ): RegistrantStatusLabel {
   const status = getRegistrantAttendanceStatus(registrant, options);
+  if (status === 'pending' && options?.inviteResponsesEnabled !== false && getPreviousRsvpHint(registrant.previous_rsvp)) {
+    return 'Needs reconfirmation';
+  }
   const rsvpResponse = registrant.rsvp?.response_type;
   const hasRsvpResponse = rsvpResponse === 'accepted' || rsvpResponse === 'declined' || rsvpResponse === 'maybe';
   const labels: Record<Exclude<RegistrantAttendanceStatus, 'declined'>, RegistrantStatusLabel> = {
@@ -376,6 +467,7 @@ export function mapITXResponseToMeetingRsvp(result: ITXMeetingResponseResult): M
     occurrence_id: result.occurrence_id,
     created_at: result.created_at,
     updated_at: result.updated_at,
+    ics_sequence: result.ics_sequence,
   };
 }
 

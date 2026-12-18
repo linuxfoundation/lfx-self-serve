@@ -325,7 +325,7 @@ export class MeetingMessageService {
     audience: MeetingMessageAudience,
     occurrenceId: string | undefined
   ): Promise<MeetingRegistrant[]> {
-    let registrants = await this.meetingService.getMeetingRegistrants(req, meetingUid, true, occurrenceId, true);
+    let registrants = await this.meetingService.getMeetingRegistrants(req, meetingUid, true, occurrenceId, true, undefined, undefined, false, true);
 
     if (!audience.all && audience.committee_uids.length > 0) {
       const { resolved: v2ToV1, confirmedUnresolved } = await resolveCommitteeV2UidMappings(req, this.natsService, audience.committee_uids);
